@@ -373,11 +373,10 @@ class WaqfaSettingsViewModel(
 
     private fun computeAutoUpgradedByOtherFeature(policy: DevicePolicyBundle?): Boolean {
         if (policy == null) return false
-        val pageShieldActive = policy.pageShieldConfig.isEnabled &&
-            policy.pageShieldConfig.getTargetPackages().isNotEmpty()
-        val visionAiApi34Active = policy.isScreenAiEnabledGlobally &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-        return pageShieldActive || visionAiApi34Active
+        return (com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
+            .getRequiredReasons(policy) -
+            com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason.WAQFA_INSTANT)
+            .isNotEmpty()
     }
 
     companion object {

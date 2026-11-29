@@ -121,6 +121,9 @@ internal object DeviceOwnerUnwindHelper {
                 WaqfaCooldownStore.clearCooldown(appContext, frozen.packageName)
             }
         }
+        runStepSafely("teardownFreezeLeases") {
+            com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.teardownAll(appContext)
+        }
         runStepSafely("teardownPageShield") {
             PageShieldReactionExecutor.teardown(appContext)
         }

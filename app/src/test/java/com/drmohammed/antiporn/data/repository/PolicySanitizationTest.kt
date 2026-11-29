@@ -355,6 +355,7 @@ class PolicySanitizationTest {
             selfControlWaqfaAllowed = false,
             selfControlNewAppsAllowed = false,
             selfControlPageShieldAllowed = false,
+            selfControlWordShieldAllowed = false,
             selfControlFortressesAllowed = false,
             selfControlFortressUnlockAllowed = false,
             selfControlOtherSettingsAllowed = false,
@@ -395,6 +396,7 @@ class PolicySanitizationTest {
             selfControlWaqfaAllowed = false,
             selfControlNewAppsAllowed = false,
             selfControlPageShieldAllowed = false,
+            selfControlWordShieldAllowed = false,
             selfControlFortressesAllowed = false,
             selfControlFortressUnlockAllowed = false,
             selfControlOtherSettingsAllowed = false,
@@ -435,6 +437,7 @@ class PolicySanitizationTest {
         assertFalse(currentSupervised.selfControlWaqfaAllowed)
         assertFalse(currentSupervised.selfControlNewAppsAllowed)
         assertFalse(currentSupervised.selfControlPageShieldAllowed)
+        assertFalse(currentSupervised.selfControlWordShieldAllowed)
         assertFalse(currentSupervised.selfControlFortressesAllowed)
         assertFalse(currentSupervised.selfControlFortressUnlockAllowed)
         assertFalse(currentSupervised.selfControlOtherSettingsAllowed)

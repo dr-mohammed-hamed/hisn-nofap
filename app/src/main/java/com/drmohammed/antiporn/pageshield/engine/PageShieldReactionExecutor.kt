@@ -2,12 +2,13 @@ package com.drmohammed.antiporn.pageshield.engine
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
+import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy
 import com.drmohammed.antiporn.pageshield.model.PageShieldReaction
 import com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
-import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -122,38 +123,22 @@ object PageShieldReactionExecutor {
             service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
             if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) return@launch
 
-            // Step 4: Suspend package via SafeDpmGateway
-            if (SafeDpmGateway.isDeviceOwner(appContext)) {
-                val res = SafeDpmGateway.setPackagesSuspended(appContext, arrayOf(packageName), true)
-                if (res.isSuccess) {
-                    Timber.tag(TAG).i("Suspended $packageName for $durationMinutes minutes via SafeDpmGateway")
-
-                    // Step 5: Record in PageShieldFreezeStore using TrustedTime Epoch
-                    val record = PageShieldFreezeStore.recordFreeze(appContext, packageName, appName, durationMinutes)
-
-                    // Step 6: Schedule unfreeze exact alarm
-                    PageShieldAlarmScheduler.scheduleUnfreezeAlarm(
-                        context = appContext,
-                        packageName = packageName,
-                        appName = appName,
-                        triggerEpochMs = record.freezeEndEpochMs
-                    )
-
-                    // Step 7: Post user explanation notification
-                    PageShieldNotificationHelper.postFreezeStartedNotification(appContext, appName, durationMinutes)
-
-                    BlackBoxRecorder.recordPageShield(
-                        context = appContext,
-                        action = "APP_FROZEN",
-                        isSuccess = true,
-                        details = "pkg=$packageName, duration=$durationMinutes min, endEpoch=${record.freezeEndEpochMs}"
-                    )
-                } else {
-                    val errMsg = (res as? com.drmohammed.antiporn.telemetry.DpmExecutionResult.Failure)?.message ?: "Unknown DPM failure"
-                    Timber.tag(TAG).e("Failed suspending $packageName via SafeDpmGateway: $errMsg")
-                }
-            } else {
-                Timber.tag(TAG).w("Device Owner missing; skipping setPackagesSuspended for $packageName")
+            // Step 4: Acquire unified temporary freeze lease (suspends via SafeDpmGateway & schedules alarm)
+            val lease = AppFreezeLeaseManager.acquireFreezeLease(
+                context = appContext,
+                ownerShieldId = FreezeLeaseStore.SHIELD_PAGE_SHIELD,
+                packageName = packageName,
+                appName = appName,
+                durationMinutes = durationMinutes
+            )
+            if (lease != null) {
+                PageShieldNotificationHelper.postFreezeStartedNotification(appContext, appName, durationMinutes)
+                BlackBoxRecorder.recordPageShield(
+                    context = appContext,
+                    action = "APP_FROZEN",
+                    isSuccess = true,
+                    details = "pkg=$packageName, duration=$durationMinutes min, endEpoch=${lease.freezeEndEpochMs}"
+                )
             }
         }
     }
@@ -164,19 +149,16 @@ object PageShieldReactionExecutor {
     suspend fun teardown(context: Context) {
         executorScope.coroutineContext.cancelChildren()
         val appContext = context.applicationContext
-        Timber.tag(TAG).i("Executing PageShield teardown: clearing all frozen records and alarms...")
-        val frozenRecords = PageShieldFreezeStore.getAllFrozenRecords(appContext)
-
-        for (record in frozenRecords) {
-            PageShieldAlarmScheduler.cancelUnfreezeAlarm(appContext, record.packageName)
-            PageShieldFreezeStore.clearFreeze(appContext, record.packageName)
-            if (SafeDpmGateway.isDeviceOwner(appContext)) {
-                try {
-                    SafeDpmGateway.setPackagesSuspended(appContext, arrayOf(record.packageName), false)
-                } catch (e: Exception) {
-                    Timber.tag(TAG).w("Error unsuspending ${record.packageName} during teardown: ${e.message}")
-                }
-            }
+        Timber.tag(TAG).i("Executing PageShield teardown: clearing PageShield freeze leases...")
+        val leases = FreezeLeaseStore.getAllLeases(appContext)
+            .filter { it.ownerShieldId == FreezeLeaseStore.SHIELD_PAGE_SHIELD }
+        for (lease in leases) {
+            PageShieldAlarmScheduler.cancelUnfreezeAlarm(appContext, lease.packageName)
+            AppFreezeLeaseManager.releaseFreezeLease(
+                context = appContext,
+                ownerShieldId = FreezeLeaseStore.SHIELD_PAGE_SHIELD,
+                packageName = lease.packageName
+            )
         }
     }
 }

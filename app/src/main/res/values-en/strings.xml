@@ -1247,6 +1247,10 @@
     <string name="page_shield_notif_frozen_msg">%1$s has been frozen for %2$d minutes due to accessing a blocked page</string>
     <string name="page_shield_notif_unfrozen_title">App Freeze Expired</string>
     <string name="page_shield_notif_unfrozen_msg">%1$s is now unfrozen and ready to use</string>
+    <string name="word_shield_notif_frozen_title">App Temporarily Frozen</string>
+    <string name="word_shield_notif_frozen_msg">%1$s has been frozen for %2$d minutes by Word Shield</string>
+    <string name="word_shield_notif_unfrozen_title">App Freeze Expired</string>
+    <string name="word_shield_notif_unfrozen_msg">%1$s is now unfrozen and ready to use</string>
     <string name="page_shield_save_btn">Save Changes</string>
     <string name="page_shield_saved_toast">Page Shield settings saved successfully</string>
     <string name="page_shield_save_failed_toast">Failed to save Page Shield settings</string>
@@ -1261,6 +1265,7 @@
     <string name="feature_name_page_shield">Page Shield</string>
     <string name="feature_name_waqfa">Waqfa</string>
     <string name="feature_name_vision_ai">Vision Guard AI</string>
+    <string name="feature_name_word_shield">Word Shield</string>
     <string name="feature_name_custom_shield">Custom Shield</string>
     <string name="list_separator">, </string>
     <string name="notif_remote_a11y_required_title">Accessibility Required for Protection</string>
@@ -1284,6 +1289,7 @@
     <string name="a11y_onboarding_reason_page_shield">To block Shorts and Reels instantly inside apps, Hisn needs the Accessibility Service enabled.</string>
     <string name="a11y_onboarding_reason_waqfa">To run Waqfa in Instant Fast Mode (0ms) and intercept apps the moment they open, Hisn needs the Accessibility Service enabled.</string>
     <string name="a11y_onboarding_reason_vision_ai">To run Vision Guard AI automatic screen inspection on this Android version, Hisn needs the Accessibility Service enabled.</string>
+    <string name="a11y_onboarding_reason_word_shield">To block prohibited words and phrases immediately as they are typed across browsers and apps, Hisn needs the Accessibility Service enabled.</string>
     <string name="a11y_onboarding_reason_custom_shield">To run Custom Shield and enforce your configured rules instantly, Hisn needs the Accessibility Service enabled.</string>
     <string name="a11y_onboarding_reason_guardian">Your guardian enabled a protection shield that requires Hisn Accessibility Service to work properly on your device.</string>
     <string name="a11y_onboarding_reason_general">To run your enabled instant protection shields reliably, Hisn needs the Accessibility Service enabled.</string>
@@ -1654,4 +1660,41 @@
     <string name="self_control_perm_fortress_unlock_desc">Allow ward to unlock custom fortresses or current curfew window from Self-Control</string>
     <string name="self_control_perm_other_settings">Additional Settings</string>
     <string name="self_control_perm_other_settings_desc">Allow ward to modify date &amp; time lock, time zone, app data clearing, and internet cutoff</string>
+
+    <!-- Word Shield -->
+    <string name="word_shield_title">Word Shield</string>
+    <string name="word_shield_guardian_card_title">Word Shield (Remote)</string>
+    <string name="self_control_tile_word_shield_title">Word Shield</string>
+    <string name="self_control_perm_word_shield">Modify Word Shield Settings</string>
+    <string name="self_control_perm_word_shield_desc">Allow ward to add/remove blocked words and toggle Word Shield</string>
+    <string name="word_shield_active_desc">Active blocking %d words</string>
+    <string name="word_shield_master_switch">Enable Word Shield</string>
+    <string name="word_shield_master_switch_desc">Detect blocked words while typing locally with 100% privacy</string>
+    <string name="word_shield_engine_status_active">Word Shield engine active (Accessibility running)</string>
+    <string name="word_shield_engine_status_auto_ready">Ready to auto-enable on save (System privilege available)</string>
+    <string name="word_shield_engine_status_needs_manual">Manual Accessibility activation required • Tap to set up</string>
+    <string name="word_shield_engine_status_active_toast">Accessibility is active and Word Shield is running at full efficiency</string>
+    <string name="word_shield_engine_status_remote_active">Accessibility service is active on ward device</string>
+    <string name="word_shield_engine_status_remote_auto_ready">Ward device supports automatic activation on save</string>
+    <string name="word_shield_engine_status_remote_needs_manual">Enabling this will require manual Accessibility approval on ward device</string>
+    <string name="word_shield_remote_warning_a11y_qr">Notice: The ward device was provisioned via QR and does not support silent Accessibility activation. A notification will prompt the ward to enable it manually after saving.</string>
+    <string name="word_shield_words_header">Blocked Words</string>
+    <string name="word_shield_words_count">(%d)</string>
+    <string name="word_shield_toggle_visibility_cd">Show or hide words</string>
+    <string name="word_shield_add_word_hint">Add a word or paste multiple...</string>
+    <string name="word_shield_add_btn">Add</string>
+    <string name="word_shield_empty_list">List is empty — add the words you want to block</string>
+    <string name="word_shield_remove_word_cd">Remove word</string>
+    <string name="word_shield_reaction_header">Reaction upon Typing</string>
+    <string name="word_shield_reaction_erase_only">Erase Word Only</string>
+    <string name="word_shield_reaction_exit_only">Exit Application Only</string>
+    <string name="word_shield_reaction_exit_and_freeze">Exit &amp; Freeze Application</string>
+    <string name="word_shield_reaction_apply_fortress">Apply Custom Fortress</string>
+    <string name="word_shield_freeze_duration_label">Freeze Duration (Minutes)</string>
+    <string name="word_shield_freeze_range_error">Freeze duration must be between 1 and 1440 minutes</string>
+    <string name="word_shield_fortress_dropdown_label">Select Fortress</string>
+    <string name="word_shield_fortress_emergency_label">Emergency Fortress</string>
+    <string name="word_shield_save_btn">Save Changes</string>
+    <string name="word_shield_saved_toast">Word Shield settings saved successfully</string>
+    <string name="word_shield_save_failed_toast">Failed to save Word Shield settings</string>
 </resources>

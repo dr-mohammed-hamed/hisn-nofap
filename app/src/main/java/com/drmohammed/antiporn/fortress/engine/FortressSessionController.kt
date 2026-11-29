@@ -133,6 +133,45 @@ object FortressSessionController {
     }
 
     /**
+     * Atomically replaces the currently active Fortress session with a stricter [targetProfile],
+     * preserving at least the remaining duration of the prior session.
+     */
+    @Synchronized
+    fun escalateToStricterFortress(context: Context, targetProfile: FortressProfile): Long {
+        val appContext = context.applicationContext ?: context
+        migrateLegacyNapSessionIfNeeded(appContext)
+        return try {
+            val normalized = targetProfile.normalized()
+            val existing = getActiveSessionLocked(appContext)
+            val elapsedNow = elapsedProvider()
+            val wallNow = resolveWallNow(appContext)
+            val targetDurationMs = normalized.durationMinutes.toLong() * 60_000L
+            val effectiveDurationMs = maxOf(targetDurationMs, existing?.remainingMs ?: 0L)
+            val effectiveMinutes = ((effectiveDurationMs + 59_999L) / 60_000L).toInt().coerceAtLeast(normalized.durationMinutes)
+            val endElapsed = elapsedNow + effectiveDurationMs
+            val endWall = wallNow + effectiveDurationMs
+            val bootCount = bootCountProvider(appContext)
+
+            FortressSessionPrefsStore.saveSession(
+                appContext, normalized.id, normalized.name, normalized.isEmergency,
+                effectiveMinutes, elapsedNow, wallNow, endElapsed, endWall, bootCount
+            )
+            _activeSessionFlow.value = ActiveFortressSession(
+                normalized.id, normalized.name, normalized.isEmergency,
+                effectiveMinutes, elapsedNow, endElapsed, endWall, effectiveDurationMs
+            )
+            BlackBoxRecorder.recordCurfew(
+                appContext, "FORTRESS_ESCALATED", isSuccess = true,
+                details = "from=${existing?.fortressId ?: "none"}, to=${normalized.id}, emergency=${normalized.isEmergency}, mins=$effectiveMinutes"
+            )
+            endElapsed
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "escalateToStricterFortress failed")
+            0L
+        }
+    }
+
+    /**
      * Extends the currently active Fortress session by its own configured duration.
      * Returns the new `endElapsedMs`, or `0L` if no fortress is active.
      */

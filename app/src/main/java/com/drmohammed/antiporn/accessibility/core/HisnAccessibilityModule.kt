@@ -29,6 +29,12 @@ interface HisnAccessibilityModule {
 
     val requirementReason: AccessibilityRequirementReason
 
+    val ignoreOwnPackage: Boolean get() = true
+
+    val displayNameResId: Int? get() = null
+
+    val onboardingReasonResId: Int? get() = null
+
     fun isRequired(policy: DevicePolicyBundle, sdkInt: Int = Build.VERSION.SDK_INT): Boolean
 
     fun requiredEventTypes(foregroundPackage: String?): Int = 0

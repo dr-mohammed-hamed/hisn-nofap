@@ -13,11 +13,9 @@ object WaqfaInterceptor {
 
     private const val TAG = "AntiPorn_WaqfaInterceptor"
 
-    @Volatile
     private var lastInterceptionTime = 0L
-
-    @Volatile
     private var lastInterceptedPackage = ""
+    private val debounceLock = Any()
 
     private const val INTERCEPTION_DEBOUNCE_MS = 600L
 
@@ -65,7 +63,12 @@ object WaqfaInterceptor {
         }
 
         // 2. التحقق مما إذا كان التطبيق في فترة تهدئة وتجميد مؤقت
-        if (WaqfaCooldownStore.isPackageInCooldown(context, foregroundPackage)) {
+        if (com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.isFrozenByShield(
+                context,
+                com.drmohammed.antiporn.core.freeze.FreezeLeaseStore.SHIELD_WAQFA,
+                foregroundPackage
+            )
+        ) {
             Log.i(TAG, "Target $foregroundPackage is currently in cooldown. Forcing exit.")
             val appName = resolveAppLabel(context, foregroundPackage)
             WaqfaReactionExecutor.kickToHomeScreen(context)
@@ -87,13 +90,14 @@ object WaqfaInterceptor {
         }
 
         // 4. منع إطلاق نوافذ مكررة متتابعة في أجزاء من الثانية (Debounce Guard)
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (foregroundPackage == lastInterceptedPackage && (now - lastInterceptionTime < INTERCEPTION_DEBOUNCE_MS)) {
-            return
+        synchronized(debounceLock) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (foregroundPackage == lastInterceptedPackage && (now - lastInterceptionTime < INTERCEPTION_DEBOUNCE_MS)) {
+                return
+            }
+            lastInterceptedPackage = foregroundPackage
+            lastInterceptionTime = now
         }
-
-        lastInterceptedPackage = foregroundPackage
-        lastInterceptionTime = now
 
         // 5. إطلاق شاشة الاعتراض الكاملة فوراً وبأعلى أولوية
         val appName = resolveAppLabel(context, foregroundPackage)

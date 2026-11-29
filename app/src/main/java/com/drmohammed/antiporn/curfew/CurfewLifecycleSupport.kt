@@ -5,12 +5,11 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.UserManager
+import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
-import com.drmohammed.antiporn.pageshield.engine.PageShieldFreezeStore
 import com.drmohammed.antiporn.shields.BrowserShield
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
-import com.drmohammed.antiporn.waqfa.engine.WaqfaCooldownStore
 import timber.log.Timber
 
 /**
@@ -98,8 +97,7 @@ internal object CurfewLifecycleSupport {
                 false
             }
             else -> !policyState.unapprovedPackages.contains(pkg) &&
-                !WaqfaCooldownStore.isPackageInCooldown(context, pkg) &&
-                !PageShieldFreezeStore.isFrozen(context, pkg)
+                !AppFreezeLeaseManager.isTemporarilyFrozen(context, pkg)
         }
     }
 
@@ -113,8 +111,7 @@ internal object CurfewLifecycleSupport {
         if (!CurfewLifecycleHandler.isPackageInstalled(pm, pkg)) return false
         if (CurfewLifecycleHandler.isHighRiskOrBlacklistedForRelease(pkg, policyState.approvedPackages, policyState.customBlacklist)) return false
         if (policyState.unapprovedPackages.contains(pkg)) return false
-        if (WaqfaCooldownStore.isPackageInCooldown(context, pkg)) return false
-        if (PageShieldFreezeStore.isFrozen(context, pkg)) return false
+        if (AppFreezeLeaseManager.isTemporarilyFrozen(context, pkg)) return false
         if (!policyState.isZeroTrustActive) return true
 
         val isApproved = policyState.approvedPackages.contains(pkg)
@@ -148,8 +145,7 @@ internal object CurfewLifecycleSupport {
         val pkg = app.packageName
         if (CurfewLifecycleHandler.isHighRiskOrBlacklistedForRelease(pkg, policyState.approvedPackages, policyState.customBlacklist)) return false
         if (policyState.unapprovedPackages.contains(pkg)) return false
-        if (WaqfaCooldownStore.isPackageInCooldown(context, pkg)) return false
-        if (PageShieldFreezeStore.isFrozen(context, pkg)) return false
+        if (AppFreezeLeaseManager.isTemporarilyFrozen(context, pkg)) return false
         if (!policyState.isZeroTrustActive) return true
 
         val isImmune = immunePackages.contains(pkg) ||

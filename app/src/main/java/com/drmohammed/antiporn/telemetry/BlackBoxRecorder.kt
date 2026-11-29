@@ -46,6 +46,7 @@ object BlackBoxRecorder {
     const val TAG_A11Y = "A11Y"
     const val TAG_NETWORK = "NETWORK"
     const val TAG_PAGE_SHIELD = "PAGE_SHIELD"
+    const val TAG_WORD_SHIELD = "WORD_SHIELD"
 
     private const val HEALTH_PREFS_NAME = "antiporn_blackbox_health_prefs"
     private const val KEY_LAST_HEALTHY_SHIELD_CHECK_MS = "last_healthy_shield_check_ms"
@@ -243,6 +244,21 @@ object BlackBoxRecorder {
         error: String? = null
     ) {
         record(context, TAG_PAGE_SHIELD, action, isSuccess, executionTimeMs, error, details)
+    }
+
+    /**
+     * Records a Word Shield lifecycle or reaction event.
+     * Privacy invariant: [details] must NEVER contain user-typed text or matched blocked words.
+     */
+    fun recordWordShield(
+        context: Context,
+        action: String,
+        isSuccess: Boolean = true,
+        executionTimeMs: Long = 0L,
+        details: String? = null,
+        error: String? = null
+    ) {
+        record(context, TAG_WORD_SHIELD, action, isSuccess, executionTimeMs, error, details)
     }
 
     fun recordA11y(

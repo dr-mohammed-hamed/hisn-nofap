@@ -14,6 +14,7 @@ import com.drmohammed.antiporn.curfew.CurfewScheduler
 import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
+import com.drmohammed.antiporn.fortress.engine.FortressActivationCoordinator
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.ui.ProtectionUiState
@@ -28,8 +29,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -54,7 +53,6 @@ class HomeViewModel(
     private var isEnforcementOperationActive = false
     private val pendingToggleCallbacks = mutableListOf<(Boolean, String?) -> Unit>()
     private val refreshGeneration = AtomicLong(0L)
-    private val fortressMutationMutex = Mutex()
 
     init {
         observePolicy()
@@ -303,8 +301,7 @@ class HomeViewModel(
      */
     fun startFortress(profile: FortressProfile, onComplete: ((Boolean) -> Unit)? = null) =
         runFortressMutation(
-            precondition = { app -> !FortressSessionController.isFortressActive(app) },
-            mutation = { app -> FortressSessionController.startFortress(app, profile) },
+            mutation = { app -> FortressActivationCoordinator.startFortress(app, profile) },
             onComplete = onComplete
         )
 
@@ -313,33 +310,21 @@ class HomeViewModel(
      */
     fun extendActiveFortress(onComplete: ((Boolean) -> Unit)? = null) =
         runFortressMutation(
-            precondition = { app -> FortressSessionController.isFortressActive(app) },
-            mutation = { app -> FortressSessionController.extendActiveFortress(app) },
+            mutation = { app -> FortressActivationCoordinator.extendActiveFortress(app) },
             onComplete = onComplete
         )
 
     private fun runFortressMutation(
-        precondition: (Application) -> Boolean,
-        mutation: (Application) -> Long,
+        mutation: suspend (Application) -> Boolean,
         onComplete: ((Boolean) -> Unit)?
     ) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
-            fortressMutationMutex.withLock {
-                if (!ProtectionEngine.isDeviceOwner(app) || !precondition(app)) {
-                    withContext(Dispatchers.Main) { onComplete?.invoke(false) }
-                    return@launch
-                }
-                if (mutation(app) <= 0L) {
-                    withContext(Dispatchers.Main) { onComplete?.invoke(false) }
-                    return@launch
-                }
-                CurfewScheduler.scheduleFortressEndAlarm(app, FortressSessionController.getEndWall(app))
-                CurfewScheduler.scheduleNextAlarms(app)
-                CurfewEnforcer.syncBlockState(app)
+            val success = mutation(app)
+            if (success) {
                 tickNap()
-                withContext(Dispatchers.Main) { onComplete?.invoke(true) }
             }
+            withContext(Dispatchers.Main) { onComplete?.invoke(success) }
         }
     }
 

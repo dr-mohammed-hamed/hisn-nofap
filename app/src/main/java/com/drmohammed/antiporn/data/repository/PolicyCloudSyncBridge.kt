@@ -369,6 +369,8 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.waqfaConfig != current.waqfaConfig ||
             cloudPolicy.pageShieldConfig != current.pageShieldConfig ||
             cloudPolicy.selfControlPageShieldAllowed != current.selfControlPageShieldAllowed ||
+            cloudPolicy.wordShieldConfig != current.wordShieldConfig ||
+            cloudPolicy.selfControlWordShieldAllowed != current.selfControlWordShieldAllowed ||
             cloudPolicy.selfControlFortressesAllowed != current.selfControlFortressesAllowed ||
             cloudPolicy.selfControlFortressUnlockAllowed != current.selfControlFortressUnlockAllowed ||
             cloudPolicy.selfControlOtherSettingsAllowed != current.selfControlOtherSettingsAllowed ||

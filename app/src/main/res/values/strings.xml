@@ -1525,6 +1525,10 @@
     <string name="page_shield_notif_frozen_msg">تم تجميد %1$s لمدة %2$d دقيقة بسبب محاولة دخول صفحة محظورة</string>
     <string name="page_shield_notif_unfrozen_title">انتهت فترة تجميد التطبيق</string>
     <string name="page_shield_notif_unfrozen_msg">تم رفع التجميد عن %1$s وأصبح جاهزاً للاستخدام</string>
+    <string name="word_shield_notif_frozen_title">تم تجميد التطبيق مؤقتاً</string>
+    <string name="word_shield_notif_frozen_msg">تم تجميد %1$s لمدة %2$d دقيقة بواسطة درع الكلمات</string>
+    <string name="word_shield_notif_unfrozen_title">انتهت فترة تجميد التطبيق</string>
+    <string name="word_shield_notif_unfrozen_msg">تم رفع التجميد عن %1$s وأصبح جاهزاً للاستخدام</string>
     <string name="page_shield_save_btn">حفظ التغييرات</string>
     <string name="page_shield_saved_toast">تم حفظ إعدادات درع الصفحات بنجاح</string>
     <string name="page_shield_save_failed_toast">فشل حفظ إعدادات درع الصفحات</string>
@@ -1539,6 +1543,7 @@
     <string name="feature_name_page_shield">درع الصفحات</string>
     <string name="feature_name_waqfa">نظام «وَقْفَة»</string>
     <string name="feature_name_vision_ai">حارس غض البصر (الذكاء الاصطناعي)</string>
+    <string name="feature_name_word_shield">درع الكلمات</string>
     <string name="feature_name_custom_shield">الدرع المخصص</string>
     <string name="list_separator">، </string>
     <string name="notif_remote_a11y_required_title">يلزم تفعيل خدمة الوصول للحماية</string>
@@ -1562,6 +1567,7 @@
     <string name="a11y_onboarding_reason_page_shield">لحجب مقاطع Shorts والريلز فور ظهورها داخل التطبيقات، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
     <string name="a11y_onboarding_reason_waqfa">لتشغيل نظام «وَقْفَة» بالوضع الفوري السريع (0ms) واعتراض التطبيقات لحظة فتحها، يحتاج تطبيق «الحِصْن» إلى خدمة إمكانية الوصول.</string>
     <string name="a11y_onboarding_reason_vision_ai">لتشغيل «حارس غض البصر» بالذكاء الاصطناعي وفحص الشاشة تلقائياً على هذا الإصدار من أندرويد، يحتاج تطبيق «الحِصْن» إلى خدمة إمكانية الوصول.</string>
+    <string name="a11y_onboarding_reason_word_shield">لحجب الكلمات والعبارات المحظورة فور كتابتها في المتصفحات والتطبيقات، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
     <string name="a11y_onboarding_reason_custom_shield">لتشغيل «الدرع المخصص» وحماية القواعد التي تم ضبطها فورياً، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
     <string name="a11y_onboarding_reason_guardian">قام مشرفك بتفعيل درع حماية يتطلب تشغيل خدمة إمكانية الوصول لتطبيق «الحِصْن» ليعمل بشكل كامل على جهازك.</string>
     <string name="a11y_onboarding_reason_general">لتشغيل دروع الحماية الفورية المفعّلة بكفاءة تامة، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
@@ -1933,4 +1939,43 @@
     <string name="self_control_perm_other_settings">إعدادات إضافية</string>
     <string name="self_control_perm_other_settings_desc">السماح للمكفول بتعديل قفل التاريخ والوقت، المنطقة الزمنية، مسح البيانات، وقطع الإنترنت</string>
     <string name="fortress_meta_separator" translatable="false">•</string>
+
+    <!-- Word Shield (درع الكلمات) -->
+    <string name="word_shield_title">درع الكلمات</string>
+    <string name="word_shield_guardian_card_title">درع الكلمات (عن بُعد)</string>
+    <string name="self_control_tile_word_shield_title">درع الكلمات</string>
+    <string name="self_control_perm_word_shield">تعديل إعدادات درع الكلمات</string>
+    <string name="self_control_perm_word_shield_desc">السماح للمكفول بإضافة أو حذف الكلمات وتفعيل أو إيقاف درع الكلمات</string>
+    <string name="word_shield_active_desc">نشط لحظر %d كلمة</string>
+    <string name="word_shield_master_switch">تفعيل درع الكلمات</string>
+    <string name="word_shield_master_switch_desc">رصد الكلمات المحظورة أثناء الكتابة محلياً بخصوصية تامة 100%</string>
+    <string name="word_shield_engine_status_active">محرك درع الكلمات نشط (خدمة الوصول تعمل)</string>
+    <string name="word_shield_engine_status_auto_ready">جاهز للتفعيل التلقائي فور الحفظ (صلاحية النظام متوفرة)</string>
+    <string name="word_shield_engine_status_needs_manual">يلزم تفعيل خدمة الوصول يدوياً • اضغط للإعداد</string>
+    <string name="word_shield_engine_status_active_toast">خدمة الوصول نشطة ودرع الكلمات يعمل بأعلى كفاءة</string>
+    <string name="word_shield_engine_status_remote_active">خدمة الوصول نشطة على جهاز المكفول</string>
+    <string name="word_shield_engine_status_remote_auto_ready">جهاز المكفول يدعم التفعيل التلقائي عند الحفظ</string>
+    <string name="word_shield_engine_status_remote_needs_manual">سيتطلب تفعيله موافقة يدوية لخدمة الوصول على جهاز المكفول</string>
+    <string name="word_shield_remote_warning_a11y_qr">تنبيه: جهاز المكفول مُفعّل عبر QR ولا يدعم التفعيل الصامت لخدمة الوصول. سيصل إشعار للمكفول لتفعيل الخدمة يدوياً بعد الحفظ.</string>
+    <string name="word_shield_words_header">الكلمات المحظورة</string>
+    <string name="word_shield_words_count">(%d)</string>
+    <string name="word_shield_toggle_visibility_cd">إظهار أو إخفاء الكلمات</string>
+    <string name="word_shield_add_word_hint">أضف كلمة أو الصق عدة كلمات...</string>
+    <string name="word_shield_add_btn">إضافة</string>
+    <string name="word_shield_empty_list">القائمة فارغة — أضف الكلمات التي تريد حظرها</string>
+    <string name="word_shield_remove_word_cd">حذف الكلمة</string>
+    <string name="word_shield_masked_placeholder" translatable="false">••••••</string>
+    <string name="word_shield_reaction_header">رد الفعل عند الكتابة</string>
+    <string name="word_shield_reaction_erase_only">مسح الكلمة فقط</string>
+    <string name="word_shield_reaction_exit_only">الخروج من التطبيق فقط</string>
+    <string name="word_shield_reaction_exit_and_freeze">الخروج من التطبيق وتجميده</string>
+    <string name="word_shield_reaction_apply_fortress">تطبيق حصن مخصص</string>
+    <string name="word_shield_freeze_duration_label">مدة التجميد (بالدقائق)</string>
+    <string name="word_shield_freeze_duration_hint" translatable="false">5</string>
+    <string name="word_shield_freeze_range_error">مدة التجميد يجب أن تكون بين 1 و 1440 دقيقة</string>
+    <string name="word_shield_fortress_dropdown_label">اختر الحصن</string>
+    <string name="word_shield_fortress_emergency_label">حصن الطوارئ</string>
+    <string name="word_shield_save_btn">حفظ التغييرات</string>
+    <string name="word_shield_saved_toast">تم حفظ إعدادات درع الكلمات بنجاح</string>
+    <string name="word_shield_save_failed_toast">فشل حفظ إعدادات درع الكلمات</string>
 </resources>

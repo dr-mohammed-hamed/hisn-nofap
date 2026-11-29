@@ -17,6 +17,7 @@ enum class AccessibilityRequirementReason {
     PAGE_SHIELD,
     WAQFA_INSTANT,
     VISION_AI,
+    WORD_SHIELD,
     CUSTOM_SHIELD
 }
 
@@ -62,6 +63,9 @@ object AccessibilityPolicyCoordinator {
         val reasons = mutableSetOf<AccessibilityRequirementReason>()
         if (policy.pageShieldConfig.isEnabled && policy.pageShieldConfig.getTargetPackages().isNotEmpty()) {
             reasons.add(AccessibilityRequirementReason.PAGE_SHIELD)
+        }
+        if (policy.wordShieldConfig.isEffectivelyActive()) {
+            reasons.add(AccessibilityRequirementReason.WORD_SHIELD)
         }
         if (policy.waqfaConfig.isEnabled &&
             policy.waqfaConfig.targetPackages.isNotEmpty() &&

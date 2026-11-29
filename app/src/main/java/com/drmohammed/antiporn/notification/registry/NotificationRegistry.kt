@@ -126,6 +126,12 @@ object NotificationRegistry {
     /** Page Shield unfreeze event notification ID. */
     const val EVENT_PAGE_SHIELD_UNFROZEN_ID = 9002
 
+    /** Word Shield freeze started event notification ID. */
+    const val EVENT_WORD_SHIELD_FROZEN_ID = 9003
+
+    /** Word Shield unfreeze event notification ID. */
+    const val EVENT_WORD_SHIELD_UNFROZEN_ID = 9004
+
     /** Ongoing notification shown while Banking Cloak temporarily pauses Accessibility. */
     const val EVENT_BANKING_CLOAK_ACTIVE_ID = 9101
 

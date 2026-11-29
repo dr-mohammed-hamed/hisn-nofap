@@ -123,6 +123,7 @@ val appModule = module {
     viewModel { WaqfaGateViewModel(androidApplication(), get(), get()) }
     viewModel { WaqfaSettingsViewModel(androidApplication(), get(), get()) }
     viewModel { com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsViewModel(androidApplication(), get()) }
+    viewModel { com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsViewModel(androidApplication(), get()) }
 
     // Background Workers
     worker { (workerParams: WorkerParameters) ->

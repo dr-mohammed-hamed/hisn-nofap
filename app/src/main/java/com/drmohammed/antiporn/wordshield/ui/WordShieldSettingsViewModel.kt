@@ -1,0 +1,302 @@
+package com.drmohammed.antiporn.wordshield.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
+import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
+import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.data.repository.AccountabilityRepository
+import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
+import com.drmohammed.antiporn.fortress.model.FortressProfile
+import com.drmohammed.antiporn.wordshield.engine.WordShieldAccessibilityModule
+import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
+import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import timber.log.Timber
+
+sealed class WordShieldSettingsEvent {
+    data class SaveSucceeded(
+        val updatedPolicy: DevicePolicyBundle?,
+        val reconcileResult: AccessibilityReconcileResult?,
+        val isRemote: Boolean
+    ) : WordShieldSettingsEvent()
+
+    data object SaveFailed : WordShieldSettingsEvent()
+}
+
+data class WordShieldSettingsUiState(
+    val config: WordShieldConfig = WordShieldConfig(),
+    val availableFortresses: List<FortressProfile> = listOf(FortressProfile.defaultEmergency()),
+    val areWordsVisible: Boolean = true,
+    val isRemote: Boolean = false,
+    val wardId: String? = null,
+    val isLoading: Boolean = false,
+    val isSaved: Boolean = false,
+    val errorMessage: String? = null,
+    val isAccessibilityActive: Boolean = false,
+    val canWriteSecureSettings: Boolean = false,
+    val wardHasAccessibilityService: Boolean? = null,
+    val wardCanWriteSecureSettings: Boolean? = null,
+    val lastReconcileResult: AccessibilityReconcileResult? = null
+)
+
+class WordShieldSettingsViewModel(
+    application: Application,
+    private val policyRepository: PolicyRepository = PolicyRepository.getInstance(application)
+) : AndroidViewModel(application) {
+
+    private val _uiState = MutableStateFlow(WordShieldSettingsUiState())
+    val uiState: StateFlow<WordShieldSettingsUiState> = _uiState.asStateFlow()
+
+    private val _events = Channel<WordShieldSettingsEvent>(Channel.BUFFERED)
+    val events: Flow<WordShieldSettingsEvent> = _events.receiveAsFlow()
+
+    private var initialPolicy: DevicePolicyBundle? = null
+    private var isInitialized = false
+
+    fun initialize(
+        isRemote: Boolean,
+        wardId: String?,
+        handoffToken: String? = null,
+        policyJson: String? = null
+    ) {
+        if (isInitialized) {
+            if (!isRemote) refreshEngineStatus()
+            return
+        }
+        isInitialized = true
+
+        val cachedPolicy = RemotePolicyHandoffCache.get(handoffToken)
+        val parsedJsonPolicy = if (cachedPolicy == null && !policyJson.isNullOrBlank()) {
+            DevicePolicyBundle.fromJsonOrNull(policyJson).also {
+                if (it == null) {
+                    Timber.tag(TAG).w("Failed parsing policyJson for WordShield; falling back to local")
+                }
+            }
+        } else {
+            null
+        }
+        val policy = cachedPolicy ?: parsedJsonPolicy ?: if (isRemote) {
+            Timber.tag(TAG).e("Missing remote policy handoff for wardId=%s; refusing local policy fallback", wardId)
+            _uiState.update { it.copy(isRemote = true, wardId = wardId) }
+            _events.trySend(WordShieldSettingsEvent.SaveFailed)
+            return
+        } else {
+            policyRepository.getCurrentPolicy()
+        }
+
+        initialPolicy = policy
+        val fortresses = policy.fortressesConfig.getAllOrdered()
+        val normalizedConfig = policy.wordShieldConfig.normalized()
+
+        _uiState.update {
+            it.copy(
+                config = normalizedConfig,
+                availableFortresses = fortresses,
+                isRemote = isRemote,
+                wardId = wardId,
+                wardHasAccessibilityService = policy.wardHasAccessibilityService,
+                wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings
+            )
+        }
+
+        if (!isRemote) {
+            refreshEngineStatus()
+        }
+    }
+
+    fun refreshEngineStatus() {
+        if (_uiState.value.isRemote) return
+        val app = getApplication<Application>()
+        val isActive = HisnAccessibilityService.instance != null ||
+            AccessibilitySelfActivator.isServiceEnabledInSettings(app)
+        val canWrite = AccessibilitySelfActivator.canWriteSecureSettings(app)
+
+        _uiState.update {
+            it.copy(
+                isAccessibilityActive = isActive,
+                canWriteSecureSettings = canWrite
+            )
+        }
+    }
+
+    fun setMasterEnabled(enabled: Boolean) {
+        _uiState.update {
+            it.copy(config = it.config.copy(isEnabled = enabled))
+        }
+    }
+
+    fun addWords(rawInput: String) {
+        if (rawInput.isBlank()) return
+        val parsed = rawInput.split('\n', '\r', ',', '،')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (parsed.isEmpty()) return
+
+        _uiState.update { current ->
+            val combined = current.config.blockedWords + parsed
+            current.copy(config = current.config.copy(blockedWords = combined).normalized())
+        }
+    }
+
+    fun removeWord(word: String) {
+        _uiState.update { current ->
+            val updated = current.config.blockedWords.filterNot { it == word }
+            current.copy(config = current.config.copy(blockedWords = updated))
+        }
+    }
+
+    fun toggleWordsVisibility() {
+        _uiState.update { it.copy(areWordsVisible = !it.areWordsVisible) }
+    }
+
+    fun setReaction(reaction: WordShieldReaction) {
+        _uiState.update { current ->
+            current.copy(config = current.config.copy(reaction = reaction))
+        }
+    }
+
+    fun setFreezeDurationMinutes(minutes: Int) {
+        val coerced = minutes.coerceIn(WordShieldConfig.MIN_FREEZE_MINUTES, WordShieldConfig.MAX_FREEZE_MINUTES)
+        _uiState.update { current ->
+            current.copy(config = current.config.copy(freezeDurationMinutes = coerced))
+        }
+    }
+
+    fun setTargetFortressId(fortressId: String?) {
+        val clean = fortressId?.trim()?.takeIf { it.isNotEmpty() }
+        _uiState.update { current ->
+            current.copy(config = current.config.copy(targetFortressId = clean))
+        }
+    }
+
+    fun saveSettings(onComplete: ((Boolean, DevicePolicyBundle?, AccessibilityReconcileResult?) -> Unit)? = null) {
+        if (_uiState.value.isLoading) {
+            onComplete?.invoke(false, null, null)
+            return
+        }
+        val state = _uiState.value
+        val normalizedConfig = state.config.normalized()
+        _uiState.update { it.copy(isLoading = true, errorMessage = null, lastReconcileResult = null) }
+
+        viewModelScope.launch {
+            try {
+                val app = getApplication<Application>()
+                if (state.isRemote) {
+                    val (pushed, fallbackUpdated) = withContext(Dispatchers.IO + NonCancellable) {
+                        val base = initialPolicy ?: policyRepository.getCurrentPolicy()
+                        val ward = state.wardId
+                        val remoteResult = if (!ward.isNullOrBlank()) {
+                            val accRepo = AccountabilityRepository.getInstance(app)
+                            policyRepository.mergeAndPushRemotePolicyPatch(
+                                wardUid = ward,
+                                fallbackPolicy = base,
+                                guardianUidFallback = accRepo.getCachedUid(),
+                                guardianNameFallback = accRepo.getMyDisplayName()
+                            ) { latest ->
+                                latest.copy(
+                                    wordShieldConfig = normalizedConfig,
+                                    version = latest.version + 1,
+                                    updatedAt = TrustedTimeProvider.currentTimeMillis(app)
+                                )
+                            }
+                        } else {
+                            Timber.tag(TAG).e("Cannot push remote WordShield policy: wardId is null or blank")
+                            null
+                        }
+                        remoteResult to base.copy(wordShieldConfig = normalizedConfig)
+                    }
+                    val success = pushed != null
+                    val effectiveUpdated = pushed ?: fallbackUpdated
+                    _uiState.update { it.copy(isLoading = false, isSaved = success) }
+                    if (success) {
+                        _events.send(
+                            WordShieldSettingsEvent.SaveSucceeded(
+                                updatedPolicy = effectiveUpdated,
+                                reconcileResult = null,
+                                isRemote = true
+                            )
+                        )
+                    } else {
+                        _events.send(WordShieldSettingsEvent.SaveFailed)
+                    }
+                    onComplete?.invoke(success, effectiveUpdated, null)
+                } else {
+                    val resultTriple = withContext(Dispatchers.IO + NonCancellable) {
+                        val wasA11yActiveBeforeSave = HisnAccessibilityService.instance != null ||
+                            AccessibilitySelfActivator.isServiceEnabledInSettings(app)
+
+                        val savedPolicy = policyRepository.mergeAndSaveSelfPolicyPatch { latest ->
+                            latest.copy(wordShieldConfig = normalizedConfig)
+                        }
+                        val success = savedPolicy != null
+                        val updatedPolicy = savedPolicy ?: policyRepository.getCurrentPolicy()
+                            .copy(wordShieldConfig = normalizedConfig)
+                        var reconcileResult: AccessibilityReconcileResult? = null
+                        if (success) {
+                            WordShieldAccessibilityModule.getInstance().onPolicyUpdated(updatedPolicy)
+                            val rawReconcile = AccessibilityPolicyCoordinator.reconcile(app, updatedPolicy)
+                            reconcileResult = if (!wasA11yActiveBeforeSave && rawReconcile is AccessibilityReconcileResult.AlreadyActive) {
+                                AccessibilityReconcileResult.EnabledSilently
+                            } else {
+                                rawReconcile
+                            }
+                        }
+                        Triple(success, updatedPolicy, reconcileResult)
+                    }
+
+                    val (success, updatedPolicy, reconcileResult) = resultTriple
+                    if (success) {
+                        refreshEngineStatus()
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                isSaved = true,
+                                lastReconcileResult = reconcileResult
+                            )
+                        }
+                        _events.send(
+                            WordShieldSettingsEvent.SaveSucceeded(
+                                updatedPolicy = updatedPolicy,
+                                reconcileResult = reconcileResult,
+                                isRemote = false
+                            )
+                        )
+                    } else {
+                        val failedMsg = app.getString(R.string.word_shield_save_failed_toast)
+                        _uiState.update { it.copy(isLoading = false, errorMessage = failedMsg) }
+                        _events.send(WordShieldSettingsEvent.SaveFailed)
+                    }
+                    onComplete?.invoke(success, updatedPolicy, reconcileResult)
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Error saving WordShield settings")
+                _uiState.update { it.copy(isLoading = false, errorMessage = e.message) }
+                _events.send(WordShieldSettingsEvent.SaveFailed)
+                onComplete?.invoke(false, null, null)
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "AntiPorn_WordShieldVM"
+    }
+}

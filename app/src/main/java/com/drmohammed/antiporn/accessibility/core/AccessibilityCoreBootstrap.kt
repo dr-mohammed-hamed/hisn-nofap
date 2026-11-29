@@ -5,6 +5,7 @@ import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.pageshield.engine.PageShieldAccessibilityHook
+import com.drmohammed.antiporn.wordshield.engine.WordShieldAccessibilityModule
 import timber.log.Timber
 
 /**
@@ -40,6 +41,7 @@ object AccessibilityCoreBootstrap {
         synchronized(registrationLock) {
             if (!modulesRegistered) {
                 AccessibilityModuleRegistry.register(PageShieldAccessibilityHook.getInstance())
+                AccessibilityModuleRegistry.register(WordShieldAccessibilityModule.getInstance())
                 modulesRegistered = true
             }
         }

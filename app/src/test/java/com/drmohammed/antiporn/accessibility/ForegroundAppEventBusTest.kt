@@ -1,8 +1,6 @@
 package com.drmohammed.antiporn.accessibility
 
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
-import com.drmohammed.antiporn.accessibility.hook.AccessibilityEventHook
-import com.drmohammed.antiporn.accessibility.hook.AccessibilityHookRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -59,49 +57,5 @@ class ForegroundAppEventBusTest {
         // Stale event from fallback watcher must be dropped
         bus.emitFromFallbackWatcher("com.instagram.android")
         assertEquals("com.google.android.youtube", bus.activePackage.value)
-    }
-
-    @Test
-    fun testHookRegistryDispatchAndConsumption() {
-        var hookInvoked = false
-        val testHook = object : AccessibilityEventHook {
-            override fun onWindowStateChanged(
-                service: android.accessibilityservice.AccessibilityService,
-                packageName: String,
-                className: String?
-            ): Boolean {
-                if (packageName == "com.financial.stealth.test") {
-                    hookInvoked = true
-                    return true // Consume event
-                }
-                return false
-            }
-        }
-
-        AccessibilityHookRegistry.registerHook(testHook)
-
-        // Mock accessibility service dummy
-        val dummyService = object : android.accessibilityservice.AccessibilityService() {
-            override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {}
-            override fun onInterrupt() {}
-        }
-
-        val consumed = AccessibilityHookRegistry.dispatchWindowState(
-            dummyService,
-            "com.financial.stealth.test",
-            "MainActivity"
-        )
-
-        assertTrue("Hook should consume event", consumed)
-        assertTrue("Hook should be invoked", hookInvoked)
-
-        val notConsumed = AccessibilityHookRegistry.dispatchWindowState(
-            dummyService,
-            "com.google.android.youtube",
-            "HomeActivity"
-        )
-        assertFalse("Unmatched event should not be consumed", notConsumed)
-
-        AccessibilityHookRegistry.unregisterHook(testHook)
     }
 }

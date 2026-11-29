@@ -73,10 +73,18 @@ class GuardianControlActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            val updatedJson = result.data?.getStringExtra(FortressesListActivity.EXTRA_UPDATED_POLICY_JSON)
-                ?: result.data?.getStringExtra(GuardianSelfControlSettingsActivity.EXTRA_POLICY_JSON)
-            updatedJson?.let { DevicePolicyBundle.fromJsonOrNull(it) }?.let { parsed ->
-                viewModel.applyUpdatedPolicyFromSubScreen(parsed)
+            val handoffToken = result.data?.getStringExtra(
+                com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN
+            )
+            val handoffPolicy = com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache.get(handoffToken)
+            if (handoffPolicy != null) {
+                viewModel.applyUpdatedPolicyFromSubScreen(handoffPolicy)
+            } else {
+                val updatedJson = result.data?.getStringExtra(FortressesListActivity.EXTRA_UPDATED_POLICY_JSON)
+                    ?: result.data?.getStringExtra(GuardianSelfControlSettingsActivity.EXTRA_POLICY_JSON)
+                updatedJson?.let { DevicePolicyBundle.fromJsonOrNull(it) }?.let { parsed ->
+                    viewModel.applyUpdatedPolicyFromSubScreen(parsed)
+                }
             }
             viewModel.loadWardPolicy()
         }

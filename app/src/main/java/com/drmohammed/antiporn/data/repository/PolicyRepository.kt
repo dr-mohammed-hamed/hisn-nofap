@@ -514,6 +514,7 @@ class PolicyRepository(
                         selfControlAppsAllowed = current.selfControlAppsAllowed,
                         selfControlWaqfaAllowed = current.selfControlWaqfaAllowed,
                         selfControlPageShieldAllowed = current.selfControlPageShieldAllowed,
+                        selfControlWordShieldAllowed = current.selfControlWordShieldAllowed,
                         selfControlNewAppsAllowed = current.selfControlNewAppsAllowed,
                         selfControlFortressesAllowed = current.selfControlFortressesAllowed,
                         selfControlFortressUnlockAllowed = current.selfControlFortressUnlockAllowed,
@@ -528,6 +529,7 @@ class PolicyRepository(
                     val now = TrustedTimeProvider.currentTimeMillis(appContext)
                     val newPolicy = sanitized.copy(
                         fortressesConfig = sanitized.fortressesConfig.normalized(),
+                        wordShieldConfig = sanitized.wordShieldConfig.normalized(),
                         guardianPolicySnapshot = if (isSupervised) (current.guardianPolicySnapshot ?: current.toJson()) else null,
                         lastSelfModifiedAt = if (isSupervised) now else null,
                         version = current.version + 1,
@@ -694,6 +696,9 @@ class PolicyRepository(
         }
         if (!current.selfControlPageShieldAllowed) {
             sanitized = sanitized.copy(pageShieldConfig = current.pageShieldConfig)
+        }
+        if (!current.selfControlWordShieldAllowed) {
+            sanitized = sanitized.copy(wordShieldConfig = current.wordShieldConfig)
         }
         if (!current.selfControlNewAppsAllowed) {
             sanitized = sanitized.copy(lockNewInstallsUntilApproved = current.lockNewInstallsUntilApproved)

@@ -442,6 +442,7 @@ class SelfControlViewModel(
                 timeZoneId = pick(latest.timeZoneId, baseline.timeZoneId, draft.timeZoneId),
                 waqfaConfig = pick(latest.waqfaConfig, baseline.waqfaConfig, draft.waqfaConfig),
                 pageShieldConfig = pick(latest.pageShieldConfig, baseline.pageShieldConfig, draft.pageShieldConfig),
+                wordShieldConfig = pick(latest.wordShieldConfig, baseline.wordShieldConfig, draft.wordShieldConfig),
                 fortressesConfig = pick(latest.fortressesConfig, baseline.fortressesConfig, draft.fortressesConfig)
             )
         }

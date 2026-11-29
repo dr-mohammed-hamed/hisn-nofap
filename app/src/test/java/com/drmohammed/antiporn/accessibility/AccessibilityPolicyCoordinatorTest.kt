@@ -440,4 +440,27 @@ class AccessibilityPolicyCoordinatorTest {
 
         assertEquals(listOf(false), recordedTamperFlags)
     }
+
+    @Test
+    fun wordShield_requiresAccessibilityOnlyWhenEffectivelyActive() {
+        val disabled = DevicePolicyBundle.defaultPolicy().copy(
+            wordShieldConfig = com.drmohammed.antiporn.wordshield.model.WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("   ", "")
+            )
+        )
+        assertFalse(AccessibilityPolicyCoordinator.isAccessibilityRequired(disabled, sdkInt = 34))
+
+        val active = DevicePolicyBundle.defaultPolicy().copy(
+            wordShieldConfig = com.drmohammed.antiporn.wordshield.model.WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("testword")
+            )
+        )
+        assertTrue(AccessibilityPolicyCoordinator.isAccessibilityRequired(active, sdkInt = 34))
+        assertTrue(
+            AccessibilityPolicyCoordinator.getRequiredReasons(active, sdkInt = 34)
+                .contains(AccessibilityRequirementReason.WORD_SHIELD)
+        )
+    }
 }

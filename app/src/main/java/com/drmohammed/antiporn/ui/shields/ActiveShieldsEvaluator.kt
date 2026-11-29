@@ -199,6 +199,21 @@ object ActiveShieldsEvaluator {
             )
         }
 
+        // 9. Word Shield (درع الكلمات)
+        if (shouldIncludeWordShield(policy, isA11yActive)) {
+            val wordCount = policy?.wordShieldConfig?.blockedWords?.size ?: 0
+            val desc = context.getString(R.string.word_shield_active_desc, wordCount)
+            activeList.add(
+                ActiveShieldInfo(
+                    id = "word_shield",
+                    title = context.getString(R.string.word_shield_title),
+                    description = desc,
+                    iconRes = R.drawable.ic_shield_word,
+                    badgeText = badgeText
+                )
+            )
+        }
+
         return activeList
     }
 
@@ -213,6 +228,11 @@ object ActiveShieldsEvaluator {
     ): Boolean = policy?.pageShieldConfig?.isEnabled == true &&
         policy.pageShieldConfig.getTargetPackages().isNotEmpty() &&
         isA11yActive
+
+    internal fun shouldIncludeWordShield(
+        policy: DevicePolicyBundle?,
+        isA11yActive: Boolean
+    ): Boolean = policy?.wordShieldConfig?.isEffectivelyActive() == true && isA11yActive
 
     /**
      * Determines whether the given host is an exact known adult-filtering DNS preset.

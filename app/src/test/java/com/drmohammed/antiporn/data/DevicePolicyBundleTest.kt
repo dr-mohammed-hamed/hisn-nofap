@@ -373,6 +373,7 @@ class DevicePolicyBundleTest {
         assertTrue(defaultBundle.selfControlAppsAllowed)
         assertTrue(defaultBundle.selfControlWaqfaAllowed)
         assertTrue(defaultBundle.selfControlPageShieldAllowed)
+        assertTrue(defaultBundle.selfControlWordShieldAllowed)
         assertTrue(defaultBundle.selfControlNewAppsAllowed)
         assertTrue(defaultBundle.selfControlFortressesAllowed)
         assertTrue(defaultBundle.selfControlFortressUnlockAllowed)
@@ -385,6 +386,7 @@ class DevicePolicyBundleTest {
         assertTrue(emptyJsonBundle.selfControlAppsAllowed)
         assertTrue(emptyJsonBundle.selfControlWaqfaAllowed)
         assertTrue(emptyJsonBundle.selfControlPageShieldAllowed)
+        assertTrue(emptyJsonBundle.selfControlWordShieldAllowed)
         assertTrue(emptyJsonBundle.selfControlNewAppsAllowed)
         assertTrue(emptyJsonBundle.selfControlFortressesAllowed)
         assertTrue(emptyJsonBundle.selfControlFortressUnlockAllowed)
@@ -397,6 +399,7 @@ class DevicePolicyBundleTest {
         assertTrue(emptyMapBundle.selfControlAppsAllowed)
         assertTrue(emptyMapBundle.selfControlWaqfaAllowed)
         assertTrue(emptyMapBundle.selfControlPageShieldAllowed)
+        assertTrue(emptyMapBundle.selfControlWordShieldAllowed)
         assertTrue(emptyMapBundle.selfControlNewAppsAllowed)
         assertTrue(emptyMapBundle.selfControlFortressesAllowed)
         assertTrue(emptyMapBundle.selfControlFortressUnlockAllowed)
@@ -409,6 +412,7 @@ class DevicePolicyBundleTest {
                 "selfControlAppsAllowed": false,
                 "selfControlWaqfaAllowed": false,
                 "selfControlPageShieldAllowed": false,
+                "selfControlWordShieldAllowed": false,
                 "selfControlNewAppsAllowed": false,
                 "selfControlFortressesAllowed": false,
                 "selfControlFortressUnlockAllowed": false,
@@ -421,6 +425,7 @@ class DevicePolicyBundleTest {
         assertFalse(parsedJson.selfControlAppsAllowed)
         assertFalse(parsedJson.selfControlWaqfaAllowed)
         assertFalse(parsedJson.selfControlPageShieldAllowed)
+        assertFalse(parsedJson.selfControlWordShieldAllowed)
         assertFalse(parsedJson.selfControlNewAppsAllowed)
         assertFalse(parsedJson.selfControlFortressesAllowed)
         assertFalse(parsedJson.selfControlFortressUnlockAllowed)
@@ -432,6 +437,7 @@ class DevicePolicyBundleTest {
         assertEquals(parsedJson.selfControlAppsAllowed, roundtrip.selfControlAppsAllowed)
         assertEquals(parsedJson.selfControlWaqfaAllowed, roundtrip.selfControlWaqfaAllowed)
         assertEquals(parsedJson.selfControlPageShieldAllowed, roundtrip.selfControlPageShieldAllowed)
+        assertEquals(parsedJson.selfControlWordShieldAllowed, roundtrip.selfControlWordShieldAllowed)
         assertEquals(parsedJson.selfControlNewAppsAllowed, roundtrip.selfControlNewAppsAllowed)
         assertEquals(parsedJson.selfControlFortressesAllowed, roundtrip.selfControlFortressesAllowed)
         assertEquals(parsedJson.selfControlFortressUnlockAllowed, roundtrip.selfControlFortressUnlockAllowed)
@@ -444,6 +450,7 @@ class DevicePolicyBundleTest {
         assertEquals(parsedJson.selfControlAppsAllowed, fromMap.selfControlAppsAllowed)
         assertEquals(parsedJson.selfControlWaqfaAllowed, fromMap.selfControlWaqfaAllowed)
         assertEquals(parsedJson.selfControlPageShieldAllowed, fromMap.selfControlPageShieldAllowed)
+        assertEquals(parsedJson.selfControlWordShieldAllowed, fromMap.selfControlWordShieldAllowed)
         assertEquals(parsedJson.selfControlNewAppsAllowed, fromMap.selfControlNewAppsAllowed)
         assertEquals(parsedJson.selfControlFortressesAllowed, fromMap.selfControlFortressesAllowed)
         assertEquals(parsedJson.selfControlFortressUnlockAllowed, fromMap.selfControlFortressUnlockAllowed)
@@ -748,6 +755,7 @@ class DevicePolicyBundleTest {
             DevicePolicyBundle().copy(selfControlWaqfaAllowed = false),
             DevicePolicyBundle().copy(selfControlNewAppsAllowed = false),
             DevicePolicyBundle().copy(selfControlPageShieldAllowed = false),
+            DevicePolicyBundle().copy(selfControlWordShieldAllowed = false),
             DevicePolicyBundle().copy(selfControlFortressesAllowed = false),
             DevicePolicyBundle().copy(selfControlFortressUnlockAllowed = false),
             DevicePolicyBundle().copy(selfControlOtherSettingsAllowed = false)
@@ -769,6 +777,7 @@ class DevicePolicyBundleTest {
             selfControlWaqfaAllowed = false,
             selfControlNewAppsAllowed = false,
             selfControlPageShieldAllowed = false,
+            selfControlWordShieldAllowed = false,
             selfControlFortressesAllowed = false,
             selfControlFortressUnlockAllowed = false,
             selfControlOtherSettingsAllowed = false
@@ -783,6 +792,7 @@ class DevicePolicyBundleTest {
         assertTrue(normalized.selfControlWaqfaAllowed)
         assertTrue(normalized.selfControlNewAppsAllowed)
         assertTrue(normalized.selfControlPageShieldAllowed)
+        assertTrue(normalized.selfControlWordShieldAllowed)
         assertTrue(normalized.selfControlFortressesAllowed)
         assertTrue(normalized.selfControlFortressUnlockAllowed)
         assertTrue(normalized.selfControlOtherSettingsAllowed)
@@ -812,5 +822,35 @@ class DevicePolicyBundleTest {
         val enabledBundle = DevicePolicyBundle.defaultPolicy().copy(isLocalVpnFallbackEnabled = true)
         assertTrue(DevicePolicyBundle.fromMap(enabledBundle.toMap()).isLocalVpnFallbackEnabled)
         assertTrue(DevicePolicyBundle.fromJsonOrNull(enabledBundle.toJson())!!.isLocalVpnFallbackEnabled)
+    }
+
+    @Test
+    fun testWordShieldConfig_roundtripAndNormalizationViaJsonAndMap() {
+        val rawWordShield = com.drmohammed.antiporn.wordshield.model.WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("  BadWord ", "badword", "", "   ", "AnotherWord"),
+            reaction = com.drmohammed.antiporn.wordshield.model.WordShieldReaction.APPLY_FORTRESS,
+            freezeDurationMinutes = 9999,
+            targetFortressId = "  custom_fortress_1  "
+        )
+        val bundle = DevicePolicyBundle.defaultPolicy().copy(
+            wordShieldConfig = rawWordShield,
+            selfControlWordShieldAllowed = false
+        )
+
+        val fromJson = DevicePolicyBundle.fromJson(bundle.toJson())
+        assertTrue(fromJson.wordShieldConfig.isEnabled)
+        assertEquals(listOf("BadWord", "AnotherWord"), fromJson.wordShieldConfig.blockedWords)
+        assertEquals(
+            com.drmohammed.antiporn.wordshield.model.WordShieldReaction.APPLY_FORTRESS,
+            fromJson.wordShieldConfig.reaction
+        )
+        assertEquals(1440, fromJson.wordShieldConfig.freezeDurationMinutes)
+        assertEquals("custom_fortress_1", fromJson.wordShieldConfig.targetFortressId)
+        assertFalse(fromJson.selfControlWordShieldAllowed)
+
+        val fromMap = DevicePolicyBundle.fromMap(bundle.toMap())
+        assertEquals(fromJson.wordShieldConfig, fromMap.wordShieldConfig)
+        assertFalse(fromMap.selfControlWordShieldAllowed)
     }
 }

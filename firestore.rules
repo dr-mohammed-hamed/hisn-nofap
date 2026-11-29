@@ -136,6 +136,7 @@ service cloud.firestore {
           request.resource.data.get('selfControlAppsAllowed', true) == resource.data.get('selfControlAppsAllowed', true) &&
           request.resource.data.get('selfControlWaqfaAllowed', true) == resource.data.get('selfControlWaqfaAllowed', true) &&
           request.resource.data.get('selfControlPageShieldAllowed', true) == resource.data.get('selfControlPageShieldAllowed', true) &&
+          request.resource.data.get('selfControlWordShieldAllowed', true) == resource.data.get('selfControlWordShieldAllowed', true) &&
           request.resource.data.get('selfControlNewAppsAllowed', true) == resource.data.get('selfControlNewAppsAllowed', true) &&
           request.resource.data.get('selfControlFortressesAllowed', true) == resource.data.get('selfControlFortressesAllowed', true) &&
           request.resource.data.get('selfControlFortressUnlockAllowed', true) == resource.data.get('selfControlFortressUnlockAllowed', true) &&
@@ -207,6 +208,10 @@ service cloud.firestore {
           (
             resource.data.get('selfControlPageShieldAllowed', true) == true ||
             request.resource.data.get('pageShieldConfig', null) == resource.data.get('pageShieldConfig', null)
+          ) &&
+          (
+            resource.data.get('selfControlWordShieldAllowed', true) == true ||
+            request.resource.data.get('wordShieldConfig', null) == resource.data.get('wordShieldConfig', null)
           ) &&
           (
             resource.data.get('selfControlNewAppsAllowed', true) == true ||

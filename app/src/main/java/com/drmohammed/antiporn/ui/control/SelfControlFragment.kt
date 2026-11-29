@@ -21,6 +21,7 @@ import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.databinding.FragmentSelfControlBinding
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
 import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
+import com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsActivity
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -141,6 +142,7 @@ class SelfControlFragment : Fragment() {
         binding.tileAppManager.alpha = if (isSupervised && !policy.selfControlAppsAllowed) 0.45f else 1.0f
         binding.tileWaqfa.alpha = if (isSupervised && !policy.selfControlWaqfaAllowed) 0.45f else 1.0f
         binding.tilePageShield.alpha = if (isSupervised && !policy.selfControlPageShieldAllowed) 0.45f else 1.0f
+        binding.tileWordShield.alpha = if (isSupervised && !policy.selfControlWordShieldAllowed) 0.45f else 1.0f
         binding.tileOtherSettings.alpha = if (isSupervised && !policy.selfControlOtherSettingsAllowed) 0.45f else 1.0f
 
         val ctx = context?.applicationContext ?: return
@@ -243,6 +245,7 @@ class SelfControlFragment : Fragment() {
         binding.tileAppManager.setOnClickListener { executeWithQrProtection(TAG_NAV_APPS) }
         binding.tileWaqfa.setOnClickListener { executeWithQrProtection(TAG_NAV_WAQFA) }
         binding.tilePageShield.setOnClickListener { executeWithQrProtection(TAG_NAV_PAGE_SHIELD) }
+        binding.tileWordShield.setOnClickListener { executeWithQrProtection(TAG_NAV_WORD_SHIELD) }
         binding.tileOtherSettings.setOnClickListener { executeWithQrProtection(TAG_NAV_OTHER) }
     }
 
@@ -259,7 +262,7 @@ class SelfControlFragment : Fragment() {
         val allTags = listOf(
             TAG_DISABLE_QR_BARRIER, TAG_SHOW_QR_CODE, TAG_REGENERATE_QR_AUTH,
             TAG_NAV_FORTRESSES, TAG_NAV_CURFEW, TAG_NAV_WEB,
-            TAG_NAV_APPS, TAG_NAV_WAQFA, TAG_NAV_PAGE_SHIELD, TAG_NAV_OTHER
+            TAG_NAV_APPS, TAG_NAV_WAQFA, TAG_NAV_PAGE_SHIELD, TAG_NAV_WORD_SHIELD, TAG_NAV_OTHER
         )
         for (tag in allTags) {
             childFragmentManager.setFragmentResultListener(tag, viewLifecycleOwner) { _, bundle ->
@@ -298,6 +301,7 @@ class SelfControlFragment : Fragment() {
             TAG_NAV_APPS -> SelfControlSection.APP_MANAGER
             TAG_NAV_WAQFA -> SelfControlSection.WAQFA
             TAG_NAV_PAGE_SHIELD -> SelfControlSection.PAGE_SHIELD
+            TAG_NAV_WORD_SHIELD -> SelfControlSection.WORD_SHIELD
             TAG_NAV_OTHER -> SelfControlSection.OTHER_SETTINGS
             else -> SelfControlSection.GENERAL
         }
@@ -355,14 +359,27 @@ class SelfControlFragment : Fragment() {
             }
             TAG_NAV_WAQFA -> launchSubScreen(WaqfaSettingsActivity::class.java)
             TAG_NAV_PAGE_SHIELD -> launchSubScreen(PageShieldSettingsActivity::class.java)
+            TAG_NAV_WORD_SHIELD -> launchSubScreen(WordShieldSettingsActivity::class.java)
             TAG_NAV_OTHER -> launchSubScreen(OtherSettingsActivity::class.java)
         }
     }
 
     private fun launchSubScreen(targetClass: Class<*>) {
+        val policy = selfControlViewModel.uiState.value.policy
         val intent = Intent(requireContext(), targetClass).apply {
             putExtra(CurfewSettingsActivity.EXTRA_IS_REMOTE, false)
-            putExtra(CurfewSettingsActivity.EXTRA_POLICY_JSON, selfControlViewModel.uiState.value.policy.toJson())
+            if (targetClass == WordShieldSettingsActivity::class.java) {
+                putExtra(
+                    com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN,
+                    com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache.put(policy)
+                )
+                val json = policy.toJson()
+                if (json.length <= 100_000) {
+                    putExtra(WordShieldSettingsActivity.EXTRA_POLICY_JSON, json)
+                }
+            } else {
+                putExtra(CurfewSettingsActivity.EXTRA_POLICY_JSON, policy.toJson())
+            }
         }
         subScreenLauncher.launch(intent)
     }
@@ -404,6 +421,7 @@ class SelfControlFragment : Fragment() {
         private const val TAG_NAV_APPS = "qr_nav_apps"
         private const val TAG_NAV_WAQFA = "qr_nav_waqfa"
         private const val TAG_NAV_PAGE_SHIELD = "qr_nav_page_shield"
+        private const val TAG_NAV_WORD_SHIELD = "qr_nav_word_shield"
         private const val TAG_NAV_OTHER = "qr_nav_other"
         private const val REQ_REGENERATE_QR_CONFIRM = "req_regenerate_qr_confirm"
         private const val TAG_REGENERATE_QR_CONFIRM = "tag_regenerate_qr_confirm"

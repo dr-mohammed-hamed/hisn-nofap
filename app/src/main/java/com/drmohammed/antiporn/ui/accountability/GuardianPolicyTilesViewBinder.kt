@@ -4,12 +4,14 @@ import android.content.Intent
 import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
 import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
 import com.drmohammed.antiporn.ui.control.curfew.CurfewSettingsActivity
 import com.drmohammed.antiporn.ui.control.other.OtherSettingsActivity
 import com.drmohammed.antiporn.ui.control.web.WebFilterSettingsActivity
 import com.drmohammed.antiporn.waqfa.ui.settings.WaqfaSettingsActivity
+import com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsActivity
 
 /**
  * View binder responsible for binding the Guardian Control Hub's distributed
@@ -90,6 +92,24 @@ internal class GuardianPolicyTilesViewBinder(
             }
         }
 
+        activity.findViewById<View>(R.id.tileWordShield)?.setOnClickListener {
+            onLaunchSubScreen {
+                val state = stateProvider()
+                Intent(activity, WordShieldSettingsActivity::class.java).apply {
+                    putExtra(WordShieldSettingsActivity.EXTRA_IS_REMOTE, true)
+                    putExtra(WordShieldSettingsActivity.EXTRA_WARD_ID, state.wardId)
+                    putExtra(
+                        RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN,
+                        RemotePolicyHandoffCache.put(state.currentPolicy)
+                    )
+                    val json = state.currentPolicy.toJson()
+                    if (json.length <= MAX_BINDER_JSON_CHARS) {
+                        putExtra(WordShieldSettingsActivity.EXTRA_POLICY_JSON, json)
+                    }
+                }
+            }
+        }
+
         activity.findViewById<View>(R.id.tileOtherSettings)?.setOnClickListener {
             onLaunchSubScreen {
                 val state = stateProvider()
@@ -124,6 +144,7 @@ internal class GuardianPolicyTilesViewBinder(
     }
 
     companion object {
+        private const val MAX_BINDER_JSON_CHARS = 100_000
         private val POLICY_TILE_IDS = intArrayOf(
             R.id.tileFortresses,
             R.id.tileCurfew,
@@ -131,6 +152,7 @@ internal class GuardianPolicyTilesViewBinder(
             R.id.tileAppManager,
             R.id.tileWaqfa,
             R.id.tilePageShield,
+            R.id.tileWordShield,
             R.id.tileOtherSettings,
             R.id.tileSelfControlPermissions
         )

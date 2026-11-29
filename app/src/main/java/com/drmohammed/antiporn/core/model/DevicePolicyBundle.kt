@@ -64,6 +64,8 @@ data class DevicePolicyBundle(
     val waqfaConfig: WaqfaConfig = WaqfaConfig(),
     val pageShieldConfig: com.drmohammed.antiporn.pageshield.model.PageShieldConfig = com.drmohammed.antiporn.pageshield.model.PageShieldConfig(),
     val selfControlPageShieldAllowed: Boolean = true,
+    val wordShieldConfig: com.drmohammed.antiporn.wordshield.model.WordShieldConfig = com.drmohammed.antiporn.wordshield.model.WordShieldConfig(),
+    val selfControlWordShieldAllowed: Boolean = true,
     val version: Long = 1L,
     val updatedAt: Long = 0L,
     val remoteSelfControlResetRequestedAt: Long? = null,
@@ -99,6 +101,7 @@ data class DevicePolicyBundle(
             selfControlWaqfaAllowed &&
             selfControlNewAppsAllowed &&
             selfControlPageShieldAllowed &&
+            selfControlWordShieldAllowed &&
             selfControlFortressesAllowed &&
             selfControlFortressUnlockAllowed &&
             selfControlOtherSettingsAllowed
@@ -111,6 +114,7 @@ data class DevicePolicyBundle(
         selfControlWaqfaAllowed = true,
         selfControlNewAppsAllowed = true,
         selfControlPageShieldAllowed = true,
+        selfControlWordShieldAllowed = true,
         selfControlFortressesAllowed = true,
         selfControlFortressUnlockAllowed = true,
         selfControlOtherSettingsAllowed = true
@@ -173,6 +177,8 @@ data class DevicePolicyBundle(
             "waqfaConfig" to waqfaConfig.toMap(),
             "pageShieldConfig" to pageShieldConfig.toMap(),
             "selfControlPageShieldAllowed" to selfControlPageShieldAllowed,
+            "wordShieldConfig" to wordShieldConfig.toMap(),
+            "selfControlWordShieldAllowed" to selfControlWordShieldAllowed,
             "version" to version,
             "updatedAt" to updatedAt,
             "remoteSelfControlResetRequestedAt" to remoteSelfControlResetRequestedAt,
@@ -264,6 +270,8 @@ data class DevicePolicyBundle(
         json.put("waqfaConfig", waqfaConfig.toJson())
         json.put("pageShieldConfig", pageShieldConfig.toJson())
         json.put("selfControlPageShieldAllowed", selfControlPageShieldAllowed)
+        json.put("wordShieldConfig", wordShieldConfig.toJson())
+        json.put("selfControlWordShieldAllowed", selfControlWordShieldAllowed)
         json.put("version", version)
         json.put("updatedAt", updatedAt)
         if (wardHasAccessibilityService != null) json.put("wardHasAccessibilityService", wardHasAccessibilityService)
@@ -426,6 +434,8 @@ data class DevicePolicyBundle(
             val waqfa = WaqfaConfig.fromMap(map["waqfaConfig"])
             val pageShield = com.drmohammed.antiporn.pageshield.model.PageShieldConfig.fromMap(map["pageShieldConfig"])
             val selfControlPageShieldAllowed = (map["selfControlPageShieldAllowed"] as? Boolean) ?: true
+            val wordShield = com.drmohammed.antiporn.wordshield.model.WordShieldConfig.fromMap(map["wordShieldConfig"])
+            val selfControlWordShieldAllowed = (map["selfControlWordShieldAllowed"] as? Boolean) ?: true
 
             val version = (map["version"] as? Number)?.toLong() ?: 1L
             val updatedAt = (map["updatedAt"] as? Number)?.toLong() ?: 0L
@@ -498,6 +508,8 @@ data class DevicePolicyBundle(
                 waqfaConfig = waqfa,
                 pageShieldConfig = pageShield,
                 selfControlPageShieldAllowed = selfControlPageShieldAllowed,
+                wordShieldConfig = wordShield,
+                selfControlWordShieldAllowed = selfControlWordShieldAllowed,
                 version = version, updatedAt = updatedAt,
                 remoteSelfControlResetRequestedAt = remoteResetAt,
                 remoteTeardownRequestedAt = remoteTeardownAt,
@@ -603,6 +615,8 @@ data class DevicePolicyBundle(
                 val waqfa = WaqfaConfig.fromJson(json.optJSONObject("waqfaConfig"))
                 val pageShield = com.drmohammed.antiporn.pageshield.model.PageShieldConfig.fromJson(json.optJSONObject("pageShieldConfig"))
                 val selfControlPageShieldAllowed = json.optBoolean("selfControlPageShieldAllowed", true)
+                val wordShield = com.drmohammed.antiporn.wordshield.model.WordShieldConfig.fromJson(json.optJSONObject("wordShieldConfig"))
+                val selfControlWordShieldAllowed = json.optBoolean("selfControlWordShieldAllowed", true)
                 val wardHasAccessibilityService = if (json.has("wardHasAccessibilityService") && !json.isNull("wardHasAccessibilityService")) {
                     json.optBoolean("wardHasAccessibilityService")
                 } else {
@@ -696,6 +710,8 @@ data class DevicePolicyBundle(
                     waqfaConfig = waqfa,
                     pageShieldConfig = pageShield,
                     selfControlPageShieldAllowed = selfControlPageShieldAllowed,
+                    wordShieldConfig = wordShield,
+                    selfControlWordShieldAllowed = selfControlWordShieldAllowed,
                     version = json.optLong("version", 1L),
                     updatedAt = json.optLong("updatedAt", 0L),
                     remoteSelfControlResetRequestedAt = remoteResetAt,

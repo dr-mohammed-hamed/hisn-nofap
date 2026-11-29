@@ -21,6 +21,7 @@ object AccessibilityModuleRegistry {
     private const val TAG = "AntiPorn_A11yRegistry"
 
     private val writeLock = Any()
+    private val policyDispatchLock = Any()
 
     @Volatile
     private var modules: CopyOnWriteArrayList<HisnAccessibilityModule> = CopyOnWriteArrayList()
@@ -31,22 +32,34 @@ object AccessibilityModuleRegistry {
     @Volatile
     private var lastNotifiedUpdatedAt: Long = -1L
 
+    @Volatile
+    private var lastNotifiedPolicy: DevicePolicyBundle? = null
+
     /**
      * Registers [module], replacing any existing module with the same [HisnAccessibilityModule.moduleId],
      * and keeps the registry sorted in ascending [HisnAccessibilityModule.priority] order.
      */
     fun register(module: HisnAccessibilityModule) {
+        val policyToReplay: DevicePolicyBundle?
         synchronized(writeLock) {
             val updated = modules
                 .filter { it.moduleId != module.moduleId }
                 .plus(module)
                 .sortedBy { it.priority }
             modules = CopyOnWriteArrayList(updated)
+            policyToReplay = lastNotifiedPolicy
             Timber.tag(TAG).d(
                 "Registered accessibility module id=%s priority=%d",
                 module.moduleId,
                 module.priority
             )
+        }
+        if (policyToReplay != null) {
+            try {
+                module.onPolicyUpdated(policyToReplay)
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Error replaying onPolicyUpdated for module=%s", module.moduleId)
+            }
         }
         HisnAccessibilityService.instance?.refreshCapabilities()
     }
@@ -81,6 +94,7 @@ object AccessibilityModuleRegistry {
             modules = CopyOnWriteArrayList()
             lastNotifiedVersion = -1L
             lastNotifiedUpdatedAt = -1L
+            lastNotifiedPolicy = null
         }
     }
 
@@ -91,25 +105,29 @@ object AccessibilityModuleRegistry {
      * update) must never regress module configuration, so strictly older bundles are dropped.
      */
     fun notifyPolicyUpdated(policy: DevicePolicyBundle) {
-        synchronized(writeLock) {
-            if (policy.version < lastNotifiedVersion ||
-                (policy.version == lastNotifiedVersion && policy.updatedAt < lastNotifiedUpdatedAt)
-            ) {
-                Timber.tag(TAG).d(
-                    "Skipping out-of-order policy notification v%d@%d (last v%d@%d)",
-                    policy.version, policy.updatedAt, lastNotifiedVersion, lastNotifiedUpdatedAt
-                )
-                return
+        synchronized(policyDispatchLock) {
+            synchronized(writeLock) {
+                if (policy.version < lastNotifiedVersion ||
+                    (policy.version == lastNotifiedVersion && policy.updatedAt < lastNotifiedUpdatedAt)
+                ) {
+                    Timber.tag(TAG).d(
+                        "Skipping out-of-order policy notification v%d@%d (last v%d@%d)",
+                        policy.version, policy.updatedAt, lastNotifiedVersion, lastNotifiedUpdatedAt
+                    )
+                    return
+                }
+                lastNotifiedVersion = policy.version
+                lastNotifiedUpdatedAt = policy.updatedAt
+                lastNotifiedPolicy = policy
             }
-            lastNotifiedVersion = policy.version
-            lastNotifiedUpdatedAt = policy.updatedAt
-        }
-        for (module in modules) {
-            try {
-                module.onPolicyUpdated(policy)
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Error in onPolicyUpdated for module=%s", module.moduleId)
+            for (module in modules) {
+                try {
+                    module.onPolicyUpdated(policy)
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "Error in onPolicyUpdated for module=%s", module.moduleId)
+                }
             }
+            HisnAccessibilityService.instance?.refreshCapabilities()
         }
     }
 
@@ -232,9 +250,37 @@ object AccessibilityModuleRegistry {
         service: AccessibilityService,
         event: AccessibilityEvent
     ): Boolean {
+        val pkg = try {
+            event.packageName?.toString()
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading event packageName")
+            null
+        }
+        val ownPackage = if (pkg != null) {
+            try {
+                service.applicationContext?.packageName
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Failed reading own packageName")
+                null
+            }
+        } else {
+            null
+        }
         var actionTaken = false
         for (module in modules) {
             try {
+                if (module.ignoreOwnPackage && pkg != null && pkg == ownPackage) {
+                    continue
+                }
+                val subscribed = try {
+                    module.requiredEventTypes(pkg)
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "Error in requiredEventTypes for module=%s", module.moduleId)
+                    0
+                }
+                if (subscribed != 0 && (subscribed and event.eventType) == 0) {
+                    continue
+                }
                 val result = module.onEvent(
                     service = service,
                     event = event,

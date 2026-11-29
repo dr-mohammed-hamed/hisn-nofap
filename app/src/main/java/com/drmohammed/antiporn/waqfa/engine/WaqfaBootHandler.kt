@@ -2,8 +2,8 @@ package com.drmohammed.antiporn.waqfa.engine
 
 import android.content.Context
 import android.util.Log
+import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
-import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import com.drmohammed.antiporn.waqfa.data.WaqfaRepository
 import com.drmohammed.antiporn.waqfa.model.WaqfaSession
 import kotlinx.coroutines.Dispatchers
@@ -24,26 +24,8 @@ object WaqfaBootHandler {
         try {
             val nowTrusted = TrustedTimeProvider.currentTimeMillis(appContext)
 
-            // 1. فحص ومعالجة التطبيقات المجمدة في التهدئة
-            val frozenList = WaqfaCooldownStore.getAllFrozenPackages(appContext)
-            for (frozen in frozenList) {
-                if (frozen.isExpired(nowTrusted)) {
-                    Log.i(TAG, "Cooldown expired for ${frozen.packageName} during shutdown; lifting suspension immediately.")
-                    WaqfaReactionExecutor.liftCooldown(appContext, frozen.packageName, frozen.appName)
-                } else {
-                    Log.i(TAG, "Cooldown still active for ${frozen.packageName}; rescheduling unfreeze alarm for remaining ${frozen.remainingMs(nowTrusted) / 1000}s.")
-                    // تأكيد التجميد في DPM
-                    if (SafeDpmGateway.isDeviceOwner(appContext)) {
-                        SafeDpmGateway.setPackagesSuspended(appContext, arrayOf(frozen.packageName), true)
-                    }
-                    WaqfaAlarmScheduler.scheduleCooldownEndAlarm(
-                        context = appContext,
-                        packageName = frozen.packageName,
-                        appName = frozen.appName,
-                        triggerWallMs = frozen.freezeEndWallMs
-                    )
-                }
-            }
+            // 1. فحص ومعالجة التطبيقات المجمدة في التهدئة عبر محرك التجميد الموحد
+            AppFreezeLeaseManager.onBoot(appContext)
 
             // 2. فحص الجلسات النشطة في قاعدة البيانات
             val repository = WaqfaRepository.getInstance(appContext)

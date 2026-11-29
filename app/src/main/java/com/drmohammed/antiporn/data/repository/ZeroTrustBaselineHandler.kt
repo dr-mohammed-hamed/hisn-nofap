@@ -365,8 +365,7 @@ internal class ZeroTrustBaselineHandler(
 
             val existingApproval = approvalMap[pkg]
             if (existingApproval?.isRejected == true) continue
-            if (com.drmohammed.antiporn.waqfa.engine.WaqfaCooldownStore.isPackageInCooldown(appContext, pkg)) continue
-            if (com.drmohammed.antiporn.pageshield.engine.PageShieldFreezeStore.isFrozen(appContext, pkg)) continue
+            if (com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.isTemporarilyFrozen(appContext, pkg)) continue
 
             val isNullOrPending = existingApproval == null || existingApproval.isPending
             val decidedBy: String? = if (!policy.lockNewInstallsUntilApproved) {

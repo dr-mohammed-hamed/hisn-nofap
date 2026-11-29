@@ -49,47 +49,35 @@ class PageShieldAlarmReceiver : BroadcastReceiver() {
         private const val TAG = "AntiPorn_PageShieldAlarm"
 
         suspend fun liftFreezeChecked(context: Context, packageName: String, appName: String) {
-            val record = PageShieldFreezeStore.getFrozenRecord(context, packageName)
+            val lease = com.drmohammed.antiporn.core.freeze.FreezeLeaseStore.getLease(
+                context,
+                com.drmohammed.antiporn.core.freeze.FreezeLeaseStore.SHIELD_PAGE_SHIELD,
+                packageName
+            )
             val nowTrusted = com.drmohammed.antiporn.core.time.TrustedTimeProvider.currentTimeMillis(context)
-            if (record != null && !record.isExpired(nowTrusted)) {
+            if (lease != null && !lease.isExpired(nowTrusted)) {
                 Timber.tag(TAG).w(
-                    "Premature PageShield unfreeze alarm for $packageName (trustedNow=$nowTrusted < end=${record.freezeEndEpochMs}); rescheduling"
+                    "Premature PageShield unfreeze alarm for $packageName (trustedNow=$nowTrusted < end=${lease.freezeEndEpochMs}); rescheduling"
                 )
-                PageShieldAlarmScheduler.scheduleUnfreezeAlarm(context, packageName, appName, record.freezeEndEpochMs)
+                com.drmohammed.antiporn.core.freeze.FreezeLeaseAlarmScheduler.scheduleAlarm(
+                    context,
+                    packageName,
+                    lease.freezeEndEpochMs
+                )
                 return
             }
 
-            val res = synchronized(CurfewEnforcer) {
-                // 1. التحقق من دروع التجميد الأخرى لمنع أي تضارب
-                if (isAppFrozenByOtherShields(context, packageName)) {
-                    PageShieldFreezeStore.clearFreeze(context, packageName)
-                    Timber.tag(TAG).w("Package $packageName will remain suspended: active constraint from Curfew/Waqfa/Blacklist")
-                    BlackBoxRecorder.recordPageShield(
-                        context = context,
-                        action = "UNFREEZE_SKIPPED_DUE_TO_OTHER_SHIELD",
-                        isSuccess = true,
-                        details = "pkg=$packageName, app=$appName"
-                    )
-                    return@synchronized null
-                }
-
-                if (!SafeDpmGateway.isDeviceOwner(context)) {
-                    PageShieldFreezeStore.clearFreeze(context, packageName)
-                    Timber.tag(TAG).w("Device Owner missing; cleared store only for $packageName")
-                    return@synchronized null
-                }
-
-                // 2. فك التجميد بأمان عبر SafeDpmGateway ومسح السجل عند النجاح
-                SafeDpmGateway.setPackagesSuspendedBlocking(context, arrayOf(packageName), false).also { dpmRes ->
-                    if (dpmRes.isSuccess) {
-                        PageShieldFreezeStore.clearFreeze(context, packageName)
-                    }
-                }
-            } ?: return
-
-            if (res.isSuccess) {
-                Timber.tag(TAG).i("Successfully unsuspended $packageName via SafeDpmGateway")
+            PageShieldFreezeStore.clearFreeze(context, packageName)
+            val unsuspended = com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.releaseFreezeLease(
+                context = context,
+                ownerShieldId = com.drmohammed.antiporn.core.freeze.FreezeLeaseStore.SHIELD_PAGE_SHIELD,
+                packageName = packageName
+            ) {
                 PageShieldNotificationHelper.postUnfreezeNotification(context, appName)
+            }
+
+            if (unsuspended) {
+                Timber.tag(TAG).i("Successfully unsuspended $packageName via AppFreezeLeaseManager")
                 BlackBoxRecorder.recordPageShield(
                     context = context,
                     action = "APP_UNFROZEN",
@@ -97,8 +85,13 @@ class PageShieldAlarmReceiver : BroadcastReceiver() {
                     details = "pkg=$packageName, app=$appName"
                 )
             } else {
-                val errMsg = (res as? com.drmohammed.antiporn.telemetry.DpmExecutionResult.Failure)?.message ?: "Unknown DPM failure"
-                Timber.tag(TAG).e("Failed unsuspending $packageName via SafeDpmGateway: $errMsg")
+                Timber.tag(TAG).w("Package $packageName remains suspended due to active lease/constraint")
+                BlackBoxRecorder.recordPageShield(
+                    context = context,
+                    action = "UNFREEZE_SKIPPED_DUE_TO_OTHER_SHIELD",
+                    isSuccess = true,
+                    details = "pkg=$packageName, app=$appName"
+                )
             }
         }
 
@@ -106,57 +99,15 @@ class PageShieldAlarmReceiver : BroadcastReceiver() {
          * فحص ما إذا كان التطبيق يخضع لقيود تجميد من أنظمة الحصن الأخرى.
          */
         fun isAppFrozenByOtherShields(context: Context, packageName: String): Boolean {
-            // أ. وقفة (Waqfa Cooldown)
-            if (WaqfaCooldownStore.isPackageInCooldown(context, packageName)) {
-                return true
-            }
-
-            // ب. حظر التجوال أو الحصن (Curfew / Fortress)
-            if (CurfewEnforcer.isEffectiveBlockActive(context)) {
-                val curfewTargets = CurfewAppResolver.getCurfewTargetPackages(context)
-                val immunePackages = CurfewAppResolver.resolveImmunePackages(context)
-                val trackedCurfew = CurfewConfig.getTrackedSuspendedPackages(context)
-                val storesAndSearch = CurfewConfig.OEM_APP_STORES + CurfewConfig.CURFEW_SEARCH_APPS
-                if (curfewTargets.contains(packageName) ||
-                    (trackedCurfew.contains(packageName) && !immunePackages.contains(packageName)) ||
-                    storesAndSearch.contains(packageName)
-                ) {
-                    return true
-                }
-            }
-
-            // ج. القائمة السوداء الدائمة والمخصصة
-            if (AppPolicyRegistry.isPermanentlyBlacklisted(packageName)) {
-                return true
-            }
-
-            val policy = try {
-                PolicyRepository.getInstance(context).getCurrentPolicy()
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Failed reading policy in isAppFrozenByOtherShields; failing closed")
-                return true
-            }
-
-            if (policy.customBlacklistPackages.contains(packageName)) {
-                return true
-            }
-
-            // د. نظام انعدام الثقة (Zero-Trust) والتطبيقات المعلقة للموافقة
-            if (policy.lockNewInstallsUntilApproved) {
-                try {
-                    val approvalRepo = ApprovalRepository.getInstance(context)
-                    val unapproved = approvalRepo.getLocalPendingApprovals()
-                        .filter { !it.isApproved }
-                        .map { it.packageName }
-                    if (unapproved.contains(packageName)) {
-                        return true
-                    }
-                } catch (e: Exception) {
-                    Timber.tag(TAG).w("Error checking approval repository for $packageName: ${e.message}")
-                }
-            }
-
-            return false
+            return com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.isFrozenByShield(
+                context,
+                com.drmohammed.antiporn.core.freeze.FreezeLeaseStore.SHIELD_WAQFA,
+                packageName
+            ) || com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.isFrozenByShield(
+                context,
+                com.drmohammed.antiporn.core.freeze.FreezeLeaseStore.SHIELD_WORD_SHIELD,
+                packageName
+            ) || com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.hasActiveExternalConstraint(context, packageName)
         }
     }
 }

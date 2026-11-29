@@ -72,6 +72,7 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     rescheduleSnoozeIfNeeded(appContext)
                     CurfewEnforcer.repairStuckSuspendedApps(appContext)
                     ZeroTrustForegroundWatcher.syncWatcherState(appContext)
+                    com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.onBoot(appContext)
                     com.drmohammed.antiporn.waqfa.engine.WaqfaBootHandler.onBoot(appContext)
                     com.drmohammed.antiporn.pageshield.engine.PageShieldBootHandler.onBoot(appContext)
                     com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appContext)

@@ -415,6 +415,7 @@ open class AccountabilityRepository(
                     "selfControlAppsAllowed" to true,
                     "selfControlWaqfaAllowed" to true,
                     "selfControlPageShieldAllowed" to true,
+                    "selfControlWordShieldAllowed" to true,
                     "selfControlNewAppsAllowed" to true,
                     "selfControlFortressesAllowed" to true,
                     "selfControlFortressUnlockAllowed" to true,

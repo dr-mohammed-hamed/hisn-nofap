@@ -17,6 +17,7 @@ enum class SelfControlSection {
     APP_MANAGER,
     WAQFA,
     PAGE_SHIELD,
+    WORD_SHIELD,
     NEW_APPS,
     FORTRESSES,
     FORTRESS_UNLOCK,
@@ -141,6 +142,7 @@ object SelfControlAccessGateRegistry {
             SelfControlSection.APP_MANAGER -> policy.selfControlAppsAllowed
             SelfControlSection.WAQFA -> policy.selfControlWaqfaAllowed
             SelfControlSection.PAGE_SHIELD -> policy.selfControlPageShieldAllowed
+            SelfControlSection.WORD_SHIELD -> policy.selfControlWordShieldAllowed
             SelfControlSection.NEW_APPS -> policy.selfControlNewAppsAllowed
             SelfControlSection.FORTRESSES -> policy.selfControlFortressesAllowed
             SelfControlSection.FORTRESS_UNLOCK -> policy.selfControlFortressUnlockAllowed

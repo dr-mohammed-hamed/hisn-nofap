@@ -3,7 +3,8 @@ package com.drmohammed.antiporn.waqfa.engine
 import android.content.Context
 import android.content.Intent
 import android.util.Log
-import com.drmohammed.antiporn.telemetry.SafeDpmGateway
+import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
+import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.waqfa.model.WaqfaSession
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
 
@@ -44,41 +45,21 @@ object WaqfaReactionExecutor {
             WaqfaTimeoutReactionType.EXIT_AND_FREEZE -> {
                 kickToHomeScreen(appContext)
 
-                // 1. تجميد التطبيق فورياً على مستوى نظام التشغيل عبر SafeDpmGateway
-                if (SafeDpmGateway.isDeviceOwner(appContext)) {
-                    try {
-                        SafeDpmGateway.setPackagesSuspended(appContext, arrayOf(session.packageName), true)
-                        Log.i(TAG, "Suspended package ${session.packageName} for $cooldownMinutes min cooldown")
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error suspending package ${session.packageName}", e)
-                    }
-                } else {
-                    Log.w(TAG, "Device Owner permission missing, skipping setPackagesSuspended")
+                val lease = AppFreezeLeaseManager.acquireFreezeLease(
+                    context = appContext,
+                    ownerShieldId = FreezeLeaseStore.SHIELD_WAQFA,
+                    packageName = session.packageName,
+                    appName = session.appName,
+                    durationMinutes = cooldownMinutes
+                )
+                if (lease != null) {
+                    WaqfaNotificationHelper.postCooldownStartedNotification(
+                        context = appContext,
+                        appName = session.appName,
+                        cooldownMinutes = cooldownMinutes,
+                        packageName = session.packageName
+                    )
                 }
-
-                // 2. تسجيل حالة التهدئة وحساب وقت الانتهاء الموثوق
-                val frozen = WaqfaCooldownStore.recordCooldown(
-                    context = appContext,
-                    packageName = session.packageName,
-                    appName = session.appName,
-                    cooldownMinutes = cooldownMinutes
-                )
-
-                // 3. جدولة منبه دقيق لفك التجميد
-                WaqfaAlarmScheduler.scheduleCooldownEndAlarm(
-                    context = appContext,
-                    packageName = session.packageName,
-                    appName = session.appName,
-                    triggerWallMs = frozen.freezeEndWallMs
-                )
-
-                // 4. إظهار إشعار توضيحي فوري للمستخدم
-                WaqfaNotificationHelper.postCooldownStartedNotification(
-                    context = appContext,
-                    appName = session.appName,
-                    cooldownMinutes = cooldownMinutes,
-                    packageName = session.packageName
-                )
             }
 
             WaqfaTimeoutReactionType.NOTIFY_ONLY -> {
@@ -95,28 +76,15 @@ object WaqfaReactionExecutor {
         val appContext = context.applicationContext
         Log.i(TAG, "Lifting cooldown for $packageName")
 
-        // 1. فك التجميد عبر SafeDpmGateway فقط إذا لم يكن مجمداً بواسطة دروع أخرى (Curfew, Blacklist, Zero-Trust)
-        if (SafeDpmGateway.isDeviceOwner(appContext)) {
-            val isFrozenByOther = com.drmohammed.antiporn.pageshield.engine.PageShieldAlarmReceiver.isAppFrozenByOtherShields(appContext, packageName)
-            if (!isFrozenByOther) {
-                try {
-                    SafeDpmGateway.setPackagesSuspended(appContext, arrayOf(packageName), false)
-                    Log.i(TAG, "Lifted package suspension for $packageName via SafeDpmGateway")
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error unsuspending package $packageName", e)
-                }
-            } else {
-                Log.i(TAG, "Package $packageName remains suspended by another active shield (Curfew/Blacklist/ZeroTrust)")
-            }
-        }
-
-        // 2. مسح السجل من مخزن التهدئة
         WaqfaCooldownStore.clearCooldown(appContext, packageName)
-
-        // 3. إلغاء أي منبه متبقٍ
         WaqfaAlarmScheduler.cancelCooldownEndAlarm(appContext, packageName)
 
-        // 4. إشعار فك التجميد
-        WaqfaNotificationHelper.postCooldownEndedNotification(appContext, appName, packageName = packageName)
+        AppFreezeLeaseManager.releaseFreezeLease(
+            context = appContext,
+            ownerShieldId = FreezeLeaseStore.SHIELD_WAQFA,
+            packageName = packageName
+        ) {
+            WaqfaNotificationHelper.postCooldownEndedNotification(appContext, appName, packageName = packageName)
+        }
     }
 }

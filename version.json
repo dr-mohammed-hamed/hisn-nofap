@@ -1,12 +1,12 @@
 {
-  "versionCode": 36,
-  "versionName": "1.97",
+  "versionCode": 37,
+  "versionName": "1.98",
   "minSupportedVersion": 1,
   "apkFileName": "antiporn-release.apk",
   "downloadUrl": "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release.apk",
-  "fileSizeBytes": 29145972,
-  "sha256ApkHash": "abdb5e2c203dba338eb05b7ba9eb5d58b5568c32ba74e357d3338edf989d0eac",
+  "fileSizeBytes": 29302463,
+  "sha256ApkHash": "00419b54af25b3f6aec07eaffb0e6f80c4d38e9b8198880d663066ee7c46d832",
   "sha256CertificateChecksum": "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-  "releaseNotes": "إصدار 1.97 (كود البناء 36): تحديث ضوابط تجميد التطبيقات المحددة والموافقة على التثبيتات الجديدة، وتحسينات الحظر الفوري (Curfew) وإدارة التطبيقات عن بُعد، مع دعم شاشة الوقف والحماية المصرفية.",
-  "releaseDate": "2026-11-25"
+  "releaseNotes": "إصدار 1.98 (كود البناء 37): تعزيز ثبات التفعيل وتجميد الحسابات على أندرويد 11، وتطوير وحدة إمكانية الوصول مع الإصلاح التلقائي، وتحسين دقة المناطق الزمنية للحظر الفوري والحفاظ على قوائم السماح، وتحديث واجهة القلاع والدعم.",
+  "releaseDate": "2026-11-28"
 }
