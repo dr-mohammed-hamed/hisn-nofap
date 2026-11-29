@@ -98,8 +98,11 @@ object DeviceOwnerPromoter {
             delay(500)
 
             val adminComponent = ComponentName(appContext, AdminReceiver::class.java).flattenToShortString()
+            val remainingBudgetProvider: () -> Long = { (startTime + PROMOTION_TIMEOUT_MS) - SystemClock.elapsedRealtime() }
             val finalResult = connectWithRetry(appContext, connectPort, keyProvider) { client, reconnectProvider ->
-                AdbPromotionExecutor.executeZeroAccountPromotion(appContext, client, adminComponent, 0, reconnectProvider)
+                AdbPromotionExecutor.executeZeroAccountPromotion(
+                    appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
+                )
             }
             recordPromotionOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime, afterCleanup = false)
             finalResult
@@ -117,8 +120,11 @@ object DeviceOwnerPromoter {
             }
             val keyProvider = FileKeyProvider(keyFile)
             val adminComponent = ComponentName(appContext, AdminReceiver::class.java).flattenToShortString()
+            val remainingBudgetProvider: () -> Long = { (startTime + PROMOTION_TIMEOUT_MS) - SystemClock.elapsedRealtime() }
             val finalResult = connectWithRetry(appContext, connectPort, keyProvider) { client, reconnectProvider ->
-                AdbPromotionExecutor.executeZeroAccountPromotion(appContext, client, adminComponent, 0, reconnectProvider)
+                AdbPromotionExecutor.executeZeroAccountPromotion(
+                    appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
+                )
             }
             recordPromotionOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime, afterCleanup = false)
             finalResult
@@ -161,7 +167,10 @@ object DeviceOwnerPromoter {
                 }
                 if (outcome.remainingUsers.isNotEmpty()) return@connectWithRetry PromotionResult.SecondaryUsersBlocking(outcome.remainingUsers)
                 delay(1200L)
-                AdbPromotionExecutor.executeZeroAccountPromotion(appContext, client, adminComponent, 0, reconnectProvider)
+                val remainingBudgetProvider: () -> Long = { (startTime + PROMOTION_TIMEOUT_MS) - SystemClock.elapsedRealtime() }
+                AdbPromotionExecutor.executeZeroAccountPromotion(
+                    appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
+                )
             }
             recordPromotionOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime, afterCleanup = true)
             finalResult
@@ -382,6 +391,9 @@ object DeviceOwnerPromoter {
         client: AdbClient,
         adminComponent: String,
         userId: Int = 0,
-        reconnectProvider: (suspend () -> AdbClient?)? = null
-    ): PromotionResult = AdbPromotionExecutor.executeZeroAccountPromotion(context, client, adminComponent, userId, reconnectProvider)
+        reconnectProvider: (suspend () -> AdbClient?)? = null,
+        remainingBudgetMsProvider: () -> Long = { Long.MAX_VALUE }
+    ): PromotionResult = AdbPromotionExecutor.executeZeroAccountPromotion(
+        context, client, adminComponent, userId, reconnectProvider, remainingBudgetMsProvider
+    )
 }

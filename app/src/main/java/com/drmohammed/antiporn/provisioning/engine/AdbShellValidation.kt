@@ -19,7 +19,10 @@ internal object AdbShellValidation {
     const val DPM_END_MARKER = "__HISN_DPM_END__"
     const val SURVIVING_AUTH_BEGIN_MARKER = "__HISN_SURVIVING_AUTH_BEGIN__"
     const val SURVIVING_AUTH_END_MARKER = "__HISN_SURVIVING_AUTH_END__"
+    const val SURVIVING_AUTH_LINES_BEGIN_MARKER = "__HISN_SURVIVING_AUTH_LINES_BEGIN__"
+    const val SURVIVING_AUTH_LINES_END_MARKER = "__HISN_SURVIVING_AUTH_LINES_END__"
     const val SURVIVING_AUTH_UNAVAILABLE = "__UNAVAILABLE__"
+    const val DISABLE_FAIL_PREFIX = "DISABLE_FAIL:"
 
     val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z0-9_]+(\\.[a-zA-Z0-9_]+)+$")
     val SAFE_ACCOUNT_TYPE_REGEX = Regex("^[a-zA-Z0-9_.-]+$")
@@ -28,7 +31,9 @@ internal object AdbShellValidation {
 
     internal data class SurvivingAuthSnapshot(
         val observed: Boolean,
-        val types: List<String>
+        val types: List<String>,
+        val survivingServices: Map<String, Set<String>> = emptyMap(),
+        val survivingUids: Map<String, Int> = emptyMap()
     )
     private val PACKAGE_NEW_STATE_REGEX = Regex("^\\s*Package\\s+\\S+\\s+new state:.*$", RegexOption.IGNORE_CASE)
     private val STACK_TRACE_AT_REGEX = Regex("^\\s*at\\s+.*$")
@@ -55,7 +60,9 @@ internal object AdbShellValidation {
     }
 
     fun extractPreDpmOutput(raw: String): String =
-        raw.substringBefore(SURVIVING_AUTH_BEGIN_MARKER).substringBefore(DPM_BEGIN_MARKER)
+        raw.substringBefore(SURVIVING_AUTH_BEGIN_MARKER)
+            .substringBefore(SURVIVING_AUTH_LINES_BEGIN_MARKER)
+            .substringBefore(DPM_BEGIN_MARKER)
 
     fun extractSurvivingAuthSnapshot(raw: String): SurvivingAuthSnapshot {
         val startIdx = raw.indexOf(SURVIVING_AUTH_BEGIN_MARKER)
@@ -69,11 +76,46 @@ internal object AdbShellValidation {
             .map { it.trim() }
             .filter { it.isNotEmpty() && SAFE_ACCOUNT_TYPE_REGEX.matches(it) }
             .distinct()
-        return SurvivingAuthSnapshot(observed = true, types = types)
+
+        val linesStartIdx = raw.indexOf(SURVIVING_AUTH_LINES_BEGIN_MARKER, startIndex = endIdx + SURVIVING_AUTH_END_MARKER.length)
+        var survivingServices: Map<String, Set<String>> = emptyMap()
+        var survivingUids: Map<String, Int> = emptyMap()
+        if (linesStartIdx >= 0) {
+            val linesBodyStart = linesStartIdx + SURVIVING_AUTH_LINES_BEGIN_MARKER.length
+            val linesEndIdx = raw.indexOf(SURVIVING_AUTH_LINES_END_MARKER, startIndex = linesBodyStart)
+            if (linesEndIdx >= linesBodyStart) {
+                // Zero-PII guard: only parse AuthenticatorDescription / RegisteredServicesCache lines.
+                val filteredLines = raw.substring(linesBodyStart, linesEndIdx)
+                    .lineSequence()
+                    .filter { it.contains("AuthenticatorDescription") }
+                    .joinToString("\n")
+                val parsed = AdbAccountInspector.parseRegisteredServicesWithUids(filteredLines)
+                val typeSet = types.toSet()
+                survivingServices = if (typeSet.isEmpty()) parsed.packagesByType
+                else parsed.packagesByType.filterKeys { it in typeSet }
+                val relevantPackages = survivingServices.values.flatten().toSet()
+                survivingUids = parsed.uidsByPackage.filterKeys { it in relevantPackages }
+            }
+        }
+        return SurvivingAuthSnapshot(
+            observed = true,
+            types = types,
+            survivingServices = survivingServices,
+            survivingUids = survivingUids
+        )
     }
 
+    fun extractFailedDisablePackages(text: String): List<String> = text.lineSequence()
+        .map { it.trim() }
+        .filter { it.startsWith(DISABLE_FAIL_PREFIX) }
+        .map { it.removePrefix(DISABLE_FAIL_PREFIX).trim() }
+        .filter { PACKAGE_NAME_REGEX.matches(it) }
+        .distinct()
+        .toList()
+
     fun hasDisableFailureSignal(text: String): Boolean =
-        text.contains("SecurityException", ignoreCase = true) ||
+        text.contains(DISABLE_FAIL_PREFIX) ||
+            text.contains("SecurityException", ignoreCase = true) ||
             text.contains("Failure", ignoreCase = true) ||
             text.contains("Exception", ignoreCase = true) ||
             text.contains("Error:", ignoreCase = true) ||
@@ -85,17 +127,21 @@ internal object AdbShellValidation {
         if (safeTracked.isEmpty()) return "sleep 2"
         val typesArg = safeTracked.joinToString(" ")
         return "surv=\"\"; prev_surv=\"\"; stable=0; obs=0; settle=0; " +
-            "while [ \$settle -lt 6 ]; do sleep 1; settle=\$((settle + 1)); " +
+            "while [ \$settle -lt 7 ]; do sleep 1; settle=\$((settle + 1)); " +
             "auths=\$(dumpsys account 2>/dev/null | grep \"AuthenticatorDescription\"); " +
-            "if [ -z \"\$auths\" ]; then [ \$settle -ge 2 ] && break; continue; fi; " +
+            "if [ -z \"\$auths\" ]; then if [ \"\$obs\" = \"1\" ]; then surv=\"\"; break; fi; [ \$settle -ge 2 ] && { surv=\"\"; break; }; continue; fi; " +
             "obs=1; surv=\"\"; " +
             "for t in $typesArg; do case \"\$auths\" in *\"type=\$t}\"*|*\"type=\$t,\"*) surv=\"\$surv \$t\";; esac; done; " +
             "[ -z \"\$surv\" ] && break; " +
-            "if [ \"\$surv\" = \"\$prev_surv\" ]; then stable=\$((stable + 1)); [ \$stable -ge 2 ] && break; " +
+            "if [ \"\$surv\" = \"\$prev_surv\" ]; then stable=\$((stable + 1)); [ \$settle -ge 3 ] && [ \$stable -ge 2 ] && break; " +
             "else stable=0; prev_surv=\"\$surv\"; fi; done; " +
             "printf \"%s\\n\" \"$SURVIVING_AUTH_BEGIN_MARKER\"; " +
             "if [ \"\$obs\" = \"1\" ]; then printf \"%s\\n\" \"\$surv\"; else printf \"%s\\n\" \"$SURVIVING_AUTH_UNAVAILABLE\"; fi; " +
-            "printf \"%s\\n\" \"$SURVIVING_AUTH_END_MARKER\""
+            "printf \"%s\\n\" \"$SURVIVING_AUTH_END_MARKER\"; " +
+            "if [ \"\$obs\" = \"1\" ] && [ -n \"\$surv\" ]; then " +
+            "printf \"%s\\n\" \"$SURVIVING_AUTH_LINES_BEGIN_MARKER\"; " +
+            "printf \"%s\\n\" \"\$auths\"; " +
+            "printf \"%s\\n\" \"$SURVIVING_AUTH_LINES_END_MARKER\"; fi"
     }
 
     fun sanitizeUserFacingError(raw: String, maxLength: Int = 220): String {
@@ -108,7 +154,10 @@ internal object AdbShellValidation {
                 .replace(DPM_END_MARKER, "")
                 .replace(SURVIVING_AUTH_BEGIN_MARKER, "")
                 .replace(SURVIVING_AUTH_END_MARKER, "")
+                .replace(SURVIVING_AUTH_LINES_BEGIN_MARKER, "")
+                .replace(SURVIVING_AUTH_LINES_END_MARKER, "")
                 .replace(SURVIVING_AUTH_UNAVAILABLE, "")
+                .replace(DISABLE_FAIL_PREFIX, "")
             val trimmedStart = noMarkers.trimStart()
             if (trimmedStart.startsWith("usage: dpm", ignoreCase = true)) {
                 inUsageBlock = true

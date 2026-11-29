@@ -1073,4 +1073,709 @@ class AdbPromotionExecutorHardeningTest {
         assertFalse(unavailable.observed)
         assertTrue(unavailable.types.isEmpty())
     }
+
+    @Test
+    fun executePackageFreezeWithShell_iterativeConvergence_failoverHappyPathRestoresBetweenPassesAndClearsLedger() = runBlocking {
+        val disabledState = linkedSetOf<String>()
+        val ledgerSnapshotsAtWatchdog = mutableListOf<List<String>>()
+        val atomicScripts = mutableListOf<String>()
+        var pass1WordRestoredBeforePass2 = false
+        var pass = 0
+
+        val result = AdbPackageFreezeManager.executePackageFreezeWithShell(
+            context = context,
+            userId = 0,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            accountAuthenticatorMap = mapOf("com.microsoft.office" to "com.microsoft.office.word"),
+            shellExecutor = { cmd ->
+                when {
+                    cmd == "dumpsys account --checkin" -> shellOk("com.microsoft.office,1")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                    cmd == "pm list packages -d --user 0" ->
+                        shellOk(disabledState.joinToString("\n") { "package:$it" })
+                    cmd.startsWith("( trap '' HUP;") -> {
+                        val ledger = ProvisioningFreezeRecoveryStore.getPendingLedger(context)
+                        assertNotNull("Ledger must exist before watchdog", ledger)
+                        ledgerSnapshotsAtWatchdog += ledger!!.packages
+                        if (pass == 1) {
+                            pass1WordRestoredBeforePass2 = "com.microsoft.office.word" !in disabledState
+                        }
+                        shellOk("")
+                    }
+                    cmd.startsWith("sh -c '") -> {
+                        pass++
+                        atomicScripts += cmd
+                        if (pass == 1) {
+                            disabledState.add("com.microsoft.office.word")
+                            shellFail(
+                                stdout = """
+                                    Package com.microsoft.office.word new state: disabled-user
+                                    ${AdbShellValidation.SURVIVING_AUTH_BEGIN_MARKER}
+                                    com.microsoft.office
+                                    ${AdbShellValidation.SURVIVING_AUTH_END_MARKER}
+                                    ${AdbShellValidation.SURVIVING_AUTH_LINES_BEGIN_MARKER}
+                                    ServiceInfo: AuthenticatorDescription {type=com.microsoft.office}, ComponentInfo{com.microsoft.office.excel/.AuthService}, uid 10241
+                                    ${AdbShellValidation.SURVIVING_AUTH_LINES_END_MARKER}
+                                    ${AdbShellValidation.DPM_BEGIN_MARKER}
+                                    java.lang.IllegalStateException: Not allowed to set the device owner because there are already some accounts on the device
+                                    ${AdbShellValidation.DPM_END_MARKER}
+                                """.trimIndent(),
+                                exitCode = 1
+                            )
+                        } else {
+                            disabledState.addAll(listOf("com.microsoft.office.word", "com.microsoft.office.excel"))
+                            shellOk(
+                                """
+                                Package com.microsoft.office.word new state: disabled-user
+                                Package com.microsoft.office.excel new state: disabled-user
+                                ${AdbShellValidation.SURVIVING_AUTH_BEGIN_MARKER}
+
+                                ${AdbShellValidation.SURVIVING_AUTH_END_MARKER}
+                                ${AdbShellValidation.DPM_BEGIN_MARKER}
+                                Success: Device owner set to package com.drmohammed.antiporn/.AdminReceiver
+                                ${AdbShellValidation.DPM_END_MARKER}
+                                """.trimIndent()
+                            )
+                        }
+                    }
+                    cmd == "pm enable --user 0 com.microsoft.office.word" -> {
+                        disabledState.remove("com.microsoft.office.word")
+                        shellOk("")
+                    }
+                    cmd == "pm enable --user 0 com.microsoft.office.excel" -> {
+                        disabledState.remove("com.microsoft.office.excel")
+                        shellOk("")
+                    }
+                    cmd == "pm list packages -U --user 0" -> shellOk("")
+                    cmd.startsWith("rm -f ") -> shellOk("")
+                    else -> error("Unexpected command: $cmd")
+                }
+            }
+        )
+
+        assertEquals(PromotionResult.Success, result)
+        assertEquals(2, atomicScripts.size)
+        assertTrue("Pass 1 must restore word BEFORE Pass 2 starts", pass1WordRestoredBeforePass2)
+        assertEquals(listOf("com.microsoft.office.word"), ledgerSnapshotsAtWatchdog[0])
+        assertEquals(listOf("com.microsoft.office.word", "com.microsoft.office.excel"), ledgerSnapshotsAtWatchdog[1])
+        assertTrue(atomicScripts[1].contains("pm disable-user --user 0 com.microsoft.office.word 2>&1"))
+        assertTrue(atomicScripts[1].contains("pm disable-user --user 0 com.microsoft.office.excel 2>&1"))
+        assertTrue("All frozen packages must be restored after Pass 2", disabledState.isEmpty())
+        assertNull("Ledger must be cleared after verified Pass 2 restore", ProvisioningFreezeRecoveryStore.getPendingLedger(context))
+    }
+
+    @Test
+    fun executePackageFreezeWithShell_iterativeConvergence_monotonicStopAndMaxRoundsAndBudgetCap() = runBlocking {
+        // 1. Monotonic stop: surviving auth points to same already-frozen package -> stops after Pass 1
+        var monotonicScripts = 0
+        val monotonicResult = AdbPackageFreezeManager.executePackageFreezeWithShell(
+            context = context,
+            userId = 0,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            accountAuthenticatorMap = mapOf("com.vendor.auth" to "com.vendor.pkg1"),
+            shellExecutor = { cmd ->
+                when {
+                    cmd == "dumpsys account --checkin" -> shellOk("com.vendor.auth,1")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                    cmd == "pm list packages -d --user 0" -> shellOk("")
+                    cmd.startsWith("( trap '' HUP;") -> shellOk("")
+                    cmd.startsWith("sh -c '") -> {
+                        monotonicScripts++
+                        shellFail(
+                            stdout = """
+                                java.lang.SecurityException: Cannot disable protected package
+                                DISABLE_FAIL:com.vendor.pkg1
+                                ${AdbShellValidation.SURVIVING_AUTH_BEGIN_MARKER}
+                                com.vendor.auth
+                                ${AdbShellValidation.SURVIVING_AUTH_END_MARKER}
+                                ${AdbShellValidation.SURVIVING_AUTH_LINES_BEGIN_MARKER}
+                                ServiceInfo: AuthenticatorDescription {type=com.vendor.auth}, ComponentInfo{com.vendor.pkg1/.Auth}, uid 1000
+                                ${AdbShellValidation.SURVIVING_AUTH_LINES_END_MARKER}
+                                ${AdbShellValidation.DPM_BEGIN_MARKER}
+                                java.lang.IllegalStateException: already some accounts on the device
+                                ${AdbShellValidation.DPM_END_MARKER}
+                            """.trimIndent(),
+                            exitCode = 1
+                        )
+                    }
+                    cmd.startsWith("rm -f ") -> shellOk("")
+                    else -> error("Unexpected command: $cmd")
+                }
+            }
+        )
+        assertTrue(monotonicResult is PromotionResult.AccountsBlocking)
+        assertEquals("Must stop monotonically after round 1 when 0 new packages are discovered", 1, monotonicScripts)
+
+        // 2. Max 3 rounds cap with synthetic endless failovers
+        var roundScripts = 0
+        val cappedResult = AdbPackageFreezeManager.executePackageFreezeWithShell(
+            context = context,
+            userId = 0,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            accountAuthenticatorMap = mapOf("com.vendor.auth" to "com.vendor.pkg1"),
+            shellExecutor = { cmd ->
+                when {
+                    cmd == "dumpsys account --checkin" -> shellOk("com.vendor.auth,1")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                    cmd == "pm list packages -d --user 0" -> shellOk("")
+                    cmd.startsWith("( trap '' HUP;") -> shellOk("")
+                    cmd.startsWith("sh -c '") -> {
+                        roundScripts++
+                        val nextPkg = "com.vendor.pkg${roundScripts + 1}"
+                        shellFail(
+                            stdout = """
+                                ${AdbShellValidation.SURVIVING_AUTH_BEGIN_MARKER}
+                                com.vendor.auth
+                                ${AdbShellValidation.SURVIVING_AUTH_END_MARKER}
+                                ${AdbShellValidation.SURVIVING_AUTH_LINES_BEGIN_MARKER}
+                                ServiceInfo: AuthenticatorDescription {type=com.vendor.auth}, ComponentInfo{$nextPkg/.Auth}, uid 1000
+                                ${AdbShellValidation.SURVIVING_AUTH_LINES_END_MARKER}
+                                ${AdbShellValidation.DPM_BEGIN_MARKER}
+                                java.lang.IllegalStateException: already some accounts on the device
+                                ${AdbShellValidation.DPM_END_MARKER}
+                            """.trimIndent(),
+                            exitCode = 1
+                        )
+                    }
+                    cmd.startsWith("rm -f ") -> shellOk("")
+                    else -> error("Unexpected command: $cmd")
+                }
+            }
+        )
+        assertTrue(cappedResult is PromotionResult.AccountsBlocking)
+        assertEquals("Convergence must never exceed MAX_CONVERGENCE_ROUNDS=3", 3, roundScripts)
+
+        // 3. Budget gate (< 15_000ms skips escalation)
+        var budgetScripts = 0
+        val lowBudgetResult = AdbPackageFreezeManager.executePackageFreezeWithShell(
+            context = context,
+            userId = 0,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            accountAuthenticatorMap = mapOf("com.vendor.auth" to "com.vendor.pkg1"),
+            remainingBudgetMsProvider = { 10_000L },
+            shellExecutor = { cmd ->
+                when {
+                    cmd == "dumpsys account --checkin" -> shellOk("com.vendor.auth,1")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                    cmd == "pm list packages -d --user 0" -> shellOk("")
+                    cmd.startsWith("( trap '' HUP;") -> shellOk("")
+                    cmd.startsWith("sh -c '") -> {
+                        budgetScripts++
+                        shellFail(
+                            stdout = """
+                                ${AdbShellValidation.SURVIVING_AUTH_BEGIN_MARKER}
+                                com.vendor.auth
+                                ${AdbShellValidation.SURVIVING_AUTH_END_MARKER}
+                                ${AdbShellValidation.SURVIVING_AUTH_LINES_BEGIN_MARKER}
+                                ServiceInfo: AuthenticatorDescription {type=com.vendor.auth}, ComponentInfo{com.vendor.pkg2/.Auth}, uid 1000
+                                ${AdbShellValidation.SURVIVING_AUTH_LINES_END_MARKER}
+                                ${AdbShellValidation.DPM_BEGIN_MARKER}
+                                java.lang.IllegalStateException: already some accounts on the device
+                                ${AdbShellValidation.DPM_END_MARKER}
+                            """.trimIndent(),
+                            exitCode = 1
+                        )
+                    }
+                    cmd.startsWith("rm -f ") -> shellOk("")
+                    else -> error("Unexpected command: $cmd")
+                }
+            }
+        )
+        assertTrue(lowBudgetResult is PromotionResult.AccountsBlocking)
+        assertEquals("Low timeout budget (<15s) must skip Pass 2", 1, budgetScripts)
+    }
+
+    @Test
+    fun shellValidation_extractsDisableFailPackagesAndEnforcesZeroPiiOnSurvivingLines() {
+        val raw = """
+            Package com.google.android.gms new state: disabled-user
+            java.lang.SecurityException: protected
+            DISABLE_FAIL:com.osp.app.signin
+            ${AdbShellValidation.SURVIVING_AUTH_BEGIN_MARKER}
+            com.osp.app.signin
+            ${AdbShellValidation.SURVIVING_AUTH_END_MARKER}
+            ${AdbShellValidation.SURVIVING_AUTH_LINES_BEGIN_MARKER}
+            Account {name=leak_email@gmail.com, type=com.google}
+            ServiceInfo: AuthenticatorDescription {type=com.osp.app.signin}, ComponentInfo{com.osp.app.signin/.Auth}, uid 10050
+            ${AdbShellValidation.SURVIVING_AUTH_LINES_END_MARKER}
+        """.trimIndent()
+
+        val preDpm = AdbShellValidation.extractPreDpmOutput(raw)
+        assertEquals(listOf("com.osp.app.signin"), AdbShellValidation.extractFailedDisablePackages(preDpm))
+        assertTrue(AdbShellValidation.hasDisableFailureSignal(preDpm))
+
+        val snap = AdbShellValidation.extractSurvivingAuthSnapshot(raw)
+        assertTrue(snap.observed)
+        assertEquals(listOf("com.osp.app.signin"), snap.types)
+        assertEquals(setOf("com.osp.app.signin"), snap.survivingServices["com.osp.app.signin"])
+        assertEquals(10050, snap.survivingUids["com.osp.app.signin"])
+        assertFalse(snap.survivingServices.toString().contains("leak_email@gmail.com"))
+
+        val script = AdbPackageFreezeManager.buildAtomicFreezeAndDpmScript(
+            lockPath = "/data/local/tmp/antiporn_freeze_0_1.lock",
+            userId = 0,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            safePackages = listOf("com.osp.app.signin"),
+            trackedAccountTypes = listOf("com.osp.app.signin")
+        )
+        assertTrue(script.contains("|| echo ${AdbShellValidation.DISABLE_FAIL_PREFIX}com.osp.app.signin"))
+        assertTrue(script.contains(AdbShellValidation.SURVIVING_AUTH_LINES_BEGIN_MARKER))
+        assertTrue(script.contains(AdbShellValidation.SURVIVING_AUTH_LINES_END_MARKER))
+        assertTrue(script.contains("[ \$settle -ge 3 ] && [ \$stable -ge 2 ]"))
+    }
+
+    @Test
+    fun executeZeroAccountPromotionWithShell_xiaomiSetupHelperSecurityExceptionAndDexFailureFallBackToFreeze() = runBlocking {
+        var freezeDidBypass: Boolean? = null
+        val xiaomiResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                when {
+                    cmd.startsWith("getprop ") || cmd.startsWith("pm grant ") || cmd.startsWith("appops set ") || cmd.startsWith("dumpsys deviceidle") -> shellOk("")
+                    cmd.startsWith("settings put global private_dns_") -> shellOk("")
+                    cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
+                    cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                    cmd == "dumpsys account --checkin" -> shellOk("com.xiaomi,1")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                    cmd == "rm -f /data/local/tmp/antiporn_helper.dex" || cmd.startsWith("echo '") -> shellOk("")
+                    cmd == "settings --user 0 put secure user_setup_complete 0" -> shellOk("")
+                    cmd == "CLASSPATH=/data/local/tmp/antiporn_helper.dex app_process /system/bin SetupStateHelper 0" ->
+                        shellFail("", "ERR_SETUP_HELPER: SecurityException: Hidden API blocked", 1)
+                    cmd == "settings --user 0 put secure user_setup_complete 1" -> shellOk("")
+                    else -> error("Unexpected command: $cmd")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 34 },
+            isXiaomi = true,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, didBypass ->
+                freezeDidBypass = didBypass
+                PromotionResult.Success
+            },
+            packageFreezeRunner = { _, _, _ -> PromotionResult.Success }
+        )
+        assertEquals(PromotionResult.Success, xiaomiResult)
+        assertEquals(true, freezeDidBypass)
+
+        var dexFailFreezeDidBypass: Boolean? = null
+        val dexFailResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                when {
+                    cmd.startsWith("pm grant ") || cmd.startsWith("appops set ") || cmd.startsWith("dumpsys deviceidle") -> shellOk("")
+                    cmd.startsWith("settings put global private_dns_") -> shellOk("")
+                    cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
+                    cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                    cmd == "dumpsys account --checkin" -> shellOk("com.google,1")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                    cmd == "rm -f /data/local/tmp/antiporn_helper.dex" -> shellOk("")
+                    cmd.startsWith("echo '") -> shellFail("", "sh: /data/local/tmp/antiporn_helper.dex: Read-only file system", 1)
+                    else -> error("Unexpected command: $cmd")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 35 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, didBypass ->
+                dexFailFreezeDidBypass = didBypass
+                PromotionResult.Success
+            },
+            packageFreezeRunner = { _, _, _ -> PromotionResult.Success }
+        )
+        assertEquals(PromotionResult.Success, dexFailResult)
+        assertEquals(false, dexFailFreezeDidBypass)
+    }
+
+    @Test
+    fun executeZeroAccountPromotionWithShell_eliminatesDuplicateAuditOnApi30ButReauditsOnApi34() = runBlocking {
+        var checkinCountApi30 = 0
+        val api30Shell: suspend (String) -> ShellResult = { cmd ->
+            when {
+                cmd.startsWith("pm grant ") || cmd.startsWith("appops set ") || cmd.startsWith("dumpsys deviceidle") -> shellOk("")
+                cmd.startsWith("settings put global private_dns_") -> shellOk("")
+                cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
+                cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                cmd == "dumpsys account --checkin" -> {
+                    checkinCountApi30++
+                    shellOk("com.google,1")
+                }
+                cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                cmd == "pm list packages -d --user 0" -> shellOk("")
+                cmd.startsWith("( trap '' HUP;") -> shellOk("")
+                cmd.startsWith("sh -c '") -> shellOk(
+                    "${AdbShellValidation.DPM_BEGIN_MARKER}\nSuccess: Device owner set\n${AdbShellValidation.DPM_END_MARKER}"
+                )
+                cmd.startsWith("rm -f ") -> shellOk("")
+                else -> error("Unexpected API 30 command: $cmd")
+            }
+        }
+        val api30Result = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = api30Shell,
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 30 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> PromotionResult.Success },
+            packageFreezeRunner = { _, _, _ -> error("prefetchedPackageFreezeRunner must be used") },
+            prefetchedPackageFreezeRunner = { appCtx, comp, uid, prefetched ->
+                assertNotNull("API 30 must reuse prefetchedAudit from fast-path", prefetched)
+                AdbPackageFreezeManager.executePackageFreezeWithShell(
+                    context = appCtx, userId = uid, adminComponent = comp,
+                    accountAuthenticatorMap = emptyMap(), shellExecutor = api30Shell, prefetchedAudit = prefetched
+                )
+            }
+        )
+        assertEquals(PromotionResult.Success, api30Result)
+        assertEquals("API <= 30 must run dumpsys account --checkin only once", 1, checkinCountApi30)
+
+        var checkinCountApi34 = 0
+        val api34Shell: suspend (String) -> ShellResult = { cmd ->
+            when {
+                cmd.startsWith("pm grant ") || cmd.startsWith("appops set ") || cmd.startsWith("dumpsys deviceidle") -> shellOk("")
+                cmd.startsWith("settings put global private_dns_") -> shellOk("")
+                cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
+                cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                cmd == "dumpsys account --checkin" -> {
+                    checkinCountApi34++
+                    shellOk("com.google,1")
+                }
+                cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                cmd == "rm -f /data/local/tmp/antiporn_helper.dex" || cmd.startsWith("echo '") -> shellOk("")
+                cmd == "settings --user 0 put secure user_setup_complete 0" -> shellOk("")
+                cmd == "CLASSPATH=/data/local/tmp/antiporn_helper.dex app_process /system/bin SetupStateHelper 0" ->
+                    shellFail("", "ERR_SETUP_HELPER: SecurityException", 1)
+                cmd == "settings --user 0 put secure user_setup_complete 1" -> shellOk("")
+                cmd == "pm list packages -d --user 0" -> shellOk("")
+                cmd.startsWith("( trap '' HUP;") -> shellOk("")
+                cmd.startsWith("sh -c '") -> shellOk(
+                    "${AdbShellValidation.DPM_BEGIN_MARKER}\nSuccess: Device owner set\n${AdbShellValidation.DPM_END_MARKER}"
+                )
+                cmd.startsWith("rm -f ") -> shellOk("")
+                else -> error("Unexpected API 34 command: $cmd")
+            }
+        }
+        val api34Result = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = api34Shell,
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 34 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> PromotionResult.Success },
+            packageFreezeRunner = { _, _, _ -> error("prefetchedPackageFreezeRunner must be used") },
+            prefetchedPackageFreezeRunner = { appCtx, comp, uid, prefetched ->
+                assertNull("API >= 31 must pass null prefetchedAudit so fresh audit runs", prefetched)
+                AdbPackageFreezeManager.executePackageFreezeWithShell(
+                    context = appCtx, userId = uid, adminComponent = comp,
+                    accountAuthenticatorMap = emptyMap(), shellExecutor = api34Shell, prefetchedAudit = prefetched
+                )
+            }
+        )
+        assertEquals(PromotionResult.Success, api34Result)
+        assertEquals("API >= 31 must perform a fresh audit after SetupStateHelper", 2, checkinCountApi34)
+    }
+
+    @Test
+    fun buildFreezeSettleAndProbeCmd_clearsStaleSurvWhenAuthsBecomesEmptyAfterObservation() {
+        val probe = AdbShellValidation.buildFreezeSettleAndProbeCmd(listOf("com.google", "com.whatsapp"))
+        assertTrue(
+            "When obs=1 and auths becomes empty, surv must reset before breaking",
+            probe.contains("if [ -z \"\$auths\" ]; then if [ \"\$obs\" = \"1\" ]; then surv=\"\"; break; fi; [ \$settle -ge 2 ] && { surv=\"\"; break; }; continue; fi;")
+        )
+        assertTrue(probe.contains("if [ \"\$obs\" = \"1\" ]; then printf \"%s\\n\" \"\$surv\"; else printf \"%s\\n\" \"${AdbShellValidation.SURVIVING_AUTH_UNAVAILABLE}\"; fi;"))
+        assertFalse("Generated probe inside sh -c must not contain single quotes", probe.contains("'"))
+    }
+
+    @Test
+    fun executePackageFreezeWithShell_partialRestoreFailureInPass1_abortsPass2AndPreservesLedger() = runBlocking {
+        var atomicRuns = 0
+        var reconnectCalled = false
+
+        val result = AdbPackageFreezeManager.executePackageFreezeWithShell(
+            context = context,
+            userId = 0,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            accountAuthenticatorMap = mapOf("com.vendor.auth" to "com.vendor.pkg1"),
+            shellExecutor = { cmd ->
+                when {
+                    cmd == "dumpsys account --checkin" -> shellOk("com.vendor.auth,1")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                    cmd == "pm list packages -d --user 0" -> {
+                        if (atomicRuns == 0) shellOk("") else shellOk("package:com.vendor.pkg1")
+                    }
+                    cmd.startsWith("( trap '' HUP;") -> shellOk("")
+                    cmd.startsWith("sh -c '") -> {
+                        atomicRuns++
+                        shellFail(
+                            stdout = """
+                                ${AdbShellValidation.SURVIVING_AUTH_BEGIN_MARKER}
+                                com.vendor.auth
+                                ${AdbShellValidation.SURVIVING_AUTH_END_MARKER}
+                                ${AdbShellValidation.SURVIVING_AUTH_LINES_BEGIN_MARKER}
+                                ServiceInfo: AuthenticatorDescription {type=com.vendor.auth}, ComponentInfo{com.vendor.pkg2/.Auth}, uid 10200
+                                ${AdbShellValidation.SURVIVING_AUTH_LINES_END_MARKER}
+                                ${AdbShellValidation.DPM_BEGIN_MARKER}
+                                java.lang.IllegalStateException: already some accounts on the device
+                                ${AdbShellValidation.DPM_END_MARKER}
+                            """.trimIndent(),
+                            exitCode = 1
+                        )
+                    }
+                    cmd == "pm enable --user 0 com.vendor.pkg1" -> shellFail("", "Failure", 1)
+                    else -> error("Unexpected command after failed Pass 1 restore: $cmd")
+                }
+            },
+            reconnectAndHeal = { pkgs, _ ->
+                reconnectCalled = true
+                pkgs.toSet()
+            }
+        )
+
+        assertTrue(result is PromotionResult.AccountsBlocking)
+        assertEquals("Pass 2 must NEVER start when Pass 1 restore leaves stranded packages", 1, atomicRuns)
+        assertFalse("Reconnect is unnecessary when primary finally completed with non-empty stillDisabled", reconnectCalled)
+        assertEquals(listOf("com.vendor.pkg1"), ProvisioningFreezeRecoveryStore.getPendingLedger(context)?.packages)
+    }
+
+    @Test
+    fun executePackageFreezeWithShell_usesDistinctLockPathsAcrossPassesAndExpandsFailoverUidSiblings() = runBlocking {
+        val disabledState = linkedSetOf<String>()
+        val watchdogLockPaths = mutableListOf<String>()
+        val atomicLockPaths = mutableListOf<String>()
+        val atomicScripts = mutableListOf<String>()
+        val lockRegex = Regex("""(/data/local/tmp/antiporn_freeze_0_[^"'\s]+\.lock)""")
+        var pass = 0
+
+        val result = AdbPackageFreezeManager.executePackageFreezeWithShell(
+            context = context,
+            userId = 0,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            accountAuthenticatorMap = mapOf("com.microsoft.office" to "com.microsoft.office.word"),
+            shellExecutor = { cmd ->
+                when {
+                    cmd == "dumpsys account --checkin" -> shellOk("com.microsoft.office,1")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                    cmd == "pm list packages -d --user 0" ->
+                        shellOk(disabledState.joinToString("\n") { "package:$it" })
+                    cmd.startsWith("( trap '' HUP;") -> {
+                        watchdogLockPaths += lockRegex.find(cmd)!!.groupValues[1]
+                        shellOk("")
+                    }
+                    cmd.startsWith("sh -c '") -> {
+                        pass++
+                        atomicScripts += cmd
+                        atomicLockPaths += lockRegex.find(cmd)!!.groupValues[1]
+                        if (pass == 1) {
+                            disabledState.add("com.microsoft.office.word")
+                            shellFail(
+                                stdout = """
+                                    ${AdbShellValidation.SURVIVING_AUTH_BEGIN_MARKER}
+                                    com.microsoft.office
+                                    ${AdbShellValidation.SURVIVING_AUTH_END_MARKER}
+                                    ${AdbShellValidation.SURVIVING_AUTH_LINES_BEGIN_MARKER}
+                                    ServiceInfo: AuthenticatorDescription {type=com.microsoft.office}, ComponentInfo{com.microsoft.office.excel/.AuthService}, uid 10241
+                                    ${AdbShellValidation.SURVIVING_AUTH_LINES_END_MARKER}
+                                    ${AdbShellValidation.DPM_BEGIN_MARKER}
+                                    java.lang.IllegalStateException: already some accounts on the device
+                                    ${AdbShellValidation.DPM_END_MARKER}
+                                """.trimIndent(),
+                                exitCode = 1
+                            )
+                        } else {
+                            disabledState.addAll(listOf("com.microsoft.office.word", "com.microsoft.office.excel", "com.microsoft.office.powerpoint"))
+                            shellOk(
+                                """
+                                ${AdbShellValidation.SURVIVING_AUTH_BEGIN_MARKER}
+
+                                ${AdbShellValidation.SURVIVING_AUTH_END_MARKER}
+                                ${AdbShellValidation.DPM_BEGIN_MARKER}
+                                Success: Device owner set to package com.drmohammed.antiporn/.AdminReceiver
+                                ${AdbShellValidation.DPM_END_MARKER}
+                                """.trimIndent()
+                            )
+                        }
+                    }
+                    cmd == "pm list packages -U --user 0" -> shellOk(
+                        """
+                        package:com.microsoft.office.word uid:10241
+                        package:com.microsoft.office.excel uid:10241
+                        package:com.microsoft.office.powerpoint uid:10241
+                        package:com.microsoft.nonauth.collateral uid:10241
+                        """.trimIndent()
+                    )
+                    cmd == "cmd package query-services --user 0 -a android.accounts.AccountAuthenticator" -> shellOk(
+                        """
+                        Service #0:
+                          ServiceInfo:
+                            packageName=com.microsoft.office.word
+                            enabled=true
+                        Service #1:
+                          ServiceInfo:
+                            packageName=com.microsoft.office.excel
+                            enabled=true
+                        Service #2:
+                          ServiceInfo:
+                            packageName=com.microsoft.office.powerpoint
+                            enabled=true
+                        """.trimIndent()
+                    )
+                    cmd.startsWith("pm enable --user 0 ") -> {
+                        disabledState.remove(cmd.removePrefix("pm enable --user 0 ").trim())
+                        shellOk("")
+                    }
+                    cmd.startsWith("rm -f ") -> shellOk("")
+                    else -> error("Unexpected command: $cmd")
+                }
+            }
+        )
+
+        assertEquals(PromotionResult.Success, result)
+        assertEquals(2, watchdogLockPaths.size)
+        assertEquals(2, atomicLockPaths.size)
+        assertEquals(watchdogLockPaths[0], atomicLockPaths[0])
+        assertEquals(watchdogLockPaths[1], atomicLockPaths[1])
+        assertFalse("Pass 1 and Pass 2 lockPaths must be distinct", atomicLockPaths[0] == atomicLockPaths[1])
+        assertTrue(atomicScripts[1].contains("pm disable-user --user 0 com.microsoft.office.word 2>&1"))
+        assertTrue(atomicScripts[1].contains("pm disable-user --user 0 com.microsoft.office.excel 2>&1"))
+        assertTrue(atomicScripts[1].contains("pm disable-user --user 0 com.microsoft.office.powerpoint 2>&1"))
+        assertFalse("Non-authenticator UID sibling must not be frozen", atomicScripts[1].contains("com.microsoft.nonauth.collateral"))
+    }
+
+    @Test
+    fun shellValidation_extractSurvivingAuthSnapshot_parsesMultilineSurvivingLinesWithoutPii() {
+        val raw = """
+            ${AdbShellValidation.SURVIVING_AUTH_BEGIN_MARKER}
+            com.microsoft.office com.google
+            ${AdbShellValidation.SURVIVING_AUTH_END_MARKER}
+            ${AdbShellValidation.SURVIVING_AUTH_LINES_BEGIN_MARKER}
+            Account {name=secret_leak@gmail.com, type=com.google}
+            ServiceInfo: AuthenticatorDescription {type=com.microsoft.office}, ComponentInfo{com.microsoft.office.excel/.Auth}, uid 10241
+            ServiceInfo: AuthenticatorDescription {type=com.google}, ComponentInfo{com.google.android.gms/.Auth}, uid=10085
+            ${AdbShellValidation.SURVIVING_AUTH_LINES_END_MARKER}
+        """.trimIndent()
+
+        val snap = AdbShellValidation.extractSurvivingAuthSnapshot(raw)
+        assertTrue(snap.observed)
+        assertEquals(listOf("com.microsoft.office", "com.google"), snap.types)
+        assertEquals(setOf("com.microsoft.office.excel"), snap.survivingServices["com.microsoft.office"])
+        assertEquals(setOf("com.google.android.gms"), snap.survivingServices["com.google"])
+        assertEquals(10241, snap.survivingUids["com.microsoft.office.excel"])
+        assertEquals(10085, snap.survivingUids["com.google.android.gms"])
+        assertFalse(snap.toString().contains("secret_leak@gmail.com"))
+    }
+
+    @Test
+    fun executeZeroAccountPromotionWithShell_setupHelperThrowAndSetupRejectionFallBackToFreezeAndRestoreSetupComplete() = runBlocking {
+        // 1. SetupStateHelper invocation throws IOException -> falls back with didSetupBypass=true & restores user_setup_complete=1
+        val throwCommands = mutableListOf<String>()
+        var throwDidBypass: Boolean? = null
+        val throwResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                throwCommands += cmd
+                when {
+                    cmd.startsWith("pm grant ") || cmd.startsWith("appops set ") || cmd.startsWith("dumpsys deviceidle") -> shellOk("")
+                    cmd.startsWith("settings put global private_dns_") -> shellOk("")
+                    cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
+                    cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                    cmd == "dumpsys account --checkin" -> shellOk("com.google,1")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                    cmd == "rm -f /data/local/tmp/antiporn_helper.dex" || cmd.startsWith("echo '") -> shellOk("")
+                    cmd == "settings --user 0 put secure user_setup_complete 0" -> shellOk("")
+                    cmd == "CLASSPATH=/data/local/tmp/antiporn_helper.dex app_process /system/bin SetupStateHelper 0" -> {
+                        if (throwCommands.count { it.contains("SetupStateHelper") } == 1) {
+                            throw IOException("app_process aborted")
+                        } else {
+                            shellOk("")
+                        }
+                    }
+                    cmd == "settings --user 0 put secure user_setup_complete 1" -> shellOk("")
+                    else -> error("Unexpected command: $cmd")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 34 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, didBypass ->
+                throwDidBypass = didBypass
+                PromotionResult.Success
+            },
+            packageFreezeRunner = { _, _, _ -> PromotionResult.Success }
+        )
+        assertEquals(PromotionResult.Success, throwResult)
+        assertEquals(true, throwDidBypass)
+        assertTrue(throwCommands.contains("settings --user 0 put secure user_setup_complete 1"))
+
+        // 2. SetupStateHelper reports SETUP_STATE_SUCCESS, then dpm rejects due to user setup complete -> falls back with didSetupBypass=true
+        val rejectionCommands = mutableListOf<String>()
+        var rejectionDidBypass: Boolean? = null
+        val rejectionResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                rejectionCommands += cmd
+                when {
+                    cmd.startsWith("pm grant ") || cmd.startsWith("appops set ") || cmd.startsWith("dumpsys deviceidle") -> shellOk("")
+                    cmd.startsWith("settings put global private_dns_") -> shellOk("")
+                    cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
+                    cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                    cmd == "dumpsys account --checkin" -> shellOk("com.google,1")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                    cmd == "rm -f /data/local/tmp/antiporn_helper.dex" || cmd.startsWith("echo '") -> shellOk("")
+                    cmd == "settings --user 0 put secure user_setup_complete 0" -> shellOk("")
+                    cmd == "CLASSPATH=/data/local/tmp/antiporn_helper.dex app_process /system/bin SetupStateHelper 0" ->
+                        shellOk("SETUP_STATE_SUCCESS")
+                    cmd.startsWith("dpm set-device-owner") ->
+                        shellFail("", "java.lang.IllegalStateException: Not allowed to set the device owner because user setup is complete")
+                    cmd == "settings --user 0 put secure user_setup_complete 1" -> shellOk("")
+                    else -> error("Unexpected command: $cmd")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 35 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, didBypass ->
+                rejectionDidBypass = didBypass
+                PromotionResult.Success
+            },
+            packageFreezeRunner = { _, _, _ -> PromotionResult.Success }
+        )
+        assertEquals(PromotionResult.Success, rejectionResult)
+        assertEquals(true, rejectionDidBypass)
+        assertTrue(rejectionCommands.contains("settings --user 0 put secure user_setup_complete 1"))
+    }
 }

@@ -226,7 +226,7 @@ internal object AdbPairingOutcomeDispatcher {
         )
     }
 
-    private fun dispatchAccountsBlocking(
+    private suspend fun dispatchAccountsBlocking(
         dispatchCtx: OutcomeDispatchContext,
         result: PromotionResult.AccountsBlocking
     ) {
@@ -273,6 +273,28 @@ internal object AdbPairingOutcomeDispatcher {
                 result.accountLabels
             )
         )
+
+        val appContext = context.applicationContext ?: context
+        val stranded = try {
+            withContext(Dispatchers.IO) {
+                ProvisioningFreezeRecoveryStore.findStillDisabledTrackedPackages(appContext)
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Timber.tag(TAG).w(e, "Failed checking stranded packages during accounts-blocking dispatch")
+            emptyList()
+        }
+        if (stranded.isNotEmpty()) {
+            val recoveryIntent = Intent(context, ProvisioningWizardActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(ProvisioningWizardActivity.EXTRA_SHOW_RECOVERY_DIALOG, true)
+                putExtra(ProvisioningWizardActivity.EXTRA_CONNECT_PORT, effectiveConnectPort)
+            }
+            notificationManager(context)?.notify(
+                NotificationRegistry.EVENT_FREEZE_RECOVERY_ID,
+                AdbPairingNotificationFactory.buildFreezeRecoveryNotification(context, stranded.size, recoveryIntent, optionsBundle)
+            )
+        }
     }
 
     private suspend fun dispatchFailure(dispatchCtx: OutcomeDispatchContext, message: String) {

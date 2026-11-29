@@ -18,6 +18,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Manages triple-failsafe temporary package freezing and recovery for Device Owner promotion
@@ -32,6 +33,9 @@ internal object AdbPackageFreezeManager {
     private const val PRIMARY_FINALLY_TIMEOUT_MS = 3_500L
     private const val RECONNECT_FINALLY_TIMEOUT_MS = 5_500L
     private const val WATCHDOG_LAUNCH_TIMEOUT_MS = 3_000L
+    private const val MAX_CONVERGENCE_ROUNDS = 3
+    private const val MIN_CONVERGENCE_BUDGET_MS = 15_000L
+    private val LOCK_SEQ = AtomicLong(0L)
 
     private val CRITICAL_OS_PACKAGES = setOf(
         "android", "com.android.systemui", "com.android.settings", "com.android.phone",
@@ -40,11 +44,14 @@ internal object AdbPackageFreezeManager {
         "com.android.cellbroadcastreceiver", "com.samsung.android.knox.containercore",
         "com.samsung.android.knox.kpecore", "com.sec.android.daemonapp",
         "com.miui.home", "com.sec.android.app.launcher",
-        "com.google.android.apps.nexuslauncher", "com.android.launcher3", "com.oppo.launcher"
+        "com.google.android.apps.nexuslauncher", "com.android.launcher3", "com.oppo.launcher",
+        "com.android.shell", "com.android.packageinstaller", "com.google.android.packageinstaller",
+        "com.oplus.launcher", "com.realme.launcher",
+        "com.android.providers.media", "com.android.providers.media.module"
     )
 
     private fun lockPathForAttempt(userId: Int): String =
-        "/data/local/tmp/antiporn_freeze_${userId}_${System.nanoTime()}.lock"
+        "/data/local/tmp/antiporn_freeze_${userId}_${System.nanoTime()}_${LOCK_SEQ.incrementAndGet()}.lock"
 
     private fun staleLockGlobForUser(userId: Int): String {
         require(userId >= 0) { "Invalid userId: $userId" }
@@ -94,7 +101,9 @@ internal object AdbPackageFreezeManager {
         require(ADMIN_COMPONENT_REGEX.matches(adminComponent)) { "Unsafe adminComponent: $adminComponent" }
         require(safePackages.isNotEmpty() && safePackages.all { PACKAGE_NAME_REGEX.matches(it) }) { "Invalid freeze packages" }
         val enableCmds = safePackages.joinToString("; ") { "pm enable --user $userId $it" }
-        val disableCmds = safePackages.joinToString("; ") { "pm disable-user --user $userId $it 2>&1" }
+        val disableCmds = safePackages.joinToString("; ") {
+            "pm disable-user --user $userId $it 2>&1 || echo ${AdbShellValidation.DISABLE_FAIL_PREFIX}$it"
+        }
         val settleAndProbeCmd = AdbShellValidation.buildFreezeSettleAndProbeCmd(trackedAccountTypes)
         val dpmAttemptCmd =
             "out=\$(dpm set-device-owner --user $userId $adminComponent 2>&1); rc=\$?; " +
@@ -111,15 +120,28 @@ internal object AdbPackageFreezeManager {
             "printf \"%s\\n\" \"$DPM_END_MARKER\"; exit \$rc'"
     }
 
+    private data class FreezePassOutcome(
+        val promotionResult: PromotionResult,
+        val survivingAuth: SurvivingAuthSnapshot,
+        val restoredCleanly: Boolean
+    )
+
     suspend fun executePackageFreezePromotion(
         context: Context?,
         client: AdbClient,
         adminComponent: String,
         userId: Int,
-        reconnectProvider: (suspend () -> AdbClient?)? = null
+        reconnectProvider: (suspend () -> AdbClient?)? = null,
+        prefetchedAudit: AccountAuditReport? = null,
+        remainingBudgetMsProvider: () -> Long = { Long.MAX_VALUE }
     ): PromotionResult {
         val appContext = context?.applicationContext ?: context
         val authenticatorMap = AdbAccountInspector.buildLocalAuthenticatorMap(appContext)
+        val localDiscovery = if (prefetchedAudit == null) {
+            AdbAccountInspector.buildLocalMultiAuthenticatorDiscovery(appContext)
+        } else {
+            LocalAuthDiscoveryResult(emptyMap(), 0)
+        }
 
         val reconnectAndHeal: (suspend (List<String>, Int) -> Set<String>)? = reconnectProvider?.let { provider ->
             { packages, targetUserId ->
@@ -131,7 +153,16 @@ internal object AdbPackageFreezeManager {
             }
         }
         return executePackageFreezeWithShell(
-            appContext, userId, adminComponent, authenticatorMap, { cmd -> client.shell(cmd) }, reconnectAndHeal
+            context = appContext,
+            userId = userId,
+            adminComponent = adminComponent,
+            accountAuthenticatorMap = authenticatorMap,
+            shellExecutor = { cmd -> client.shell(cmd) },
+            reconnectAndHeal = reconnectAndHeal,
+            localMultiAuthenticatorMap = localDiscovery.packagesByType,
+            xmlAuthCount = localDiscovery.xmlAuthCount,
+            prefetchedAudit = prefetchedAudit,
+            remainingBudgetMsProvider = remainingBudgetMsProvider
         )
     }
 
@@ -142,18 +173,24 @@ internal object AdbPackageFreezeManager {
         adminComponent: String,
         accountAuthenticatorMap: Map<String, String>,
         shellExecutor: suspend (String) -> ShellResult,
-        reconnectAndHeal: (suspend (List<String>, Int) -> Set<String>)? = null
+        reconnectAndHeal: (suspend (List<String>, Int) -> Set<String>)? = null,
+        localMultiAuthenticatorMap: Map<String, Set<String>> = emptyMap(),
+        xmlAuthCount: Int = 0,
+        prefetchedAudit: AccountAuditReport? = null,
+        remainingBudgetMsProvider: () -> Long = { Long.MAX_VALUE }
     ): PromotionResult {
         require(userId >= 0) { "Invalid userId: $userId" }
         require(ADMIN_COMPONENT_REGEX.matches(adminComponent)) { "Unsafe adminComponent: $adminComponent" }
 
         val appContext = context?.applicationContext ?: context
-        val auditReport = AdbAccountInspector.inspectAccountsWithShell(
+        val auditReport = prefetchedAudit ?: AdbAccountInspector.inspectAccountsWithShell(
             context = appContext,
             userId = userId,
             shellExecutor = shellExecutor,
             localAuthenticatorMap = accountAuthenticatorMap,
-            recordAudit = appContext != null
+            recordAudit = appContext != null,
+            localMultiAuthenticatorMap = localMultiAuthenticatorMap,
+            xmlAuthCount = xmlAuthCount
         )
         val candidates = auditReport.targetPackages
         val alreadyDisabled = try {
@@ -164,13 +201,120 @@ internal object AdbPackageFreezeManager {
             emptySet()
         }
 
-        val safePackages = filterSafePackagesForFreeze(candidates, alreadyDisabled, appContext?.packageName)
-        if (safePackages.isEmpty()) {
+        val initialSafePackages = filterSafePackagesForFreeze(candidates, alreadyDisabled, appContext?.packageName)
+        if (initialSafePackages.isEmpty()) {
             val output = AdbPromotionExecutor.runDpmSetDeviceOwnerWithUserFallback(userId, adminComponent, shellExecutor)
             Timber.tag(TAG).i("DPM direct execution (no freeze targets) output: ${AdbShellValidation.sanitizeUserFacingError(output)}")
             return mapDpmOutputToPromotionResult(appContext, output, auditReport)
         }
 
+        var round = 1
+        var newFailoverPkgsCount = 0
+        var cumulativeSafePackages = initialSafePackages
+        var cachedUidResources: Pair<Map<Int, Set<String>>, Set<String>>? = null
+
+        while (true) {
+            val passOutcome = executeSingleFreezePass(
+                appContext = appContext,
+                userId = userId,
+                adminComponent = adminComponent,
+                auditReport = auditReport,
+                alreadyDisabled = alreadyDisabled,
+                safePackages = cumulativeSafePackages,
+                round = round,
+                newFailoverPkgsCount = newFailoverPkgsCount,
+                shellExecutor = shellExecutor,
+                reconnectAndHeal = reconnectAndHeal
+            )
+
+            val result = passOutcome.promotionResult
+            if (result !is PromotionResult.AccountsBlocking ||
+                !passOutcome.restoredCleanly ||
+                !passOutcome.survivingAuth.observed ||
+                passOutcome.survivingAuth.types.isEmpty() ||
+                round >= MAX_CONVERGENCE_ROUNDS
+            ) {
+                return result
+            }
+
+            val escalationCandidates = discoverEscalationPackages(
+                userId = userId,
+                survivingAuth = passOutcome.survivingAuth,
+                shellExecutor = shellExecutor,
+                cachedUidResources = cachedUidResources,
+                onUidResourcesLoaded = { cachedUidResources = it }
+            )
+            val filteredEscalation = filterSafePackagesForFreeze(
+                packages = escalationCandidates,
+                alreadyDisabledPackages = alreadyDisabled,
+                selfPackageName = appContext?.packageName
+            )
+            val trulyNew = filteredEscalation.filter { it !in cumulativeSafePackages }
+            if (trulyNew.isEmpty()) {
+                Timber.tag(TAG).i("Convergence stopped monotonically after round $round: 0 new failover packages")
+                return result
+            }
+            val remainingBudgetMs = remainingBudgetMsProvider()
+            if (remainingBudgetMs < MIN_CONVERGENCE_BUDGET_MS) {
+                Timber.tag(TAG).w("Skipping convergence round ${round + 1}: remaining budget ${remainingBudgetMs}ms < ${MIN_CONVERGENCE_BUDGET_MS}ms")
+                return result
+            }
+            cumulativeSafePackages = cumulativeSafePackages + trulyNew
+            newFailoverPkgsCount = trulyNew.size
+            round++
+        }
+    }
+
+    private suspend fun discoverEscalationPackages(
+        userId: Int,
+        survivingAuth: SurvivingAuthSnapshot,
+        shellExecutor: suspend (String) -> ShellResult,
+        cachedUidResources: Pair<Map<Int, Set<String>>, Set<String>>?,
+        onUidResourcesLoaded: (Pair<Map<Int, Set<String>>, Set<String>>) -> Unit
+    ): List<String> {
+        val candidates = linkedSetOf<String>()
+        val survivingUidsByType = linkedMapOf<String, LinkedHashSet<Int>>()
+        var hasExpandableUid = false
+
+        for (type in survivingAuth.types) {
+            val pkgsForType = survivingAuth.survivingServices[type].orEmpty()
+            for (pkg in pkgsForType) {
+                candidates.add(pkg)
+                val uid = survivingAuth.survivingUids[pkg]
+                if (uid != null && uid >= AdbAccountInspector.FIRST_APPLICATION_UID) {
+                    hasExpandableUid = true
+                    survivingUidsByType.getOrPut(type) { linkedSetOf() }.add(uid)
+                }
+            }
+        }
+
+        if (hasExpandableUid) {
+            val resources = cachedUidResources
+                ?: AdbAccountInspector.querySurgicalUidExpansionResources(userId, shellExecutor)
+                    .also(onUidResourcesLoaded)
+            val surgicalSiblings = AdbAccountInspector.resolveSurgicalUidSiblings(
+                targetTypes = survivingAuth.types,
+                uidsByType = survivingUidsByType.mapValues { it.value.toSet() },
+                uidToPackages = resources.first,
+                enabledAuthPackages = resources.second
+            )
+            surgicalSiblings.values.forEach { candidates.addAll(it) }
+        }
+        return candidates.toList()
+    }
+
+    private suspend fun executeSingleFreezePass(
+        appContext: Context?,
+        userId: Int,
+        adminComponent: String,
+        auditReport: AccountAuditReport,
+        alreadyDisabled: Set<String>,
+        safePackages: List<String>,
+        round: Int,
+        newFailoverPkgsCount: Int,
+        shellExecutor: suspend (String) -> ShellResult,
+        reconnectAndHeal: (suspend (List<String>, Int) -> Set<String>)?
+    ): FreezePassOutcome {
         val priorLedgerPackages = appContext?.let { ctx ->
             ProvisioningFreezeRecoveryStore.getPendingLedger(ctx)
                 ?.takeIf { it.userId == userId }
@@ -182,6 +326,9 @@ internal object AdbPackageFreezeManager {
         val lockPath = lockPathForAttempt(userId)
         appContext?.let { ProvisioningFreezeRecoveryStore.recordPendingFreeze(it, userId, priorLedgerPackages + safePackages) }
 
+        var promotionResult: PromotionResult? = null
+        var survivingAuth = SurvivingAuthSnapshot(observed = false, types = emptyList())
+        var restoredCleanly = false
         try {
             val delaySeconds = (safePackages.size * 2 + 35).coerceIn(40, 70)
             val watchdogScript = buildWatchdogScript(lockPath, userId, safePackages, delaySeconds)
@@ -200,17 +347,24 @@ internal object AdbPackageFreezeManager {
             val shellResult = shellExecutor(atomicScript)
             val rawOutput = shellResult.combinedOutput()
             recordPartialDisableFailures(appContext, userId, safePackages.size, rawOutput, shellResult.stderrText)
-            val survivingAuth = AdbShellValidation.extractSurvivingAuthSnapshot(rawOutput)
+            survivingAuth = AdbShellValidation.extractSurvivingAuthSnapshot(rawOutput)
             if (survivingAuth.observed && appContext != null) {
-                val summary = "userId=$userId, surviving=${survivingAuth.types.size}, totalBefore=${auditReport.accountTypes.size}, types=${survivingAuth.types.sorted().joinToString(",")}"
+                val summary = "userId=$userId, round=$round, newFailoverPkgs=$newFailoverPkgsCount, " +
+                    "surviving=${survivingAuth.types.size}, totalBefore=${auditReport.accountTypes.size}, " +
+                    "types=${survivingAuth.types.sorted().joinToString(",")}"
                 BlackBoxRecorder.recordPairing(appContext, "ADB_FREEZE_SURVIVING_ACCOUNTS", isSuccess = survivingAuth.types.isEmpty(), details = summary)
             }
             val dpmOutput = AdbShellValidation.extractDelimitedDpmOutput(rawOutput)
-            Timber.tag(TAG).i("DPM atomic freeze execution output: ${AdbShellValidation.sanitizeUserFacingError(dpmOutput)}")
-            return mapDpmOutputToPromotionResult(appContext, dpmOutput, auditReport, survivingAuth)
+            Timber.tag(TAG).i("DPM atomic freeze execution output (round=$round): ${AdbShellValidation.sanitizeUserFacingError(dpmOutput)}")
+            promotionResult = mapDpmOutputToPromotionResult(appContext, dpmOutput, auditReport, survivingAuth)
         } finally {
-            verifyAndRecoverInFinally(appContext, userId, lockPath, safePackages, priorLedgerPackages, shellExecutor, reconnectAndHeal)
+            restoredCleanly = verifyAndRecoverInFinally(appContext, userId, lockPath, safePackages, priorLedgerPackages, shellExecutor, reconnectAndHeal)
         }
+        return FreezePassOutcome(
+            promotionResult = promotionResult,
+            survivingAuth = survivingAuth,
+            restoredCleanly = restoredCleanly
+        )
     }
 
     private fun recordPartialDisableFailures(appContext: Context?, userId: Int, targetCount: Int, rawOutput: String, stderrText: String = "") {
@@ -220,9 +374,11 @@ internal object AdbPackageFreezeManager {
         } else ""
         val combinedErrors = listOf(preDpmSection, stderrText).filter { it.isNotBlank() }.joinToString("\n")
         if (AdbShellValidation.hasDisableFailureSignal(combinedErrors)) {
+            val failedPkgs = AdbShellValidation.extractFailedDisablePackages(combinedErrors)
+            val failedSuffix = if (failedPkgs.isNotEmpty()) ", failedPkgs=${failedPkgs.joinToString(",")}" else ""
             BlackBoxRecorder.recordPairing(
                 appContext, "ADB_FREEZE_DISABLE_PARTIAL", isSuccess = false,
-                details = "userId=$userId, targetCount=$targetCount",
+                details = "userId=$userId, targetCount=$targetCount$failedSuffix",
                 error = AdbShellValidation.sanitizeUserFacingError(combinedErrors, maxLength = 300)
             )
         }
@@ -240,7 +396,8 @@ internal object AdbPackageFreezeManager {
         is SetupBypassOutcome.OemPermissionRequired -> PromotionResult.OemPermissionRequired(outcome.oemType, outcome.message)
         is SetupBypassOutcome.HardStopFailure -> PromotionResult.Failure(outcome.message)
         is SetupBypassOutcome.SecondaryUsersError -> PromotionResult.Failure(AdbPromotionExecutor.formatFriendlyError(appContext, dpmOutput))
-        is SetupBypassOutcome.AccountsBlockedFailure -> {
+        is SetupBypassOutcome.AccountsBlockedFailure,
+        is SetupBypassOutcome.FallbackToPackageFreeze -> {
             val blockingTypes = if (survivingAuth.observed && survivingAuth.types.isNotEmpty()) survivingAuth.types else auditReport.accountTypes
             PromotionResult.AccountsBlocking(
                 accountLabels = AdbAccountInspector.resolveFriendlyAccountLabels(appContext, blockingTypes),
@@ -316,38 +473,37 @@ internal object AdbPackageFreezeManager {
         appContext: Context?, userId: Int, lockPath: String, safePackages: List<String>,
         priorLedgerPackages: List<String>, shellExecutor: suspend (String) -> ShellResult,
         reconnectAndHeal: (suspend (List<String>, Int) -> Set<String>)?
-    ) {
-        withContext(NonCancellable) {
-            val primaryRemaining = withTimeoutOrNull(PRIMARY_FINALLY_TIMEOUT_MS) {
-                try {
-                    healAndVerifyPackages(safePackages, userId, lockPath, shellExecutor)
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    Timber.tag(TAG).w(e, "Primary ADB finally recovery failed; attempting reconnect heal")
-                    null
-                }
+    ): Boolean = withContext(NonCancellable) {
+        val primaryRemaining = withTimeoutOrNull(PRIMARY_FINALLY_TIMEOUT_MS) {
+            try {
+                healAndVerifyPackages(safePackages, userId, lockPath, shellExecutor)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).w(e, "Primary ADB finally recovery failed; attempting reconnect heal")
+                null
             }
-            val remainingDisabled = primaryRemaining ?: withTimeoutOrNull(RECONNECT_FINALLY_TIMEOUT_MS) {
-                reconnectAndHeal?.let { heal ->
-                    try { heal(safePackages, userId) } catch (re: Exception) {
-                        if (re is CancellationException) throw re
-                        Timber.tag(TAG).w(re, "Reconnect heal failed"); null
-                    }
-                }
-            }
-            val finalRemaining = remainingDisabled ?: safePackages.toSet()
-            if (appContext != null) {
-                val combinedRemaining = (priorLedgerPackages + finalRemaining).distinct()
-                if (combinedRemaining.isEmpty()) {
-                    ProvisioningFreezeRecoveryStore.clearLedger(appContext)
-                    AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
-                    BlackBoxRecorder.recordPairing(appContext, "ADB_FREEZE_RESTORE_VERIFIED", isSuccess = true, details = "userId=$userId, count=${safePackages.size}")
-                } else {
-                    ProvisioningFreezeRecoveryStore.recordPendingFreeze(appContext, userId, combinedRemaining)
-                    BlackBoxRecorder.recordPairing(appContext, "ADB_FREEZE_RESTORE_INCOMPLETE", isSuccess = false, error = "userId=$userId, stillDisabled=${combinedRemaining.joinToString(",")}")
+        }
+        val remainingDisabled = primaryRemaining ?: withTimeoutOrNull(RECONNECT_FINALLY_TIMEOUT_MS) {
+            reconnectAndHeal?.let { heal ->
+                try { heal(safePackages, userId) } catch (re: Exception) {
+                    if (re is CancellationException) throw re
+                    Timber.tag(TAG).w(re, "Reconnect heal failed"); null
                 }
             }
         }
+        val finalRemaining = remainingDisabled ?: safePackages.toSet()
+        if (appContext != null) {
+            val combinedRemaining = (priorLedgerPackages + finalRemaining).distinct()
+            if (combinedRemaining.isEmpty()) {
+                ProvisioningFreezeRecoveryStore.clearLedger(appContext)
+                AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
+                BlackBoxRecorder.recordPairing(appContext, "ADB_FREEZE_RESTORE_VERIFIED", isSuccess = true, details = "userId=$userId, count=${safePackages.size}")
+            } else {
+                ProvisioningFreezeRecoveryStore.recordPendingFreeze(appContext, userId, combinedRemaining)
+                BlackBoxRecorder.recordPairing(appContext, "ADB_FREEZE_RESTORE_INCOMPLETE", isSuccess = false, error = "userId=$userId, stillDisabled=${combinedRemaining.joinToString(",")}")
+            }
+        }
+        finalRemaining.isEmpty()
     }
 
     private suspend fun healAndVerifyPackages(

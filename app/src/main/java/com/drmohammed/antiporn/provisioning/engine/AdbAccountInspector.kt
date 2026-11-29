@@ -2,12 +2,18 @@ package com.drmohammed.antiporn.provisioning.engine
 
 import android.accounts.AccountManager
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.XmlResourceParser
+import android.os.Build
+import android.util.AttributeSet
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.PACKAGE_NAME_REGEX
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.combinedOutput
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import io.github.rhythmcache.adb.ShellResult
 import kotlinx.coroutines.CancellationException
+import org.xmlpull.v1.XmlPullParser
 import timber.log.Timber
 import java.util.Locale
 
@@ -21,7 +27,10 @@ internal data class AccountAuditReport(
     val targetPackages: List<String>,
     val hasAnyAccountEvidence: Boolean,
     val diagnosticsSummary: String,
-    val packagesByType: Map<String, List<String>> = emptyMap()
+    val packagesByType: Map<String, List<String>> = emptyMap(),
+    val unmappedTypes: List<String> = emptyList(),
+    val xmlAuthCount: Int = 0,
+    val uidExpandedCount: Int = 0
 )
 
 internal data class DumpsysAccountSummary(
@@ -31,6 +40,23 @@ internal data class DumpsysAccountSummary(
     val hasAnyAccountLine: Boolean
 )
 
+internal data class RegisteredServicesWithUids(
+    val packagesByType: Map<String, Set<String>>,
+    val uidsByPackage: Map<String, Int>,
+    val uidsByType: Map<String, Set<Int>>
+)
+
+internal data class LocalAuthCandidate(
+    val packageName: String,
+    val openXmlParser: () -> XmlPullParser?,
+    val resolveStringRes: (Int) -> String? = { null }
+)
+
+internal data class LocalAuthDiscoveryResult(
+    val packagesByType: Map<String, Set<String>>,
+    val xmlAuthCount: Int
+)
+
 /**
  * Multi-signal ADB account auditor and authenticator-to-package resolver.
  * Never logs or persists PII (account names, emails, or usernames).
@@ -38,11 +64,19 @@ internal data class DumpsysAccountSummary(
 internal object AdbAccountInspector {
 
     private const val TAG = "AntiPorn_AcctInspect"
+    private const val ANDROID_XML_NS = "http://schemas.android.com/apk/res/android"
+    internal const val FIRST_APPLICATION_UID = 10_000
+    internal const val MAX_UID_SIBLING_EXPANSION = 25
     private val USER_INFO_REGEX = Regex("UserInfo\\{(\\d+):")
     private val CHECKIN_LINE_REGEX = Regex("^\\s*([a-zA-Z0-9_.-]+)\\s*,\\s*(\\d+)\\s*$")
     private val AUTH_DESC_REGEX = Regex("AuthenticatorDescription\\s*\\{type=([^}]+)\\}")
     private val COMPONENT_INFO_REGEX = Regex("ComponentInfo\\{([a-zA-Z0-9_.]+)/")
-    private val PACKAGE_ATTR_REGEX = Regex("packageName=([a-zA-Z0-9_.]+)")
+    private val PACKAGE_ATTR_REGEX = Regex("\\bpackageName=([a-zA-Z0-9_.]+)")
+    private val BARE_COMPONENT_PKG_REGEX = Regex("^\\s*([a-zA-Z0-9_.]+)/[a-zA-Z0-9_.$]+\\s*$")
+    private val QUERY_SERVICES_BLOCK_HEADER_REGEX = Regex("^\\s*(?:Service\\s+#\\d+\\b|ResolveInfo\\{|ServiceInfo:)")
+    private val DISABLED_ATTR_REGEX = Regex("\\benabled=false\\b")
+    private val SERVICE_UID_REGEX = Regex("\\buid(?:=|:|\\s+)(\\d+)\\b")
+    private val PACKAGE_UID_LINE_REGEX = Regex("^\\s*package:([a-zA-Z0-9_.]+)\\s+uid:([0-9,]+)\\s*$")
     private val ACCOUNTS_HEADER_REGEX = Regex("\\bAccounts:\\s*(\\d+)")
     private val ACCOUNT_TYPE_REGEX = Regex("Account\\s*\\{[^}]*type=([^},\\s]+)")
     private val ACCOUNT_LINE_START_REGEX = Regex("Account\\s*\\{")
@@ -91,6 +125,116 @@ internal object AdbAccountInspector {
         }
     }
 
+    fun buildLocalMultiAuthenticatorMap(context: Context?): Map<String, Set<String>> =
+        buildLocalMultiAuthenticatorDiscovery(context).packagesByType
+
+    internal fun buildLocalMultiAuthenticatorDiscovery(context: Context?): LocalAuthDiscoveryResult {
+        val ctx = context?.applicationContext ?: context ?: return LocalAuthDiscoveryResult(emptyMap(), 0)
+        val seed = buildLocalAuthenticatorMap(ctx)
+        val pm = ctx.packageManager ?: return LocalAuthDiscoveryResult(
+            seed.mapValues { linkedSetOf(it.value) },
+            xmlAuthCount = 0
+        )
+        val resolveInfos = try {
+            val intent = Intent(AccountManager.ACTION_AUTHENTICATOR_INTENT)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.queryIntentServices(intent, PackageManager.ResolveInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.queryIntentServices(intent, PackageManager.GET_META_DATA)
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Timber.tag(TAG).w(e, "Failed querying local AccountAuthenticator intent services")
+            emptyList()
+        }
+        val candidates = resolveInfos.mapNotNull { ri ->
+            val serviceInfo = ri?.serviceInfo ?: return@mapNotNull null
+            val pkg = serviceInfo.packageName?.trim()?.takeIf { PACKAGE_NAME_REGEX.matches(it) } ?: return@mapNotNull null
+            LocalAuthCandidate(
+                packageName = pkg,
+                openXmlParser = { serviceInfo.loadXmlMetaData(pm, AccountManager.AUTHENTICATOR_META_DATA_NAME) },
+                resolveStringRes = { resId ->
+                    serviceInfo.applicationInfo?.let { appInfo ->
+                        pm.getResourcesForApplication(appInfo).getString(resId)
+                    }
+                }
+            )
+        }
+        return parseLocalAuthCandidates(candidates, seed)
+    }
+
+    internal fun parseLocalAuthCandidates(
+        candidates: List<LocalAuthCandidate>,
+        initialSeed: Map<String, String> = emptyMap()
+    ): LocalAuthDiscoveryResult {
+        val merged = linkedMapOf<String, LinkedHashSet<String>>()
+        for ((type, pkg) in initialSeed) {
+            val cleanType = type.trim()
+            val cleanPkg = pkg.trim()
+            if (cleanType.isNotEmpty() && PACKAGE_NAME_REGEX.matches(cleanPkg)) {
+                merged.getOrPut(cleanType) { linkedSetOf() }.add(cleanPkg)
+            }
+        }
+        val xmlPairs = linkedSetOf<Pair<String, String>>()
+        for (candidate in candidates) {
+            try {
+                val pkg = candidate.packageName.trim()
+                if (!PACKAGE_NAME_REGEX.matches(pkg)) continue
+                val parser = candidate.openXmlParser() ?: continue
+                try {
+                    var eventType = parser.eventType
+                    while (eventType != XmlPullParser.END_DOCUMENT) {
+                        if (eventType == XmlPullParser.START_TAG && parser.name == "account-authenticator") {
+                            val accountType = extractAccountTypeFromXmlTag(parser, candidate.resolveStringRes)
+                            if (accountType != null) {
+                                merged.getOrPut(accountType) { linkedSetOf() }.add(pkg)
+                                xmlPairs.add(accountType to pkg)
+                            }
+                        }
+                        eventType = parser.next()
+                    }
+                } finally {
+                    runCatching { (parser as? XmlResourceParser)?.close() }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).w(e, "Failed parsing authenticator XML metadata for ${candidate.packageName}")
+            }
+        }
+        return LocalAuthDiscoveryResult(
+            packagesByType = merged.mapValues { it.value.toSet() },
+            xmlAuthCount = xmlPairs.size
+        )
+    }
+
+    private fun extractAccountTypeFromXmlTag(
+        parser: XmlPullParser,
+        resolveStringRes: (Int) -> String?
+    ): String? {
+        val resId = (parser as? AttributeSet)?.getAttributeResourceValue(ANDROID_XML_NS, "accountType", 0) ?: 0
+        if (resId != 0) {
+            return resolveStringRes(resId)?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("@") }
+        }
+        val rawValue = (parser.getAttributeValue(ANDROID_XML_NS, "accountType")
+            ?: parser.getAttributeValue(null, "accountType"))?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: return null
+        if (rawValue.startsWith("@")) {
+            val numericId = parseResourceIdLiteral(rawValue.substring(1)) ?: return null
+            return resolveStringRes(numericId)?.trim()?.takeIf { it.isNotEmpty() && !it.startsWith("@") }
+        }
+        return rawValue
+    }
+
+    private fun parseResourceIdLiteral(raw: String): Int? {
+        val trimmed = raw.trim()
+        return if (trimmed.startsWith("0x", ignoreCase = true)) {
+            trimmed.substring(2).toLongOrNull(16)?.toInt()
+        } else {
+            trimmed.toIntOrNull()
+        }?.takeIf { it != 0 }
+    }
+
     fun parseCheckinOutput(output: String, userId: Int): Map<String, Int> {
         if (output.isBlank()) return emptyMap()
         val hasUserHeaders = USER_INFO_REGEX.containsMatchIn(output)
@@ -133,8 +277,139 @@ internal object AdbAccountInspector {
         return result
     }
 
+    internal fun parseRegisteredServicesWithUids(dumpsysOutput: String): RegisteredServicesWithUids {
+        if (dumpsysOutput.isBlank()) {
+            return RegisteredServicesWithUids(emptyMap(), emptyMap(), emptyMap())
+        }
+        val lines = dumpsysOutput.lines()
+        val packagesByType = linkedMapOf<String, LinkedHashSet<String>>()
+        val uidsByPackage = linkedMapOf<String, Int>()
+        val uidsByType = linkedMapOf<String, LinkedHashSet<Int>>()
+
+        for (i in lines.indices) {
+            val authMatch = AUTH_DESC_REGEX.find(lines[i]) ?: continue
+            val rawType = authMatch.groupValues[1].substringBefore(',').trim()
+            if (rawType.isEmpty()) continue
+
+            var resolvedPkg: String? = null
+            var resolvedUid: Int? = null
+            val firstRemainder = lines[i].substring(authMatch.range.last + 1)
+            resolvedPkg = extractPackageFromLine(firstRemainder)
+            resolvedUid = extractUidFromLine(firstRemainder)
+
+            var offset = 1
+            while ((resolvedPkg == null || resolvedUid == null) && offset <= 3 && i + offset < lines.size) {
+                val nextLine = lines[i + offset]
+                if (AUTH_DESC_REGEX.containsMatchIn(nextLine)) break
+                if (resolvedPkg == null) resolvedPkg = extractPackageFromLine(nextLine)
+                if (resolvedUid == null) resolvedUid = extractUidFromLine(nextLine)
+                offset++
+            }
+
+            if (resolvedPkg != null && PACKAGE_NAME_REGEX.matches(resolvedPkg)) {
+                packagesByType.getOrPut(rawType) { linkedSetOf() }.add(resolvedPkg)
+                if (resolvedUid != null && resolvedUid >= 0) {
+                    uidsByPackage[resolvedPkg] = resolvedUid
+                    uidsByType.getOrPut(rawType) { linkedSetOf() }.add(resolvedUid)
+                }
+            }
+        }
+        return RegisteredServicesWithUids(
+            packagesByType = packagesByType.mapValues { it.value.toSet() },
+            uidsByPackage = uidsByPackage,
+            uidsByType = uidsByType.mapValues { it.value.toSet() }
+        )
+    }
+
+    internal fun parsePmListPackagesWithUids(output: String): Map<Int, Set<String>> {
+        if (output.isBlank()) return emptyMap()
+        val uidToPackages = linkedMapOf<Int, LinkedHashSet<String>>()
+        for (line in output.lineSequence()) {
+            val match = PACKAGE_UID_LINE_REGEX.matchEntire(line) ?: continue
+            val pkg = match.groupValues[1].trim()
+            if (!PACKAGE_NAME_REGEX.matches(pkg)) continue
+            val uidTokens = match.groupValues[2].split(',')
+            for (token in uidTokens) {
+                val uid = token.trim().toIntOrNull() ?: continue
+                if (uid >= FIRST_APPLICATION_UID) {
+                    uidToPackages.getOrPut(uid) { linkedSetOf() }.add(pkg)
+                }
+            }
+        }
+        return uidToPackages.mapValues { it.value.toSet() }
+    }
+
+    internal fun parseQueryServicesPackages(output: String): Set<String> {
+        if (output.isBlank()) return emptySet()
+        val packages = linkedSetOf<String>()
+        var inBlock = false
+        var blockPackage: String? = null
+        var blockDisabled = false
+
+        fun flushBlock() {
+            val pkg = blockPackage
+            if (!blockDisabled && pkg != null && PACKAGE_NAME_REGEX.matches(pkg)) {
+                packages.add(pkg)
+            }
+            blockPackage = null
+            blockDisabled = false
+        }
+
+        for (line in output.lineSequence()) {
+            if (QUERY_SERVICES_BLOCK_HEADER_REGEX.containsMatchIn(line)) {
+                flushBlock()
+                inBlock = true
+            }
+            val lineDisabled = DISABLED_ATTR_REGEX.containsMatchIn(line)
+            val linePkg = (extractPackageFromLine(line)
+                ?: BARE_COMPONENT_PKG_REGEX.matchEntire(line)?.groupValues?.get(1))
+                ?.takeIf { PACKAGE_NAME_REGEX.matches(it) }
+            if (inBlock) {
+                if (lineDisabled) blockDisabled = true
+                if (blockPackage == null && linePkg != null) blockPackage = linePkg
+            } else if (!lineDisabled && linePkg != null) {
+                packages.add(linePkg)
+            }
+        }
+        if (inBlock) flushBlock()
+        return packages
+    }
+
+    internal fun resolveSurgicalUidSiblings(
+        targetTypes: Collection<String>,
+        uidsByType: Map<String, Set<Int>>,
+        uidToPackages: Map<Int, Set<String>>,
+        enabledAuthPackages: Set<String>
+    ): Map<String, Set<String>> {
+        if (targetTypes.isEmpty() || uidToPackages.isEmpty() || enabledAuthPackages.isEmpty()) {
+            return emptyMap()
+        }
+        val result = linkedMapOf<String, Set<String>>()
+        for (type in targetTypes) {
+            val typeUids = uidsByType[type].orEmpty().filter { it >= FIRST_APPLICATION_UID }
+            if (typeUids.isEmpty()) continue
+            val matchedForType = linkedSetOf<String>()
+            for (uid in typeUids) {
+                val uidSiblings = uidToPackages[uid].orEmpty()
+                if (uidSiblings.size > MAX_UID_SIBLING_EXPANSION) {
+                    Timber.tag(TAG).w("Skipping UID sibling expansion for uid=$uid (size=${uidSiblings.size} > $MAX_UID_SIBLING_EXPANSION)")
+                    continue
+                }
+                val surgicalSiblings = uidSiblings.intersect(enabledAuthPackages)
+                matchedForType.addAll(surgicalSiblings.filter { PACKAGE_NAME_REGEX.matches(it) })
+            }
+            if (matchedForType.isNotEmpty()) {
+                result[type] = matchedForType
+            }
+        }
+        return result
+    }
+
     private fun extractPackageFromLine(line: String): String? =
         COMPONENT_INFO_REGEX.find(line)?.groupValues?.get(1) ?: PACKAGE_ATTR_REGEX.find(line)?.groupValues?.get(1)
+
+    private fun extractUidFromLine(line: String): Int? =
+        SERVICE_UID_REGEX.find(line)?.groupValues?.get(1)?.toIntOrNull()
 
     fun parseDumpsysAccountSummary(output: String, userId: Int): DumpsysAccountSummary {
         if (output.isBlank()) return DumpsysAccountSummary(null, emptySet(), emptyMap(), hasAnyAccountLine = false)
@@ -167,7 +442,9 @@ internal object AdbAccountInspector {
         userId: Int,
         shellExecutor: suspend (String) -> ShellResult,
         localAuthenticatorMap: Map<String, String> = emptyMap(),
-        recordAudit: Boolean = true
+        recordAudit: Boolean = true,
+        localMultiAuthenticatorMap: Map<String, Set<String>> = emptyMap(),
+        xmlAuthCount: Int = 0
     ): AccountAuditReport {
         val appContext = context?.applicationContext ?: context
         val checkinResult = safeShell("dumpsys account --checkin", shellExecutor)
@@ -181,7 +458,10 @@ internal object AdbAccountInspector {
         val dumpsysOk = validDumpsys != null
         val dumpsysSummary = validDumpsys?.let { parseDumpsysAccountSummary(it.stdoutText, userId) }
             ?: DumpsysAccountSummary(null, emptySet(), emptyMap(), hasAnyAccountLine = false)
-        val shellAuthenticatorMap = validDumpsys?.let { parseRegisteredServicesMap(it.stdoutText) } ?: emptyMap()
+        val shellServices = validDumpsys?.let { parseRegisteredServicesWithUids(it.stdoutText) }
+            ?: RegisteredServicesWithUids(emptyMap(), emptyMap(), emptyMap())
+
+        val effectiveLocalMap = mergeLocalMaps(localAuthenticatorMap, localMultiAuthenticatorMap)
 
         val mergedTypes = (checkinCounts.keys + dumpsysSummary.accountTypes).toList()
         val mergedCounts = linkedMapOf<String, Int>().apply {
@@ -197,19 +477,94 @@ internal object AdbAccountInspector {
             hasExplicitZeroCount -> AccountAuditStatus.VERIFIED_ZERO
             else -> AccountAuditStatus.UNKNOWN_OR_REDACTED
         }
-        val (targetPackages, packagesByType, unmappedTypes) = resolveTargetPackagesWithDetails(
-            status, mergedTypes, dumpsysSummary.accountsHeaderCount, shellAuthenticatorMap, localAuthenticatorMap
+
+        val hasExpandableAppUid = status != AccountAuditStatus.VERIFIED_ZERO && mergedTypes.any { type ->
+            shellServices.uidsByType[type].orEmpty().any { it >= FIRST_APPLICATION_UID }
+        }
+        val uidSiblingMap = if (hasExpandableAppUid) {
+            val (uidToPackages, enabledAuthPackages) = querySurgicalUidExpansionResources(userId, shellExecutor)
+            resolveSurgicalUidSiblings(mergedTypes, shellServices.uidsByType, uidToPackages, enabledAuthPackages)
+        } else {
+            emptyMap()
+        }
+
+        val (targetPackages, packagesByType, unmappedTypes, uidExpandedCount) = resolveTargetPackagesWithDetails(
+            status = status,
+            accountTypes = mergedTypes,
+            accountsHeaderCount = dumpsysSummary.accountsHeaderCount,
+            shellAuthMap = shellServices.packagesByType,
+            localAuthMap = effectiveLocalMap,
+            uidSiblingMap = uidSiblingMap
         )
         val hasEvidence = mergedTypes.isNotEmpty() || (dumpsysSummary.accountsHeaderCount ?: 0) > 0 ||
             dumpsysSummary.hasAnyAccountLine || checkinHasAccountLine
         val summary = "status=${status.name}, userId=$userId, headerCount=${dumpsysSummary.accountsHeaderCount}, " +
-            "dumpsysOk=$dumpsysOk, shellAuth=${shellAuthenticatorMap.size}, localAuth=${localAuthenticatorMap.size}, " +
-            "unmapped=${unmappedTypes.size}, types=${mergedTypes.sorted().joinToString(",")}, targetPkgs=${targetPackages.size}"
+            "dumpsysOk=$dumpsysOk, shellAuth=${shellServices.packagesByType.size}, localAuth=${effectiveLocalMap.size}, " +
+            "xmlAuth=$xmlAuthCount, uidExpanded=$uidExpandedCount, unmapped=${unmappedTypes.size}, " +
+            "unmappedTypes=${unmappedTypes.sorted().joinToString(",")}, " +
+            "types=${mergedTypes.sorted().joinToString(",")}, targetPkgs=${targetPackages.size}"
 
         if (recordAudit && appContext != null) {
             BlackBoxRecorder.recordPairing(appContext, "ADB_ACCOUNT_AUDIT", isSuccess = status != AccountAuditStatus.UNKNOWN_OR_REDACTED, details = summary)
         }
-        return AccountAuditReport(status, userId, mergedTypes, mergedCounts, targetPackages, hasEvidence, summary, packagesByType)
+        return AccountAuditReport(
+            status = status,
+            userId = userId,
+            accountTypes = mergedTypes,
+            accountCountsByType = mergedCounts,
+            targetPackages = targetPackages,
+            hasAnyAccountEvidence = hasEvidence,
+            diagnosticsSummary = summary,
+            packagesByType = packagesByType,
+            unmappedTypes = unmappedTypes,
+            xmlAuthCount = xmlAuthCount,
+            uidExpandedCount = uidExpandedCount
+        )
+    }
+
+    internal suspend fun querySurgicalUidExpansionResources(
+        userId: Int,
+        shellExecutor: suspend (String) -> ShellResult
+    ): Pair<Map<Int, Set<String>>, Set<String>> {
+        val pmUidRes = safeShell("pm list packages -U --user $userId", shellExecutor)
+            ?.takeIf { it.isSuccess && !hasShellError(it.combinedOutput()) }
+            ?: return emptyMap<Int, Set<String>>() to emptySet()
+        val uidToPackages = parsePmListPackagesWithUids(pmUidRes.stdoutText)
+        if (uidToPackages.isEmpty()) return emptyMap<Int, Set<String>>() to emptySet()
+
+        val queryServicesRes = safeShell(
+            "cmd package query-services --user $userId -a android.accounts.AccountAuthenticator",
+            shellExecutor
+        )?.takeIf { it.isSuccess && !hasShellError(it.combinedOutput()) }
+            ?: return uidToPackages to emptySet()
+        val enabledAuthPackages = parseQueryServicesPackages(queryServicesRes.stdoutText)
+        return uidToPackages to enabledAuthPackages
+    }
+
+    private fun mergeLocalMaps(
+        singleMap: Map<String, String>,
+        multiMap: Map<String, Set<String>>
+    ): Map<String, Set<String>> {
+        if (singleMap.isEmpty() && multiMap.isEmpty()) return emptyMap()
+        val merged = linkedMapOf<String, LinkedHashSet<String>>()
+        for ((type, pkg) in singleMap) {
+            val cleanType = type.trim()
+            val cleanPkg = pkg.trim()
+            if (cleanType.isNotEmpty() && PACKAGE_NAME_REGEX.matches(cleanPkg)) {
+                merged.getOrPut(cleanType) { linkedSetOf() }.add(cleanPkg)
+            }
+        }
+        for ((type, pkgs) in multiMap) {
+            val cleanType = type.trim()
+            if (cleanType.isEmpty()) continue
+            for (pkg in pkgs) {
+                val cleanPkg = pkg.trim()
+                if (PACKAGE_NAME_REGEX.matches(cleanPkg)) {
+                    merged.getOrPut(cleanType) { linkedSetOf() }.add(cleanPkg)
+                }
+            }
+        }
+        return merged.mapValues { it.value.toSet() }
     }
 
     private suspend fun safeShell(cmd: String, shellExecutor: suspend (String) -> ShellResult): ShellResult? = try {
@@ -241,24 +596,46 @@ internal object AdbAccountInspector {
             combined.contains("Unknown command", ignoreCase = true) || combined.contains("Can't find service", ignoreCase = true) ||
             SHELL_ERROR_PREFIX_REGEX.containsMatchIn(combined) || SHELL_EXCEPTION_LINE_REGEX.containsMatchIn(combined)
 
+    private data class TargetPackageResolution(
+        val targetPackages: List<String>,
+        val packagesByType: Map<String, List<String>>,
+        val unmappedTypes: List<String>,
+        val uidExpandedCount: Int
+    )
+
     private fun resolveTargetPackagesWithDetails(
         status: AccountAuditStatus,
         accountTypes: List<String>,
         accountsHeaderCount: Int?,
-        shellAuthMap: Map<String, String>,
-        localAuthMap: Map<String, String>
-    ): Triple<List<String>, Map<String, List<String>>, List<String>> {
+        shellAuthMap: Map<String, Set<String>>,
+        localAuthMap: Map<String, Set<String>>,
+        uidSiblingMap: Map<String, Set<String>> = emptyMap()
+    ): TargetPackageResolution {
         val packages = linkedSetOf<String>()
         val packagesByType = linkedMapOf<String, List<String>>()
         val unmapped = mutableListOf<String>()
+        val basePackagesAcrossTypes = linkedSetOf<String>()
+        val uidAddedPackages = linkedSetOf<String>()
         var hasGoogle = false
         for (type in accountTypes) {
             if (type.contains("google", ignoreCase = true)) hasGoogle = true
             val resolvedForType = linkedSetOf<String>()
-            shellAuthMap[type]?.let { resolvedForType.add(it) }
-            localAuthMap[type]?.let { resolvedForType.add(it) }
+            shellAuthMap[type]?.let { resolvedForType.addAll(it) }
+            localAuthMap[type]?.let { resolvedForType.addAll(it) }
             KNOWN_ACCOUNT_TYPE_TO_PACKAGES[type.lowercase(Locale.ROOT)]?.let { resolvedForType.addAll(it) }
-            if (resolvedForType.isEmpty()) resolvedForType.addAll(heuristicPackagesForType(type))
+            val preUidSize = resolvedForType.size
+            val baseForType = resolvedForType.filter { PACKAGE_NAME_REGEX.matches(it) }
+            basePackagesAcrossTypes.addAll(baseForType)
+            uidSiblingMap[type]?.let { siblings ->
+                for (pkg in siblings) {
+                    if (PACKAGE_NAME_REGEX.matches(pkg) && resolvedForType.add(pkg)) {
+                        uidAddedPackages.add(pkg)
+                    }
+                }
+            }
+            if (preUidSize == 0 && resolvedForType.isEmpty()) {
+                resolvedForType.addAll(heuristicPackagesForType(type))
+            }
             val validForType = resolvedForType.filter { PACKAGE_NAME_REGEX.matches(it) }
             if (validForType.isEmpty()) {
                 unmapped.add(type)
@@ -278,7 +655,13 @@ internal object AdbAccountInspector {
                 packages.addAll(listOf("com.whatsapp", "org.telegram.messenger"))
             }
         }
-        return Triple(packages.filter { PACKAGE_NAME_REGEX.matches(it) }, packagesByType, unmapped)
+        val netUidExpanded = uidAddedPackages.count { it !in basePackagesAcrossTypes }
+        return TargetPackageResolution(
+            targetPackages = packages.filter { PACKAGE_NAME_REGEX.matches(it) },
+            packagesByType = packagesByType,
+            unmappedTypes = unmapped,
+            uidExpandedCount = netUidExpanded
+        )
     }
 
     private fun heuristicPackagesForType(type: String): List<String> {
