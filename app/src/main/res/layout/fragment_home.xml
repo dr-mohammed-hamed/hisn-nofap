@@ -189,7 +189,7 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnHeroEmergencyFortressStart"
-                        style="@style/Widget.Hisn.FortressButton"
+                        style="@style/Widget.Hisn.FortressButton.Hero"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/fortress_emergency_default_name" />

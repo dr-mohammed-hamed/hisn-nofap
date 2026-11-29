@@ -1998,4 +1998,17 @@
     <string name="curfew_blocked_apps_none">لم يتم تحديد تطبيقات للحظر</string>
     <string name="curfew_blocked_apps_count_format">%1$d تطبيق محظور</string>
     <string name="curfew_error_blocklist_empty">يرجى تحديد تطبيق واحد على الأقل للحظر عند تفعيل الحظر الليلي بهذا النمط</string>
+
+    <!-- Save-Time Activation Guard -->
+    <string name="shield_name_word">درع الكلمات</string>
+    <string name="shield_name_page">درع الصفحات</string>
+    <string name="shield_name_waqfa">درع وَقْفَة</string>
+    <string name="shield_name_curfew">درع الحظر الليلي</string>
+    <string name="shield_inactive_guard_title_format">%1$s غير مفعّل</string>
+    <string name="shield_inactive_guard_local_msg_format">قمت بتعديل إعدادات %1$s، لكن الدرع نفسه ما زال متوقفاً ولن تبدأ الحماية. هل تريد تفعيله الآن مع الحفظ؟</string>
+    <string name="shield_inactive_guard_remote_msg_format">قمت بتعديل إعدادات %1$s، لكن الدرع ما زال متوقفاً لدى المكفول. هل تريد تفعيله الآن عند الحفظ؟</string>
+    <string name="shield_inactive_guard_enable_and_save">تفعيل وحفظ</string>
+    <string name="shield_inactive_guard_save_without_enable">حفظ بدون تفعيل</string>
+    <string name="shield_saved_disabled_local_toast_format">تم حفظ إعدادات %1$s، تنبيه: الدرع ما زال متوقفاً ولن يعمل حتى تفعيله</string>
+    <string name="shield_saved_disabled_remote_toast_format">تم إرسال إعدادات %1$s، تنبيه: الدرع ما زال متوقفاً لدى المكفول</string>
 </resources>

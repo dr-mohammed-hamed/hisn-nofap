@@ -22,6 +22,7 @@ import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
     private var isSaving = false
     private var isLoadingInitialPolicy = false
     private var isStateCapturedAfterLoad = false
+    private var pendingRevertCurfewDisable = false
 
     private val backPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -126,7 +128,10 @@ class CurfewSettingsActivity : AppCompatActivity() {
 
         supportFragmentManager.setFragmentResultListener(REQ_IMMEDIATE_CURFEW_CONFIRM, this) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                pendingRevertCurfewDisable = false
                 performSaveChanges()
+            } else {
+                revertPendingCurfewEnableIfNeeded()
             }
         }
 
@@ -137,6 +142,21 @@ class CurfewSettingsActivity : AppCompatActivity() {
             }
         }
 
+        ShieldSaveActivationGuard.attachResultListener(
+            activity = this,
+            requestKey = REQ_INACTIVE_SAVE_GUARD,
+            onEnableAndSave = {
+                pendingRevertCurfewDisable = true
+                viewBinder.applyCurfewEnabled(true)
+                updateSaveButtonState()
+                attemptSaveChanges(bypassInactiveGuard = true)
+            },
+            onSaveWithoutEnabling = {
+                performSaveChanges()
+            }
+        )
+
+        pendingRevertCurfewDisable = savedInstanceState?.getBoolean(KEY_PENDING_REVERT_CURFEW_DISABLE, false) == true
         val wasStateCapturedAfterLoad = savedInstanceState?.getBoolean(KEY_STATE_CAPTURED_AFTER_LOAD, false) == true
         viewBinder.bindViews(canGoBack = { !isSaving })
         viewBinder.applyInitialPolicy(initialPolicy)
@@ -187,6 +207,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putBoolean(KEY_STATE_CAPTURED_AFTER_LOAD, isStateCapturedAfterLoad && !isLoadingInitialPolicy)
+        outState.putBoolean(KEY_PENDING_REVERT_CURFEW_DISABLE, pendingRevertCurfewDisable)
         if (::viewBinder.isInitialized) {
             viewBinder.saveInstanceState(outState)
         }
@@ -228,12 +249,37 @@ class CurfewSettingsActivity : AppCompatActivity() {
     }
 
     private fun saveChanges() {
+        attemptSaveChanges(bypassInactiveGuard = false)
+    }
+
+    private fun attemptSaveChanges(bypassInactiveGuard: Boolean) {
         if (isLoadingInitialPolicy || isSaving || !hasUnsavedChanges()) return
+
+        val hasEffectiveRules = viewBinder.selectedAppMode != FortressAppMode.BLOCK_LIST ||
+            viewBinder.selectedCurfewBlacklist.isNotEmpty()
+        if (!bypassInactiveGuard &&
+            ShieldSaveActivationGuard.shouldPromptMasterActivation(
+                wasEnabledInitially = initialPolicy.isCurfewEnabled,
+                isEnabledNow = viewBinder.isCurfewEnabled,
+                hasRuleChanges = hasUnsavedChanges(),
+                hasEffectiveRules = hasEffectiveRules
+            )
+        ) {
+            ShieldSaveActivationGuard.showInactiveShieldSaveDialog(
+                activity = this,
+                requestKey = REQ_INACTIVE_SAVE_GUARD,
+                dialogTag = TAG_INACTIVE_SAVE_GUARD,
+                shieldNameRes = R.string.shield_name_curfew,
+                isRemote = isRemote
+            )
+            return
+        }
 
         if (viewBinder.isCurfewEnabled &&
             viewBinder.selectedAppMode == FortressAppMode.BLOCK_LIST &&
             viewBinder.selectedCurfewBlacklist.isEmpty()
         ) {
+            revertPendingCurfewEnableIfNeeded()
             Toast.makeText(applicationContext, R.string.curfew_error_blocklist_empty, Toast.LENGTH_LONG).show()
             return
         }
@@ -242,6 +288,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
             viewBinder.selectedStartHour == viewBinder.selectedEndHour &&
             viewBinder.selectedStartMinute == viewBinder.selectedEndMinute
         ) {
+            revertPendingCurfewEnableIfNeeded()
             Toast.makeText(applicationContext, R.string.toast_curfew_invalid_same_start_end, Toast.LENGTH_LONG).show()
             return
         }
@@ -250,17 +297,29 @@ class CurfewSettingsActivity : AppCompatActivity() {
             viewBinder.selectedWeekendStartHour == viewBinder.selectedWeekendEndHour &&
             viewBinder.selectedWeekendStartMinute == viewBinder.selectedWeekendEndMinute
         ) {
+            revertPendingCurfewEnableIfNeeded()
             Toast.makeText(applicationContext, R.string.toast_curfew_invalid_same_start_end, Toast.LENGTH_LONG).show()
             return
         }
 
         if (shouldConfirmImmediateCurfewActivation()) {
-            if (isFinishing || isDestroyed) return
+            if (isFinishing || isDestroyed) {
+                revertPendingCurfewEnableIfNeeded()
+                return
+            }
             showImmediateCurfewConfirmationDialog()
             return
         }
 
+        pendingRevertCurfewDisable = false
         performSaveChanges()
+    }
+
+    private fun revertPendingCurfewEnableIfNeeded() {
+        if (!pendingRevertCurfewDisable) return
+        pendingRevertCurfewDisable = false
+        viewBinder.applyCurfewEnabled(false)
+        updateSaveButtonState()
     }
 
     /**
@@ -344,8 +403,16 @@ class CurfewSettingsActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@launch
                 isSaving = false
                 if (savedPolicy != null) {
-                    val successRes = if (isRemote) R.string.toast_guardian_policy_saved else R.string.toast_self_policy_saved
-                    Toast.makeText(applicationContext, successRes, Toast.LENGTH_SHORT).show()
+                    if (!savedPolicy.isCurfewEnabled) {
+                        ShieldSaveActivationGuard.showSavedWhileDisabledToast(
+                            context = applicationContext,
+                            shieldNameRes = R.string.shield_name_curfew,
+                            isRemote = isRemote
+                        )
+                    } else {
+                        val successRes = if (isRemote) R.string.toast_guardian_policy_saved else R.string.toast_self_policy_saved
+                        Toast.makeText(applicationContext, successRes, Toast.LENGTH_SHORT).show()
+                    }
                     val resultIntent = Intent().apply {
                         putExtra(EXTRA_UPDATED_POLICY_JSON, savedPolicy.toJson())
                     }
@@ -388,7 +455,10 @@ class CurfewSettingsActivity : AppCompatActivity() {
         private const val TAG_IMMEDIATE_CURFEW_CONFIRM = "tag_curfew_immediate_confirm"
         private const val REQ_DISCARD_CHANGES = "req_curfew_discard_changes"
         private const val TAG_DISCARD_CHANGES = "tag_curfew_discard_changes"
+        private const val REQ_INACTIVE_SAVE_GUARD = "req_curfew_inactive_save_guard"
+        private const val TAG_INACTIVE_SAVE_GUARD = "tag_curfew_inactive_save_guard"
         private const val KEY_STATE_CAPTURED_AFTER_LOAD = "key_state_captured_after_load"
+        private const val KEY_PENDING_REVERT_CURFEW_DISABLE = "key_pending_revert_curfew_disable"
         const val EXTRA_IS_REMOTE = "extra_is_remote"
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_POLICY_JSON = "extra_policy_json"

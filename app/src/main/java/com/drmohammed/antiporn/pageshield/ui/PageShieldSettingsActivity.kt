@@ -21,6 +21,7 @@ import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.databinding.ActivityPageShieldSettingsBinding
 import com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry
 import com.drmohammed.antiporn.pageshield.ui.adapter.PageShieldAppsAdapter
+import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.google.android.material.color.MaterialColors
@@ -75,6 +76,23 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         setupRecyclerView()
         setupListeners()
         observeUiState()
+
+        ShieldSaveActivationGuard.attachResultListener(
+            activity = this,
+            requestKey = REQ_INACTIVE_SAVE_GUARD,
+            onEnableAndSave = {
+                viewModel.setMasterEnabled(true)
+                binding.btnSavePageShieldSettings.isEnabled = false
+                viewModel.saveSettings()
+            },
+            onSaveWithoutEnabling = {
+                binding.btnSavePageShieldSettings.isEnabled = false
+                viewModel.saveSettings()
+            },
+            onCancelled = {
+                binding.btnSavePageShieldSettings.isEnabled = !viewModel.uiState.value.isLoading
+            }
+        )
 
         viewModel.initialize(isRemote, wardId, policyJson)
     }
@@ -146,6 +164,16 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnSavePageShieldSettings.setOnClickListener {
+            if (viewModel.shouldPromptMasterActivation()) {
+                ShieldSaveActivationGuard.showInactiveShieldSaveDialog(
+                    activity = this,
+                    requestKey = REQ_INACTIVE_SAVE_GUARD,
+                    dialogTag = TAG_INACTIVE_SAVE_GUARD,
+                    shieldNameRes = R.string.shield_name_page,
+                    isRemote = viewModel.uiState.value.isRemote
+                )
+                return@setOnClickListener
+            }
             binding.btnSavePageShieldSettings.isEnabled = false
             viewModel.saveSettings()
         }
@@ -159,7 +187,15 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                 Intent().putExtra(EXTRA_POLICY_JSON, event.updatedPolicy.toJson())
             )
         }
-        Toast.makeText(this, getString(R.string.page_shield_saved_toast), Toast.LENGTH_SHORT).show()
+        if (event.savedWhileDisabled) {
+            ShieldSaveActivationGuard.showSavedWhileDisabledToast(
+                context = this,
+                shieldNameRes = R.string.shield_name_page,
+                isRemote = event.isRemote
+            )
+        } else {
+            Toast.makeText(this, getString(R.string.page_shield_saved_toast), Toast.LENGTH_SHORT).show()
+        }
 
         if (event.isRemote) {
             finish()
@@ -327,5 +363,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_POLICY_JSON = "extra_policy_json"
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
+        private const val REQ_INACTIVE_SAVE_GUARD = "req_page_shield_inactive_save_guard"
+        private const val TAG_INACTIVE_SAVE_GUARD = "tag_page_shield_inactive_save_guard"
     }
 }

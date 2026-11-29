@@ -33,4 +33,10 @@
         <item name="android:textStyle">bold</item>
         <item name="cornerRadius">14dp</item>
     </style>
+
+    <style name="Widget.Hisn.FortressButton.Hero" parent="Widget.Hisn.FortressButton">
+        <item name="android:minHeight">@dimen/hisn_fortress_hero_height</item>
+        <item name="android:textSize">@dimen/hisn_fortress_hero_text_size</item>
+        <item name="cornerRadius">@dimen/hisn_fortress_hero_corner_radius</item>
+    </style>
 </resources>

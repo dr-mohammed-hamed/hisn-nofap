@@ -2,10 +2,12 @@ package com.drmohammed.antiporn.ui.home
 
 import android.content.Context
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.LayoutInflater
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.DimenRes
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import com.drmohammed.antiporn.R
@@ -43,6 +45,7 @@ internal class HomeFortressesViewBinder(
     private var renderedCustomProfiles: List<FortressProfile> = emptyList()
     private val customRowMap = mutableMapOf<String, CustomRowViews>()
     private var currentState: HomeUiState = HomeUiState()
+    private var appliedHeroHasCustomFortresses: Boolean? = null
 
     fun setupListeners() {
         val b = bindingProvider() ?: return
@@ -65,6 +68,12 @@ internal class HomeFortressesViewBinder(
 
         val isEmergencyActive = active != null && (active.isEmergency || active.fortressId == emergency.id)
         val hasAnyActive = active != null
+        val hasCustomFortresses = customs.isNotEmpty()
+
+        if (appliedHeroHasCustomFortresses != hasCustomFortresses) {
+            applyFortressButtonSizing(b.btnHeroEmergencyFortressStart, ctx, hasCustomFortresses)
+            appliedHeroHasCustomFortresses = hasCustomFortresses
+        }
 
         b.btnHeroEmergencyFortressStart.apply {
             val emergencyName = emergency.resolveDisplayName(ctx)
@@ -109,6 +118,7 @@ internal class HomeFortressesViewBinder(
 
         for (profile in customs) {
             val binding = ItemFortressHomeRowBinding.inflate(LayoutInflater.from(ctx), container, true)
+            applyFortressButtonSizing(binding.btnFortressStart, ctx, hasCustomFortresses = true)
             binding.btnFortressStart.text = profile.resolveDisplayName(ctx)
             binding.btnFortressStart.setOnClickListener { promptAndStartFortress(profile) }
             binding.btnFortressExtend.setOnClickListener { handleExtendClicked() }
@@ -234,14 +244,51 @@ internal class HomeFortressesViewBinder(
         }
     }
 
+    private fun applyFortressButtonSizing(
+        button: MaterialButton,
+        ctx: Context,
+        hasCustomFortresses: Boolean
+    ) {
+        val spec = resolveFortressButtonSizeSpec(hasCustomFortresses)
+        val res = ctx.resources
+        val heightPx = res.getDimensionPixelSize(spec.minHeightRes)
+        button.minHeight = heightPx
+        button.minimumHeight = heightPx
+        button.cornerRadius = res.getDimensionPixelSize(spec.cornerRadiusRes)
+        button.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(spec.textSizeRes))
+    }
+
     fun dismiss() {
         confirmDialog?.dismiss()
         confirmDialog = null
         customRowMap.clear()
         renderedCustomProfiles = emptyList()
+        appliedHeroHasCustomFortresses = null
     }
 
+    internal data class FortressButtonSizeSpec(
+        @DimenRes val minHeightRes: Int,
+        @DimenRes val cornerRadiusRes: Int,
+        @DimenRes val textSizeRes: Int
+    )
+
     companion object {
+        internal fun resolveFortressButtonSizeSpec(hasCustomFortresses: Boolean): FortressButtonSizeSpec {
+            return if (hasCustomFortresses) {
+                FortressButtonSizeSpec(
+                    minHeightRes = R.dimen.hisn_fortress_multi_height,
+                    cornerRadiusRes = R.dimen.hisn_fortress_multi_corner_radius,
+                    textSizeRes = R.dimen.hisn_fortress_multi_text_size
+                )
+            } else {
+                FortressButtonSizeSpec(
+                    minHeightRes = R.dimen.hisn_fortress_hero_height,
+                    cornerRadiusRes = R.dimen.hisn_fortress_hero_corner_radius,
+                    textSizeRes = R.dimen.hisn_fortress_hero_text_size
+                )
+            }
+        }
+
         fun formatCountdown(remainingMs: Long): String {
             val totalSec = (remainingMs / 1000L).coerceAtLeast(0L)
             val hours = totalSec / 3600L

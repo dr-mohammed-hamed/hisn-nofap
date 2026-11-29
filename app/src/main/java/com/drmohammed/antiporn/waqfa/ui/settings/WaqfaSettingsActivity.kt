@@ -22,6 +22,7 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomShe
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.databinding.ActivityWaqfaSettingsBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
@@ -105,6 +106,23 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         setupToolbar(isRemote)
         setupListeners()
         observeUiState()
+
+        ShieldSaveActivationGuard.attachResultListener(
+            activity = this,
+            requestKey = REQ_INACTIVE_SAVE_GUARD,
+            onEnableAndSave = {
+                viewModel.setWaqfaEnabled(true)
+                binding.btnSaveWaqfaSettings.isEnabled = false
+                viewModel.saveSettings()
+            },
+            onSaveWithoutEnabling = {
+                binding.btnSaveWaqfaSettings.isEnabled = false
+                viewModel.saveSettings()
+            },
+            onCancelled = {
+                binding.btnSaveWaqfaSettings.isEnabled = !viewModel.uiState.value.isLoading
+            }
+        )
 
         viewModel.initialize(isRemote, wardId, policyJson)
     }
@@ -238,6 +256,16 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnSaveWaqfaSettings.setOnClickListener {
+            if (viewModel.shouldPromptMasterActivation()) {
+                ShieldSaveActivationGuard.showInactiveShieldSaveDialog(
+                    activity = this,
+                    requestKey = REQ_INACTIVE_SAVE_GUARD,
+                    dialogTag = TAG_INACTIVE_SAVE_GUARD,
+                    shieldNameRes = R.string.shield_name_waqfa,
+                    isRemote = viewModel.uiState.value.isRemote
+                )
+                return@setOnClickListener
+            }
             binding.btnSaveWaqfaSettings.isEnabled = false
             viewModel.saveSettings()
         }
@@ -251,7 +279,15 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 Intent().putExtra(EXTRA_POLICY_JSON, event.updatedPolicy.toJson())
             )
         }
-        Toast.makeText(this, getString(R.string.waqfa_settings_saved_toast), Toast.LENGTH_SHORT).show()
+        if (event.savedWhileDisabled) {
+            ShieldSaveActivationGuard.showSavedWhileDisabledToast(
+                context = this,
+                shieldNameRes = R.string.shield_name_waqfa,
+                isRemote = event.isRemote
+            )
+        } else {
+            Toast.makeText(this, getString(R.string.waqfa_settings_saved_toast), Toast.LENGTH_SHORT).show()
+        }
 
         if (event.isRemote) {
             finish()
@@ -537,5 +573,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         private const val TAG_ADD_DURATION = "tag_waqfa_add_duration"
         private const val REQ_USAGE_ACCESS_PROMPT = "req_waqfa_usage_access"
         private const val TAG_USAGE_ACCESS_PROMPT = "tag_waqfa_usage_access"
+        private const val REQ_INACTIVE_SAVE_GUARD = "req_waqfa_inactive_save_guard"
+        private const val TAG_INACTIVE_SAVE_GUARD = "tag_waqfa_inactive_save_guard"
     }
 }

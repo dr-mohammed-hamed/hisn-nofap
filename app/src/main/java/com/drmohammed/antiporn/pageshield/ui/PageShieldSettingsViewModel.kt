@@ -17,6 +17,7 @@ import com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy
 import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
 import com.drmohammed.antiporn.pageshield.model.PageShieldReaction
 import com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry
+import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -35,7 +36,8 @@ sealed class PageShieldSettingsEvent {
     data class SaveSucceeded(
         val updatedPolicy: DevicePolicyBundle?,
         val reconcileResult: AccessibilityReconcileResult?,
-        val isRemote: Boolean
+        val isRemote: Boolean,
+        val savedWhileDisabled: Boolean = false
     ) : PageShieldSettingsEvent()
 
     data object SaveFailed : PageShieldSettingsEvent()
@@ -68,6 +70,7 @@ class PageShieldSettingsViewModel(
     val events: Flow<PageShieldSettingsEvent> = _events.receiveAsFlow()
 
     private var initialPolicy: DevicePolicyBundle? = null
+    private var initialPreparedConfig: PageShieldConfig? = null
     private var isInitialized = false
 
     fun initialize(isRemote: Boolean, wardId: String?, policyJson: String?) {
@@ -98,6 +101,7 @@ class PageShieldSettingsViewModel(
             }
         }
         val preparedConfig = config.copy(appPolicies = mergedPolicies)
+        initialPreparedConfig = preparedConfig
 
         // Expand all registered apps by default so the user sees all available protections
         val allPackages = PageShieldRegistry.registeredApps.map { it.packageName }.toSet()
@@ -185,6 +189,19 @@ class PageShieldSettingsViewModel(
         }
     }
 
+    fun shouldPromptMasterActivation(): Boolean {
+        val initial = initialPreparedConfig ?: return false
+        val current = _uiState.value.config
+        val hasRuleChanges = current.copy(isEnabled = initial.isEnabled) != initial
+        val hasEffectiveRules = current.appPolicies.values.any { it.enabledPageIds.isNotEmpty() }
+        return ShieldSaveActivationGuard.shouldPromptMasterActivation(
+            wasEnabledInitially = initial.isEnabled,
+            isEnabledNow = current.isEnabled,
+            hasRuleChanges = hasRuleChanges,
+            hasEffectiveRules = hasEffectiveRules
+        )
+    }
+
     /**
      * واجهة متوافقة مع الإصدارات السابقة لحفظ الإعدادات.
      */
@@ -236,7 +253,8 @@ class PageShieldSettingsViewModel(
                             PageShieldSettingsEvent.SaveSucceeded(
                                 updatedPolicy = effectiveUpdated,
                                 reconcileResult = null,
-                                isRemote = true
+                                isRemote = true,
+                                savedWhileDisabled = !state.config.isEnabled
                             )
                         )
                     } else {
@@ -268,6 +286,8 @@ class PageShieldSettingsViewModel(
 
                     val (success, updatedPolicy, reconcileResult) = resultTriple
                     if (success) {
+                        initialPolicy = updatedPolicy
+                        initialPreparedConfig = state.config
                         refreshEngineStatus()
                         _uiState.update {
                             it.copy(
@@ -280,7 +300,8 @@ class PageShieldSettingsViewModel(
                             PageShieldSettingsEvent.SaveSucceeded(
                                 updatedPolicy = updatedPolicy,
                                 reconcileResult = reconcileResult,
-                                isRemote = false
+                                isRemote = false,
+                                savedWhileDisabled = !state.config.isEnabled
                             )
                         )
                     } else {

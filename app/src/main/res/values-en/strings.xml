@@ -1717,4 +1717,17 @@
     <string name="curfew_blocked_apps_none">No apps selected to block</string>
     <string name="curfew_blocked_apps_count_format">%1$d app(s) blocked</string>
     <string name="curfew_error_blocklist_empty">Please select at least one app to block when Night Curfew is enabled in this mode</string>
+
+    <!-- Save-Time Activation Guard -->
+    <string name="shield_name_word">Word Shield</string>
+    <string name="shield_name_page">Page Shield</string>
+    <string name="shield_name_waqfa">Waqfa Shield</string>
+    <string name="shield_name_curfew">Night Curfew</string>
+    <string name="shield_inactive_guard_title_format">%1$s is Disabled</string>
+    <string name="shield_inactive_guard_local_msg_format">You edited %1$s settings, but the shield itself is still off and protection will not start. Enable it now while saving?</string>
+    <string name="shield_inactive_guard_remote_msg_format">You edited %1$s settings, but the shield is still off on the ward\u2019s device. Enable it now when saving?</string>
+    <string name="shield_inactive_guard_enable_and_save">Enable &amp; Save</string>
+    <string name="shield_inactive_guard_save_without_enable">Save Without Enabling</string>
+    <string name="shield_saved_disabled_local_toast_format">%1$s settings saved — Warning: the shield is still off and will not enforce until enabled</string>
+    <string name="shield_saved_disabled_remote_toast_format">%1$s settings sent — Warning: the shield is still off on the ward\u2019s device</string>
 </resources>

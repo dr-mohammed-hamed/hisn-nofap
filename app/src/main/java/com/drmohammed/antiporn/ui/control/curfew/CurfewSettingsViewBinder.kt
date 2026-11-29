@@ -317,6 +317,13 @@ internal class CurfewSettingsViewBinder(
             selectedCurfewBlacklist != initialPolicy.customCurfewBlacklistPackages ||
             selectedCurfewVpnBypass != initialPolicy.curfewVpnBypassPackages
 
+    fun applyCurfewEnabled(enabled: Boolean) {
+        isCurfewEnabled = enabled
+        if (switchCurfewMaster.isChecked != enabled) {
+            switchCurfewMaster.isChecked = enabled
+        }
+    }
+
     fun updateSaveButton(dirty: Boolean, isSaving: Boolean) {
         btnSaveCurfewChanges.isEnabled = dirty && !isSaving
         btnSaveCurfewChanges.alpha = if (dirty && !isSaving) 1.0f else 0.5f

@@ -25,6 +25,7 @@ import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityWordShieldSettingsBinding
 import com.drmohammed.antiporn.fortress.model.FortressProfile
+import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
@@ -71,6 +72,23 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         setupRecyclerView()
         setupListeners()
         observeUiState()
+
+        ShieldSaveActivationGuard.attachResultListener(
+            activity = this,
+            requestKey = REQ_INACTIVE_SAVE_GUARD,
+            onEnableAndSave = {
+                viewModel.setMasterEnabled(true)
+                binding.btnSaveWordShieldSettings.isEnabled = false
+                viewModel.saveSettings()
+            },
+            onSaveWithoutEnabling = {
+                binding.btnSaveWordShieldSettings.isEnabled = false
+                viewModel.saveSettings()
+            },
+            onCancelled = {
+                binding.btnSaveWordShieldSettings.isEnabled = !viewModel.uiState.value.isLoading
+            }
+        )
 
         viewModel.initialize(isRemote, wardId, handoffToken, policyJson)
     }
@@ -189,6 +207,16 @@ class WordShieldSettingsActivity : AppCompatActivity() {
 
         binding.btnSaveWordShieldSettings.setOnClickListener {
             if (!validateAndCommitInputs()) return@setOnClickListener
+            if (viewModel.shouldPromptMasterActivation()) {
+                ShieldSaveActivationGuard.showInactiveShieldSaveDialog(
+                    activity = this,
+                    requestKey = REQ_INACTIVE_SAVE_GUARD,
+                    dialogTag = TAG_INACTIVE_SAVE_GUARD,
+                    shieldNameRes = R.string.shield_name_word,
+                    isRemote = viewModel.uiState.value.isRemote
+                )
+                return@setOnClickListener
+            }
             binding.btnSaveWordShieldSettings.isEnabled = false
             viewModel.saveSettings()
         }
@@ -257,7 +285,15 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             }
             setResult(Activity.RESULT_OK, resultIntent)
         }
-        Toast.makeText(this, R.string.word_shield_saved_toast, Toast.LENGTH_SHORT).show()
+        if (event.savedWhileDisabled) {
+            ShieldSaveActivationGuard.showSavedWhileDisabledToast(
+                context = this,
+                shieldNameRes = R.string.shield_name_word,
+                isRemote = event.isRemote
+            )
+        } else {
+            Toast.makeText(this, R.string.word_shield_saved_toast, Toast.LENGTH_SHORT).show()
+        }
 
         if (event.isRemote) {
             finish()
@@ -419,6 +455,8 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_POLICY_JSON = "extra_policy_json"
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
+        private const val REQ_INACTIVE_SAVE_GUARD = "req_word_shield_inactive_save_guard"
+        private const val TAG_INACTIVE_SAVE_GUARD = "tag_word_shield_inactive_save_guard"
         private const val MAX_BINDER_JSON_CHARS = 100_000
     }
 }

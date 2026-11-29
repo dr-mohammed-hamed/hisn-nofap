@@ -14,6 +14,7 @@ import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.fortress.model.FortressProfile
+import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.wordshield.engine.WordShieldAccessibilityModule
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
@@ -35,7 +36,8 @@ sealed class WordShieldSettingsEvent {
     data class SaveSucceeded(
         val updatedPolicy: DevicePolicyBundle?,
         val reconcileResult: AccessibilityReconcileResult?,
-        val isRemote: Boolean
+        val isRemote: Boolean,
+        val savedWhileDisabled: Boolean = false
     ) : WordShieldSettingsEvent()
 
     data object SaveFailed : WordShieldSettingsEvent()
@@ -69,6 +71,7 @@ class WordShieldSettingsViewModel(
     val events: Flow<WordShieldSettingsEvent> = _events.receiveAsFlow()
 
     private var initialPolicy: DevicePolicyBundle? = null
+    private var initialConfig: WordShieldConfig? = null
     private var isInitialized = false
 
     fun initialize(
@@ -105,6 +108,7 @@ class WordShieldSettingsViewModel(
         initialPolicy = policy
         val fortresses = policy.fortressesConfig.getAllOrdered()
         val normalizedConfig = policy.wordShieldConfig.normalized()
+        initialConfig = normalizedConfig
 
         _uiState.update {
             it.copy(
@@ -187,6 +191,19 @@ class WordShieldSettingsViewModel(
         }
     }
 
+    fun shouldPromptMasterActivation(): Boolean {
+        val initial = initialConfig ?: return false
+        val current = _uiState.value.config.normalized()
+        val hasRuleChanges = current.copy(isEnabled = initial.isEnabled) != initial
+        val hasEffectiveRules = current.blockedWords.any { it.isNotBlank() }
+        return ShieldSaveActivationGuard.shouldPromptMasterActivation(
+            wasEnabledInitially = initial.isEnabled,
+            isEnabledNow = current.isEnabled,
+            hasRuleChanges = hasRuleChanges,
+            hasEffectiveRules = hasEffectiveRules
+        )
+    }
+
     fun saveSettings(onComplete: ((Boolean, DevicePolicyBundle?, AccessibilityReconcileResult?) -> Unit)? = null) {
         if (_uiState.value.isLoading) {
             onComplete?.invoke(false, null, null)
@@ -231,7 +248,8 @@ class WordShieldSettingsViewModel(
                             WordShieldSettingsEvent.SaveSucceeded(
                                 updatedPolicy = effectiveUpdated,
                                 reconcileResult = null,
-                                isRemote = true
+                                isRemote = true,
+                                savedWhileDisabled = !normalizedConfig.isEnabled
                             )
                         )
                     } else {
@@ -264,6 +282,8 @@ class WordShieldSettingsViewModel(
 
                     val (success, updatedPolicy, reconcileResult) = resultTriple
                     if (success) {
+                        initialPolicy = updatedPolicy
+                        initialConfig = normalizedConfig
                         refreshEngineStatus()
                         _uiState.update {
                             it.copy(
@@ -276,7 +296,8 @@ class WordShieldSettingsViewModel(
                             WordShieldSettingsEvent.SaveSucceeded(
                                 updatedPolicy = updatedPolicy,
                                 reconcileResult = reconcileResult,
-                                isRemote = false
+                                isRemote = false,
+                                savedWhileDisabled = !normalizedConfig.isEnabled
                             )
                         )
                     } else {

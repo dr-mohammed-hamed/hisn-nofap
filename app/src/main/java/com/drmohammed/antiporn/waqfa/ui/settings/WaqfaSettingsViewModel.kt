@@ -14,6 +14,7 @@ import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewForegroundWatcher
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
@@ -36,7 +37,8 @@ sealed class WaqfaSettingsEvent {
         val updatedPolicy: DevicePolicyBundle?,
         val reconcileResult: AccessibilityReconcileResult?,
         val pendingUsageAccessPrompt: Boolean,
-        val isRemote: Boolean
+        val isRemote: Boolean,
+        val savedWhileDisabled: Boolean = false
     ) : WaqfaSettingsEvent()
 
     data object SaveFailed : WaqfaSettingsEvent()
@@ -80,6 +82,7 @@ class WaqfaSettingsViewModel(
     val events: Flow<WaqfaSettingsEvent> = _events.receiveAsFlow()
 
     private var initialPolicy: DevicePolicyBundle? = null
+    private var initialConfig: WaqfaConfig? = null
     private var isInitialized = false
 
     fun initialize(isRemote: Boolean, wardId: String?, policyJson: String?) {
@@ -100,6 +103,7 @@ class WaqfaSettingsViewModel(
         }
 
         initialPolicy = policy
+        initialConfig = policy.waqfaConfig
         val autoUpgraded = computeAutoUpgradedByOtherFeature(policy)
 
         _uiState.update {
@@ -234,6 +238,19 @@ class WaqfaSettingsViewModel(
         return removed
     }
 
+    fun shouldPromptMasterActivation(): Boolean {
+        val initial = initialConfig ?: return false
+        val current = _uiState.value.config
+        val hasRuleChanges = current.copy(isEnabled = initial.isEnabled) != initial
+        val hasEffectiveRules = current.targetPackages.isNotEmpty()
+        return ShieldSaveActivationGuard.shouldPromptMasterActivation(
+            wasEnabledInitially = initial.isEnabled,
+            isEnabledNow = current.isEnabled,
+            hasRuleChanges = hasRuleChanges,
+            hasEffectiveRules = hasEffectiveRules
+        )
+    }
+
     /**
      * واجهة متوافقة مع الإصدارات السابقة لحفظ الإعدادات.
      */
@@ -293,7 +310,8 @@ class WaqfaSettingsViewModel(
                                 updatedPolicy = effectiveUpdated,
                                 reconcileResult = null,
                                 pendingUsageAccessPrompt = false,
-                                isRemote = true
+                                isRemote = true,
+                                savedWhileDisabled = !state.config.isEnabled
                             )
                         )
                     } else {
@@ -325,6 +343,8 @@ class WaqfaSettingsViewModel(
 
                     val (success, updatedPolicy, reconcileResult) = resultTriple
                     if (success) {
+                        initialPolicy = updatedPolicy
+                        initialConfig = updatedPolicy.waqfaConfig
                         refreshEngineStatus()
 
                         val autoUpgraded = computeAutoUpgradedByOtherFeature(updatedPolicy)
@@ -351,7 +371,8 @@ class WaqfaSettingsViewModel(
                                 updatedPolicy = updatedPolicy,
                                 reconcileResult = reconcileResult,
                                 pendingUsageAccessPrompt = needsUsagePrompt,
-                                isRemote = false
+                                isRemote = false,
+                                savedWhileDisabled = !state.config.isEnabled
                             )
                         )
                     } else {
