@@ -8,6 +8,7 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ItemFortressCardBinding
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 
 /**
@@ -89,21 +90,29 @@ internal class FortressesListAdapter(
             R.string.fortress_duration_minutes_format,
             profile.durationMinutes
         )
-        b.tvFortressInternetStatus.setText(
-            if (profile.isInternetCutEnabled) {
-                R.string.fortress_internet_cut_on
-            } else {
-                R.string.fortress_internet_cut_off
-            }
-        )
+        if (!profile.isEmergency && profile.appMode == FortressAppMode.BLOCK_LIST) {
+            b.tvFortressInternetStatus.setText(R.string.fortress_internet_cut_off)
+            b.tvFortressAllowedApps.text = ctx.getString(
+                R.string.fortress_blocked_apps_summary_format,
+                profile.blockedPackages.size
+            )
+        } else {
+            b.tvFortressInternetStatus.setText(
+                if (profile.isInternetCutEnabled) {
+                    R.string.fortress_internet_cut_on
+                } else {
+                    R.string.fortress_internet_cut_off
+                }
+            )
 
-        val allowedCount = profile.allowedPackages.size
-        val netCount = profile.vpnBypassPackages.count { profile.allowedPackages.contains(it) }
-        b.tvFortressAllowedApps.text = when {
-            allowedCount == 0 -> ctx.getString(R.string.fortress_allowed_apps_summary_none)
-            !profile.isEmergency && profile.isInternetCutEnabled && netCount > 0 ->
-                ctx.getString(R.string.fortress_allowed_apps_summary_with_net, allowedCount, netCount)
-            else -> ctx.getString(R.string.fortress_allowed_apps_summary_run_only, allowedCount)
+            val allowedCount = profile.allowedPackages.size
+            val netCount = profile.vpnBypassPackages.count { profile.allowedPackages.contains(it) }
+            b.tvFortressAllowedApps.text = when {
+                allowedCount == 0 -> ctx.getString(R.string.fortress_allowed_apps_summary_none)
+                !profile.isEmergency && profile.isInternetCutEnabled && netCount > 0 ->
+                    ctx.getString(R.string.fortress_allowed_apps_summary_with_net, allowedCount, netCount)
+                else -> ctx.getString(R.string.fortress_allowed_apps_summary_run_only, allowedCount)
+            }
         }
 
         b.btnDeleteFortress.visibility = if (profile.isEmergency) View.GONE else View.VISIBLE

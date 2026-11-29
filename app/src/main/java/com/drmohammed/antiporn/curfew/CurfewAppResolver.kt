@@ -16,6 +16,7 @@ import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
+import com.drmohammed.antiporn.fortress.model.EffectiveAppPolicy
 import com.drmohammed.antiporn.fortress.model.EffectiveRestrictionProfile
 import timber.log.Timber
 
@@ -143,13 +144,66 @@ object CurfewAppResolver {
         effectiveProfile: EffectiveRestrictionProfile,
         forceRefresh: Boolean = false
     ): Set<String> {
-        val essentials = resolveEssentialImmunePackages(context, forceRefresh)
         val customBlacklist = readCustomBlacklistSafely(context)
-        return (essentials + effectiveProfile.effectiveAllowedUserApps) -
-            customBlacklist -
-            CurfewConfig.KNOWN_APP_STORES -
-            CurfewConfig.CURFEW_SEARCH_APPS
+        return when (val policy = effectiveProfile.appPolicy) {
+            is EffectiveAppPolicy.AllowList -> {
+                val essentials = resolveEssentialImmunePackages(context, forceRefresh)
+                (essentials + policy.allowedApps) -
+                    customBlacklist -
+                    CurfewConfig.KNOWN_APP_STORES -
+                    CurfewConfig.CURFEW_SEARCH_APPS
+            }
+            is EffectiveAppPolicy.BlockList -> {
+                val rawEssentials = getOrComputeRawEssentialPackages(context, forceRefresh)
+                val installedAndLaunchable = queryInstalledAndLaunchablePackages(context.packageManager)
+                val nonEssentialBlocked = policy.blockedApps - rawEssentials
+                (rawEssentials + installedAndLaunchable)
+                    .filterNot { pkg ->
+                        nonEssentialBlocked.contains(pkg) ||
+                            customBlacklist.contains(pkg) ||
+                            AppPolicyRegistry.isRestrictedBrowser(pkg)
+                    }
+                    .toSet()
+            }
+        }
     }
+
+    fun isPackageTargetedForSuspension(
+        context: Context,
+        packageName: String,
+        effectiveProfile: EffectiveRestrictionProfile = EffectiveRestrictionResolver.resolve(context)
+    ): Boolean {
+        if (packageName.isBlank()) return false
+        if (packageName == CurfewConfig.GOOGLE_PLAY_STORE_PACKAGE ||
+            packageName == CurfewConfig.GOOGLE_SEARCH_PACKAGE
+        ) {
+            return false
+        }
+        val customBlacklist = readCustomBlacklistSafely(context)
+        return when (val policy = effectiveProfile.appPolicy) {
+            is EffectiveAppPolicy.AllowList -> {
+                val essentials = resolveEssentialImmunePackages(context)
+                val immune = (essentials + policy.allowedApps) -
+                    customBlacklist -
+                    CurfewConfig.KNOWN_APP_STORES -
+                    CurfewConfig.CURFEW_SEARCH_APPS
+                !immune.contains(packageName)
+            }
+            is EffectiveAppPolicy.BlockList -> {
+                val rawEssentials = getOrComputeRawEssentialPackages(context, forceRefresh = false)
+                if (rawEssentials.contains(packageName)) {
+                    customBlacklist.contains(packageName)
+                } else {
+                    policy.blockedApps.contains(packageName) ||
+                        customBlacklist.contains(packageName) ||
+                        AppPolicyRegistry.isRestrictedBrowser(packageName)
+                }
+            }
+        }
+    }
+
+    private val essentialCacheLock = Any()
+    private val coreCriticalCacheLock = Any()
 
     private fun getOrComputeRawEssentialPackages(context: Context, forceRefresh: Boolean): Set<String> {
         val now = elapsedRealtimeProvider()
@@ -157,6 +211,12 @@ object CurfewAppResolver {
         if (!forceRefresh && entry != null && (now - entry.cachedAtElapsedMs < ESSENTIAL_IMMUNE_CACHE_TTL_MS)) {
             return entry.packages
         }
+        synchronized(essentialCacheLock) {
+            val recheckNow = elapsedRealtimeProvider()
+            val recheckEntry = essentialImmuneCache
+            if (!forceRefresh && recheckEntry != null && (recheckNow - recheckEntry.cachedAtElapsedMs < ESSENTIAL_IMMUNE_CACHE_TTL_MS)) {
+                return recheckEntry.packages
+            }
 
         val immune = mutableSetOf<String>()
         val pm = context.packageManager
@@ -233,6 +293,7 @@ object CurfewAppResolver {
         val result = immune.toSet()
         essentialImmuneCache = PackageCacheEntry(result, elapsedRealtimeProvider())
         return result
+        }
     }
 
     private fun readCustomBlacklistSafely(context: Context): Set<String> = try {
@@ -258,20 +319,15 @@ object CurfewAppResolver {
             pm.resolveActivity(intent, 0)
         }
 
-    /**
-     * Determines all installed user applications that must be suspended under [effectiveProfile].
-     */
-    fun getCurfewTargetPackages(
-        context: Context,
-        effectiveProfile: EffectiveRestrictionProfile = EffectiveRestrictionResolver.resolve(context)
-    ): Set<String> {
-        val pm = context.packageManager
-        val immunePackages = resolveImmunePackages(context, effectiveProfile)
-        val targets = mutableSetOf<String>()
+    private fun queryInstalledAndLaunchablePackages(pm: PackageManager): Set<String> {
+        val packages = mutableSetOf<String>()
 
         try {
             val mainIntent = Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER)
-            targets.addAll(queryIntentActivitiesCompat(pm, mainIntent).map { it.activityInfo.packageName })
+            packages.addAll(
+                queryIntentActivitiesCompat(pm, mainIntent)
+                    .mapNotNull { it.activityInfo?.packageName?.takeIf { pkg -> pkg.isNotBlank() } }
+            )
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error querying launchable activities")
         }
@@ -287,21 +343,48 @@ object CurfewAppResolver {
                 val isSystem = (app.flags and ApplicationInfo.FLAG_SYSTEM) != 0
                 val isUpdatedSystem = (app.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
                 if (!isSystem || isUpdatedSystem) {
-                    targets.add(app.packageName)
+                    packages.add(app.packageName)
                 }
             }
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error querying installed applications")
         }
 
-        targets.addAll(CurfewConfig.OEM_APP_STORES)
-        targets.addAll(CurfewConfig.CURFEW_SEARCH_APPS)
+        return packages
+    }
 
-        val finalTargets = targets
-            .filterNot { immunePackages.contains(it) }
-            .filterNot { it == CurfewConfig.GOOGLE_PLAY_STORE_PACKAGE }
-            .filterNot { it == CurfewConfig.GOOGLE_SEARCH_PACKAGE }
-            .toSet()
+    /**
+     * Determines all installed user applications that must be suspended under [effectiveProfile].
+     */
+    fun getCurfewTargetPackages(
+        context: Context,
+        effectiveProfile: EffectiveRestrictionProfile = EffectiveRestrictionResolver.resolve(context)
+    ): Set<String> {
+        val finalTargets = when (val policy = effectiveProfile.appPolicy) {
+            is EffectiveAppPolicy.AllowList -> {
+                val immunePackages = resolveImmunePackages(context, effectiveProfile)
+                val targets = queryInstalledAndLaunchablePackages(context.packageManager).toMutableSet()
+                targets.addAll(CurfewConfig.OEM_APP_STORES)
+                targets.addAll(CurfewConfig.CURFEW_SEARCH_APPS)
+
+                targets
+                    .filterNot { immunePackages.contains(it) }
+                    .filterNot { it == CurfewConfig.GOOGLE_PLAY_STORE_PACKAGE }
+                    .filterNot { it == CurfewConfig.GOOGLE_SEARCH_PACKAGE }
+                    .toSet()
+            }
+            is EffectiveAppPolicy.BlockList -> {
+                val rawEssentials = getOrComputeRawEssentialPackages(context, forceRefresh = false)
+                val customBlacklist = readCustomBlacklistSafely(context)
+                val installedRestrictedBrowsers = queryInstalledAndLaunchablePackages(context.packageManager)
+                    .filter { AppPolicyRegistry.isRestrictedBrowser(it) }
+                val nonEssentialBlocked = policy.blockedApps - rawEssentials
+                (nonEssentialBlocked + customBlacklist + installedRestrictedBrowsers)
+                    .filterNot { it == CurfewConfig.GOOGLE_PLAY_STORE_PACKAGE }
+                    .filterNot { it == CurfewConfig.GOOGLE_SEARCH_PACKAGE }
+                    .toSet()
+            }
+        }
         Timber.tag(TAG).i("Curfew target resolution: ${finalTargets.size} packages targeted")
         return finalTargets
     }
@@ -312,6 +395,12 @@ object CurfewAppResolver {
         if (!forceRefresh && entry != null && (now - entry.cachedAtElapsedMs < CORE_CRITICAL_CACHE_TTL_MS)) {
             return entry.packages
         }
+        synchronized(coreCriticalCacheLock) {
+            val recheckNow = elapsedRealtimeProvider()
+            val recheckEntry = coreCriticalCache
+            if (!forceRefresh && recheckEntry != null && (recheckNow - recheckEntry.cachedAtElapsedMs < CORE_CRITICAL_CACHE_TTL_MS)) {
+                return recheckEntry.packages
+            }
 
         val critical = mutableSetOf<String>()
         val pm = context.packageManager
@@ -355,6 +444,7 @@ object CurfewAppResolver {
         val result = critical.toSet()
         coreCriticalCache = PackageCacheEntry(result, elapsedRealtimeProvider())
         return result
+        }
     }
 
     fun isSystemCriticalOrImmune(context: Context, packageName: String): Boolean {

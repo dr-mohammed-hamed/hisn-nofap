@@ -216,4 +216,111 @@ class FortressesConfigTest {
         assertNotNull(parsed)
         assertEquals("", parsed?.name)
     }
+
+    @Test
+    fun emergencyProfile_alwaysForcesAllowListAndInternetCutEvenWhenDeserializedAsBlockList() {
+        val raw = FortressProfile(
+            id = FortressProfile.EMERGENCY_FORTRESS_ID,
+            name = "Emergency",
+            durationMinutes = 60,
+            isEmergency = true,
+            isInternetCutEnabled = false,
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf("com.instagram.android", "com.tiktok.app")
+        ).normalized()
+
+        assertEquals(FortressAppMode.ALLOW_LIST, raw.appMode)
+        assertTrue(raw.blockedPackages.isEmpty())
+        assertTrue(raw.isInternetCutEnabled)
+
+        val fromMap = FortressProfile.fromMap(
+            mapOf(
+                "id" to FortressProfile.EMERGENCY_FORTRESS_ID,
+                "isEmergency" to true,
+                "isInternetCutEnabled" to false,
+                "appMode" to "block_list",
+                "blockedPackages" to listOf("com.instagram.android")
+            )
+        )
+        assertNotNull(fromMap)
+        assertEquals(FortressAppMode.ALLOW_LIST, fromMap?.appMode)
+        assertTrue(fromMap?.blockedPackages?.isEmpty() == true)
+        assertTrue(fromMap?.isInternetCutEnabled == true)
+
+        val fromJson = FortressProfile.fromJson(
+            org.json.JSONObject().apply {
+                put("id", FortressProfile.EMERGENCY_FORTRESS_ID)
+                put("isEmergency", true)
+                put("isInternetCutEnabled", false)
+                put("appMode", "block_list")
+                put("blockedPackages", org.json.JSONArray(listOf("com.instagram.android")))
+            }
+        )
+        assertNotNull(fromJson)
+        assertEquals(FortressAppMode.ALLOW_LIST, fromJson?.appMode)
+        assertTrue(fromJson?.blockedPackages?.isEmpty() == true)
+        assertTrue(fromJson?.isInternetCutEnabled == true)
+    }
+
+    @Test
+    fun customBlockListProfile_forcesNoInternetCutClearsAllowedAndRoundTrips() {
+        val blockListProfile = FortressProfile(
+            id = "social_block",
+            name = "Social Block",
+            durationMinutes = 45,
+            isEmergency = false,
+            isInternetCutEnabled = true,
+            allowedPackages = setOf("com.whatsapp"),
+            vpnBypassPackages = setOf("com.whatsapp"),
+            sortOrder = 3,
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf(" com.instagram.android ", "", "com.zhiliaoapp.musically")
+        )
+
+        val normalized = blockListProfile.normalized()
+        assertEquals(FortressAppMode.BLOCK_LIST, normalized.appMode)
+        assertFalse(normalized.isInternetCutEnabled)
+        assertTrue(normalized.allowedPackages.isEmpty())
+        assertTrue(normalized.vpnBypassPackages.isEmpty())
+        assertEquals(setOf("com.instagram.android", "com.zhiliaoapp.musically"), normalized.blockedPackages)
+
+        val fromMap = FortressProfile.fromMap(blockListProfile.toMap())
+        assertEquals(normalized, fromMap)
+
+        val fromJson = FortressProfile.fromJson(blockListProfile.toJson())
+        assertEquals(normalized, fromJson)
+    }
+
+    @Test
+    fun legacyProfileWithoutAppModeOrBlockedPackages_defaultsToAllowListAndEmptyBlocked() {
+        val fromMap = FortressProfile.fromMap(
+            mapOf(
+                "id" to "legacy_study",
+                "name" to "Legacy Study",
+                "durationMinutes" to 30,
+                "isEmergency" to false,
+                "isInternetCutEnabled" to false,
+                "allowedPackages" to listOf("com.xodo.pdf.reader")
+            )
+        )
+        assertNotNull(fromMap)
+        assertEquals(FortressAppMode.ALLOW_LIST, fromMap?.appMode)
+        assertTrue(fromMap?.blockedPackages?.isEmpty() == true)
+        assertEquals(setOf("com.xodo.pdf.reader"), fromMap?.allowedPackages)
+
+        val fromJson = FortressProfile.fromJson(
+            org.json.JSONObject().apply {
+                put("id", "legacy_study_json")
+                put("name", "Legacy Study JSON")
+                put("durationMinutes", 30)
+                put("isEmergency", false)
+                put("isInternetCutEnabled", false)
+                put("allowedPackages", org.json.JSONArray(listOf("com.xodo.pdf.reader")))
+            }
+        )
+        assertNotNull(fromJson)
+        assertEquals(FortressAppMode.ALLOW_LIST, fromJson?.appMode)
+        assertTrue(fromJson?.blockedPackages?.isEmpty() == true)
+        assertEquals(setOf("com.xodo.pdf.reader"), fromJson?.allowedPackages)
+    }
 }

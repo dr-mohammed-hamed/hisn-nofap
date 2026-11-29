@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
+import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
 import com.drmohammed.antiporn.curfew.notification.ProtectionNotificationCoordinator
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.fortress.model.EffectiveRestrictionProfile
@@ -71,13 +72,18 @@ internal object CurfewLifecycleHandler {
         val pm = context.packageManager
 
         // Differential unsuspend: release tracked packages no longer targeted under the active effective profile
+        val storesAndSearch = CurfewConfig.OEM_APP_STORES + CurfewConfig.CURFEW_SEARCH_APPS
         if (!policySnapshot.failed) {
             val previousTracked = CurfewConfig.getTrackedSuspendedPackages(context)
-            val storesAndSearch = CurfewConfig.OEM_APP_STORES + CurfewConfig.CURFEW_SEARCH_APPS
             val immunePackages = CurfewAppResolver.resolveImmunePackages(context, effectiveProfile)
-            val diffCandidates = previousTracked.filter { pkg ->
+            val diffPool = if (effectiveProfile.shouldRestrictAppStoresAndSearch) {
+                previousTracked
+            } else {
+                previousTracked + storesAndSearch
+            }
+            val diffCandidates = diffPool.filter { pkg ->
                 !targets.contains(pkg) &&
-                    !storesAndSearch.contains(pkg) &&
+                    (!effectiveProfile.shouldRestrictAppStoresAndSearch || !storesAndSearch.contains(pkg)) &&
                     CurfewLifecycleSupport.isPackageEligibleForDaytimeRelease(context, pm, pkg, policySnapshot, immunePackages) &&
                     SafeDpmGateway.isPackageSuspendedBlocking(context, pkg).getOrNull() == true
             }
@@ -90,11 +96,13 @@ internal object CurfewLifecycleHandler {
         }
 
         Timber.tag(TAG).i("Enforcing block ON for %d targeted packages", targets.size)
-        val storesBatchToSuspend = (CurfewConfig.OEM_APP_STORES + CurfewConfig.CURFEW_SEARCH_APPS).filter { pkg ->
-            isPackageInstalled(pm, pkg) && SafeDpmGateway.isPackageSuspendedBlocking(context, pkg).getOrNull() != true
+        if (effectiveProfile.shouldRestrictAppStoresAndSearch) {
+            val storesBatchToSuspend = storesAndSearch.filter { pkg ->
+                isPackageInstalled(pm, pkg) && SafeDpmGateway.isPackageSuspendedBlocking(context, pkg).getOrNull() != true
+            }
+            val (storesOk, _) = suspendPackagesChecked(context, storesBatchToSuspend, suspend = true, label = "store/search")
+            if (!storesOk) overallSuccess = false
         }
-        val (storesOk, _) = suspendPackagesChecked(context, storesBatchToSuspend, suspend = true, label = "store/search")
-        if (!storesOk) overallSuccess = false
 
         val installedTargets = targets.filter { isPackageInstalled(pm, it) && !unfreezableSystemPackages.contains(it) }
         val toSuspend = installedTargets.filter { pkg ->
@@ -248,12 +256,8 @@ internal object CurfewLifecycleHandler {
         val appContext = context.applicationContext ?: context
         if (!CurfewEnforcer.isEffectiveBlockActive(appContext)) return
 
-        val immune = CurfewAppResolver.resolveImmunePackages(appContext)
-        if (immune.contains(packageName) ||
-            packageName == CurfewConfig.GOOGLE_PLAY_STORE_PACKAGE ||
-            packageName == CurfewConfig.GOOGLE_SEARCH_PACKAGE
-        ) {
-            Timber.tag(TAG).i("Newly installed package %s is immune/Play/Search; skipping suspension", packageName)
+        if (!CurfewAppResolver.isPackageTargetedForSuspension(appContext, packageName)) {
+            Timber.tag(TAG).i("Newly installed package %s is not targeted under active policy; skipping suspension", packageName)
             return
         }
         if (!SafeDpmGateway.isDeviceOwner(appContext)) return
@@ -280,7 +284,8 @@ internal object CurfewLifecycleHandler {
         val policyState = CurfewLifecycleSupport.loadPolicyAndApprovalsFailSecure(appContext, "stuck app repair")
         if (policyState.failed) return 0
 
-        val immunePackages = CurfewAppResolver.resolveImmunePackages(appContext)
+        val effectiveProfile = EffectiveRestrictionResolver.resolve(appContext)
+        val immunePackages = CurfewAppResolver.resolveImmunePackages(appContext, effectiveProfile)
         val installed = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
@@ -296,7 +301,9 @@ internal object CurfewLifecycleHandler {
         val stuckToUnsuspend = installed.mapNotNull { app ->
             val pkg = app.packageName
             if (pkg == appContext.packageName) return@mapNotNull null
-            if (isCurfewRunning && !immunePackages.contains(pkg)) return@mapNotNull null
+            if (isCurfewRunning && CurfewAppResolver.isPackageTargetedForSuspension(appContext, pkg, effectiveProfile)) {
+                return@mapNotNull null
+            }
             if (!CurfewLifecycleSupport.isAppSafeToUnsuspend(appContext, app, policyState, immunePackages)) return@mapNotNull null
             if (SafeDpmGateway.isPackageSuspendedBlocking(appContext, pkg).getOrNull() == true) pkg else null
         }
@@ -325,6 +332,7 @@ internal object CurfewLifecycleHandler {
                 isPackageInstalled(pm, pkg) &&
                     !policyState.customBlacklist.contains(pkg) &&
                     !policyState.unapprovedPackages.contains(pkg) &&
+                    !AppFreezeLeaseManager.isTemporarilyFrozen(context, pkg) &&
                     SafeDpmGateway.isPackageSuspendedBlocking(context, pkg).getOrNull() == true
             }
         }

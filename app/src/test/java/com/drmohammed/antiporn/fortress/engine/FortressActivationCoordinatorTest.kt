@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.fortress.engine
 
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.testing.FakeTestApplicationContext
@@ -112,5 +113,141 @@ class FortressActivationCoordinatorTest {
         )
         assertTrue(result is FortressActivationResult.DeviceOwnerRequired)
         assertEquals(0, syncCount)
+    }
+
+    @Test
+    fun activateOrEscalate_escalatesFromBlockListToAllowListAndRejectsDowngradeToBlockList() = runBlocking {
+        val blockList = FortressProfile(
+            id = "social_block",
+            name = "Social Block",
+            durationMinutes = 30,
+            isEmergency = false,
+            isInternetCutEnabled = false,
+            allowedPackages = emptySet(),
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf("com.instagram.android")
+        )
+        val allowList = FortressProfile(
+            id = "study_allow",
+            name = "Study Allow",
+            durationMinutes = 30,
+            isEmergency = false,
+            isInternetCutEnabled = false,
+            allowedPackages = setOf("com.xodo.pdf.reader", "com.whatsapp"),
+            appMode = FortressAppMode.ALLOW_LIST
+        )
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            fortressesConfig = FortressesConfig.default().upsert(blockList).upsert(allowList)
+        )
+
+        val startResult = FortressActivationCoordinator.activateOrEscalateFortress(
+            context = context,
+            targetFortressId = "social_block",
+            policy = policy
+        )
+        assertTrue(startResult is FortressActivationResult.Started)
+        assertEquals("social_block", FortressSessionController.getActiveSession(context)?.fortressId)
+
+        // Escalate from BLOCK_LIST (which has allowedPackages = emptySet()) to ALLOW_LIST must succeed
+        val escalateResult = FortressActivationCoordinator.activateOrEscalateFortress(
+            context = context,
+            targetFortressId = "study_allow",
+            policy = policy
+        )
+        assertTrue(escalateResult is FortressActivationResult.Escalated)
+        assertEquals("study_allow", FortressSessionController.getActiveSession(context)?.fortressId)
+
+        // Downgrade from ALLOW_LIST back to BLOCK_LIST must be rejected
+        val downgradeResult = FortressActivationCoordinator.activateOrEscalateFortress(
+            context = context,
+            targetFortressId = "social_block",
+            policy = policy
+        )
+        assertTrue(downgradeResult is FortressActivationResult.AlreadyActiveOrStricter)
+        assertEquals("study_allow", FortressSessionController.getActiveSession(context)?.fortressId)
+    }
+
+    @Test
+    fun activateOrEscalate_escalatesWithinBlockListWhenMorePackagesBlocked() = runBlocking {
+        val blockOne = FortressProfile(
+            id = "block_one",
+            name = "Block One",
+            durationMinutes = 30,
+            isEmergency = false,
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf("com.instagram.android")
+        )
+        val blockThree = FortressProfile(
+            id = "block_three",
+            name = "Block Three",
+            durationMinutes = 30,
+            isEmergency = false,
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf("com.instagram.android", "com.zhiliaoapp.musically", "com.snapchat.android")
+        )
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            fortressesConfig = FortressesConfig.default().upsert(blockOne).upsert(blockThree)
+        )
+
+        val startResult = FortressActivationCoordinator.activateOrEscalateFortress(
+            context = context,
+            targetFortressId = "block_one",
+            policy = policy
+        )
+        assertTrue(startResult is FortressActivationResult.Started)
+
+        val escalateResult = FortressActivationCoordinator.activateOrEscalateFortress(
+            context = context,
+            targetFortressId = "block_three",
+            policy = policy
+        )
+        assertTrue(escalateResult is FortressActivationResult.Escalated)
+        assertEquals("block_three", FortressSessionController.getActiveSession(context)?.fortressId)
+
+        val downgradeResult = FortressActivationCoordinator.activateOrEscalateFortress(
+            context = context,
+            targetFortressId = "block_one",
+            policy = policy
+        )
+        assertTrue(downgradeResult is FortressActivationResult.AlreadyActiveOrStricter)
+        assertEquals("block_three", FortressSessionController.getActiveSession(context)?.fortressId)
+    }
+
+    @Test
+    fun activateOrEscalate_rejectsBlockListSwitchThatUnblocksActivePackage() = runBlocking {
+        val blockA = FortressProfile(
+            id = "block_a",
+            name = "Block A",
+            durationMinutes = 30,
+            isEmergency = false,
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf("com.instagram.android")
+        )
+        val blockBC = FortressProfile(
+            id = "block_bc",
+            name = "Block B C",
+            durationMinutes = 60,
+            isEmergency = false,
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf("com.zhiliaoapp.musically", "com.snapchat.android")
+        )
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            fortressesConfig = FortressesConfig.default().upsert(blockA).upsert(blockBC)
+        )
+
+        val startResult = FortressActivationCoordinator.activateOrEscalateFortress(
+            context = context,
+            targetFortressId = "block_a",
+            policy = policy
+        )
+        assertTrue(startResult is FortressActivationResult.Started)
+
+        val switchResult = FortressActivationCoordinator.activateOrEscalateFortress(
+            context = context,
+            targetFortressId = "block_bc",
+            policy = policy
+        )
+        assertTrue(switchResult is FortressActivationResult.AlreadyActiveOrStricter)
+        assertEquals("block_a", FortressSessionController.getActiveSession(context)?.fortressId)
     }
 }

@@ -2,15 +2,18 @@ package com.drmohammed.antiporn.ui.control.curfew
 
 import android.os.Bundle
 import android.view.View
+import android.widget.RadioGroup
 import android.widget.TextView
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.curfew.CurfewConfig
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.radiobutton.MaterialRadioButton
 import com.google.android.material.timepicker.MaterialTimePicker
 import com.google.android.material.timepicker.TimeFormat
 import java.text.SimpleDateFormat
@@ -35,10 +38,14 @@ internal class CurfewSettingsViewBinder(
     var selectedWeekendEndMinute = CurfewConfig.END_MINUTE
     var selectedCurfewWhitelist = emptySet<String>()
     var selectedCurfewVpnBypass = emptySet<String>()
+    var selectedAppMode: FortressAppMode = FortressAppMode.ALLOW_LIST
+    var selectedCurfewBlacklist = emptySet<String>()
 
     var isCurfewEnabled = false
     var isWeekendCurfewEnabled = false
     var isCurfewInternetKillEnabled = CurfewConfig.DEFAULT_VPN_BLACKHOLE_ENABLED
+    private var isUpdatingModeUi = false
+    private var controlsEnabled = true
 
     private lateinit var toolbar: MaterialToolbar
     private lateinit var switchCurfewMaster: MaterialSwitch
@@ -49,6 +56,11 @@ internal class CurfewSettingsViewBinder(
     private lateinit var btnChangeWeekendStartTime: MaterialButton
     private lateinit var btnChangeWeekendEndTime: MaterialButton
     private lateinit var switchCurfewInternetKill: MaterialSwitch
+    private lateinit var rgCurfewAppMode: RadioGroup
+    private lateinit var rbCurfewModeBlockList: MaterialRadioButton
+    private lateinit var rbCurfewModeAllowList: MaterialRadioButton
+    private lateinit var tvCurfewBlockListInternetNote: TextView
+    private lateinit var tvCurfewAppsTitle: TextView
     private lateinit var tvCurfewAllowedAppsCount: TextView
     private lateinit var btnSelectCurfewApps: MaterialButton
     private lateinit var btnSaveCurfewChanges: MaterialButton
@@ -68,7 +80,12 @@ internal class CurfewSettingsViewBinder(
         layoutWeekendTimingContent = activity.findViewById(R.id.layoutWeekendTimingContent)
         btnChangeWeekendStartTime = activity.findViewById(R.id.btnChangeWeekendStartTime)
         btnChangeWeekendEndTime = activity.findViewById(R.id.btnChangeWeekendEndTime)
+        rgCurfewAppMode = activity.findViewById(R.id.rgCurfewAppMode)
+        rbCurfewModeBlockList = activity.findViewById(R.id.rbCurfewModeBlockList)
+        rbCurfewModeAllowList = activity.findViewById(R.id.rbCurfewModeAllowList)
         switchCurfewInternetKill = activity.findViewById(R.id.switchCurfewInternetKill)
+        tvCurfewBlockListInternetNote = activity.findViewById(R.id.tvCurfewBlockListInternetNote)
+        tvCurfewAppsTitle = activity.findViewById(R.id.tvCurfewAppsTitle)
         tvCurfewAllowedAppsCount = activity.findViewById(R.id.tvCurfewAllowedAppsCount)
         btnSelectCurfewApps = activity.findViewById(R.id.btnSelectCurfewApps)
         btnSaveCurfewChanges = activity.findViewById(R.id.btnSaveCurfewChanges)
@@ -90,11 +107,13 @@ internal class CurfewSettingsViewBinder(
         isCurfewInternetKillEnabled = policy.isVpnBlackholeEnabled
         selectedCurfewWhitelist = policy.customCurfewWhitelistPackages
         selectedCurfewVpnBypass = policy.curfewVpnBypassPackages
+        selectedAppMode = policy.curfewAppMode
+        selectedCurfewBlacklist = policy.customCurfewBlacklistPackages
 
         switchCurfewMaster.isChecked = isCurfewEnabled
         switchWeekendCurfew.isChecked = isWeekendCurfewEnabled
         layoutWeekendTimingContent.visibility = if (isWeekendCurfewEnabled) View.VISIBLE else View.GONE
-        switchCurfewInternetKill.isChecked = isCurfewInternetKillEnabled
+        applyModeUiState()
     }
 
     fun saveInstanceState(outState: Bundle) {
@@ -109,7 +128,9 @@ internal class CurfewSettingsViewBinder(
         outState.putBoolean(KEY_CURFEW_ENABLED, isCurfewEnabled)
         outState.putBoolean(KEY_WEEKEND_ENABLED, isWeekendCurfewEnabled)
         outState.putBoolean(KEY_INTERNET_KILL_ENABLED, isCurfewInternetKillEnabled)
+        outState.putString(KEY_APP_MODE, selectedAppMode.wireValue)
         outState.putStringArrayList(KEY_WHITELIST, ArrayList(selectedCurfewWhitelist))
+        outState.putStringArrayList(KEY_BLACKLIST, ArrayList(selectedCurfewBlacklist))
         outState.putStringArrayList(KEY_VPN_BYPASS, ArrayList(selectedCurfewVpnBypass))
     }
 
@@ -126,13 +147,17 @@ internal class CurfewSettingsViewBinder(
         isCurfewEnabled = savedInstanceState.getBoolean(KEY_CURFEW_ENABLED, isCurfewEnabled)
         isWeekendCurfewEnabled = savedInstanceState.getBoolean(KEY_WEEKEND_ENABLED, isWeekendCurfewEnabled)
         isCurfewInternetKillEnabled = savedInstanceState.getBoolean(KEY_INTERNET_KILL_ENABLED, isCurfewInternetKillEnabled)
+        if (savedInstanceState.containsKey(KEY_APP_MODE)) {
+            selectedAppMode = FortressAppMode.fromWire(savedInstanceState.getString(KEY_APP_MODE))
+        }
         savedInstanceState.getStringArrayList(KEY_WHITELIST)?.let { selectedCurfewWhitelist = it.toSet() }
+        savedInstanceState.getStringArrayList(KEY_BLACKLIST)?.let { selectedCurfewBlacklist = it.toSet() }
         savedInstanceState.getStringArrayList(KEY_VPN_BYPASS)?.let { selectedCurfewVpnBypass = it.toSet() }
 
         switchCurfewMaster.isChecked = isCurfewEnabled
         switchWeekendCurfew.isChecked = isWeekendCurfewEnabled
         layoutWeekendTimingContent.visibility = if (isWeekendCurfewEnabled) View.VISIBLE else View.GONE
-        switchCurfewInternetKill.isChecked = isCurfewInternetKillEnabled
+        applyModeUiState()
     }
 
     fun setupListeners(
@@ -155,7 +180,22 @@ internal class CurfewSettingsViewBinder(
             onDirtyStateChanged()
         }
 
+        rgCurfewAppMode.setOnCheckedChangeListener { _, checkedId ->
+            if (isUpdatingModeUi) return@setOnCheckedChangeListener
+            selectedAppMode = if (checkedId == R.id.rbCurfewModeBlockList) {
+                FortressAppMode.BLOCK_LIST
+            } else {
+                FortressAppMode.ALLOW_LIST
+            }
+            applyModeUiState()
+            onDirtyStateChanged()
+        }
+
         switchCurfewInternetKill.setOnCheckedChangeListener { _, isChecked ->
+            if (selectedAppMode == FortressAppMode.BLOCK_LIST) {
+                switchCurfewInternetKill.isChecked = false
+                return@setOnCheckedChangeListener
+            }
             isCurfewInternetKillEnabled = isChecked
             onDirtyStateChanged()
         }
@@ -186,7 +226,10 @@ internal class CurfewSettingsViewBinder(
                 wardId = wardId,
                 initialWhitelist = selectedCurfewWhitelist,
                 initialVpnBypass = selectedCurfewVpnBypass,
-                blacklist = initialBlacklist
+                blacklist = initialBlacklist,
+                allowNetSelection = selectedAppMode == FortressAppMode.ALLOW_LIST,
+                pickerMode = selectedAppMode,
+                initialBlocklist = selectedCurfewBlacklist
             )
             sheet.show(activity.supportFragmentManager, CurfewAppPickerBottomSheet.TAG)
         }
@@ -196,7 +239,38 @@ internal class CurfewSettingsViewBinder(
         }
     }
 
+    private fun applyModeUiState() {
+        isUpdatingModeUi = true
+        try {
+            val isBlockMode = selectedAppMode == FortressAppMode.BLOCK_LIST
+            rgCurfewAppMode.check(
+                if (isBlockMode) R.id.rbCurfewModeBlockList else R.id.rbCurfewModeAllowList
+            )
+            switchCurfewInternetKill.isChecked = !isBlockMode && isCurfewInternetKillEnabled
+            switchCurfewInternetKill.isEnabled = controlsEnabled && !isBlockMode
+            tvCurfewBlockListInternetNote.visibility = if (isBlockMode) View.VISIBLE else View.GONE
+            tvCurfewAppsTitle.setText(
+                if (isBlockMode) R.string.curfew_blocked_apps_title else R.string.curfew_allowed_apps_title
+            )
+            btnSelectCurfewApps.setText(
+                if (isBlockMode) R.string.curfew_btn_edit_blocked_apps else R.string.curfew_btn_edit_allowed_apps
+            )
+        } finally {
+            isUpdatingModeUi = false
+        }
+        updateAllowedAppsLabel()
+    }
+
     fun updateAllowedAppsLabel() {
+        if (selectedAppMode == FortressAppMode.BLOCK_LIST) {
+            val count = selectedCurfewBlacklist.size
+            tvCurfewAllowedAppsCount.text = if (count == 0) {
+                activity.getString(R.string.curfew_blocked_apps_none)
+            } else {
+                activity.getString(R.string.curfew_blocked_apps_count_format, count)
+            }
+            return
+        }
         val allowedCount = selectedCurfewWhitelist.size
         val netCount = selectedCurfewVpnBypass.count { selectedCurfewWhitelist.contains(it) }
         tvCurfewAllowedAppsCount.text = when {
@@ -238,7 +312,9 @@ internal class CurfewSettingsViewBinder(
             selectedWeekendEndHour != initialPolicy.weekendCurfewEndHour ||
             selectedWeekendEndMinute != initialPolicy.weekendCurfewEndMinute ||
             isCurfewInternetKillEnabled != initialPolicy.isVpnBlackholeEnabled ||
+            selectedAppMode != initialPolicy.curfewAppMode ||
             selectedCurfewWhitelist != initialPolicy.customCurfewWhitelistPackages ||
+            selectedCurfewBlacklist != initialPolicy.customCurfewBlacklistPackages ||
             selectedCurfewVpnBypass != initialPolicy.curfewVpnBypassPackages
 
     fun updateSaveButton(dirty: Boolean, isSaving: Boolean) {
@@ -247,13 +323,16 @@ internal class CurfewSettingsViewBinder(
     }
 
     fun setControlsEnabled(enabled: Boolean) {
+        controlsEnabled = enabled
         switchCurfewMaster.isEnabled = enabled
         btnChangeStartTime.isEnabled = enabled
         btnChangeEndTime.isEnabled = enabled
         switchWeekendCurfew.isEnabled = enabled
         btnChangeWeekendStartTime.isEnabled = enabled
         btnChangeWeekendEndTime.isEnabled = enabled
-        switchCurfewInternetKill.isEnabled = enabled
+        rbCurfewModeBlockList.isEnabled = enabled
+        rbCurfewModeAllowList.isEnabled = enabled
+        switchCurfewInternetKill.isEnabled = enabled && selectedAppMode == FortressAppMode.ALLOW_LIST
         btnSelectCurfewApps.isEnabled = enabled
     }
 
@@ -317,10 +396,20 @@ internal class CurfewSettingsViewBinder(
             baseline.isVpnBlackholeEnabled,
             isCurfewInternetKillEnabled
         ),
+        curfewAppMode = PolicyMergeUtils.pickIfChanged(
+            latest.curfewAppMode,
+            baseline.curfewAppMode,
+            selectedAppMode
+        ),
         customCurfewWhitelistPackages = PolicyMergeUtils.mergeSet(
             latest.customCurfewWhitelistPackages,
             baseline.customCurfewWhitelistPackages,
             selectedCurfewWhitelist
+        ),
+        customCurfewBlacklistPackages = PolicyMergeUtils.mergeSet(
+            latest.customCurfewBlacklistPackages,
+            baseline.customCurfewBlacklistPackages,
+            selectedCurfewBlacklist
         ),
         curfewVpnBypassPackages = PolicyMergeUtils.mergeSet(
             latest.curfewVpnBypassPackages,
@@ -398,7 +487,9 @@ internal class CurfewSettingsViewBinder(
         private const val KEY_CURFEW_ENABLED = "draft_curfew_enabled"
         private const val KEY_WEEKEND_ENABLED = "draft_weekend_enabled"
         private const val KEY_INTERNET_KILL_ENABLED = "draft_internet_kill_enabled"
+        private const val KEY_APP_MODE = "draft_app_mode"
         private const val KEY_WHITELIST = "draft_whitelist"
+        private const val KEY_BLACKLIST = "draft_blacklist"
         private const val KEY_VPN_BYPASS = "draft_vpn_bypass"
     }
 }

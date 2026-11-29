@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.core.contract.ProtectionShield
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.model.ShieldResult
 import com.drmohammed.antiporn.core.model.ShieldStatus
+import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.curfew.CurfewScheduler
@@ -74,9 +75,13 @@ object CurfewShield : ProtectionShield {
         return try {
             val isActive = CurfewEnforcer.isEffectiveBlockActive(context)
             if (isActive) {
-                // Ground-truth verification: Ensure OEM stores and search loophole apps are suspended (Zero Hiding policy).
-                val packagesToVerify = CurfewConfig.OEM_APP_STORES + CurfewConfig.CURFEW_SEARCH_APPS
-                val allStoresSuspended = packagesToVerify.all { pkg ->
+                val effectiveProfile = EffectiveRestrictionResolver.resolve(context)
+                val packagesToVerify = if (effectiveProfile.shouldRestrictAppStoresAndSearch) {
+                    CurfewConfig.OEM_APP_STORES + CurfewConfig.CURFEW_SEARCH_APPS
+                } else {
+                    CurfewAppResolver.getCurfewTargetPackages(context, effectiveProfile)
+                }
+                val allTargetsSuspended = packagesToVerify.all { pkg ->
                     try {
                         val isInstalled = try {
                             context.packageManager.getPackageInfo(pkg, 0)
@@ -91,20 +96,20 @@ object CurfewShield : ProtectionShield {
                     }
                 }
 
-                val isVpnBlackholeConfigured = EffectiveRestrictionResolver.resolve(context).shouldCutInternet
+                val isVpnBlackholeConfigured = effectiveProfile.shouldCutInternet
                 val isVpnEnforced = if (isVpnBlackholeConfigured) {
                     CurfewVpnDnsBridge.isBlackholeVpnLockdownEnforced(context, dpm, admin)
                 } else {
                     true
                 }
 
-                if (!allStoresSuspended || !isVpnEnforced) {
+                if (!allTargetsSuspended || !isVpnEnforced) {
                     val errorReason = when {
-                        !allStoresSuspended && !isVpnEnforced -> "Curfew active: stores suspension and VPN blackhole unverified"
-                        !allStoresSuspended -> "Curfew active: stores suspension unverified"
+                        !allTargetsSuspended && !isVpnEnforced -> "Curfew active: target suspension and VPN blackhole unverified"
+                        !allTargetsSuspended -> "Curfew active: target suspension unverified"
                         else -> "Curfew active: VPN blackhole unverified"
                     }
-                    Log.w(TAG, "Curfew is active but store suspension ($allStoresSuspended) or Blackhole VPN ($isVpnEnforced) is not fully enforced! ($errorReason)")
+                    Log.w(TAG, "Curfew is active but target suspension ($allTargetsSuspended) or Blackhole VPN ($isVpnEnforced) is not fully enforced! ($errorReason)")
                     ShieldStatus.NeedsEnforcement(context.getString(R.string.card_curfew_pending))
                 } else {
                     ShieldStatus.Active(context.getString(R.string.card_curfew_active_desc))

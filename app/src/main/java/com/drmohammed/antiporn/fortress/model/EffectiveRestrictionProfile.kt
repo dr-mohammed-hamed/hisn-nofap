@@ -46,6 +46,14 @@ data class ActiveModesSnapshot(
 }
 
 /**
+ * App-targeting policy for active Fortress/Curfew restrictions.
+ */
+sealed class EffectiveAppPolicy {
+    data class AllowList(val allowedApps: Set<String>) : EffectiveAppPolicy()
+    data class BlockList(val blockedApps: Set<String>) : EffectiveAppPolicy()
+}
+
+/**
  * Unified effective restriction output resolved via Strictest-Wins intersection across all active modes.
  */
 data class EffectiveRestrictionProfile(
@@ -56,5 +64,20 @@ data class EffectiveRestrictionProfile(
     val isNightCurfewActive: Boolean,
     val activeFortress: ActiveFortressSession?,
     val isInstantInternetKillActive: Boolean,
-    val signature: String
-)
+    val signature: String,
+    val appPolicy: EffectiveAppPolicy = EffectiveAppPolicy.AllowList(effectiveAllowedUserApps),
+    val shouldRestrictAppStoresAndSearch: Boolean = isBlockActive && appPolicy is EffectiveAppPolicy.AllowList
+) {
+    fun isPackageTargeted(
+        pkg: String,
+        customBlacklist: Set<String>,
+        isRestrictedBrowser: Boolean
+    ): Boolean {
+        if (customBlacklist.contains(pkg) || isRestrictedBrowser) return true
+        if (!isBlockActive) return false
+        return when (appPolicy) {
+            is EffectiveAppPolicy.AllowList -> !appPolicy.allowedApps.contains(pkg)
+            is EffectiveAppPolicy.BlockList -> appPolicy.blockedApps.contains(pkg)
+        }
+    }
+}

@@ -9,7 +9,9 @@ import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.curfew.CurfewScheduleExt
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.model.ActiveModesSnapshot
+import com.drmohammed.antiporn.fortress.model.EffectiveAppPolicy
 import com.drmohammed.antiporn.fortress.model.EffectiveRestrictionProfile
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import java.security.MessageDigest
 import java.util.Calendar
@@ -22,7 +24,7 @@ object EffectiveRestrictionResolver {
 
     private data class RestrictionLayer(
         val cutInternet: Boolean,
-        val allowedApps: Set<String>,
+        val appPolicy: EffectiveAppPolicy,
         val vpnBypass: Set<String>
     )
 
@@ -37,14 +39,24 @@ object EffectiveRestrictionResolver {
 
         val activeLayers = mutableListOf<RestrictionLayer>()
         if (snapshot.isNightCurfewActive) {
-            val vpnBlackhole = resolvedPolicy.isVpnBlackholeEnabled
-            activeLayers.add(
-                RestrictionLayer(
-                    cutInternet = vpnBlackhole,
-                    allowedApps = resolvedPolicy.customCurfewWhitelistPackages,
-                    vpnBypass = if (vpnBlackhole) resolvedPolicy.curfewVpnBypassPackages else emptySet()
+            if (resolvedPolicy.curfewAppMode == FortressAppMode.BLOCK_LIST) {
+                activeLayers.add(
+                    RestrictionLayer(
+                        cutInternet = false,
+                        appPolicy = EffectiveAppPolicy.BlockList(resolvedPolicy.customCurfewBlacklistPackages),
+                        vpnBypass = emptySet()
+                    )
                 )
-            )
+            } else {
+                val vpnBlackhole = resolvedPolicy.isVpnBlackholeEnabled
+                activeLayers.add(
+                    RestrictionLayer(
+                        cutInternet = vpnBlackhole,
+                        appPolicy = EffectiveAppPolicy.AllowList(resolvedPolicy.customCurfewWhitelistPackages),
+                        vpnBypass = if (vpnBlackhole) resolvedPolicy.curfewVpnBypassPackages else emptySet()
+                    )
+                )
+            }
         }
 
         snapshot.activeFortress?.let { session ->
@@ -59,34 +71,35 @@ object EffectiveRestrictionResolver {
                     vpnBypassPackages = emptySet()
                 )).normalized()
 
-            activeLayers.add(
-                RestrictionLayer(
-                    cutInternet = profile.isInternetCutEnabled,
-                    allowedApps = profile.allowedPackages,
-                    vpnBypass = if (profile.isEmergency || !profile.isInternetCutEnabled) {
-                        emptySet()
-                    } else {
-                        profile.vpnBypassPackages
-                    }
+            if (!profile.isEmergency && profile.appMode == FortressAppMode.BLOCK_LIST) {
+                activeLayers.add(
+                    RestrictionLayer(
+                        cutInternet = false,
+                        appPolicy = EffectiveAppPolicy.BlockList(profile.blockedPackages),
+                        vpnBypass = emptySet()
+                    )
                 )
-            )
+            } else {
+                activeLayers.add(
+                    RestrictionLayer(
+                        cutInternet = profile.isInternetCutEnabled,
+                        appPolicy = EffectiveAppPolicy.AllowList(profile.allowedPackages),
+                        vpnBypass = if (profile.isEmergency || !profile.isInternetCutEnabled) {
+                            emptySet()
+                        } else {
+                            profile.vpnBypassPackages
+                        }
+                    )
+                )
+            }
         }
 
         val isBlockActive = activeLayers.isNotEmpty()
         val shouldCutInternet = resolvedPolicy.isInstantInternetKillEnabled || activeLayers.any { it.cutInternet }
 
-        val effectiveAllowedUserApps = if (activeLayers.isEmpty()) {
-            emptySet()
-        } else {
-            var intersection = activeLayers.first().allowedApps
-            for (i in 1 until activeLayers.size) {
-                intersection = intersection.intersect(activeLayers[i].allowedApps)
-            }
-            intersection.filterNot { pkg ->
-                resolvedPolicy.customBlacklistPackages.contains(pkg) ||
-                    AppPolicyRegistry.isRestrictedBrowser(pkg)
-            }.toSet()
-        }
+        val resolvedAppPolicy = intersectAppPolicies(activeLayers, resolvedPolicy.customBlacklistPackages)
+        val effectiveAllowedUserApps = (resolvedAppPolicy as? EffectiveAppPolicy.AllowList)?.allowedApps ?: emptySet()
+        val shouldRestrictAppStoresAndSearch = isBlockActive && resolvedAppPolicy is EffectiveAppPolicy.AllowList
 
         val effectiveVpnBypassPackages = when {
             !shouldCutInternet -> setOf(context.packageName)
@@ -111,7 +124,7 @@ object EffectiveRestrictionResolver {
         val signature = computeSignature(
             isBlockActive = isBlockActive,
             shouldCutInternet = shouldCutInternet,
-            allowedUserApps = effectiveAllowedUserApps,
+            appPolicy = resolvedAppPolicy,
             vpnBypassPackages = effectiveVpnBypassPackages
         )
 
@@ -123,8 +136,50 @@ object EffectiveRestrictionResolver {
             isNightCurfewActive = snapshot.isNightCurfewActive,
             activeFortress = snapshot.activeFortress,
             isInstantInternetKillActive = resolvedPolicy.isInstantInternetKillEnabled,
-            signature = signature
+            signature = signature,
+            appPolicy = resolvedAppPolicy,
+            shouldRestrictAppStoresAndSearch = shouldRestrictAppStoresAndSearch
         )
+    }
+
+    private fun intersectAppPolicies(
+        layers: List<RestrictionLayer>,
+        customBlacklist: Set<String>
+    ): EffectiveAppPolicy {
+        if (layers.isEmpty()) return EffectiveAppPolicy.AllowList(emptySet())
+
+        var acc = layers.first().appPolicy
+        for (i in 1 until layers.size) {
+            val next = layers[i].appPolicy
+            acc = when (acc) {
+                is EffectiveAppPolicy.AllowList -> when (next) {
+                    is EffectiveAppPolicy.AllowList ->
+                        EffectiveAppPolicy.AllowList(acc.allowedApps.intersect(next.allowedApps))
+                    is EffectiveAppPolicy.BlockList ->
+                        EffectiveAppPolicy.AllowList(acc.allowedApps - next.blockedApps)
+                }
+                is EffectiveAppPolicy.BlockList -> when (next) {
+                    is EffectiveAppPolicy.AllowList ->
+                        EffectiveAppPolicy.AllowList(next.allowedApps - acc.blockedApps)
+                    is EffectiveAppPolicy.BlockList ->
+                        EffectiveAppPolicy.BlockList(acc.blockedApps + next.blockedApps)
+                }
+            }
+        }
+
+        return when (acc) {
+            is EffectiveAppPolicy.AllowList -> EffectiveAppPolicy.AllowList(
+                acc.allowedApps.filterNot { pkg ->
+                    customBlacklist.contains(pkg) || AppPolicyRegistry.isRestrictedBrowser(pkg)
+                }.toSet()
+            )
+            is EffectiveAppPolicy.BlockList -> EffectiveAppPolicy.BlockList(
+                acc.blockedApps.asSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .toSet()
+            )
+        }
     }
 
     fun getActiveModesSnapshot(
@@ -217,15 +272,21 @@ object EffectiveRestrictionResolver {
     private fun computeSignature(
         isBlockActive: Boolean,
         shouldCutInternet: Boolean,
-        allowedUserApps: Set<String>,
+        appPolicy: EffectiveAppPolicy,
         vpnBypassPackages: Set<String>
     ): String {
+        val (policyMode, policyPackages) = when (appPolicy) {
+            is EffectiveAppPolicy.AllowList -> "ALLOW" to appPolicy.allowedApps
+            is EffectiveAppPolicy.BlockList -> "BLOCK" to appPolicy.blockedApps
+        }
         val canonical = buildString {
             append(isBlockActive)
             append('|')
             append(shouldCutInternet)
             append('|')
-            append(allowedUserApps.sorted().joinToString(","))
+            append(policyMode)
+            append('|')
+            append(policyPackages.sorted().joinToString(","))
             append('|')
             append(vpnBypassPackages.sorted().joinToString(","))
         }

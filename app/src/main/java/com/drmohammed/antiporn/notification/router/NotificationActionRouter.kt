@@ -113,15 +113,10 @@ object NotificationActionRouter {
                 val packageName = payload
                 if (!packageName.isNullOrBlank()) {
                     val isBlockActive = CurfewEnforcer.isEffectiveBlockActive(context)
-                    val isWhitelisted = if (isBlockActive) {
-                        val effectiveAllowed = EffectiveRestrictionResolver.resolve(context).effectiveAllowedUserApps +
-                            CurfewAppResolver.resolveEssentialImmunePackages(context)
-                        effectiveAllowed.contains(packageName)
-                    } else {
-                        true
-                    }
+                    val isTargeted = isBlockActive &&
+                        CurfewAppResolver.isPackageTargetedForSuspension(context, packageName)
 
-                    if (isBlockActive && !isWhitelisted) {
+                    if (isTargeted) {
                         Toast.makeText(
                             context,
                             R.string.notif_apps_suspended_title,

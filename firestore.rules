@@ -173,7 +173,9 @@ service cloud.firestore {
               request.resource.data.get('weekendCurfewEndMinute', null) == resource.data.get('weekendCurfewEndMinute', null) &&
               request.resource.data.get('isVpnBlackholeEnabled', null) == resource.data.get('isVpnBlackholeEnabled', null) &&
               request.resource.data.get('customCurfewWhitelistPackages', null) == resource.data.get('customCurfewWhitelistPackages', null) &&
-              request.resource.data.get('curfewVpnBypassPackages', null) == resource.data.get('curfewVpnBypassPackages', null)
+              request.resource.data.get('curfewVpnBypassPackages', null) == resource.data.get('curfewVpnBypassPackages', null) &&
+              request.resource.data.get('curfewAppMode', null) == resource.data.get('curfewAppMode', null) &&
+              request.resource.data.get('customCurfewBlacklistPackages', null) == resource.data.get('customCurfewBlacklistPackages', null)
             )
           ) &&
           (

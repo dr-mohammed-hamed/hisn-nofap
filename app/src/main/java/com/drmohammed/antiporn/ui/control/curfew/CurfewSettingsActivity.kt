@@ -20,6 +20,7 @@ import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.curfew.CurfewScheduler
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
@@ -107,10 +108,18 @@ class CurfewSettingsActivity : AppCompatActivity() {
             CurfewAppPickerBottomSheet.REQUEST_KEY,
             this
         ) { _, bundle ->
-            val whitelist = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_WHITELIST)?.toSet() ?: emptySet()
-            val vpnBypass = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_VPN_BYPASS)?.toSet() ?: emptySet()
-            viewBinder.selectedCurfewWhitelist = whitelist
-            viewBinder.selectedCurfewVpnBypass = vpnBypass
+            val resultMode = FortressAppMode.fromWire(
+                bundle.getString(CurfewAppPickerBottomSheet.RESULT_PICKER_MODE)
+            )
+            if (resultMode == FortressAppMode.BLOCK_LIST) {
+                val blocklist = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_BLOCKLIST)?.toSet() ?: emptySet()
+                viewBinder.selectedCurfewBlacklist = blocklist
+            } else {
+                val whitelist = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_WHITELIST)?.toSet() ?: emptySet()
+                val vpnBypass = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_VPN_BYPASS)?.toSet() ?: emptySet()
+                viewBinder.selectedCurfewWhitelist = whitelist
+                viewBinder.selectedCurfewVpnBypass = vpnBypass
+            }
             viewBinder.updateAllowedAppsLabel()
             updateSaveButtonState()
         }
@@ -220,6 +229,14 @@ class CurfewSettingsActivity : AppCompatActivity() {
 
     private fun saveChanges() {
         if (isLoadingInitialPolicy || isSaving || !hasUnsavedChanges()) return
+
+        if (viewBinder.isCurfewEnabled &&
+            viewBinder.selectedAppMode == FortressAppMode.BLOCK_LIST &&
+            viewBinder.selectedCurfewBlacklist.isEmpty()
+        ) {
+            Toast.makeText(applicationContext, R.string.curfew_error_blocklist_empty, Toast.LENGTH_LONG).show()
+            return
+        }
 
         if (viewBinder.isCurfewEnabled &&
             viewBinder.selectedStartHour == viewBinder.selectedEndHour &&

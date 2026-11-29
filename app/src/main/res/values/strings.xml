@@ -1978,4 +1978,24 @@
     <string name="word_shield_save_btn">حفظ التغييرات</string>
     <string name="word_shield_saved_toast">تم حفظ إعدادات درع الكلمات بنجاح</string>
     <string name="word_shield_save_failed_toast">فشل حفظ إعدادات درع الكلمات</string>
+
+    <!-- Dual-Mode (Allowlist / Blocklist) for Fortresses & Night Curfew -->
+    <string name="curfew_picker_title_blocklist">التطبيقات المحظورة</string>
+    <string name="curfew_picker_desc_blocklist">اختر التطبيقات التي تريد حظر تشغيلها فقط؛ ستعمل بقية التطبيقات بشكل طبيعي</string>
+    <string name="curfew_picker_cb_block">حظر</string>
+    <string name="curfew_picker_btn_confirm_block_count">تأكيد حظر (%1$d)</string>
+    <string name="app_mode_section_title">نمط تقييد التطبيقات</string>
+    <string name="app_mode_block_list_label">حظر تطبيقات معينة فقط</string>
+    <string name="app_mode_allow_list_label">استثناء تطبيقات معينة (حظر الكل)</string>
+    <string name="app_mode_internet_cut_disabled_note">عزل الإنترنت معطّل في نمط حظر التطبيقات المحددة لأن بقية الهاتف يعمل بشكل طبيعي.</string>
+    <string name="fortress_editor_blocked_apps_title">التطبيقات المحظورة أثناء الحصن</string>
+    <string name="fortress_editor_btn_select_blocked_apps">تحديد التطبيقات المحظورة</string>
+    <string name="fortress_blocked_apps_summary_none">لم يتم تحديد تطبيقات للحظر</string>
+    <string name="fortress_blocked_apps_summary_format">حظر %1$d تطبيق</string>
+    <string name="fortress_error_blocklist_empty">يرجى تحديد تطبيق واحد على الأقل للحظر</string>
+    <string name="curfew_blocked_apps_title">التطبيقات المحظورة أثناء الحظر الليلي</string>
+    <string name="curfew_btn_edit_blocked_apps">تحديد التطبيقات المحظورة</string>
+    <string name="curfew_blocked_apps_none">لم يتم تحديد تطبيقات للحظر</string>
+    <string name="curfew_blocked_apps_count_format">%1$d تطبيق محظور</string>
+    <string name="curfew_error_blocklist_empty">يرجى تحديد تطبيق واحد على الأقل للحظر عند تفعيل الحظر الليلي بهذا النمط</string>
 </resources>

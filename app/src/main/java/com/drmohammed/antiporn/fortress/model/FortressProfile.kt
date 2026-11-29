@@ -17,14 +17,19 @@ data class FortressProfile(
     val isInternetCutEnabled: Boolean = true,
     val allowedPackages: Set<String> = emptySet(),
     val vpnBypassPackages: Set<String> = emptySet(),
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val appMode: FortressAppMode = FortressAppMode.ALLOW_LIST,
+    val blockedPackages: Set<String> = emptySet()
 ) {
     /**
      * Returns a normalized copy enforcing all Fortress security invariants:
-     * - Emergency fortress always forces id=[EMERGENCY_FORTRESS_ID], [isInternetCutEnabled]=true,
-     *   [vpnBypassPackages]=emptySet(), and [sortOrder]=0.
-     * - Custom fortresses drop any [vpnBypassPackages] when internet cut is disabled, and otherwise
-     *   restrict bypass packages to a subset of [allowedPackages].
+     * - Emergency fortress always forces id=[EMERGENCY_FORTRESS_ID], [appMode]=[FortressAppMode.ALLOW_LIST],
+     *   [blockedPackages]=emptySet(), [isInternetCutEnabled]=true, [vpnBypassPackages]=emptySet(), and [sortOrder]=0.
+     * - Custom fortresses in [FortressAppMode.BLOCK_LIST] clean [blockedPackages] and force
+     *   [isInternetCutEnabled]=false, [allowedPackages]=emptySet(), and [vpnBypassPackages]=emptySet().
+     * - Custom fortresses in [FortressAppMode.ALLOW_LIST] drop [blockedPackages], drop any
+     *   [vpnBypassPackages] when internet cut is disabled, and otherwise restrict bypass packages
+     *   to a subset of [allowedPackages].
      */
     fun normalized(): FortressProfile {
         val trimmedId = id.trim()
@@ -45,7 +50,28 @@ data class FortressProfile(
                 isInternetCutEnabled = true,
                 allowedPackages = cleanAllowed,
                 vpnBypassPackages = emptySet(),
-                sortOrder = 0
+                sortOrder = 0,
+                appMode = FortressAppMode.ALLOW_LIST,
+                blockedPackages = emptySet()
+            )
+        }
+
+        if (appMode == FortressAppMode.BLOCK_LIST) {
+            val cleanBlocked = blockedPackages.asSequence()
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .toSet()
+            return copy(
+                id = trimmedId,
+                name = trimmedName,
+                durationMinutes = coercedDuration,
+                isEmergency = false,
+                isInternetCutEnabled = false,
+                allowedPackages = emptySet(),
+                vpnBypassPackages = emptySet(),
+                sortOrder = sortOrder,
+                appMode = FortressAppMode.BLOCK_LIST,
+                blockedPackages = cleanBlocked
             )
         }
 
@@ -66,7 +92,9 @@ data class FortressProfile(
             isInternetCutEnabled = isInternetCutEnabled,
             allowedPackages = cleanAllowed,
             vpnBypassPackages = cleanBypass,
-            sortOrder = sortOrder
+            sortOrder = sortOrder,
+            appMode = FortressAppMode.ALLOW_LIST,
+            blockedPackages = emptySet()
         )
     }
 
@@ -93,7 +121,9 @@ data class FortressProfile(
             "isInternetCutEnabled" to norm.isInternetCutEnabled,
             "allowedPackages" to norm.allowedPackages.toList(),
             "vpnBypassPackages" to norm.vpnBypassPackages.toList(),
-            "sortOrder" to norm.sortOrder
+            "sortOrder" to norm.sortOrder,
+            "appMode" to norm.appMode.wireValue,
+            "blockedPackages" to norm.blockedPackages.toList()
         )
     }
 
@@ -108,6 +138,8 @@ data class FortressProfile(
             put("allowedPackages", JSONArray().apply { norm.allowedPackages.forEach { put(it) } })
             put("vpnBypassPackages", JSONArray().apply { norm.vpnBypassPackages.forEach { put(it) } })
             put("sortOrder", norm.sortOrder)
+            put("appMode", norm.appMode.wireValue)
+            put("blockedPackages", JSONArray().apply { norm.blockedPackages.forEach { put(it) } })
         }
     }
 
@@ -151,6 +183,12 @@ data class FortressProfile(
                 ?.filter { it.isNotBlank() }
                 ?.toSet() ?: emptySet()
             val sortOrder = (typedMap["sortOrder"] as? Number)?.toInt() ?: 0
+            val appMode = FortressAppMode.fromWire(typedMap["appMode"] as? String)
+            val blocked = (typedMap["blockedPackages"] as? List<*>)
+                ?.filterIsInstance<String>()
+                ?.map { it.trim() }
+                ?.filter { it.isNotBlank() }
+                ?.toSet() ?: emptySet()
 
             return FortressProfile(
                 id = id,
@@ -160,7 +198,9 @@ data class FortressProfile(
                 isInternetCutEnabled = isInternetCut,
                 allowedPackages = allowed,
                 vpnBypassPackages = bypass,
-                sortOrder = sortOrder
+                sortOrder = sortOrder,
+                appMode = appMode,
+                blockedPackages = blocked
             ).normalized()
         }
 
@@ -178,6 +218,8 @@ data class FortressProfile(
             val allowed = json.optJSONArray("allowedPackages").toTrimmedStringSet()
             val bypass = json.optJSONArray("vpnBypassPackages").toTrimmedStringSet()
             val sortOrder = json.optInt("sortOrder", 0)
+            val appMode = FortressAppMode.fromWire(json.optCleanString("appMode"))
+            val blocked = json.optJSONArray("blockedPackages").toTrimmedStringSet()
 
             return FortressProfile(
                 id = id,
@@ -187,7 +229,9 @@ data class FortressProfile(
                 isInternetCutEnabled = isInternetCut,
                 allowedPackages = allowed,
                 vpnBypassPackages = bypass,
-                sortOrder = sortOrder
+                sortOrder = sortOrder,
+                appMode = appMode,
+                blockedPackages = blocked
             ).normalized()
         }
 

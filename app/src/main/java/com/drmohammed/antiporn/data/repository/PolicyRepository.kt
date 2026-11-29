@@ -664,7 +664,9 @@ class PolicyRepository(
                 weekendCurfewEndMinute = current.weekendCurfewEndMinute,
                 isVpnBlackholeEnabled = current.isVpnBlackholeEnabled,
                 customCurfewWhitelistPackages = current.customCurfewWhitelistPackages,
-                curfewVpnBypassPackages = current.curfewVpnBypassPackages
+                curfewVpnBypassPackages = current.curfewVpnBypassPackages,
+                curfewAppMode = current.curfewAppMode,
+                customCurfewBlacklistPackages = current.customCurfewBlacklistPackages
             )
         }
         if (!current.selfControlWebAllowed) {

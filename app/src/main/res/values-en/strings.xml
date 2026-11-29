@@ -1697,4 +1697,24 @@
     <string name="word_shield_save_btn">Save Changes</string>
     <string name="word_shield_saved_toast">Word Shield settings saved successfully</string>
     <string name="word_shield_save_failed_toast">Failed to save Word Shield settings</string>
+
+    <!-- Dual-Mode (Allowlist / Blocklist) for Fortresses & Night Curfew -->
+    <string name="curfew_picker_title_blocklist">Blocked Apps</string>
+    <string name="curfew_picker_desc_blocklist">Select only the apps you want to block; all other apps will continue working normally</string>
+    <string name="curfew_picker_cb_block">Block</string>
+    <string name="curfew_picker_btn_confirm_block_count">Confirm Block (%1$d)</string>
+    <string name="app_mode_section_title">App Restriction Mode</string>
+    <string name="app_mode_block_list_label">Block Specific Apps Only</string>
+    <string name="app_mode_allow_list_label">Allow Specific Apps (Block All Others)</string>
+    <string name="app_mode_internet_cut_disabled_note">Internet isolation is disabled in Block Specific Apps mode because the rest of the phone stays usable.</string>
+    <string name="fortress_editor_blocked_apps_title">Blocked Apps During Fortress</string>
+    <string name="fortress_editor_btn_select_blocked_apps">Select Blocked Apps</string>
+    <string name="fortress_blocked_apps_summary_none">No apps selected to block</string>
+    <string name="fortress_blocked_apps_summary_format">Block %1$d app(s)</string>
+    <string name="fortress_error_blocklist_empty">Please select at least one app to block</string>
+    <string name="curfew_blocked_apps_title">Blocked Apps During Curfew</string>
+    <string name="curfew_btn_edit_blocked_apps">Select Blocked Apps</string>
+    <string name="curfew_blocked_apps_none">No apps selected to block</string>
+    <string name="curfew_blocked_apps_count_format">%1$d app(s) blocked</string>
+    <string name="curfew_error_blocklist_empty">Please select at least one app to block when Night Curfew is enabled in this mode</string>
 </resources>

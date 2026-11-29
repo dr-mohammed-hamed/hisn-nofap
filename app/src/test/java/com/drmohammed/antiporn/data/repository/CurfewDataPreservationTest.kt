@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.data.repository
 
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerUiState
@@ -582,5 +583,43 @@ class CurfewDataPreservationTest {
         assertEquals(setOf("com.keep.app", "com.concurrent.added", "com.user.added"), merged.customCurfewWhitelistPackages)
         assertEquals(setOf("com.keep.app", "com.concurrent.bypass"), merged.curfewVpnBypassPackages)
         assertTrue(merged.lockNewInstallsUntilApproved)
+    }
+
+    // =========================================================================
+    // 6. DevicePolicyBundle curfewAppMode & customCurfewBlacklistPackages
+    // =========================================================================
+
+    @Test
+    fun `DevicePolicyBundle round-trips curfewAppMode and customCurfewBlacklistPackages and defaults legacy bundles`() {
+        val blockListPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            curfewAppMode = FortressAppMode.BLOCK_LIST,
+            customCurfewBlacklistPackages = setOf("com.instagram.android", "com.zhiliaoapp.musically")
+        )
+
+        val fromMap = DevicePolicyBundle.fromMap(blockListPolicy.toMap())
+        assertEquals(FortressAppMode.BLOCK_LIST, fromMap.curfewAppMode)
+        assertEquals(
+            setOf("com.instagram.android", "com.zhiliaoapp.musically"),
+            fromMap.customCurfewBlacklistPackages
+        )
+
+        val fromJson = DevicePolicyBundle.fromJsonOrNull(blockListPolicy.toJson())
+        assertEquals(FortressAppMode.BLOCK_LIST, fromJson?.curfewAppMode)
+        assertEquals(
+            setOf("com.instagram.android", "com.zhiliaoapp.musically"),
+            fromJson?.customCurfewBlacklistPackages
+        )
+
+        val legacyMap = DevicePolicyBundle.defaultPolicy().toMap().toMutableMap().apply {
+            remove("curfewAppMode")
+            remove("customCurfewBlacklistPackages")
+        }
+        val legacyFromMap = DevicePolicyBundle.fromMap(legacyMap)
+        assertEquals(FortressAppMode.ALLOW_LIST, legacyFromMap.curfewAppMode)
+        assertTrue(legacyFromMap.customCurfewBlacklistPackages.isEmpty())
+
+        val legacyFromJson = DevicePolicyBundle.fromJsonOrNull("{}")
+        assertEquals(FortressAppMode.ALLOW_LIST, legacyFromJson?.curfewAppMode)
+        assertTrue(legacyFromJson?.customCurfewBlacklistPackages?.isEmpty() == true)
     }
 }

@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.core.model
 
 import android.util.Log
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import org.json.JSONArray
@@ -90,7 +91,9 @@ data class DevicePolicyBundle(
     val wardActiveFortressIsEmergency: Boolean = false,
     val wardActiveFortressEndsAtWall: Long = 0L,
     val wardIsCurfewActiveNow: Boolean = false,
-    val wardActiveModesUpdatedAt: Long = 0L
+    val wardActiveModesUpdatedAt: Long = 0L,
+    val curfewAppMode: FortressAppMode = FortressAppMode.ALLOW_LIST,
+    val customCurfewBlacklistPackages: Set<String> = emptySet()
 ) {
 
     fun hasAllSelfControlPermissionsEnabled(): Boolean =
@@ -188,7 +191,9 @@ data class DevicePolicyBundle(
             "selfControlFortressUnlockAllowed" to selfControlFortressUnlockAllowed,
             "selfControlOtherSettingsAllowed" to selfControlOtherSettingsAllowed,
             "remoteModeUnlockTarget" to remoteModeUnlockTarget,
-            "remoteModeUnlockRequestedAt" to remoteModeUnlockRequestedAt
+            "remoteModeUnlockRequestedAt" to remoteModeUnlockRequestedAt,
+            "curfewAppMode" to curfewAppMode.wireValue,
+            "customCurfewBlacklistPackages" to customCurfewBlacklistPackages.toList()
         )
         map["guardianUid"] = guardianUid
         map["guardianName"] = guardianName
@@ -292,6 +297,9 @@ data class DevicePolicyBundle(
         json.put("wardActiveFortressEndsAtWall", wardActiveFortressEndsAtWall)
         json.put("wardIsCurfewActiveNow", wardIsCurfewActiveNow)
         json.put("wardActiveModesUpdatedAt", wardActiveModesUpdatedAt)
+        json.put("curfewAppMode", curfewAppMode.wireValue)
+        val curfewBlacklistArr = JSONArray().apply { customCurfewBlacklistPackages.forEach { put(it) } }
+        json.put("customCurfewBlacklistPackages", curfewBlacklistArr)
         return json.toString()
     }
 
@@ -458,6 +466,12 @@ data class DevicePolicyBundle(
             val wardActiveFortressEndsAtWall = (map["wardActiveFortressEndsAtWall"] as? Number)?.toLong() ?: 0L
             val wardIsCurfewActiveNow = (map["wardIsCurfewActiveNow"] as? Boolean) ?: false
             val wardActiveModesUpdatedAt = (map["wardActiveModesUpdatedAt"] as? Number)?.toLong() ?: 0L
+            val curfewAppMode = FortressAppMode.fromWire(map["curfewAppMode"] as? String)
+            val customCurfewBlacklistPackages = (map["customCurfewBlacklistPackages"] as? List<*>)
+                ?.filterIsInstance<String>()
+                ?.map { it.trim() }
+                ?.filter { it.isNotBlank() }
+                ?.toSet() ?: emptySet()
 
             return DevicePolicyBundle(
                 curfewStartHour = startHour, curfewStartMinute = startMin,
@@ -530,7 +544,9 @@ data class DevicePolicyBundle(
                 wardActiveFortressIsEmergency = wardActiveFortressIsEmergency,
                 wardActiveFortressEndsAtWall = wardActiveFortressEndsAtWall,
                 wardIsCurfewActiveNow = wardIsCurfewActiveNow,
-                wardActiveModesUpdatedAt = wardActiveModesUpdatedAt
+                wardActiveModesUpdatedAt = wardActiveModesUpdatedAt,
+                curfewAppMode = curfewAppMode,
+                customCurfewBlacklistPackages = customCurfewBlacklistPackages
             )
         }
 
@@ -655,6 +671,8 @@ data class DevicePolicyBundle(
                 val wardActiveFortressEndsAtWall = json.optLong("wardActiveFortressEndsAtWall", 0L)
                 val wardIsCurfewActiveNow = json.optBoolean("wardIsCurfewActiveNow", false)
                 val wardActiveModesUpdatedAt = json.optLong("wardActiveModesUpdatedAt", 0L)
+                val curfewAppMode = FortressAppMode.fromWire(json.optNonBlankStringOrNull("curfewAppMode"))
+                val customCurfewBlacklistPackages = json.optJSONArray("customCurfewBlacklistPackages").toStringSet()
 
                 DevicePolicyBundle(
                     curfewStartHour = json.optInt("curfewStartHour", com.drmohammed.antiporn.curfew.CurfewConfig.START_HOUR).coerceIn(0, 23),
@@ -733,7 +751,9 @@ data class DevicePolicyBundle(
                     wardActiveFortressIsEmergency = wardActiveFortressIsEmergency,
                     wardActiveFortressEndsAtWall = wardActiveFortressEndsAtWall,
                     wardIsCurfewActiveNow = wardIsCurfewActiveNow,
-                    wardActiveModesUpdatedAt = wardActiveModesUpdatedAt
+                    wardActiveModesUpdatedAt = wardActiveModesUpdatedAt,
+                    curfewAppMode = curfewAppMode,
+                    customCurfewBlacklistPackages = customCurfewBlacklistPackages
                 )
             } catch (e: Exception) {
                 try {

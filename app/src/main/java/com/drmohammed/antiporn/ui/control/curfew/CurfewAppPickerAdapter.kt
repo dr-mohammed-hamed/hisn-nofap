@@ -5,16 +5,18 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ItemCurfewAppPickerBinding
 import com.drmohammed.antiporn.ui.accountability.AppIconResolver
 
 /**
- * RecyclerView adapter for [CurfewAppPickerBottomSheet] allowing per-app Run and Net selection.
+ * RecyclerView adapter for [CurfewAppPickerBottomSheet] allowing per-app Run/Block and Net selection.
  */
 class CurfewAppPickerAdapter(
     private val isLocalMode: Boolean,
     // main: when false the "Net" checkbox is hidden (run-only curfew exemption picking).
     private val allowNetSelection: Boolean = true,
+    private val isBlockMode: Boolean = false,
     private val onRunToggled: (CurfewAppPickerBottomSheet.CurfewAppItem, Boolean) -> Unit,
     private val onNetToggled: (CurfewAppPickerBottomSheet.CurfewAppItem, Boolean) -> Unit
 ) : RecyclerView.Adapter<CurfewAppPickerAdapter.ViewHolder>() {
@@ -72,11 +74,13 @@ class CurfewAppPickerAdapter(
         binding.cbRun.setOnCheckedChangeListener(null)
         binding.cbNet.setOnCheckedChangeListener(null)
 
+        binding.cbRun.setText(if (isBlockMode) R.string.curfew_picker_cb_block else R.string.curfew_picker_opt_run)
         binding.cbRun.isChecked = item.isRunAllowed
         binding.cbNet.isChecked = item.isNetAllowed
-        binding.cbNet.visibility = if (allowNetSelection) View.VISIBLE else View.GONE
+        val showNet = allowNetSelection && !isBlockMode
+        binding.cbNet.visibility = if (showNet) View.VISIBLE else View.GONE
 
-        binding.cbNet.isEnabled = allowNetSelection && item.isRunAllowed
+        binding.cbNet.isEnabled = showNet && item.isRunAllowed
         binding.cbNet.alpha = if (item.isRunAllowed) 1.0f else 0.45f
 
         binding.cbRun.setOnCheckedChangeListener { _, isChecked ->

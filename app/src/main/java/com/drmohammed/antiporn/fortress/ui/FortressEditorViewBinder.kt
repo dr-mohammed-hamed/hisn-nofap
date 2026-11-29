@@ -2,10 +2,12 @@ package com.drmohammed.antiporn.fortress.ui
 
 import android.os.Bundle
 import android.view.View
+import android.widget.Toast
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ActivityFortressEditorBinding
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.ui.control.curfew.CurfewAppPickerBottomSheet
@@ -19,10 +21,13 @@ internal class FortressEditorViewBinder(
     private val binding: ActivityFortressEditorBinding
 ) {
     var selectedAllowedPackages: Set<String> = emptySet()
+    var selectedBlockedPackages: Set<String> = emptySet()
     var selectedVpnBypassPackages: Set<String> = emptySet()
+    var selectedAppMode: FortressAppMode = FortressAppMode.ALLOW_LIST
     var isInternetCutEnabled: Boolean = true
     var isEmergency: Boolean = false
     var isNewCustom: Boolean = true
+    private var isUpdatingModeUi: Boolean = false
     private var existingSortOrder: Int = 0
     private var existingId: String = ""
 
@@ -52,9 +57,19 @@ internal class FortressEditorViewBinder(
             existingProfile?.name.orEmpty()
         }
         val initialDuration = existingProfile?.durationMinutes ?: FortressProfile.DEFAULT_EMERGENCY_DURATION_MINUTES
-        isInternetCutEnabled = if (isEmergency) true else (existingProfile?.isInternetCutEnabled ?: true)
+        selectedAppMode = when {
+            isEmergency -> FortressAppMode.ALLOW_LIST
+            isNewCustom -> FortressAppMode.BLOCK_LIST
+            else -> existingProfile?.appMode ?: FortressAppMode.ALLOW_LIST
+        }
+        isInternetCutEnabled = when {
+            isEmergency -> true
+            isNewCustom -> false
+            else -> existingProfile?.isInternetCutEnabled ?: (selectedAppMode == FortressAppMode.ALLOW_LIST)
+        }
         selectedAllowedPackages = existingProfile?.allowedPackages ?: emptySet()
-        selectedVpnBypassPackages = if (isEmergency || !isInternetCutEnabled) {
+        selectedBlockedPackages = if (isEmergency) emptySet() else (existingProfile?.blockedPackages ?: emptySet())
+        selectedVpnBypassPackages = if (isEmergency || selectedAppMode == FortressAppMode.BLOCK_LIST || !isInternetCutEnabled) {
             emptySet()
         } else {
             existingProfile?.vpnBypassPackages ?: emptySet()
@@ -65,9 +80,13 @@ internal class FortressEditorViewBinder(
 
         if (savedInstanceState != null && savedInstanceState.containsKey(KEY_INTERNET_CUT)) {
             binding.etFortressName.setText(savedInstanceState.getString(KEY_NAME, defaultName))
-            isInternetCutEnabled = if (isEmergency) true else savedInstanceState.getBoolean(KEY_INTERNET_CUT, true)
+            if (!isEmergency) {
+                selectedAppMode = FortressAppMode.fromWire(savedInstanceState.getString(KEY_APP_MODE))
+                selectedBlockedPackages = savedInstanceState.getStringArrayList(KEY_BLOCKED)?.toSet() ?: emptySet()
+            }
+            isInternetCutEnabled = if (isEmergency) true else savedInstanceState.getBoolean(KEY_INTERNET_CUT, false)
             selectedAllowedPackages = savedInstanceState.getStringArrayList(KEY_ALLOWED)?.toSet() ?: emptySet()
-            selectedVpnBypassPackages = if (isEmergency || !isInternetCutEnabled) {
+            selectedVpnBypassPackages = if (isEmergency || selectedAppMode == FortressAppMode.BLOCK_LIST || !isInternetCutEnabled) {
                 emptySet()
             } else {
                 savedInstanceState.getStringArrayList(KEY_VPN_BYPASS)?.toSet() ?: emptySet()
@@ -76,20 +95,17 @@ internal class FortressEditorViewBinder(
             applyDurationSelection(savedDuration)
         }
 
-        binding.switchFortressInternetCut.isChecked = isInternetCutEnabled
-        binding.switchFortressInternetCut.isEnabled = !isEmergency
-        binding.tvEmergencyInternetNote.isVisible = isEmergency
-        binding.tvEmergencyAppsNote.isVisible = isEmergency
         binding.btnDeleteFortress.visibility = if (!isNewCustom && !isEmergency) View.VISIBLE else View.GONE
-
-        updateAllowedAppsSummary()
+        applyModeUiState()
     }
 
     fun saveInstanceState(outState: Bundle) {
         outState.putString(KEY_NAME, binding.etFortressName.text?.toString().orEmpty())
         outState.putInt(KEY_DURATION, resolveSelectedDurationMinutes() ?: FortressProfile.DEFAULT_EMERGENCY_DURATION_MINUTES)
+        outState.putString(KEY_APP_MODE, selectedAppMode.wireValue)
         outState.putBoolean(KEY_INTERNET_CUT, isInternetCutEnabled)
         outState.putStringArrayList(KEY_ALLOWED, ArrayList(selectedAllowedPackages))
+        outState.putStringArrayList(KEY_BLOCKED, ArrayList(selectedBlockedPackages))
         outState.putStringArrayList(KEY_VPN_BYPASS, ArrayList(selectedVpnBypassPackages))
     }
 
@@ -121,10 +137,24 @@ internal class FortressEditorViewBinder(
             }
         }
 
+        binding.rgFortressAppMode.setOnCheckedChangeListener { _, checkedId ->
+            if (isEmergency || isUpdatingModeUi) return@setOnCheckedChangeListener
+            selectedAppMode = if (checkedId == R.id.rbFortressModeBlockList) {
+                FortressAppMode.BLOCK_LIST
+            } else {
+                FortressAppMode.ALLOW_LIST
+            }
+            applyModeUiState()
+        }
+
         binding.switchFortressInternetCut.setOnCheckedChangeListener { _, isChecked ->
             if (isEmergency) {
                 binding.switchFortressInternetCut.isChecked = true
                 isInternetCutEnabled = true
+                return@setOnCheckedChangeListener
+            }
+            if (selectedAppMode == FortressAppMode.BLOCK_LIST) {
+                binding.switchFortressInternetCut.isChecked = false
                 return@setOnCheckedChangeListener
             }
             isInternetCutEnabled = isChecked
@@ -141,14 +171,17 @@ internal class FortressEditorViewBinder(
             if (activity.supportFragmentManager.findFragmentByTag(CurfewAppPickerBottomSheet.TAG) != null) {
                 return@setOnClickListener
             }
-            val allowNetSelection = !isEmergency && isInternetCutEnabled
+            val effectiveMode = if (isEmergency) FortressAppMode.ALLOW_LIST else selectedAppMode
+            val allowNetSelection = !isEmergency && effectiveMode == FortressAppMode.ALLOW_LIST && isInternetCutEnabled
             val sheet = CurfewAppPickerBottomSheet.newInstance(
                 isRemote = isRemote,
                 wardId = wardId,
                 initialWhitelist = selectedAllowedPackages,
                 initialVpnBypass = if (allowNetSelection) selectedVpnBypassPackages else emptySet(),
                 blacklist = blacklistPackages,
-                allowNetSelection = allowNetSelection
+                allowNetSelection = allowNetSelection,
+                pickerMode = effectiveMode,
+                initialBlocklist = selectedBlockedPackages
             )
             sheet.show(activity.supportFragmentManager, CurfewAppPickerBottomSheet.TAG)
         }
@@ -157,7 +190,54 @@ internal class FortressEditorViewBinder(
         binding.btnDeleteFortress.setOnClickListener { onDeleteClicked() }
     }
 
+    private fun applyModeUiState() {
+        isUpdatingModeUi = true
+        try {
+            if (isEmergency) {
+                binding.cardFortressAppMode.isVisible = false
+                binding.switchFortressInternetCut.isChecked = true
+                binding.switchFortressInternetCut.isEnabled = false
+                binding.tvEmergencyInternetNote.isVisible = true
+                binding.tvBlockListInternetNote.isVisible = false
+                binding.tvEmergencyAppsNote.isVisible = true
+                binding.tvFortressAppsTitle.setText(R.string.fortress_editor_allowed_apps_title)
+                binding.btnSelectFortressApps.setText(R.string.fortress_editor_btn_select_apps)
+            } else {
+                binding.cardFortressAppMode.isVisible = true
+                val isBlockMode = selectedAppMode == FortressAppMode.BLOCK_LIST
+                binding.rgFortressAppMode.check(
+                    if (isBlockMode) R.id.rbFortressModeBlockList else R.id.rbFortressModeAllowList
+                )
+                binding.switchFortressInternetCut.isChecked = !isBlockMode && isInternetCutEnabled
+                binding.switchFortressInternetCut.isEnabled = !isBlockMode
+                binding.tvEmergencyInternetNote.isVisible = false
+                binding.tvBlockListInternetNote.isVisible = isBlockMode
+                binding.tvEmergencyAppsNote.isVisible = false
+                binding.tvFortressAppsTitle.setText(
+                    if (isBlockMode) R.string.fortress_editor_blocked_apps_title
+                    else R.string.fortress_editor_allowed_apps_title
+                )
+                binding.btnSelectFortressApps.setText(
+                    if (isBlockMode) R.string.fortress_editor_btn_select_blocked_apps
+                    else R.string.fortress_editor_btn_select_apps
+                )
+            }
+        } finally {
+            isUpdatingModeUi = false
+        }
+        updateAllowedAppsSummary()
+    }
+
     fun updateAllowedAppsSummary() {
+        if (!isEmergency && selectedAppMode == FortressAppMode.BLOCK_LIST) {
+            val blockedCount = selectedBlockedPackages.size
+            binding.tvFortressAllowedAppsCount.text = if (blockedCount == 0) {
+                activity.getString(R.string.fortress_blocked_apps_summary_none)
+            } else {
+                activity.getString(R.string.fortress_blocked_apps_summary_format, blockedCount)
+            }
+            return
+        }
         val allowedCount = selectedAllowedPackages.size
         val netCount = selectedVpnBypassPackages.count { selectedAllowedPackages.contains(it) }
         binding.tvFortressAllowedAppsCount.text = when {
@@ -172,6 +252,9 @@ internal class FortressEditorViewBinder(
         binding.btnSaveFortress.isEnabled = !isBusy
         binding.btnDeleteFortress.isEnabled = !isBusy
         binding.btnSelectFortressApps.isEnabled = !isBusy
+        binding.rbFortressModeBlockList.isEnabled = !isBusy
+        binding.rbFortressModeAllowList.isEnabled = !isBusy
+        binding.switchFortressInternetCut.isEnabled = !isBusy && !isEmergency && selectedAppMode == FortressAppMode.ALLOW_LIST
     }
 
     fun validateAndBuildProfile(): FortressProfile? {
@@ -189,8 +272,18 @@ internal class FortressEditorViewBinder(
             return null
         }
 
-        val effectiveInternetCut = if (isEmergency) true else isInternetCutEnabled
-        val effectiveBypass = if (!isEmergency && effectiveInternetCut) {
+        val effectiveMode = if (isEmergency) FortressAppMode.ALLOW_LIST else selectedAppMode
+        if (!isEmergency && effectiveMode == FortressAppMode.BLOCK_LIST && selectedBlockedPackages.isEmpty()) {
+            Toast.makeText(activity, R.string.fortress_error_blocklist_empty, Toast.LENGTH_LONG).show()
+            return null
+        }
+
+        val effectiveInternetCut = when {
+            isEmergency -> true
+            effectiveMode == FortressAppMode.BLOCK_LIST -> false
+            else -> isInternetCutEnabled
+        }
+        val effectiveBypass = if (!isEmergency && effectiveMode == FortressAppMode.ALLOW_LIST && effectiveInternetCut) {
             selectedVpnBypassPackages.intersect(selectedAllowedPackages)
         } else {
             emptySet()
@@ -202,9 +295,11 @@ internal class FortressEditorViewBinder(
             durationMinutes = duration,
             isEmergency = isEmergency,
             isInternetCutEnabled = effectiveInternetCut,
-            allowedPackages = selectedAllowedPackages,
+            allowedPackages = if (effectiveMode == FortressAppMode.ALLOW_LIST) selectedAllowedPackages else emptySet(),
             vpnBypassPackages = effectiveBypass,
-            sortOrder = if (isEmergency) 0 else existingSortOrder
+            sortOrder = if (isEmergency) 0 else existingSortOrder,
+            appMode = effectiveMode,
+            blockedPackages = if (effectiveMode == FortressAppMode.BLOCK_LIST) selectedBlockedPackages else emptySet()
         ).normalized()
     }
 
@@ -245,8 +340,10 @@ internal class FortressEditorViewBinder(
         const val MAX_DURATION_MINUTES = 720
         private const val KEY_NAME = "draft_fortress_name"
         private const val KEY_DURATION = "draft_fortress_duration"
+        private const val KEY_APP_MODE = "draft_fortress_app_mode"
         private const val KEY_INTERNET_CUT = "draft_fortress_internet_cut"
         private const val KEY_ALLOWED = "draft_fortress_allowed"
+        private const val KEY_BLOCKED = "draft_fortress_blocked"
         private const val KEY_VPN_BYPASS = "draft_fortress_vpn_bypass"
     }
 }

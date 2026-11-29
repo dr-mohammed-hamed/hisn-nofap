@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.pageshield.engine.PageShieldNotificationHelper
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
@@ -331,13 +332,10 @@ object AppFreezeLeaseManager {
         externalConstraintOverride?.let { return it(context, packageName) }
 
         if (CurfewEnforcer.isEffectiveBlockActive(context)) {
-            val curfewTargets = CurfewAppResolver.getCurfewTargetPackages(context)
-            val immunePackages = CurfewAppResolver.resolveImmunePackages(context)
-            val trackedCurfew = CurfewConfig.getTrackedSuspendedPackages(context)
+            val effectiveProfile = EffectiveRestrictionResolver.resolve(context)
             val storesAndSearch = CurfewConfig.OEM_APP_STORES + CurfewConfig.CURFEW_SEARCH_APPS
-            if (curfewTargets.contains(packageName) ||
-                (trackedCurfew.contains(packageName) && !immunePackages.contains(packageName)) ||
-                storesAndSearch.contains(packageName)
+            if (CurfewAppResolver.isPackageTargetedForSuspension(context, packageName, effectiveProfile) ||
+                (effectiveProfile.shouldRestrictAppStoresAndSearch && storesAndSearch.contains(packageName))
             ) {
                 return true
             }

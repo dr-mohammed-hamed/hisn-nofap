@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.data.repository
 import android.os.SystemClock
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.testing.FakeTestApplicationContext
@@ -89,6 +90,8 @@ class SupervisedFortressSanitizerTest {
             curfewEndHour = 6,
             isInstantInternetKillEnabled = true,
             customCurfewWhitelistPackages = setOf("com.whatsapp"),
+            curfewAppMode = FortressAppMode.BLOCK_LIST,
+            customCurfewBlacklistPackages = setOf("com.instagram.android", "com.snapchat.android"),
             fortressesConfig = guardianFortresses,
             remoteModeUnlockTarget = DevicePolicyBundle.REMOTE_MODE_UNLOCK_ALL,
             remoteModeUnlockRequestedAt = 1_790_500_000_000L
@@ -101,6 +104,8 @@ class SupervisedFortressSanitizerTest {
             curfewEndHour = 5,
             isInstantInternetKillEnabled = false,
             customCurfewWhitelistPackages = setOf("com.android.chrome"),
+            curfewAppMode = FortressAppMode.ALLOW_LIST,
+            customCurfewBlacklistPackages = emptySet(),
             remoteModeUnlockTarget = null,
             remoteModeUnlockRequestedAt = null
         )
@@ -113,6 +118,8 @@ class SupervisedFortressSanitizerTest {
         assertEquals(6, sanitized.curfewEndHour)
         assertTrue(sanitized.isInstantInternetKillEnabled)
         assertEquals(setOf("com.whatsapp"), sanitized.customCurfewWhitelistPackages)
+        assertEquals(FortressAppMode.BLOCK_LIST, sanitized.curfewAppMode)
+        assertEquals(setOf("com.instagram.android", "com.snapchat.android"), sanitized.customCurfewBlacklistPackages)
         assertEquals(DevicePolicyBundle.REMOTE_MODE_UNLOCK_ALL, sanitized.remoteModeUnlockTarget)
         assertEquals(1_790_500_000_000L, sanitized.remoteModeUnlockRequestedAt)
     }

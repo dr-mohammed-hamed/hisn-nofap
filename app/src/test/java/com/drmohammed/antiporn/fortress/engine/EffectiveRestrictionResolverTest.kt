@@ -6,6 +6,8 @@ import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.fortress.model.EffectiveAppPolicy
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.testing.FakeTestApplicationContext
@@ -20,6 +22,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -382,5 +385,218 @@ class EffectiveRestrictionResolverTest {
         assertFalse(CurfewEnforcer.unlockCurfewForCurrentWindowWithQr(context, "BAD"))
         assertTrue(CurfewEnforcer.unlockCurfewForCurrentWindowWithQr(context, "CURFEW_QR_OK"))
         assertTrue(CurfewWindowOverrideStore.isWindowOverridden(context, nightWallMs))
+    }
+
+    @Test
+    fun resolve_singleBlockListFortressAndNightCurfew_doNotCutInternetOrRestrictStores() {
+        val blockedFortressApps = setOf("com.instagram.android", "com.zhiliaoapp.musically")
+        val blockListFortress = FortressProfile(
+            id = "social_block",
+            name = "Social Block",
+            durationMinutes = 45,
+            isEmergency = false,
+            isInternetCutEnabled = true, // normalized away in BLOCK_LIST
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = blockedFortressApps
+        )
+        val blockedCurfewApps = setOf("com.google.android.youtube", "com.reddit.frontpage")
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            isCurfewEnabled = true,
+            curfewStartHour = 20,
+            curfewStartMinute = 0,
+            curfewEndHour = 7,
+            curfewEndMinute = 0,
+            isVpnBlackholeEnabled = true,
+            curfewAppMode = FortressAppMode.BLOCK_LIST,
+            customCurfewBlacklistPackages = blockedCurfewApps,
+            fortressesConfig = FortressesConfig.default().upsert(blockListFortress)
+        )
+        repository.updateLocalPolicyWithoutEnforcing(policy)
+
+        // 1. Single BLOCK_LIST Night Curfew
+        val nightCal = calendarAt(22, 0)
+        fakeWallMs = nightCal.timeInMillis
+        TrustedTimeProvider.setAnchorForTesting(fakeWallMs, fakeElapsedMs)
+
+        val curfewOnly = EffectiveRestrictionResolver.resolve(context, nightCal, policy)
+        assertTrue(curfewOnly.isBlockActive)
+        assertTrue(curfewOnly.isNightCurfewActive)
+        assertFalse(curfewOnly.shouldCutInternet)
+        assertFalse(curfewOnly.shouldRestrictAppStoresAndSearch)
+        assertEquals(EffectiveAppPolicy.BlockList(blockedCurfewApps), curfewOnly.appPolicy)
+        assertTrue(curfewOnly.isPackageTargeted("com.google.android.youtube", emptySet(), isRestrictedBrowser = false))
+        assertFalse(curfewOnly.isPackageTargeted("com.whatsapp", emptySet(), isRestrictedBrowser = false))
+
+        // 2. Single BLOCK_LIST Fortress during the day
+        val dayCal = calendarAt(14, 0)
+        fakeWallMs = dayCal.timeInMillis
+        TrustedTimeProvider.setAnchorForTesting(fakeWallMs, fakeElapsedMs)
+        FortressSessionController.startFortress(context, blockListFortress)
+
+        val fortressOnly = EffectiveRestrictionResolver.resolve(context, dayCal, policy)
+        assertTrue(fortressOnly.isBlockActive)
+        assertFalse(fortressOnly.isNightCurfewActive)
+        assertFalse(fortressOnly.shouldCutInternet)
+        assertFalse(fortressOnly.shouldRestrictAppStoresAndSearch)
+        assertEquals(EffectiveAppPolicy.BlockList(blockedFortressApps), fortressOnly.appPolicy)
+        assertTrue(fortressOnly.isPackageTargeted("com.instagram.android", emptySet(), isRestrictedBrowser = false))
+        assertFalse(fortressOnly.isPackageTargeted("com.xodo.pdf.reader", emptySet(), isRestrictedBrowser = false))
+    }
+
+    @Test
+    fun resolve_allowListIntersectBlockList_yieldsAllowListMinusBlockedAndRestrictsStores() {
+        val blockListFortress = FortressProfile(
+            id = "block_social",
+            name = "Block Social",
+            durationMinutes = 60,
+            isEmergency = false,
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf("com.whatsapp", "com.instagram.android")
+        )
+        val allowListFortress = FortressProfile(
+            id = "allow_study",
+            name = "Allow Study",
+            durationMinutes = 60,
+            isEmergency = false,
+            isInternetCutEnabled = false,
+            appMode = FortressAppMode.ALLOW_LIST,
+            allowedPackages = setOf("com.whatsapp", "com.xodo.pdf.reader")
+        )
+
+        val nightCal = calendarAt(22, 30)
+        fakeWallMs = nightCal.timeInMillis
+        TrustedTimeProvider.setAnchorForTesting(fakeWallMs, fakeElapsedMs)
+
+        // Case A: Night Curfew ALLOW_LIST {whatsapp, moshafy} ∩ Fortress BLOCK_LIST {whatsapp, instagram}
+        // => AllowList({moshafy})
+        val policyCurfewAllow = DevicePolicyBundle.defaultPolicy().copy(
+            isCurfewEnabled = true,
+            curfewStartHour = 20,
+            curfewStartMinute = 0,
+            curfewEndHour = 7,
+            curfewEndMinute = 0,
+            isVpnBlackholeEnabled = true,
+            curfewAppMode = FortressAppMode.ALLOW_LIST,
+            customCurfewWhitelistPackages = setOf("com.whatsapp", "com.islamicapp.moshafy"),
+            fortressesConfig = FortressesConfig.default().upsert(blockListFortress)
+        )
+        repository.updateLocalPolicyWithoutEnforcing(policyCurfewAllow)
+        FortressSessionController.startFortress(context, blockListFortress)
+
+        val resolvedA = EffectiveRestrictionResolver.resolve(context, nightCal, policyCurfewAllow)
+        assertTrue(resolvedA.isBlockActive)
+        assertTrue(resolvedA.shouldRestrictAppStoresAndSearch)
+        assertEquals(EffectiveAppPolicy.AllowList(setOf("com.islamicapp.moshafy")), resolvedA.appPolicy)
+        assertEquals(setOf("com.islamicapp.moshafy"), resolvedA.effectiveAllowedUserApps)
+
+        // Case B: Night Curfew BLOCK_LIST {whatsapp, instagram} ∩ Fortress ALLOW_LIST {whatsapp, xodo}
+        // => AllowList({xodo})
+        FortressSessionController.clearForTeardown(context)
+        val policyCurfewBlock = DevicePolicyBundle.defaultPolicy().copy(
+            isCurfewEnabled = true,
+            curfewStartHour = 20,
+            curfewStartMinute = 0,
+            curfewEndHour = 7,
+            curfewEndMinute = 0,
+            curfewAppMode = FortressAppMode.BLOCK_LIST,
+            customCurfewBlacklistPackages = setOf("com.whatsapp", "com.instagram.android"),
+            fortressesConfig = FortressesConfig.default().upsert(allowListFortress)
+        )
+        repository.updateLocalPolicyWithoutEnforcing(policyCurfewBlock)
+        FortressSessionController.startFortress(context, allowListFortress)
+
+        val resolvedB = EffectiveRestrictionResolver.resolve(context, nightCal, policyCurfewBlock)
+        assertTrue(resolvedB.isBlockActive)
+        assertTrue(resolvedB.shouldRestrictAppStoresAndSearch)
+        assertEquals(EffectiveAppPolicy.AllowList(setOf("com.xodo.pdf.reader")), resolvedB.appPolicy)
+        assertEquals(setOf("com.xodo.pdf.reader"), resolvedB.effectiveAllowedUserApps)
+    }
+
+    @Test
+    fun resolve_blockListIntersectBlockList_unionsBlockedAppsWithoutInternetCutOrStoreRestriction() {
+        val blockFortress = FortressProfile(
+            id = "block_fortress",
+            name = "Block Fortress",
+            durationMinutes = 60,
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf("com.instagram.android", "com.zhiliaoapp.musically")
+        )
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            isCurfewEnabled = true,
+            curfewStartHour = 20,
+            curfewStartMinute = 0,
+            curfewEndHour = 7,
+            curfewEndMinute = 0,
+            curfewAppMode = FortressAppMode.BLOCK_LIST,
+            customCurfewBlacklistPackages = setOf("com.google.android.youtube", "com.instagram.android"),
+            fortressesConfig = FortressesConfig.default().upsert(blockFortress)
+        )
+        repository.updateLocalPolicyWithoutEnforcing(policy)
+
+        val nightCal = calendarAt(22, 30)
+        fakeWallMs = nightCal.timeInMillis
+        TrustedTimeProvider.setAnchorForTesting(fakeWallMs, fakeElapsedMs)
+        FortressSessionController.startFortress(context, blockFortress)
+
+        val resolved = EffectiveRestrictionResolver.resolve(context, nightCal, policy)
+        assertTrue(resolved.isBlockActive)
+        assertFalse(resolved.shouldCutInternet)
+        assertFalse(resolved.shouldRestrictAppStoresAndSearch)
+        assertEquals(
+            EffectiveAppPolicy.BlockList(
+                setOf("com.instagram.android", "com.zhiliaoapp.musically", "com.google.android.youtube")
+            ),
+            resolved.appPolicy
+        )
+    }
+
+    @Test
+    fun resolve_signatureChangesOnAppModeOrBlockedPackagesChange() {
+        val dayCal = calendarAt(14, 0)
+        fakeWallMs = dayCal.timeInMillis
+        TrustedTimeProvider.setAnchorForTesting(fakeWallMs, fakeElapsedMs)
+
+        val pkgSet = setOf("com.instagram.android")
+        val allowFortress = FortressProfile(
+            id = "f1",
+            name = "F1",
+            durationMinutes = 30,
+            isInternetCutEnabled = false,
+            appMode = FortressAppMode.ALLOW_LIST,
+            allowedPackages = pkgSet
+        )
+        val blockFortress1 = FortressProfile(
+            id = "f1",
+            name = "F1",
+            durationMinutes = 30,
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = pkgSet
+        )
+        val blockFortress2 = FortressProfile(
+            id = "f1",
+            name = "F1",
+            durationMinutes = 30,
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf("com.instagram.android", "com.snapchat.android")
+        )
+
+        val policyAllow = DevicePolicyBundle.defaultPolicy().copy(
+            fortressesConfig = FortressesConfig.default().upsert(allowFortress)
+        )
+        FortressSessionController.startFortress(context, allowFortress)
+        val sigAllow = EffectiveRestrictionResolver.resolve(context, dayCal, policyAllow).signature
+
+        val policyBlock1 = DevicePolicyBundle.defaultPolicy().copy(
+            fortressesConfig = FortressesConfig.default().upsert(blockFortress1)
+        )
+        val sigBlock1 = EffectiveRestrictionResolver.resolve(context, dayCal, policyBlock1).signature
+
+        val policyBlock2 = DevicePolicyBundle.defaultPolicy().copy(
+            fortressesConfig = FortressesConfig.default().upsert(blockFortress2)
+        )
+        val sigBlock2 = EffectiveRestrictionResolver.resolve(context, dayCal, policyBlock2).signature
+
+        assertNotEquals(sigAllow, sigBlock1)
+        assertNotEquals(sigBlock1, sigBlock2)
     }
 }

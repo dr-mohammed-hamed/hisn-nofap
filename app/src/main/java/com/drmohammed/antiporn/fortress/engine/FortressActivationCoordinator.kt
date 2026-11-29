@@ -7,6 +7,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.curfew.CurfewScheduler
 import com.drmohammed.antiporn.fortress.model.ActiveFortressSession
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -142,14 +143,29 @@ object FortressActivationCoordinator {
             return normTarget.isEmergency
         }
 
+        val activeMode = normActive?.appMode ?: FortressAppMode.ALLOW_LIST
+        if (normTarget.appMode != activeMode) {
+            return normTarget.appMode == FortressAppMode.ALLOW_LIST
+        }
+
         val activeInternetCut = normActive?.isInternetCutEnabled ?: activeSession.isEmergency
         if (normTarget.isInternetCutEnabled != activeInternetCut) {
             return normTarget.isInternetCutEnabled
         }
 
-        val activeAllowedCount = normActive?.allowedPackages?.size ?: Int.MAX_VALUE
-        if (normTarget.allowedPackages.size != activeAllowedCount) {
-            return normTarget.allowedPackages.size < activeAllowedCount
+        if (normTarget.appMode == FortressAppMode.ALLOW_LIST) {
+            val activeAllowedCount = normActive?.allowedPackages?.size ?: Int.MAX_VALUE
+            if (normTarget.allowedPackages.size != activeAllowedCount) {
+                return normTarget.allowedPackages.size < activeAllowedCount
+            }
+        } else {
+            val activeBlocked = normActive?.blockedPackages ?: emptySet()
+            if (!normTarget.blockedPackages.containsAll(activeBlocked)) {
+                return false
+            }
+            if (normTarget.blockedPackages.size != activeBlocked.size) {
+                return true
+            }
         }
 
         val targetDurationMs = normTarget.durationMinutes.toLong() * 60_000L

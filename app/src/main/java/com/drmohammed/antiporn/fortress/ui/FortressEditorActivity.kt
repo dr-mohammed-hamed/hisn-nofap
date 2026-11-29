@@ -18,6 +18,7 @@ import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.ActivityFortressEditorBinding
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.ui.control.curfew.CurfewAppPickerBottomSheet
@@ -98,13 +99,21 @@ class FortressEditorActivity : AppCompatActivity() {
             CurfewAppPickerBottomSheet.REQUEST_KEY,
             this
         ) { _, bundle ->
-            val allowed = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_WHITELIST)?.toSet() ?: emptySet()
-            val bypass = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_VPN_BYPASS)?.toSet() ?: emptySet()
-            viewBinder.selectedAllowedPackages = allowed
-            viewBinder.selectedVpnBypassPackages = if (!viewBinder.isEmergency && viewBinder.isInternetCutEnabled) {
-                bypass
+            val resultMode = FortressAppMode.fromWire(
+                bundle.getString(CurfewAppPickerBottomSheet.RESULT_PICKER_MODE)
+            )
+            if (resultMode == FortressAppMode.BLOCK_LIST && !viewBinder.isEmergency) {
+                val blocked = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_BLOCKLIST)?.toSet() ?: emptySet()
+                viewBinder.selectedBlockedPackages = blocked
             } else {
-                emptySet()
+                val allowed = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_WHITELIST)?.toSet() ?: emptySet()
+                val bypass = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_VPN_BYPASS)?.toSet() ?: emptySet()
+                viewBinder.selectedAllowedPackages = allowed
+                viewBinder.selectedVpnBypassPackages = if (!viewBinder.isEmergency && viewBinder.isInternetCutEnabled) {
+                    bypass
+                } else {
+                    emptySet()
+                }
             }
             viewBinder.updateAllowedAppsSummary()
         }

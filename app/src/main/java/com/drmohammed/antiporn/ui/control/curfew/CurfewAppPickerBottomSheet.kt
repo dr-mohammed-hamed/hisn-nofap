@@ -17,6 +17,7 @@ import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.data.repository.AppInventoryManager
 import com.drmohammed.antiporn.databinding.BottomSheetCurfewAppPickerBinding
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.shields.AppSuspensionShield
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
@@ -87,15 +88,25 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
         }
 
         val isRemote = arguments?.getBoolean(ARG_IS_REMOTE) ?: false
-        val allowNetSelection = arguments?.getBoolean(ARG_ALLOW_NET_SELECTION, true) ?: true
+        val pickerMode = FortressAppMode.fromWire(arguments?.getString(ARG_PICKER_MODE))
+        val isBlockMode = pickerMode == FortressAppMode.BLOCK_LIST
+        val allowNetSelection = !isBlockMode && (arguments?.getBoolean(ARG_ALLOW_NET_SELECTION, true) ?: true)
 
+        _binding?.tvPickerTitle?.setText(
+            if (isBlockMode) R.string.curfew_picker_title_blocklist else R.string.curfew_picker_title
+        )
         _binding?.tvPickerDesc?.setText(
-            if (allowNetSelection) R.string.curfew_picker_desc else R.string.curfew_picker_desc_run_only
+            when {
+                isBlockMode -> R.string.curfew_picker_desc_blocklist
+                allowNetSelection -> R.string.curfew_picker_desc
+                else -> R.string.curfew_picker_desc_run_only
+            }
         )
 
         adapter = CurfewAppPickerAdapter(
             isLocalMode = !isRemote,
             allowNetSelection = allowNetSelection,
+            isBlockMode = isBlockMode,
             onRunToggled = { item, isChecked ->
                 item.isRunAllowed = isChecked
                 if (!isChecked) {
@@ -149,8 +160,17 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
         val appContext = context?.applicationContext ?: return
         val isRemote = arguments?.getBoolean(ARG_IS_REMOTE) ?: false
         val wardId = arguments?.getString(ARG_WARD_ID).orEmpty()
-        val initialWhitelist = savedRunPackages ?: (arguments?.getStringArrayList(ARG_INITIAL_WHITELIST)?.toSet() ?: emptySet())
-        val initialVpnBypass = savedNetPackages ?: (arguments?.getStringArrayList(ARG_INITIAL_VPN_BYPASS)?.toSet() ?: emptySet())
+        val isBlockMode = FortressAppMode.fromWire(arguments?.getString(ARG_PICKER_MODE)) == FortressAppMode.BLOCK_LIST
+        val initialWhitelist = savedRunPackages ?: if (isBlockMode) {
+            arguments?.getStringArrayList(ARG_INITIAL_BLOCKLIST)?.toSet() ?: emptySet()
+        } else {
+            arguments?.getStringArrayList(ARG_INITIAL_WHITELIST)?.toSet() ?: emptySet()
+        }
+        val initialVpnBypass = if (isBlockMode) {
+            emptySet()
+        } else {
+            savedNetPackages ?: (arguments?.getStringArrayList(ARG_INITIAL_VPN_BYPASS)?.toSet() ?: emptySet())
+        }
         val customBlacklist = arguments?.getStringArrayList(ARG_BLACKLIST)?.toSet() ?: emptySet()
 
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
@@ -305,9 +325,14 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun updateConfirmButton() {
+        val isBlockMode = FortressAppMode.fromWire(arguments?.getString(ARG_PICKER_MODE)) == FortressAppMode.BLOCK_LIST
         val count = allApps.count { it.isRunAllowed }
         if (count > 0) {
-            binding.btnConfirmSelection.text = getString(R.string.curfew_picker_btn_confirm_count, count)
+            binding.btnConfirmSelection.text = if (isBlockMode) {
+                getString(R.string.curfew_picker_btn_confirm_block_count, count)
+            } else {
+                getString(R.string.curfew_picker_btn_confirm_count, count)
+            }
         } else {
             binding.btnConfirmSelection.text = getString(R.string.curfew_picker_btn_confirm)
         }
@@ -315,8 +340,10 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
 
     private fun confirmSelection() {
         if (!isAppsLoaded) return
-        val allowNetSelection = arguments?.getBoolean(ARG_ALLOW_NET_SELECTION, true) ?: true
-        val newWhitelist = allApps.filter { it.isRunAllowed }.map { it.packageName }.toSet()
+        val pickerMode = FortressAppMode.fromWire(arguments?.getString(ARG_PICKER_MODE))
+        val isBlockMode = pickerMode == FortressAppMode.BLOCK_LIST
+        val allowNetSelection = !isBlockMode && (arguments?.getBoolean(ARG_ALLOW_NET_SELECTION, true) ?: true)
+        val selected = allApps.filter { it.isRunAllowed }.map { it.packageName }.toSet()
         val newVpnBypass = if (allowNetSelection) {
             allApps.filter { it.isRunAllowed && it.isNetAllowed }.map { it.packageName }.toSet()
         } else {
@@ -324,8 +351,13 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
         }
 
         val resultBundle = Bundle().apply {
-            putStringArrayList(RESULT_WHITELIST, ArrayList(newWhitelist))
-            putStringArrayList(RESULT_VPN_BYPASS, ArrayList(newVpnBypass))
+            putString(RESULT_PICKER_MODE, pickerMode.wireValue)
+            if (isBlockMode) {
+                putStringArrayList(RESULT_BLOCKLIST, ArrayList(selected))
+            } else {
+                putStringArrayList(RESULT_WHITELIST, ArrayList(selected))
+                putStringArrayList(RESULT_VPN_BYPASS, ArrayList(newVpnBypass))
+            }
         }
         parentFragmentManager.setFragmentResult(REQUEST_KEY, resultBundle)
         dismiss()
@@ -362,6 +394,8 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
         const val REQUEST_KEY = "curfew_app_picker_request"
         const val RESULT_WHITELIST = "result_curfew_whitelist"
         const val RESULT_VPN_BYPASS = "result_curfew_vpn_bypass"
+        const val RESULT_BLOCKLIST = "result_curfew_blocklist"
+        const val RESULT_PICKER_MODE = "result_curfew_picker_mode"
 
         private const val ARG_IS_REMOTE = "arg_is_remote"
         private const val ARG_WARD_ID = "arg_ward_id"
@@ -370,6 +404,8 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_BLACKLIST = "arg_blacklist"
         private const val KEY_SEARCH_QUERY = "key_search_query"
         private const val ARG_ALLOW_NET_SELECTION = "arg_allow_net_selection"
+        private const val ARG_PICKER_MODE = "arg_picker_mode"
+        private const val ARG_INITIAL_BLOCKLIST = "arg_initial_blocklist"
 
         private const val KEY_STATE_LOADED = "state_apps_loaded"
         private const val KEY_SAVED_RUN = "state_saved_run_packages"
@@ -406,7 +442,9 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
             initialWhitelist: Set<String>,
             initialVpnBypass: Set<String>,
             blacklist: Set<String>,
-            allowNetSelection: Boolean = true
+            allowNetSelection: Boolean = true,
+            pickerMode: FortressAppMode = FortressAppMode.ALLOW_LIST,
+            initialBlocklist: Set<String> = emptySet()
         ): CurfewAppPickerBottomSheet {
             return CurfewAppPickerBottomSheet().apply {
                 arguments = Bundle().apply {
@@ -416,6 +454,8 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
                     putStringArrayList(ARG_INITIAL_VPN_BYPASS, ArrayList(initialVpnBypass))
                     putStringArrayList(ARG_BLACKLIST, ArrayList(blacklist))
                     putBoolean(ARG_ALLOW_NET_SELECTION, allowNetSelection)
+                    putString(ARG_PICKER_MODE, pickerMode.wireValue)
+                    putStringArrayList(ARG_INITIAL_BLOCKLIST, ArrayList(initialBlocklist))
                 }
             }
         }

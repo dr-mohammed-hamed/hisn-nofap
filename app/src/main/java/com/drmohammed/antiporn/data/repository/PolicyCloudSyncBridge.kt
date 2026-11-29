@@ -216,7 +216,9 @@ internal class PolicyCloudSyncBridge(
                 current.isSelfControlAllowed &&
                 ((current.selfControlCurfewAllowed &&
                     (current.customCurfewWhitelistPackages != candidateCloudPolicy.customCurfewWhitelistPackages ||
-                        current.curfewVpnBypassPackages != candidateCloudPolicy.curfewVpnBypassPackages)) ||
+                        current.curfewVpnBypassPackages != candidateCloudPolicy.curfewVpnBypassPackages ||
+                        current.curfewAppMode != candidateCloudPolicy.curfewAppMode ||
+                        current.customCurfewBlacklistPackages != candidateCloudPolicy.customCurfewBlacklistPackages)) ||
                     (current.selfControlFortressesAllowed &&
                         candidateCloudPolicy.fortressesConfig.getCustomFortresses().isEmpty() &&
                         current.fortressesConfig.getCustomFortresses().isNotEmpty()))
@@ -248,6 +250,8 @@ internal class PolicyCloudSyncBridge(
             val cloudFieldPresence = CloudFieldPresence(
                 hasCurfewWhitelist = data.containsKey("customCurfewWhitelistPackages"),
                 hasCurfewVpnBypass = data.containsKey("curfewVpnBypassPackages"),
+                hasCurfewAppMode = data.containsKey("curfewAppMode"),
+                hasCurfewBlacklist = data.containsKey("customCurfewBlacklistPackages"),
                 hasFortressesConfig = data.containsKey("fortressesConfig"),
                 hasCurfewSchedule = data.containsKey("isCurfewEnabled")
             )
@@ -394,7 +398,9 @@ internal class PolicyCloudSyncBridge(
         migratedExemptPackages: Set<String> = emptySet()
     ): Boolean {
         if (cloudPolicy.customCurfewWhitelistPackages == current.customCurfewWhitelistPackages &&
-            cloudPolicy.curfewVpnBypassPackages == current.curfewVpnBypassPackages
+            cloudPolicy.curfewVpnBypassPackages == current.curfewVpnBypassPackages &&
+            cloudPolicy.curfewAppMode == current.curfewAppMode &&
+            cloudPolicy.customCurfewBlacklistPackages == current.customCurfewBlacklistPackages
         ) return false
         val isNotReset = cloudPolicy.remoteSelfControlResetRequestedAt == current.remoteSelfControlResetRequestedAt
         val allowWardSelfCurfew = isNotReset && current.isSelfControlAllowed && current.selfControlCurfewAllowed
@@ -402,7 +408,9 @@ internal class PolicyCloudSyncBridge(
         if (isNotReset &&
             cloudPolicy.version <= current.version &&
             migratedExemptPackages.isNotEmpty() &&
-            cloudPolicy.curfewVpnBypassPackages == current.curfewVpnBypassPackages
+            cloudPolicy.curfewVpnBypassPackages == current.curfewVpnBypassPackages &&
+            cloudPolicy.curfewAppMode == current.curfewAppMode &&
+            cloudPolicy.customCurfewBlacklistPackages == current.customCurfewBlacklistPackages
         ) {
             val symmetricDiff = (current.customCurfewWhitelistPackages - cloudPolicy.customCurfewWhitelistPackages) +
                 (cloudPolicy.customCurfewWhitelistPackages - current.customCurfewWhitelistPackages)
@@ -640,6 +648,8 @@ internal class PolicyCloudSyncBridge(
     internal data class CloudFieldPresence(
         val hasCurfewWhitelist: Boolean = true,
         val hasCurfewVpnBypass: Boolean = true,
+        val hasCurfewAppMode: Boolean = true,
+        val hasCurfewBlacklist: Boolean = true,
         val hasFortressesConfig: Boolean = true,
         val hasCurfewSchedule: Boolean = true
     )
@@ -667,6 +677,10 @@ internal class PolicyCloudSyncBridge(
                 current.customCurfewWhitelistPackages.isNotEmpty()
             val preserveCurfewVpnBypass = !cloudFieldPresence.hasCurfewVpnBypass &&
                 current.curfewVpnBypassPackages.isNotEmpty()
+            val preserveCurfewAppMode = !cloudFieldPresence.hasCurfewAppMode &&
+                current.curfewAppMode != cloudPolicy.curfewAppMode
+            val preserveCurfewBlacklist = !cloudFieldPresence.hasCurfewBlacklist &&
+                current.customCurfewBlacklistPackages.isNotEmpty()
             val preserveFortresses = !cloudFieldPresence.hasFortressesConfig &&
                 current.fortressesConfig.getCustomFortresses().isNotEmpty()
             val preserveCurfewSchedule = !cloudFieldPresence.hasCurfewSchedule && current.isCurfewEnabled
@@ -675,6 +689,8 @@ internal class PolicyCloudSyncBridge(
                 !preserveAllowed &&
                 !preserveCurfewWhitelist &&
                 !preserveCurfewVpnBypass &&
+                !preserveCurfewAppMode &&
+                !preserveCurfewBlacklist &&
                 !preserveFortresses &&
                 !preserveCurfewSchedule
             ) {
@@ -700,18 +716,30 @@ internal class PolicyCloudSyncBridge(
             } else {
                 cloudPolicy.curfewVpnBypassPackages
             }
+            val restoredCurfewAppMode = if (!cloudFieldPresence.hasCurfewAppMode) {
+                current.curfewAppMode
+            } else {
+                cloudPolicy.curfewAppMode
+            }
+            val restoredCurfewBlacklist = if (!cloudFieldPresence.hasCurfewBlacklist) {
+                current.customCurfewBlacklistPackages
+            } else {
+                cloudPolicy.customCurfewBlacklistPackages
+            }
             val restoredFortresses = if (preserveFortresses) {
                 current.fortressesConfig.normalized()
             } else {
                 cloudPolicy.fortressesConfig
             }
             Timber.tag(TAG).i(
-                "[PairingSync] Reconciled initial supervised policy: preserving %d blocked URLs, %d allowed URLs (mode=%d), curfewWl=%b, vpnBypass=%b, fortresses=%b, curfewSchedule=%b",
+                "[PairingSync] Reconciled initial supervised policy: preserving %d blocked URLs, %d allowed URLs (mode=%d), curfewWl=%b, vpnBypass=%b, curfewMode=%b, curfewBl=%b, fortresses=%b, curfewSchedule=%b",
                 restoredBlocked.size,
                 restoredAllowed.size,
                 restoredFilterMode,
                 preserveCurfewWhitelist,
                 preserveCurfewVpnBypass,
+                preserveCurfewAppMode,
+                preserveCurfewBlacklist,
                 preserveFortresses,
                 preserveCurfewSchedule
             )
@@ -721,6 +749,8 @@ internal class PolicyCloudSyncBridge(
                 browserFilterMode = restoredFilterMode,
                 customCurfewWhitelistPackages = restoredWhitelist,
                 curfewVpnBypassPackages = restoredVpnBypass,
+                curfewAppMode = restoredCurfewAppMode,
+                customCurfewBlacklistPackages = restoredCurfewBlacklist,
                 fortressesConfig = restoredFortresses,
                 isCurfewEnabled = if (preserveCurfewSchedule) current.isCurfewEnabled else cloudPolicy.isCurfewEnabled,
                 curfewStartHour = if (preserveCurfewSchedule) current.curfewStartHour else cloudPolicy.curfewStartHour,
@@ -759,7 +789,9 @@ internal class PolicyCloudSyncBridge(
                 current.selfControlCurfewAllowed &&
                 candidateCloudVersion <= current.version &&
                 (current.customCurfewWhitelistPackages != effectiveCloudPolicy.customCurfewWhitelistPackages ||
-                    current.curfewVpnBypassPackages != effectiveCloudPolicy.curfewVpnBypassPackages)
+                    current.curfewVpnBypassPackages != effectiveCloudPolicy.curfewVpnBypassPackages ||
+                    current.curfewAppMode != effectiveCloudPolicy.curfewAppMode ||
+                    current.customCurfewBlacklistPackages != effectiveCloudPolicy.customCurfewBlacklistPackages)
 
             val preservedMigratedExempt = if (isFromGuardian &&
                 isNotReset &&
@@ -789,12 +821,18 @@ internal class PolicyCloudSyncBridge(
             if (shouldPreserveWardCurfewLists) {
                 val preservedWhitelist = current.customCurfewWhitelistPackages - effectiveCloudPolicy.customBlacklistPackages
                 val preservedVpnBypass = current.curfewVpnBypassPackages - effectiveCloudPolicy.customBlacklistPackages
+                val preservedAppMode = current.curfewAppMode
+                val preservedBlacklist = current.customCurfewBlacklistPackages
                 if (preservedWhitelist != updatedPolicy.customCurfewWhitelistPackages ||
-                    preservedVpnBypass != updatedPolicy.curfewVpnBypassPackages
+                    preservedVpnBypass != updatedPolicy.curfewVpnBypassPackages ||
+                    preservedAppMode != updatedPolicy.curfewAppMode ||
+                    preservedBlacklist != updatedPolicy.customCurfewBlacklistPackages
                 ) {
                     updatedPolicy = updatedPolicy.copy(
                         customCurfewWhitelistPackages = preservedWhitelist,
-                        curfewVpnBypassPackages = preservedVpnBypass
+                        curfewVpnBypassPackages = preservedVpnBypass,
+                        curfewAppMode = preservedAppMode,
+                        customCurfewBlacklistPackages = preservedBlacklist
                     )
                     actuallyPreservedCurfewLists = true
                 }
