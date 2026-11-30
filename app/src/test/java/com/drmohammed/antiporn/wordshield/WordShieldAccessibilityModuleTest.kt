@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.wordshield
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.accessibility.AccessibilityEvent
@@ -26,6 +27,10 @@ class WordShieldAccessibilityModuleTest {
     private var fakeSelfSuppressed: Boolean = false
     private var fakeEditableFocus: Boolean = true
     private var fakeExtractedText: String? = null
+    private var fakeDeepBrowser: Boolean = true
+    private var fakeUrlBarText: String? = null
+    private var scheduledDelayMs: Long? = null
+    private var scheduledRunnable: Runnable? = null
     private val triggeredPackages = mutableListOf<String>()
 
     @Before
@@ -55,9 +60,12 @@ class WordShieldAccessibilityModuleTest {
         return unsafe.allocateInstance(AccessibilityEvent::class.java) as AccessibilityEvent
     }
 
-    private fun createModule(enableWord: String = "xnxx"): WordShieldAccessibilityModule {
+    private fun createModule(
+        enableWord: String = "xnxx",
+        serviceProvider: () -> AccessibilityService? = { null }
+    ): WordShieldAccessibilityModule {
         return WordShieldAccessibilityModule(
-            activeServiceProvider = { null },
+            activeServiceProvider = serviceProvider,
             clockMs = { fakeClockMs },
             eventPackageNameProvider = { fakePkg },
             eventWindowIdProvider = { 42 },
@@ -67,7 +75,13 @@ class WordShieldAccessibilityModuleTest {
             selfSuppressionChecker = { _, _ -> fakeSelfSuppressed },
             editableFocusChecker = { fakeEditableFocus },
             inputTextExtractor = { _, _ -> fakeExtractedText },
-            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) }
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> fakeDeepBrowser },
+            urlBarExtractor = { _, _ -> fakeUrlBarText },
+            trailingScheduler = { delayMs, runnable ->
+                scheduledDelayMs = delayMs
+                scheduledRunnable = runnable
+            }
         ).apply {
             onPolicyUpdated(
                 DevicePolicyBundle.defaultPolicy().copy(
@@ -197,5 +211,117 @@ class WordShieldAccessibilityModuleTest {
         fakeClockMs = 1_600L
         assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
         assertEquals(2, triggeredPackages.size)
+    }
+
+    @Test
+    fun requiredFlags_returnsZeroNormalOrDeepBrowserFlags() {
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            deepBrowserChecker = { _, pkg -> pkg == "com.android.chrome" }
+        )
+        module.onPolicyUpdated(
+            DevicePolicyBundle.defaultPolicy().copy(
+                wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = listOf("xnxx"))
+            )
+        )
+
+        assertEquals(0, module.requiredFlags("com.cib.mobilebanking"))
+        assertEquals(
+            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS,
+            module.requiredFlags("com.google.android.youtube")
+        )
+        assertEquals(
+            AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS,
+            module.requiredFlags("com.android.chrome")
+        )
+    }
+
+    @Test
+    fun onEvent_fastTypingThrottledContent_schedulesAndExecutesTrailingCheck() {
+        val service = dummyService()
+        val module = createModule(serviceProvider = { service })
+        val event = allocateDummyEvent()
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeEditableFocus = true
+
+        // First event at 1_000L consumes throttle slot with partial safe text
+        fakeExtractedText = "xnx"
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+        assertTrue(triggeredPackages.isEmpty())
+
+        // Second event within 150ms where blocked word completes -> throttled, schedules trailing check
+        fakeClockMs = 1_080L
+        fakeExtractedText = "xnxx"
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+        assertEquals(180L, scheduledDelayMs)
+        assertTrue(triggeredPackages.isEmpty())
+
+        // Execute trailing check after delay -> detects completed blocked word
+        fakeClockMs = 1_260L
+        scheduledRunnable?.run()
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun onEvent_unfocusedBrowserSuggestion_extractsUrlBarAndTriggers() {
+        val service = dummyService()
+        val module = createModule(serviceProvider = { service })
+        val event = allocateDummyEvent()
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeEditableFocus = false
+        fakeDeepBrowser = true
+        fakeUrlBarText = "xnxx"
+
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun onEvent_focusLostAfterTyping_evaluatesLastTypedText() {
+        val service = dummyService()
+        val module = createModule(enableWord = "initial", serviceProvider = { service })
+        val event = allocateDummyEvent()
+
+        // Type text while not yet blocked -> stored as lastTypedText
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        fakeExtractedText = "laterblocked"
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+        assertTrue(triggeredPackages.isEmpty())
+
+        // Policy updates to block that word, then focus is lost on content change
+        module.onPolicyUpdated(
+            DevicePolicyBundle.defaultPolicy().copy(
+                wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = listOf("laterblocked"))
+            )
+        )
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeEditableFocus = false
+        fakeExtractedText = null
+        fakeUrlBarText = null
+
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun onForegroundChanged_detectsAlreadyPresentBlockedWordOnWakeup() {
+        val service = dummyService()
+        val module = createModule(serviceProvider = { service })
+        val event = allocateDummyEvent()
+        fakeEditableFocus = true
+        fakeExtractedText = "xnxx"
+
+        val result = module.onForegroundChanged(
+            service = service,
+            packageName = "com.android.chrome",
+            className = null,
+            event = event,
+            alreadyBlockedByHigherPriority = false
+        )
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, result)
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
     }
 }

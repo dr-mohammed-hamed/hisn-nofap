@@ -72,4 +72,9 @@ object WordShieldScopeResolver {
         }
         return context != null && InstalledBrowsersCache.isInstalledBrowser(context, packageName)
     }
+
+    fun isDeepBrowserPackage(context: Context?, packageName: String?): Boolean {
+        if (context == null || packageName.isNullOrBlank()) return false
+        return InstalledBrowsersCache.isInstalledBrowser(context, packageName)
+    }
 }

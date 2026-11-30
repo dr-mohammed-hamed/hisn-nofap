@@ -66,14 +66,18 @@ object AccessibilityInputHelper {
      */
     fun extractInputText(
         service: AccessibilityService,
-        event: AccessibilityEvent
+        event: AccessibilityEvent?
     ): String? {
-        if (event.isPassword) return null
+        if (event != null && event.isPassword) return null
 
-        val sourceNode = try {
-            event.source
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed reading event.source")
+        val sourceNode = if (event != null) {
+            try {
+                event.source
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Failed reading event.source")
+                null
+            }
+        } else {
             null
         }
 
@@ -112,8 +116,22 @@ object AccessibilityInputHelper {
             }
         }
 
-        val eventText = AccessibilityTreeWalker.extractSafeEventText(event)
+        val eventText = if (event != null) AccessibilityTreeWalker.extractSafeEventText(event) else ""
         return eventText.ifBlank { null }
+    }
+
+    fun hasEditableFocusedInput(service: AccessibilityService): Boolean {
+        val focused = try {
+            service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed finding focused input node")
+            null
+        } ?: return false
+        return try {
+            focused.isEditable && !AccessibilityTreeWalker.isSensitiveInputNode(focused)
+        } finally {
+            AccessibilityTreeWalker.safeRecycle(focused)
+        }
     }
 
     private fun readNonHintNodeText(node: AccessibilityNodeInfo): String? {
