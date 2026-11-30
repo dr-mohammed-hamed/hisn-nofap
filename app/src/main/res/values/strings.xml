@@ -1984,6 +1984,15 @@
     <string name="word_shield_quick_add_success_toast">تمت إضافة الكلمة إلى درع الكلمات</string>
     <string name="word_shield_quick_add_disabled_toast">تمت الإضافة — فعّل درع الكلمات من إعداداته ليصبح سارياً</string>
     <string name="word_shield_quick_add_failed_toast">فشل إضافة الكلمة</string>
+    <string name="word_shield_scope_header">نطاق المراقبة (التطبيقات المستهدفة)</string>
+    <string name="word_shield_scope_smart_auto">النطاق الذكي (موصى به)</string>
+    <string name="word_shield_scope_smart_auto_desc">المتصفحات + التطبيقات المختارة (يحافظ على سرعة الهاتف وعمل تطبيقات البنوك تلقائياً)</string>
+    <string name="word_shield_scope_all_apps">جميع التطبيقات</string>
+    <string name="word_shield_scope_all_apps_desc">يراقب كل تطبيقات الهاتف (ما عدا البنوك واللانشر)</string>
+    <string name="word_shield_select_apps_btn">اختيار التطبيقات المستهدفة</string>
+    <string name="word_shield_scope_summary_count">%d تطبيقاً محدداً (المتصفحات والتطبيقات)</string>
+    <string name="word_shield_picker_title">تطبيقات درع الكلمات</string>
+    <string name="word_shield_picker_desc">المتصفحات وتطبيقات البحث والتواصل محددة تلقائياً. يمكنك إضافة أو إلغاء تحديد أي تطبيق.</string>
 
     <!-- Dual-Mode (Allowlist / Blocklist) for Fortresses & Night Curfew -->
     <string name="curfew_picker_title_blocklist">التطبيقات المحظورة</string>

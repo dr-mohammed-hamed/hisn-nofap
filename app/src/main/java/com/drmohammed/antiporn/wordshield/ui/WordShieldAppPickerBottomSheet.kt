@@ -1,0 +1,312 @@
+package com.drmohammed.antiporn.wordshield.ui
+
+import android.content.Context
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Bundle
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
+import com.drmohammed.antiporn.banking.BankingAppRegistry
+import com.drmohammed.antiporn.data.model.InstalledAppDto
+import com.drmohammed.antiporn.databinding.BottomSheetWaqfaAppPickerBinding
+import com.drmohammed.antiporn.databinding.ItemWaqfaAppPickerBinding
+import com.drmohammed.antiporn.ui.accountability.AppIconResolver
+import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
+import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
+import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import timber.log.Timber
+import java.util.Locale
+
+class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
+
+    private var _binding: BottomSheetWaqfaAppPickerBinding? = null
+    private val binding
+        get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
+
+    data class AppItem(
+        val packageName: String,
+        val appName: String,
+        var isSelected: Boolean
+    )
+
+    private val allApps = mutableListOf<AppItem>()
+    private val filteredApps = mutableListOf<AppItem>()
+    private lateinit var adapter: AppPickerAdapter
+    private var currentSavedSelections: Set<String>? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        savedInstanceState?.getStringArrayList(KEY_CURRENT_SELECTIONS)?.let {
+            currentSavedSelections = it.toSet()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        val selected = if (allApps.isNotEmpty()) {
+            allApps.filter { it.isSelected }.map { it.packageName }
+        } else {
+            currentSavedSelections?.toList().orEmpty()
+        }
+        outState.putStringArrayList(KEY_CURRENT_SELECTIONS, ArrayList(selected))
+    }
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = BottomSheetWaqfaAppPickerBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        configureLandscapeFriendlySheet(enableImeResize = true)
+        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        applyBottomSheetInsets(view, includeIme = true) { imeVisible ->
+            if (_binding != null && isLandscape) {
+                binding.btnConfirmSelection.isVisible = !imeVisible
+            }
+        }
+
+        binding.tvPickerTitle?.setText(R.string.word_shield_picker_title)
+        binding.tvPickerDesc?.setText(R.string.word_shield_picker_desc)
+
+        val isRemote = arguments?.getBoolean(ARG_IS_REMOTE) ?: false
+        adapter = AppPickerAdapter(filteredApps, isLocalMode = !isRemote) { item ->
+            item.isSelected = !item.isSelected
+            val index = filteredApps.indexOf(item)
+            if (index != -1) adapter.notifyItemChanged(index, PAYLOAD_CHECKBOX)
+            updateConfirmButton()
+        }
+
+        binding.rvApps.layoutManager = LinearLayoutManager(requireContext())
+        binding.rvApps.adapter = adapter
+        binding.etSearchApp.doAfterTextChanged { filterApps(it?.toString().orEmpty()) }
+        binding.btnConfirmSelection.isEnabled = false
+        binding.btnConfirmSelection.setOnClickListener {
+            binding.btnConfirmSelection.isEnabled = false
+            val selected = allApps.filter { it.isSelected }.map { it.packageName }
+            parentFragmentManager.setFragmentResult(
+                REQUEST_KEY,
+                Bundle().apply { putStringArrayList(RESULT_TARGETS, ArrayList(selected)) }
+            )
+            dismiss()
+        }
+
+        loadApps()
+    }
+
+    private fun loadApps() {
+        val appContext = context?.applicationContext ?: return
+        val isRemote = arguments?.getBoolean(ARG_IS_REMOTE) ?: false
+        val wardId = arguments?.getString(ARG_WARD_ID).orEmpty()
+        val initialSelected = currentSavedSelections
+            ?: arguments?.getStringArrayList(ARG_INITIAL_SELECTED)?.toSet()
+            ?: emptySet()
+
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val list = if (isRemote) {
+                    loadRemoteApps(appContext, wardId, initialSelected)
+                } else {
+                    loadLocalApps(appContext, initialSelected)
+                }
+                list.sortWith(
+                    compareByDescending<AppItem> { it.isSelected }
+                        .thenBy { it.appName.lowercase(Locale.ROOT) }
+                )
+                withContext(Dispatchers.Main) {
+                    if (_binding != null) {
+                        allApps.clear()
+                        allApps.addAll(list)
+                        filterApps(binding.etSearchApp.text?.toString().orEmpty())
+                        binding.btnConfirmSelection.isEnabled = true
+                        updateConfirmButton()
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Failed loading WordShield apps")
+                withContext(Dispatchers.Main) {
+                    if (isAdded) dismissAllowingStateLoss()
+                }
+            }
+        }
+    }
+
+    private fun loadLocalApps(appContext: Context, initialSelected: Set<String>): MutableList<AppItem> {
+        val list = mutableListOf<AppItem>()
+        val seen = mutableSetOf<String>()
+        val pm = appContext.packageManager
+        val intent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
+        for (info in pm.queryIntentActivities(intent, 0)) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            if (!seen.add(pkg) || isExcludedPackage(appContext, pkg)) continue
+            list.add(AppItem(pkg, info.loadLabel(pm).toString(), pkg in initialSelected))
+        }
+        appendOrphans(appContext, list, seen, initialSelected)
+        return list
+    }
+
+    private suspend fun loadRemoteApps(
+        appContext: Context,
+        wardId: String,
+        initialSelected: Set<String>
+    ): MutableList<AppItem> {
+        val list = mutableListOf<AppItem>()
+        val seen = mutableSetOf<String>()
+        if (wardId.isNotBlank()) {
+            val firestore = FirebaseFirestore.getInstance()
+            val doc: DocumentSnapshot? = try {
+                firestore.collection("inventories").document(wardId).get().await()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                try {
+                    firestore.collection("inventories").document(wardId).get(Source.CACHE).await()
+                } catch (cacheEx: Exception) {
+                    if (cacheEx is CancellationException) throw cacheEx
+                    null
+                }
+            }
+            val rawApps = (doc?.get("apps") as? List<*>) ?: emptyList<Any?>()
+            rawApps.mapNotNull { raw ->
+                @Suppress("UNCHECKED_CAST")
+                (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }
+            }.filter { it.packageName.isNotBlank() }.forEach { app ->
+                val pkg = app.packageName
+                if (seen.add(pkg) && !isExcludedPackage(appContext, pkg)) {
+                    list.add(AppItem(pkg, app.appName.ifBlank { pkg }, pkg in initialSelected))
+                }
+            }
+        }
+        appendOrphans(appContext, list, seen, initialSelected)
+        return list
+    }
+
+    private fun appendOrphans(
+        appContext: Context,
+        list: MutableList<AppItem>,
+        seen: MutableSet<String>,
+        initialSelected: Set<String>
+    ) {
+        for (pkg in initialSelected) {
+            if (seen.add(pkg) && !isExcludedPackage(appContext, pkg)) {
+                list.add(AppItem(pkg, pkg, isSelected = true))
+            }
+        }
+    }
+
+    private fun isExcludedPackage(appContext: Context, pkg: String): Boolean {
+        if (pkg.isBlank() || pkg == appContext.packageName) return true
+        if (pkg == "com.android.systemui" || pkg == "android") return true
+        if (BankingAppRegistry.isAllowed(pkg)) return true
+        return LauncherPackageCache.isDefaultLauncher(appContext, pkg)
+    }
+
+    private fun filterApps(query: String) {
+        filteredApps.clear()
+        if (query.isBlank()) {
+            filteredApps.addAll(allApps)
+        } else {
+            val q = query.trim().lowercase(Locale.ROOT)
+            filteredApps.addAll(allApps.filter {
+                it.appName.lowercase(Locale.ROOT).contains(q) || it.packageName.lowercase(Locale.ROOT).contains(q)
+            })
+        }
+        adapter.notifyDataSetChanged()
+    }
+
+    private fun updateConfirmButton() {
+        val count = allApps.count { it.isSelected }
+        binding.btnConfirmSelection.text = if (count > 0) {
+            getString(R.string.waqfa_btn_confirm_selection_count, count)
+        } else {
+            getString(R.string.waqfa_btn_confirm_selection)
+        }
+    }
+
+    override fun onDestroyView() {
+        super.onDestroyView()
+        _binding = null
+    }
+
+    inner class AppPickerAdapter(
+        private val items: List<AppItem>,
+        private val isLocalMode: Boolean,
+        private val onItemClick: (AppItem) -> Unit
+    ) : RecyclerView.Adapter<AppPickerAdapter.AppViewHolder>() {
+
+        inner class AppViewHolder(val itemBinding: ItemWaqfaAppPickerBinding) :
+            RecyclerView.ViewHolder(itemBinding.root)
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppViewHolder =
+            AppViewHolder(ItemWaqfaAppPickerBinding.inflate(LayoutInflater.from(parent.context), parent, false))
+
+        override fun onBindViewHolder(holder: AppViewHolder, position: Int, payloads: MutableList<Any>) {
+            if (payloads.contains(PAYLOAD_CHECKBOX)) {
+                holder.itemBinding.cbSelected.isChecked = items[position].isSelected
+                return
+            }
+            super.onBindViewHolder(holder, position, payloads)
+        }
+
+        override fun onBindViewHolder(holder: AppViewHolder, position: Int) {
+            val item = items[position]
+            holder.itemBinding.tvAppName.text = item.appName
+            holder.itemBinding.tvPackageName.text = item.packageName
+            AppIconResolver.loadIcon(holder.itemBinding.ivAppIcon, item.packageName, item.appName, isLocalMode)
+            holder.itemBinding.cbSelected.isChecked = item.isSelected
+            holder.itemBinding.root.setOnClickListener { onItemClick(item) }
+            holder.itemBinding.cbSelected.setOnClickListener { onItemClick(item) }
+        }
+
+        override fun onViewRecycled(holder: AppViewHolder) {
+            super.onViewRecycled(holder)
+            AppIconResolver.cancelLoad(holder.itemBinding.ivAppIcon)
+        }
+
+        override fun getItemCount(): Int = items.size
+    }
+
+    companion object {
+        const val TAG = "WordShieldAppPicker"
+        const val REQUEST_KEY = "word_shield_app_picker_request"
+        const val RESULT_TARGETS = "result_word_shield_targets"
+
+        private const val ARG_IS_REMOTE = "arg_is_remote"
+        private const val ARG_WARD_ID = "arg_ward_id"
+        private const val ARG_INITIAL_SELECTED = "arg_initial_selected"
+        private const val KEY_CURRENT_SELECTIONS = "key_current_selections"
+        private const val PAYLOAD_CHECKBOX = "payload_checkbox"
+
+        fun newInstance(
+            isRemote: Boolean,
+            wardId: String,
+            initialSelectedPackages: Set<String>
+        ): WordShieldAppPickerBottomSheet = WordShieldAppPickerBottomSheet().apply {
+            arguments = Bundle().apply {
+                putBoolean(ARG_IS_REMOTE, isRemote)
+                putString(ARG_WARD_ID, wardId)
+                putStringArrayList(ARG_INITIAL_SELECTED, ArrayList(initialSelectedPackages))
+            }
+        }
+    }
+}

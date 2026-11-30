@@ -32,8 +32,14 @@ fun BottomSheetDialogFragment.configureLandscapeFriendlySheet(enableImeResize: B
 }
 
 /**
- * Applies navigation bar, display cutout, and optional IME bottom insets to [rootView]
- * while preserving its initial XML padding values.
+ * Applies navigation bar and display cutout insets to [rootView] while preserving its initial XML
+ * padding values.
+ *
+ * When [includeIme] is true, the host [BottomSheetDialog] window is already resized above the
+ * software keyboard via [WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE]. Therefore, we must
+ * NOT add [WindowInsetsCompat.Type.ime] to [rootView]'s bottom padding (which would double-count
+ * the keyboard height on API 30+), and we zero out the navigation bar bottom inset while the IME
+ * is visible since the window already sits above both the navigation bar and the keyboard.
  */
 fun applyBottomSheetInsets(
     rootView: View,
@@ -48,23 +54,21 @@ fun applyBottomSheetInsets(
     val baseRight = rootView.paddingRight
     val baseBottom = rootView.paddingBottom
 
-    val typeMask = if (includeIme) {
-        WindowInsetsCompat.Type.navigationBars() or
-            WindowInsetsCompat.Type.displayCutout() or
-            WindowInsetsCompat.Type.ime()
-    } else {
-        WindowInsetsCompat.Type.navigationBars() or
-            WindowInsetsCompat.Type.displayCutout()
-    }
+    val barMask = WindowInsetsCompat.Type.navigationBars() or
+        WindowInsetsCompat.Type.displayCutout()
 
     ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, windowInsets ->
-        val insets = windowInsets.getInsets(typeMask)
-        onImeVisibilityChanged?.invoke(windowInsets.isVisible(WindowInsetsCompat.Type.ime()))
+        val imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime())
+        onImeVisibilityChanged?.invoke(imeVisible)
+
+        val bars = windowInsets.getInsets(barMask)
+        val bottomInset = if (includeIme && imeVisible) 0 else bars.bottom
+
         view.setPadding(
-            baseLeft + insets.left,
+            baseLeft + bars.left,
             baseTop,
-            baseRight + insets.right,
-            baseBottom + insets.bottom
+            baseRight + bars.right,
+            baseBottom + bottomInset
         )
         windowInsets
     }

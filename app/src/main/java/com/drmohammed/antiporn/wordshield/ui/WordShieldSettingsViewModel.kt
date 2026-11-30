@@ -16,8 +16,10 @@ import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.wordshield.engine.WordShieldAccessibilityModule
+import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
+import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -189,6 +191,29 @@ class WordShieldSettingsViewModel(
             current.copy(config = current.config.copy(targetFortressId = clean))
         }
     }
+
+    fun setScopeMode(mode: WordShieldScopeMode) {
+        _uiState.update { current ->
+            current.copy(config = current.config.copy(scopeMode = mode))
+        }
+    }
+
+    fun updateSelectedApps(finalSelected: Set<String>) {
+        val defaults = WordShieldScopeResolver.getDefaultSmartPackages(getApplication())
+        val newTargets = (finalSelected - defaults).sorted()
+        val newExcluded = (defaults - finalSelected).sorted()
+        _uiState.update { current ->
+            current.copy(
+                config = current.config.copy(
+                    targetPackages = newTargets,
+                    excludedPackages = newExcluded
+                ).normalized()
+            )
+        }
+    }
+
+    fun getEffectiveSelectedPackages(): Set<String> =
+        WordShieldScopeResolver.getEffectiveSelectedPackages(getApplication(), _uiState.value.config)
 
     fun shouldPromptMasterActivation(): Boolean {
         val initial = initialConfig ?: return false

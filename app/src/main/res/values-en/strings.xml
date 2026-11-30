@@ -1703,6 +1703,15 @@
     <string name="word_shield_quick_add_success_toast">Word added to Word Shield</string>
     <string name="word_shield_quick_add_disabled_toast">Added — enable Word Shield in its settings for it to take effect</string>
     <string name="word_shield_quick_add_failed_toast">Failed to add the word</string>
+    <string name="word_shield_scope_header">Monitoring Scope (Target Apps)</string>
+    <string name="word_shield_scope_smart_auto">Smart Scope (Recommended)</string>
+    <string name="word_shield_scope_smart_auto_desc">Browsers + selected apps (keeps device fast and banking apps working)</string>
+    <string name="word_shield_scope_all_apps">All Apps</string>
+    <string name="word_shield_scope_all_apps_desc">Monitors all device apps (excluding banking apps and launcher)</string>
+    <string name="word_shield_select_apps_btn">Select Target Apps</string>
+    <string name="word_shield_scope_summary_count">%d apps selected (browsers &amp; apps)</string>
+    <string name="word_shield_picker_title">Word Shield Apps</string>
+    <string name="word_shield_picker_desc">Browsers, search, and social apps are selected automatically. You can add or uncheck any app.</string>
 
     <!-- Dual-Mode (Allowlist / Blocklist) for Fortresses & Night Curfew -->
     <string name="curfew_picker_title_blocklist">Blocked Apps</string>

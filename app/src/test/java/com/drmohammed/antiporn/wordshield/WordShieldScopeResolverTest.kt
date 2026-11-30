@@ -96,5 +96,60 @@ class WordShieldScopeResolverTest {
         val fromMap = WordShieldConfig.fromMap(legacyMap)
         assertEquals(WordShieldScopeMode.SMART_AUTO, fromMap.scopeMode)
         assertTrue(fromMap.targetPackages.isEmpty())
+        assertTrue(fromMap.excludedPackages.isEmpty())
+    }
+
+    @Test
+    fun smartAuto_excludedPackages_excludesDefaultOrBrowserApp() {
+        val config = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("badword"),
+            scopeMode = WordShieldScopeMode.SMART_AUTO,
+            excludedPackages = listOf(TELEGRAM, CHROME)
+        )
+
+        assertFalse(WordShieldScopeResolver.isPackageTargeted(context, config, TELEGRAM))
+        assertFalse(WordShieldScopeResolver.isPackageTargeted(context, config, CHROME))
+        assertTrue(WordShieldScopeResolver.isPackageTargeted(context, config, YOUTUBE))
+    }
+
+    @Test
+    fun getEffectiveSelectedPackages_includesDefaultsAndBrowsers_appliesTargetsAndExclusions() {
+        val config = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("badword"),
+            scopeMode = WordShieldScopeMode.SMART_AUTO,
+            targetPackages = listOf(CUSTOM_APP),
+            excludedPackages = listOf(TELEGRAM)
+        )
+
+        val effective = WordShieldScopeResolver.getEffectiveSelectedPackages(context, config)
+        assertTrue(CHROME in effective)
+        assertTrue(YOUTUBE in effective)
+        assertTrue(CUSTOM_APP in effective)
+        assertFalse(TELEGRAM in effective)
+        assertEquals(
+            WordShieldScopeResolver.DEFAULT_SMART_SCOPE_PACKAGES.size + 1, // +CHROME +CUSTOM_APP -TELEGRAM
+            effective.size
+        )
+    }
+
+    @Test
+    fun configSerialization_roundTripsExcludedPackagesInJsonAndMap() {
+        val original = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("badword"),
+            scopeMode = WordShieldScopeMode.SMART_AUTO,
+            targetPackages = listOf(CUSTOM_APP),
+            excludedPackages = listOf(TELEGRAM)
+        )
+
+        val fromJson = WordShieldConfig.fromJson(original.toJson())
+        assertEquals(listOf(CUSTOM_APP), fromJson.targetPackages)
+        assertEquals(listOf(TELEGRAM), fromJson.excludedPackages)
+
+        val fromMap = WordShieldConfig.fromMap(original.toMap())
+        assertEquals(listOf(CUSTOM_APP), fromMap.targetPackages)
+        assertEquals(listOf(TELEGRAM), fromMap.excludedPackages)
     }
 }

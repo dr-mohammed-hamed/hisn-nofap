@@ -33,6 +33,16 @@ object WordShieldScopeResolver {
         "com.discord"
     )
 
+    fun getDefaultSmartPackages(context: Context?): Set<String> {
+        val browsers = if (context != null) InstalledBrowsersCache.getInstalledBrowsers(context) else emptySet()
+        return DEFAULT_SMART_SCOPE_PACKAGES + browsers
+    }
+
+    fun getEffectiveSelectedPackages(context: Context?, config: WordShieldConfig): Set<String> {
+        val defaults = getDefaultSmartPackages(context)
+        return (defaults + config.targetPackages) - config.excludedPackages.toSet()
+    }
+
     fun isPackageTargeted(
         context: Context?,
         config: WordShieldConfig,
@@ -52,8 +62,11 @@ object WordShieldScopeResolver {
         if (config.scopeMode == WordShieldScopeMode.ALL_APPS) {
             return true
         }
-        if (packageName in DEFAULT_SMART_SCOPE_PACKAGES ||
-            packageName in config.targetPackages
+        if (packageName in config.excludedPackages) {
+            return false
+        }
+        if (packageName in config.targetPackages ||
+            packageName in DEFAULT_SMART_SCOPE_PACKAGES
         ) {
             return true
         }

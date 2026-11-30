@@ -50,6 +50,7 @@ object OnDemandA11yController {
     private const val KEY_IS_STANDBY_DORMANT = "is_standby_dormant"
     private const val KEY_STANDBY_BOOT_COUNT = "standby_boot_count"
     private const val BOOT_COUNT_CACHE_TTL_MS = 60_000L
+    private const val WAKE_TRIGGER_TTL_MS = 10_000L
     internal const val STANDBY_IDLE_DELAY_MS = 3_000L
 
     @VisibleForTesting @Volatile internal var deps = OnDemandDeps()
@@ -57,6 +58,8 @@ object OnDemandA11yController {
     @Volatile private var standbyDormantMem = false
     @Volatile private var bootCountMem = -1
     @Volatile private var lastObservedForegroundPkg: String? = null
+    @Volatile private var lastWakeTriggerPackage: String? = null
+    @Volatile private var lastWakeTriggerAtMs: Long = 0L
     @Volatile private var standbyGeneration = 0L
     @Volatile private var pendingToken: Any? = null
     @Volatile private var cachedBootCount = -1
@@ -209,8 +212,18 @@ object OnDemandA11yController {
         val fg = HisnAccessibilityService.instance?.currentForegroundPackage
         if (!fg.isNullOrBlank()) {
             lastObservedForegroundPkg = fg
-            scheduleIdle(c)
+            if (!requiresAccessibilityForPackage(c, policy(c), fg)) {
+                scheduleIdle(c)
+            }
         }
+    }
+
+    fun consumeLastWakeTriggerPackage(): String? {
+        val pkg = lastWakeTriggerPackage ?: return null
+        val age = monotonicNowMs() - lastWakeTriggerAtMs
+        lastWakeTriggerPackage = null
+        lastWakeTriggerAtMs = 0L
+        return if (age in 0L..WAKE_TRIGGER_TTL_MS) pkg else null
     }
 
     private fun policy(c: Context): DevicePolicyBundle {
@@ -332,6 +345,8 @@ object OnDemandA11yController {
         if (!isStandbyDormant(c)) return
         val bundle = policy(c)
         if (!requiresAccessibilityForPackage(c, bundle, packageName)) return
+        lastWakeTriggerPackage = packageName
+        lastWakeTriggerAtMs = monotonicNowMs()
         val enabled = enable(c)
         if (!enabled) {
             // Keep the latch so a later usage event retries instead of stranding protection.
@@ -349,6 +364,8 @@ object OnDemandA11yController {
             standbyDormantMem = false
             bootCountMem = -1
             lastObservedForegroundPkg = null
+            lastWakeTriggerPackage = null
+            lastWakeTriggerAtMs = 0L
             standbyGeneration++
             cachedBootCount = -1
             bootCountCheckedAtMs = 0L

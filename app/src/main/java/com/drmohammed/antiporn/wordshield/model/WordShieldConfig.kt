@@ -47,7 +47,8 @@ data class WordShieldConfig(
     val freezeDurationMinutes: Int = DEFAULT_FREEZE_MINUTES,
     val targetFortressId: String? = null,
     val scopeMode: WordShieldScopeMode = WordShieldScopeMode.SMART_AUTO,
-    val targetPackages: List<String> = emptyList()
+    val targetPackages: List<String> = emptyList(),
+    val excludedPackages: List<String> = emptyList()
 ) {
 
     /**
@@ -74,11 +75,17 @@ data class WordShieldConfig(
         val clampedMinutes = freezeDurationMinutes.coerceIn(MIN_FREEZE_MINUTES, MAX_FREEZE_MINUTES)
         val cleanFortressId = targetFortressId?.trim()?.takeIf { it.isNotEmpty() }
         val cleanTargetPackages = targetPackages.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val targetSet = cleanTargetPackages.toSet()
+        val cleanExcludedPackages = excludedPackages
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it !in targetSet }
+            .distinct()
         return copy(
             blockedWords = cleanedWords,
             freezeDurationMinutes = clampedMinutes,
             targetFortressId = cleanFortressId,
-            targetPackages = cleanTargetPackages
+            targetPackages = cleanTargetPackages,
+            excludedPackages = cleanExcludedPackages
         )
     }
 
@@ -109,7 +116,8 @@ data class WordShieldConfig(
             "freezeDurationMinutes" to norm.freezeDurationMinutes,
             "targetFortressId" to norm.targetFortressId,
             "scopeMode" to norm.scopeMode.name,
-            "targetPackages" to norm.targetPackages
+            "targetPackages" to norm.targetPackages,
+            "excludedPackages" to norm.excludedPackages
         )
     }
 
@@ -126,6 +134,7 @@ data class WordShieldConfig(
         }
         put("scopeMode", norm.scopeMode.name)
         put("targetPackages", JSONArray(norm.targetPackages))
+        put("excludedPackages", JSONArray(norm.excludedPackages))
     }
 
     companion object {
@@ -154,6 +163,9 @@ data class WordShieldConfig(
             val targetPackages = (typedMap["targetPackages"] as? List<*>)
                 ?.mapNotNull { it as? String }
                 ?: emptyList()
+            val excludedPackages = (typedMap["excludedPackages"] as? List<*>)
+                ?.mapNotNull { it as? String }
+                ?: emptyList()
             return WordShieldConfig(
                 isEnabled = isEnabled,
                 blockedWords = words,
@@ -161,7 +173,8 @@ data class WordShieldConfig(
                 freezeDurationMinutes = rawMins,
                 targetFortressId = targetFortressId,
                 scopeMode = scopeMode,
-                targetPackages = targetPackages
+                targetPackages = targetPackages,
+                excludedPackages = excludedPackages
             ).normalized()
         }
 
@@ -198,6 +211,15 @@ data class WordShieldConfig(
                     }
                 }
             }
+            val excludedPackages = ArrayList<String>()
+            json.optJSONArray("excludedPackages")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val pkg = arr.optString(i)
+                    if (!pkg.isNullOrBlank()) {
+                        excludedPackages.add(pkg)
+                    }
+                }
+            }
             return WordShieldConfig(
                 isEnabled = isEnabled,
                 blockedWords = words,
@@ -205,7 +227,8 @@ data class WordShieldConfig(
                 freezeDurationMinutes = rawMins,
                 targetFortressId = targetFortressId,
                 scopeMode = scopeMode,
-                targetPackages = targetPackages
+                targetPackages = targetPackages,
+                excludedPackages = excludedPackages
             ).normalized()
         }
     }

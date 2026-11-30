@@ -30,6 +30,7 @@ import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
+import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -205,6 +206,31 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             viewModel.setTargetFortressId(selected.id)
         }
 
+        binding.rgWordShieldScope.setOnCheckedChangeListener { _, checkedId ->
+            if (isBindingUi) return@setOnCheckedChangeListener
+            val mode = if (checkedId == R.id.rbScopeAllApps) {
+                WordShieldScopeMode.ALL_APPS
+            } else {
+                WordShieldScopeMode.SMART_AUTO
+            }
+            viewModel.setScopeMode(mode)
+        }
+
+        supportFragmentManager.setFragmentResultListener(WordShieldAppPickerBottomSheet.REQUEST_KEY, this) { _, bundle ->
+            val selected = bundle.getStringArrayList(WordShieldAppPickerBottomSheet.RESULT_TARGETS)?.toSet()
+            if (selected != null) viewModel.updateSelectedApps(selected)
+        }
+
+        binding.btnSelectWordShieldApps.setOnClickListener {
+            if (supportFragmentManager.findFragmentByTag(WordShieldAppPickerBottomSheet.TAG) != null) return@setOnClickListener
+            val state = viewModel.uiState.value
+            WordShieldAppPickerBottomSheet.newInstance(
+                isRemote = state.isRemote,
+                wardId = state.wardId.orEmpty(),
+                initialSelectedPackages = viewModel.getEffectiveSelectedPackages()
+            ).show(supportFragmentManager, WordShieldAppPickerBottomSheet.TAG)
+        }
+
         binding.btnSaveWordShieldSettings.setOnClickListener {
             if (!validateAndCommitInputs()) return@setOnClickListener
             if (viewModel.shouldPromptMasterActivation()) {
@@ -331,6 +357,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             renderRemoteWarning(state)
             renderWordsCard(config.blockedWords, state.areWordsVisible)
             renderReactionCard(config, state.availableFortresses)
+            renderScopeCard(config)
 
             binding.btnSaveWordShieldSettings.isEnabled = !state.isLoading
         } finally {
@@ -383,6 +410,23 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         val selectedLabel = selectedProfile?.let { resolveFortressLabel(it) }.orEmpty()
         if (binding.actvTargetFortress.text?.toString() != selectedLabel) {
             binding.actvTargetFortress.setText(selectedLabel, false)
+        }
+    }
+
+    private fun renderScopeCard(config: WordShieldConfig) {
+        val targetId = if (config.scopeMode == WordShieldScopeMode.ALL_APPS) {
+            R.id.rbScopeAllApps
+        } else {
+            R.id.rbScopeSmartAuto
+        }
+        if (binding.rgWordShieldScope.checkedRadioButtonId != targetId) {
+            binding.rgWordShieldScope.check(targetId)
+        }
+        val isSmart = config.scopeMode == WordShieldScopeMode.SMART_AUTO
+        binding.layoutWordShieldAppSelector.visibility = if (isSmart) View.VISIBLE else View.GONE
+        if (isSmart) {
+            val count = viewModel.getEffectiveSelectedPackages().size
+            binding.tvWordShieldScopeSummary.text = getString(R.string.word_shield_scope_summary_count, count)
         }
     }
 

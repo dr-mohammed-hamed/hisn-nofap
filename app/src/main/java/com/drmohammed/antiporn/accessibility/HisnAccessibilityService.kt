@@ -91,9 +91,26 @@ class HisnAccessibilityService : AccessibilityService() {
 
         instance = this
         OnDemandA11yController.onServiceReconnected(applicationContext)
-        AccessibilityCapabilitiesManager.syncServiceInfo(this) { currentForegroundPackage }
+
         AccessibilityModuleRegistry.notifyServiceConnected(this)
+
+        val initialPkg = OnDemandA11yController.consumeLastWakeTriggerPackage()
+            ?: resolveActiveWindowPackageSafely()
+
+        AccessibilityCapabilitiesManager.withCapabilityLock {
+            if (!initialPkg.isNullOrBlank() && !windowFilter.isTransientOrIgnored(initialPkg, null)) {
+                currentForegroundPackage = initialPkg
+            }
+            AccessibilityCapabilitiesManager.syncServiceInfo(this) { currentForegroundPackage }
+        }
+
         eventBus.setAccessibilityActive(true)
+
+        val resolvedInitialPkg = currentForegroundPackage
+        if (!resolvedInitialPkg.isNullOrBlank()) {
+            AccessibilityModuleRegistry.dispatchForegroundChanged(this, resolvedInitialPkg, null, null)
+            OnDemandA11yController.onForegroundObservedByA11y(applicationContext, resolvedInitialPkg)
+        }
 
         // مزامنة محرك حارس غض البصر المستقل على أندرويد 14+ وفقاً للسياسة النشطة فقط
         syncStandaloneAiState(policy.isScreenAiEnabledGlobally)
@@ -129,6 +146,20 @@ class HisnAccessibilityService : AccessibilityService() {
                 if (isSensitiveEvent(evt)) return
                 AccessibilityModuleRegistry.dispatchEvent(this, evt)
             }
+        }
+    }
+
+    private fun resolveActiveWindowPackageSafely(): String? {
+        return try {
+            val root = rootInActiveWindow ?: return null
+            try {
+                root.packageName?.toString()?.takeIf { it.isNotBlank() }
+            } finally {
+                AccessibilityTreeWalker.safeRecycle(root)
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed resolving active window package on connect")
+            null
         }
     }
 

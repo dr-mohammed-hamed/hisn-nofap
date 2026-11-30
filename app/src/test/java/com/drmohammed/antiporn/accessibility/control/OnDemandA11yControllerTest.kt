@@ -13,6 +13,7 @@ import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -295,5 +296,23 @@ class OnDemandA11yControllerTest {
 
         assertEquals(2, disableCalls)
         assertTrue(OnDemandA11yController.isStandbyDormant(context))
+    }
+
+    @Test
+    fun onForegroundObservedByUsageStats_recordsAndConsumesLastWakeTriggerPackageOnce() {
+        policy = policy.copy(
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("word"),
+                scopeMode = WordShieldScopeMode.SMART_AUTO
+            )
+        )
+        enterStandby()
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
+
+        OnDemandA11yController.onForegroundObservedByUsageStats(context, "com.android.chrome")
+
+        assertEquals("com.android.chrome", OnDemandA11yController.consumeLastWakeTriggerPackage())
+        assertNull(OnDemandA11yController.consumeLastWakeTriggerPackage())
     }
 }
