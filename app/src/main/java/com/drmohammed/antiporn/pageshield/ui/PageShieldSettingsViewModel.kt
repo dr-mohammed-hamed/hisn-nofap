@@ -125,8 +125,7 @@ class PageShieldSettingsViewModel(
     fun refreshEngineStatus() {
         if (_uiState.value.isRemote) return
         val app = getApplication<Application>()
-        val isActive = HisnAccessibilityService.instance != null ||
-            AccessibilitySelfActivator.isServiceEnabledInSettings(app)
+        val isActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(app)
         val canWrite = AccessibilitySelfActivator.canWriteSecureSettings(app)
 
         _uiState.update {
@@ -263,8 +262,8 @@ class PageShieldSettingsViewModel(
                     onComplete?.invoke(success, effectiveUpdated, null)
                 } else {
                     val resultTriple = withContext(Dispatchers.IO + NonCancellable) {
-                        val wasA11yActiveBeforeSave = HisnAccessibilityService.instance != null ||
-                            AccessibilitySelfActivator.isServiceEnabledInSettings(app)
+                        val wasA11yActiveBeforeSave = AccessibilityPolicyCoordinator
+                            .isEffectivelyProtectedByAccessibility(app)
 
                         val savedPolicy = policyRepository.mergeAndSaveSelfPolicyPatch { latest ->
                             latest.copy(pageShieldConfig = state.config)

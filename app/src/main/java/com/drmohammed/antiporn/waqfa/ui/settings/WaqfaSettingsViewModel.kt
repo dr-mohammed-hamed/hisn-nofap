@@ -141,9 +141,8 @@ class WaqfaSettingsViewModel(
         }
         val autoUpgraded = computeAutoUpgradedByOtherFeature(latestPolicy)
 
-        val a11yActive = HisnAccessibilityService.instance != null ||
-            ForegroundAppEventBus.getInstance(app).isAccessibilityActive.value ||
-            AccessibilitySelfActivator.isServiceEnabledInSettings(app)
+        val a11yActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(app) ||
+            ForegroundAppEventBus.getInstance(app).isAccessibilityActive.value
 
         val hasUsage = CurfewForegroundWatcher.hasUsageStatsPermission(app)
         val useInstant = currentState.config.useInstantAccessibilityMode
@@ -320,8 +319,8 @@ class WaqfaSettingsViewModel(
                     onComplete?.invoke(success, effectiveUpdated, null)
                 } else {
                     val resultTriple = withContext(Dispatchers.IO + NonCancellable) {
-                        val wasA11yActiveBeforeSave = HisnAccessibilityService.instance != null ||
-                            AccessibilitySelfActivator.isServiceEnabledInSettings(app)
+                        val wasA11yActiveBeforeSave = AccessibilityPolicyCoordinator
+                            .isEffectivelyProtectedByAccessibility(app)
 
                         val savedPolicy = policyRepository.mergeAndSaveSelfPolicyPatch { latest ->
                             latest.copy(waqfaConfig = state.config)

@@ -20,6 +20,17 @@ enum class WordShieldReaction {
     }
 }
 
+enum class WordShieldScopeMode {
+    SMART_AUTO, // جميع المتصفحات المثبتة تلقائياً + تطبيقات البحث والتواصل الافتراضية + أي تطبيقات مضافة
+    ALL_APPS;   // جميع تطبيقات الهاتف (ما عدا حصن والبنوك)
+
+    companion object {
+        fun fromString(name: String?): WordShieldScopeMode {
+            return entries.firstOrNull { it.name.equals(name, ignoreCase = true) } ?: SMART_AUTO
+        }
+    }
+}
+
 /**
  * Word Shield configuration embedded in [com.drmohammed.antiporn.core.model.DevicePolicyBundle].
  *
@@ -34,7 +45,9 @@ data class WordShieldConfig(
     val blockedWords: List<String> = emptyList(),
     val reaction: WordShieldReaction = WordShieldReaction.EXIT_AND_FREEZE,
     val freezeDurationMinutes: Int = DEFAULT_FREEZE_MINUTES,
-    val targetFortressId: String? = null
+    val targetFortressId: String? = null,
+    val scopeMode: WordShieldScopeMode = WordShieldScopeMode.SMART_AUTO,
+    val targetPackages: List<String> = emptyList()
 ) {
 
     /**
@@ -60,10 +73,12 @@ data class WordShieldConfig(
         }
         val clampedMinutes = freezeDurationMinutes.coerceIn(MIN_FREEZE_MINUTES, MAX_FREEZE_MINUTES)
         val cleanFortressId = targetFortressId?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanTargetPackages = targetPackages.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         return copy(
             blockedWords = cleanedWords,
             freezeDurationMinutes = clampedMinutes,
-            targetFortressId = cleanFortressId
+            targetFortressId = cleanFortressId,
+            targetPackages = cleanTargetPackages
         )
     }
 
@@ -92,7 +107,9 @@ data class WordShieldConfig(
             "blockedWords" to norm.blockedWords,
             "reaction" to norm.reaction.name,
             "freezeDurationMinutes" to norm.freezeDurationMinutes,
-            "targetFortressId" to norm.targetFortressId
+            "targetFortressId" to norm.targetFortressId,
+            "scopeMode" to norm.scopeMode.name,
+            "targetPackages" to norm.targetPackages
         )
     }
 
@@ -107,6 +124,8 @@ data class WordShieldConfig(
         } else {
             put("targetFortressId", JSONObject.NULL)
         }
+        put("scopeMode", norm.scopeMode.name)
+        put("targetPackages", JSONArray(norm.targetPackages))
     }
 
     companion object {
@@ -131,12 +150,18 @@ data class WordShieldConfig(
             val reaction = WordShieldReaction.fromString(typedMap["reaction"] as? String)
             val rawMins = (typedMap["freezeDurationMinutes"] as? Number)?.toInt() ?: DEFAULT_FREEZE_MINUTES
             val targetFortressId = typedMap["targetFortressId"] as? String
+            val scopeMode = WordShieldScopeMode.fromString(typedMap["scopeMode"] as? String)
+            val targetPackages = (typedMap["targetPackages"] as? List<*>)
+                ?.mapNotNull { it as? String }
+                ?: emptyList()
             return WordShieldConfig(
                 isEnabled = isEnabled,
                 blockedWords = words,
                 reaction = reaction,
                 freezeDurationMinutes = rawMins,
-                targetFortressId = targetFortressId
+                targetFortressId = targetFortressId,
+                scopeMode = scopeMode,
+                targetPackages = targetPackages
             ).normalized()
         }
 
@@ -161,12 +186,26 @@ data class WordShieldConfig(
             } else {
                 null
             }
+            val scopeMode = WordShieldScopeMode.fromString(
+                json.optString("scopeMode", WordShieldScopeMode.SMART_AUTO.name)
+            )
+            val targetPackages = ArrayList<String>()
+            json.optJSONArray("targetPackages")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val pkg = arr.optString(i)
+                    if (!pkg.isNullOrBlank()) {
+                        targetPackages.add(pkg)
+                    }
+                }
+            }
             return WordShieldConfig(
                 isEnabled = isEnabled,
                 blockedWords = words,
                 reaction = reaction,
                 freezeDurationMinutes = rawMins,
-                targetFortressId = targetFortressId
+                targetFortressId = targetFortressId,
+                scopeMode = scopeMode,
+                targetPackages = targetPackages
             ).normalized()
         }
     }

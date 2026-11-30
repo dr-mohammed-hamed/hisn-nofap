@@ -7,7 +7,9 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy
 import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
+import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
+import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -79,6 +81,7 @@ class OnDemandA11yControllerTest {
     @Before
     fun setUp() {
         OnDemandA11yController.resetForTesting()
+        InstalledBrowsersCache.setInstalledBrowsersForTesting(setOf("com.android.chrome"))
         boot = 7
         policy = DevicePolicyBundle.defaultPolicy()
         OnDemandA11yController.deps = OnDemandDeps(
@@ -101,6 +104,7 @@ class OnDemandA11yControllerTest {
 
     @After
     fun tearDown() {
+        InstalledBrowsersCache.setInstalledBrowsersForTesting(null)
         OnDemandA11yController.resetForTesting()
     }
 
@@ -153,9 +157,13 @@ class OnDemandA11yControllerTest {
     }
 
     @Test
-    fun requiresAccessibilityForPackage_wordShieldActive_onlyExemptsHomeBankAndSystem() {
+    fun requiresAccessibilityForPackage_wordShieldAllApps_onlyExemptsHomeBankAndSystem() {
         policy = policy.copy(
-            wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = listOf("word"))
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("word"),
+                scopeMode = WordShieldScopeMode.ALL_APPS
+            )
         )
         assertFalse(requires(LAUNCHER))
         assertFalse(requires(BANKING))
@@ -163,6 +171,22 @@ class OnDemandA11yControllerTest {
         assertFalse(requires("com.android.systemui"))
         assertTrue(requires("com.android.chrome"))
         assertTrue(requires(WAQFA_TARGET))
+    }
+
+    @Test
+    fun requiresAccessibilityForPackage_wordShieldSmartAuto_targetsDetectedBrowserAndExemptsBankAndLauncher() {
+        policy = policy.copy(
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("word"),
+                scopeMode = WordShieldScopeMode.SMART_AUTO
+            )
+        )
+        assertTrue(requires("com.android.chrome"))
+        assertTrue(requires("com.google.android.youtube"))
+        assertFalse(requires(BANKING))
+        assertFalse(requires(LAUNCHER))
+        assertFalse(requires("com.android.calculator2"))
     }
 
     @Test
@@ -230,20 +254,46 @@ class OnDemandA11yControllerTest {
     }
 
     @Test
-    fun standby_notEnteredWhileWordShieldIsActive() {
+    fun standby_entersSuccessfullyWhenPageShieldAndWordShieldSmartAutoActiveOnLauncherOrNonTargetedApp() {
         policy = policy.copy(
-            wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = listOf("word"))
+            pageShieldConfig = PageShieldConfig(
+                isEnabled = true,
+                appPolicies = mapOf(
+                    WAQFA_TARGET to AppPageShieldPolicy(
+                        packageName = WAQFA_TARGET,
+                        enabledPageIds = setOf("shorts")
+                    )
+                )
+            ),
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("word"),
+                scopeMode = WordShieldScopeMode.SMART_AUTO
+            )
         )
         var disableCalls = 0
-        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(disable = {
-            disableCalls++
-            true
-        })
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { LAUNCHER },
+            disable = {
+                disableCalls++
+                true
+            }
+        )
 
         enterStandby()
 
-        // A real-time shield needs a bound service; unbinding would create a blind window.
-        assertEquals(0, disableCalls)
-        assertFalse(OnDemandA11yController.isStandbyDormant(context))
+        assertEquals(1, disableCalls)
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
+
+        // Also allowed when user is on a non-targeted app like calculator
+        OnDemandA11yController.clearStandbyState(context)
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { "com.android.calculator2" }
+        )
+        OnDemandA11yController.onForegroundObservedByA11y(context, "com.android.calculator2")
+        scheduler.runPending()
+
+        assertEquals(2, disableCalls)
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
     }
 }

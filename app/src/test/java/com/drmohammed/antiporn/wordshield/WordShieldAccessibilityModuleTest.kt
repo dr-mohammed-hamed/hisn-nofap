@@ -6,11 +6,14 @@ import android.content.ContextWrapper
 import android.view.accessibility.AccessibilityEvent
 import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import com.drmohammed.antiporn.wordshield.engine.WordShieldAccessibilityModule
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import sun.misc.Unsafe
 
@@ -24,6 +27,16 @@ class WordShieldAccessibilityModuleTest {
     private var fakeEditableFocus: Boolean = true
     private var fakeExtractedText: String? = null
     private val triggeredPackages = mutableListOf<String>()
+
+    @Before
+    fun setUp() {
+        InstalledBrowsersCache.setInstalledBrowsersForTesting(setOf("com.android.chrome"))
+    }
+
+    @After
+    fun tearDown() {
+        InstalledBrowsersCache.setInstalledBrowsersForTesting(null)
+    }
 
     private fun dummyService(): AccessibilityService {
         return object : AccessibilityService() {
@@ -69,7 +82,8 @@ class WordShieldAccessibilityModuleTest {
 
     @Test
     fun requiredEventTypes_respectsActiveStateOwnPackageAndBankingApps() {
-        val module = WordShieldAccessibilityModule(activeServiceProvider = { null })
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(activeServiceProvider = { service })
         assertEquals(0, module.requiredEventTypes("com.android.chrome"))
 
         module.onPolicyUpdated(

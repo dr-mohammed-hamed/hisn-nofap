@@ -581,8 +581,7 @@ internal class PolicyEnforcementHandler(
             cancelUrgentNotification(NotificationRegistry.EVENT_REMOTE_A11Y_REQUIRED_ID)
         }
 
-        val isA11yActive = HisnAccessibilityService.instance != null ||
-            AccessibilitySelfActivator.isServiceEnabledInSettings(appContext)
+        val isA11yActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(appContext)
         if (AccessibilityPolicyCoordinator.isUsageAccessRequired(bundle, isA11yActive = isA11yActive) &&
             !CurfewForegroundWatcher.hasUsageStatsPermission(appContext)
         ) {

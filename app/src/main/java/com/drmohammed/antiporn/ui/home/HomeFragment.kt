@@ -351,8 +351,7 @@ class HomeFragment : Fragment() {
             b.cardA11yRequired.visibility = View.GONE
             return
         }
-        val isA11yActive = HisnAccessibilityService.instance != null ||
-            AccessibilitySelfActivator.isServiceEnabledInSettings(ctx)
+        val isA11yActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(ctx)
         val isA11yRequired = AccessibilityPolicyCoordinator.isAccessibilityRequired(policy)
         val isCloaked = BankingCloakManager.isCloaked(ctx)
 
@@ -373,8 +372,7 @@ class HomeFragment : Fragment() {
         val ctx = context ?: return
         val b = _binding ?: return
         val policy = runCatching { PolicyRepository.getInstance(ctx).getCurrentPolicy() }.getOrNull()
-        val isA11yActive = HisnAccessibilityService.instance != null ||
-            AccessibilitySelfActivator.isServiceEnabledInSettings(ctx)
+        val isA11yActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(ctx)
         val isUsageRequired = policy != null &&
             AccessibilityPolicyCoordinator.isUsageAccessRequired(policy, isA11yActive)
         val hasUsage = CurfewForegroundWatcher.hasUsageStatsPermission(ctx)

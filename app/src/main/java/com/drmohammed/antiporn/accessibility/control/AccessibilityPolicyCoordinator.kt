@@ -97,6 +97,17 @@ object AccessibilityPolicyCoordinator {
     }
 
     /**
+     * ترجع true إذا كانت الحماية عبر خدمة الوصول فعالة (سواء كانت الخدمة متصلة الآن،
+     * أو مفعلة في إعدادات النظام، أو في وضع السبات الذكي السليم OnDemand Standby).
+     */
+    fun isEffectivelyProtectedByAccessibility(context: Context): Boolean {
+        val appContext = context.applicationContext ?: context
+        return HisnAccessibilityService.instance != null ||
+            AccessibilitySelfActivator.isServiceEnabledInSettings(appContext) ||
+            OnDemandA11yController.isStandbyHealthy(appContext)
+    }
+
+    /**
      * هل تتطلب السياسة الحالية صلاحية الوصول لاستخدام التطبيقات (PACKAGE_USAGE_STATS)؟
      */
     fun isUsageAccessRequired(

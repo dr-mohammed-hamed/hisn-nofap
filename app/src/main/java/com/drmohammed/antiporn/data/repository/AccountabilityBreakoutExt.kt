@@ -28,8 +28,8 @@ internal fun collectWardCapabilityFields(
     now: Long,
     recordTamper: Boolean = false
 ): Map<String, Any> {
-    val hasA11y = HisnAccessibilityService.instance != null ||
-        AccessibilitySelfActivator.isServiceEnabledInSettings(appContext)
+    val hasA11y = com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
+        .isEffectivelyProtectedByAccessibility(appContext)
     val hasUsageStats = CurfewForegroundWatcher.hasUsageStatsPermission(appContext)
     val canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(appContext)
 

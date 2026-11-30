@@ -6,7 +6,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
-import android.os.SystemClock
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.banking.BankingCloakManager
@@ -50,13 +49,7 @@ class WaqfaForegroundWatcher internal constructor(
     private var dynamicScheduler: WatcherScheduler? = injectedScheduler
 
     @Volatile
-    private var onDemandFastPollUntilMs = 0L
-
-    @Volatile
     private var lastUsageQueryMs = 0L
-
-    private fun monotonicNowMs(): Long =
-        try { SystemClock.elapsedRealtime() } catch (e: RuntimeException) { System.nanoTime() / 1_000_000L }
 
     @Synchronized
     private fun getOrCreateSchedulerLocked(): WatcherScheduler? {
@@ -123,10 +116,7 @@ class WaqfaForegroundWatcher internal constructor(
             evaluateForegroundPackage(config)
             synchronized(this@WaqfaForegroundWatcher) {
                 if (isRunning && runGen == watcherGeneration && isScreenOn && !eventBus.isAccessibilityActive.value) {
-                    // An OnDemand standby may last indefinitely: probe briefly, then fall back
-                    // to a slow WorkManager-grade interval instead of 400 ms forever.
-                    val fastPoll = !isOnDemand || monotonicNowMs() < onDemandFastPollUntilMs
-                    val delayMs = if (fastPoll) checkIntervalMs else ON_DEMAND_SLOW_POLL_INTERVAL_MS
+                    val delayMs = if (isOnDemand) ON_DEMAND_POLL_INTERVAL_MS else checkIntervalMs
                     val sched = getOrCreateSchedulerLocked()
                     sched?.removeCallbacks(this)
                     sched?.postDelayed(this, delayMs)
@@ -196,7 +186,6 @@ class WaqfaForegroundWatcher internal constructor(
         watcherScope = null
         lastForegroundPackage = ""
         lastUsageQueryMs = 0L
-        onDemandFastPollUntilMs = 0L
         handlerThread?.quitSafely()
         handlerThread = null
         if (injectedScheduler == null) {
@@ -213,9 +202,6 @@ class WaqfaForegroundWatcher internal constructor(
             val config = getConfig()
             val isCloaked = BankingCloakManager.isCloaked(context)
             val isOnDemand = OnDemandA11yController.isStandbyDormant(context)
-            if (isOnDemand) {
-                onDemandFastPollUntilMs = monotonicNowMs() + ON_DEMAND_FAST_POLL_WINDOW_MS
-            }
             if ((config.isEnabled && config.targetPackages.isNotEmpty()) || isCloaked || isOnDemand) {
                 sched.post(checkRunnable)
             }
@@ -227,9 +213,6 @@ class WaqfaForegroundWatcher internal constructor(
         isScreenOn = screenOn
         if (screenOn) {
             if (isRunning && !eventBus.isAccessibilityActive.value) {
-                if (OnDemandA11yController.isStandbyDormant(context)) {
-                    onDemandFastPollUntilMs = monotonicNowMs() + ON_DEMAND_FAST_POLL_WINDOW_MS
-                }
                 val sched = getOrCreateSchedulerLocked()
                 sched?.removeCallbacks(checkRunnable)
                 sched?.post(checkRunnable)
@@ -251,11 +234,12 @@ class WaqfaForegroundWatcher internal constructor(
             return
         }
 
+        val delayMs = if (isOnDemand) ON_DEMAND_POLL_INTERVAL_MS else checkIntervalMs
         val now = System.currentTimeMillis()
         val lookbackMs = if (lastUsageQueryMs == 0L) {
-            checkIntervalMs * 3L
+            delayMs * 3L
         } else {
-            maxOf(checkIntervalMs * 3L, now - lastUsageQueryMs)
+            maxOf(delayMs * 3L, now - lastUsageQueryMs).coerceAtMost(30_000L)
         }
         lastUsageQueryMs = now
         val events = try {
@@ -298,8 +282,7 @@ class WaqfaForegroundWatcher internal constructor(
 
     companion object {
         private const val TAG = "AntiPorn_WaqfaWatcher"
-        private const val ON_DEMAND_FAST_POLL_WINDOW_MS = 10_000L
-        private const val ON_DEMAND_SLOW_POLL_INTERVAL_MS = 15 * 60_000L
+        private const val ON_DEMAND_POLL_INTERVAL_MS = 600L
 
         @Volatile
         private var instance: WaqfaForegroundWatcher? = null

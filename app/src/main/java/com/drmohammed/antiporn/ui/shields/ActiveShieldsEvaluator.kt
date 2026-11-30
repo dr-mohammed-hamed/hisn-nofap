@@ -184,7 +184,8 @@ object ActiveShieldsEvaluator {
         }
 
         // 8. Page Shield (درع الصفحات)
-        val isA11yActive = com.drmohammed.antiporn.accessibility.HisnAccessibilityService.instance != null
+        val isA11yActive = com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
+            .isEffectivelyProtectedByAccessibility(context)
         if (shouldIncludePageShield(policy, isA11yActive)) {
             val count = policy?.pageShieldConfig?.getTargetPackages()?.size ?: 0
             val desc = context.getString(R.string.page_shield_active_desc, count)

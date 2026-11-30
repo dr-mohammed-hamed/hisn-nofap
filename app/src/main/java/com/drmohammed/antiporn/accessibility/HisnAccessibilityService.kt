@@ -121,7 +121,7 @@ class HisnAccessibilityService : AccessibilityService() {
                 // تجاهل صريح: استعلام windows/root المتزامن يسبب ثقلاً أثناء حركات الـ Recents
             }
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                if (isSensitiveEvent(evt)) return
+                if (evt.isPassword) return
                 visionAiDelegate.onViewScrolled()
                 AccessibilityModuleRegistry.dispatchEvent(this, evt)
             }

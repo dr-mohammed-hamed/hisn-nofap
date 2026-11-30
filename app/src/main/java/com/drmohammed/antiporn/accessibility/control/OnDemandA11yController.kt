@@ -19,6 +19,8 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.waqfa.engine.WaqfaForegroundWatcher
+import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
+import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
 import timber.log.Timber
 
 @VisibleForTesting
@@ -255,7 +257,7 @@ object OnDemandA11yController {
         if (w.isEnabled && w.useInstantAccessibilityMode && w.targetPackages.contains(pkg)) return true
         if (bundle.pageShieldConfig.isEnabled && bundle.pageShieldConfig.hasActiveRulesForPackage(pkg)) return true
         if (bundle.isScreenAiEnabledGlobally) return true
-        return bundle.wordShieldConfig.isEffectivelyActive()
+        return WordShieldScopeResolver.isPackageTargeted(c, bundle.wordShieldConfig, pkg)
     }
 
     private fun cloaked(c: Context) = deps.cloaked?.invoke(c) ?: AccessibilitySelfActivator.isCloaked(c)
@@ -298,11 +300,17 @@ object OnDemandA11yController {
         if (!isEligibleForOnDemand(c, bundle)) return
         val fg = deps.foregroundProvider?.invoke() ?: lastObservedForegroundPkg
             ?: HisnAccessibilityService.instance?.currentForegroundPackage
+        if (fg.isNullOrBlank()) return
         if (requiresAccessibilityForPackage(c, bundle, fg) || cloaked(c)) return
-        // Real-time shields need a bound service to observe window/text events;
-        // unbinding creates an exploitable blind window until UsageStats wakes us.
-        if (bundle.wordShieldConfig.isEffectivelyActive() ||
-            bundle.pageShieldConfig.getTargetPackages().isNotEmpty()
+        val isLauncher = deps.launcherCheck?.invoke(c, fg) ?: LauncherPackageCache.isDefaultLauncher(c, fg)
+        val isBanking = deps.bankingCheck?.invoke(fg) ?: BankingAppRegistry.isAllowed(fg)
+        // فقط في وضع WordShield الشامل (ALL_APPS) لا نُدخل الخدمة في السبات أثناء استخدام تطبيقات غير مستثناة،
+        // أما على الشاشة الرئيسية والبنوك أو في وضع SMART_AUTO وPageShield وWaqfa فيسمح بالدخول في السبات بأمان.
+        if (bundle.wordShieldConfig.isEffectivelyActive() &&
+            bundle.wordShieldConfig.scopeMode == WordShieldScopeMode.ALL_APPS &&
+            !isLauncher &&
+            !isBanking &&
+            fg != c.packageName
         ) return
         persist(c, true)
         if (!disable(c)) {

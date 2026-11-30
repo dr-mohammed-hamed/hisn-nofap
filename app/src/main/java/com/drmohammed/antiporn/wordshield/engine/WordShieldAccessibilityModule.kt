@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.wordshield.engine
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -63,6 +64,9 @@ class WordShieldAccessibilityModule internal constructor(
     @Volatile
     private var state: ModuleState = ModuleState()
 
+    @Volatile
+    private var appContextRef: Context? = null
+
     private val matcherBuildLock = Any()
     private val contentThrottle = AccessibilityThrottle(clockMs)
     private val triggerThrottle = AccessibilityThrottle(clockMs)
@@ -71,11 +75,8 @@ class WordShieldAccessibilityModule internal constructor(
         policy.wordShieldConfig.isEffectivelyActive()
 
     override fun requiredEventTypes(foregroundPackage: String?): Int {
-        if (!state.config.isEffectivelyActive()) return 0
-        if (foregroundPackage.isNullOrBlank() ||
-            foregroundPackage == HISN_PACKAGE ||
-            BankingAppRegistry.isAllowed(foregroundPackage)
-        ) {
+        val ctx = appContextRef ?: activeServiceProvider()?.applicationContext
+        if (!WordShieldScopeResolver.isPackageTargeted(ctx, state.config, foregroundPackage)) {
             return 0
         }
         return AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
@@ -118,6 +119,7 @@ class WordShieldAccessibilityModule internal constructor(
     }
 
     override fun onServiceConnected(service: AccessibilityService) {
+        appContextRef = service.applicationContext
         Timber.tag(TAG).d("WordShield module connected to AccessibilityService")
     }
 
@@ -148,7 +150,8 @@ class WordShieldAccessibilityModule internal constructor(
         val ownPkg = ownPackageProvider(service)
         if (pkg.isNullOrBlank() ||
             pkg == ownPkg ||
-            BankingAppRegistry.isAllowed(pkg)
+            BankingAppRegistry.isAllowed(pkg) ||
+            !WordShieldScopeResolver.isPackageTargeted(service.applicationContext, config, pkg)
         ) {
             return ModuleDispatchResult.IGNORED
         }
