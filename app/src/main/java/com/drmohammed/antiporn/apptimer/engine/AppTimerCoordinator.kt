@@ -55,9 +55,7 @@ class AppTimerCoordinator(
         }
     }
     @VisibleForTesting @Volatile internal var activeTimerFrozenQuery: () -> List<String> = {
-        AppFreezeLeaseManager.getActiveLeasesSnapshot(appContext)
-            .filterValues { list -> list.any { it.ownerShieldId == FreezeLeaseStore.SHIELD_APP_TIMER } }
-            .keys.toList()
+        AppFreezeLeaseManager.getAllLeasesForShield(appContext, FreezeLeaseStore.SHIELD_APP_TIMER)
     }
     @VisibleForTesting @Volatile internal var notifyWarningProvider: (String, String, Int, String) -> Unit = { pkg, name, mins, day ->
         AppTimerNotificationHelper.postWarningNotification(appContext, pkg, name, mins, day)
@@ -67,8 +65,8 @@ class AppTimerCoordinator(
     }
     @VisibleForTesting @Volatile internal var navigateHomeProvider: () -> Unit = { AppTimerSystemActions.launchHomeScreen(appContext) }
     @VisibleForTesting @Volatile internal var inventorySyncProvider: () -> Unit = { AppTimerSystemActions.syncInventorySafely(appContext) }
-    @VisibleForTesting @Volatile internal var gapSyncProvider: (Set<String>, Long, Long) -> Set<String> = { pkgs, from, to ->
-        AppTimerUsageStatsSyncer.reconcileGapFromSystemIfPermitted(appContext, repository, sessionStore, pkgs, from, to)
+    @VisibleForTesting @Volatile internal var gapSyncProvider: (Set<String>, Long, Long, String?) -> Set<String> = { pkgs, from, to, initialPkg ->
+        AppTimerUsageStatsSyncer.reconcileGapFromSystemIfPermitted(appContext, repository, sessionStore, pkgs, from, to, initialPkg)
     }
     @VisibleForTesting @Volatile internal var usageAccessGrantedChecker: () -> Boolean = {
         AppTimerUsageStatsSyncer.hasUsageStatsPermission(appContext)
@@ -76,6 +74,14 @@ class AppTimerCoordinator(
 
     @Volatile
     private var lastObservedForegroundPackage: String? = null
+    @Volatile
+    private var lastObservedVisiblePackages: Set<String> = emptySet()
+    @Volatile
+    private var activeMilestoneSignature: AppTimerPolicyEvaluator.MilestoneSignature? = null
+    @Volatile
+    private var lastScheduledMidnightEpochMs: Long? = null
+    @Volatile
+    private var lastScheduledMidnightActive: Boolean? = null
 
     fun onForegroundChangedAsync(foregroundPackage: String, visiblePackages: Set<String> = emptySet()) {
         coordScope.launch { onForegroundChangedSync(foregroundPackage, visiblePackages) }
@@ -104,13 +110,14 @@ class AppTimerCoordinator(
             ensureDayRolloverLocked(nowEpoch, nowElapsed)
 
             lastObservedForegroundPackage = foregroundPackage
+            lastObservedVisiblePackages = visiblePackages
             val policy = policyProvider()
             val config = policy.appTimerConfig
             val trackedPkg = resolveTrackedPackage(foregroundPackage, visiblePackages, config.dailyLimitsMinutes.keys)
 
             val currentSession = sessionStore.getActiveSession()
             if (currentSession != null && currentSession.packageName != trackedPkg) {
-                AppTimerAlarmScheduler.cancelMilestoneAlarm(appContext)
+                cancelMilestoneAlarmLocked()
                 AppTimerSessionFlusher.flushDelta(repository, sessionStore, currentSession, nowEpoch, nowElapsed, keepSessionOpen = false)
             }
 
@@ -129,7 +136,7 @@ class AppTimerCoordinator(
 
             if (!isInteractiveAndUnlocked) {
                 sessionStore.getActiveSession()?.let { session ->
-                    AppTimerAlarmScheduler.cancelMilestoneAlarm(appContext)
+                    cancelMilestoneAlarmLocked()
                     AppTimerSessionFlusher.flushDelta(repository, sessionStore, session, nowEpoch, nowElapsed, keepSessionOpen = false)
                 }
                 return
@@ -137,9 +144,12 @@ class AppTimerCoordinator(
 
             reconcilePendingGapLocked(nowEpoch)
             val policy = policyProvider()
-            val resumePkg = lastObservedForegroundPackage ?: return
+            val resumePkg = lastObservedForegroundPackage
+            if (resumePkg == null && lastObservedVisiblePackages.isEmpty()) return
             if (!policy.appTimerConfig.isEffectivelyActive() || !interactiveUnlockedChecker()) return
-            val trackedPkg = resolveTrackedPackage(resumePkg, emptySet(), policy.appTimerConfig.dailyLimitsMinutes.keys) ?: return
+            val trackedPkg = resolveTrackedPackage(
+                resumePkg.orEmpty(), lastObservedVisiblePackages, policy.appTimerConfig.dailyLimitsMinutes.keys
+            ) ?: return
             val limitMins = policy.appTimerConfig.limitMinutesFor(trackedPkg) ?: return
             val dayKey = AppTimerDateBoundaryHelper.currentDateKey(appContext, nowEpoch)
             evaluateOrStartSessionLocked(
@@ -158,7 +168,7 @@ class AppTimerCoordinator(
             val policy = policyProvider()
             if (!isActive) {
                 sessionStore.getActiveSession()?.let { session ->
-                    AppTimerAlarmScheduler.cancelMilestoneAlarm(appContext)
+                    cancelMilestoneAlarmLocked()
                     AppTimerSessionFlusher.flushDelta(repository, sessionStore, session, nowEpoch, nowElapsed, keepSessionOpen = false)
                 }
                 if (policy.appTimerConfig.isEffectivelyActive()) {
@@ -178,53 +188,45 @@ class AppTimerCoordinator(
         synchronized(stateLock) {
             val nowEpoch = AppTimerDateBoundaryHelper.currentEpochMs(appContext)
             val nowElapsed = elapsedRealtimeProvider()
-            ensureDayRolloverLocked(nowEpoch, nowElapsed)
+            val rolled = ensureDayRolloverLocked(nowEpoch, nowElapsed)
+            activeMilestoneSignature = null
 
             val dayKey = AppTimerDateBoundaryHelper.currentDateKey(appContext, nowEpoch)
-            val active = sessionStore.getActiveSession() ?: return
-            if (dayKey != expectedDayKey || active.packageName != packageName || active.dayKey != dayKey) return
+            if (rolled || dayKey != expectedDayKey) {
+                reEvaluateRolledSessionLocked(nowEpoch, nowElapsed)
+                return
+            }
 
             val policy = policyProvider()
-            val limitMins = policy.appTimerConfig.limitMinutesFor(packageName)
-            if (limitMins == null || !interactiveUnlockedChecker()) {
-                AppTimerAlarmScheduler.cancelMilestoneAlarm(appContext)
-                AppTimerSessionFlusher.flushDelta(repository, sessionStore, active, nowEpoch, nowElapsed, keepSessionOpen = false)
-                return
-            }
-
-            val usedMs = AppTimerSessionFlusher.flushDelta(repository, sessionStore, active, nowEpoch, nowElapsed, keepSessionOpen = true)
-            val remainingMs = (limitMins * 60_000L) - usedMs
-            if (remainingMs <= 0L || (milestone == AppTimerAlarmScheduler.MILESTONE_EXHAUSTED && remainingMs <= 1_000L)) {
-                freezeAtQuotaLocked(packageName, limitMins, dayKey, nowEpoch)
-                return
-            }
-
-            val record = repository.getTodayUsageBlocking(packageName)
-            val appName = appLabelProvider(packageName)
-            if (policy.appTimerConfig.warnAt5Minutes && remainingMs in 60_001L..305_000L && record?.warned5m != true) {
-                repository.markWarned5mBlocking(dayKey, packageName, nowEpoch)
-                notifyWarningProvider(packageName, appName, 5, dayKey)
-            } else if (policy.appTimerConfig.warnAt1Minute && remainingMs <= 65_000L && record?.warned1m != true) {
-                repository.markWarned1mBlocking(dayKey, packageName, nowEpoch)
-                notifyWarningProvider(packageName, appName, 1, dayKey)
-            }
-
-            val refreshed = repository.getTodayUsageBlocking(packageName)
-            val (nextMilestone, delay) = AppTimerSessionFlusher.selectNextMilestone(
-                remainingMs, policy.appTimerConfig.warnAt5Minutes, policy.appTimerConfig.warnAt1Minute,
-                refreshed?.warned5m == true, refreshed?.warned1m == true
+            val rescheduled = AppTimerPolicyEvaluator.handleAlarmMilestone(
+                appContext, repository, sessionStore, policy, packageName, dayKey, milestone,
+                nowEpoch, nowElapsed, interactiveUnlockedChecker(), appLabelProvider, notifyWarningProvider,
+                cancelMilestoneAlarm = { cancelMilestoneAlarmLocked() },
+                freezeAtQuota = { pkg, limitMins -> freezeAtQuotaLocked(pkg, limitMins, dayKey, nowEpoch) }
             )
-            AppTimerAlarmScheduler.scheduleMilestoneAfterDelay(appContext, packageName, dayKey, nextMilestone, delay)
+            if (rescheduled) {
+                val active = sessionStore.getActiveSession() ?: return
+                val limitMins = policy.appTimerConfig.limitMinutesFor(packageName) ?: return
+                val refreshed = repository.getUsageForPackageBlocking(dayKey, packageName)
+                activeMilestoneSignature = AppTimerPolicyEvaluator.MilestoneSignature(
+                    packageName, dayKey, limitMins,
+                    policy.appTimerConfig.warnAt5Minutes, policy.appTimerConfig.warnAt1Minute,
+                    refreshed?.warned5m == true, refreshed?.warned1m == true,
+                    active.bootCount
+                )
+            }
         }
     }
 
     fun onMidnightResetFired() {
         synchronized(stateLock) {
             val nowEpoch = AppTimerDateBoundaryHelper.currentEpochMs(appContext)
-            ensureDayRolloverLocked(nowEpoch, elapsedRealtimeProvider())
-            AppTimerSystemActions.scheduleMidnightIfNeeded(
-                appContext, policyProvider(), activeTimerFrozenQuery().isNotEmpty(), nowEpoch
-            )
+            val nowElapsed = elapsedRealtimeProvider()
+            val rolled = ensureDayRolloverLocked(nowEpoch, nowElapsed)
+            if (rolled) {
+                reEvaluateRolledSessionLocked(nowEpoch, nowElapsed)
+            }
+            scheduleMidnightIfNeededLocked(policyProvider(), nowEpoch)
         }
     }
 
@@ -235,40 +237,17 @@ class AppTimerCoordinator(
             ensureDayRolloverLocked(nowEpoch, nowElapsed)
 
             val dayKey = AppTimerDateBoundaryHelper.currentDateKey(appContext, nowEpoch)
-            val config = policy.appTimerConfig
-            AppTimerSystemActions.scheduleMidnightIfNeeded(appContext, policy, activeTimerFrozenQuery().isNotEmpty(), nowEpoch)
-
-            for (frozenPkg in activeTimerFrozenQuery()) {
-                val newLimitMins = config.limitMinutesFor(frozenPkg)
-                val usedMs = repository.getTodayUsageBlocking(frozenPkg)?.usedMillis ?: 0L
-                if (newLimitMins == null || (newLimitMins * 60_000L > usedMs)) {
-                    freezeReleaseProvider(frozenPkg)
+            scheduleMidnightIfNeededLocked(policy, nowEpoch)
+            AppTimerPolicyEvaluator.applyPolicyUpdate(
+                repository, sessionStore, policy, dayKey, nowEpoch, nowElapsed,
+                lastObservedForegroundPackage, lastObservedVisiblePackages,
+                interactiveUnlockedChecker(), immunePackageChecker, activeTimerFrozenQuery, freezeReleaseProvider,
+                cancelMilestoneAlarm = { cancelMilestoneAlarmLocked() },
+                freezeAtQuota = { pkg, limitMins -> freezeAtQuotaLocked(pkg, limitMins, dayKey, nowEpoch) },
+                evaluateOrStartSession = { pkg, limitMins, w5, w1 ->
+                    evaluateOrStartSessionLocked(pkg, limitMins, w5, w1, dayKey, nowEpoch, nowElapsed)
                 }
-            }
-
-            if (!config.isEnabled) {
-                sessionStore.getActiveSession()?.let { session ->
-                    AppTimerAlarmScheduler.cancelMilestoneAlarm(appContext)
-                    AppTimerSessionFlusher.flushDelta(repository, sessionStore, session, nowEpoch, nowElapsed, keepSessionOpen = false)
-                }
-                return
-            }
-
-            val usageMap = repository.getUsageForDateBlocking(dayKey)
-            for ((pkg, limitMins) in config.dailyLimitsMinutes) {
-                if (limitMins <= 0 || immunePackageChecker(pkg)) continue
-                val active = sessionStore.getActiveSession()
-                val currentUsedMs = if (active?.packageName == pkg && active.dayKey == dayKey) {
-                    AppTimerSessionFlusher.flushDelta(repository, sessionStore, active, nowEpoch, nowElapsed, keepSessionOpen = true)
-                } else {
-                    usageMap[pkg]?.usedMillis ?: 0L
-                }
-                if (currentUsedMs >= limitMins * 60_000L) {
-                    freezeAtQuotaLocked(pkg, limitMins, dayKey, nowEpoch)
-                } else if (active?.packageName == pkg) {
-                    evaluateOrStartSessionLocked(pkg, limitMins, config.warnAt5Minutes, config.warnAt1Minute, dayKey, nowEpoch, nowElapsed)
-                }
-            }
+            )
         }
     }
 
@@ -277,8 +256,9 @@ class AppTimerCoordinator(
             val nowEpoch = AppTimerDateBoundaryHelper.currentEpochMs(appContext)
             val nowElapsed = elapsedRealtimeProvider()
             val policy = policyProvider()
-            AppTimerSessionFlusher.recoverInterruptedSessionIfRebooted(appContext, sessionStore, policy, nowEpoch, nowElapsed) { pkgs, from, to ->
-                gapSyncProvider(pkgs, from, to)
+            activeMilestoneSignature = null
+            AppTimerSessionFlusher.recoverInterruptedSessionIfRebooted(appContext, sessionStore, policy, nowEpoch, nowElapsed) { pkgs, from, to, initialPkg ->
+                gapSyncProvider(pkgs, from, to, initialPkg)
             }
             ensureDayRolloverLocked(nowEpoch, nowElapsed)
             onPolicyUpdatedSync(policy)
@@ -288,26 +268,30 @@ class AppTimerCoordinator(
     fun onPackageRemovedSync(packageName: String) {
         synchronized(stateLock) {
             if (sessionStore.getActiveSession()?.packageName == packageName) {
-                AppTimerAlarmScheduler.cancelMilestoneAlarm(appContext)
+                cancelMilestoneAlarmLocked()
                 sessionStore.clearActiveSessionSync()
             }
             if (lastObservedForegroundPackage == packageName) lastObservedForegroundPackage = null
+            if (packageName in lastObservedVisiblePackages) {
+                lastObservedVisiblePackages = lastObservedVisiblePackages - packageName
+            }
         }
     }
 
     fun teardownAll() {
         synchronized(stateLock) {
-            AppTimerAlarmScheduler.cancelMilestoneAlarm(appContext)
+            cancelMilestoneAlarmLocked()
             AppTimerAlarmScheduler.cancelMidnightResetAlarm(appContext)
+            lastScheduledMidnightEpochMs = null
+            lastScheduledMidnightActive = null
             sessionStore.clearActiveSessionSync()
             lastObservedForegroundPackage = null
+            lastObservedVisiblePackages = emptySet()
         }
     }
 
-    private fun resolveTrackedPackage(fgPkg: String, visiblePkgs: Set<String>, limitedKeys: Set<String>): String? {
-        if (fgPkg in limitedKeys && !immunePackageChecker(fgPkg)) return fgPkg
-        return visiblePkgs.firstOrNull { it in limitedKeys && !immunePackageChecker(it) }
-    }
+    private fun resolveTrackedPackage(fgPkg: String, visiblePkgs: Set<String>, limitedKeys: Set<String>): String? =
+        AppTimerPolicyEvaluator.resolveTrackedPackage(fgPkg, visiblePkgs, limitedKeys, immunePackageChecker)
 
     private fun evaluateOrStartSessionLocked(
         packageName: String,
@@ -318,59 +302,74 @@ class AppTimerCoordinator(
         nowEpoch: Long,
         nowElapsed: Long
     ) {
-        val existing = repository.getTodayUsageBlocking(packageName)
-        val remainingMs = (limitMins * 60_000L) - (existing?.usedMillis ?: 0L)
-        if (remainingMs <= 0L) {
-            freezeAtQuotaLocked(packageName, limitMins, dayKey, nowEpoch)
-            return
-        }
-        val active = sessionStore.getActiveSession()
-        if (active == null || active.packageName != packageName || active.dayKey != dayKey) {
-            sessionStore.saveActiveSessionSync(
-                AppTimerActiveSessionStore.ActiveTimerSession(
-                    packageName, dayKey, nowElapsed, nowEpoch, sessionStore.resolveCurrentBootCount()
-                )
-            )
-        }
-        val (milestone, delay) = AppTimerSessionFlusher.selectNextMilestone(
-            remainingMs, warn5m, warn1m, existing?.warned5m == true, existing?.warned1m == true
-        )
-        AppTimerAlarmScheduler.scheduleMilestoneAfterDelay(appContext, packageName, dayKey, milestone, delay)
+        activeMilestoneSignature = AppTimerPolicyEvaluator.evaluateOrStartSession(
+            appContext, repository, sessionStore, packageName, limitMins, warn5m, warn1m,
+            dayKey, nowEpoch, nowElapsed, activeMilestoneSignature
+        ) { freezeAtQuotaLocked(packageName, limitMins, dayKey, nowEpoch) }
     }
 
-    private fun ensureDayRolloverLocked(nowEpoch: Long, nowElapsed: Long) {
+    private fun ensureDayRolloverLocked(nowEpoch: Long, nowElapsed: Long): Boolean {
         val rolled = AppTimerSessionFlusher.performDayRolloverIfNeeded(appContext, repository, sessionStore, nowEpoch, nowElapsed) {
             for (pkg in activeTimerFrozenQuery()) freezeReleaseProvider(pkg)
         }
         if (rolled || sessionStore.getLastTrackedDayKey() != null) {
-            AppTimerSystemActions.scheduleMidnightIfNeeded(appContext, policyProvider(), activeTimerFrozenQuery().isNotEmpty(), nowEpoch)
+            scheduleMidnightIfNeededLocked(policyProvider(), nowEpoch)
         }
+        return rolled
+    }
+
+    private fun reEvaluateRolledSessionLocked(nowEpoch: Long, nowElapsed: Long) {
+        val active = sessionStore.getActiveSession() ?: return
+        val policy = policyProvider()
+        val config = policy.appTimerConfig
+        val limitMins = config.limitMinutesFor(active.packageName)
+        if (!config.isEnabled || limitMins == null || limitMins <= 0 ||
+            immunePackageChecker(active.packageName) || !interactiveUnlockedChecker()
+        ) {
+            cancelMilestoneAlarmLocked()
+            AppTimerSessionFlusher.flushDelta(repository, sessionStore, active, nowEpoch, nowElapsed, keepSessionOpen = false)
+            return
+        }
+        val dayKey = AppTimerDateBoundaryHelper.currentDateKey(appContext, nowEpoch)
+        activeMilestoneSignature = null
+        evaluateOrStartSessionLocked(active.packageName, limitMins, config.warnAt5Minutes, config.warnAt1Minute, dayKey, nowEpoch, nowElapsed)
+    }
+
+    private fun cancelMilestoneAlarmLocked() {
+        AppTimerAlarmScheduler.cancelMilestoneAlarm(appContext)
+        activeMilestoneSignature = null
+    }
+
+    private fun scheduleMidnightIfNeededLocked(policy: DevicePolicyBundle, nowEpoch: Long) {
+        val hasFrozen = activeTimerFrozenQuery().isNotEmpty()
+        val shouldBeActive = policy.appTimerConfig.isEffectivelyActive() || hasFrozen
+        val targetMidnight = if (shouldBeActive) {
+            AppTimerDateBoundaryHelper.nextMidnightEpochMs(appContext, nowEpoch)
+        } else {
+            null
+        }
+        if (targetMidnight == lastScheduledMidnightEpochMs && shouldBeActive == lastScheduledMidnightActive) {
+            return
+        }
+        AppTimerSystemActions.scheduleMidnightIfNeeded(appContext, policy, hasFrozen, nowEpoch)
+        lastScheduledMidnightEpochMs = targetMidnight
+        lastScheduledMidnightActive = shouldBeActive
     }
 
     private fun freezeAtQuotaLocked(packageName: String, limitMins: Int, dayKey: String, nowEpoch: Long) {
+        activeMilestoneSignature = null
         AppTimerSystemActions.freezePackageAtQuota(
             appContext, repository, sessionStore, packageName, limitMins, dayKey, nowEpoch,
-            lastObservedForegroundPackage, appLabelProvider, freezeAcquireProvider,
-            notifyFrozenProvider, navigateHomeProvider, inventorySyncProvider
+            lastObservedForegroundPackage, lastObservedVisiblePackages,
+            appLabelProvider, freezeAcquireProvider, notifyFrozenProvider, navigateHomeProvider, inventorySyncProvider
         )
     }
 
     private fun reconcilePendingGapLocked(nowEpoch: Long) {
-        val droppedAt = sessionStore.getAccessibilityDroppedAtEpochMs()
-        if (droppedAt <= 0L) return
-        val policy = policyProvider()
-        val limitedKeys = policy.appTimerConfig.dailyLimitsMinutes.keys
-        if (limitedKeys.isNotEmpty() && policy.appTimerConfig.isEnabled) {
-            val touched = gapSyncProvider(limitedKeys, droppedAt, nowEpoch)
-            val dayKey = AppTimerDateBoundaryHelper.currentDateKey(appContext, nowEpoch)
-            for (pkg in touched) {
-                val limitMins = policy.appTimerConfig.limitMinutesFor(pkg) ?: continue
-                if ((repository.getTodayUsageBlocking(pkg)?.usedMillis ?: 0L) >= limitMins * 60_000L) {
-                    freezeAtQuotaLocked(pkg, limitMins, dayKey, nowEpoch)
-                }
-            }
-        }
-        sessionStore.setAccessibilityDroppedAtEpochMsSync(0L)
+        val dayKey = AppTimerDateBoundaryHelper.currentDateKey(appContext, nowEpoch)
+        AppTimerPolicyEvaluator.reconcilePendingGap(
+            repository, sessionStore, policyProvider(), dayKey, nowEpoch, gapSyncProvider
+        ) { pkg, limitMins -> freezeAtQuotaLocked(pkg, limitMins, dayKey, nowEpoch) }
     }
 
     companion object {

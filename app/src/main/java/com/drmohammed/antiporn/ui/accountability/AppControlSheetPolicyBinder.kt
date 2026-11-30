@@ -21,6 +21,7 @@ import com.google.android.material.color.MaterialColors
 internal class AppControlSheetPolicyBinder(
     private val viewModel: RemoteAppManagerViewModel,
     private val onRequestQuickUnsuspendConfirm: (ManagedAppOverview) -> Unit,
+    private val onLaunchSubScreen: (Intent) -> Unit,
     private val onNavigateAway: () -> Unit
 ) {
 
@@ -174,7 +175,7 @@ internal class AppControlSheetPolicyBinder(
                 putExtra(WaqfaSettingsActivity.EXTRA_POLICY_JSON, state.currentPolicy.toJson())
             }
         }
-        context.startActivity(intent)
+        onLaunchSubScreen(intent)
     }
 
     private fun launchPageShieldSettings(context: Context, state: RemoteAppManagerUiState) {
@@ -185,6 +186,6 @@ internal class AppControlSheetPolicyBinder(
                 putExtra(PageShieldSettingsActivity.EXTRA_POLICY_JSON, state.currentPolicy.toJson())
             }
         }
-        context.startActivity(intent)
+        onLaunchSubScreen(intent)
     }
 }

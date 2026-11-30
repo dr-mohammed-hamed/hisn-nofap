@@ -1829,5 +1829,5 @@
     <string name="toast_quick_unsuspend_blocked_by_timer">Cannot manually unsuspend while today\'s daily quota is exhausted</string>
     <string name="toast_quick_unsuspend_blocked_by_lease">App is currently frozen by an active shield lease</string>
     <string name="waqfa_daily_timer_remaining_hint">Daily App Time: %1$dm remaining of %2$dm</string>
-    <string name="waqfa_daily_timer_exhausted_hint">Daily App Time: &lt;1m remaining (%1$dm daily limit)</string>
+    <string name="waqfa_daily_timer_exhausted_hint">Daily App Time: Quota exhausted (%1$dm daily limit)</string>
 </resources>

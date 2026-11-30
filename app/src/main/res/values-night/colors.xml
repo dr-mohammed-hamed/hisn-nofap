@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark-mode high-contrast equivalents for semantic & status tokens -->
+    <color name="shield_amber_calm">#FFFBBF24</color>
+    <color name="shield_amber_soft_bg">#29FBBF24</color>
+    <color name="shield_amber_subtle">#29FBBF24</color>
+
+    <color name="status_green">#FF34D399</color>
+    <color name="status_green_bg">#2634D399</color>
+    <color name="status_orange">#FFFBBF24</color>
+    <color name="status_orange_bg">#26FBBF24</color>
+    <color name="status_red">#FFF87171</color>
+    <color name="status_red_bg">#26F87171</color>
+
+    <color name="card_bg">#FF141A23</color>
+    <color name="bg_light">#FF0B0F15</color>
+    <color name="text_primary">#FFF1F5F9</color>
+    <color name="text_secondary">#FF94A3B8</color>
+</resources>

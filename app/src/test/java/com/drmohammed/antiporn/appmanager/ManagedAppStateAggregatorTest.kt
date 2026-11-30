@@ -166,4 +166,110 @@ class ManagedAppStateAggregatorTest {
         assertTrue(item.isDailyTimerExhausted)
         assertEquals(2_000_000L, item.freezeUntilEpochMs)
     }
+
+    @Test
+    fun `rejected app allows quick unsuspend when not blocked by local supervised self-control`() {
+        val dto = InstalledAppDto(packageName = "com.rejected.app", appName = "Rejected", isSuspended = true)
+        val lockedPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = true,
+            isSelfControlAllowed = true,
+            selfControlAppsAllowed = false
+        )
+        val (lockedList, _) = aggregator.aggregate(
+            ManagedAppAggregationInput(
+                apps = listOf(dto),
+                policy = lockedPolicy,
+                draftBlacklist = emptySet(),
+                draftCurfewWhitelist = emptySet(),
+                draftCurfewVpnBypass = emptySet(),
+                draftProtectedApps = emptySet(),
+                draftCustomAiScan = emptySet(),
+                draftExcludedAiScan = emptySet(),
+                draftDailyLimitsMinutes = emptyMap(),
+                localRejectedApprovalPkgs = setOf("com.rejected.app"),
+                isLocalMode = true
+            )
+        )
+        assertFalse(lockedList.single().canQuickUnsuspend)
+
+        val allowedPolicy = lockedPolicy.copy(selfControlAppsAllowed = true)
+        val (allowedList, _) = aggregator.aggregate(
+            ManagedAppAggregationInput(
+                apps = listOf(dto),
+                policy = allowedPolicy,
+                draftBlacklist = emptySet(),
+                draftCurfewWhitelist = emptySet(),
+                draftCurfewVpnBypass = emptySet(),
+                draftProtectedApps = emptySet(),
+                draftCustomAiScan = emptySet(),
+                draftExcludedAiScan = emptySet(),
+                draftDailyLimitsMinutes = emptyMap(),
+                localRejectedApprovalPkgs = setOf("com.rejected.app"),
+                isLocalMode = true
+            )
+        )
+        assertTrue(allowedList.single().canQuickUnsuspend)
+
+        val (remoteList, _) = aggregator.aggregate(
+            ManagedAppAggregationInput(
+                apps = listOf(dto),
+                policy = lockedPolicy,
+                draftBlacklist = emptySet(),
+                draftCurfewWhitelist = emptySet(),
+                draftCurfewVpnBypass = emptySet(),
+                draftProtectedApps = emptySet(),
+                draftCustomAiScan = emptySet(),
+                draftExcludedAiScan = emptySet(),
+                draftDailyLimitsMinutes = emptyMap(),
+                localRejectedApprovalPkgs = setOf("com.rejected.app"),
+                isLocalMode = false
+            )
+        )
+        assertTrue(remoteList.single().canQuickUnsuspend)
+    }
+
+    @Test
+    fun `resolveFreezeLeases uses maximum freezeEndEpochMs across active leases`() {
+        val now = 1_000_000L
+        val dto = InstalledAppDto(packageName = "com.multi.lease", appName = "Multi", isSuspended = true)
+        val leases = mapOf(
+            "com.multi.lease" to listOf(
+                FreezeLeaseStore.FreezeLease(
+                    packageName = "com.multi.lease",
+                    ownerShieldId = FreezeLeaseStore.SHIELD_WAQFA,
+                    appName = "Multi",
+                    freezeStartEpochMs = now - 1_000L,
+                    freezeEndEpochMs = now + 60_000L,
+                    durationMinutes = 1
+                ),
+                FreezeLeaseStore.FreezeLease(
+                    packageName = "com.multi.lease",
+                    ownerShieldId = FreezeLeaseStore.SHIELD_WORD_SHIELD,
+                    appName = "Multi",
+                    freezeStartEpochMs = now - 1_000L,
+                    freezeEndEpochMs = now + 300_000L,
+                    durationMinutes = 5
+                )
+            )
+        )
+
+        val (list, _) = aggregator.aggregate(
+            ManagedAppAggregationInput(
+                apps = listOf(dto),
+                policy = DevicePolicyBundle.defaultPolicy(),
+                draftBlacklist = emptySet(),
+                draftCurfewWhitelist = emptySet(),
+                draftCurfewVpnBypass = emptySet(),
+                draftProtectedApps = emptySet(),
+                draftCustomAiScan = emptySet(),
+                draftExcludedAiScan = emptySet(),
+                draftDailyLimitsMinutes = emptyMap(),
+                localActiveLeasesByPkg = leases,
+                isLocalMode = true,
+                nowEpochMs = now
+            )
+        )
+
+        assertEquals(now + 300_000L, list.single().freezeUntilEpochMs)
+    }
 }

@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.accountability
 
+import android.content.Intent
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -7,6 +8,7 @@ import android.view.View
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -17,11 +19,13 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppCounts
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppFilter
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.databinding.ActivityRemoteAppManagerBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.waqfa.ui.settings.WaqfaSettingsActivity
 import com.google.android.material.chip.Chip
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -39,6 +43,22 @@ class RemoteAppManagerActivity : AppCompatActivity() {
     private var isLocalMode = false
     private lateinit var wardId: String
     private lateinit var wardName: String
+
+    private val subScreenPolicyLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val json = result.data?.getStringExtra(WaqfaSettingsActivity.EXTRA_POLICY_JSON)
+            val updatedPolicy = json?.let { DevicePolicyBundle.fromJsonOrNull(it) }
+            if (updatedPolicy != null) {
+                viewModel.mergeSubScreenPolicyResult(updatedPolicy)
+            }
+        }
+    }
+
+    fun launchSubScreenForResult(intent: Intent) {
+        subScreenPolicyLauncher.launch(intent)
+    }
 
     private val backPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -189,7 +209,14 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         binding.chipFilterCurfewAllowed.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.CURFEW_ALLOWED) }
         binding.chipFilterPending.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.NEW_PENDING) }
 
-        binding.tvEmptyState.setOnClickListener { viewModel.loadData() }
+        binding.tvEmptyState.setOnClickListener {
+            if (viewModel.uiState.value.allApps.isNotEmpty()) {
+                binding.etSearch.setText("")
+                viewModel.selectFilter(ManagedAppFilter.ALL)
+            } else {
+                viewModel.loadData()
+            }
+        }
         binding.btnSaveAppManagerChanges.setOnClickListener { viewModel.saveChanges() }
     }
 

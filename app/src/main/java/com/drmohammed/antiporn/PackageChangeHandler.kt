@@ -36,7 +36,10 @@ object PackageChangeHandler {
     private const val TAG = "AntiPorn_PkgReceiver"
     private const val DEBOUNCE_WINDOW_MS = 3000L
 
-    private val handlerScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val fallbackScope by lazy { CoroutineScope(Dispatchers.IO + SupervisorJob()) }
+
+    private fun scopeFor(appContext: Context): CoroutineScope =
+        (appContext as? AntiPornApplication)?.applicationScope ?: fallbackScope
 
     private val handledAddEvents = ConcurrentHashMap<String, Long>()
     private val handledRemoveEvents = ConcurrentHashMap<String, Long>()
@@ -134,7 +137,7 @@ object PackageChangeHandler {
 
         val appContext = context.applicationContext
         try {
-            handlerScope.launch {
+            scopeFor(appContext).launch {
                 try {
                     lockForPackage(packageName).withLock {
                         val approvalRepo = ApprovalRepository.getInstance(appContext)
@@ -189,7 +192,7 @@ object PackageChangeHandler {
                         ZeroTrustForegroundWatcher.syncWatcherState(appContext)
                     }
 
-                    handlerScope.launch {
+                    scopeFor(appContext).launch {
                         try {
                             ApprovalRepository.getInstance(appContext).syncPendingApprovalsToCloud()
                         } catch (e: Exception) {
@@ -241,12 +244,12 @@ object PackageChangeHandler {
 
         val appContext = context.applicationContext
         try {
-            handlerScope.launch {
+            scopeFor(appContext).launch {
                 try {
                     lockForPackage(packageName).withLock {
                         AppFreezeLeaseManager.onPackageRemoved(appContext, packageName)
                         com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext)
-                            .onPackageRemovedAsync(packageName)
+                            .onPackageRemovedSync(packageName)
                         ApprovalRepository.getInstance(appContext).removePendingApproval(packageName)
                         ZeroTrustForegroundWatcher.syncWatcherState(appContext)
                     }

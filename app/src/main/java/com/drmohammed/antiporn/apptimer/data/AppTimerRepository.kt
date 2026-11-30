@@ -11,7 +11,10 @@ import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import org.koin.core.context.GlobalContext
 
@@ -41,17 +44,24 @@ class AppTimerRepository(
     @Volatile
     internal var freezeCheckOverride: ((String) -> Boolean)? = null
 
-    fun observeUsageMapForToday(): Flow<Map<String, AppDailyUsageEntity>> {
-        val dayKey = AppTimerDateBoundaryHelper.currentDateKey(appContext)
-        return dao.observeUsageForDate(dayKey).map { list ->
-            list.associateBy { it.packageName }
-        }
-    }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeUsageMapForToday(): Flow<Map<String, AppDailyUsageEntity>> =
+        activeSessionStore.trackedDayKeyFlow
+            .map { it ?: AppTimerDateBoundaryHelper.currentDateKey(appContext) }
+            .distinctUntilChanged()
+            .flatMapLatest { dayKey ->
+                dao.observeUsageForDate(dayKey).map { list ->
+                    list.associateBy { it.packageName }
+                }
+            }
 
     fun getTodayUsageBlocking(packageName: String): AppDailyUsageEntity? {
         val dayKey = AppTimerDateBoundaryHelper.currentDateKey(appContext)
         return dao.getUsageForPackageBlocking(dayKey, packageName)
     }
+
+    fun getUsageForPackageBlocking(dateKey: String, packageName: String): AppDailyUsageEntity? =
+        dao.getUsageForPackageBlocking(dateKey, packageName)
 
     fun getUsageForDateBlocking(dateKey: String): Map<String, AppDailyUsageEntity> =
         dao.getUsageForDateBlocking(dateKey).associateBy { it.packageName }
@@ -73,6 +83,17 @@ class AppTimerRepository(
 
     fun markFrozenNotifiedBlocking(dateKey: String, packageName: String, nowEpochMs: Long) {
         dao.updateAlertFlagsBlocking(dateKey, packageName, limitFrozenNotified = true, updatedEpochMs = nowEpochMs)
+    }
+
+    fun resetAlertFlagsBlocking(
+        dateKey: String,
+        packageName: String,
+        clearWarn5m: Boolean,
+        clearWarn1m: Boolean,
+        clearFrozen: Boolean,
+        nowEpochMs: Long
+    ) {
+        dao.resetAlertFlagsBlocking(dateKey, packageName, clearWarn5m, clearWarn1m, clearFrozen, nowEpochMs)
     }
 
     fun pruneOldUsageBlocking(cutoffDateKey: String): Int = dao.deleteOlderThanBlocking(cutoffDateKey)
@@ -105,12 +126,8 @@ class AppTimerRepository(
     }
 
     private fun computeLiveSessionDeltaMs(packageName: String, dayKey: String): Long {
-        val active = activeSessionStore.getActiveSession() ?: return 0L
-        if (active.packageName != packageName || active.dayKey != dayKey) return 0L
-        val currentBoot = activeSessionStore.resolveCurrentBootCount()
-        if (active.bootCount != -1 && currentBoot != -1 && active.bootCount != currentBoot) return 0L
-        val nowElapsed = elapsedRealtimeProvider()
-        return if (nowElapsed >= active.startElapsedMs) nowElapsed - active.startElapsedMs else 0L
+        val active = activeSessionStore.getActiveSession()
+        return activeSessionStore.computeLiveDeltaMs(active, packageName, dayKey, elapsedRealtimeProvider())
     }
 
     companion object {

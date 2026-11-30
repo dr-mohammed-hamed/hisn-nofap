@@ -70,8 +70,9 @@ class AppInventoryManager internal constructor(
             Timber.tag(TAG).w(e, "Could not load today's app timer usage for inventory")
             emptyMap()
         }
+        val sessionStore = com.drmohammed.antiporn.apptimer.data.AppTimerActiveSessionStore(context)
         val liveSession = try {
-            com.drmohammed.antiporn.apptimer.data.AppTimerActiveSessionStore(context).getActiveSession()
+            sessionStore.getActiveSession()
         } catch (_: Exception) {
             null
         }
@@ -144,17 +145,9 @@ class AppInventoryManager internal constructor(
                 val isAiScanTarget = customAiScan.contains(pkg)
                 val pkgLeases = activeLeasesByPkg[pkg].orEmpty()
                 val freezeOwners = pkgLeases.map { it.ownerShieldId }.distinct()
-                val freezeUntil = pkgLeases.minOfOrNull { it.freezeEndEpochMs }
+                val freezeUntil = pkgLeases.maxOfOrNull { it.freezeEndEpochMs }
                 val committedMs = todayUsageByPkg[pkg]?.usedMillis ?: 0L
-                val liveDeltaMs = if (liveSession != null &&
-                    liveSession.packageName == pkg &&
-                    liveSession.dayKey == todayKey &&
-                    liveElapsedNow >= liveSession.startElapsedMs
-                ) {
-                    liveElapsedNow - liveSession.startElapsedMs
-                } else {
-                    0L
-                }
+                val liveDeltaMs = sessionStore.computeLiveDeltaMs(liveSession, pkg, todayKey, liveElapsedNow)
                 val usedSecondsToday = ((committedMs + liveDeltaMs) / 1_000L).toInt().coerceAtLeast(0)
 
                 InstalledAppDto(

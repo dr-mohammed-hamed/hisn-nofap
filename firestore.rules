@@ -201,7 +201,15 @@ service cloud.firestore {
               request.resource.data.get('customAiScanPackages', null) == resource.data.get('customAiScanPackages', null) &&
               request.resource.data.get('excludedAiScanPackages', null) == resource.data.get('excludedAiScanPackages', null) &&
               request.resource.data.get('protectedAppPackages', null) == resource.data.get('protectedAppPackages', null) &&
-              request.resource.data.get('appTimerConfig', null) == resource.data.get('appTimerConfig', null)
+              (
+                request.resource.data.get('appTimerConfig', null) == resource.data.get('appTimerConfig', null) ||
+                (
+                  !('appTimerConfig' in resource.data) &&
+                  request.resource.data.get('appTimerConfig', null) is map &&
+                  request.resource.data.appTimerConfig.get('dailyLimitsMinutes', {}) == {} &&
+                  request.resource.data.appTimerConfig.get('guardianFloorLimitsMinutes', {}) == {}
+                )
+              )
             )
           ) &&
           // Monotonic Tightening Guard for App Timers: Ward can never alter guardianFloorLimitsMinutes
@@ -221,6 +229,7 @@ service cloud.firestore {
                 !(resource.data.appTimerConfig.get('guardianFloorLimitsMinutes', null) is map) ||
                 resource.data.appTimerConfig.guardianFloorLimitsMinutes.size() == 0 ||
                 (
+                  request.resource.data.appTimerConfig.get('isEnabled', false) == true &&
                   request.resource.data.appTimerConfig.get('dailyLimitsMinutes', null) is map &&
                   request.resource.data.appTimerConfig.dailyLimitsMinutes.keys().hasAll(
                     resource.data.appTimerConfig.guardianFloorLimitsMinutes.keys()

@@ -68,6 +68,10 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         policyBinder = AppControlSheetPolicyBinder(
             viewModel = viewModel,
             onRequestQuickUnsuspendConfirm = { showQuickUnsuspendConfirmation(it) },
+            onLaunchSubScreen = { intent ->
+                (activity as? RemoteAppManagerActivity)?.launchSubScreenForResult(intent)
+                    ?: startActivity(intent)
+            },
             onNavigateAway = { dismiss() }
         )
 
@@ -98,12 +102,12 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 if (mins != null && mins in AppTimerConfig.MIN_LIMIT_MINUTES..AppTimerConfig.MAX_LIMIT_MINUTES) {
                     viewModel.setDailyLimitMinutes(targetPackageName, mins)
                 }
-            } else {
-                // Re-sync selection in case the user cancelled while tapping Custom chip.
-                viewModel.uiState.value.allOverviews
-                    .firstOrNull { it.packageName == targetPackageName }
-                    ?.let { bindDailyTimer(it, viewModel.uiState.value) }
             }
+            // Always re-sync chips (handles cancel, invalid input, floor violation, lock, or unchanged limit).
+            val latestState = viewModel.uiState.value
+            latestState.allOverviews
+                .firstOrNull { it.packageName == targetPackageName }
+                ?.let { bindDailyTimer(it, latestState) }
         }
 
         childFragmentManager.setFragmentResultListener(REQ_CONFIRM_UNSUSPEND, viewLifecycleOwner) { _, bundle ->

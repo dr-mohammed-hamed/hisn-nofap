@@ -71,4 +71,33 @@ class AppTimerUsageStatsSyncerTest {
         )
         assertTrue(result.isEmpty())
     }
+
+    @Test
+    fun computeUsageByDay_seedsInitialActivePackageAndHandlesNestedActivities() {
+        val pkg = "com.google.android.youtube"
+        val start = ZonedDateTime.of(2026, 11, 29, 12, 0, 0, 0, utc).toInstant().toEpochMilli()
+        val end = start + 10 * 60_000L
+
+        // Initial active package closes at +3m; later nested RESUMED(A) -> RESUMED(A) -> PAUSED(A) -> PAUSED(A)
+        val events = listOf(
+            RawUsageEvent(pkg, AppTimerUsageStatsSyncer.TYPE_BACKGROUND, start + 3 * 60_000L),
+            RawUsageEvent(pkg, AppTimerUsageStatsSyncer.TYPE_FOREGROUND, start + 4 * 60_000L),
+            RawUsageEvent(pkg, AppTimerUsageStatsSyncer.TYPE_FOREGROUND, start + 5 * 60_000L),
+            RawUsageEvent(pkg, AppTimerUsageStatsSyncer.TYPE_BACKGROUND, start + 6 * 60_000L),
+            RawUsageEvent(pkg, AppTimerUsageStatsSyncer.TYPE_BACKGROUND, start + 8 * 60_000L)
+        )
+
+        val result = AppTimerUsageStatsSyncer.computeUsageByDay(
+            events = events,
+            limitedPackages = setOf(pkg),
+            windowStartMs = start,
+            windowEndMs = end,
+            dayKeyResolver = { AppTimerDateBoundaryHelper.currentDateKey(context, it) },
+            nextMidnightResolver = { AppTimerDateBoundaryHelper.nextMidnightEpochMs(context, it) },
+            initialActivePackage = pkg
+        )
+
+        // 3m initial + 4m nested (4m -> 8m) = 7m
+        assertEquals(7 * 60_000L, result["2026-11-29"]?.get(pkg))
+    }
 }

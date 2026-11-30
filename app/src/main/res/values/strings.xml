@@ -2030,6 +2030,7 @@
     <!-- App Timer (الوقت المتاح للتطبيق) Notifications -->
     <string name="app_timer_notif_warn_title">تنبيه الوقت المتاح: %1$s</string>
     <plurals name="app_timer_notif_warn_msg">
+        <item quantity="zero">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
         <item quantity="one">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
         <item quantity="two">متبقي دقيقتان من حصتك اليومية في %2$s.</item>
         <item quantity="few">متبقي %1$d دقائق من حصتك اليومية في %2$s.</item>
@@ -2102,6 +2103,7 @@
     <string name="app_sheet_shield_waqfa_active">وَقْفَة: مفعّل لهذا التطبيق</string>
     <string name="app_sheet_shield_waqfa_inactive">وَقْفَة: غير مشمول</string>
     <plurals name="app_sheet_shield_page_active">
+        <item quantity="zero">درع الصفحات: لا توجد صفحات محجوبة</item>
         <item quantity="one">درع الصفحات: صفحة واحدة محجوبة</item>
         <item quantity="two">درع الصفحات: صفحتان محجوبتان</item>
         <item quantity="few">درع الصفحات: %1$d صفحات محجوبة</item>
@@ -2116,5 +2118,5 @@
     <string name="toast_quick_unsuspend_blocked_by_timer">لا يمكن فك التجميد يدوياً بعد نفاد الوقت المتاح اليوم</string>
     <string name="toast_quick_unsuspend_blocked_by_lease">التطبيق مجمّد مؤقتاً بواسطة درع نشط حالياً</string>
     <string name="waqfa_daily_timer_remaining_hint">الوقت المتاح اليوم: متبقي %1$d د من %2$d د</string>
-    <string name="waqfa_daily_timer_exhausted_hint">الوقت المتاح اليوم: أقل من دقيقة (%1$d د حد يومي)</string>
+    <string name="waqfa_daily_timer_exhausted_hint">الوقت المتاح اليوم: انتهت الحصة (%1$d د حد يومي)</string>
 </resources>

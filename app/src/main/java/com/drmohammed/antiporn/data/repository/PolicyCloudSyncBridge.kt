@@ -377,7 +377,7 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.selfControlPageShieldAllowed != current.selfControlPageShieldAllowed ||
             cloudPolicy.wordShieldConfig != current.wordShieldConfig ||
             cloudPolicy.selfControlWordShieldAllowed != current.selfControlWordShieldAllowed ||
-            com.drmohammed.antiporn.core.model.AppTimerPolicyCodec.hasSupervisoryDiff(cloudPolicy.appTimerConfig, current.appTimerConfig) ||
+            isAppTimerSupervisoryDiff(cloudPolicy, current) ||
             cloudPolicy.selfControlFortressesAllowed != current.selfControlFortressesAllowed ||
             cloudPolicy.selfControlFortressUnlockAllowed != current.selfControlFortressUnlockAllowed ||
             cloudPolicy.selfControlOtherSettingsAllowed != current.selfControlOtherSettingsAllowed ||
@@ -386,6 +386,17 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.remoteModeUnlockRequestedAt != current.remoteModeUnlockRequestedAt ||
             cloudPolicy.remoteSelfControlResetRequestedAt != current.remoteSelfControlResetRequestedAt ||
             cloudPolicy.remoteTeardownRequestedAt != current.remoteTeardownRequestedAt
+    }
+
+    private fun isAppTimerSupervisoryDiff(cloudPolicy: DevicePolicyBundle, current: DevicePolicyBundle): Boolean {
+        if (cloudPolicy.appTimerConfig.normalized() == current.appTimerConfig.normalized()) return false
+        val isNotReset = cloudPolicy.remoteSelfControlResetRequestedAt == current.remoteSelfControlResetRequestedAt
+        val allowWardSelfTimers = isNotReset &&
+            current.isSelfControlAllowed &&
+            current.selfControlAppsAllowed &&
+            cloudPolicy.version <= current.version &&
+            cloudPolicy.appTimerConfig.guardianFloorLimitsMinutes == current.appTimerConfig.guardianFloorLimitsMinutes
+        return !allowWardSelfTimers
     }
 
     private fun isFortressSupervisoryDiff(cloudPolicy: DevicePolicyBundle, current: DevicePolicyBundle): Boolean {
@@ -477,7 +488,11 @@ internal class PolicyCloudSyncBridge(
                 Timber.tag(TAG).w("Failed writing policy acknowledgment: ${e.message}")
             }
             val canSyncReconciledToCloud = !enforcedPolicy.isSupervised ||
-                (enforcedPolicy.isSelfControlAllowed && enforcedPolicy.selfControlCurfewAllowed) ||
+                (enforcedPolicy.isSelfControlAllowed && (
+                    enforcedPolicy.selfControlCurfewAllowed ||
+                    enforcedPolicy.selfControlAppsAllowed ||
+                    enforcedPolicy.selfControlFortressesAllowed
+                )) ||
                 isTransitionToSupervised
             if (wasReconciled && canSyncReconciledToCloud) {
                 try {

@@ -47,7 +47,7 @@ internal object AppTimerSessionFlusher {
         policy: DevicePolicyBundle,
         nowEpoch: Long,
         nowElapsed: Long,
-        gapSyncer: (Set<String>, Long, Long) -> Unit
+        gapSyncer: (Set<String>, Long, Long, String?) -> Unit
     ) {
         val active = sessionStore.getActiveSession() ?: return
         val curBoot = sessionStore.resolveCurrentBootCount()
@@ -56,7 +56,7 @@ internal object AppTimerSessionFlusher {
         if (rebooted) {
             AppTimerAlarmScheduler.cancelMilestoneAlarm(context)
             sessionStore.clearActiveSessionSync()
-            gapSyncer(policy.appTimerConfig.dailyLimitsMinutes.keys, active.startEpochMs, nowEpoch)
+            gapSyncer(policy.appTimerConfig.dailyLimitsMinutes.keys, active.startEpochMs, nowEpoch, active.packageName)
         }
     }
 
@@ -82,12 +82,34 @@ internal object AppTimerSessionFlusher {
 
         val active = sessionStore.getActiveSession()
         if (active != null && active.dayKey != currentDay) {
-            val prevMidnight = AppTimerDateBoundaryHelper.nextMidnightEpochMs(context, active.startEpochMs)
-            val elapsedTotal = if (nowElapsed >= active.startElapsedMs) nowElapsed - active.startElapsedMs else 0L
-            val epochCap = maxOf(0L, prevMidnight - active.startEpochMs)
-            val preMidnightSlice = minOf(elapsedTotal, epochCap).coerceAtMost(MAX_SINGLE_SESSION_DELTA_MS)
-            if (preMidnightSlice > 0L) {
-                repository.addUsedMillisBlocking(active.dayKey, active.packageName, preMidnightSlice, nowEpoch)
+            val curBoot = sessionStore.resolveCurrentBootCount()
+            val sameBoot = active.bootCount == -1 || curBoot == -1 || active.bootCount == curBoot
+            val elapsedTotal = if (sameBoot && nowElapsed >= active.startElapsedMs) {
+                nowElapsed - active.startElapsedMs
+            } else {
+                0L
+            }
+            var remainingElapsed = elapsedTotal
+            var cursorEpoch = active.startEpochMs
+            while (remainingElapsed > 0L) {
+                val sliceDayKey = AppTimerDateBoundaryHelper.currentDateKey(context, cursorEpoch)
+                val nextMidnight = AppTimerDateBoundaryHelper.nextMidnightEpochMs(context, cursorEpoch)
+                val spanToMidnight = maxOf(0L, nextMidnight - cursorEpoch)
+                val slice = minOf(remainingElapsed, spanToMidnight).coerceAtMost(MAX_SINGLE_SESSION_DELTA_MS)
+                if (slice > 0L) {
+                    repository.addUsedMillisBlocking(sliceDayKey, active.packageName, slice, nowEpoch)
+                }
+                remainingElapsed -= minOf(remainingElapsed, spanToMidnight)
+                if (sliceDayKey == currentDay || nextMidnight <= cursorEpoch) {
+                    if (remainingElapsed > 0L && sliceDayKey == currentDay) {
+                        val extra = remainingElapsed.coerceAtMost(MAX_SINGLE_SESSION_DELTA_MS)
+                        if (extra > 0L) {
+                            repository.addUsedMillisBlocking(currentDay, active.packageName, extra, nowEpoch)
+                        }
+                    }
+                    break
+                }
+                cursorEpoch = nextMidnight
             }
             sessionStore.saveActiveSessionSync(
                 active.copy(dayKey = currentDay, startElapsedMs = nowElapsed, startEpochMs = nowEpoch)

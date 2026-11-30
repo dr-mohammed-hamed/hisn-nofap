@@ -84,21 +84,32 @@
                 tools:text="com.android.chrome" />
 
             <!-- Compact Status & Quota Badges -->
-            <LinearLayout
+            <androidx.constraintlayout.widget.ConstraintLayout
                 android:id="@+id/layoutStatusBadges"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
                 android:visibility="gone"
                 tools:visibility="visible">
+
+                <androidx.constraintlayout.helper.widget.Flow
+                    android:id="@+id/flowStatusBadges"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    app:constraint_referenced_ids="tvFreezeStatusBadge,tvTimerStatusBadge,tvShieldsBadge"
+                    app:flow_horizontalBias="0"
+                    app:flow_horizontalGap="6dp"
+                    app:flow_horizontalStyle="packed"
+                    app:flow_verticalGap="4dp"
+                    app:flow_wrapMode="chain"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toTopOf="parent" />
 
                 <TextView
                     android:id="@+id/tvFreezeStatusBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_shield_status_badge_red"
                     android:maxLines="1"
                     android:textColor="@color/status_red"
@@ -112,7 +123,6 @@
                     android:id="@+id/tvTimerStatusBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_app_badge_green"
                     android:maxLines="1"
                     android:textColor="@color/status_green"
@@ -134,7 +144,7 @@
                     android:visibility="gone"
                     tools:text="وَقْفَة • متاح ليلاً"
                     tools:visibility="visible" />
-            </LinearLayout>
+            </androidx.constraintlayout.widget.ConstraintLayout>
 
             <TextView
                 android:id="@+id/tvCardHint"

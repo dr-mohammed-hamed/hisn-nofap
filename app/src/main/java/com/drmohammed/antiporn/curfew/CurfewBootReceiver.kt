@@ -48,8 +48,11 @@ class CurfewBootReceiver : BroadcastReceiver() {
         }
 
         val pendingResult = goAsync()
+        val scope = (appContext as? com.drmohammed.antiporn.AntiPornApplication)?.applicationScope
+            ?: CoroutineScope(Dispatchers.IO)
 
-        CoroutineScope(Dispatchers.IO).launch {
+        try {
+            scope.launch {
             try {
                 if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
                     Timber.tag(TAG).i("Aborting broadcast $action in worker coroutine because teardown is in progress")
@@ -94,6 +97,10 @@ class CurfewBootReceiver : BroadcastReceiver() {
             } finally {
                 pendingResult.finish()
             }
+            }
+        } catch (t: Throwable) {
+            Timber.tag(TAG).e(t, "Failed to launch coroutine for system lifecycle action: $action")
+            pendingResult.finish()
         }
     }
 

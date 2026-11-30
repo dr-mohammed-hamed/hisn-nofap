@@ -104,7 +104,15 @@ object AppTimerPolicySanitizer {
             merged[pkg] = if (existing != null) minOf(existing, guardianMin) else guardianMin
         }
 
-        if (merged == cloudCfg.dailyLimitsMinutes) return null
-        return cloudCfg.copy(dailyLimitsMinutes = merged).normalized()
+        val mergedIsEnabled = cloudCfg.isEnabled || (currentCfg.isEnabled && merged.isNotEmpty())
+        val mergedWarn5 = cloudCfg.warnAt5Minutes || (currentCfg.warnAt5Minutes && merged.isNotEmpty())
+        val mergedWarn1 = cloudCfg.warnAt1Minute || (currentCfg.warnAt1Minute && merged.isNotEmpty())
+        val preserved = cloudCfg.copy(
+            isEnabled = mergedIsEnabled,
+            dailyLimitsMinutes = merged,
+            warnAt5Minutes = mergedWarn5,
+            warnAt1Minute = mergedWarn1
+        ).normalized()
+        return if (preserved == cloudCfg) null else preserved
     }
 }

@@ -57,7 +57,8 @@ object AppTimerUsageStatsSyncer {
         sessionStore: AppTimerActiveSessionStore,
         limitedPackages: Set<String>,
         fromEpochMs: Long,
-        toEpochMs: Long
+        toEpochMs: Long,
+        initialActivePackage: String? = null
     ): Set<String> {
         if (limitedPackages.isEmpty() || toEpochMs <= fromEpochMs) return emptySet()
         if (!hasUsageStatsPermission(context)) return emptySet()
@@ -68,15 +69,21 @@ object AppTimerUsageStatsSyncer {
         val usageManager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
             ?: return emptySet()
 
+        val trustedNow = AppTimerDateBoundaryHelper.currentEpochMs(context)
+        val systemNow = System.currentTimeMillis()
+        val offset = systemNow - trustedNow
+        val sysFrom = cursorStart + offset
+        val sysTo = toEpochMs + offset
+
         val eventsList = mutableListOf<RawUsageEvent>()
         try {
-            val events = usageManager.queryEvents(cursorStart, toEpochMs)
+            val events = usageManager.queryEvents(sysFrom, sysTo)
             val reusable = UsageEvents.Event()
             while (events.hasNextEvent()) {
                 events.getNextEvent(reusable)
                 val pkg = reusable.packageName ?: continue
                 val normalizedType = normalizeEventType(reusable.eventType) ?: continue
-                eventsList.add(RawUsageEvent(pkg, normalizedType, reusable.timeStamp))
+                eventsList.add(RawUsageEvent(pkg, normalizedType, reusable.timeStamp - offset))
             }
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "queryEvents failed during gap reconciliation")
@@ -89,7 +96,8 @@ object AppTimerUsageStatsSyncer {
             windowStartMs = cursorStart,
             windowEndMs = toEpochMs,
             dayKeyResolver = { epochMs -> AppTimerDateBoundaryHelper.currentDateKey(context, epochMs) },
-            nextMidnightResolver = { epochMs -> AppTimerDateBoundaryHelper.nextMidnightEpochMs(context, epochMs) }
+            nextMidnightResolver = { epochMs -> AppTimerDateBoundaryHelper.nextMidnightEpochMs(context, epochMs) },
+            initialActivePackage = initialActivePackage
         )
 
         val touchedPackages = linkedSetOf<String>()
@@ -121,12 +129,18 @@ object AppTimerUsageStatsSyncer {
         windowStartMs: Long,
         windowEndMs: Long,
         dayKeyResolver: (Long) -> String,
-        nextMidnightResolver: (Long) -> Long
+        nextMidnightResolver: (Long) -> Long,
+        initialActivePackage: String? = null
     ): Map<String, Map<String, Long>> {
         if (windowEndMs <= windowStartMs || events.isEmpty() || limitedPackages.isEmpty()) {
             return emptyMap()
         }
         val activeStarts = mutableMapOf<String, Long>()
+        val activeCounts = mutableMapOf<String, Int>()
+        if (initialActivePackage != null && initialActivePackage in limitedPackages) {
+            activeStarts[initialActivePackage] = windowStartMs
+            activeCounts[initialActivePackage] = 1
+        }
         val result = linkedMapOf<String, MutableMap<String, Long>>()
 
         fun recordSlice(pkg: String, startMs: Long, endMs: Long) {
@@ -150,18 +164,29 @@ object AppTimerUsageStatsSyncer {
             val clampedTime = event.timeStampMs.coerceIn(windowStartMs, windowEndMs)
             when (event.eventType) {
                 TYPE_FOREGROUND -> {
-                    if (event.packageName in limitedPackages && event.packageName !in activeStarts) {
-                        activeStarts[event.packageName] = clampedTime
+                    if (event.packageName in limitedPackages) {
+                        val prevCount = activeCounts[event.packageName] ?: 0
+                        activeCounts[event.packageName] = prevCount + 1
+                        if (prevCount == 0) {
+                            activeStarts[event.packageName] = clampedTime
+                        }
                     }
                 }
                 TYPE_BACKGROUND -> {
-                    activeStarts.remove(event.packageName)?.let { start ->
-                        recordSlice(event.packageName, start, clampedTime)
+                    val prevCount = activeCounts[event.packageName] ?: 0
+                    if (prevCount > 1) {
+                        activeCounts[event.packageName] = prevCount - 1
+                    } else if (prevCount == 1) {
+                        activeCounts.remove(event.packageName)
+                        activeStarts.remove(event.packageName)?.let { start ->
+                            recordSlice(event.packageName, start, clampedTime)
+                        }
                     }
                 }
                 TYPE_SCREEN_NON_INTERACTIVE, TYPE_SHUTDOWN -> {
                     val snapshot = activeStarts.entries.toList()
                     activeStarts.clear()
+                    activeCounts.clear()
                     for ((pkg, start) in snapshot) {
                         recordSlice(pkg, start, clampedTime)
                     }

@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import android.provider.Settings
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.edit
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
 
 /**
@@ -16,6 +19,9 @@ class AppTimerActiveSessionStore(context: Context) {
     private val appContext = context.applicationContext ?: context
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private val _trackedDayKeyFlow = MutableStateFlow<String?>(getLastTrackedDayKey())
+    val trackedDayKeyFlow: StateFlow<String?> = _trackedDayKeyFlow.asStateFlow()
 
     @VisibleForTesting
     @Volatile
@@ -39,6 +45,7 @@ class AppTimerActiveSessionStore(context: Context) {
             putInt(KEY_ACTIVE_BOOT_COUNT, session.bootCount)
             putString(KEY_LAST_TRACKED_DAY_KEY, session.dayKey)
         }
+        _trackedDayKeyFlow.value = session.dayKey
     }
 
     fun getActiveSession(): ActiveTimerSession? {
@@ -67,6 +74,7 @@ class AppTimerActiveSessionStore(context: Context) {
 
     fun setLastTrackedDayKeySync(dayKey: String) {
         prefs.edit(commit = true) { putString(KEY_LAST_TRACKED_DAY_KEY, dayKey) }
+        _trackedDayKeyFlow.value = dayKey
     }
 
     fun getLastUsageCursorEpochMs(): Long = prefs.getLong(KEY_USAGE_CURSOR_EPOCH_MS, 0L)
@@ -97,8 +105,21 @@ class AppTimerActiveSessionStore(context: Context) {
         }
     }
 
+    fun computeLiveDeltaMs(
+        session: ActiveTimerSession?,
+        packageName: String,
+        dayKey: String,
+        nowElapsedMs: Long
+    ): Long {
+        if (session == null || session.packageName != packageName || session.dayKey != dayKey) return 0L
+        val currentBoot = resolveCurrentBootCount()
+        if (session.bootCount != -1 && currentBoot != -1 && session.bootCount != currentBoot) return 0L
+        return if (nowElapsedMs >= session.startElapsedMs) nowElapsedMs - session.startElapsedMs else 0L
+    }
+
     fun clearAllSync() {
         prefs.edit(commit = true) { clear() }
+        _trackedDayKeyFlow.value = null
     }
 
     companion object {

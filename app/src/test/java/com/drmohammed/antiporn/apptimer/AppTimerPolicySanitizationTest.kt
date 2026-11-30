@@ -113,4 +113,43 @@ class AppTimerPolicySanitizationTest {
         assertEquals(original.appTimerConfig, fromMap.appTimerConfig)
         assertEquals(original.appTimerConfig, fromJson?.appTimerConfig)
     }
+
+    @Test
+    fun preserveWardTimersOnEqualVersion_preservesIsEnabledAndWarningsWhenGuardianDisabled() {
+        val current = DevicePolicyBundle.defaultPolicy().copy(
+            version = 5L,
+            isSupervised = true,
+            isSelfControlAllowed = true,
+            selfControlAppsAllowed = true,
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                dailyLimitsMinutes = mapOf("com.reddit" to 20),
+                guardianFloorLimitsMinutes = emptyMap(),
+                warnAt5Minutes = true,
+                warnAt1Minute = true
+            )
+        )
+        val cloudFromGuardian = current.copy(
+            version = 5L,
+            appTimerConfig = AppTimerConfig(
+                isEnabled = false,
+                dailyLimitsMinutes = emptyMap(),
+                guardianFloorLimitsMinutes = emptyMap(),
+                warnAt5Minutes = false,
+                warnAt1Minute = false
+            )
+        )
+
+        val preserved = AppTimerPolicySanitizer.preserveWardTimersOnEqualVersion(
+            current = current,
+            effectiveCloudPolicy = cloudFromGuardian,
+            candidateCloudVersion = 5L,
+            isFromGuardian = true
+        )
+
+        assertEquals(true, preserved?.isEnabled)
+        assertEquals(true, preserved?.warnAt5Minutes)
+        assertEquals(true, preserved?.warnAt1Minute)
+        assertEquals(mapOf("com.reddit" to 20), preserved?.dailyLimitsMinutes)
+    }
 }

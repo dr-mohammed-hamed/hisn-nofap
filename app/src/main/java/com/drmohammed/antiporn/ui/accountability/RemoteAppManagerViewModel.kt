@@ -155,6 +155,10 @@ class RemoteAppManagerViewModel(
         _uiState.update { it.copy(lockNewInstallsUntilApproved = enabled) }
     }
 
+    fun mergeSubScreenPolicyResult(updatedPolicy: DevicePolicyBundle) {
+        _uiState.update { RemoteAppManagerStateReducer.mergeSubScreenPolicyResult(it, updatedPolicy, aggregator) }
+    }
+
     fun executeQuickUnsuspend(overview: ManagedAppOverview) {
         val dto = _uiState.value.allApps.firstOrNull { it.packageName == overview.packageName }
             ?: InstalledAppDto(
@@ -246,6 +250,12 @@ class RemoteAppManagerViewModel(
                             _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.toast_app_manager_saved))
                             _events.send(RemoteAppManagerEvent.SaveSuccess)
                         }
+                        is SaveChangesOutcome.PartialApprovalFailure -> {
+                            _uiState.update {
+                                RemoteAppManagerStateReducer.applyPolicyBaselines(it.copy(isSaving = false), result.updatedPolicy, aggregator)
+                            }
+                            _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.toast_app_manager_save_failed, isLong = true))
+                        }
                         SaveChangesOutcome.PartialOrFailed -> {
                             _uiState.update { it.copy(isSaving = false) }
                             _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.toast_app_manager_save_failed, isLong = true))
@@ -272,7 +282,14 @@ class RemoteAppManagerViewModel(
             is QuickUnsuspendOutcome.SuccessLocal -> {
                 _uiState.update { current ->
                     val updatedApps = current.allApps.map { if (it.packageName == pkg) it.copy(isSuspended = false) else it }
-                    RemoteAppManagerStateReducer.recomputeDerived(current.copy(allApps = updatedApps), aggregator)
+                    RemoteAppManagerStateReducer.recomputeDerived(
+                        current.copy(
+                            allApps = updatedApps,
+                            localPendingApprovalPkgs = current.localPendingApprovalPkgs - pkg,
+                            localRejectedApprovalPkgs = current.localRejectedApprovalPkgs - pkg
+                        ),
+                        aggregator
+                    )
                 }
                 _events.send(RemoteAppManagerEvent.ShowToastString(context.getString(R.string.toast_quick_unsuspend_local_success, displayName)))
             }

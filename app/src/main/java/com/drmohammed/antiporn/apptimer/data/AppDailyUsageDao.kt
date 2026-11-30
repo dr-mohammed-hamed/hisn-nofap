@@ -89,6 +89,34 @@ interface AppDailyUsageDao {
         )
     }
 
+    /**
+     * Synchronously resets milestone/freeze alert flags when a daily limit is raised.
+     */
+    @Transaction
+    fun resetAlertFlagsBlocking(
+        dateKey: String,
+        packageName: String,
+        clearWarn5m: Boolean,
+        clearWarn1m: Boolean,
+        clearFrozen: Boolean,
+        updatedEpochMs: Long
+    ) {
+        val existing = getUsageForPackageBlocking(dateKey, packageName) ?: return
+        val newWarn5m = if (clearWarn5m) false else existing.warned5m
+        val newWarn1m = if (clearWarn1m) false else existing.warned1m
+        val newFrozen = if (clearFrozen) false else existing.limitFrozenNotified
+        if (newWarn5m != existing.warned5m || newWarn1m != existing.warned1m || newFrozen != existing.limitFrozenNotified) {
+            upsertUsageBlocking(
+                existing.copy(
+                    lastUpdatedEpochMs = updatedEpochMs,
+                    warned5m = newWarn5m,
+                    warned1m = newWarn1m,
+                    limitFrozenNotified = newFrozen
+                )
+            )
+        }
+    }
+
     @Query("DELETE FROM app_daily_usage WHERE date_key < :cutoffDateKey")
     fun deleteOlderThanBlocking(cutoffDateKey: String): Int
 

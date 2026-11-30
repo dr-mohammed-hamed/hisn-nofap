@@ -95,7 +95,8 @@ class ManagedAppStateAggregator {
                 !AppPolicyRegistry.isPermanentlyBlacklisted(pkg) &&
                 activeOwners.isEmpty() &&
                 !isTimerExhausted &&
-                !isRejected
+                (!isRejected || !input.isLocalMode || !policy.isSupervised ||
+                    (policy.isSelfControlAllowed && policy.selfControlAppsAllowed))
 
             val isAiConfigured = (pkg in input.draftCustomAiScan || AiExemptionRegistry.isTarget(pkg)) &&
                 pkg !in input.draftExcludedAiScan
@@ -168,7 +169,7 @@ class ManagedAppStateAggregator {
                 .filter { !it.isExpired(input.nowEpochMs) }
             if (leases.isEmpty()) return emptyList<String>() to null
             val owners = leases.map { it.ownerShieldId }.distinct()
-            val endMs = leases.minOfOrNull { it.freezeEndEpochMs }
+            val endMs = leases.maxOfOrNull { it.freezeEndEpochMs }
             return owners to endMs
         }
         val owners = app.activeFreezeOwners.filter { it.isNotBlank() }.distinct()

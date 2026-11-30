@@ -12,7 +12,9 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.testing.FakeTestApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +45,7 @@ class AppTimerCoordinatorTest {
     private val scheduledMilestones = mutableListOf<Triple<String, String, Long>>() // pkg, milestone, delayMs
     private var milestoneCancelledCount = 0
     private var lastMidnightAlarmEpoch: Long? = null
+    private var midnightScheduleCount = 0
     private val warningAlerts = mutableListOf<Pair<String, Int>>()
     private val frozenAlerts = mutableListOf<Pair<String, Int>>()
     private var navigatedHomeCount = 0
@@ -62,6 +65,7 @@ class AppTimerCoordinatorTest {
         scheduledMilestones.clear()
         milestoneCancelledCount = 0
         lastMidnightAlarmEpoch = null
+        midnightScheduleCount = 0
         warningAlerts.clear()
         frozenAlerts.clear()
         navigatedHomeCount = 0
@@ -72,7 +76,10 @@ class AppTimerCoordinatorTest {
             scheduledMilestones.add(Triple(pkg, milestone, delay))
         }
         AppTimerAlarmScheduler.cancelMilestoneOverride = { milestoneCancelledCount++ }
-        AppTimerAlarmScheduler.scheduleMidnightOverride = { epoch -> lastMidnightAlarmEpoch = epoch }
+        AppTimerAlarmScheduler.scheduleMidnightOverride = { epoch ->
+            lastMidnightAlarmEpoch = epoch
+            midnightScheduleCount++
+        }
         AppTimerAlarmScheduler.cancelMidnightOverride = { lastMidnightAlarmEpoch = null }
 
         repository = AppTimerRepository(context, dao, sessionStore).apply {
@@ -94,7 +101,7 @@ class AppTimerCoordinatorTest {
             notifyFrozenProvider = { pkg, _, mins, _ -> frozenAlerts.add(pkg to mins) }
             navigateHomeProvider = { navigatedHomeCount++ }
             inventorySyncProvider = {}
-            gapSyncProvider = { _, _, _ -> emptySet() }
+            gapSyncProvider = { _, _, _, _ -> emptySet() }
             usageAccessGrantedChecker = { true }
         }
     }
@@ -211,14 +218,17 @@ class AppTimerCoordinatorTest {
         coordinator.onForegroundChangedSync(pkg)
         assertNotNull(sessionStore.getActiveSession())
 
-        // Roll forward 6 minutes into 2026-11-30 00:01 -> 5m belongs to Nov 29, 0m carried into Nov 30
+        // Roll forward 6 minutes into 2026-11-30 00:01 -> 5m belongs to Nov 29, 1m carried into Nov 30
         nowEpochMs += 6 * 60_000L
         nowElapsedMs += 6 * 60_000L
+        scheduledMilestones.clear()
         coordinator.onMidnightResetFired()
 
         assertFalse("Yesterday's timer freeze must lift on midnight rollover", frozenPackages.contains("com.frozen.yesterday"))
         assertEquals(5 * 60_000L, dao.getUsageForPackageBlocking("2026-11-29", pkg)?.usedMillis)
+        assertEquals(60_000L, dao.getUsageForPackageBlocking("2026-11-30", pkg)?.usedMillis)
         assertEquals("2026-11-30", sessionStore.getActiveSession()?.dayKey)
+        assertTrue(scheduledMilestones.any { it.first == pkg && it.second == AppTimerAlarmScheduler.MILESTONE_WARN_5M })
     }
 
     @Test
@@ -239,6 +249,101 @@ class AppTimerCoordinatorTest {
         // Split-screen/PiP: non-limited browser focused, limited app visible in adjacent window -> tracks limited!
         coordinator.onForegroundChangedSync(nonLimited, visiblePackages = setOf(nonLimited, limited))
         assertEquals(limited, sessionStore.getActiveSession()?.packageName)
+    }
+
+    @Test
+    fun sameAppWindowEvents_doNotRescheduleAlarmAndSubtractLiveDelta() {
+        val yt = "com.google.android.youtube"
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(isEnabled = true, dailyLimitsMinutes = mapOf(yt to 10))
+        )
+
+        coordinator.onForegroundChangedSync(yt)
+        assertEquals(1, scheduledMilestones.size)
+
+        // Repeated window event for same app within same boot -> must NOT reschedule alarm
+        nowEpochMs += 2 * 60_000L
+        nowElapsedMs += 2 * 60_000L
+        coordinator.onForegroundChangedSync(yt)
+        assertEquals(1, scheduledMilestones.size)
+
+        // Advance past remaining 8m -> liveDelta exhausts quota -> freezes immediately on foreground event
+        nowEpochMs += 9 * 60_000L
+        nowElapsedMs += 9 * 60_000L
+        coordinator.onForegroundChangedSync(yt)
+        assertTrue(frozenPackages.contains(yt))
+        assertNull(sessionStore.getActiveSession())
+    }
+
+    @Test
+    fun policyUpdate_closesUnlistedSession_startsVisibleLimitedApp_andResetsAlertFlags() {
+        val yt = "com.google.android.youtube"
+        val ig = "com.instagram.android"
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(isEnabled = true, dailyLimitsMinutes = mapOf(yt to 10))
+        )
+        coordinator.onForegroundChangedSync(yt, visiblePackages = setOf(yt, ig))
+        assertEquals(yt, sessionStore.getActiveSession()?.packageName)
+
+        // Remove yt from limits, add ig -> closes yt, starts ig immediately
+        val switchedPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(isEnabled = true, dailyLimitsMinutes = mapOf(ig to 15))
+        )
+        currentPolicy = switchedPolicy
+        coordinator.onPolicyUpdatedSync(switchedPolicy)
+        assertEquals(ig, sessionStore.getActiveSession()?.packageName)
+
+        // Raise limit on yt after it was warned/frozen -> flags reset
+        dao.upsertUsageBlocking(
+            AppDailyUsageEntity("2026-11-29", yt, 10 * 60_000L, nowEpochMs, warned5m = true, warned1m = true, limitFrozenNotified = true)
+        )
+        val raisedPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(isEnabled = true, dailyLimitsMinutes = mapOf(yt to 25, ig to 15))
+        )
+        currentPolicy = raisedPolicy
+        coordinator.onPolicyUpdatedSync(raisedPolicy)
+        val updatedYt = dao.getUsageForPackageBlocking("2026-11-29", yt)
+        assertFalse(updatedYt?.warned5m == true)
+        assertFalse(updatedYt?.warned1m == true)
+        assertFalse(updatedYt?.limitFrozenNotified == true)
+    }
+
+    @Test
+    fun splitScreenResumeAndFreeze_usesVisiblePackagesAndDeduplicatesMidnightAlarm() {
+        val yt = "com.google.android.youtube"
+        val browser = "com.android.chrome"
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(isEnabled = true, dailyLimitsMinutes = mapOf(yt to 1))
+        )
+        coordinator.onForegroundChangedSync(browser, visiblePackages = setOf(browser, yt))
+        val schedulesAfterFirst = midnightScheduleCount
+        assertEquals(1, schedulesAfterFirst)
+
+        // Screen off -> screen on -> resumes yt from lastObservedVisiblePackages without redundant midnight reschedule
+        coordinator.onScreenStateChangedSync(false)
+        coordinator.onScreenStateChangedSync(true)
+        assertEquals(yt, sessionStore.getActiveSession()?.packageName)
+        assertEquals(schedulesAfterFirst, midnightScheduleCount)
+
+        // Exhaust quota -> navigates home because yt is in lastObservedVisiblePackages
+        nowEpochMs += 60_000L
+        nowElapsedMs += 60_000L
+        coordinator.onAlarmMilestoneFired(yt, "2026-11-29", AppTimerAlarmScheduler.MILESTONE_EXHAUSTED)
+        assertTrue(frozenPackages.contains(yt))
+        assertEquals(1, navigatedHomeCount)
+    }
+
+    @Test
+    fun observeUsageMapForToday_switchesReactivelyOnDayRollover() = runBlocking {
+        val pkg = "com.google.android.youtube"
+        dao.addUsedMillisAtomic("2026-11-29", pkg, 30_000L, nowEpochMs)
+        dao.addUsedMillisAtomic("2026-11-30", pkg, 5_000L, nowEpochMs)
+        sessionStore.setLastTrackedDayKeySync("2026-11-29")
+
+        assertEquals(30_000L, repository.observeUsageMapForToday().first()[pkg]?.usedMillis)
+
+        sessionStore.setLastTrackedDayKeySync("2026-11-30")
+        assertEquals(5_000L, repository.observeUsageMapForToday().first()[pkg]?.usedMillis)
     }
 
     private class FakeAppDailyUsageDao : AppDailyUsageDao {

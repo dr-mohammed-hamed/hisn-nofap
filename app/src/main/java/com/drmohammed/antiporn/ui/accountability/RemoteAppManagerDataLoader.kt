@@ -9,12 +9,14 @@ import com.drmohammed.antiporn.apptimer.time.AppTimerDateBoundaryHelper
 import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
 import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.data.repository.AppInventoryManager
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -123,13 +125,19 @@ class RemoteAppManagerDataLoader(
         val inventoryDoc = fetchDocWithCacheFallback(firestore, "inventories", wardId)
         val sortedApps = parseAndSortInventory(inventoryDoc, policy)
         val todayKey = AppTimerDateBoundaryHelper.currentDateKey(context)
+        val curfewTargets = if (policy.wardIsCurfewActiveNow) {
+            resolveRemoteCurfewTargetPackages(sortedApps, policy)
+        } else {
+            emptySet()
+        }
 
         return RemoteSnapshotResult.Success(
             LoadedAppManagerSnapshot(
                 policy = policy,
                 apps = sortedApps,
                 todayDateKey = todayKey,
-                isCurfewActiveNow = policy.wardIsCurfewActiveNow
+                isCurfewActiveNow = policy.wardIsCurfewActiveNow,
+                curfewTargetPkgs = curfewTargets
             )
         )
     }
@@ -212,5 +220,33 @@ class RemoteAppManagerDataLoader(
 
     companion object {
         private const val TAG = "AntiPorn_AppMgrLoader"
+
+        internal fun resolveRemoteCurfewTargetPackages(
+            apps: List<InstalledAppDto>,
+            policy: DevicePolicyBundle
+        ): Set<String> {
+            val immune = AppPolicyRegistry.getImmunePackages() + AppPolicyRegistry.getSystemCriticalPackages()
+            return when (policy.curfewAppMode) {
+                FortressAppMode.ALLOW_LIST -> {
+                    val allowed = policy.customCurfewWhitelistPackages
+                    apps.asSequence()
+                        .map { it.packageName }
+                        .filter { pkg -> pkg !in immune && pkg !in allowed }
+                        .toSet()
+                }
+                FortressAppMode.BLOCK_LIST -> {
+                    apps.asSequence()
+                        .map { it.packageName }
+                        .filter { pkg ->
+                            pkg !in immune && (
+                                pkg in policy.customCurfewBlacklistPackages ||
+                                    pkg in policy.customBlacklistPackages ||
+                                    AppPolicyRegistry.isRestrictedBrowser(pkg)
+                                )
+                        }
+                        .toSet()
+                }
+            }
+        }
     }
 }

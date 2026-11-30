@@ -27,6 +27,7 @@ sealed interface QuickUnsuspendOutcome {
 
 sealed interface SaveChangesOutcome {
     data class Success(val updatedPolicy: DevicePolicyBundle) : SaveChangesOutcome
+    data class PartialApprovalFailure(val updatedPolicy: DevicePolicyBundle) : SaveChangesOutcome
     object PartialOrFailed : SaveChangesOutcome
 }
 
@@ -92,7 +93,7 @@ class RemoteAppManagerSaveUseCase(
         return if (allResolved) {
             SaveChangesOutcome.Success(updatedPolicy)
         } else {
-            SaveChangesOutcome.PartialOrFailed
+            SaveChangesOutcome.PartialApprovalFailure(updatedPolicy)
         }
     }
 

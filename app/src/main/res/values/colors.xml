@@ -11,7 +11,7 @@
     <color name="shield_hero_stroke">#3326E07F</color>
     <color name="shield_emerald_radiant">#FF26E07F</color>
     <color name="shield_emerald_soft_bg">#1F26E07F</color>
-    <color name="shield_amber_calm">#FFF59E0B</color>
+    <color name="shield_amber_calm">#FFB45309</color>
     <color name="shield_amber_soft_bg">#1FF59E0B</color>
     <color name="shield_amber_subtle">#1FF59E0B</color>
     <color name="shield_hero_desc">#FF94A3B8</color>
@@ -60,13 +60,13 @@
     <color name="md_theme_dark_outline">#FF475569</color>
     <color name="md_theme_dark_outlineVariant">#FF334155</color>
 
-    <!-- Status and Legacy Compatibility Mappings (Tuned to Modern Slate Palette) -->
-    <color name="status_green">#FF10B981</color>
-    <color name="status_green_bg">#1A10B981</color>
-    <color name="status_orange">#FFF59E0B</color>
-    <color name="status_orange_bg">#1AF59E0B</color>
-    <color name="status_red">#FFEF4444</color>
-    <color name="status_red_bg">#1AEF4444</color>
+    <!-- Status and Legacy Compatibility Mappings (WCAG AA >= 4.5:1 on Light Surfaces) -->
+    <color name="status_green">#FF047857</color>
+    <color name="status_green_bg">#1A047857</color>
+    <color name="status_orange">#FFB45309</color>
+    <color name="status_orange_bg">#1AB45309</color>
+    <color name="status_red">#FFB91C1C</color>
+    <color name="status_red_bg">#1AB91C1C</color>
     <color name="badge_neutral_bg">#1A64748B</color>
     <color name="badge_neutral_stroke">#6664748B</color>
     <color name="card_bg">#FFFFFFFF</color>

@@ -64,6 +64,7 @@ object NotificationActionRouter {
 
             NotificationActionType.OPEN_APP_MANAGER -> {
                 val canOpenDirect = SelfControlAccessGateRegistry.isSectionPermitted(context, SelfControlSection.APP_MANAGER) &&
+                    SelfControlAccessGateRegistry.getActiveGate().canAccess(context) &&
                     !SelfControlQrManager.getInstance(context).isQrLockEnabled()
                 val intent = if (canOpenDirect) {
                     Intent(context, RemoteAppManagerActivity::class.java).apply {

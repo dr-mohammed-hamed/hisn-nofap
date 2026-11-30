@@ -77,6 +77,7 @@ internal object AppTimerSystemActions {
         dayKey: String,
         nowEpoch: Long,
         lastObservedForeground: String?,
+        lastObservedVisiblePackages: Set<String> = emptySet(),
         appLabelProvider: (String) -> String,
         freezeAcquireProvider: (String, String, Long) -> Boolean,
         notifyFrozenProvider: (String, String, Int, String) -> Unit,
@@ -90,11 +91,11 @@ internal object AppTimerSystemActions {
         val appName = appLabelProvider(packageName)
         val nextMidnight = AppTimerDateBoundaryHelper.nextMidnightEpochMs(appContext, nowEpoch)
         if (freezeAcquireProvider(packageName, appName, nextMidnight)) {
-            if (repository.getTodayUsageBlocking(packageName)?.limitFrozenNotified != true) {
+            if (repository.getUsageForPackageBlocking(dayKey, packageName)?.limitFrozenNotified != true) {
                 repository.markFrozenNotifiedBlocking(dayKey, packageName, nowEpoch)
                 notifyFrozenProvider(packageName, appName, limitMins, dayKey)
             }
-            if (lastObservedForeground == packageName) {
+            if (lastObservedForeground == packageName || packageName in lastObservedVisiblePackages) {
                 navigateHomeProvider()
             }
             try {

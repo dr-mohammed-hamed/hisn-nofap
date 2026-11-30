@@ -421,10 +421,17 @@ internal class ZeroTrustBaselineHandler(
             val latestByPkg = approvalDao.getPendingApprovalsBlocking().associateBy { it.packageName }
             val safeEntities = entitiesToApprove.filter { entity ->
                 val latest = latestByPkg[entity.packageName]
-                latest == null || latest.isPending
+                (latest == null || latest.isPending) &&
+                    !com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.isTemporarilyFrozen(appContext, entity.packageName)
             }
-            val safeUnhide = packagesToUnhide.filter { latestByPkg[it]?.isRejected != true }
-            val safeUnsuspend = packagesToUnsuspend.filter { latestByPkg[it]?.isRejected != true }
+            val safeUnhide = packagesToUnhide.filter { pkg ->
+                latestByPkg[pkg]?.isRejected != true &&
+                    !com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.isTemporarilyFrozen(appContext, pkg)
+            }
+            val safeUnsuspend = packagesToUnsuspend.filter { pkg ->
+                latestByPkg[pkg]?.isRejected != true &&
+                    !com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.isTemporarilyFrozen(appContext, pkg)
+            }
 
             if (safeEntities.isNotEmpty()) {
                 approvalDao.savePendingApprovalsBlocking(safeEntities)

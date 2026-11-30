@@ -227,4 +227,16 @@ internal object RemoteAppManagerStateReducer {
             aggregator
         )
     }
+
+    fun mergeSubScreenPolicyResult(
+        state: RemoteAppManagerUiState,
+        updatedPolicy: DevicePolicyBundle,
+        aggregator: ManagedAppStateAggregator
+    ): RemoteAppManagerUiState {
+        val mergedCurrent = state.currentPolicy.copy(
+            waqfaConfig = updatedPolicy.waqfaConfig,
+            pageShieldConfig = updatedPolicy.pageShieldConfig
+        )
+        return recomputeDerived(state.copy(currentPolicy = mergedCurrent), aggregator)
+    }
 }

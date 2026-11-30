@@ -228,6 +228,20 @@ object AppFreezeLeaseManager {
         return grouped
     }
 
+    /**
+     * Returns all package names holding a lease for [ownerShieldId], including expired leases
+     * not yet pruned, so shield coordinators can release stale leases on day rollover or policy change.
+     */
+    fun getAllLeasesForShield(context: Context, ownerShieldId: String): List<String> {
+        val appContext = context.applicationContext ?: context
+        return FreezeLeaseStore.getAllLeases(appContext)
+            .asSequence()
+            .filter { it.ownerShieldId == ownerShieldId }
+            .map { it.packageName }
+            .distinct()
+            .toList()
+    }
+
     fun isTemporarilyFrozen(context: Context, packageName: String): Boolean {
         val appContext = context.applicationContext ?: context
         return FreezeLeaseStore.isPackageFrozen(appContext, packageName, nowEpochMs(appContext))

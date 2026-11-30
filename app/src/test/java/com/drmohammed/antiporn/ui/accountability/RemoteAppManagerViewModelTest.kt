@@ -6,6 +6,14 @@ import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.core.model.AppTimerConfig
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.model.InstalledAppDto
+import com.drmohammed.antiporn.data.repository.AppInventoryManager
+import com.drmohammed.antiporn.data.repository.ApprovalRepository
+import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.apptimer.data.AppTimerRepository
+import com.drmohammed.antiporn.fortress.model.FortressAppMode
+import com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy
+import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
+import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -153,5 +161,115 @@ class RemoteAppManagerViewModelTest {
         assertFalse("com.one" in unfrozenState.customBlacklist)
         assertTrue("com.one" in unfrozenState.customCurfewWhitelist)
         assertTrue("com.one" in unfrozenState.curfewVpnBypass)
+    }
+
+    @Test
+    fun `mergeSubScreenPolicyResult updates waqfa and pageShield without wiping unsaved drafts`() {
+        val baseState = RemoteAppManagerUiState(
+            isLocalMode = false,
+            isLoading = false,
+            allApps = listOf(InstalledAppDto("com.yt", "YouTube")),
+            customBlacklist = setOf("com.draft.frozen"),
+            initialBlacklist = emptySet(),
+            appTimersMinutes = mapOf("com.yt" to 25),
+            initialAppTimersMinutes = emptyMap()
+        )
+        val subScreenPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            waqfaConfig = WaqfaConfig(isEnabled = true, targetPackages = setOf("com.yt")),
+            pageShieldConfig = PageShieldConfig(
+                isEnabled = true,
+                appPolicies = mapOf(
+                    "com.yt" to AppPageShieldPolicy("com.yt", enabledPageIds = setOf("shorts", "explore"))
+                )
+            )
+        )
+
+        val merged = RemoteAppManagerStateReducer.mergeSubScreenPolicyResult(baseState, subScreenPolicy, aggregator)
+
+        assertTrue(merged.hasUnsavedChanges)
+        assertEquals(setOf("com.draft.frozen"), merged.customBlacklist)
+        assertEquals(mapOf("com.yt" to 25), merged.appTimersMinutes)
+        val yt = merged.allOverviews.single { it.packageName == "com.yt" }
+        assertTrue(yt.isWaqfaTargeted)
+        assertTrue(yt.hasPageShieldRules)
+        assertEquals(2, yt.pageShieldEnabledCount)
+    }
+
+    @Test
+    fun `applyPolicyBaselines clears unsaved dirty state after partial approval failure`() {
+        val updatedPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            customBlacklistPackages = emptySet()
+        )
+        val dirtyState = RemoteAppManagerUiState(
+            isLocalMode = true,
+            isSaving = true,
+            allApps = listOf(InstalledAppDto("com.app", "App", isSuspended = true)),
+            initialBlacklist = setOf("com.app"),
+            customBlacklist = emptySet()
+        )
+        assertTrue(dirtyState.hasUnsavedChanges)
+
+        val synced = RemoteAppManagerStateReducer.applyPolicyBaselines(
+            dirtyState.copy(isSaving = false),
+            updatedPolicy,
+            aggregator
+        )
+
+        assertFalse(synced.isSaving)
+        assertFalse(synced.hasUnsavedChanges)
+        assertEquals(emptySet<String>(), synced.initialBlacklist)
+    }
+
+    @Test
+    fun `clearing pending and rejected sets updates derived approval state and counts`() {
+        val stateWithPending = RemoteAppManagerStateReducer.recomputeDerived(
+            RemoteAppManagerUiState(
+                isLocalMode = true,
+                isLoading = false,
+                allApps = listOf(InstalledAppDto("com.new.app", "NewApp", isSuspended = true)),
+                localPendingApprovalPkgs = setOf("com.new.app")
+            ),
+            aggregator
+        )
+        assertEquals(1, stateWithPending.filterCounts.newPending)
+        assertTrue(stateWithPending.allOverviews.single().isApprovalPending)
+
+        val cleared = RemoteAppManagerStateReducer.recomputeDerived(
+            stateWithPending.copy(
+                allApps = listOf(InstalledAppDto("com.new.app", "NewApp", isSuspended = false)),
+                localPendingApprovalPkgs = emptySet(),
+                localRejectedApprovalPkgs = emptySet()
+            ),
+            aggregator
+        )
+        assertEquals(0, cleared.filterCounts.newPending)
+        assertFalse(cleared.allOverviews.single().isApprovalPending)
+    }
+
+    @Test
+    fun `resolveRemoteCurfewTargetPackages handles allow list and block list modes`() {
+        val apps = listOf(
+            InstalledAppDto("com.allowed", "Allowed"),
+            InstalledAppDto("com.blocked", "Blocked"),
+            InstalledAppDto("com.curfew.black", "CurfewBlack"),
+            InstalledAppDto("com.android.settings", "Settings")
+        )
+
+        val allowPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            curfewAppMode = FortressAppMode.ALLOW_LIST,
+            customCurfewWhitelistPackages = setOf("com.allowed")
+        )
+        val allowTargets = RemoteAppManagerDataLoader.resolveRemoteCurfewTargetPackages(apps, allowPolicy)
+        assertTrue("com.blocked" in allowTargets)
+        assertFalse("com.allowed" in allowTargets)
+        assertFalse("com.android.settings" in allowTargets)
+
+        val blockPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            curfewAppMode = FortressAppMode.BLOCK_LIST,
+            customCurfewBlacklistPackages = setOf("com.curfew.black"),
+            customBlacklistPackages = setOf("com.blocked")
+        )
+        val blockTargets = RemoteAppManagerDataLoader.resolveRemoteCurfewTargetPackages(apps, blockPolicy)
+        assertEquals(setOf("com.blocked", "com.curfew.black"), blockTargets)
     }
 }
