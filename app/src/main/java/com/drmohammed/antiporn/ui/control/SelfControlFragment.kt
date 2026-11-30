@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -24,6 +25,7 @@ import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
 import com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsActivity
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.curfew.CurfewSettingsActivity
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
@@ -57,6 +59,7 @@ class SelfControlFragment : Fragment() {
     private var lastLockState: Boolean? = null
     private var lastRenderedApprovalsCount: Int? = null
     private var lastTileClickTime = 0L
+    private var lastQuickAddClickTime = 0L
 
     private val subScreenLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -143,6 +146,10 @@ class SelfControlFragment : Fragment() {
         binding.tileWaqfa.alpha = if (isSupervised && !policy.selfControlWaqfaAllowed) 0.45f else 1.0f
         binding.tilePageShield.alpha = if (isSupervised && !policy.selfControlPageShieldAllowed) 0.45f else 1.0f
         binding.tileWordShield.alpha = if (isSupervised && !policy.selfControlWordShieldAllowed) 0.45f else 1.0f
+        val quickAddPermitted = SelfControlAccessGateRegistry.isSectionPermitted(policy, SelfControlSection.WORD_SHIELD)
+        val parentTileDimmed = isSupervised && !policy.selfControlWordShieldAllowed
+        binding.btnQuickAddWord.isEnabled = quickAddPermitted
+        binding.btnQuickAddWord.alpha = if (quickAddPermitted || parentTileDimmed) 1f else 0.45f
         binding.tileOtherSettings.alpha = if (isSupervised && !policy.selfControlOtherSettingsAllowed) 0.45f else 1.0f
 
         val ctx = context?.applicationContext ?: return
@@ -246,6 +253,7 @@ class SelfControlFragment : Fragment() {
         binding.tileWaqfa.setOnClickListener { executeWithQrProtection(TAG_NAV_WAQFA) }
         binding.tilePageShield.setOnClickListener { executeWithQrProtection(TAG_NAV_PAGE_SHIELD) }
         binding.tileWordShield.setOnClickListener { executeWithQrProtection(TAG_NAV_WORD_SHIELD) }
+        binding.btnQuickAddWord.setOnClickListener { launchQuickAddWordDialog() }
         binding.tileOtherSettings.setOnClickListener { executeWithQrProtection(TAG_NAV_OTHER) }
     }
 
@@ -257,6 +265,12 @@ class SelfControlFragment : Fragment() {
             val enabled = bundle.getBoolean(QrExportDialog.RESULT_KEY_ENABLED, false)
             val ctx = context?.applicationContext ?: return@setFragmentResultListener
             syncQrSwitchUi(SelfControlQrManager.getInstance(ctx).isQrLockEnabled() && enabled)
+        }
+
+        childFragmentManager.setFragmentResultListener(REQ_QUICK_ADD_WORD, viewLifecycleOwner) { _, bundle ->
+            if (bundle.getBoolean(TextInputDialogFragment.RESULT_CONFIRMED)) {
+                bundle.getString(TextInputDialogFragment.RESULT_TEXT).orEmpty().let(::performQuickAddWord)
+            }
         }
 
         val allTags = listOf(
@@ -284,6 +298,51 @@ class SelfControlFragment : Fragment() {
                 _binding?.layoutQrActionButtons?.isVisible = false
                 isQrPolicyLoading = false
                 childFragmentManager.showSafely(QrExportDialog.TAG) { QrExportDialog.newInstance() }
+            }
+        }
+    }
+
+    private fun launchQuickAddWordDialog() {
+        val policy = selfControlViewModel.uiState.value.policy
+        if (!SelfControlAccessGateRegistry.isSectionPermitted(policy, SelfControlSection.WORD_SHIELD)) {
+            Toast.makeText(requireContext(), R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastQuickAddClickTime < 600L) return
+        lastQuickAddClickTime = now
+
+        // Deliberately no QR gate here: only the guardian section permission is enforced.
+        childFragmentManager.showSafely(TAG_QUICK_ADD_WORD) {
+            TextInputDialogFragment.newInstance(
+                requestKey = REQ_QUICK_ADD_WORD,
+                titleRes = R.string.word_shield_quick_add_title,
+                messageRes = R.string.word_shield_quick_add_message,
+                hintRes = R.string.word_shield_add_word_hint,
+                positiveRes = R.string.word_shield_add_btn,
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE,
+                singleLine = false,
+                validationMode = TextInputDialogFragment.VALIDATION_NON_BLANK,
+                maxLength = MAX_QUICK_ADD_LENGTH
+            )
+        }
+    }
+
+    private fun performQuickAddWord(raw: String) {
+        val appCtx = context?.applicationContext ?: return
+        selfControlViewModel.quickAddWordShieldWords(raw) { result ->
+            if (!isAdded || _binding == null) return@quickAddWordShieldWords
+            when (result) {
+                is SelfControlViewModel.QuickAddWordResult.Success -> {
+                    Toast.makeText(appCtx, R.string.word_shield_quick_add_success_toast, Toast.LENGTH_SHORT).show()
+                    if (!result.isWordShieldEnabled) {
+                        Toast.makeText(appCtx, R.string.word_shield_quick_add_disabled_toast, Toast.LENGTH_SHORT).show()
+                    }
+                }
+                SelfControlViewModel.QuickAddWordResult.Failed -> {
+                    Toast.makeText(appCtx, R.string.word_shield_quick_add_failed_toast, Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -425,5 +484,8 @@ class SelfControlFragment : Fragment() {
         private const val TAG_NAV_OTHER = "qr_nav_other"
         private const val REQ_REGENERATE_QR_CONFIRM = "req_regenerate_qr_confirm"
         private const val TAG_REGENERATE_QR_CONFIRM = "tag_regenerate_qr_confirm"
+        private const val REQ_QUICK_ADD_WORD = "req_quick_add_word"
+        private const val TAG_QUICK_ADD_WORD = "tag_quick_add_word"
+        private const val MAX_QUICK_ADD_LENGTH = 2000
     }
 }

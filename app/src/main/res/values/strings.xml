@@ -1978,6 +1978,12 @@
     <string name="word_shield_save_btn">حفظ التغييرات</string>
     <string name="word_shield_saved_toast">تم حفظ إعدادات درع الكلمات بنجاح</string>
     <string name="word_shield_save_failed_toast">فشل حفظ إعدادات درع الكلمات</string>
+    <string name="word_shield_quick_add_cd">إضافة كلمة جديدة بسرعة</string>
+    <string name="word_shield_quick_add_title">إضافة كلمة جديدة</string>
+    <string name="word_shield_quick_add_message">ستُضاف الكلمة مباشرة إلى درع الكلمات دون مسح رمز QR.</string>
+    <string name="word_shield_quick_add_success_toast">تمت إضافة الكلمة إلى درع الكلمات</string>
+    <string name="word_shield_quick_add_disabled_toast">تمت الإضافة — فعّل درع الكلمات من إعداداته ليصبح سارياً</string>
+    <string name="word_shield_quick_add_failed_toast">فشل إضافة الكلمة</string>
 
     <!-- Dual-Mode (Allowlist / Blocklist) for Fortresses & Night Curfew -->
     <string name="curfew_picker_title_blocklist">التطبيقات المحظورة</string>

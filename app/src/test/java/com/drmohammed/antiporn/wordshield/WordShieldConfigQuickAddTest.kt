@@ -1,0 +1,115 @@
+package com.drmohammed.antiporn.wordshield
+
+import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
+import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * JVM unit tests for the "quick add" helpers in [WordShieldConfig]
+ * ([WordShieldConfig.parseQuickAddWords], [WordShieldConfig.withQuickAddedWords],
+ * and [WordShieldConfig.containsAllWordsIgnoreCase]).
+ */
+class WordShieldConfigQuickAddTest {
+
+    private fun quickAdd(config: WordShieldConfig, raw: String): WordShieldConfig =
+        config.withQuickAddedWords(raw)
+
+    @Test
+    fun quickAdd_arabicComma_splitsAndAppendsAllWords() {
+        val config = WordShieldConfig(isEnabled = true)
+        val result = quickAdd(config, "كلمة١،كلمة٢،كلمة٣")
+        assertEquals(listOf("كلمة١", "كلمة٢", "كلمة٣"), result.blockedWords)
+    }
+
+    @Test
+    fun quickAdd_englishComma_splitsAndAppendsAllWords() {
+        val config = WordShieldConfig(isEnabled = true)
+        val result = quickAdd(config, "alpha,beta,gamma")
+        assertEquals(listOf("alpha", "beta", "gamma"), result.blockedWords)
+    }
+
+    @Test
+    fun quickAdd_newlinesAndCarriageReturns_splitAndDropEmptySegments() {
+        val config = WordShieldConfig(isEnabled = true)
+        val result = quickAdd(config, "one\ntwo\rthree\r\nfour")
+        assertEquals(listOf("one", "two", "three", "four"), result.blockedWords)
+    }
+
+    @Test
+    fun quickAdd_mixedSeparators_splitOnAllFourDelimiters() {
+        val config = WordShieldConfig(isEnabled = true, blockedWords = listOf("existing"))
+        val result = quickAdd(config, "a,b\nc\rd،e")
+        assertEquals(listOf("existing", "a", "b", "c", "d", "e"), result.blockedWords)
+    }
+
+    @Test
+    fun quickAdd_whitespaceAroundTokens_isTrimmed() {
+        val config = WordShieldConfig(isEnabled = true)
+        val result = quickAdd(config, "  alpha  ,\tbeta\t,\n gamma \n")
+        assertEquals(listOf("alpha", "beta", "gamma"), result.blockedWords)
+    }
+
+    @Test
+    fun quickAdd_repeatedSeparatorsAndBlankTokens_areIgnored() {
+        val config = WordShieldConfig(isEnabled = true, blockedWords = listOf("keep"))
+        val result = quickAdd(config, ",,،،\n\r ,   ,")
+        assertEquals(listOf("keep"), result.blockedWords)
+    }
+
+    @Test
+    fun quickAdd_emptyOrWhitespaceOnlyInput_addsNothing() {
+        val config = WordShieldConfig(isEnabled = true, blockedWords = listOf("keep"))
+        assertEquals(listOf("keep"), quickAdd(config, "").blockedWords)
+        assertEquals(listOf("keep"), quickAdd(config, "   \t\n\r ").blockedWords)
+    }
+
+    @Test
+    fun quickAdd_caseInsensitiveDuplicateOfExistingWord_isNotAddedAgain() {
+        val config = WordShieldConfig(isEnabled = true, blockedWords = listOf("BadWord"))
+        val result = quickAdd(config, "badword,BADWORD")
+        assertEquals(listOf("BadWord"), result.blockedWords)
+    }
+
+    @Test
+    fun quickAdd_caseInsensitiveDuplicatesWithinInput_keepFirstOccurrence() {
+        val config = WordShieldConfig(isEnabled = true)
+        val result = quickAdd(config, "Alpha،alpha,ALPHA")
+        assertEquals(listOf("Alpha"), result.blockedWords)
+    }
+
+    @Test
+    fun quickAdd_preservesEnabledReactionAndFreezeDuration() {
+        val config = WordShieldConfig(
+            isEnabled = true,
+            blockedWords = listOf("base"),
+            reaction = WordShieldReaction.EXIT_AND_FREEZE,
+            freezeDurationMinutes = 17,
+            targetFortressId = "fortress_1"
+        )
+        val result = quickAdd(config, "new,words")
+
+        assertTrue(result.isEnabled)
+        assertEquals(WordShieldReaction.EXIT_AND_FREEZE, result.reaction)
+        assertEquals(17, result.freezeDurationMinutes)
+        assertEquals("fortress_1", result.targetFortressId)
+        assertEquals(listOf("base", "new", "words"), result.blockedWords)
+    }
+
+    @Test
+    fun quickAdd_disabledConfig_remainsDisabledAfterAdding() {
+        val config = WordShieldConfig(isEnabled = false, blockedWords = listOf("base"))
+        val result = quickAdd(config, "extra")
+        assertFalse(result.isEnabled)
+        assertEquals(listOf("base", "extra"), result.blockedWords)
+    }
+
+    @Test
+    fun containsAllWordsIgnoreCase_matchesCaseInsensitiveDuplicates() {
+        val config = WordShieldConfig(isEnabled = true, blockedWords = listOf("BadWord", "Another"))
+        assertTrue(config.containsAllWordsIgnoreCase(listOf("badword", "ANOTHER")))
+        assertFalse(config.containsAllWordsIgnoreCase(listOf("badword", "missing")))
+    }
+}

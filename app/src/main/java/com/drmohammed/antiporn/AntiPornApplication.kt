@@ -22,7 +22,6 @@ import com.drmohammed.antiporn.telemetry.GlobalCrashHandler
 import com.drmohammed.antiporn.work.CloudSyncWorker
 import com.drmohammed.antiporn.work.OtaUpdateWorker
 import com.drmohammed.antiporn.work.WatchdogHealthWorker
-import com.google.android.material.color.DynamicColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -70,10 +69,6 @@ class AntiPornApplication : Application(), Configuration.Provider {
 
         // 1. Install Global Crash Handler immediately before any subsystem initializes
         GlobalCrashHandler.install(this)
-
-        if (DynamicColors.isDynamicColorAvailable()) {
-            DynamicColors.applyToActivitiesIfAvailable(this)
-        }
 
         // Initialize tamper-proof Trusted Time subsystem on cold boot
         TrustedTimeProvider.initialize(this)

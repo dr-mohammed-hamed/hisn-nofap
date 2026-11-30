@@ -1697,6 +1697,12 @@
     <string name="word_shield_save_btn">Save Changes</string>
     <string name="word_shield_saved_toast">Word Shield settings saved successfully</string>
     <string name="word_shield_save_failed_toast">Failed to save Word Shield settings</string>
+    <string name="word_shield_quick_add_cd">Quickly add a new blocked word</string>
+    <string name="word_shield_quick_add_title">Add a new word</string>
+    <string name="word_shield_quick_add_message">The word will be added directly to Word Shield without scanning a QR code.</string>
+    <string name="word_shield_quick_add_success_toast">Word added to Word Shield</string>
+    <string name="word_shield_quick_add_disabled_toast">Added — enable Word Shield in its settings for it to take effect</string>
+    <string name="word_shield_quick_add_failed_toast">Failed to add the word</string>
 
     <!-- Dual-Mode (Allowlist / Blocklist) for Fortresses & Night Curfew -->
     <string name="curfew_picker_title_blocklist">Blocked Apps</string>

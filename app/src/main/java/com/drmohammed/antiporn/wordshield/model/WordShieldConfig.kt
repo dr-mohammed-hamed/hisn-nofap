@@ -67,6 +67,24 @@ data class WordShieldConfig(
         )
     }
 
+    /**
+     * Parses quick-add delimiter-separated input and appends any new words before normalizing.
+     */
+    fun withQuickAddedWords(raw: String): WordShieldConfig {
+        val parsed = parseQuickAddWords(raw)
+        if (parsed.isEmpty()) return this
+        return copy(blockedWords = blockedWords + parsed).normalized()
+    }
+
+    /**
+     * Returns true if every word in [words] is already present in [blockedWords] (case-insensitive).
+     */
+    fun containsAllWordsIgnoreCase(words: Collection<String>): Boolean {
+        if (words.isEmpty()) return true
+        val existingKeys = blockedWords.mapTo(HashSet(blockedWords.size)) { it.lowercase(Locale.ROOT) }
+        return words.all { it.trim().lowercase(Locale.ROOT) in existingKeys }
+    }
+
     fun toMap(): Map<String, Any?> {
         val norm = normalized()
         return mapOf(
@@ -95,6 +113,14 @@ data class WordShieldConfig(
         const val DEFAULT_FREEZE_MINUTES = 5
         const val MIN_FREEZE_MINUTES = 1
         const val MAX_FREEZE_MINUTES = 1440
+
+        /**
+         * Splits quick-add input on newlines, carriage returns, English commas, and Arabic commas.
+         */
+        fun parseQuickAddWords(raw: String): List<String> =
+            raw.split('\n', '\r', ',', '،')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
 
         fun fromMap(map: Any?): WordShieldConfig {
             val typedMap = map as? Map<*, *> ?: return WordShieldConfig()

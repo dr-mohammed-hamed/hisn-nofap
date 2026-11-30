@@ -13,6 +13,9 @@ import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
+import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -269,6 +272,70 @@ class SelfControlViewModel(
 
     fun setQrLoading(isLoading: Boolean) {
         _uiState.update { it.copy(isQrLoading = isLoading) }
+    }
+
+    sealed interface QuickAddWordResult {
+        data class Success(val isWordShieldEnabled: Boolean) : QuickAddWordResult
+        data object Failed : QuickAddWordResult
+    }
+
+    /**
+     * Parses and appends quick-add words to Word Shield under [policyRepository]'s state lock.
+     * Runs in [viewModelScope] so configuration changes do not abort an in-flight write.
+     */
+    fun quickAddWordShieldWords(
+        raw: String,
+        onResult: (QuickAddWordResult) -> Unit
+    ) {
+        val parsed = WordShieldConfig.parseQuickAddWords(raw)
+        if (parsed.isEmpty()) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                if (!SelfControlAccessGateRegistry.isSectionPermitted(
+                        policyRepository.getCurrentPolicy(),
+                        SelfControlSection.WORD_SHIELD
+                    )
+                ) {
+                    withContext(Dispatchers.Main) { onResult(QuickAddWordResult.Failed) }
+                    return@launch
+                }
+
+                var latestBeforeWords: List<String>? = null
+                var rejectedByGate = false
+                val saved = policyRepository.mergeAndSaveSelfPolicyPatch { latest ->
+                    latestBeforeWords = latest.wordShieldConfig.blockedWords
+                    if (!SelfControlAccessGateRegistry.isSectionPermitted(latest, SelfControlSection.WORD_SHIELD)) {
+                        rejectedByGate = true
+                        latest
+                    } else {
+                        latest.copy(
+                            wordShieldConfig = latest.wordShieldConfig.withQuickAddedWords(raw)
+                        )
+                    }
+                }
+
+                val permitted = !rejectedByGate && saved != null &&
+                    SelfControlAccessGateRegistry.isSectionPermitted(saved, SelfControlSection.WORD_SHIELD)
+                val changed = saved != null && latestBeforeWords != null &&
+                    saved.wordShieldConfig.blockedWords != latestBeforeWords
+                val alreadyPresent = saved?.wordShieldConfig?.containsAllWordsIgnoreCase(parsed) == true
+                val ok = permitted && (changed || alreadyPresent)
+
+                val result = if (ok) {
+                    QuickAddWordResult.Success(isWordShieldEnabled = saved?.wordShieldConfig?.isEnabled == true)
+                } else {
+                    QuickAddWordResult.Failed
+                }
+
+                checkGateAndRefresh()
+                withContext(Dispatchers.Main) { onResult(result) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Failed to quick-add WordShield words")
+                withContext(Dispatchers.Main) { onResult(QuickAddWordResult.Failed) }
+            }
+        }
     }
 
     companion object {
