@@ -1,7 +1,9 @@
 package com.drmohammed.antiporn.waqfa.engine
 
 import android.content.Context
+import android.os.PowerManager
 import timber.log.Timber
+import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
@@ -105,6 +107,21 @@ class WaqfaSessionManager(
         exitGraceJob?.cancel()
         exitGraceJob = null
 
+        // إذا كانت هناك جلسة نشطة لتطبيق مختلف، نغلقها ونلغي منبهاتها قبل بدء الجلسة الجديدة
+        val previous = activeSession
+        if (previous != null && previous.packageName != packageName) {
+            WaqfaAlarmScheduler.cancelSessionTimeoutAlarm(context, previous.packageName)
+            WaqfaAlarmScheduler.cancelPreTimeoutWarningAlarm(context, previous.packageName)
+            WaqfaNotificationHelper.cancelPreTimeoutWarningNotification(context)
+            repository.endSession(previous.id, WaqfaSession.ACTION_USER_EARLY_EXIT)
+            Timber.tag(TAG).i(
+                "Closed previous active Waqfa session #%d for %s before starting new session for %s",
+                previous.id,
+                previous.packageName,
+                packageName
+            )
+        }
+
         // 1. إنشاء الجلسة في المستودع وقاعدة البيانات
         val newSession = repository.startSession(
             packageName = packageName,
@@ -136,7 +153,8 @@ class WaqfaSessionManager(
 
     /**
      * يُستدعى فور رصد تغير التطبيق النشط في الواجهة.
-     * يُلغي الجلسة إذا غادر المستخدم التطبيق إلى الشاشة الرئيسية (مهلة 10 ثوانٍ) أو تطبيق آخر (مهلة 2.5 ثانية).
+     * الجلسات المحددة بوقت تبقى سارية طوال مدتها المحددة ولا تُلغى عند قفل الشاشة أو التبديل المؤقت.
+     * الجلسات المفتوحة فقط تُنهى تلقائياً بعد مهلة سماح 60 ثانية عند مغادرة التطبيق.
      */
     fun onForegroundPackageChanged(newForegroundPackage: String) {
         if (newForegroundPackage.isBlank()) return
@@ -165,18 +183,32 @@ class WaqfaSessionManager(
                     return@withLock
                 }
 
-                // عند الانتقال للشاشة الرئيسية نمنح مهلة 10 ثوانٍ، وعند الانتقال لتطبيق آخر 2500ms
-                val graceDelayMs = if (isLauncher) 10_000L else 2500L
+                // 1. الجلسات المحددة بوقت تبقى سارية طوال مدتها المحددة ولا تُلغى عند قفل الشاشة
+                //    أو الانتقال المؤقت لتطبيق آخر أو الشاشة الرئيسية.
+                if (!current.isOpenSession) {
+                    exitGraceJob?.cancel()
+                    exitGraceJob = null
+                    return@withLock
+                }
+
+                // 2. الجلسة المفتوحة فقط تُنهى بعد مهلة سماح 60 ثانية لمنع بقائها نشطة للأبد
+                //    مع السماح بالتبديل السريع بين التطبيقات أو إطفاء الشاشة المؤقت.
+                val graceDelayMs = OPEN_SESSION_EXIT_GRACE_MS
                 exitGraceJob?.cancel()
                 val sessionToTerminate = current
                 exitGraceJob = managerScope.launch {
                     delay(graceDelayMs)
                     mutex.withLock {
                         val stillActive = activeSession
-                        if (stillActive != null && stillActive.id == sessionToTerminate.id) {
-                            Timber.tag(TAG).i("User exited %s -> switched to %s (isLauncher=%b). Grace period (%d ms) elapsed. Terminating Waqfa session.", stillActive.packageName, newForegroundPackage, isLauncher, graceDelayMs)
-                            
-                            // إلغاء الإشعارات والمنبهات
+                        if (stillActive != null && stillActive.id == sessionToTerminate.id && stillActive.isOpenSession) {
+                            Timber.tag(TAG).i(
+                                "User exited open session %s -> switched to %s (isLauncher=%b). Grace period (%d ms) elapsed. Terminating Waqfa session.",
+                                stillActive.packageName,
+                                newForegroundPackage,
+                                isLauncher,
+                                graceDelayMs
+                            )
+
                             WaqfaNotificationHelper.cancelOngoingSessionNotification(context)
                             WaqfaNotificationHelper.cancelPreTimeoutWarningNotification(context)
                             WaqfaAlarmScheduler.cancelSessionTimeoutAlarm(context, stillActive.packageName)
@@ -189,6 +221,13 @@ class WaqfaSessionManager(
                 }
             }
         }
+    }
+
+    private fun isPackageCurrentlyActiveOnScreen(packageName: String): Boolean {
+        val currentForeground = ForegroundAppEventBus.getInstance(context).activePackage.value
+        if (currentForeground != packageName) return false
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        return pm?.isInteractive ?: true
     }
 
     /**
@@ -224,8 +263,16 @@ class WaqfaSessionManager(
         val reactionType = config.timeoutReactionType
         val cooldown = config.cooldownMinutes
 
-        // تنفيذ استراتيجية رد الفعل (طرد، تجميد 3 دقائق، تنبيه)
-        WaqfaReactionExecutor.executeTimeout(context, targetSession, reactionType, cooldown)
+        val isTargetInForeground = isPackageCurrentlyActiveOnScreen(targetSession.packageName)
+
+        // تنفيذ استراتيجية رد الفعل (مع تجنب طرد المستخدم إذا كان خارج التطبيق أو الشاشة مطفأة)
+        WaqfaReactionExecutor.executeTimeout(
+            context = context,
+            session = targetSession,
+            reactionType = reactionType,
+            cooldownMinutes = cooldown,
+            isTargetInForeground = isTargetInForeground
+        )
 
         // إنهاء الجلسة في قاعدة البيانات وتسجيل الإجراء المنفذ
         repository.endSession(targetSession.id, reactionType.name)
@@ -302,6 +349,12 @@ class WaqfaSessionManager(
 
     companion object {
         private const val TAG = "AntiPorn_WaqfaSessionMgr"
+
+        /**
+         * مهلة السماح عند مغادرة التطبيق في الجلسة المفتوحة (60 ثانية) لدعم التبديل السريع
+         * أو إطفاء الشاشة المؤقت دون إظهار شاشة وقفة مجدداً، مع ضمان عدم بقاء الجلسة المفتوحة للأبد.
+         */
+        internal const val OPEN_SESSION_EXIT_GRACE_MS = 60_000L
 
         @Volatile
         private var instance: WaqfaSessionManager? = null

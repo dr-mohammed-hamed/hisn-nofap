@@ -2,7 +2,7 @@ package com.drmohammed.antiporn.waqfa.engine
 
 import android.content.Context
 import android.content.Intent
-import android.util.Log
+import timber.log.Timber
 import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
 import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.waqfa.model.WaqfaSession
@@ -22,9 +22,9 @@ object WaqfaReactionExecutor {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             context.startActivity(homeIntent)
-            Log.i(TAG, "Sent user to Home Screen")
+            Timber.tag(TAG).i("Sent user to Home Screen")
         } catch (e: Exception) {
-            Log.e(TAG, "Failed redirecting to home screen", e)
+            Timber.tag(TAG).e(e, "Failed redirecting to home screen")
         }
     }
 
@@ -32,18 +32,32 @@ object WaqfaReactionExecutor {
         context: Context,
         session: WaqfaSession,
         reactionType: WaqfaTimeoutReactionType,
-        cooldownMinutes: Int
+        cooldownMinutes: Int,
+        isTargetInForeground: Boolean = true
     ) {
-        Log.i(TAG, "Executing timeout reaction ${reactionType.name} for ${session.packageName}")
+        Timber.tag(TAG).i(
+            "Executing timeout reaction %s for %s (inForeground=%b)",
+            reactionType.name,
+            session.packageName,
+            isTargetInForeground
+        )
         val appContext = context.applicationContext
 
         when (reactionType) {
             WaqfaTimeoutReactionType.EXIT_ONLY -> {
-                kickToHomeScreen(appContext)
+                if (isTargetInForeground) {
+                    kickToHomeScreen(appContext)
+                } else {
+                    Timber.tag(TAG).i("Skipping kickToHomeScreen for %s: app is not in foreground", session.packageName)
+                }
             }
 
             WaqfaTimeoutReactionType.EXIT_AND_FREEZE -> {
-                kickToHomeScreen(appContext)
+                if (isTargetInForeground) {
+                    kickToHomeScreen(appContext)
+                } else {
+                    Timber.tag(TAG).i("Skipping kickToHomeScreen for %s: app is not in foreground (still applying freeze lease)", session.packageName)
+                }
 
                 val lease = AppFreezeLeaseManager.acquireFreezeLease(
                     context = appContext,
@@ -74,7 +88,7 @@ object WaqfaReactionExecutor {
 
     suspend fun liftCooldown(context: Context, packageName: String, appName: String) {
         val appContext = context.applicationContext
-        Log.i(TAG, "Lifting cooldown for $packageName")
+        Timber.tag(TAG).i("Lifting cooldown for %s", packageName)
 
         WaqfaCooldownStore.clearCooldown(appContext, packageName)
         WaqfaAlarmScheduler.cancelCooldownEndAlarm(appContext, packageName)
