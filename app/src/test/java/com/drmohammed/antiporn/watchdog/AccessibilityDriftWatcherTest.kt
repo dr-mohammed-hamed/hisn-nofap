@@ -66,6 +66,29 @@ class AccessibilityDriftWatcherTest {
     }
 
     @Test
+    fun evaluateAndHeal_skipsHealingWhenOnDemandStandbyIsActive() {
+        var enableCalls = 0
+        val recorded = mutableListOf<RecordedA11yEvent>()
+        val watcher = AccessibilityDriftWatcher(isActiveGeneration = { true }, clockMs = { 10_000L })
+
+        val result = watcher.evaluateAndHeal(
+            appContext = dummyContext,
+            isOnDemandStandby = { true },
+            enableSilently = {
+                enableCalls++
+                true
+            },
+            recordA11y = { _, action, ok, details ->
+                recorded.add(RecordedA11yEvent(action, ok, details))
+            }
+        )
+
+        assertFalse(result)
+        assertEquals(0, enableCalls)
+        assertTrue(recorded.isEmpty())
+    }
+
+    @Test
     fun evaluateAndHeal_successfulHealInvokesEnableSilentlyAndRecordsSuccess() {
         var enableCalls = 0
         val recorded = mutableListOf<RecordedA11yEvent>()

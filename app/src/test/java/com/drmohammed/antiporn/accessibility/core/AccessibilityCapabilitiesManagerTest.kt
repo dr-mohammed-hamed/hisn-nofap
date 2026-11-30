@@ -18,16 +18,19 @@ class AccessibilityCapabilitiesManagerTest {
     @Before
     fun setUp() {
         AccessibilityModuleRegistry.clearForTesting()
+        AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = { false }
     }
 
     @After
     fun tearDown() {
+        AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = null
         AccessibilityModuleRegistry.clearForTesting()
     }
 
     private fun allocateServiceInfo(
         eventTypes: Int = 0,
-        flags: Int = 0
+        flags: Int = 0,
+        notificationTimeout: Long = 80L
     ): AccessibilityServiceInfo {
         val field = Unsafe::class.java.getDeclaredField("theUnsafe")
         field.isAccessible = true
@@ -35,6 +38,7 @@ class AccessibilityCapabilitiesManagerTest {
         val info = unsafe.allocateInstance(AccessibilityServiceInfo::class.java) as AccessibilityServiceInfo
         info.eventTypes = eventTypes
         info.flags = flags
+        info.notificationTimeout = notificationTimeout
         return info
     }
 
@@ -56,6 +60,41 @@ class AccessibilityCapabilitiesManagerTest {
 
         override fun requiredFlags(foregroundPackage: String?): Int =
             if (foregroundPackage == targetPackage) flags else 0
+    }
+
+    @Test
+    fun baseCapabilities_areLeastPrivilegeWithoutHeavyVisionFlags() {
+        assertEquals(
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+            AccessibilityCapabilitiesManager.BASE_EVENT_TYPES
+        )
+        assertEquals(AccessibilityServiceInfo.DEFAULT, AccessibilityCapabilitiesManager.BASE_FLAGS)
+
+        val (events, flags) = AccessibilityCapabilitiesManager.computeDesiredCapabilities(null)
+        assertEquals(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED, events)
+        assertEquals(AccessibilityServiceInfo.DEFAULT, flags)
+        assertEquals(0, events and AccessibilityEvent.TYPE_WINDOWS_CHANGED)
+        assertEquals(0, events and AccessibilityEvent.TYPE_VIEW_SCROLLED)
+        assertEquals(0, flags and AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS)
+        assertEquals(0, flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS)
+        assertEquals(0, flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS)
+    }
+
+    @Test
+    fun computeDesiredCapabilities_visionAiActiveAddsScrollAndInteractiveWindowBits() {
+        AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = { true }
+
+        val (events, flags) = AccessibilityCapabilitiesManager.computeDesiredCapabilities(null)
+
+        assertEquals(
+            AccessibilityCapabilitiesManager.BASE_EVENT_TYPES or AccessibilityEvent.TYPE_VIEW_SCROLLED,
+            events
+        )
+        assertEquals(
+            AccessibilityCapabilitiesManager.BASE_FLAGS or
+                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS,
+            flags
+        )
     }
 
     @Test
@@ -98,6 +137,8 @@ class AccessibilityCapabilitiesManagerTest {
             AccessibilityCapabilitiesManager.computeDesiredCapabilities("com.example.other")
         assertEquals(AccessibilityCapabilitiesManager.BASE_EVENT_TYPES, otherEvents)
         assertEquals(AccessibilityCapabilitiesManager.BASE_FLAGS, otherFlags)
+        assertEquals(0, otherEvents and AccessibilityEvent.TYPE_VIEW_SCROLLED)
+        assertEquals(0, otherFlags and AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS)
     }
 
     @Test
@@ -143,6 +184,7 @@ class AccessibilityCapabilitiesManagerTest {
         assertSame(currentWithDifferentEvents, appliedInfo)
         assertEquals(AccessibilityCapabilitiesManager.BASE_EVENT_TYPES, appliedInfo?.eventTypes)
         assertEquals(AccessibilityCapabilitiesManager.BASE_FLAGS, appliedInfo?.flags)
+        assertEquals(80L, appliedInfo?.notificationTimeout)
 
         val currentWithDifferentFlags = allocateServiceInfo(
             eventTypes = AccessibilityCapabilitiesManager.BASE_EVENT_TYPES,

@@ -142,6 +142,8 @@ object AccessibilityPolicyCoordinator {
 
         // 2. معالجة وضع التخفي البنكي المؤقت
         if (forceUncloak) {
+            // A forced re-enable must not leave a stale "dormant but enabled" latch.
+            OnDemandA11yController.clearStandbyState(appContext)
             AccessibilitySelfActivator.clearCloakState(appContext)
         } else if (AccessibilitySelfActivator.isCloaked(appContext)) {
             Timber.tag(TAG).d("reconcile skipped: Banking cloak is currently active")
@@ -152,6 +154,11 @@ object AccessibilityPolicyCoordinator {
         val resolvedPolicy = policy ?: resolvePolicySafely(appContext) ?: DevicePolicyBundle.defaultPolicy()
         val reasons = getRequiredReasons(resolvedPolicy)
 
+        if (!forceUncloak && reasons.isNotEmpty() && OnDemandA11yController.isStandbyHealthy(appContext)) {
+            Timber.tag(TAG).d("reconcile skipped: OnDemand standby is active")
+            return AccessibilityReconcileResult.SkippedCloaked
+        }
+
         // 4. مزامنة حالة محرك الذكاء الاصطناعي المستقل داخل الخدمة إن كانت متصلة
         HisnAccessibilityService.instance?.syncStandaloneAiState(resolvedPolicy.isScreenAiEnabledGlobally)
 
@@ -160,6 +167,7 @@ object AccessibilityPolicyCoordinator {
 
         // 5. إذا لم تعد الخدمة مطلوبة -> أطفئها بنظافة
         if (reasons.isEmpty()) {
+            OnDemandA11yController.clearStandbyState(appContext)
             return if (isActiveOrEnabled) {
                 val disabled = AccessibilitySelfActivator.disableCleanly(appContext, isTemporaryCloak = false)
                 if (disabled) {
@@ -211,8 +219,11 @@ object AccessibilityPolicyCoordinator {
      */
     fun onServiceDisconnected(context: Context) {
         val appContext = context.applicationContext ?: context
-        if (AccessibilitySelfActivator.isIntentionalDisableActive() || AccessibilitySelfActivator.isCloaked(appContext)) {
-            Timber.tag(TAG).d("onServiceDisconnected: intentional disable or banking cloak active; no tamper recorded")
+        if (AccessibilitySelfActivator.isIntentionalDisableActive() ||
+            AccessibilitySelfActivator.isCloaked(appContext) ||
+            OnDemandA11yController.isStandbyHealthy(appContext)
+        ) {
+            Timber.tag(TAG).d("onServiceDisconnected: intentional disable, banking cloak or healthy OnDemand standby active; no tamper recorded")
             notifyCapabilitiesChanged(appContext, recordTamper = false)
             return
         }

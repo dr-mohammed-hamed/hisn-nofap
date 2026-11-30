@@ -1,9 +1,8 @@
 package com.drmohammed.antiporn.waqfa.engine
 
 import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
 import timber.log.Timber
+import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.data.repository.PolicyRepository
@@ -132,13 +131,7 @@ class WaqfaSessionManager(
     }
 
     private fun isHomeLauncher(packageName: String): Boolean {
-        return try {
-            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-            val homeInfo = context.packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
-            homeInfo?.activityInfo?.packageName == packageName
-        } catch (_: Exception) {
-            false
-        }
+        return LauncherPackageCache.isDefaultLauncher(context, packageName)
     }
 
     /**

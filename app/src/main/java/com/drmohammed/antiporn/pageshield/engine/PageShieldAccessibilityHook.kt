@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.pageshield.engine
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
@@ -83,6 +84,15 @@ class PageShieldAccessibilityHook internal constructor(
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
                 AccessibilityEvent.TYPE_VIEW_CLICKED or
                 AccessibilityEvent.TYPE_VIEW_SCROLLED
+        } else {
+            0
+        }
+    }
+
+    override fun requiredFlags(foregroundPackage: String?): Int {
+        return if (foregroundPackage != null && cachedConfig.hasActiveRulesForPackage(foregroundPackage)) {
+            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
         } else {
             0
         }

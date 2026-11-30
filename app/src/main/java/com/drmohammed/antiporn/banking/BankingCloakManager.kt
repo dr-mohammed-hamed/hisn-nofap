@@ -18,6 +18,7 @@ import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import java.lang.ref.WeakReference
@@ -244,8 +245,11 @@ object BankingCloakManager {
             Timber.tag(TAG).w(e, "Could not add flags to launchIntent")
         }
 
-        if (!isAccessibilityActive(appContext) && !isCloaked(appContext)) {
-            Timber.tag(TAG).i("Accessibility is not active or enabled; launching banking app $targetPackage directly without cloaking")
+        if (OnDemandA11yController.isStandbyHealthy(appContext) ||
+            (!isAccessibilityActive(appContext) && !isCloaked(appContext))
+        ) {
+            OnDemandA11yController.cancelPendingStandby()
+            Timber.tag(TAG).i("Accessibility is inactive or in OnDemand standby; launching banking app $targetPackage directly without cloaking")
             return startActivityDirect(context, launchIntent, appContext, targetPackage)
         }
 
@@ -386,6 +390,7 @@ object BankingCloakManager {
     }
 
     private fun engageCloakSession(appContext: Context, targetPackage: String): Boolean {
+        OnDemandA11yController.cancelPendingStandby()
         activeTargetPackage = targetPackage
         persistActiveTargetPackage(appContext, targetPackage)
 

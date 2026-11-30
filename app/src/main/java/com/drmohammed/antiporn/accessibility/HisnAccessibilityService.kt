@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.accessibility.core.AccessibilityCapabilitiesManager
 import com.drmohammed.antiporn.accessibility.core.AccessibilityCoreBootstrap
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
@@ -89,6 +90,7 @@ class HisnAccessibilityService : AccessibilityService() {
         }
 
         instance = this
+        OnDemandA11yController.onServiceReconnected(applicationContext)
         AccessibilityCapabilitiesManager.syncServiceInfo(this) { currentForegroundPackage }
         AccessibilityModuleRegistry.notifyServiceConnected(this)
         eventBus.setAccessibilityActive(true)
@@ -112,9 +114,11 @@ class HisnAccessibilityService : AccessibilityService() {
         val evt = event ?: return
 
         when (evt.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 handleWindowStateChanged(evt)
+            }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                // تجاهل صريح: استعلام windows/root المتزامن يسبب ثقلاً أثناء حركات الـ Recents
             }
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
                 if (isSensitiveEvent(evt)) return
@@ -177,6 +181,9 @@ class HisnAccessibilityService : AccessibilityService() {
 
         // 5. توزيع تغير الواجهة على الوحدات المسجلة
         AccessibilityModuleRegistry.dispatchForegroundChanged(this, packageName, className, event)
+
+        // 6. تغذية مراقب الخدمة عند الطلب لدخول الخمول أو إلغائه
+        OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName)
     }
 
     override fun onInterrupt() {
@@ -185,6 +192,7 @@ class HisnAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         Timber.tag(TAG).w("HisnAccessibilityService unbinding from system")
+        OnDemandA11yController.cancelPendingStandby()
         // فصل نوافذ التعتيم المرتبطة بهذه النسخة لمنع ثغرة النافذة الميتة
         com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager.notifyServiceDestroyed(this)
         visionAiDelegate.stopStandaloneAiEngine()
@@ -206,6 +214,7 @@ class HisnAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         super.onDestroy()
         Timber.tag(TAG).i("HisnAccessibilityService destroyed")
+        OnDemandA11yController.cancelPendingStandby()
         com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager.notifyServiceDestroyed(this)
         visionAiDelegate.stopStandaloneAiEngine()
         try {
@@ -263,6 +272,7 @@ class HisnAccessibilityService : AccessibilityService() {
      */
     fun syncStandaloneAiState(enabled: Boolean) {
         visionAiDelegate.syncStandaloneAiState(enabled)
+        refreshCapabilities()
     }
 
     companion object {
@@ -282,6 +292,8 @@ class HisnAccessibilityService : AccessibilityService() {
         private fun updateStandaloneAiActive(active: Boolean) {
             isStandaloneAiActive = active
             _isStandaloneAiActiveFlow.value = active
+            // The engine handoff completes asynchronously; re-sync capabilities here.
+            instance?.refreshCapabilities()
         }
     }
 }

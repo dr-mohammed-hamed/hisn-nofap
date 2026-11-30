@@ -141,10 +141,12 @@ internal class WatchdogSystemReceivers(
                 Timber.tag(TAG).w("[EVENT] [DYNAMIC_WATCHDOG_RECEIVER] onReceive: action=$action | package=$packageName")
                 when (action) {
                     Intent.ACTION_PACKAGE_ADDED -> {
+                        com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache.invalidate()
                         val isReplacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
                         PackageChangeHandler.handlePackageAdded(appContext, packageName, isReplacing, "Dynamic_Watchdog")
                     }
                     Intent.ACTION_PACKAGE_REMOVED -> {
+                        com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache.invalidate()
                         val isReplacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
                         if (isReplacing) {
                             Timber.tag(TAG).i("[DYNAMIC_WATCHDOG_RECEIVER] Package $packageName is being replaced; ignoring removal.")

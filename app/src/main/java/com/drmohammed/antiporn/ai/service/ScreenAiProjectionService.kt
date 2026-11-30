@@ -58,6 +58,8 @@ class ScreenAiProjectionService : Service() {
         private fun updateRunningState(running: Boolean) {
             isRunning = running
             _isRunningFlow.value = running
+            // Least-privilege capabilities depend on this flag; revoke/restore immediately.
+            com.drmohammed.antiporn.accessibility.HisnAccessibilityService.instance?.refreshCapabilities()
         }
 
         @Volatile

@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.pageshield
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityEvent
 import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason
 import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
@@ -161,6 +162,22 @@ class PageShieldAccessibilityHookTest {
 
         harness.hook.updateConfig(PageShieldConfig(isEnabled = false))
         assertEquals(0, harness.hook.requiredEventTypes(PageShieldRegistry.PACKAGE_YOUTUBE))
+    }
+
+    @Test
+    fun requiredFlags_returnsHeavyFlagsOnlyForConfiguredTargets() {
+        val harness = createHarness()
+
+        assertEquals(0, harness.hook.requiredFlags(PageShieldRegistry.PACKAGE_YOUTUBE))
+        assertEquals(0, harness.hook.requiredFlags(null))
+
+        harness.hook.updateConfig(youtubeEnabledConfig())
+
+        val expectedFlags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+            AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        assertEquals(expectedFlags, harness.hook.requiredFlags(PageShieldRegistry.PACKAGE_YOUTUBE))
+        assertEquals(0, harness.hook.requiredFlags("com.android.chrome"))
+        assertEquals(0, harness.hook.requiredFlags(null))
     }
 
     @Test

@@ -146,7 +146,10 @@ class WordShieldAccessibilityModule internal constructor(
 
         val pkg = eventPackageNameProvider(event)
         val ownPkg = ownPackageProvider(service)
-        if (pkg.isNullOrBlank() || pkg == ownPkg || BankingAppRegistry.isAllowed(pkg)) {
+        if (pkg.isNullOrBlank() ||
+            pkg == ownPkg ||
+            BankingAppRegistry.isAllowed(pkg)
+        ) {
             return ModuleDispatchResult.IGNORED
         }
 

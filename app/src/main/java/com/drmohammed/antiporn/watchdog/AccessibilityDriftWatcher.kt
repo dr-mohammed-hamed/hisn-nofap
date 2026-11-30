@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import java.util.concurrent.atomic.AtomicBoolean
@@ -166,6 +167,7 @@ internal class AccessibilityDriftWatcher(
         isTeardownInProgress: () -> Boolean = { ProtectionTransitionGuard.isTeardownInProgress },
         isIntentionalDisableActive: () -> Boolean = { AccessibilitySelfActivator.isIntentionalDisableActive() },
         isCloaked: (Context) -> Boolean = { AccessibilitySelfActivator.isCloaked(it) },
+        isOnDemandStandby: (Context) -> Boolean = { OnDemandA11yController.isStandbyHealthy(it) },
         isAccessibilityRequired: (Context) -> Boolean = { AccessibilityPolicyCoordinator.isAccessibilityRequired(it) },
         isServiceEnabledInSettings: (Context) -> Boolean = { AccessibilitySelfActivator.isServiceEnabledInSettings(it) },
         canWriteSecureSettings: (Context) -> Boolean = { AccessibilitySelfActivator.canWriteSecureSettings(it) },
@@ -189,6 +191,7 @@ internal class AccessibilityDriftWatcher(
         if (isTeardownInProgress()) return false
         if (isIntentionalDisableActive()) return false
         if (isCloaked(safeContext)) return false
+        if (isOnDemandStandby(safeContext)) return false
         if (!isAccessibilityRequired(safeContext)) return false
 
         if (isServiceEnabledInSettings(safeContext)) return false
@@ -212,6 +215,7 @@ internal class AccessibilityDriftWatcher(
             isTeardownInProgress() ||
             isIntentionalDisableActive() ||
             isCloaked(safeContext) ||
+            isOnDemandStandby(safeContext) ||
             !isAccessibilityRequired(safeContext)
         ) {
             return false

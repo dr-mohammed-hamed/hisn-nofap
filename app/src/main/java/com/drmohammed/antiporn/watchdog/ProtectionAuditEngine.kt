@@ -11,6 +11,7 @@ import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.ShieldStatus
@@ -365,6 +366,7 @@ internal object ProtectionAuditEngine {
         if (ProtectionTransitionGuard.isTeardownInProgress) return
         if (AccessibilitySelfActivator.isIntentionalDisableActive()) return
         if (AccessibilitySelfActivator.isCloaked(appContext)) return
+        if (OnDemandA11yController.isStandbyHealthy(appContext)) return
         if (!AccessibilityPolicyCoordinator.isAccessibilityRequired(appContext)) return
 
         val isActive = HisnAccessibilityService.instance != null ||
