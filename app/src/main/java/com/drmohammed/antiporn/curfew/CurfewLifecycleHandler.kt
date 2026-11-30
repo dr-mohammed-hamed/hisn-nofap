@@ -325,6 +325,7 @@ internal object CurfewLifecycleHandler {
                 isPackageInstalled(pm, pkg) &&
                     !policyState.customBlacklist.contains(pkg) &&
                     !policyState.unapprovedPackages.contains(pkg) &&
+                    !com.drmohammed.antiporn.core.freeze.UnsuspendSafetyGuard.hasActiveTemporaryFreeze(context, pkg) &&
                     SafeDpmGateway.isPackageSuspendedBlocking(context, pkg).getOrNull() == true
             }
         }

@@ -1,28 +1,20 @@
 package com.drmohammed.antiporn.core.freeze
 
 import android.content.Context
-import android.view.inputmethod.InputMethodManager
 import androidx.annotation.VisibleForTesting
-import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
-import com.drmohammed.antiporn.curfew.CurfewAppResolver
-import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
-import com.drmohammed.antiporn.data.repository.ApprovalRepository
-import com.drmohammed.antiporn.data.repository.PolicyRepository
-import com.drmohammed.antiporn.pageshield.engine.PageShieldNotificationHelper
-import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
-import com.drmohammed.antiporn.telemetry.SafeDpmGateway
-import com.drmohammed.antiporn.waqfa.engine.WaqfaNotificationHelper
-import com.drmohammed.antiporn.wordshield.engine.WordShieldNotificationHelper
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
 
 /**
  * Unified Temporary App Freeze Lease Engine.
  *
- * Isolates temporary freeze leases by `ownerShieldId` (e.g. Waqfa, PageShield, WordShield)
- * so one shield's expiration never prematurely unsuspends an app that is still leased by
- * another shield or constrained by Curfew / Blacklist / Zero-Trust.
+ * Isolates temporary freeze leases by `ownerShieldId` (`waqfa`, `page_shield`, `word_shield`,
+ * `app_timer`) so one shield's expiration never prematurely unsuspends an app still constrained
+ * by another shield, Curfew, Blacklist, or Zero-Trust approval state.
  */
 object AppFreezeLeaseManager {
 
@@ -48,16 +40,18 @@ object AppFreezeLeaseManager {
     @Volatile
     internal var nowEpochOverride: (() -> Long)? = null
 
+    @VisibleForTesting
+    @Volatile
+    internal var rejectedCheckOverride: ((Context, String) -> Boolean)? = null
+
+    private val _activeLeasesFlow =
+        MutableStateFlow<Map<String, List<FreezeLeaseStore.FreezeLease>>>(emptyMap())
+    val activeLeasesFlow: StateFlow<Map<String, List<FreezeLeaseStore.FreezeLease>>> =
+        _activeLeasesFlow.asStateFlow()
+
     private fun nowEpochMs(context: Context): Long =
         nowEpochOverride?.invoke() ?: TrustedTimeProvider.currentTimeMillis(context)
 
-    /**
-     * Acquires or renews a temporary freeze lease for [packageName] owned by [ownerShieldId].
-     * Enforces strict immunity for self, system immune apps, launchers, and active IMEs.
-     *
-     * @return the persisted [FreezeLeaseStore.FreezeLease], or `null` if rejected due to immunity
-     * or invalid parameters.
-     */
     fun acquireFreezeLease(
         context: Context,
         ownerShieldId: String,
@@ -65,46 +59,83 @@ object AppFreezeLeaseManager {
         appName: String,
         durationMinutes: Int
     ): FreezeLeaseStore.FreezeLease? {
+        if (durationMinutes <= 0) return null
         val appContext = context.applicationContext ?: context
-        if (packageName.isBlank() || ownerShieldId.isBlank() || durationMinutes <= 0) {
-            return null
-        }
-
-        if (isImmunePackage(appContext, packageName)) {
-            Timber.tag(TAG).w("Immunity Guard: refusing freeze lease for immune package=%s (shield=%s)", packageName, ownerShieldId)
-            return null
-        }
-
         val now = nowEpochMs(appContext)
-        val lease = FreezeLeaseStore.FreezeLease(
-            packageName = packageName,
+        return acquireFreezeLeaseInternal(
+            appContext = appContext,
             ownerShieldId = ownerShieldId,
-            appName = appName.ifBlank { packageName },
+            packageName = packageName,
+            appName = appName,
             freezeStartEpochMs = now,
             freezeEndEpochMs = now + (durationMinutes * 60_000L),
             durationMinutes = durationMinutes
         )
+    }
 
+    /**
+     * Acquires or renews a temporary freeze lease ending at an explicit [freezeEndEpochMs] timestamp
+     * (used e.g. for `SHIELD_APP_TIMER` freezing accurately until next midnight).
+     */
+    fun acquireFreezeLeaseUntil(
+        context: Context,
+        ownerShieldId: String,
+        packageName: String,
+        appName: String,
+        freezeEndEpochMs: Long
+    ): FreezeLeaseStore.FreezeLease? {
+        val appContext = context.applicationContext ?: context
+        val now = nowEpochMs(appContext)
+        if (freezeEndEpochMs <= now) return null
+        val durationMins = maxOf(1, ((freezeEndEpochMs - now + 59_999L) / 60_000L).toInt())
+        return acquireFreezeLeaseInternal(
+            appContext = appContext,
+            ownerShieldId = ownerShieldId,
+            packageName = packageName,
+            appName = appName,
+            freezeStartEpochMs = now,
+            freezeEndEpochMs = freezeEndEpochMs,
+            durationMinutes = durationMins
+        )
+    }
+
+    private fun acquireFreezeLeaseInternal(
+        appContext: Context,
+        ownerShieldId: String,
+        packageName: String,
+        appName: String,
+        freezeStartEpochMs: Long,
+        freezeEndEpochMs: Long,
+        durationMinutes: Int
+    ): FreezeLeaseStore.FreezeLease? {
+        if (packageName.isBlank() || ownerShieldId.isBlank() || freezeEndEpochMs <= freezeStartEpochMs) {
+            return null
+        }
+        if (isImmunePackage(appContext, packageName)) {
+            Timber.tag(TAG).w("Immunity Guard: refusing freeze lease for immune package=%s (shield=%s)", packageName, ownerShieldId)
+            return null
+        }
+        val lease = FreezeLeaseStore.FreezeLease(
+            packageName = packageName,
+            ownerShieldId = ownerShieldId,
+            appName = appName.ifBlank { packageName },
+            freezeStartEpochMs = freezeStartEpochMs,
+            freezeEndEpochMs = freezeEndEpochMs,
+            durationMinutes = durationMinutes
+        )
         synchronized(CurfewEnforcer) {
-            val suspended = suspendPackage(appContext, packageName, true)
-            if (!suspended) {
+            if (!suspendPackage(appContext, packageName, true)) {
                 Timber.tag(TAG).w("Failed suspending %s; aborting freeze lease for shield=%s", packageName, ownerShieldId)
                 return null
             }
             FreezeLeaseStore.upsertLease(appContext, lease)
             val earliest = FreezeLeaseStore.getEarliestLeaseForPackage(appContext, packageName)
             scheduleOrCancelAlarm(appContext, packageName, earliest?.freezeEndEpochMs)
+            refreshActiveLeasesLocked(appContext, freezeStartEpochMs)
         }
         return lease
     }
 
-    /**
-     * Releases ONLY [ownerShieldId]'s lease for [packageName] inside `synchronized(CurfewEnforcer)`.
-     * Unsuspends the package ONLY when zero active freeze leases AND zero external shield
-     * constraints (Curfew / Blacklist / Zero-Trust) remain.
-     *
-     * @return true if the package was unsuspended (or has no remaining constraints), false if kept suspended.
-     */
     fun releaseFreezeLease(
         context: Context,
         ownerShieldId: String,
@@ -112,53 +143,42 @@ object AppFreezeLeaseManager {
         onUnfrozenNotification: ((FreezeLeaseStore.FreezeLease) -> Unit)? = null
     ): Boolean {
         val appContext = context.applicationContext ?: context
-        var removedLease: FreezeLeaseStore.FreezeLease?
+        val removedLease: FreezeLeaseStore.FreezeLease?
         var shouldNotify = false
         var unsuspended = false
 
         synchronized(CurfewEnforcer) {
             removedLease = FreezeLeaseStore.removeLease(appContext, ownerShieldId, packageName)
             val now = nowEpochMs(appContext)
-
-            // Purge any other already-expired leases for this package so they don't block release
-            val remainingAll = FreezeLeaseStore.getLeasesForPackage(appContext, packageName)
-            val activeRemaining = mutableListOf<FreezeLeaseStore.FreezeLease>()
-            for (lease in remainingAll) {
-                if (lease.isExpired(now)) {
-                    FreezeLeaseStore.removeLease(appContext, lease.ownerShieldId, packageName)
-                } else {
-                    activeRemaining.add(lease)
-                }
-            }
+            val activeRemaining = pruneExpiredForPackageLocked(appContext, packageName, now)
+            refreshActiveLeasesLocked(appContext, now)
 
             if (activeRemaining.isNotEmpty()) {
                 val earliest = activeRemaining.minByOrNull { it.freezeEndEpochMs }
                 scheduleOrCancelAlarm(appContext, packageName, earliest?.freezeEndEpochMs)
                 Timber.tag(TAG).i(
-                    "Released lease shield=%s for %s; remaining active leases=%d (earliest=%d)",
-                    ownerShieldId, packageName, activeRemaining.size, earliest?.freezeEndEpochMs ?: -1L
-                )
-                return false
-            }
-
-            if (hasActiveExternalConstraint(appContext, packageName)) {
-                scheduleOrCancelAlarm(appContext, packageName, null)
-                Timber.tag(TAG).i(
-                    "Released lease shield=%s for %s; kept suspended due to external shield constraint",
-                    ownerShieldId, packageName
+                    "Released lease shield=%s for %s; remaining active leases=%d",
+                    ownerShieldId, packageName, activeRemaining.size
                 )
                 return false
             }
 
             scheduleOrCancelAlarm(appContext, packageName, null)
+            if (hasActiveExternalConstraint(appContext, packageName)) {
+                Timber.tag(TAG).i(
+                    "Released lease shield=%s for %s; kept suspended due to external constraint",
+                    ownerShieldId, packageName
+                )
+                return false
+            }
+
             unsuspended = suspendPackage(appContext, packageName, false)
             shouldNotify = unsuspended
         }
 
-        val leaseToNotify = removedLease
-        if (shouldNotify && leaseToNotify != null) {
+        if (shouldNotify && removedLease != null) {
             try {
-                onUnfrozenNotification?.invoke(leaseToNotify)
+                onUnfrozenNotification?.invoke(removedLease)
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Error invoking onUnfrozenNotification for %s", packageName)
             }
@@ -174,19 +194,15 @@ object AppFreezeLeaseManager {
             val leases = FreezeLeaseStore.getLeasesForPackage(appContext, packageName)
             if (leases.isEmpty()) {
                 scheduleOrCancelAlarm(appContext, packageName, null)
+                refreshActiveLeasesLocked(appContext, now)
                 return
             }
-
             expired = leases.filter { it.isExpired(now) }
             if (expired.isEmpty()) {
-                val earliest = leases.minByOrNull { it.freezeEndEpochMs }
-                if (earliest != null) {
-                    Timber.tag(TAG).w(
-                        "Premature freeze lease alarm for %s (now=%d < end=%d); rescheduling",
-                        packageName, now, earliest.freezeEndEpochMs
-                    )
+                leases.minByOrNull { it.freezeEndEpochMs }?.let { earliest ->
                     scheduleOrCancelAlarm(appContext, packageName, earliest.freezeEndEpochMs)
                 }
+                refreshActiveLeasesLocked(appContext, now)
                 return
             }
         }
@@ -197,57 +213,19 @@ object AppFreezeLeaseManager {
                 ownerShieldId = lease.ownerShieldId,
                 packageName = packageName,
                 onUnfrozenNotification = { released ->
-                    postDefaultUnfrozenNotification(appContext, released)
+                    FreezeLeaseNotificationHelper.postDefaultUnfrozenNotification(appContext, released)
                 }
             )
-            if (!unsuspended && lease.ownerShieldId == FreezeLeaseStore.SHIELD_PAGE_SHIELD) {
-                BlackBoxRecorder.recordPageShield(
-                    context = appContext,
-                    action = "UNFREEZE_SKIPPED_DUE_TO_OTHER_SHIELD",
-                    isSuccess = true,
-                    details = "pkg=$packageName, app=${lease.appName}"
-                )
-            } else if (unsuspended && lease.ownerShieldId == FreezeLeaseStore.SHIELD_PAGE_SHIELD) {
-                BlackBoxRecorder.recordPageShield(
-                    context = appContext,
-                    action = "APP_UNFROZEN",
-                    isSuccess = true,
-                    details = "pkg=$packageName, app=${lease.appName}"
-                )
-            } else if (!unsuspended && lease.ownerShieldId == FreezeLeaseStore.SHIELD_WORD_SHIELD) {
-                BlackBoxRecorder.recordWordShield(
-                    context = appContext,
-                    action = "UNFREEZE_SKIPPED_DUE_TO_OTHER_SHIELD",
-                    isSuccess = true,
-                    details = "pkg=$packageName, app=${lease.appName}"
-                )
-            } else if (unsuspended && lease.ownerShieldId == FreezeLeaseStore.SHIELD_WORD_SHIELD) {
-                BlackBoxRecorder.recordWordShield(
-                    context = appContext,
-                    action = "APP_UNFROZEN",
-                    isSuccess = true,
-                    details = "pkg=$packageName, app=${lease.appName}"
-                )
-            }
+            FreezeLeaseNotificationHelper.recordReleaseTelemetry(appContext, lease, unsuspended)
         }
     }
 
-    private fun postDefaultUnfrozenNotification(
-        appContext: Context,
-        released: FreezeLeaseStore.FreezeLease
-    ) {
-        when (released.ownerShieldId) {
-            FreezeLeaseStore.SHIELD_WAQFA ->
-                WaqfaNotificationHelper.postCooldownEndedNotification(
-                    appContext,
-                    released.appName,
-                    packageName = released.packageName
-                )
-            FreezeLeaseStore.SHIELD_PAGE_SHIELD ->
-                PageShieldNotificationHelper.postUnfreezeNotification(appContext, released.appName)
-            FreezeLeaseStore.SHIELD_WORD_SHIELD ->
-                WordShieldNotificationHelper.postUnfreezeNotification(appContext, released.appName)
-        }
+    fun getActiveLeasesSnapshot(context: Context): Map<String, List<FreezeLeaseStore.FreezeLease>> {
+        val appContext = context.applicationContext ?: context
+        val now = nowEpochMs(appContext)
+        val grouped = FreezeLeaseStore.getActiveLeases(appContext, now).groupBy { it.packageName }
+        _activeLeasesFlow.value = grouped
+        return grouped
     }
 
     fun isTemporarilyFrozen(context: Context, packageName: String): Boolean {
@@ -258,44 +236,53 @@ object AppFreezeLeaseManager {
     fun isFrozenByShield(context: Context, ownerShieldId: String, packageName: String): Boolean {
         val appContext = context.applicationContext ?: context
         return FreezeLeaseStore.isPackageFrozenByShield(
-            appContext,
-            ownerShieldId,
-            packageName,
-            nowEpochMs(appContext)
+            appContext, ownerShieldId, packageName, nowEpochMs(appContext)
         )
+    }
+
+    fun onPackageRemoved(context: Context, packageName: String) {
+        if (packageName.isBlank()) return
+        val appContext = context.applicationContext ?: context
+        synchronized(CurfewEnforcer) {
+            FreezeLeaseStore.removeAllLeasesForPackage(appContext, packageName)
+            scheduleOrCancelAlarm(appContext, packageName, null)
+            refreshActiveLeasesLocked(appContext, nowEpochMs(appContext))
+        }
     }
 
     fun onBoot(context: Context) {
         val appContext = context.applicationContext ?: context
         val now = nowEpochMs(appContext)
         val allLeases = FreezeLeaseStore.getAllLeases(appContext)
-        if (allLeases.isEmpty()) return
+        if (allLeases.isEmpty()) {
+            _activeLeasesFlow.value = emptyMap()
+            return
+        }
 
         val byPackage = allLeases.groupBy { it.packageName }
         for ((pkg, pkgLeases) in byPackage) {
-            val expired = pkgLeases.filter { it.isExpired(now) }
-            for (lease in expired) {
+            pkgLeases.filter { it.isExpired(now) }.forEach { lease ->
                 releaseFreezeLease(appContext, lease.ownerShieldId, pkg) { released ->
-                    postDefaultUnfrozenNotification(appContext, released)
+                    FreezeLeaseNotificationHelper.postDefaultUnfrozenNotification(appContext, released)
                 }
             }
             synchronized(CurfewEnforcer) {
                 val active = FreezeLeaseStore.getLeasesForPackage(appContext, pkg).filter { !it.isExpired(now) }
                 if (active.isNotEmpty()) {
                     suspendPackage(appContext, pkg, true)
-                    val earliest = active.minByOrNull { it.freezeEndEpochMs }
-                    scheduleOrCancelAlarm(appContext, pkg, earliest?.freezeEndEpochMs)
+                    scheduleOrCancelAlarm(appContext, pkg, active.minByOrNull { it.freezeEndEpochMs }?.freezeEndEpochMs)
                 }
             }
         }
+        synchronized(CurfewEnforcer) { refreshActiveLeasesLocked(appContext, now) }
     }
 
     fun teardownAll(context: Context) {
         val appContext = context.applicationContext ?: context
         synchronized(CurfewEnforcer) {
-            val allLeases = FreezeLeaseStore.getAllLeases(appContext)
-            val packages = allLeases.map { it.packageName }.distinct()
+            val packages = FreezeLeaseStore.getAllLeases(appContext).map { it.packageName }.distinct()
             FreezeLeaseStore.clearAll(appContext)
+            _activeLeasesFlow.value = emptyMap()
             for (pkg in packages) {
                 scheduleOrCancelAlarm(appContext, pkg, null)
                 if (!hasActiveExternalConstraint(appContext, pkg)) {
@@ -305,91 +292,34 @@ object AppFreezeLeaseManager {
         }
     }
 
-    internal fun isImmunePackage(context: Context, packageName: String): Boolean {
-        immuneCheckOverride?.let { return it(context, packageName) }
-        if (packageName == context.packageName) return true
-        if (AppPolicyRegistry.isImmune(packageName)) return true
-        val essentialImmune = try {
-            CurfewAppResolver.resolveEssentialImmunePackages(context)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed resolving essential immune packages")
-            emptySet()
-        }
-        if (essentialImmune.contains(packageName)) return true
+    internal fun isImmunePackage(context: Context, packageName: String): Boolean =
+        FreezeLeaseConstraintHelper.isImmunePackage(context, packageName)
 
-        val isIme = try {
-            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            imm?.enabledInputMethodList?.any { it?.packageName == packageName } == true
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed checking enabled IME list")
-            false
-        }
-        return isIme
-    }
+    fun hasActiveExternalConstraint(context: Context, packageName: String): Boolean =
+        FreezeLeaseConstraintHelper.hasActiveExternalConstraint(context, packageName)
 
-    fun hasActiveExternalConstraint(context: Context, packageName: String): Boolean {
-        externalConstraintOverride?.let { return it(context, packageName) }
-
-        if (CurfewEnforcer.isEffectiveBlockActive(context)) {
-            val curfewTargets = CurfewAppResolver.getCurfewTargetPackages(context)
-            val immunePackages = CurfewAppResolver.resolveImmunePackages(context)
-            val trackedCurfew = CurfewConfig.getTrackedSuspendedPackages(context)
-            val storesAndSearch = CurfewConfig.OEM_APP_STORES + CurfewConfig.CURFEW_SEARCH_APPS
-            if (curfewTargets.contains(packageName) ||
-                (trackedCurfew.contains(packageName) && !immunePackages.contains(packageName)) ||
-                storesAndSearch.contains(packageName)
-            ) {
-                return true
+    private fun pruneExpiredForPackageLocked(
+        appContext: Context,
+        packageName: String,
+        now: Long
+    ): List<FreezeLeaseStore.FreezeLease> {
+        val active = mutableListOf<FreezeLeaseStore.FreezeLease>()
+        for (lease in FreezeLeaseStore.getLeasesForPackage(appContext, packageName)) {
+            if (lease.isExpired(now)) {
+                FreezeLeaseStore.removeLease(appContext, lease.ownerShieldId, packageName)
+            } else {
+                active.add(lease)
             }
         }
-
-        if (AppPolicyRegistry.isPermanentlyBlacklisted(packageName)) {
-            return true
-        }
-
-        val policy = try {
-            PolicyRepository.getInstance(context).getCurrentPolicy()
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed reading policy in hasActiveExternalConstraint; failing closed")
-            return true
-        }
-
-        if (policy.customBlacklistPackages.contains(packageName)) {
-            return true
-        }
-
-        if (policy.lockNewInstallsUntilApproved) {
-            try {
-                val approvalRepo = ApprovalRepository.getInstance(context)
-                val unapproved = approvalRepo.getLocalPendingApprovals()
-                    .filter { !it.isApproved }
-                    .map { it.packageName }
-                if (unapproved.contains(packageName)) {
-                    return true
-                }
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Error checking approval repository for %s; failing closed", packageName)
-                return true
-            }
-        }
-
-        return false
+        return active
     }
 
-    private fun suspendPackage(context: Context, packageName: String, suspend: Boolean): Boolean {
-        dpmSuspendOverride?.let { return it(context, packageName, suspend) }
-        if (!SafeDpmGateway.isDeviceOwner(context)) {
-            Timber.tag(TAG).w("Device Owner missing; skipping setPackagesSuspended(%s, %s)", packageName, suspend)
-            return false
-        }
-        return try {
-            val res = SafeDpmGateway.setPackagesSuspendedBlocking(context, arrayOf(packageName), suspend)
-            res.isSuccess
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Error setting package suspended=%s for %s", suspend, packageName)
-            false
-        }
+    private fun refreshActiveLeasesLocked(appContext: Context, now: Long) {
+        _activeLeasesFlow.value = FreezeLeaseStore.getActiveLeases(appContext, now).groupBy { it.packageName }
     }
+
+    private fun suspendPackage(context: Context, packageName: String, suspend: Boolean): Boolean =
+        FreezeLeaseConstraintHelper.suspendPackage(context, packageName, suspend)
 
     private fun scheduleOrCancelAlarm(context: Context, packageName: String, triggerEpochMs: Long?) {
         alarmScheduleOverride?.let {

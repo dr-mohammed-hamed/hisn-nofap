@@ -16,6 +16,7 @@ import timber.log.Timber
 enum class AccessibilityRequirementReason {
     PAGE_SHIELD,
     WAQFA_INSTANT,
+    APP_TIMER,
     VISION_AI,
     WORD_SHIELD,
     CUSTOM_SHIELD
@@ -72,6 +73,9 @@ object AccessibilityPolicyCoordinator {
             policy.waqfaConfig.useInstantAccessibilityMode
         ) {
             reasons.add(AccessibilityRequirementReason.WAQFA_INSTANT)
+        }
+        if (policy.appTimerConfig.isEffectivelyActive()) {
+            reasons.add(AccessibilityRequirementReason.APP_TIMER)
         }
         if (policy.isScreenAiEnabledGlobally && sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             reasons.add(AccessibilityRequirementReason.VISION_AI)

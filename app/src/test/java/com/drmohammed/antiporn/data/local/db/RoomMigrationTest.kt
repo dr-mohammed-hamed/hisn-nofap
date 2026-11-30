@@ -161,6 +161,31 @@ class RoomMigrationTest {
     }
 
     @Test
+    fun testMigration7To8VersionAndExecutionCreatesAppDailyUsageTable() {
+        val migration = HisnRoomDatabase.MIGRATION_7_8
+        assertEquals(7, migration.startVersion)
+        assertEquals(8, migration.endVersion)
+
+        val executedSqlList = mutableListOf<String>()
+        val dummyDb = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            if (method.name == "execSQL" && args != null && args.isNotEmpty()) {
+                executedSqlList.add(args[0] as String)
+            }
+            null
+        } as SupportSQLiteDatabase
+
+        migration.migrate(dummyDb)
+
+        assertEquals(2, executedSqlList.size)
+        assertTrue(executedSqlList[0].contains("CREATE TABLE IF NOT EXISTS `app_daily_usage`"))
+        assertTrue(executedSqlList[0].contains("PRIMARY KEY(`date_key`, `package_name`)"))
+        assertTrue(executedSqlList[1].contains("idx_app_daily_usage_date_key"))
+    }
+
+    @Test
     fun testDevicePolicyEntityMapping() {
         val bundle = DevicePolicyBundle.defaultPolicy()
         val entity = DevicePolicyEntity.fromBundle(bundle)

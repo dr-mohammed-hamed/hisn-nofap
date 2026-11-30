@@ -1,0 +1,230 @@
+package com.drmohammed.antiporn.ui.accountability
+
+import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
+import com.drmohammed.antiporn.appmanager.domain.ManagedAppAggregationInput
+import com.drmohammed.antiporn.appmanager.domain.ManagedAppStateAggregator
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+
+/**
+ * Outcome of attempting to update a package's daily app timer quota.
+ */
+internal sealed interface DailyLimitUpdateOutcome {
+    data class Applied(val newState: RemoteAppManagerUiState) : DailyLimitUpdateOutcome
+    object LockedByGuardian : DailyLimitUpdateOutcome
+    data class FloorViolated(val floorMinutes: Int) : DailyLimitUpdateOutcome
+}
+
+/**
+ * Pure state-transition helpers for [RemoteAppManagerViewModel] keeping the ViewModel concise.
+ */
+internal object RemoteAppManagerStateReducer {
+
+    fun updateDailyLimit(
+        state: RemoteAppManagerUiState,
+        packageName: String,
+        limitMinutes: Int?,
+        aggregator: ManagedAppStateAggregator
+    ): DailyLimitUpdateOutcome {
+        val overview = state.allOverviews.firstOrNull { it.packageName == packageName }
+        if (state.isLocalMode && state.currentPolicy.isSupervised) {
+            if (!state.currentPolicy.selfControlAppsAllowed) {
+                return DailyLimitUpdateOutcome.LockedByGuardian
+            }
+            val floor = overview?.guardianFloorLimitMinutes
+                ?: state.currentPolicy.appTimerConfig.guardianFloorLimitsMinutes[packageName]
+            if (floor != null && (limitMinutes == null || limitMinutes > floor)) {
+                return DailyLimitUpdateOutcome.FloorViolated(floor)
+            }
+        }
+        val updatedMap = state.appTimersMinutes.toMutableMap()
+        if (limitMinutes == null || limitMinutes <= 0) {
+            updatedMap.remove(packageName)
+        } else {
+            updatedMap[packageName] = limitMinutes
+        }
+        return DailyLimitUpdateOutcome.Applied(
+            recomputeDerived(state.copy(appTimersMinutes = updatedMap), aggregator)
+        )
+    }
+
+    fun applySnapshot(
+        state: RemoteAppManagerUiState,
+        snap: LoadedAppManagerSnapshot,
+        isAiRunning: Boolean,
+        aggregator: ManagedAppStateAggregator
+    ): RemoteAppManagerUiState {
+        val base = state.copy(
+            allApps = snap.apps,
+            localActiveLeasesByPkg = snap.activeLeasesByPkg,
+            localTodayUsageMillisByPkg = snap.todayUsageMillisByPkg,
+            todayDateKey = snap.todayDateKey,
+            localPendingApprovalPkgs = snap.pendingApprovalPkgs,
+            localRejectedApprovalPkgs = snap.rejectedApprovalPkgs,
+            isCurfewActiveNow = snap.isCurfewActiveNow,
+            curfewTargetPkgs = snap.curfewTargetPkgs,
+            isScreenAiServiceRunning = isAiRunning
+        )
+        return applyPolicyBaselines(base, snap.policy, aggregator)
+    }
+
+    fun applyPolicyBaselines(
+        state: RemoteAppManagerUiState,
+        policy: DevicePolicyBundle,
+        aggregator: ManagedAppStateAggregator
+    ): RemoteAppManagerUiState {
+        val timers = policy.appTimerConfig.normalized().dailyLimitsMinutes
+        val updated = state.copy(
+            currentPolicy = policy,
+            customBlacklist = policy.customBlacklistPackages.toSet(),
+            customCurfewWhitelist = policy.customCurfewWhitelistPackages.toSet(),
+            customAiScanPackages = policy.customAiScanPackages.toSet(),
+            excludedAiScanPackages = policy.excludedAiScanPackages.toSet(),
+            curfewVpnBypass = policy.curfewVpnBypassPackages.toSet(),
+            protectedApps = policy.protectedAppPackages.toSet(),
+            lockNewInstallsUntilApproved = policy.lockNewInstallsUntilApproved,
+            appTimersMinutes = timers,
+            isScreenAiEnabledGlobally = policy.isScreenAiEnabledGlobally,
+            initialBlacklist = policy.customBlacklistPackages.toSet(),
+            initialCurfewWhitelist = policy.customCurfewWhitelistPackages.toSet(),
+            initialAiScanPackages = policy.customAiScanPackages.toSet(),
+            initialExcludedAiScanPackages = policy.excludedAiScanPackages.toSet(),
+            initialCurfewVpnBypass = policy.curfewVpnBypassPackages.toSet(),
+            initialProtectedApps = policy.protectedAppPackages.toSet(),
+            initialLockNewInstalls = policy.lockNewInstallsUntilApproved,
+            initialAppTimersMinutes = timers
+        )
+        return recomputeDerived(updated, aggregator)
+    }
+
+    fun recomputeDerived(
+        state: RemoteAppManagerUiState,
+        aggregator: ManagedAppStateAggregator
+    ): RemoteAppManagerUiState {
+        val (overviews, counts) = aggregator.aggregate(
+            ManagedAppAggregationInput(
+                apps = state.allApps,
+                policy = state.currentPolicy,
+                draftBlacklist = state.customBlacklist,
+                draftCurfewWhitelist = state.customCurfewWhitelist,
+                draftCurfewVpnBypass = state.curfewVpnBypass,
+                draftProtectedApps = state.protectedApps,
+                draftCustomAiScan = state.customAiScanPackages,
+                draftExcludedAiScan = state.excludedAiScanPackages,
+                draftDailyLimitsMinutes = state.appTimersMinutes,
+                localActiveLeasesByPkg = state.localActiveLeasesByPkg,
+                localTodayUsageMillisByPkg = state.localTodayUsageMillisByPkg,
+                todayDateKey = state.todayDateKey,
+                localPendingApprovalPkgs = state.localPendingApprovalPkgs,
+                localRejectedApprovalPkgs = state.localRejectedApprovalPkgs,
+                isCurfewActiveNow = state.isCurfewActiveNow,
+                curfewTargetPkgs = state.curfewTargetPkgs,
+                isLocalMode = state.isLocalMode
+            )
+        )
+        val q = state.searchQuery.trim().lowercase()
+        val matchingOverviews = overviews.filter { overview ->
+            overview.matchesFilter(state.selectedFilter) &&
+                (q.isEmpty() || overview.appName.lowercase().contains(q) || overview.packageName.lowercase().contains(q))
+        }
+        val visiblePkgs = matchingOverviews.mapTo(HashSet(matchingOverviews.size)) { it.packageName }
+        val filteredDtos = state.allApps.filter { it.packageName in visiblePkgs }
+
+        return state.copy(
+            allOverviews = overviews,
+            filterCounts = counts,
+            displayedOverviews = matchingOverviews,
+            displayedApps = filteredDtos
+        )
+    }
+
+    fun toggleFreeze247(
+        state: RemoteAppManagerUiState,
+        packageName: String,
+        isFrozen: Boolean,
+        aggregator: ManagedAppStateAggregator
+    ): RemoteAppManagerUiState {
+        val blacklist = state.customBlacklist.toMutableSet()
+        val curfewWhitelist = state.customCurfewWhitelist.toMutableSet()
+        val curfewVpn = state.curfewVpnBypass.toMutableSet()
+        if (isFrozen) {
+            blacklist.add(packageName)
+            curfewWhitelist.remove(packageName)
+            curfewVpn.remove(packageName)
+        } else {
+            blacklist.remove(packageName)
+            if (state.initialCurfewWhitelist.contains(packageName)) curfewWhitelist.add(packageName)
+            if (state.initialCurfewVpnBypass.contains(packageName)) curfewVpn.add(packageName)
+        }
+        return recomputeDerived(
+            state.copy(
+                customBlacklist = blacklist,
+                customCurfewWhitelist = curfewWhitelist,
+                curfewVpnBypass = curfewVpn
+            ),
+            aggregator
+        )
+    }
+
+    fun toggleCurfewWhitelist(
+        state: RemoteAppManagerUiState,
+        packageName: String,
+        isAllowed: Boolean,
+        aggregator: ManagedAppStateAggregator
+    ): RemoteAppManagerUiState {
+        val curfewWhitelist = state.customCurfewWhitelist.toMutableSet()
+        val curfewVpn = state.curfewVpnBypass.toMutableSet()
+        if (isAllowed) {
+            curfewWhitelist.add(packageName)
+        } else {
+            curfewWhitelist.remove(packageName)
+            curfewVpn.remove(packageName)
+        }
+        return recomputeDerived(
+            state.copy(customCurfewWhitelist = curfewWhitelist, curfewVpnBypass = curfewVpn),
+            aggregator
+        )
+    }
+
+    fun toggleCurfewVpnBypass(
+        state: RemoteAppManagerUiState,
+        packageName: String,
+        isBypassed: Boolean,
+        aggregator: ManagedAppStateAggregator
+    ): RemoteAppManagerUiState {
+        val curfewVpn = state.curfewVpnBypass.toMutableSet()
+        if (isBypassed) curfewVpn.add(packageName) else curfewVpn.remove(packageName)
+        return recomputeDerived(state.copy(curfewVpnBypass = curfewVpn), aggregator)
+    }
+
+    fun toggleProtectedApp(
+        state: RemoteAppManagerUiState,
+        packageName: String,
+        isProtected: Boolean,
+        aggregator: ManagedAppStateAggregator
+    ): RemoteAppManagerUiState {
+        val updated = state.protectedApps.toMutableSet()
+        if (isProtected) updated.add(packageName) else updated.remove(packageName)
+        return recomputeDerived(state.copy(protectedApps = updated), aggregator)
+    }
+
+    fun toggleAiScanTarget(
+        state: RemoteAppManagerUiState,
+        packageName: String,
+        isTarget: Boolean,
+        aggregator: ManagedAppStateAggregator
+    ): RemoteAppManagerUiState {
+        val aiScan = state.customAiScanPackages.toMutableSet()
+        val excluded = state.excludedAiScanPackages.toMutableSet()
+        if (isTarget) {
+            aiScan.add(packageName)
+            excluded.remove(packageName)
+        } else {
+            aiScan.remove(packageName)
+            if (AiExemptionRegistry.isTarget(packageName)) excluded.add(packageName)
+        }
+        return recomputeDerived(
+            state.copy(customAiScanPackages = aiScan, excludedAiScanPackages = excluded),
+            aggregator
+        )
+    }
+}

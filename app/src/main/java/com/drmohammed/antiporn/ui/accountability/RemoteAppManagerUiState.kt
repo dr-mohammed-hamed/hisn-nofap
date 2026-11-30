@@ -1,10 +1,14 @@
 package com.drmohammed.antiporn.ui.accountability
 
+import com.drmohammed.antiporn.appmanager.domain.ManagedAppCounts
+import com.drmohammed.antiporn.appmanager.domain.ManagedAppFilter
+import com.drmohammed.antiporn.appmanager.domain.ManagedAppOverview
+import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.model.InstalledAppDto
 
 /**
- * Immutable UI State representing the complete presentation state of the Remote App Manager.
+ * Immutable UI state for [RemoteAppManagerActivity] and [AppControlBottomSheet].
  */
 data class RemoteAppManagerUiState(
     val isLocalMode: Boolean = false,
@@ -14,10 +18,17 @@ data class RemoteAppManagerUiState(
     val isPolicyLoadFailed: Boolean = false,
     val isSaving: Boolean = false,
     val isRepairing: Boolean = false,
+    val errorMessage: String? = null,
+    val searchQuery: String = "",
+    val selectedFilter: ManagedAppFilter = ManagedAppFilter.ALL,
+    val filterCounts: ManagedAppCounts = ManagedAppCounts(),
+    val currentPolicy: DevicePolicyBundle = DevicePolicyBundle.defaultPolicy(),
+    val isScreenAiEnabledGlobally: Boolean = false,
+    val isScreenAiServiceRunning: Boolean = false,
     val allApps: List<InstalledAppDto> = emptyList(),
     val displayedApps: List<InstalledAppDto> = emptyList(),
-    val searchQuery: String = "",
-    val currentPolicy: DevicePolicyBundle = DevicePolicyBundle.defaultPolicy(),
+    val allOverviews: List<ManagedAppOverview> = emptyList(),
+    val displayedOverviews: List<ManagedAppOverview> = emptyList(),
     val customBlacklist: Set<String> = emptySet(),
     val customCurfewWhitelist: Set<String> = emptySet(),
     val customAiScanPackages: Set<String> = emptySet(),
@@ -25,6 +36,7 @@ data class RemoteAppManagerUiState(
     val curfewVpnBypass: Set<String> = emptySet(),
     val protectedApps: Set<String> = emptySet(),
     val lockNewInstallsUntilApproved: Boolean = false,
+    val appTimersMinutes: Map<String, Int> = emptyMap(),
     val initialBlacklist: Set<String> = emptySet(),
     val initialCurfewWhitelist: Set<String> = emptySet(),
     val initialAiScanPackages: Set<String> = emptySet(),
@@ -32,31 +44,37 @@ data class RemoteAppManagerUiState(
     val initialCurfewVpnBypass: Set<String> = emptySet(),
     val initialProtectedApps: Set<String> = emptySet(),
     val initialLockNewInstalls: Boolean = false,
-    val isScreenAiEnabledGlobally: Boolean = false,
-    val isScreenAiServiceRunning: Boolean = false,
-    val errorMessage: String? = null
+    val initialAppTimersMinutes: Map<String, Int> = emptyMap(),
+    val localActiveLeasesByPkg: Map<String, List<FreezeLeaseStore.FreezeLease>> = emptyMap(),
+    val localTodayUsageMillisByPkg: Map<String, Long> = emptyMap(),
+    val todayDateKey: String? = null,
+    val localPendingApprovalPkgs: Set<String> = emptySet(),
+    val localRejectedApprovalPkgs: Set<String> = emptySet(),
+    val isCurfewActiveNow: Boolean = false,
+    val curfewTargetPkgs: Set<String> = emptySet()
 ) {
     val hasUnsavedChanges: Boolean
         get() = customBlacklist != initialBlacklist ||
-                customCurfewWhitelist != initialCurfewWhitelist ||
-                customAiScanPackages != initialAiScanPackages ||
-                excludedAiScanPackages != initialExcludedAiScanPackages ||
-                curfewVpnBypass != initialCurfewVpnBypass ||
-                protectedApps != initialProtectedApps ||
-                lockNewInstallsUntilApproved != initialLockNewInstalls
+            customCurfewWhitelist != initialCurfewWhitelist ||
+            customAiScanPackages != initialAiScanPackages ||
+            excludedAiScanPackages != initialExcludedAiScanPackages ||
+            curfewVpnBypass != initialCurfewVpnBypass ||
+            protectedApps != initialProtectedApps ||
+            lockNewInstallsUntilApproved != initialLockNewInstalls ||
+            appTimersMinutes != initialAppTimersMinutes
 
     val isSaveEnabled: Boolean
         get() = hasUnsavedChanges && !isSaving && !isLoading && !isRepairing && (isLocalMode || !isPolicyLoadFailed)
 
     val isEmptyState: Boolean
-        get() = !isLoading && displayedApps.isEmpty()
+        get() = displayedOverviews.isEmpty() && !isLoading
 }
 
 /**
- * Single-shot events emitted by RemoteAppManagerViewModel to the Activity.
+ * One-shot UI events emitted by [RemoteAppManagerViewModel].
  */
-sealed interface RemoteAppManagerEvent {
-    data class ShowToastRes(val resId: Int, val isLong: Boolean = false) : RemoteAppManagerEvent
-    data class ShowToastString(val message: String, val isLong: Boolean = false) : RemoteAppManagerEvent
-    object SaveSuccess : RemoteAppManagerEvent
+sealed class RemoteAppManagerEvent {
+    data class ShowToastRes(val resId: Int, val isLong: Boolean = false) : RemoteAppManagerEvent()
+    data class ShowToastString(val message: String, val isLong: Boolean = false) : RemoteAppManagerEvent()
+    object SaveSuccess : RemoteAppManagerEvent()
 }

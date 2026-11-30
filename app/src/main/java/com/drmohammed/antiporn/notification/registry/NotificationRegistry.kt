@@ -132,6 +132,18 @@ object NotificationRegistry {
     /** Word Shield unfreeze event notification ID. */
     const val EVENT_WORD_SHIELD_UNFROZEN_ID = 9004
 
+    /** Base ID for per-app daily quota warning notifications (5m / 1m). */
+    const val NOTIF_APP_TIMER_WARN_BASE_ID = 9200
+
+    /** Base ID for per-app daily quota exhausted freeze notifications. */
+    const val EVENT_APP_TIMER_FROZEN_BASE_ID = 9300
+
+    /** Base ID for per-app daily quota reset/unfrozen notifications. */
+    const val EVENT_APP_TIMER_UNFROZEN_BASE_ID = 9400
+
+    /** Notification ID alerting that daily timer tracking is paused (Accessibility & UsageStats missing). */
+    const val EVENT_APP_TIMER_PAUSED_ID = 9501
+
     /** Ongoing notification shown while Banking Cloak temporarily pauses Accessibility. */
     const val EVENT_BANKING_CLOAK_ACTIVE_ID = 9101
 

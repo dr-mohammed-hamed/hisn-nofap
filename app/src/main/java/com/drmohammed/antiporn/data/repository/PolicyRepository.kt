@@ -691,6 +691,9 @@ class PolicyRepository(
                 protectedAppPackages = current.protectedAppPackages
             )
         }
+        sanitized = sanitized.copy(
+            appTimerConfig = AppTimerPolicySanitizer.sanitizeForWard(sanitized, current)
+        )
         if (!current.selfControlWaqfaAllowed) {
             sanitized = sanitized.copy(waqfaConfig = current.waqfaConfig)
         }

@@ -1,10 +1,10 @@
 package com.drmohammed.antiporn.core.model
 
-import android.util.Log
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import org.json.JSONArray
 import org.json.JSONObject
+import timber.log.Timber
 
 /**
  * Unified enterprise policy bundle controlling all protection parameters
@@ -66,6 +66,7 @@ data class DevicePolicyBundle(
     val selfControlPageShieldAllowed: Boolean = true,
     val wordShieldConfig: com.drmohammed.antiporn.wordshield.model.WordShieldConfig = com.drmohammed.antiporn.wordshield.model.WordShieldConfig(),
     val selfControlWordShieldAllowed: Boolean = true,
+    val appTimerConfig: AppTimerConfig = AppTimerConfig(),
     val version: Long = 1L,
     val updatedAt: Long = 0L,
     val remoteSelfControlResetRequestedAt: Long? = null,
@@ -179,6 +180,7 @@ data class DevicePolicyBundle(
             "selfControlPageShieldAllowed" to selfControlPageShieldAllowed,
             "wordShieldConfig" to wordShieldConfig.toMap(),
             "selfControlWordShieldAllowed" to selfControlWordShieldAllowed,
+            "appTimerConfig" to appTimerConfig.toMap(),
             "version" to version,
             "updatedAt" to updatedAt,
             "remoteSelfControlResetRequestedAt" to remoteSelfControlResetRequestedAt,
@@ -272,6 +274,7 @@ data class DevicePolicyBundle(
         json.put("selfControlPageShieldAllowed", selfControlPageShieldAllowed)
         json.put("wordShieldConfig", wordShieldConfig.toJson())
         json.put("selfControlWordShieldAllowed", selfControlWordShieldAllowed)
+        json.put("appTimerConfig", appTimerConfig.toJson())
         json.put("version", version)
         json.put("updatedAt", updatedAt)
         if (wardHasAccessibilityService != null) json.put("wardHasAccessibilityService", wardHasAccessibilityService)
@@ -436,6 +439,7 @@ data class DevicePolicyBundle(
             val selfControlPageShieldAllowed = (map["selfControlPageShieldAllowed"] as? Boolean) ?: true
             val wordShield = com.drmohammed.antiporn.wordshield.model.WordShieldConfig.fromMap(map["wordShieldConfig"])
             val selfControlWordShieldAllowed = (map["selfControlWordShieldAllowed"] as? Boolean) ?: true
+            val appTimer = AppTimerConfig.fromMap(map["appTimerConfig"])
 
             val version = (map["version"] as? Number)?.toLong() ?: 1L
             val updatedAt = (map["updatedAt"] as? Number)?.toLong() ?: 0L
@@ -510,6 +514,7 @@ data class DevicePolicyBundle(
                 selfControlPageShieldAllowed = selfControlPageShieldAllowed,
                 wordShieldConfig = wordShield,
                 selfControlWordShieldAllowed = selfControlWordShieldAllowed,
+                appTimerConfig = appTimer,
                 version = version, updatedAt = updatedAt,
                 remoteSelfControlResetRequestedAt = remoteResetAt,
                 remoteTeardownRequestedAt = remoteTeardownAt,
@@ -617,6 +622,7 @@ data class DevicePolicyBundle(
                 val selfControlPageShieldAllowed = json.optBoolean("selfControlPageShieldAllowed", true)
                 val wordShield = com.drmohammed.antiporn.wordshield.model.WordShieldConfig.fromJson(json.optJSONObject("wordShieldConfig"))
                 val selfControlWordShieldAllowed = json.optBoolean("selfControlWordShieldAllowed", true)
+                val appTimer = AppTimerConfig.fromJson(json.optJSONObject("appTimerConfig"))
                 val wardHasAccessibilityService = if (json.has("wardHasAccessibilityService") && !json.isNull("wardHasAccessibilityService")) {
                     json.optBoolean("wardHasAccessibilityService")
                 } else {
@@ -712,6 +718,7 @@ data class DevicePolicyBundle(
                     selfControlPageShieldAllowed = selfControlPageShieldAllowed,
                     wordShieldConfig = wordShield,
                     selfControlWordShieldAllowed = selfControlWordShieldAllowed,
+                    appTimerConfig = appTimer,
                     version = json.optLong("version", 1L),
                     updatedAt = json.optLong("updatedAt", 0L),
                     remoteSelfControlResetRequestedAt = remoteResetAt,
@@ -736,11 +743,7 @@ data class DevicePolicyBundle(
                     wardActiveModesUpdatedAt = wardActiveModesUpdatedAt
                 )
             } catch (e: Exception) {
-                try {
-                    Log.w(TAG, "Error parsing DevicePolicyBundle from JSON: ${e.message}")
-                } catch (_: Throwable) {
-                    /* safe fallback for unit tests */
-                }
+                Timber.tag(TAG).w("Error parsing DevicePolicyBundle from JSON: ${e.message}")
                 null
             }
         }

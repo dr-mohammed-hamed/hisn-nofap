@@ -1,20 +1,28 @@
 package com.drmohammed.antiporn.core.model
 
 /**
- * Pure 3-way merge helpers used to combine a user's local draft edits with the latest
- * policy snapshot without clobbering concurrent changes to unrelated fields.
+ * Pure utilities for three-way merging of local drafts against concurrent cloud/remote updates.
  */
 object PolicyMergeUtils {
 
     fun <T> pickIfChanged(latestVal: T, baseVal: T, draftVal: T): T =
         if (draftVal != baseVal) draftVal else latestVal
 
-    fun mergeSet(
-        latestVal: Set<String>,
-        baseVal: Set<String>,
-        draftVal: Set<String>
-    ): Set<String> {
-        if (draftVal == baseVal) return latestVal
-        return (latestVal + (draftVal - baseVal)) - (baseVal - draftVal)
+    fun <T> mergeSet(latest: Set<T>, base: Set<T>, draft: Set<T>): Set<T> =
+        latest + (draft - base) - (base - draft)
+
+    fun <K, V> mergeMap(latest: Map<K, V>, base: Map<K, V>, draft: Map<K, V>): Map<K, V> {
+        val result = latest.toMutableMap()
+        for ((key, draftValue) in draft) {
+            if (base[key] != draftValue) {
+                result[key] = draftValue
+            }
+        }
+        for (baseKey in base.keys) {
+            if (baseKey !in draft && latest[baseKey] == base[baseKey]) {
+                result.remove(baseKey)
+            }
+        }
+        return result
     }
 }

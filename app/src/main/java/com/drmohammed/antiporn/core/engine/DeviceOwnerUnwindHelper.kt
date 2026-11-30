@@ -124,6 +124,9 @@ internal object DeviceOwnerUnwindHelper {
         runStepSafely("teardownFreezeLeases") {
             com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.teardownAll(appContext)
         }
+        runStepSafely("teardownAppTimers") {
+            com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext).teardownAll()
+        }
         runStepSafely("teardownPageShield") {
             PageShieldReactionExecutor.teardown(appContext)
         }
@@ -145,6 +148,10 @@ internal object DeviceOwnerUnwindHelper {
         runStepSafely("clearPendingApprovals") {
             HisnRoomDatabase.getInstance(appContext).pendingApprovalDao().clearAllPendingApprovalsBlocking()
             ZeroTrustForegroundWatcher.syncWatcherState(appContext)
+        }
+        runStepSafely("clearAppDailyUsage") {
+            HisnRoomDatabase.getInstance(appContext).appDailyUsageDao().clearAllBlocking()
+            com.drmohammed.antiporn.apptimer.data.AppTimerActiveSessionStore(appContext).clearAllSync()
         }
     }
 

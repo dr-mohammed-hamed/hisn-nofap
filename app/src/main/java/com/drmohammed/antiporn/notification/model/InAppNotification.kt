@@ -26,6 +26,7 @@ enum class NotificationActionType(val key: String) {
     OPEN_GUARDIAN_PANEL("OPEN_GUARDIAN_PANEL"), // Open GuardianControlActivity
     OPEN_APPROVALS_HUB("OPEN_APPROVALS_HUB"),   // Open dedicated GuardianApprovalsHubActivity
     OPEN_CURFEW("OPEN_CURFEW"),                 // Open Curfew / Nap settings
+    OPEN_APP_MANAGER("OPEN_APP_MANAGER"),       // Open Local App Manager / Self Control Apps
     OPEN_OTA("OPEN_OTA"),                       // Open OTA update checker
     LAUNCH_APP("LAUNCH_APP"),                   // Launch approved application package
     APPROVE_LOCAL_DNS_FALLBACK("APPROVE_LOCAL_DNS_FALLBACK"), // Open one-time Local DNS VPN fallback consent dialog

@@ -169,16 +169,33 @@ object SystemAppsHealingManager {
             }
 
             if (!isCurfewCurrentlyBlocking) {
-                for (pkg in PREINSTALLED_OEM_STORES) {
-                    if (!isPackagePresent(pm, pkg)) continue
-                    try {
-                        val isSuspended = SafeDpmGateway.isPackageSuspendedBlocking(context, pkg).getOrNull() == true
-                        if (isSuspended) {
-                            SafeDpmGateway.setPackagesSuspendedBlocking(context, arrayOf(pkg), false)
-                            Timber.tag(TAG).i("Self-healing: Cleared legacy/stuck suspension for $pkg")
+                val policy = try {
+                    com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(context).getCurrentPolicy()
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed loading policy during OEM store healing; skipping unsuspend")
+                    null
+                }
+                if (policy != null) {
+                    for (pkg in PREINSTALLED_OEM_STORES) {
+                        if (!isPackagePresent(pm, pkg)) continue
+                        try {
+                            val isSuspended = SafeDpmGateway.isPackageSuspendedBlocking(context, pkg).getOrNull() == true
+                            if (!isSuspended) continue
+                            val decision = com.drmohammed.antiporn.core.freeze.UnsuspendSafetyGuard.evaluateUnsuspend(
+                                context = context,
+                                packageName = pkg,
+                                policy = policy,
+                                isCurfewOrFortressBlockingPkg = { false }
+                            )
+                            if (decision is com.drmohammed.antiporn.core.freeze.UnsuspendDecision.Allowed) {
+                                SafeDpmGateway.setPackagesSuspendedBlocking(context, arrayOf(pkg), false)
+                                Timber.tag(TAG).i("Self-healing: Cleared legacy/stuck suspension for $pkg")
+                            } else {
+                                Timber.tag(TAG).d("Self-healing: Preserving suspension for $pkg ($decision)")
+                            }
+                        } catch (t: Throwable) {
+                            Timber.tag(TAG).w(t, "Failed to check/clear suspension for $pkg: ${t.message}")
                         }
-                    } catch (t: Throwable) {
-                        Timber.tag(TAG).w(t, "Failed to check/clear suspension for $pkg: ${t.message}")
                     }
                 }
             }

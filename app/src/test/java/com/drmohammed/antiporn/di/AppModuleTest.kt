@@ -38,6 +38,8 @@ import com.drmohammed.antiporn.waqfa.data.WaqfaRepository
 import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
 import com.drmohammed.antiporn.waqfa.ui.gate.WaqfaGateViewModel
 import com.drmohammed.antiporn.waqfa.ui.settings.WaqfaSettingsViewModel
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -85,6 +87,11 @@ class AppModuleTest : KoinTest {
             DiagnosticEventDao::class,
             InAppNotificationDao::class,
             WaqfaDao::class,
+            com.drmohammed.antiporn.apptimer.data.AppDailyUsageDao::class,
+            com.drmohammed.antiporn.apptimer.data.AppTimerActiveSessionStore::class,
+            com.drmohammed.antiporn.apptimer.data.AppTimerRepository::class,
+            com.drmohammed.antiporn.apptimer.model.AppTimerRemainingProvider::class,
+            com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator::class,
             WaqfaRepository::class,
             WaqfaSessionManager::class,
             PolicyRepository::class,
@@ -117,6 +124,9 @@ class AppModuleTest : KoinTest {
             com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsViewModel::class,
             com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus::class,
             com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter::class,
+            com.drmohammed.antiporn.appmanager.domain.ManagedAppStateAggregator::class,
+            com.drmohammed.antiporn.ui.accountability.RemoteAppManagerDataLoader::class,
+            com.drmohammed.antiporn.ui.accountability.RemoteAppManagerSaveUseCase::class,
             com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator::class,
             OtaUpdateWorker::class,
             CloudSyncWorker::class,
@@ -129,7 +139,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(43, registeredTypes.size)
+        assertEquals(51, registeredTypes.size)
     }
 
     @Test
@@ -150,7 +160,7 @@ class AppModuleTest : KoinTest {
         }
 
         // Verify AppInventoryManager
-        val manager = AppInventoryManager.create(dummyContext)
+        val manager = AppInventoryManager.create(dummyContext, CoroutineScope(Dispatchers.IO))
         AppInventoryManager.setInstance(manager)
         assertEquals(manager, AppInventoryManager.getInstance(dummyContext))
         AppInventoryManager.setInstance(null)

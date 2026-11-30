@@ -1697,4 +1697,89 @@
     <string name="word_shield_save_btn">Save Changes</string>
     <string name="word_shield_saved_toast">Word Shield settings saved successfully</string>
     <string name="word_shield_save_failed_toast">Failed to save Word Shield settings</string>
+
+    <!-- App Timer Notifications -->
+    <string name="app_timer_notif_warn_title">App Timer Warning: %1$s</string>
+    <plurals name="app_timer_notif_warn_msg">
+        <item quantity="one">%1$d minute remaining of your daily quota for %2$s.</item>
+        <item quantity="other">%1$d minutes remaining of your daily quota for %2$s.</item>
+    </plurals>
+    <string name="app_timer_notif_warn_one_min_msg">Less than 1 minute remaining of your daily quota for %1$s.</string>
+    <string name="app_timer_notif_frozen_title">Daily App Time Exhausted</string>
+    <string name="app_timer_notif_frozen_msg">You reached today\'s %2$d min limit for %1$s. It will unlock at midnight.</string>
+    <string name="app_timer_notif_unfrozen_title">Daily App Time Renewed</string>
+    <string name="app_timer_notif_unfrozen_msg">%1$s has been unfrozen with a fresh daily timer quota.</string>
+    <string name="app_timer_notif_paused_title">App Timer Tracking Paused</string>
+    <string name="app_timer_notif_paused_msg">Enable Accessibility Service or Usage Access permission so daily app limits continue tracking.</string>
+    <string name="feature_name_app_timer">Daily App Timers</string>
+    <string name="a11y_onboarding_reason_app_timer">To track daily app time accurately in real time and freeze apps upon reaching their quota, Hisn needs Accessibility Service enabled.</string>
+
+    <!-- App Manager Unified Filters, Badges, and Bottom Sheet -->
+    <string name="app_manager_filter_all">All</string>
+    <string name="app_manager_filter_frozen_now">Frozen Now</string>
+    <string name="app_manager_filter_daily_timer">Daily Timer</string>
+    <string name="app_manager_filter_frozen_247">24/7 Freeze</string>
+    <string name="app_manager_filter_shields">Shields</string>
+    <string name="app_manager_filter_curfew">Curfew Allowed</string>
+    <string name="app_manager_filter_pending">Pending Approval</string>
+    <string name="app_manager_filter_count_format">%1$s (%2$d)</string>
+    <string name="app_manager_empty_filtered">No apps match the selected filter or search</string>
+    <string name="app_manager_card_tap_hint">Tap to configure timer &amp; rules</string>
+
+    <string name="app_status_active_normal">Active (Not Frozen)</string>
+    <string name="app_status_frozen_247">Frozen 24/7</string>
+    <string name="app_status_frozen_app_timer">Daily App Time Exhausted</string>
+    <string name="app_status_frozen_waqfa">Temporary Freeze — Waqfa</string>
+    <string name="app_status_frozen_page_shield">Temporary Freeze — Page Shield</string>
+    <string name="app_status_frozen_word_shield">Temporary Freeze — Word Shield</string>
+    <string name="app_status_frozen_curfew">Paused by Curfew</string>
+    <string name="app_status_frozen_approval">Pending Approval</string>
+    <string name="app_status_frozen_external">Suspended by System Policy</string>
+
+    <string name="app_badge_freeze_until_midnight">Until Midnight</string>
+    <string name="app_badge_freeze_until_time">Until %1$s</string>
+    <string name="app_badge_timer_remaining">%1$dm / %2$dm left</string>
+    <string name="app_badge_timer_exhausted">Quota reached (%1$dm)</string>
+    <string name="app_badge_shield_waqfa">Waqfa</string>
+    <string name="app_badge_shield_pages">Pages (%1$d)</string>
+    <string name="app_badge_shield_protect">Protected</string>
+    <string name="app_badge_shield_ai">AI</string>
+    <string name="app_badge_curfew_allowed">Curfew OK</string>
+    <string name="app_badge_pending_approval">Pending</string>
+    <string name="app_badge_rejected_approval">Rejected</string>
+
+    <string name="app_sheet_section_live_status">Live Status Now</string>
+    <string name="app_sheet_unsuspend_blocked_timer">Manual unsuspend is blocked because today\'s quota is exhausted; raise the daily limit and save or wait until midnight.</string>
+    <string name="app_sheet_unsuspend_blocked_lease">App is temporarily frozen by %1$s (%2$s).</string>
+    <string name="app_sheet_section_daily_timer">Daily App Timer</string>
+    <string name="app_timer_chip_unlimited">Unlimited</string>
+    <string name="app_timer_chip_minutes">%1$dm</string>
+    <string name="app_timer_chip_custom">Custom…</string>
+    <string name="app_timer_usage_progress_text">Used today: %1$dm of %2$dm (%3$dm left)</string>
+    <string name="app_timer_usage_no_limit">Used today: %1$dm (Unlimited)</string>
+    <string name="app_timer_usage_exhausted_note">Daily quota has been completely used today</string>
+    <string name="app_timer_locked_by_guardian">Daily timer editing is locked by your guardian.</string>
+    <string name="app_timer_monotonic_floor_hint">Guardian cap: %1$dm/day (you can only set a stricter shorter limit).</string>
+    <string name="app_timer_monotonic_floor_violation">Cannot exceed guardian\'s cap (%1$dm/day) or remove this timer.</string>
+    <string name="app_timer_dialog_custom_title">Set Daily App Limit</string>
+    <string name="app_timer_dialog_custom_hint">Minutes per day (1 – 720)</string>
+    <string name="app_timer_error_invalid_limit">Enter a valid number between 1 and 720 minutes</string>
+
+    <string name="app_sheet_section_rules">Rules &amp; Protection</string>
+    <string name="app_sheet_section_shields">Other Shields Summary</string>
+    <string name="app_sheet_shield_waqfa_active">Waqfa: Enabled for this app</string>
+    <string name="app_sheet_shield_waqfa_inactive">Waqfa: Not targeted</string>
+    <plurals name="app_sheet_shield_page_active">
+        <item quantity="one">Page Shield: %1$d blocked page</item>
+        <item quantity="other">Page Shield: %1$d blocked pages</item>
+    </plurals>
+    <string name="app_sheet_shield_page_inactive">Page Shield: No active rules</string>
+    <string name="app_sheet_btn_open_waqfa">Configure Waqfa</string>
+    <string name="app_sheet_btn_open_page_shield">Page Shield</string>
+    <string name="app_sheet_btn_done">Done</string>
+
+    <string name="toast_quick_unsuspend_blocked_by_timer">Cannot manually unsuspend while today\'s daily quota is exhausted</string>
+    <string name="toast_quick_unsuspend_blocked_by_lease">App is currently frozen by an active shield lease</string>
+    <string name="waqfa_daily_timer_remaining_hint">Daily App Time: %1$dm remaining of %2$dm</string>
+    <string name="waqfa_daily_timer_exhausted_hint">Daily App Time: &lt;1m remaining (%1$dm daily limit)</string>
 </resources>

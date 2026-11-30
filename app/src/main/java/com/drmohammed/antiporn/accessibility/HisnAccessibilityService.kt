@@ -89,6 +89,7 @@ class HisnAccessibilityService : AccessibilityService() {
         }
 
         instance = this
+        eventBus.registerListener(com.drmohammed.antiporn.apptimer.engine.AppTimerSystemActions.foregroundListener)
         AccessibilityCapabilitiesManager.syncServiceInfo(this) { currentForegroundPackage }
         AccessibilityModuleRegistry.notifyServiceConnected(this)
         eventBus.setAccessibilityActive(true)
@@ -163,8 +164,9 @@ class HisnAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 2. إرسال الحدث إلى الناقل المركزي لتغذية منظومة «وَقْفَة» ودرع الذكاء الاصطناعي
-        eventBus.emitFromAccessibility(packageName, className)
+        // 2. إرسال الحدث إلى الناقل المركزي لتغذية منظومة «وَقْفَة» و«الوقت المتاح» (مع دعم Split-Screen وPiP)
+        val visibleAppPackages = resolveVisibleApplicationPackages()
+        eventBus.emitFromAccessibility(packageName, className, visibleAppPackages)
 
         // 3. تحديث الحزمة النشطة ومزامنة قدرات الخدمة بشكل ذري
         AccessibilityCapabilitiesManager.withCapabilityLock {
@@ -177,6 +179,29 @@ class HisnAccessibilityService : AccessibilityService() {
 
         // 5. توزيع تغير الواجهة على الوحدات المسجلة
         AccessibilityModuleRegistry.dispatchForegroundChanged(this, packageName, className, event)
+    }
+
+    private fun resolveVisibleApplicationPackages(): Set<String> {
+        return try {
+            val allWindows = windows ?: return emptySet()
+            val visible = linkedSetOf<String>()
+            for (win in allWindows) {
+                if (win == null || win.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                val root = win.root ?: continue
+                try {
+                    val pkg = root.packageName?.toString()
+                    if (!pkg.isNullOrBlank() && !windowFilter.isTransientOrIgnored(pkg, null)) {
+                        visible.add(pkg)
+                    }
+                } finally {
+                    AccessibilityTreeWalker.safeRecycle(root)
+                }
+            }
+            visible
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed resolving visible multi-window packages")
+            emptySet()
+        }
     }
 
     override fun onInterrupt() {

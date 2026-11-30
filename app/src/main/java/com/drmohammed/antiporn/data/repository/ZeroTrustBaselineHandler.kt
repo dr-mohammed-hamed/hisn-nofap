@@ -10,12 +10,12 @@ import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
-import com.drmohammed.antiporn.core.util.SafeAndroidLog as Log
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.data.local.db.dao.PendingApprovalDao
 import com.drmohammed.antiporn.data.local.db.entity.PendingApprovalEntity
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
+import timber.log.Timber
 
 /**
  * Handles Zero-Trust initial device baseline seeding, stray-app reconciliation,
@@ -55,7 +55,7 @@ internal class ZeroTrustBaselineHandler(
         val prefs = appContext.getSharedPreferences(ApprovalRepository.PREFS_NAME, Context.MODE_PRIVATE)
         if (prefs.getBoolean(ApprovalRepository.KEY_BASELINE_SEEDED, false)) return
 
-        Log.i(TAG, "🌱 [SEED_BASELINE] Establishing Initial Zero-Trust Baseline for pre-existing apps...")
+        Timber.tag(TAG).i("🌱 [SEED_BASELINE] Establishing Initial Zero-Trust Baseline for pre-existing apps...")
         val pm = appContext.packageManager
         val isDo = SafeDpmGateway.isDeviceOwner(appContext)
         val queryResult = getInstalledPackagesCompat(pm, "baseline seeding")
@@ -109,7 +109,11 @@ internal class ZeroTrustBaselineHandler(
             }
             val safeSet = safeEntities.map { it.packageName }.toSet()
             val safeUnhide = packagesToUnhide.filter { existingByPkg[it]?.isRejected != true && (safeSet.contains(it) || existingByPkg[it]?.isApproved == true) }
-            val safeUnsuspend = packagesToUnsuspend.filter { existingByPkg[it]?.isRejected != true && (safeSet.contains(it) || existingByPkg[it]?.isApproved == true) }
+            val safeUnsuspend = packagesToUnsuspend.filter {
+                existingByPkg[it]?.isRejected != true &&
+                    (safeSet.contains(it) || existingByPkg[it]?.isApproved == true) &&
+                    !com.drmohammed.antiporn.core.freeze.UnsuspendSafetyGuard.hasActiveTemporaryFreeze(appContext, it)
+            }
 
             if (safeEntities.isNotEmpty()) {
                 approvalDao.savePendingApprovalsBlocking(safeEntities)
@@ -120,18 +124,18 @@ internal class ZeroTrustBaselineHandler(
                         if (!setAppHiddenProvider()(pkg, false)) baselineClean = false
                     } catch (e: Exception) {
                         baselineClean = false
-                        Log.w(TAG, "Failed to unhide baseline package $pkg", e)
+                        Timber.tag(TAG).w(e, "Failed to unhide baseline package $pkg")
                     }
                 }
                 if (safeUnsuspend.isNotEmpty()) {
-                    Log.w(TAG, "🌱 [UNFREEZE_BASELINE] Unfreezing ${safeUnsuspend.size} pre-existing baseline packages...")
+                    Timber.tag(TAG).w("🌱 [UNFREEZE_BASELINE] Unfreezing ${safeUnsuspend.size} pre-existing baseline packages...")
                     try {
                         if (!setPackagesSuspendedProvider()(safeUnsuspend.toTypedArray(), false)) {
                             baselineClean = false
                         }
                     } catch (e: Exception) {
                         baselineClean = false
-                        Log.e(TAG, "Failed to unsuspend baseline packages via DPM", e)
+                        Timber.tag(TAG).e(e, "Failed to unsuspend baseline packages via DPM")
                     }
                 }
             }
@@ -140,9 +144,9 @@ internal class ZeroTrustBaselineHandler(
         watcherSyncer()()
         if (baselineClean) {
             prefs.edit().putBoolean(ApprovalRepository.KEY_BASELINE_SEEDED, true).apply()
-            Log.i(TAG, "✅ [SEED_BASELINE] Initial Zero-Trust Baseline successfully established with ${installedPackages.size} packages.")
+            Timber.tag(TAG).i("✅ [SEED_BASELINE] Initial Zero-Trust Baseline successfully established with ${installedPackages.size} packages.")
         } else {
-            Log.w(TAG, "⚠️ [SEED_BASELINE] Baseline seeding completed with PM/DPM failures; deferring completion flag for retry.")
+            Timber.tag(TAG).w("⚠️ [SEED_BASELINE] Baseline seeding completed with PM/DPM failures; deferring completion flag for retry.")
         }
     }
 
@@ -183,10 +187,10 @@ internal class ZeroTrustBaselineHandler(
                 try {
                     if (isAppHiddenProvider()(pkg)) {
                         setAppHiddenProvider()(pkg, false)
-                        Log.i(TAG, "Universal Self-Healing: Unhid legacy hidden approved package $pkg")
+                        Timber.tag(TAG).i("Universal Self-Healing: Unhid legacy hidden approved package $pkg")
                     }
                 } catch (e: Exception) {
-                    Log.w(TAG, "Universal Self-Healing failed for approved $pkg", e)
+                    Timber.tag(TAG).w(e, "Universal Self-Healing failed for approved $pkg")
                 }
                 continue
             }
@@ -196,15 +200,15 @@ internal class ZeroTrustBaselineHandler(
                 try {
                     if (isAppHiddenProvider()(pkg)) {
                         setAppHiddenProvider()(pkg, false)
-                        Log.i(TAG, "Universal Self-Healing: Unhid legacy hidden package $pkg")
+                        Timber.tag(TAG).i("Universal Self-Healing: Unhid legacy hidden package $pkg")
                     }
                 } catch (e: Exception) {
-                    Log.w(TAG, "Universal Self-Healing failed for $pkg", e)
+                    Timber.tag(TAG).w(e, "Universal Self-Healing failed for $pkg")
                 }
             }
 
             if (policy.customCurfewWhitelistPackages.contains(pkg)) {
-                Log.i(TAG, "🌱 [AUTO_ADOPT_WHITELISTED] Package '$pkg' is in customCurfewWhitelistPackages. Auto-adopting into approved baseline.")
+                Timber.tag(TAG).i("🌱 [AUTO_ADOPT_WHITELISTED] Package '$pkg' is in customCurfewWhitelistPackages. Auto-adopting into approved baseline.")
                 val appName = resolveAppName(pm, pkgInfo)
                 val nowMs = TrustedTimeProvider.currentTimeMillis(appContext)
                 synchronized(stateLock) {
@@ -229,7 +233,7 @@ internal class ZeroTrustBaselineHandler(
             val firstInstallTime = pkgInfo.firstInstallTime
             val isPreExisting = doEnabledAt > 0L && firstInstallTime > 0L && firstInstallTime <= (doEnabledAt + ApprovalRepository.DO_ACTIVATION_GRACE_PERIOD_MS)
             if (isPreExisting) {
-                Log.i(TAG, "🌱 [AUTO_ADOPT_PRE_EXISTING] Package '$pkg' was installed prior to Device Owner activation ($firstInstallTime <= $doEnabledAt). Auto-adopting into approved baseline.")
+                Timber.tag(TAG).i("🌱 [AUTO_ADOPT_PRE_EXISTING] Package '$pkg' was installed prior to Device Owner activation ($firstInstallTime <= $doEnabledAt). Auto-adopting into approved baseline.")
                 val appName = resolveAppName(pm, pkgInfo)
                 val nowMs = TrustedTimeProvider.currentTimeMillis(appContext)
                 synchronized(stateLock) {
@@ -255,7 +259,7 @@ internal class ZeroTrustBaselineHandler(
                 val isSuspended = isPackageSuspendedProvider()(pkg)
                 val isHidden = isAppHiddenProvider()(pkg)
                 if (!isSuspended && !isHidden) {
-                    Log.w(TAG, "🚨 [RECONCILE_REJECTED_APP] Rejected package '$pkg' was active. Enforcing suspension/hide!")
+                    Timber.tag(TAG).w("🚨 [RECONCILE_REJECTED_APP] Rejected package '$pkg' was active. Enforcing suspension/hide!")
                     val suspended = SafeDpmGateway.setPackageSuspendedWithMessageBlocking(
                         context = appContext,
                         packageName = pkg,
@@ -265,7 +269,7 @@ internal class ZeroTrustBaselineHandler(
                         try {
                             setAppHiddenProvider()(pkg, true)
                         } catch (e: Exception) {
-                            Log.e(TAG, "Failed to hide rejected package $pkg", e)
+                            Timber.tag(TAG).e(e, "Failed to hide rejected package $pkg")
                         }
                     }
                 }
@@ -285,7 +289,7 @@ internal class ZeroTrustBaselineHandler(
                 continue
             }
 
-            Log.w(TAG, "🚨 [RECONCILE_STRAY_APP] Found unapproved active package '$pkg' (escaped receiver). Freezing silently in background!")
+            Timber.tag(TAG).w("🚨 [RECONCILE_STRAY_APP] Found unapproved active package '$pkg' (escaped receiver). Freezing silently in background!")
             val isHighRisk = AppPolicyRegistry.isHighRisk(pkg)
             if (freezeLocalFn(pkg, false, isHighRisk)) {
                 strayAppFrozen = true
@@ -303,7 +307,7 @@ internal class ZeroTrustBaselineHandler(
         if (ts == 0L && ProtectionEngine.isDeviceOwner(appContext)) {
             ts = TrustedTimeProvider.currentTimeMillis(appContext)
             prefs.edit().putLong(ApprovalRepository.KEY_DEVICE_OWNER_ENABLED_AT, ts).apply()
-            Log.i(TAG, "Recorded initial Device Owner enabled timestamp: $ts")
+            Timber.tag(TAG).i("Recorded initial Device Owner enabled timestamp: $ts")
         }
         return ts
     }
@@ -313,7 +317,7 @@ internal class ZeroTrustBaselineHandler(
         val existing = prefs.getLong(ApprovalRepository.KEY_DEVICE_OWNER_ENABLED_AT, 0L)
         if (existing == 0L || timestamp > 0L) {
             prefs.edit().putLong(ApprovalRepository.KEY_DEVICE_OWNER_ENABLED_AT, timestamp).apply()
-            Log.i(TAG, "Device Owner enabled timestamp recorded: $timestamp")
+            Timber.tag(TAG).i("Device Owner enabled timestamp recorded: $timestamp")
         }
     }
 
@@ -432,11 +436,11 @@ internal class ZeroTrustBaselineHandler(
                     committedChanges = true
                 } catch (e: Exception) {
                     migrationClean = false
-                    Log.w(TAG, "Failed to unhide migrated high-risk package $pkg", e)
+                    Timber.tag(TAG).w(e, "Failed to unhide migrated high-risk package $pkg")
                 }
             }
             if (safeUnsuspend.isNotEmpty()) {
-                Log.i(TAG, "Normalized ${safeUnsuspend.size} legacy high-risk frozen packages")
+                Timber.tag(TAG).i("Normalized ${safeUnsuspend.size} legacy high-risk frozen packages")
                 try {
                     if (!setPackagesSuspendedProvider()(safeUnsuspend.toTypedArray(), false)) {
                         migrationClean = false
@@ -444,7 +448,7 @@ internal class ZeroTrustBaselineHandler(
                     committedChanges = true
                 } catch (e: Exception) {
                     migrationClean = false
-                    Log.e(TAG, "Failed to unsuspend migrated high-risk packages via DPM", e)
+                    Timber.tag(TAG).e(e, "Failed to unsuspend migrated high-risk packages via DPM")
                 }
             }
         }
@@ -459,7 +463,7 @@ internal class ZeroTrustBaselineHandler(
         if (migrationClean) {
             prefs.edit().putBoolean(ApprovalRepository.KEY_HIGH_RISK_NORMALIZATION_V1, true).apply()
         } else {
-            Log.w(TAG, "Deferred KEY_HIGH_RISK_NORMALIZATION_V1 due to PM/DPM failure; will retry on next reconcile.")
+            Timber.tag(TAG).w("Deferred KEY_HIGH_RISK_NORMALIZATION_V1 due to PM/DPM failure; will retry on next reconcile.")
         }
     }
 
@@ -474,7 +478,7 @@ internal class ZeroTrustBaselineHandler(
             }
             InstalledPackagesQueryResult(list, queryFailed = false)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed retrieving installed packages for $logContext", e)
+            Timber.tag(TAG).w(e, "Failed retrieving installed packages for $logContext")
             InstalledPackagesQueryResult(emptyList(), queryFailed = true)
         }
     }
@@ -485,7 +489,7 @@ internal class ZeroTrustBaselineHandler(
         return try {
             if (pm != null && appInfo != null) pm.getApplicationLabel(appInfo).toString() else appLabelResolver(pkg)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed resolving label for $pkg", e)
+            Timber.tag(TAG).w(e, "Failed resolving label for $pkg")
             pkg
         }
     }

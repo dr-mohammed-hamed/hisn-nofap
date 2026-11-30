@@ -29,6 +29,7 @@ object FreezeLeaseStore {
     const val SHIELD_WAQFA = "waqfa"
     const val SHIELD_PAGE_SHIELD = "page_shield"
     const val SHIELD_WORD_SHIELD = "word_shield"
+    const val SHIELD_APP_TIMER = "app_timer"
 
     data class FreezeLease(
         val packageName: String,
@@ -192,6 +193,26 @@ object FreezeLeaseStore {
             }
         }
         return list
+    }
+
+    @Synchronized
+    fun getActiveLeases(
+        context: Context,
+        nowEpochMs: Long = TrustedTimeProvider.currentTimeMillis(context)
+    ): List<FreezeLease> = getAllLeases(context).filter { !it.isExpired(nowEpochMs) }
+
+    @Synchronized
+    fun removeAllLeasesForPackage(context: Context, packageName: String): List<FreezeLease> {
+        ensureMigrated(context)
+        val existing = getLeasesForPackage(context, packageName)
+        if (existing.isEmpty()) return emptyList()
+        val editor = getPrefs(context).edit()
+        for (lease in existing) {
+            editor.remove(leaseKey(lease.ownerShieldId, packageName))
+        }
+        editor.apply()
+        Timber.tag(TAG).i("Removed %d freeze leases for package=%s", existing.size, packageName)
+        return existing
     }
 
     @Synchronized

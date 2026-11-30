@@ -118,6 +118,76 @@
 
                 </LinearLayout>
 
+                <HorizontalScrollView
+                    android:id="@+id/hsvFilterChips"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipToPadding="false"
+                    android:paddingHorizontal="16dp"
+                    android:paddingBottom="4dp"
+                    android:scrollbars="none">
+
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/chipGroupFilters"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        app:selectionRequired="true"
+                        app:singleLine="true"
+                        app:singleSelection="true">
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterAll"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:checked="true"
+                            android:text="@string/app_manager_filter_all" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterFrozenNow"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/app_manager_filter_frozen_now" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterDailyTimer"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/app_manager_filter_daily_timer" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterFrozen247"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/app_manager_filter_frozen_247" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterShields"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/app_manager_filter_shields" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterCurfewAllowed"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/app_manager_filter_curfew" />
+
+                        <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterPending"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/app_manager_filter_pending"
+                            android:visibility="gone" />
+                    </com.google.android.material.chip.ChipGroup>
+                </HorizontalScrollView>
+
             </LinearLayout>
         </com.google.android.material.appbar.AppBarLayout>
 

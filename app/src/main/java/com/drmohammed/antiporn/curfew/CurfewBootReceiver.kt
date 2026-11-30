@@ -3,7 +3,6 @@ package com.drmohammed.antiporn.curfew
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
@@ -14,6 +13,7 @@ import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import timber.log.Timber
 
 /**
  * Manifest-declared public BroadcastReceiver for OS system lifecycle events.
@@ -25,7 +25,7 @@ class CurfewBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         if (context == null || intent == null) return
         val action = intent.action ?: return
-        Log.i(TAG, "CurfewBootReceiver triggered with action: $action")
+        Timber.tag(TAG).i("CurfewBootReceiver triggered with action: $action")
         BlackBoxRecorder.recordCurfew(
             context,
             "SYSTEM_LIFECYCLE_ACTION_RECEIVED",
@@ -37,13 +37,13 @@ class CurfewBootReceiver : BroadcastReceiver() {
 
         // Synchronously persist trusted time state on the main thread before OS kills process
         if (action == Intent.ACTION_SHUTDOWN || action == "android.intent.action.QUICKBOOT_POWEROFF") {
-            Log.i(TAG, "Device shutdown broadcast received. Persisting trusted time synchronously on main thread.")
+            Timber.tag(TAG).i("Device shutdown broadcast received. Persisting trusted time synchronously on main thread.")
             TrustedTimeProvider.persistOnShutdown(appContext)
             return
         }
 
         if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
-            Log.i(TAG, "Ignoring system lifecycle broadcast $action while Device Owner teardown is in progress")
+            Timber.tag(TAG).i("Ignoring system lifecycle broadcast $action while Device Owner teardown is in progress")
             return
         }
 
@@ -52,10 +52,10 @@ class CurfewBootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
-                    Log.i(TAG, "Aborting broadcast $action in worker coroutine because teardown is in progress")
+                    Timber.tag(TAG).i("Aborting broadcast $action in worker coroutine because teardown is in progress")
                     return@launch
                 }
-                Log.i(TAG, "Processing system lifecycle broadcast: $action")
+                Timber.tag(TAG).i("Processing system lifecycle broadcast: $action")
 
                 CurfewEnforcer.syncBlockState(appContext)
                 CurfewScheduler.scheduleNextAlarms(appContext)
@@ -75,6 +75,7 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.onBoot(appContext)
                     com.drmohammed.antiporn.waqfa.engine.WaqfaBootHandler.onBoot(appContext)
                     com.drmohammed.antiporn.pageshield.engine.PageShieldBootHandler.onBoot(appContext)
+                    com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext).onBootOrTimeChanged()
                     com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appContext)
                 }
 
@@ -82,13 +83,14 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
                         return@launch
                     }
-                    Log.i(TAG, "Time/Timezone change detected; re-synchronizing trusted time and policies immediately")
+                    Timber.tag(TAG).i("Time/Timezone change detected; re-synchronizing trusted time and policies immediately")
                     TrustedTimeProvider.syncNowAsync(appContext)
                     ProtectionEngine.applyAllAsync(appContext)
                     ProtectionNotificationCoordinator.syncProtectionNotification(appContext)
+                    com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext).onBootOrTimeChanged()
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error processing system lifecycle action: $action", e)
+                Timber.tag(TAG).e(e, "Error processing system lifecycle action: $action")
             } finally {
                 pendingResult.finish()
             }
@@ -103,11 +105,11 @@ class CurfewBootReceiver : BroadcastReceiver() {
                 if (AccessibilitySelfActivator.hasPendingCloakFlag(appContext) ||
                     BankingCloakManager.isCloaked(appContext)
                 ) {
-                    Log.i(TAG, "Pending or active banking cloak detected on boot; restoring protection")
+                    Timber.tag(TAG).i("Pending or active banking cloak detected on boot; restoring protection")
                     BankingCloakManager.restoreProtection(appContext)
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error restoring banking cloak after boot", e)
+                Timber.tag(TAG).e(e, "Error restoring banking cloak after boot")
             }
         }
 
@@ -121,7 +123,7 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     CurfewScheduler.cancelFortressEndAlarm(appContext)
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error rescheduling fortress alarm", e)
+                Timber.tag(TAG).e(e, "Error rescheduling fortress alarm")
             }
         }
 
@@ -138,7 +140,7 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     CurfewScheduler.cancelCurfewSnoozeAlarm(appContext)
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error rescheduling snooze alarm", e)
+                Timber.tag(TAG).e(e, "Error rescheduling snooze alarm")
             }
         }
     }

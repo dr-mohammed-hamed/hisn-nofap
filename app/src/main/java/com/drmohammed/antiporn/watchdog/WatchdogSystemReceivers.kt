@@ -204,11 +204,25 @@ internal class WatchdogSystemReceivers(
                     } catch (e: Exception) {
                         Timber.tag(TAG).w(e, "Error forwarding screen ON to WaqfaForegroundWatcher")
                     }
+                    try {
+                        val unlockedInteractive = com.drmohammed.antiporn.apptimer.engine.AppTimerSystemActions
+                            .checkScreenInteractiveUnlocked(appContext)
+                        com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator
+                            .getInstance(appContext).onScreenStateChangedAsync(unlockedInteractive)
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Error forwarding screen ON to AppTimerCoordinator")
+                    }
                 } else if (action == Intent.ACTION_SCREEN_OFF) {
                     try {
                         WaqfaForegroundWatcher.getInstance(appContext).onScreenStateChanged(false)
                     } catch (e: Exception) {
                         Timber.tag(TAG).w(e, "Error forwarding screen OFF to WaqfaForegroundWatcher")
+                    }
+                    try {
+                        com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator
+                            .getInstance(appContext).onScreenStateChangedAsync(false)
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Error forwarding screen OFF to AppTimerCoordinator")
                     }
                 }
             }

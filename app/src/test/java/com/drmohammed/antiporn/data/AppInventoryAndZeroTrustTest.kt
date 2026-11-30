@@ -143,4 +143,37 @@ class AppInventoryAndZeroTrustTest {
         val removedFromBlacklist = initialPolicy.customBlacklistPackages - updatedPolicy.customBlacklistPackages
         assertTrue("Removed set must contain Gemini", removedFromBlacklist.contains("com.google.android.apps.bard"))
     }
+
+    @Test
+    fun testInstalledAppDto_optionalTimerAndFreezeFieldsRoundTrip() {
+        val dto = InstalledAppDto(
+            packageName = "com.google.android.youtube",
+            appName = "YouTube",
+            isSystem = false,
+            isSuspended = true,
+            updatedAt = 9999999L,
+            activeFreezeOwners = listOf("app_timer", "waqfa"),
+            freezeUntilEpochMs = 1796083200000L,
+            dailyUsedSecondsToday = 1800,
+            dailyUsageDayKey = "2026-11-29"
+        )
+
+        val map = dto.toMap()
+        assertEquals(listOf("app_timer", "waqfa"), map["activeFreezeOwners"])
+        assertEquals(1796083200000L, map["freezeUntilEpochMs"])
+        assertEquals(1800, map["dailyUsedSecondsToday"])
+        assertEquals("2026-11-29", map["dailyUsageDayKey"])
+
+        val emptyMap = InstalledAppDto("com.plain", "Plain", updatedAt = 1L).toMap()
+        assertFalse(emptyMap.containsKey("activeFreezeOwners"))
+        assertFalse(emptyMap.containsKey("freezeUntilEpochMs"))
+        assertFalse(emptyMap.containsKey("dailyUsedSecondsToday"))
+        assertFalse(emptyMap.containsKey("dailyUsageDayKey"))
+
+        val reconstructed = InstalledAppDto.fromMap(map)
+        assertEquals(listOf("app_timer", "waqfa"), reconstructed.activeFreezeOwners)
+        assertEquals(1796083200000L, reconstructed.freezeUntilEpochMs)
+        assertEquals(1800, reconstructed.dailyUsedSecondsToday)
+        assertEquals("2026-11-29", reconstructed.dailyUsageDayKey)
+    }
 }
