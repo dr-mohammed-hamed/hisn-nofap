@@ -58,8 +58,23 @@ val appModule = module {
     single { get<HisnRoomDatabase>().diagnosticEventDao() }
     single { get<HisnRoomDatabase>().inAppNotificationDao() }
     single { get<HisnRoomDatabase>().waqfaDao() }
+    single { get<HisnRoomDatabase>().appDailyUsageDao() }
 
     // Repositories and Enterprise Managers
+    single { com.drmohammed.antiporn.apptimer.data.AppTimerActiveSessionStore(androidContext()) }
+    single {
+        com.drmohammed.antiporn.apptimer.data.AppTimerRepository(androidContext(), get(), get()).also {
+            com.drmohammed.antiporn.apptimer.data.AppTimerRepository.setInstance(it)
+        }
+    }
+    single<com.drmohammed.antiporn.apptimer.model.AppTimerRemainingProvider> {
+        get<com.drmohammed.antiporn.apptimer.data.AppTimerRepository>()
+    }
+    single {
+        com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator(androidContext(), get(), get()).also {
+            com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.setInstance(it)
+        }
+    }
     single { WaqfaRepository(get(), androidContext()) }
     single {
         WaqfaSessionManager(androidContext(), get()).also {
@@ -103,6 +118,9 @@ val appModule = module {
     }
     single { com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus.getInstance(androidContext()) }
     single { com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter.getInstance(androidContext()) }
+    single { com.drmohammed.antiporn.appmanager.domain.ManagedAppStateAggregator() }
+    single { com.drmohammed.antiporn.ui.accountability.RemoteAppManagerDataLoader(get(), get(), get(), get()) }
+    single { com.drmohammed.antiporn.ui.accountability.RemoteAppManagerSaveUseCase(get(), get(), get()) }
 
     // ViewModels
     viewModel { MainViewModel() }
@@ -111,7 +129,7 @@ val appModule = module {
     viewModel { WebFilterViewModel(androidApplication(), get(), get()) }
     viewModel { DnsPickerValidationViewModel() }
     viewModel { AccountabilityViewModel(androidApplication(), get(), get(), get(), get()) }
-    viewModel { RemoteAppManagerViewModel(androidApplication(), get(), get(), get()) }
+    viewModel { RemoteAppManagerViewModel(androidApplication(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { GuardianControlViewModel(androidApplication(), get(), get(), get()) }
     viewModel { GuardianSelfControlSettingsViewModel(androidApplication(), get()) }
     viewModel { GuardianApprovalsHubViewModel(androidApplication(), get(), get(), get(), get()) }
@@ -120,7 +138,7 @@ val appModule = module {
     viewModel { SettingsViewModel(androidApplication(), get(), get(), get(), get(), get()) }
     viewModel { WaqfSupportViewModel(androidApplication(), get()) }
     viewModel { NotificationCenterViewModel(get()) }
-    viewModel { WaqfaGateViewModel(androidApplication(), get(), get()) }
+    viewModel { WaqfaGateViewModel(androidApplication(), get(), get(), get()) }
     viewModel { WaqfaSettingsViewModel(androidApplication(), get(), get()) }
     viewModel { com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsViewModel(androidApplication(), get()) }

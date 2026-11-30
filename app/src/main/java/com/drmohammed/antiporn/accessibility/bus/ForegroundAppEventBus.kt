@@ -6,10 +6,26 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
+import java.util.concurrent.CopyOnWriteArraySet
+
+/**
+ * Decoupled subscriber interface for foreground app transitions and Accessibility status changes.
+ */
+interface ForegroundAppListener {
+    fun onForegroundAppChanged(
+        context: Context,
+        foregroundPackage: String,
+        isPackageChanged: Boolean,
+        isFromAccessibility: Boolean,
+        visiblePackages: Set<String>
+    )
+
+    fun onAccessibilityStateChanged(context: Context, isActive: Boolean) {}
+}
 
 /**
  * ناقل الأحداث المركزي الموحد لحالة التطبيق النشط في الواجهة (Single Source of Truth).
- * يعزل كلاً من خدمة الوصول ومراقب الـ Fallback عن المستهلكين (Waqfa و AI)،
+ * يعزل كلاً من خدمة الوصول ومراقب الـ Fallback عن المستهلكين (Waqfa و AppTimer و AI)،
  * ويوفر مرجعاً وحيداً موحداً (Unified Singleton) لكافة مكونات النظام.
  */
 class ForegroundAppEventBus(context: Context) {
@@ -22,22 +38,43 @@ class ForegroundAppEventBus(context: Context) {
     private val _activePackage = MutableStateFlow<String?>(null)
     val activePackage: StateFlow<String?> = _activePackage.asStateFlow()
 
+    private val listeners = CopyOnWriteArraySet<ForegroundAppListener>()
+
     @Volatile
     private var lastProcessedPackage: String = ""
+
+    fun registerListener(listener: ForegroundAppListener) {
+        listeners.add(listener)
+    }
+
+    fun unregisterListener(listener: ForegroundAppListener) {
+        listeners.remove(listener)
+    }
 
     fun setAccessibilityActive(active: Boolean) {
         if (_isAccessibilityActive.value != active) {
             _isAccessibilityActive.value = active
             Timber.tag(TAG).i("Accessibility active state changed -> $active")
+            for (listener in listeners) {
+                try {
+                    listener.onAccessibilityStateChanged(appContext, active)
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Error notifying listener on accessibility state change")
+                }
+            }
         }
     }
 
     /**
      * استقبال حدث فوري (0ms) من خدمة الوصول المركزية (HisnAccessibilityService).
      */
-    fun emitFromAccessibility(packageName: String, className: String? = null) {
+    fun emitFromAccessibility(
+        packageName: String,
+        className: String? = null,
+        visiblePackages: Set<String> = emptySet()
+    ) {
         if (packageName.isBlank()) return
-        dispatchForegroundPackage(packageName, isFromAccessibility = true)
+        dispatchForegroundPackage(packageName, isFromAccessibility = true, visiblePackages = visiblePackages)
     }
 
     /**
@@ -49,11 +86,15 @@ class ForegroundAppEventBus(context: Context) {
             Timber.tag(TAG).d("Dropped fallback watcher event for $packageName because Accessibility is active")
             return
         }
-        dispatchForegroundPackage(packageName, isFromAccessibility = false)
+        dispatchForegroundPackage(packageName, isFromAccessibility = false, visiblePackages = emptySet())
     }
 
     @Synchronized
-    private fun dispatchForegroundPackage(packageName: String, isFromAccessibility: Boolean) {
+    private fun dispatchForegroundPackage(
+        packageName: String,
+        isFromAccessibility: Boolean,
+        visiblePackages: Set<String>
+    ) {
         if (!isFromAccessibility && _isAccessibilityActive.value) {
             Timber.tag(TAG).d("Dropped fallback dispatch for $packageName because Accessibility is active")
             return
@@ -75,6 +116,21 @@ class ForegroundAppEventBus(context: Context) {
             )
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error evaluating foreground package in WaqfaInterceptor")
+        }
+
+        // 2. إشعار المشتركين الإضافيين المفصولين (مثل AppTimer)
+        for (listener in listeners) {
+            try {
+                listener.onForegroundAppChanged(
+                    context = appContext,
+                    foregroundPackage = packageName,
+                    isPackageChanged = isChanged,
+                    isFromAccessibility = isFromAccessibility,
+                    visiblePackages = visiblePackages
+                )
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Error notifying ForegroundAppListener")
+            }
         }
     }
 

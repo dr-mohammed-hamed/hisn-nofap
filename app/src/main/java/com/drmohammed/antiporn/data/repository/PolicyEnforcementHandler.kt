@@ -9,7 +9,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.UserManager
 import android.provider.Settings
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
@@ -71,7 +70,7 @@ internal class PolicyEnforcementHandler(
 
     fun enqueueApply(bundle: DevicePolicyBundle, previousPolicy: DevicePolicyBundle) {
         if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
-            Log.d(TAG, "Skipping enqueueApply v${bundle.version} because teardown is in progress")
+            Timber.tag(TAG).d("Skipping enqueueApply v${bundle.version} because teardown is in progress")
             return
         }
         val applySeq = policyApplySequence.incrementAndGet()
@@ -83,10 +82,7 @@ internal class PolicyEnforcementHandler(
         repositoryScope.launch {
             policyApplyMutex.withLock {
                 if (applySeq < policyApplySequence.get()) {
-                    Log.d(
-                        TAG,
-                        "Skipping superseded applyPolicyToSystem v${bundle.version} (seq=$applySeq < latest=${policyApplySequence.get()})"
-                    )
+                    Timber.tag(TAG).d("Skipping superseded applyPolicyToSystem v${bundle.version} (seq=$applySeq < latest=${policyApplySequence.get()})")
                     return@withLock
                 }
                 val effectivePreviousPolicy = synchronized(baselineLock) {
@@ -110,7 +106,7 @@ internal class PolicyEnforcementHandler(
         effectivePreviousPolicy: DevicePolicyBundle
     ) {
         if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
-            Log.d(TAG, "Aborting applyInternal v${bundle.version} because teardown is in progress")
+            Timber.tag(TAG).d("Aborting applyInternal v${bundle.version} because teardown is in progress")
             return
         }
         com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.runInternalTransitionSuspend {
@@ -218,6 +214,7 @@ internal class PolicyEnforcementHandler(
                     AppInventoryManager.getInstance(appContext).syncInventoryToCloud()
                 }
                 WaqfaSessionManager.getInstance(appContext).updateConfig(bundle.waqfaConfig)
+                com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext).onPolicyUpdatedAsync(bundle)
                 if (!AccessibilityCoreBootstrap.ensureInitializedInternal(appContext, bundle)) {
                     AccessibilityModuleRegistry.notifyPolicyUpdated(bundle)
                 }
@@ -229,10 +226,10 @@ internal class PolicyEnforcementHandler(
                     lastAppliedPolicyBundle = bundle
                 }
                 appliedSuccessfully = true
-                Log.i(TAG, "Successfully applied policy bundle v${bundle.version} to system engines")
+                Timber.tag(TAG).i("Successfully applied policy bundle v${bundle.version} to system engines")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "Error applying policy bundle to system engines", e)
+                Timber.tag(TAG).e(e, "Error applying policy bundle to system engines")
             } finally {
                 if (!appliedSuccessfully) {
                     synchronized(baselineLock) {
@@ -258,11 +255,11 @@ internal class PolicyEnforcementHandler(
                 if (currentTz.id != validTz) {
                     SafeDpmGateway.setTimeZone(appContext, validTz)
                     TimeZone.setDefault(null)
-                    Log.i(TAG, "Applied dynamic timezone update to: $validTz")
+                    Timber.tag(TAG).i("Applied dynamic timezone update to: $validTz")
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "Failed setting timezone ${bundle.timeZoneId} via SafeDpmGateway", e)
+                Timber.tag(TAG).e(e, "Failed setting timezone ${bundle.timeZoneId} via SafeDpmGateway")
             }
         }
 
@@ -270,10 +267,10 @@ internal class PolicyEnforcementHandler(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 try {
                     SafeDpmGateway.addUserRestriction(appContext, UserManager.DISALLOW_CONFIG_DATE_TIME)
-                    Log.i(TAG, "Enforced DISALLOW_CONFIG_DATE_TIME restriction from policy bundle")
+                    Timber.tag(TAG).i("Enforced DISALLOW_CONFIG_DATE_TIME restriction from policy bundle")
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    Log.w(TAG, "Failed applying DISALLOW_CONFIG_DATE_TIME: ${e.message}")
+                    Timber.tag(TAG).w("Failed applying DISALLOW_CONFIG_DATE_TIME: ${e.message}")
                 }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -282,14 +279,14 @@ internal class PolicyEnforcementHandler(
                     SafeDpmGateway.setAutoTimeEnabled(appContext, true)
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    Log.w(TAG, "Failed setting auto time/timezone on Android 11+: ${e.message}")
+                    Timber.tag(TAG).w("Failed setting auto time/timezone on Android 11+: ${e.message}")
                 }
             } else {
                 try {
                     SafeDpmGateway.setAutoTimeRequired(appContext, true)
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    Log.w(TAG, "Failed setting auto time required: ${e.message}")
+                    Timber.tag(TAG).w("Failed setting auto time required: ${e.message}")
                 }
             }
         } else {
@@ -339,7 +336,7 @@ internal class PolicyEnforcementHandler(
                 logPackageSuspensionResult("Enforced 24/7 custom blacklist suspension", packagesToSuspend.size, result)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "Failed suspending customBlacklistPackages", e)
+                Timber.tag(TAG).e(e, "Failed suspending customBlacklistPackages")
             }
         }
     }
@@ -361,7 +358,7 @@ internal class PolicyEnforcementHandler(
         val guardianName = bundle.guardianName ?: "GUARDIAN_POLICY"
         for (pkg in removedFromBlacklist) {
             if (localPendingSet.contains(pkg)) {
-                Log.i(TAG, "Self-healing bridge: auto-approving package '$pkg' removed from custom blacklist by supervisor")
+                Timber.tag(TAG).i("Self-healing bridge: auto-approving package '$pkg' removed from custom blacklist by supervisor")
                 unsuspendAndApproveSafely(approvalRepo, pkg, guardianName, "removed blacklist package")
             }
         }
@@ -371,7 +368,7 @@ internal class PolicyEnforcementHandler(
         if (allowWhitelistAutoApprove) {
             for (pkg in bundle.customCurfewWhitelistPackages) {
                 if (localPendingSet.contains(pkg)) {
-                    Log.i(TAG, "Self-healing bridge: auto-approving whitelisted package '$pkg' by supervisor")
+                    Timber.tag(TAG).i("Self-healing bridge: auto-approving whitelisted package '$pkg' by supervisor")
                     unsuspendAndApproveSafely(approvalRepo, pkg, guardianName, "whitelisted package")
                 }
             }
@@ -386,7 +383,8 @@ internal class PolicyEnforcementHandler(
             }.map { it.packageName }.toSet()
             val packagesToUnsuspend = removedFromBlacklist.filter { pkg ->
                 (!isBlockActive || immunePackages.contains(pkg)) &&
-                    !blockedByZeroTrust.contains(pkg)
+                    !blockedByZeroTrust.contains(pkg) &&
+                    !com.drmohammed.antiporn.core.freeze.UnsuspendSafetyGuard.hasActiveTemporaryFreeze(appContext, pkg)
             }.toTypedArray()
             if (packagesToUnsuspend.isNotEmpty()) {
                 try {
@@ -394,7 +392,7 @@ internal class PolicyEnforcementHandler(
                     logPackageSuspensionResult("Unsuspended removed blacklist packages", packagesToUnsuspend.size, result)
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    Log.e(TAG, "Failed unsuspending removed blacklist packages", e)
+                    Timber.tag(TAG).e(e, "Failed unsuspending removed blacklist packages")
                 }
             }
         }
@@ -434,7 +432,7 @@ internal class PolicyEnforcementHandler(
             } catch (_: PackageManager.NameNotFoundException) {
                 return@filter false
             } catch (e: Exception) {
-                Log.w(TAG, "Failed reading ApplicationInfo for whitelisted package $pkg", e)
+                Timber.tag(TAG).w(e, "Failed reading ApplicationInfo for whitelisted package $pkg")
                 false
             }
             val hasApproval = !isZeroTrustActive ||
@@ -444,7 +442,9 @@ internal class PolicyEnforcementHandler(
                 pkg == CurfewConfig.GOOGLE_PLAY_STORE_PACKAGE ||
                 CurfewConfig.KNOWN_APP_STORES.contains(pkg)
 
-            hasApproval && SafeDpmGateway.isPackageSuspendedBlocking(appContext, pkg).getOrNull() == true
+            hasApproval &&
+                !com.drmohammed.antiporn.core.freeze.UnsuspendSafetyGuard.hasActiveTemporaryFreeze(appContext, pkg) &&
+                SafeDpmGateway.isPackageSuspendedBlocking(appContext, pkg).getOrNull() == true
         }.toTypedArray()
 
         if (whitelistedToUnsuspend.isNotEmpty()) {
@@ -454,7 +454,7 @@ internal class PolicyEnforcementHandler(
                 AppInventoryManager.getInstance(appContext).syncInventoryToCloudAsync(force = true)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "Failed unsuspending newly whitelisted packages", e)
+                Timber.tag(TAG).e(e, "Failed unsuspending newly whitelisted packages")
             }
         }
     }
@@ -468,7 +468,7 @@ internal class PolicyEnforcementHandler(
                 SafeDpmGateway.setUninstallBlocked(appContext, pkg, true)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "Failed setting uninstall blocked for protected package: $pkg", e)
+                Timber.tag(TAG).e(e, "Failed setting uninstall blocked for protected package: $pkg")
             }
         }
 
@@ -476,10 +476,10 @@ internal class PolicyEnforcementHandler(
         for (pkg in unprotectPackages) {
             try {
                 SafeDpmGateway.setUninstallBlocked(appContext, pkg, false)
-                Log.i(TAG, "Cleared uninstall blocked for unprotected package: $pkg")
+                Timber.tag(TAG).i("Cleared uninstall blocked for unprotected package: $pkg")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "Failed clearing uninstall blocked for package: $pkg", e)
+                Timber.tag(TAG).e(e, "Failed clearing uninstall blocked for package: $pkg")
             }
         }
 
@@ -489,26 +489,26 @@ internal class PolicyEnforcementHandler(
                 if (isAppsControlCurrentlyRestricted) {
                     val result = SafeDpmGateway.clearUserRestriction(appContext, UserManager.DISALLOW_APPS_CONTROL)
                     if (result.isSuccess) {
-                        Log.i(TAG, "Cleared DISALLOW_APPS_CONTROL restriction (clearing app data allowed by policy)")
+                        Timber.tag(TAG).i("Cleared DISALLOW_APPS_CONTROL restriction (clearing app data allowed by policy)")
                     } else {
                         val msg = (result as? com.drmohammed.antiporn.telemetry.DpmExecutionResult.Failure)?.message ?: "unknown error"
-                        Log.w(TAG, "Failed to clear DISALLOW_APPS_CONTROL: $msg")
+                        Timber.tag(TAG).w("Failed to clear DISALLOW_APPS_CONTROL: $msg")
                     }
                 }
             } else {
                 if (!isAppsControlCurrentlyRestricted) {
                     val result = SafeDpmGateway.addUserRestriction(appContext, UserManager.DISALLOW_APPS_CONTROL)
                     if (result.isSuccess) {
-                        Log.i(TAG, "Enforced DISALLOW_APPS_CONTROL restriction for self-protection via SafeDpmGateway and ${bundle.protectedAppPackages.size} protected packages")
+                        Timber.tag(TAG).i("Enforced DISALLOW_APPS_CONTROL restriction for self-protection via SafeDpmGateway and ${bundle.protectedAppPackages.size} protected packages")
                     } else {
                         val msg = (result as? com.drmohammed.antiporn.telemetry.DpmExecutionResult.Failure)?.message ?: "unknown error"
-                        Log.w(TAG, "Failed to enforce DISALLOW_APPS_CONTROL: $msg")
+                        Timber.tag(TAG).w("Failed to enforce DISALLOW_APPS_CONTROL: $msg")
                     }
                 }
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Log.e(TAG, "Failed reconciling DISALLOW_APPS_CONTROL restriction", e)
+            Timber.tag(TAG).e(e, "Failed reconciling DISALLOW_APPS_CONTROL restriction")
         }
     }
 
@@ -520,7 +520,7 @@ internal class PolicyEnforcementHandler(
             approvalRepo.getLocalPendingApprovals()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Log.w(TAG, "Failed querying local approvals in $contextLabel", e)
+            Timber.tag(TAG).w(e, "Failed querying local approvals in $contextLabel")
             emptyList()
         }
     }
@@ -538,11 +538,11 @@ internal class PolicyEnforcementHandler(
                 syncToCloud = false
             )
             if (result != ApprovalDecisionResult.APPROVED && result != ApprovalDecisionResult.APPROVED_CURFEW_DEFERRED) {
-                Log.w(TAG, "Auto-approve $label '$pkg' returned non-approved outcome: $result")
+                Timber.tag(TAG).w("Auto-approve $label '$pkg' returned non-approved outcome: $result")
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Log.e(TAG, "Failed auto-approving $label '$pkg'", e)
+            Timber.tag(TAG).e(e, "Failed auto-approving $label '$pkg'")
         }
     }
 
@@ -555,13 +555,13 @@ internal class PolicyEnforcementHandler(
             val failed = result.getOrNull().orEmpty()
             val succeededCount = (attemptedCount - failed.size).coerceAtLeast(0)
             if (failed.isNotEmpty()) {
-                Log.w(TAG, "$actionLabel partially succeeded ($succeededCount/$attemptedCount); failed=${failed.joinToString()}")
+                Timber.tag(TAG).w("$actionLabel partially succeeded ($succeededCount/$attemptedCount); failed=${failed.joinToString()}")
             } else {
-                Log.i(TAG, "$actionLabel succeeded via SafeDpmGateway for $succeededCount package(s)")
+                Timber.tag(TAG).i("$actionLabel succeeded via SafeDpmGateway for $succeededCount package(s)")
             }
         } else {
             val failure = result as? DpmExecutionResult.Failure
-            Log.e(TAG, "$actionLabel failed via SafeDpmGateway: ${failure?.errorType} - ${failure?.message}")
+            Timber.tag(TAG).e("$actionLabel failed via SafeDpmGateway: ${failure?.errorType} - ${failure?.message}")
         }
     }
 
@@ -593,16 +593,16 @@ internal class PolicyEnforcementHandler(
         if (!bundle.isScreenAiEnabledGlobally && ScreenAiProjectionService.isRunning) {
             try {
                 appContext.stopService(Intent(appContext, ScreenAiProjectionService::class.java))
-                Log.i(TAG, "Stopped ScreenAiProjectionService because policy disabled Vision Guard AI")
+                Timber.tag(TAG).i("Stopped ScreenAiProjectionService because policy disabled Vision Guard AI")
             } catch (e: Exception) {
-                Log.w(TAG, "Failed stopping ScreenAiProjectionService during policy enforcement", e)
+                Timber.tag(TAG).w(e, "Failed stopping ScreenAiProjectionService during policy enforcement")
             }
         }
 
         try {
             AccountabilityRepository.getInstance(appContext).syncWardCapabilitiesAsync(recordTamper = false)
         } catch (e: Exception) {
-            Log.w(TAG, "Non-critical: failed scheduling ward capabilities sync after policy enforcement", e)
+            Timber.tag(TAG).w(e, "Non-critical: failed scheduling ward capabilities sync after policy enforcement")
         }
     }
 
@@ -614,6 +614,7 @@ internal class PolicyEnforcementHandler(
                 when (reason) {
                     AccessibilityRequirementReason.PAGE_SHIELD -> appContext.getString(R.string.feature_name_page_shield)
                     AccessibilityRequirementReason.WAQFA_INSTANT -> appContext.getString(R.string.feature_name_waqfa)
+                    AccessibilityRequirementReason.APP_TIMER -> appContext.getString(R.string.feature_name_app_timer)
                     AccessibilityRequirementReason.VISION_AI -> appContext.getString(R.string.feature_name_vision_ai)
                     AccessibilityRequirementReason.WORD_SHIELD -> appContext.getString(R.string.feature_name_word_shield)
                     AccessibilityRequirementReason.CUSTOM_SHIELD -> appContext.getString(R.string.feature_name_custom_shield)
@@ -644,7 +645,7 @@ internal class PolicyEnforcementHandler(
 
             manager.notify(NotificationRegistry.EVENT_REMOTE_A11Y_REQUIRED_ID, notification)
         } catch (e: Throwable) {
-            Log.w(TAG, "Could not post remote accessibility required notification", e)
+            Timber.tag(TAG).w(e, "Could not post remote accessibility required notification")
         }
     }
 
@@ -675,7 +676,7 @@ internal class PolicyEnforcementHandler(
 
             manager.notify(NotificationRegistry.EVENT_REMOTE_USAGE_ACCESS_REQUIRED_ID, notification)
         } catch (e: Throwable) {
-            Log.w(TAG, "Could not post remote usage access required notification", e)
+            Timber.tag(TAG).w(e, "Could not post remote usage access required notification")
         }
     }
 
@@ -684,7 +685,7 @@ internal class PolicyEnforcementHandler(
             val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             manager.cancel(notificationId)
         } catch (e: Throwable) {
-            Log.w(TAG, "Could not cancel notification $notificationId", e)
+            Timber.tag(TAG).w(e, "Could not cancel notification $notificationId")
         }
     }
 

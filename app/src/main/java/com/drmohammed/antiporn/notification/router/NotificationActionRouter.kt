@@ -3,17 +3,22 @@ package com.drmohammed.antiporn.notification.router
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.util.Log
 import android.widget.Toast
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.notification.model.InAppNotification
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.ui.accountability.GuardianControlActivity
+import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
+import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
+import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import com.drmohammed.antiporn.ui.control.web.LocalDnsFallbackConsentActivity
+import timber.log.Timber
 
 /**
  * Smart Action Router responsible for executing appropriate deep-linking
@@ -46,13 +51,30 @@ object NotificationActionRouter {
      * Dispatches navigation based on action type and optional payload.
      */
     fun route(context: Context, actionType: NotificationActionType, payload: String?) {
-        Log.i(TAG, "Routing notification action: ${actionType.key} with payload: $payload")
+        Timber.tag(TAG).i("Routing notification action: ${actionType.key} with payload: $payload")
         when (actionType) {
             NotificationActionType.OPEN_SELF_APPROVALS,
             NotificationActionType.OPEN_CURFEW -> {
                 val intent = Intent(context, MainActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
                     putExtra(EXTRA_NAVIGATE_TAB, TAB_SELF_CONTROL)
+                }
+                context.startActivity(intent)
+            }
+
+            NotificationActionType.OPEN_APP_MANAGER -> {
+                val canOpenDirect = SelfControlAccessGateRegistry.isSectionPermitted(context, SelfControlSection.APP_MANAGER) &&
+                    !SelfControlQrManager.getInstance(context).isQrLockEnabled()
+                val intent = if (canOpenDirect) {
+                    Intent(context, RemoteAppManagerActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
+                    }
+                } else {
+                    Intent(context, MainActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        putExtra(EXTRA_NAVIGATE_TAB, TAB_SELF_CONTROL)
+                    }
                 }
                 context.startActivity(intent)
             }
@@ -94,7 +116,7 @@ object NotificationActionRouter {
                                 putExtra(GuardianControlActivity.EXTRA_WARD_NAME, partner.displayName)
                             }
                         } catch (e: Exception) {
-                            Log.w(TAG, "Failed pre-fetching ward name for notification route", e)
+                            Timber.tag(TAG).w(e, "Failed pre-fetching ward name for notification route")
                         }
                     }
                 }
@@ -112,11 +134,12 @@ object NotificationActionRouter {
             NotificationActionType.LAUNCH_APP -> {
                 val packageName = payload
                 if (!packageName.isNullOrBlank()) {
+                    val isTempFrozen = AppFreezeLeaseManager.isTemporarilyFrozen(context, packageName)
                     val isBlockActive = CurfewEnforcer.isEffectiveBlockActive(context)
                     val isTargeted = isBlockActive &&
                         CurfewAppResolver.isPackageTargetedForSuspension(context, packageName)
 
-                    if (isTargeted) {
+                    if (isTempFrozen || isTargeted) {
                         Toast.makeText(
                             context,
                             R.string.notif_apps_suspended_title,

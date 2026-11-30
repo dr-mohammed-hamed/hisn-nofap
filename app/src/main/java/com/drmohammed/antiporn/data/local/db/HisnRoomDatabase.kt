@@ -21,6 +21,8 @@ import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.data.local.db.entity.PendingApprovalEntity
 import com.drmohammed.antiporn.waqfa.data.WaqfaDao
 import com.drmohammed.antiporn.waqfa.data.WaqfaSessionEntity
+import com.drmohammed.antiporn.apptimer.data.AppDailyUsageDao
+import com.drmohammed.antiporn.apptimer.data.AppDailyUsageEntity
 
 /**
  * Modern Jetpack Room Database for Project Hisn.
@@ -33,10 +35,11 @@ import com.drmohammed.antiporn.waqfa.data.WaqfaSessionEntity
         PendingApprovalEntity::class,
         DiagnosticEventEntity::class,
         InAppNotificationEntity::class,
-        WaqfaSessionEntity::class
+        WaqfaSessionEntity::class,
+        AppDailyUsageEntity::class
     ],
-    version = 7,
-    exportSchema = false
+    version = 8,
+    exportSchema = true
 )
 abstract class HisnRoomDatabase : RoomDatabase() {
 
@@ -46,6 +49,7 @@ abstract class HisnRoomDatabase : RoomDatabase() {
     abstract fun diagnosticEventDao(): DiagnosticEventDao
     abstract fun inAppNotificationDao(): InAppNotificationDao
     abstract fun waqfaDao(): WaqfaDao
+    abstract fun appDailyUsageDao(): AppDailyUsageDao
 
     companion object {
         const val DATABASE_NAME = "antiporn_guard.db"
@@ -336,6 +340,8 @@ abstract class HisnRoomDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_7_8: Migration = HisnRoomMigrations.MIGRATION_7_8
+
         fun getInstance(context: Context): HisnRoomDatabase {
             return instance ?: synchronized(this) {
                 instance ?: try {
@@ -353,9 +359,14 @@ abstract class HisnRoomDatabase : RoomDatabase() {
                 DATABASE_NAME
             )
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+            // Intentionally allowed: several short device-policy/broadcast paths read the
+            // cached policy synchronously (e.g. PolicyRepository.getCurrentPolicy() backed by
+            // the in-memory flow, plus one-row DAO lookups from receivers). Removing this would
+            // turn those existing calls into IllegalStateException crashes on the main thread.
+            // Long-running usage/aggregation queries are still confined to background dispatchers.
             .allowMainThreadQueries()
             .fallbackToDestructiveMigrationOnDowngrade(true)
-            .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_3_5, MIGRATION_5_6, MIGRATION_6_7)
+            .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_3_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
             .fallbackToDestructiveMigrationFrom(true, 1, 2)
             .addCallback(object : Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {

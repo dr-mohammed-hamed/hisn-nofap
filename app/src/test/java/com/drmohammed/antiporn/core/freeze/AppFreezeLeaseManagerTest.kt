@@ -47,6 +47,7 @@ class AppFreezeLeaseManagerTest {
         AppFreezeLeaseManager.externalConstraintOverride = null
         AppFreezeLeaseManager.immuneCheckOverride = null
         AppFreezeLeaseManager.alarmScheduleOverride = null
+        AppFreezeLeaseManager.rejectedCheckOverride = null
         FreezeLeaseStore.clearAll(context)
         FreezeLeaseStore.resetMigrationFlagForTesting()
     }
@@ -158,5 +159,43 @@ class AppFreezeLeaseManagerTest {
         )
         assertFalse(unsuspended)
         assertFalse(dpmCalls.any { !it.second })
+    }
+
+    @Test
+    fun acquireFreezeLeaseUntil_andActiveSnapshot_filterExpiredAndCleanUpOnRemoval() {
+        val pkg = "com.video.app"
+        val midnightEpoch = nowEpochMs + 90 * 60_000L
+
+        val lease = AppFreezeLeaseManager.acquireFreezeLeaseUntil(
+            context = context,
+            ownerShieldId = FreezeLeaseStore.SHIELD_APP_TIMER,
+            packageName = pkg,
+            appName = "Video App",
+            freezeEndEpochMs = midnightEpoch
+        )
+        assertNotNull(lease)
+        assertEquals(midnightEpoch, lease?.freezeEndEpochMs)
+
+        val snapshotBefore = AppFreezeLeaseManager.getActiveLeasesSnapshot(context)
+        assertEquals(1, snapshotBefore[pkg]?.size)
+        assertEquals(FreezeLeaseStore.SHIELD_APP_TIMER, AppFreezeLeaseManager.activeLeasesFlow.value[pkg]?.first()?.ownerShieldId)
+
+        // Removing package wipes leases and cancels alarm cleanly
+        AppFreezeLeaseManager.onPackageRemoved(context, pkg)
+        assertTrue(AppFreezeLeaseManager.getActiveLeasesSnapshot(context).isEmpty())
+        assertNull(alarmCalls.last().second)
+    }
+
+    @Test
+    fun acquireFreezeLeaseUntil_rejectsNonFutureEndTimestamp() {
+        val lease = AppFreezeLeaseManager.acquireFreezeLeaseUntil(
+            context = context,
+            ownerShieldId = FreezeLeaseStore.SHIELD_APP_TIMER,
+            packageName = "com.social.app",
+            appName = "Social",
+            freezeEndEpochMs = nowEpochMs
+        )
+        assertNull(lease)
+        assertTrue(dpmCalls.isEmpty())
     }
 }

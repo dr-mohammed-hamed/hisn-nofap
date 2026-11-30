@@ -42,7 +42,11 @@ import timber.log.Timber
  */
 class AntiPornApplication : Application(), Configuration.Provider {
 
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /**
+     * Process-lifetime scope for OS entry points (receivers/services) that cannot inject
+     * a shorter-lived lifecycle owner. All launched work must still finish deterministically.
+     */
+    internal val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -95,6 +99,7 @@ class AntiPornApplication : Application(), Configuration.Provider {
                 com.drmohammed.antiporn.curfew.CurfewScheduler.cancelCurfewSnoozeAlarm(this)
             }
             com.drmohammed.antiporn.curfew.CurfewEnforcer.syncBlockStateAsync(this)
+            com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(this).onBootOrTimeChanged()
         }
         TrustedTimeProvider.syncNowAsync(this)
 
@@ -123,6 +128,8 @@ class AntiPornApplication : Application(), Configuration.Provider {
 
         // Register Accessibility Core modules and seed initial policy
         com.drmohammed.antiporn.accessibility.core.AccessibilityCoreBootstrap.ensureInitialized(this)
+        com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus.getInstance(this)
+            .registerListener(com.drmohammed.antiporn.apptimer.engine.AppTimerSystemActions.foregroundListener)
 
         // Synchronize Zero-Trust active foreground watcher state on startup
         ZeroTrustForegroundWatcher.syncWatcherState(this)

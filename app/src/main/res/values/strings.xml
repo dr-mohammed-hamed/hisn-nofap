@@ -2026,4 +2026,95 @@
     <string name="shield_inactive_guard_save_without_enable">حفظ بدون تفعيل</string>
     <string name="shield_saved_disabled_local_toast_format">تم حفظ إعدادات %1$s، تنبيه: الدرع ما زال متوقفاً ولن يعمل حتى تفعيله</string>
     <string name="shield_saved_disabled_remote_toast_format">تم إرسال إعدادات %1$s، تنبيه: الدرع ما زال متوقفاً لدى المكفول</string>
+
+    <!-- App Timer (الوقت المتاح للتطبيق) Notifications -->
+    <string name="app_timer_notif_warn_title">تنبيه الوقت المتاح: %1$s</string>
+    <plurals name="app_timer_notif_warn_msg">
+        <item quantity="one">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
+        <item quantity="two">متبقي دقيقتان من حصتك اليومية في %2$s.</item>
+        <item quantity="few">متبقي %1$d دقائق من حصتك اليومية في %2$s.</item>
+        <item quantity="many">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
+        <item quantity="other">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
+    </plurals>
+    <string name="app_timer_notif_warn_one_min_msg">متبقي أقل من دقيقة واحدة من حصتك اليومية في %1$s.</string>
+    <string name="app_timer_notif_frozen_title">انتهى الوقت المتاح اليوم</string>
+    <string name="app_timer_notif_frozen_msg">استنفدت حصة %1$s (%2$d د) لهذا اليوم؛ سيتجدد فتحه عند منتصف الليل.</string>
+    <string name="app_timer_notif_unfrozen_title">تجدد الوقت المتاح للتطبيق</string>
+    <string name="app_timer_notif_unfrozen_msg">تم فك تجميد %1$s وتجديد رصيده اليومي.</string>
+    <string name="app_timer_notif_paused_title">تتبع الوقت المتاح متوقف مؤقتاً</string>
+    <string name="app_timer_notif_paused_msg">فعّل خدمة إمكانية الوصول أو إذن بيانات الاستخدام ليستمر احتساب الوقت المتاح للتطبيقات.</string>
+    <string name="feature_name_app_timer">الوقت المتاح للتطبيق</string>
+    <string name="a11y_onboarding_reason_app_timer">لحساب الوقت المتاح لكل تطبيق لحظياً وإغلاقه تلقائياً فور نفاد الحصة اليومية، يحتاج «الحِصْن» إلى خدمة إمكانية الوصول.</string>
+
+    <!-- App Manager Unified Filters, Badges, and Bottom Sheet -->
+    <string name="app_manager_filter_all">الكل</string>
+    <string name="app_manager_filter_frozen_now">مجمّد الآن</string>
+    <string name="app_manager_filter_daily_timer">عليه مؤقت يومي</string>
+    <string name="app_manager_filter_frozen_247">تجميد 24/7</string>
+    <string name="app_manager_filter_shields">محمي بالدروع</string>
+    <string name="app_manager_filter_curfew">متاح بالحظر</string>
+    <string name="app_manager_filter_pending">بانتظار الاعتماد</string>
+    <string name="app_manager_filter_count_format">%1$s (%2$d)</string>
+    <string name="app_manager_empty_filtered">لا توجد تطبيقات تطابق هذا الفلتر أو البحث</string>
+    <string name="app_manager_card_tap_hint">اضغط لضبط الوقت المتاح والقيود</string>
+
+    <string name="app_status_active_normal">نشط بدون تجميد</string>
+    <string name="app_status_frozen_247">مجمّد دائماً 24/7</string>
+    <string name="app_status_frozen_app_timer">انتهى الوقت المتاح اليوم</string>
+    <string name="app_status_frozen_waqfa">تجميد مؤقت — وَقْفَة</string>
+    <string name="app_status_frozen_page_shield">تجميد مؤقت — درع الصفحات</string>
+    <string name="app_status_frozen_word_shield">تجميد مؤقت — درع الكلمات</string>
+    <string name="app_status_frozen_curfew">موقوف بالحظر الليلي</string>
+    <string name="app_status_frozen_approval">بانتظار اعتماد المشرف</string>
+    <string name="app_status_frozen_external">مجمّد على مستوى النظام</string>
+
+    <string name="app_badge_freeze_until_midnight">حتى منتصف الليل</string>
+    <string name="app_badge_freeze_until_time">حتى %1$s</string>
+    <string name="app_badge_timer_remaining">متبقي %1$d د / %2$d د</string>
+    <string name="app_badge_timer_exhausted">انتهت الحصة (%1$d د)</string>
+    <string name="app_badge_shield_waqfa">وَقْفَة</string>
+    <string name="app_badge_shield_pages">الصفحات (%1$d)</string>
+    <string name="app_badge_shield_protect">محمي</string>
+    <string name="app_badge_shield_ai">AI</string>
+    <string name="app_badge_curfew_allowed">متاح ليلاً</string>
+    <string name="app_badge_pending_approval">قيد الانتظار</string>
+    <string name="app_badge_rejected_approval">مرفوض</string>
+
+    <string name="app_sheet_section_live_status">الحالة المباشرة الآن</string>
+    <string name="app_sheet_unsuspend_blocked_timer">لا يمكن فك التجميد يدوياً بعد انتهاء الوقت المتاح اليوم؛ يمكنك زيادة الحد اليومي ثم الحفظ أو الانتظار لمنتصف الليل.</string>
+    <string name="app_sheet_unsuspend_blocked_lease">التطبيق مجمّد مؤقتاً بواسطة %1$s (%2$s).</string>
+    <string name="app_sheet_section_daily_timer">الوقت المتاح يومياً</string>
+    <string name="app_timer_chip_unlimited">بدون حد</string>
+    <string name="app_timer_chip_minutes">%1$d د</string>
+    <string name="app_timer_chip_custom">مخصص…</string>
+    <string name="app_timer_usage_progress_text">المستهلك اليوم: %1$d د من %2$d د (متبقي %3$d د)</string>
+    <string name="app_timer_usage_no_limit">المستهلك اليوم: %1$d د (بدون حد يومي)</string>
+    <string name="app_timer_usage_exhausted_note">استُهلكت الحصة اليومية بالكامل لهذا اليوم</string>
+    <string name="app_timer_locked_by_guardian">تعديل حدود الوقت المتاح مقفول بواسطة المشرف.</string>
+    <string name="app_timer_monotonic_floor_hint">حد المشرف الأعلى: %1$d د يومياً (يمكنك التشديد لوقت أقل فقط).</string>
+    <string name="app_timer_monotonic_floor_violation">لا يمكن زيادة الوقت عن حد المشرف (%1$d د يومياً) أو إلغاء المؤقت.</string>
+    <string name="app_timer_dialog_custom_title">تحديد الوقت المتاح يومياً</string>
+    <string name="app_timer_dialog_custom_hint">الدقائق يومياً (1 – 720)</string>
+    <string name="app_timer_error_invalid_limit">أدخل رقماً صحيحاً بين 1 و 720 دقيقة</string>
+
+    <string name="app_sheet_section_rules">القيود والحماية</string>
+    <string name="app_sheet_section_shields">ملخص الدروع الأخرى</string>
+    <string name="app_sheet_shield_waqfa_active">وَقْفَة: مفعّل لهذا التطبيق</string>
+    <string name="app_sheet_shield_waqfa_inactive">وَقْفَة: غير مشمول</string>
+    <plurals name="app_sheet_shield_page_active">
+        <item quantity="one">درع الصفحات: صفحة واحدة محجوبة</item>
+        <item quantity="two">درع الصفحات: صفحتان محجوبتان</item>
+        <item quantity="few">درع الصفحات: %1$d صفحات محجوبة</item>
+        <item quantity="many">درع الصفحات: %1$d صفحة محجوبة</item>
+        <item quantity="other">درع الصفحات: %1$d صفحة محجوبة</item>
+    </plurals>
+    <string name="app_sheet_shield_page_inactive">درع الصفحات: لا توجد قواعد مفعّلة</string>
+    <string name="app_sheet_btn_open_waqfa">ضبط وَقْفَة</string>
+    <string name="app_sheet_btn_open_page_shield">درع الصفحات</string>
+    <string name="app_sheet_btn_done">تم</string>
+
+    <string name="toast_quick_unsuspend_blocked_by_timer">لا يمكن فك التجميد يدوياً بعد نفاد الوقت المتاح اليوم</string>
+    <string name="toast_quick_unsuspend_blocked_by_lease">التطبيق مجمّد مؤقتاً بواسطة درع نشط حالياً</string>
+    <string name="waqfa_daily_timer_remaining_hint">الوقت المتاح اليوم: متبقي %1$d د من %2$d د</string>
+    <string name="waqfa_daily_timer_exhausted_hint">الوقت المتاح اليوم: أقل من دقيقة (%1$d د حد يومي)</string>
 </resources>

@@ -463,4 +463,27 @@ class AccessibilityPolicyCoordinatorTest {
                 .contains(AccessibilityRequirementReason.WORD_SHIELD)
         )
     }
+
+    @Test
+    fun appTimer_requiresAccessibilityOnlyWhenEffectivelyActive() {
+        val inactive = DevicePolicyBundle.defaultPolicy().copy(
+            appTimerConfig = com.drmohammed.antiporn.core.model.AppTimerConfig(
+                isEnabled = true,
+                dailyLimitsMinutes = emptyMap()
+            )
+        )
+        assertFalse(AccessibilityPolicyCoordinator.isAccessibilityRequired(inactive, sdkInt = 34))
+
+        val active = DevicePolicyBundle.defaultPolicy().copy(
+            appTimerConfig = com.drmohammed.antiporn.core.model.AppTimerConfig(
+                isEnabled = true,
+                dailyLimitsMinutes = mapOf("com.google.android.youtube" to 30)
+            )
+        )
+        assertTrue(AccessibilityPolicyCoordinator.isAccessibilityRequired(active, sdkInt = 34))
+        assertTrue(
+            AccessibilityPolicyCoordinator.getRequiredReasons(active, sdkInt = 34)
+                .contains(AccessibilityRequirementReason.APP_TIMER)
+        )
+    }
 }

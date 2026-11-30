@@ -1,0 +1,296 @@
+package com.drmohammed.antiporn
+
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.SystemClock
+import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
+import com.drmohammed.antiporn.curfew.CurfewAppResolver
+import com.drmohammed.antiporn.curfew.CurfewEnforcer
+import com.drmohammed.antiporn.curfew.ZeroTrustForegroundWatcher
+import com.drmohammed.antiporn.data.local.db.entity.PendingApprovalEntity
+import com.drmohammed.antiporn.data.repository.AppInventoryManager
+import com.drmohammed.antiporn.data.repository.ApprovalRepository
+import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.shields.BrowserShield
+import com.drmohammed.antiporn.telemetry.SafeDpmGateway
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import timber.log.Timber
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Centralized, debounced engine for processing package installation and removal events.
+ * Invoked by both [PackageChangeReceiver] (manifest) and dynamic system receivers
+ * to ensure robust Zero-Trust enforcement and freeze lease cleanup without duplicate execution.
+ */
+object PackageChangeHandler {
+
+    private const val TAG = "AntiPorn_PkgReceiver"
+    private const val DEBOUNCE_WINDOW_MS = 3000L
+
+    private val handlerScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+
+    private val handledAddEvents = ConcurrentHashMap<String, Long>()
+    private val handledRemoveEvents = ConcurrentHashMap<String, Long>()
+    private val packageLocks = ConcurrentHashMap<String, Mutex>()
+
+    private fun lockForPackage(packageName: String): Mutex =
+        packageLocks.computeIfAbsent(packageName) { Mutex() }
+
+    private fun tryAcquireDebounce(
+        events: ConcurrentHashMap<String, Long>,
+        packageName: String,
+        now: Long
+    ): Boolean {
+        if (events.size > 100) {
+            events.entries.removeIf { now - it.value > 600_000L }
+        }
+        var acquired = false
+        events.compute(packageName) { _, lastHandled ->
+            if (lastHandled != null && now - lastHandled < DEBOUNCE_WINDOW_MS) {
+                lastHandled
+            } else {
+                acquired = true
+                now
+            }
+        }
+        return acquired
+    }
+
+    internal data class PackageAddedDecision(
+        val shouldFreeze: Boolean,
+        val isCustomBlacklisted: Boolean,
+        val isAlreadyApproved: Boolean,
+        val autoApproveDecidedBy: String?
+    )
+
+    @androidx.annotation.VisibleForTesting
+    internal fun evaluatePackageAddedDecision(
+        packageName: String,
+        isReplacing: Boolean,
+        policy: DevicePolicyBundle,
+        localApprovals: List<PendingApprovalEntity>
+    ): PackageAddedDecision {
+        val isAlreadyApproved = localApprovals.any { it.packageName == packageName && it.isApproved }
+        val isAlreadyRejected = localApprovals.any { it.packageName == packageName && it.isRejected }
+        val isAlreadyPendingOrRejected = localApprovals.any {
+            it.packageName == packageName && (it.isPending || it.isRejected)
+        }
+        val isCustomBlacklisted = policy.customBlacklistPackages.contains(packageName)
+        val isReplacingUnseeded = isReplacing &&
+            !isAlreadyApproved &&
+            !isCustomBlacklisted &&
+            !isAlreadyPendingOrRejected
+        val shouldFreeze = if (isReplacingUnseeded) {
+            false
+        } else {
+            isAlreadyRejected ||
+                isCustomBlacklisted ||
+                (policy.lockNewInstallsUntilApproved && !isAlreadyApproved)
+        }
+        val autoApproveDecidedBy = if (
+            !shouldFreeze && !isAlreadyApproved && !isCustomBlacklisted && !isAlreadyPendingOrRejected
+        ) {
+            if (isReplacingUnseeded && policy.lockNewInstallsUntilApproved) {
+                "INITIAL_DEVICE_BASELINE"
+            } else {
+                "AUTO_APPROVED_UNLOCKED"
+            }
+        } else {
+            null
+        }
+        return PackageAddedDecision(
+            shouldFreeze = shouldFreeze,
+            isCustomBlacklisted = isCustomBlacklisted,
+            isAlreadyApproved = isAlreadyApproved,
+            autoApproveDecidedBy = autoApproveDecidedBy
+        )
+    }
+
+    fun handlePackageAdded(
+        context: Context,
+        packageName: String,
+        isReplacing: Boolean,
+        source: String,
+        onComplete: (() -> Unit)? = null
+    ) {
+        val now = SystemClock.elapsedRealtime()
+        if (!tryAcquireDebounce(handledAddEvents, packageName, now)) {
+            Timber.tag(TAG).d("[DEBOUNCE] Skipping duplicate package added event for $packageName from $source")
+            onComplete?.invoke()
+            return
+        }
+
+        Timber.tag(TAG).w("[PACKAGE_ADDED] New package detected: $packageName (source: $source, isReplacing: $isReplacing)")
+        CurfewAppResolver.invalidateCache()
+
+        val appContext = context.applicationContext
+        try {
+            handlerScope.launch {
+                try {
+                    lockForPackage(packageName).withLock {
+                        val approvalRepo = ApprovalRepository.getInstance(appContext)
+                        val isHighRisk = AppPolicyRegistry.isHighRisk(packageName)
+                        val localApprovals = approvalRepo.getLocalPendingApprovals()
+                        val policy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
+                        val decision = evaluatePackageAddedDecision(
+                            packageName = packageName,
+                            isReplacing = isReplacing,
+                            policy = policy,
+                            localApprovals = localApprovals
+                        )
+
+                        Timber.tag(TAG).w(
+                            "[ZERO_TRUST_CHECK] Package: $packageName | lockNewInstalls=${policy.lockNewInstallsUntilApproved} | isHighRisk=$isHighRisk | isCustomBlacklisted=${decision.isCustomBlacklisted} | isReplacing=$isReplacing | isAlreadyApproved=${decision.isAlreadyApproved} | shouldFreeze=${decision.shouldFreeze}"
+                        )
+
+                        if (decision.shouldFreeze) {
+                            val isImmune = CurfewAppResolver.isSystemCriticalOrImmune(appContext, packageName)
+                            if (isImmune) {
+                                Timber.tag(TAG).w("[IMMUNE_SKIP] Package $packageName is immune. Skipping freeze.")
+                            } else if (decision.isCustomBlacklisted && decision.isAlreadyApproved) {
+                                Timber.tag(TAG).w("[BLACKLIST_FREEZE] Freezing custom-blacklisted package $packageName")
+                                val msg = appContext.getString(R.string.toast_app_suspended_by_guardian)
+                                SafeDpmGateway.setPackageSuspendedWithMessageBlocking(
+                                    context = appContext,
+                                    packageName = packageName,
+                                    message = msg
+                                )
+                            } else {
+                                val frozen = approvalRepo.freezeAndSubmitApprovalLocal(packageName, isHighRisk = isHighRisk)
+                                Timber.tag(TAG).w("[FREEZE_STATUS] Result of local freeze for $packageName: $frozen")
+                            }
+                        } else {
+                            decision.autoApproveDecidedBy?.let { decidedBy ->
+                                val appName = resolveAppLabelSafe(appContext, packageName)
+                                approvalRepo.recordApproval(packageName, appName, decidedBy)
+                            }
+                            CurfewEnforcer.handlePackageAdded(appContext, packageName)
+                        }
+
+                        if (AppPolicyRegistry.isRestrictedBrowser(packageName)) {
+                            try {
+                                val currentPolicy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
+                                val restrictionsBundle = BrowserShield.buildBrowserRestrictionsBundle(currentPolicy)
+                                SafeDpmGateway.setApplicationRestrictionsBlocking(appContext, packageName, restrictionsBundle)
+                            } catch (e: Exception) {
+                                Timber.tag(TAG).e(e, "Failed applying browser restrictions to $packageName")
+                            }
+                        }
+
+                        ZeroTrustForegroundWatcher.syncWatcherState(appContext)
+                    }
+
+                    handlerScope.launch {
+                        try {
+                            ApprovalRepository.getInstance(appContext).syncPendingApprovalsToCloud()
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).w("Async approval cloud sync failed for $packageName: ${e.message}")
+                        }
+                        try {
+                            AppInventoryManager.getInstance(appContext).syncInventoryToCloud(force = true)
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).w("Async inventory sync failed for $packageName: ${e.message}")
+                        }
+                    }
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "[ERROR] Error handling added package $packageName in $source")
+                } finally {
+                    onComplete?.invoke()
+                }
+            }
+        } catch (e: Throwable) {
+            Timber.tag(TAG).e(e, "Failed to launch coroutine in handlePackageAdded")
+            onComplete?.invoke()
+        }
+    }
+
+    /**
+     * Handles package uninstallation, cleaning up approval records, freeze leases, and watcher state.
+     */
+    fun handlePackageRemoved(
+        context: Context,
+        packageName: String,
+        isReplacing: Boolean = false,
+        source: String,
+        onComplete: (() -> Unit)? = null
+    ) {
+        if (isReplacing) {
+            Timber.tag(TAG).i("[PACKAGE_UPDATING] Package $packageName is being replaced/updated. Preserving records.")
+            onComplete?.invoke()
+            return
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        if (!tryAcquireDebounce(handledRemoveEvents, packageName, now)) {
+            Timber.tag(TAG).d("[DEBOUNCE] Skipping duplicate package removed event for $packageName from $source")
+            onComplete?.invoke()
+            return
+        }
+
+        Timber.tag(TAG).i("[PACKAGE_REMOVED] Package removed: $packageName (source: $source)")
+        CurfewAppResolver.invalidateCache()
+
+        val appContext = context.applicationContext
+        try {
+            handlerScope.launch {
+                try {
+                    lockForPackage(packageName).withLock {
+                        AppFreezeLeaseManager.onPackageRemoved(appContext, packageName)
+                        com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext)
+                            .onPackageRemovedAsync(packageName)
+                        ApprovalRepository.getInstance(appContext).removePendingApproval(packageName)
+                        ZeroTrustForegroundWatcher.syncWatcherState(appContext)
+                    }
+
+                    try {
+                        AppInventoryManager.getInstance(appContext).syncInventoryToCloud(force = true)
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w("Async inventory sync failed on package removed: $packageName: ${e.message}")
+                    }
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "[ERROR] Error handling package removed: $packageName")
+                } finally {
+                    onComplete?.invoke()
+                }
+            }
+        } catch (e: Throwable) {
+            Timber.tag(TAG).e(e, "Failed to launch coroutine in handlePackageRemoved")
+            onComplete?.invoke()
+        }
+    }
+
+    private fun getApplicationInfoCompat(pm: PackageManager?, pkg: String): ApplicationInfo? {
+        if (pm == null) return null
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(pkg, 0)
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed reading ApplicationInfo for $pkg")
+            null
+        }
+    }
+
+    private fun resolveAppLabelSafe(context: Context, packageName: String): String {
+        val pm = context.packageManager ?: return packageName
+        val appInfo = getApplicationInfoCompat(pm, packageName) ?: return packageName
+        return try {
+            pm.getApplicationLabel(appInfo).toString()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed resolving label for $packageName")
+            packageName
+        }
+    }
+}

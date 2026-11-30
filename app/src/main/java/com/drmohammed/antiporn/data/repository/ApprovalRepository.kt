@@ -10,7 +10,6 @@ import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
-import com.drmohammed.antiporn.core.util.SafeAndroidLog as Log
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
@@ -81,13 +80,18 @@ class ApprovalRepository(
     }
 
     @VisibleForTesting
+    internal var activeFreezeChecker: (String) -> Boolean = { packageName ->
+        com.drmohammed.antiporn.core.freeze.UnsuspendSafetyGuard.hasActiveTemporaryFreeze(appContext, packageName)
+    }
+
+    @VisibleForTesting
     internal var appLabelProvider: (String) -> String = { packageName ->
         try {
             val pm = appContext.packageManager
             val appInfo = pm.getApplicationInfo(packageName, 0)
             pm.getApplicationLabel(appInfo).toString()
         } catch (e: Exception) {
-            Log.w(TAG, "Failed resolving app label for $packageName", e)
+            Timber.tag(TAG).w(e, "Failed resolving app label for $packageName")
             packageName
         }
     }
@@ -100,7 +104,7 @@ class ApprovalRepository(
         } catch (_: PackageManager.NameNotFoundException) {
             false
         } catch (e: Exception) {
-            Log.w(TAG, "Error checking package info for $packageName", e)
+            Timber.tag(TAG).w(e, "Error checking package info for $packageName")
             false
         }
     }
@@ -123,7 +127,7 @@ class ApprovalRepository(
             dpmResult is DpmExecutionResult.Success &&
                 (failed == null || packages.none { failed.contains(it) })
         } catch (e: Exception) {
-            Log.w(TAG, "Exception calling setPackagesSuspended($suspended) for ${packages.joinToString()}", e)
+            Timber.tag(TAG).w(e, "Exception calling setPackagesSuspended($suspended) for ${packages.joinToString()}")
             false
         }
     }
@@ -137,7 +141,7 @@ class ApprovalRepository(
                 message = message
             ).getOrNull() == true
         } catch (e: Exception) {
-            Log.w(TAG, "Exception calling setPackageSuspendedWithMessage for $packageName", e)
+            Timber.tag(TAG).w(e, "Exception calling setPackageSuspendedWithMessage for $packageName")
             false
         }
     }
@@ -230,7 +234,7 @@ class ApprovalRepository(
                     syncPendingApprovalsToCloud()
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    Log.w(TAG, "Failed syncing reconciled approvals to cloud", e)
+                    Timber.tag(TAG).w(e, "Failed syncing reconciled approvals to cloud")
                 }
             }
         }
@@ -242,7 +246,7 @@ class ApprovalRepository(
 
     fun freezeAndSubmitApproval(packageName: String) {
         if (systemCriticalChecker(packageName)) {
-            Log.i(TAG, "Package $packageName is immune/self/system. Skipping freeze and approval submission.")
+            Timber.tag(TAG).i("Package $packageName is immune/self/system. Skipping freeze and approval submission.")
             return
         }
         scope.launch { freezeAndSubmitApprovalSync(packageName) }
@@ -258,11 +262,11 @@ class ApprovalRepository(
         isHighRisk: Boolean = false
     ): Boolean {
         if (systemCriticalChecker(packageName)) {
-            Log.i(TAG, "IRON GUARD: Package $packageName is critical system / launcher / dialer / keyboard / immune. Skipping freeze.")
+            Timber.tag(TAG).i("IRON GUARD: Package $packageName is critical system / launcher / dialer / keyboard / immune. Skipping freeze.")
             return false
         }
         if (packageName == CurfewConfig.GOOGLE_PLAY_STORE_PACKAGE || CurfewConfig.KNOWN_APP_STORES.contains(packageName)) {
-            Log.i(TAG, "IRON GUARD: App Store $packageName is immune from Zero-Trust freeze.")
+            Timber.tag(TAG).i("IRON GUARD: App Store $packageName is immune from Zero-Trust freeze.")
             return false
         }
         val appInfo = try {
@@ -270,15 +274,15 @@ class ApprovalRepository(
         } catch (_: PackageManager.NameNotFoundException) {
             null
         } catch (e: Exception) {
-            Log.w(TAG, "Failed reading ApplicationInfo for $packageName", e)
+            Timber.tag(TAG).w(e, "Failed reading ApplicationInfo for $packageName")
             null
         }
         if (appInfo != null && ((appInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0) || (appInfo.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP != 0))) {
-            Log.i(TAG, "IRON GUARD: System package $packageName is immune from Zero-Trust freeze.")
+            Timber.tag(TAG).i("IRON GUARD: System package $packageName is immune from Zero-Trust freeze.")
             return false
         }
         if (!isDeviceOwnerProvider()) {
-            Log.w(TAG, "Cannot freeze $packageName: Not Device/Profile Owner")
+            Timber.tag(TAG).w("Cannot freeze $packageName: Not Device/Profile Owner")
             return false
         }
 
@@ -295,21 +299,21 @@ class ApprovalRepository(
             try {
                 if (isAppHiddenProvider(packageName)) {
                     setAppHiddenProvider(packageName, false)
-                    Log.i(TAG, "Self-healing: Unhid package $packageName during Zero-Trust freeze")
+                    Timber.tag(TAG).i("Self-healing: Unhid package $packageName during Zero-Trust freeze")
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Self-healing unhide check failed for $packageName", e)
+                Timber.tag(TAG).w(e, "Self-healing unhide check failed for $packageName")
             }
 
             if (suspended) {
-                Log.w(TAG, "[FREEZE_SUCCESS] Instant 0ms freeze applied to package: $packageName (showToast=$showToast, isHighRisk=$isHighRisk)")
+                Timber.tag(TAG).w("[FREEZE_SUCCESS] Instant 0ms freeze applied to package: $packageName (showToast=$showToast, isHighRisk=$isHighRisk)")
             } else {
-                Log.w(TAG, "[FREEZE_WARNING] Device suspension reported unconfirmed for $packageName; proceeding with Zero-Trust pending approval without hiding.")
+                Timber.tag(TAG).w("[FREEZE_WARNING] Device suspension reported unconfirmed for $packageName; proceeding with Zero-Trust pending approval without hiding.")
             }
 
             val existing = approvalDao.getApprovalByPackageNameBlocking(packageName)
             if (existing?.isRejected == true) {
-                Log.w(TAG, "Preserving existing REJECTED status for $packageName; skipping PENDING overwrite.")
+                Timber.tag(TAG).w("Preserving existing REJECTED status for $packageName; skipping PENDING overwrite.")
                 preservedRejected = true
             } else {
                 appNameForNotif = resolveAppLabel(packageName)
@@ -336,11 +340,11 @@ class ApprovalRepository(
                         }
                         android.widget.Toast.makeText(appContext, alertMsg, android.widget.Toast.LENGTH_LONG).show()
                     } catch (te: Exception) {
-                        Log.w(TAG, "Failed showing toast alert: ${te.message}")
+                        Timber.tag(TAG).w("Failed showing toast alert: ${te.message}")
                     }
                 }
             } catch (e: Exception) {
-                Log.w(TAG, "Error posting toast to main looper: ${e.message}")
+                Timber.tag(TAG).w("Error posting toast to main looper: ${e.message}")
             }
         }
 
@@ -366,7 +370,7 @@ class ApprovalRepository(
             uploadSingleApprovalSync(entity)
         } ?: false
 
-        Log.i(TAG, "freezeAndSubmitApprovalSync completed for $packageName (uploaded=$uploadSuccess)")
+        Timber.tag(TAG).i("freezeAndSubmitApprovalSync completed for $packageName (uploaded=$uploadSuccess)")
         uploadSuccess
     }
 
@@ -394,7 +398,7 @@ class ApprovalRepository(
     ): ApprovalDecisionResult {
         val policy = policyProvider()
         if (policy.customBlacklistPackages.contains(packageName)) {
-            Log.w(TAG, "Security Alert: Cannot unsuspend $packageName - currently in custom blacklist! Skipping unsuspend without poisoning approval record.")
+            Timber.tag(TAG).w("Security Alert: Cannot unsuspend $packageName - currently in custom blacklist! Skipping unsuspend without poisoning approval record.")
             return ApprovalDecisionResult.BLOCKED_BLACKLISTED
         }
 
@@ -416,7 +420,7 @@ class ApprovalRepository(
                 val canOverrideGuardianRejection = overrideRejected &&
                     (!isSupervised || (policy.isSelfControlAllowed && policy.selfControlAppsAllowed))
                 if (isExistingGuardianRejected && !canOverrideGuardianRejection) {
-                    Log.w(TAG, "Security Alert: Ward attempted self-approval for $packageName which was REJECTED by guardian! Aborting self-approval.")
+                    Timber.tag(TAG).w("Security Alert: Ward attempted self-approval for $packageName which was REJECTED by guardian! Aborting self-approval.")
                     return ApprovalDecisionResult.BLOCKED_REJECTED
                 }
                 if (syncToCloud) {
@@ -426,7 +430,7 @@ class ApprovalRepository(
                         policy.selfControlNewAppsAllowed || policy.selfControlAppsAllowed
                     }
                     if (isSupervised && (!policy.isSelfControlAllowed || !isPermissionAllowed)) {
-                        Log.w(TAG, "Security Alert: Ward attempted self-approval for $packageName while self-control for new/app approvals is forbidden by supervisor!")
+                        Timber.tag(TAG).w("Security Alert: Ward attempted self-approval for $packageName while self-control for new/app approvals is forbidden by supervisor!")
                         return ApprovalDecisionResult.BLOCKED_SELF_CONTROL_FORBIDDEN
                     }
                 }
@@ -435,8 +439,9 @@ class ApprovalRepository(
             if (!isDeviceOwnerProvider()) return ApprovalDecisionResult.FAILED_NOT_DEVICE_OWNER
             val resolvedAppLabel = resolveAppLabel(packageName)
 
-            if (isBlockActive && !isWhitelisted) {
-                Log.i(TAG, "Package $packageName approved by $decidedBy, but kept suspended until curfew wakeup")
+            if ((isBlockActive && !isWhitelisted) || activeFreezeChecker(packageName)) {
+                val deferReason = if (isBlockActive && !isWhitelisted) "curfew wakeup" else "active shield freeze lease"
+                Timber.tag(TAG).i("Package $packageName approved by $decidedBy, but kept suspended until $deferReason")
                 approvalDao.upsertApprovalStatusBlocking(
                     packageName = packageName,
                     appName = resolvedAppLabel,
@@ -452,16 +457,16 @@ class ApprovalRepository(
                     try {
                         if (isAppHiddenProvider(packageName)) {
                             val unhidden = setAppHiddenProvider(packageName, false)
-                            Log.i(TAG, "Unhid package $packageName on approval: $unhidden")
+                            Timber.tag(TAG).i("Unhid package $packageName on approval: $unhidden")
                         }
                     } catch (e: Exception) {
-                        Log.w(TAG, "Exception unhiding package $packageName on approval", e)
+                        Timber.tag(TAG).w(e, "Exception unhiding package $packageName on approval")
                     }
 
                     val isDpmSuccess = setPackagesSuspendedProvider(arrayOf(packageName), false)
                     if (!isDpmSuccess) {
                         if (!isPackageInstalledProvider(packageName)) {
-                            Log.i(TAG, "Package $packageName is uninstalled; marking pending approval as approved/resolved")
+                            Timber.tag(TAG).i("Package $packageName is uninstalled; marking pending approval as approved/resolved")
                             approvalDao.upsertApprovalStatusBlocking(
                                 packageName = packageName,
                                 appName = resolvedAppLabel,
@@ -472,7 +477,7 @@ class ApprovalRepository(
                             )
                             outcome = ApprovalDecisionResult.APPROVED
                         } else {
-                            Log.e(TAG, "Failed unfreezing package $packageName: DPM returned failure")
+                            Timber.tag(TAG).e("Failed unfreezing package $packageName: DPM returned failure")
                             return ApprovalDecisionResult.FAILED_DPM_ERROR
                         }
                     } else {
@@ -484,12 +489,12 @@ class ApprovalRepository(
                             decidedAt = now,
                             isSynced = targetSynced
                         )
-                        Log.i(TAG, "Unfrozen and approved package: $packageName")
+                        Timber.tag(TAG).i("Unfrozen and approved package: $packageName")
                         outcome = ApprovalDecisionResult.APPROVED
                         notifyDeferred = false
                     }
                 } catch (e: Exception) {
-                    Log.e(TAG, "Failed unfreezing package $packageName", e)
+                    Timber.tag(TAG).e(e, "Failed unfreezing package $packageName")
                     return ApprovalDecisionResult.FAILED_DPM_ERROR
                 }
             }
@@ -501,7 +506,7 @@ class ApprovalRepository(
             try {
                 AppInventoryManager.getInstance(appContext).syncInventoryToCloudAsync(force = true)
             } catch (e: Exception) {
-                Log.w(TAG, "Failed triggering forced inventory sync after approval of $packageName", e)
+                Timber.tag(TAG).w(e, "Failed triggering forced inventory sync after approval of $packageName")
             }
         }
         notifyDeferred?.let { deferred ->
@@ -516,7 +521,7 @@ class ApprovalRepository(
             synchronized(stateLock) {
                 val existing = approvalDao.getApprovalByPackageNameBlocking(packageName)
                 if (existing?.isRejected == true) {
-                    Log.i(TAG, "Preserving REJECTED approval record for $packageName on uninstall to prevent uninstall-reinstall bypass")
+                    Timber.tag(TAG).i("Preserving REJECTED approval record for $packageName on uninstall to prevent uninstall-reinstall bypass")
                     preservedRejected = true
                 } else {
                     approvalDao.deletePendingApprovalBlocking(packageName)
@@ -526,10 +531,10 @@ class ApprovalRepository(
             if (!preservedRejected) {
                 notificationCoordinator.cancelFreezeNotification(packageName)
                 cloudSyncBridge.deleteApprovalFromCloudAsync(packageName)
-                Log.i(TAG, "Removed pending approval for package: $packageName")
+                Timber.tag(TAG).i("Removed pending approval for package: $packageName")
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed removing pending approval for package $packageName", e)
+            Timber.tag(TAG).e(e, "Failed removing pending approval for package $packageName")
         }
     }
 
@@ -546,7 +551,7 @@ class ApprovalRepository(
                     }.getOrNull().orEmpty()
                     val suspended = suspendWithMessageProvider(packageName, suspendMessage)
                     if (!suspended) {
-                        Log.w(TAG, "Immediate re-freeze reported unconfirmed for rejected package: $packageName")
+                        Timber.tag(TAG).w("Immediate re-freeze reported unconfirmed for rejected package: $packageName")
                     }
                 }
                 val resolvedAppLabel = resolveAppLabel(packageName)
@@ -560,13 +565,13 @@ class ApprovalRepository(
                     decidedAt = now,
                     isSynced = targetSynced
                 )
-                Log.i(TAG, "Recorded rejection for package: $packageName by $decidedBy")
+                Timber.tag(TAG).i("Recorded rejection for package: $packageName by $decidedBy")
             }
             watcherSyncer()
             if (syncToCloud) cloudDecisionSyncer(packageName)
             notificationDispatcher(packageName, false, false, decidedBy)
         } catch (e: Exception) {
-            Log.e(TAG, "Failed recording rejection for package $packageName", e)
+            Timber.tag(TAG).e(e, "Failed recording rejection for package $packageName")
         }
     }
 
@@ -609,9 +614,9 @@ class ApprovalRepository(
             if (confirmed.isEmpty()) return
             try {
                 setPackagesSuspendedProvider(confirmed.toTypedArray(), true)
-                Log.i(TAG, "Event-driven Zero-Trust reconciliation: Enforced DPM suspension on ${confirmed.size} packages: $confirmed")
+                Timber.tag(TAG).i("Event-driven Zero-Trust reconciliation: Enforced DPM suspension on ${confirmed.size} packages: $confirmed")
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to enforce DPM suspension during syncWatcherState", e)
+                Timber.tag(TAG).e(e, "Failed to enforce DPM suspension during syncWatcherState")
             }
         }
     }
@@ -639,7 +644,7 @@ class ApprovalRepository(
                 ensureInitialBaselineSeeded()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "Error in ensureInitialBaselineSeededAsync", e)
+                Timber.tag(TAG).e(e, "Error in ensureInitialBaselineSeededAsync")
             }
         }
     }
@@ -652,7 +657,7 @@ class ApprovalRepository(
                 reconcileUnapprovedInstalledApps()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "Error in reconcileUnapprovedInstalledAppsAsync", e)
+                Timber.tag(TAG).e(e, "Error in reconcileUnapprovedInstalledAppsAsync")
             }
         }
     }
@@ -670,7 +675,7 @@ class ApprovalRepository(
         try {
             migrateLegacyHighRiskFreezesIfNeeded()
         } catch (e: Exception) {
-            Log.e(TAG, "Error during migrateLegacyHighRiskFreezesIfNeeded; continuing baseline & reconcile", e)
+            Timber.tag(TAG).e(e, "Error during migrateLegacyHighRiskFreezesIfNeeded; continuing baseline & reconcile")
         }
         ensureInitialBaselineSeeded()
         reconcileUnapprovedInstalledApps()
@@ -682,7 +687,7 @@ class ApprovalRepository(
                 syncZeroTrustBaselineAndReconcile()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.e(TAG, "Error in syncZeroTrustBaselineAndReconcileAsync", e)
+                Timber.tag(TAG).e(e, "Error in syncZeroTrustBaselineAndReconcileAsync")
             } finally {
                 onComplete?.invoke()
             }

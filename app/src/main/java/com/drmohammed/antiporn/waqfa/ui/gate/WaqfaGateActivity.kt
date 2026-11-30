@@ -7,6 +7,7 @@ import android.text.InputType
 import android.view.View
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -196,6 +197,24 @@ class WaqfaGateActivity : AppCompatActivity() {
 
         // 4. حالة زر المتابعة
         binding.btnStartSession.isEnabled = !state.isSubmitting
+
+        // 5. إظهار تلميح الحصة اليومية المتبقية (الوقت المتاح للتطبيق) إن وُجد
+        val limitMin = state.dailyLimitMinutes
+        val remMin = state.dailyRemainingMinutes
+        if (limitMin != null && remMin != null) {
+            binding.tvDailyTimerHint.visibility = View.VISIBLE
+            if (remMin <= 0) {
+                binding.tvDailyTimerHint.text = getString(R.string.waqfa_daily_timer_exhausted_hint, limitMin)
+                binding.tvDailyTimerHint.setBackgroundResource(R.drawable.bg_shield_status_badge_red)
+                binding.tvDailyTimerHint.setTextColor(ContextCompat.getColor(this, R.color.status_red))
+            } else {
+                binding.tvDailyTimerHint.text = getString(R.string.waqfa_daily_timer_remaining_hint, remMin, limitMin)
+                binding.tvDailyTimerHint.setBackgroundResource(R.drawable.bg_app_badge_amber)
+                binding.tvDailyTimerHint.setTextColor(ContextCompat.getColor(this, R.color.shield_amber_calm))
+            }
+        } else {
+            binding.tvDailyTimerHint.visibility = View.GONE
+        }
     }
 
     private fun renderDurationChips(

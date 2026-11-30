@@ -7,8 +7,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
-import android.util.Log
 import com.drmohammed.antiporn.AdminReceiver
+import com.drmohammed.antiporn.AntiPornApplication
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.google.firebase.firestore.FirebaseFirestore
@@ -18,16 +18,19 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /**
  * Singleton repository responsible for scanning installed applications,
  * tracking their policy states (suspended, protected, curfew whitelist),
  * and synchronizing the app inventory with Firestore for guardian oversight.
  */
-class AppInventoryManager internal constructor(context: Context) {
+class AppInventoryManager internal constructor(
+    context: Context,
+    private val scope: CoroutineScope
+) {
 
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     @Volatile private var lastSyncElapsedRealtime: Long = 0L
 
     /**
@@ -41,7 +44,7 @@ class AppInventoryManager internal constructor(context: Context) {
         val policy = try {
             PolicyRepository.getInstance(context).getCurrentPolicy()
         } catch (e: Exception) {
-            Log.w(TAG, "Could not obtain current policy bundle, using defaults", e)
+            Timber.tag(TAG).w(e, "Could not obtain current policy bundle, using defaults")
             null
         }
 
@@ -50,6 +53,29 @@ class AppInventoryManager internal constructor(context: Context) {
         val customBlacklist = policy?.customBlacklistPackages ?: emptySet()
         val protectedPackages = policy?.protectedAppPackages ?: emptySet()
         val customAiScan = policy?.customAiScanPackages ?: emptySet()
+        val appTimerLimits = policy?.appTimerConfig?.dailyLimitsMinutes ?: emptyMap()
+
+        val activeLeasesByPkg = try {
+            com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.getActiveLeasesSnapshot(context)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not snapshot active freeze leases for inventory")
+            emptyMap()
+        }
+        val nowEpochMs = com.drmohammed.antiporn.apptimer.time.AppTimerDateBoundaryHelper.currentEpochMs(context)
+        val todayKey = com.drmohammed.antiporn.apptimer.time.AppTimerDateBoundaryHelper.currentDateKey(context, nowEpochMs)
+        val todayUsageByPkg = try {
+            com.drmohammed.antiporn.apptimer.data.AppTimerRepository.getInstance(context)
+                .getUsageForDateBlocking(todayKey)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not load today's app timer usage for inventory")
+            emptyMap()
+        }
+        val liveSession = try {
+            com.drmohammed.antiporn.apptimer.data.AppTimerActiveSessionStore(context).getActiveSession()
+        } catch (_: Exception) {
+            null
+        }
+        val liveElapsedNow = SystemClock.elapsedRealtime()
 
         val installedApplications = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -59,7 +85,7 @@ class AppInventoryManager internal constructor(context: Context) {
                 pm.getInstalledApplications(0)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed retrieving installed applications", e)
+            Timber.tag(TAG).e(e, "Failed retrieving installed applications")
             emptyList<ApplicationInfo>()
         }
 
@@ -74,7 +100,7 @@ class AppInventoryManager internal constructor(context: Context) {
                 pm.queryIntentActivities(mainIntent, 0)
             }.map { it.activityInfo.packageName }.toSet()
         } catch (e: Exception) {
-            Log.w(TAG, "Failed resolving launchable packages for inventory", e)
+            Timber.tag(TAG).w(e, "Failed resolving launchable packages for inventory")
             emptySet()
         }
 
@@ -91,7 +117,7 @@ class AppInventoryManager internal constructor(context: Context) {
                 // Include user-installed apps, updated system apps, launchable apps (e.g. Chrome, YouTube), or currently managed apps
                 !isSystem || isUpdatedSystem || launchablePackages.contains(pkg) ||
                         customBlacklist.contains(pkg) || customCurfewWhitelist.contains(pkg) || protectedPackages.contains(pkg) ||
-                        customAiScan.contains(pkg)
+                        customAiScan.contains(pkg) || appTimerLimits.containsKey(pkg)
             }
             .map { appInfo ->
                 val pkg = appInfo.packageName
@@ -116,6 +142,20 @@ class AppInventoryManager internal constructor(context: Context) {
                 val isCurfewVpnBypassed = curfewVpnBypass.contains(pkg)
                 val isProtected = protectedPackages.contains(pkg)
                 val isAiScanTarget = customAiScan.contains(pkg)
+                val pkgLeases = activeLeasesByPkg[pkg].orEmpty()
+                val freezeOwners = pkgLeases.map { it.ownerShieldId }.distinct()
+                val freezeUntil = pkgLeases.minOfOrNull { it.freezeEndEpochMs }
+                val committedMs = todayUsageByPkg[pkg]?.usedMillis ?: 0L
+                val liveDeltaMs = if (liveSession != null &&
+                    liveSession.packageName == pkg &&
+                    liveSession.dayKey == todayKey &&
+                    liveElapsedNow >= liveSession.startElapsedMs
+                ) {
+                    liveElapsedNow - liveSession.startElapsedMs
+                } else {
+                    0L
+                }
+                val usedSecondsToday = ((committedMs + liveDeltaMs) / 1_000L).toInt().coerceAtLeast(0)
 
                 InstalledAppDto(
                     packageName = pkg,
@@ -126,7 +166,11 @@ class AppInventoryManager internal constructor(context: Context) {
                     isCurfewVpnBypassed = isCurfewVpnBypassed,
                     isProtected = isProtected,
                     isAiScanTarget = isAiScanTarget,
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = System.currentTimeMillis(),
+                    activeFreezeOwners = freezeOwners,
+                    freezeUntilEpochMs = freezeUntil,
+                    dailyUsedSecondsToday = usedSecondsToday,
+                    dailyUsageDayKey = if (usedSecondsToday > 0 || appTimerLimits.containsKey(pkg)) todayKey else null
                 )
             }
     }
@@ -139,20 +183,20 @@ class AppInventoryManager internal constructor(context: Context) {
         try {
             if (!com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(appContext) ||
                 !AccountabilityRepository.getInstance(appContext).isSupervised()) {
-                Log.d(TAG, "Skipping inventory sync: device is not an active supervised ward or cloud sync is disabled")
+                Timber.tag(TAG).d("Skipping inventory sync: device is not an active supervised ward or cloud sync is disabled")
                 return@withContext
             }
 
             val now = System.currentTimeMillis()
             val elapsedNow = SystemClock.elapsedRealtime()
             if (!force && (elapsedNow - lastSyncElapsedRealtime < MIN_SYNC_INTERVAL_MS)) {
-                Log.d(TAG, "Skipping inventory sync: throttled (last sync ${(elapsedNow - lastSyncElapsedRealtime) / 1000}s ago)")
+                Timber.tag(TAG).d("Skipping inventory sync: throttled (last sync ${(elapsedNow - lastSyncElapsedRealtime) / 1000}s ago)")
                 return@withContext
             }
 
             val uid = AccountabilityRepository.getInstance(appContext).getCachedUid()
             if (uid.isBlank()) {
-                Log.w(TAG, "Cannot sync inventory: Cached ward UID is blank")
+                Timber.tag(TAG).w("Cannot sync inventory: Cached ward UID is blank")
                 return@withContext
             }
 
@@ -166,9 +210,9 @@ class AppInventoryManager internal constructor(context: Context) {
             val firestore = FirebaseFirestore.getInstance()
             firestore.collection("inventories").document(uid).set(data).await()
             lastSyncElapsedRealtime = elapsedNow
-            Log.i(TAG, "Successfully synced ${apps.size} installed apps to cloud inventory for ward $uid")
+            Timber.tag(TAG).i("Successfully synced ${apps.size} installed apps to cloud inventory for ward $uid")
         } catch (e: Exception) {
-            Log.e(TAG, "Error syncing app inventory to Firestore", e)
+            Timber.tag(TAG).e(e, "Error syncing app inventory to Firestore")
         }
     }
 
@@ -180,7 +224,7 @@ class AppInventoryManager internal constructor(context: Context) {
             try {
                 syncInventoryToCloud(force)
             } catch (e: Exception) {
-                Log.e(TAG, "Background sync inventory execution failed", e)
+                Timber.tag(TAG).e(e, "Background sync inventory execution failed")
             }
         }
     }
@@ -198,15 +242,22 @@ class AppInventoryManager internal constructor(context: Context) {
                     org.koin.core.context.GlobalContext.getOrNull()?.get<AppInventoryManager>()
                 } catch (t: Throwable) {
                     null
-                } ?: create(context.applicationContext)
+                } ?: create(context.applicationContext, resolveApplicationScope(context))
             }
         }
 
-        fun create(context: Context): AppInventoryManager {
-            return AppInventoryManager(context.applicationContext).also {
+        fun create(context: Context, scope: CoroutineScope): AppInventoryManager {
+            return AppInventoryManager(context.applicationContext, scope).also {
                 instance = it
             }
         }
+
+        fun create(context: Context): AppInventoryManager =
+            create(context, resolveApplicationScope(context))
+
+        private fun resolveApplicationScope(context: Context): CoroutineScope =
+            (context.applicationContext as? AntiPornApplication)?.applicationScope
+                ?: CoroutineScope(Dispatchers.IO + SupervisorJob())
 
         @androidx.annotation.VisibleForTesting
         fun setInstance(manager: AppInventoryManager?) {

@@ -4,10 +4,13 @@ import android.app.Application
 import timber.log.Timber
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.drmohammed.antiporn.apptimer.data.AppTimerRepository
+import com.drmohammed.antiporn.apptimer.model.AppTimerRemainingProvider
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaIntentType
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,13 +31,16 @@ data class WaqfaGateUiState(
     val allowOpenSession: Boolean = false,
     val allowCustomDuration: Boolean = true,
     val isOpenSession: Boolean = false,
-    val customDurationMinutes: Int? = null
+    val customDurationMinutes: Int? = null,
+    val dailyLimitMinutes: Int? = null,
+    val dailyRemainingMinutes: Int? = null
 )
 
 class WaqfaGateViewModel(
     application: Application,
     private val sessionManager: WaqfaSessionManager = WaqfaSessionManager.getInstance(application),
-    private val policyRepository: PolicyRepository = PolicyRepository.getInstance(application)
+    private val policyRepository: PolicyRepository = PolicyRepository.getInstance(application),
+    private val appTimerRemainingProvider: AppTimerRemainingProvider? = AppTimerRepository.getInstance(application)
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(WaqfaGateUiState())
@@ -73,8 +79,29 @@ class WaqfaGateViewModel(
                 allowOpenSession = config.allowOpenSession,
                 allowCustomDuration = config.allowCustomDuration,
                 isOpenSession = false,
-                customDurationMinutes = null
+                customDurationMinutes = null,
+                dailyLimitMinutes = null,
+                dailyRemainingMinutes = null
             )
+        }
+
+        val provider = appTimerRemainingProvider
+        if (provider != null && packageName.isNotBlank()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val summary = runCatching { provider.getRemainingSummaryBlocking(packageName) }.getOrNull()
+                if (summary != null && summary.limitMinutes != null) {
+                    _uiState.update { current ->
+                        if (current.packageName != packageName) {
+                            current
+                        } else {
+                            current.copy(
+                                dailyLimitMinutes = summary.limitMinutes,
+                                dailyRemainingMinutes = summary.remainingMinutesCeil
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 
