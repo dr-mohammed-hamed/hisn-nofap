@@ -67,6 +67,7 @@ internal object DnsResilienceEvaluationRunner {
             restorePrimaryDpm: Boolean
         )
         fun applyDnsShieldSafely(context: Context): Boolean
+        fun scheduleOfflineReprobe(context: Context, network: Network, netId: String, transport: String)
     }
 
     suspend fun evaluate(
@@ -144,17 +145,33 @@ internal object DnsResilienceEvaluationRunner {
 
         val families = DnsResilienceProbeClient.detectLinkFamilies(cm, network)
         val isCaptive = DnsResilienceManager.isNetworkCaptivePortal(cm, network)
-        val hasInternet = isCaptive || DnsResilienceProbeClient.verifyPhysicalInternetAndDohReachable(
-            network = network,
-            families = families,
-            internetProbeOverride = DnsResilienceManager.internetProbeOverride
-        )
+        val tls443ProbeResult = if (isCaptive) {
+            DnsResilienceProbeClient.Tls443ProbeResult(reachable = true, matchedEndpoint = "captive_portal")
+        } else {
+            DnsResilienceProbeClient.verifyPhysicalInternetAndDohReachableDetailed(
+                network = network,
+                families = families,
+                internetProbeOverride = DnsResilienceManager.internetProbeOverride
+            )
+        }
+        val hasInternet = tls443ProbeResult.reachable
 
         val targetPolicyHost = resolvePolicyHost(context)
         if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) return
 
         if (!hasInternet) {
-            handleOfflineNetwork(context, netId, resolvedTransport, triggerReason, isCaptive, families, targetPolicyHost)
+            handleOfflineNetwork(
+                context = context,
+                network = network,
+                netId = netId,
+                resolvedTransport = resolvedTransport,
+                triggerReason = triggerReason,
+                isCaptive = isCaptive,
+                families = families,
+                targetPolicyHost = targetPolicyHost,
+                failureSummary = tls443ProbeResult.failureSummary,
+                host = host
+            )
             return
         }
 
@@ -471,24 +488,28 @@ internal object DnsResilienceEvaluationRunner {
 
     private fun handleOfflineNetwork(
         context: Context,
+        network: Network,
         netId: String,
         resolvedTransport: String,
         triggerReason: String,
         isCaptive: Boolean,
         families: LinkIpFamilies,
-        targetPolicyHost: String
+        targetPolicyHost: String,
+        failureSummary: String?,
+        host: HostCallbacks
     ) {
-        Timber.tag(TAG).w("Network $netId ($resolvedTransport) has NO physical internet. Preserving PRIMARY_STRICT_DOT.")
+        Timber.tag(TAG).w("Network $netId ($resolvedTransport) has NO physical internet. Preserving PRIMARY_STRICT_DOT. err=${failureSummary ?: "none"}")
         recordNetworkSafe(
             context = context,
             action = "DNS_RESILIENCE_PROBE",
             isSuccess = false,
-            details = "net=$netId, transport=$resolvedTransport, trigger=$triggerReason, captive=$isCaptive, tls443=false, v4=${families.hasIpv4}, v6=${families.hasIpv6}"
+            details = "net=$netId, transport=$resolvedTransport, trigger=$triggerReason, captive=$isCaptive, tls443=false, v4=${families.hasIpv4}, v6=${families.hasIpv6}, err=${failureSummary ?: "none"}"
         )
         val isDo = DnsResilienceManager.isDeviceOwnerChecker?.invoke(context) ?: SafeDpmGateway.isDeviceOwner(context)
         if (isDo) {
             CurfewVpnDnsBridge.preArmStandaloneDotFailClosed(context, targetPolicyHost)
         }
+        host.scheduleOfflineReprobe(context, network, netId, resolvedTransport)
     }
 
     private fun recordProbeTelemetry(

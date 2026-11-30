@@ -1200,4 +1200,102 @@ class DnsResilienceManagerTest {
         assertFalse(DnsResilienceManager.isRestoringPrimaryNow())
         assertNull(DnsResilienceManager.getProtectedNetworkId())
     }
+
+    @Test
+    fun testVerifyPhysicalInternetAndDohReachableDetailed_returnsFailureSummaryWhenEndpointsFail() {
+        val cellNet = createMockNetwork(601)
+
+        val overrideFail = DnsResilienceProbeClient.verifyPhysicalInternetAndDohReachableDetailed(
+            network = cellNet,
+            families = LinkIpFamilies(hasIpv4 = true, hasIpv6 = false),
+            internetProbeOverride = { false }
+        )
+        assertFalse(overrideFail.reachable)
+        assertNull(overrideFail.matchedEndpoint)
+        assertEquals("override_false", overrideFail.failureSummary)
+
+        val overrideOk = DnsResilienceProbeClient.verifyPhysicalInternetAndDohReachableDetailed(
+            network = cellNet,
+            families = LinkIpFamilies(hasIpv4 = true, hasIpv6 = false),
+            internetProbeOverride = { true }
+        )
+        assertTrue(overrideOk.reachable)
+        assertEquals("override", overrideOk.matchedEndpoint)
+        assertNull(overrideOk.failureSummary)
+
+        val realFail = DnsResilienceProbeClient.verifyPhysicalInternetAndDohReachableDetailed(
+            network = cellNet,
+            families = LinkIpFamilies(hasIpv4 = true, hasIpv6 = false),
+            internetProbeOverride = null
+        )
+        assertFalse(realFail.reachable)
+        assertNull(realFail.matchedEndpoint)
+        val summary = realFail.failureSummary ?: ""
+        assertTrue("Expected failureSummary to be non-blank", summary.isNotBlank())
+        assertTrue("Expected Cloudflare IP in failureSummary: $summary", summary.contains("1.1.1.3:"))
+        assertTrue("Expected Google IP in failureSummary: $summary", summary.contains("8.8.8.8:"))
+    }
+
+    @Test
+    fun testOfflineReprobeAttempts_boundedToMax2AndClearedOnLifecycleEvents() = kotlinx.coroutines.runBlocking {
+        val cellNet = createMockNetwork(602)
+        val cellId = DnsResilienceManager.resolveNetworkId(cellNet)
+        DnsResilienceManager.resetStateSync()
+        DnsResilienceManager.curfewOrVpnActiveChecker = { false }
+        DnsResilienceManager.isNetworkValidatedChecker = { false }
+        DnsResilienceManager.physicalTransportProvider = { _, _ -> "CELLULAR" }
+        DnsResilienceManager.activeNetworkProvider = { cellNet }
+        DnsResilienceManager.allPhysicalNetworksProvider = { listOf(cellNet) }
+        DnsResilienceManager.internetProbeOverride = { false }
+        DnsResilienceManager.delayOverride = { }
+
+        // First offline evaluation schedules attempt #1
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(
+            fakeContext,
+            cellNet,
+            "CELLULAR",
+            "cellular_unvalidated_timeout_10s"
+        )
+        assertEquals(1, DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[cellId])
+
+        // Verify router bounds attempts to OFFLINE_REPROBE_DELAYS_MS.size (max 2)
+        val router = DnsResilienceNetworkRouter(
+            scope = this,
+            cooldownMs = 15_000L,
+            driftFastTrackDelayMs = 1_500L
+        )
+        router.scheduleOfflineReprobe(fakeContext, cellNet, cellId, "CELLULAR")
+        assertEquals(2, DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[cellId])
+        router.scheduleOfflineReprobe(fakeContext, cellNet, cellId, "CELLULAR")
+        assertEquals(
+            "Offline reprobe attempts must be bounded to max 2",
+            2,
+            DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[cellId]
+        )
+
+        // Cleared on net_validated
+        DnsResilienceManager.onNetworkChanged(fakeContext, "net_validated:CELLULAR", cellNet, "CELLULAR")
+        assertNull(
+            "offlineReprobeAttemptsByNet must be cleared on net_validated",
+            DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[cellId]
+        )
+
+        // Cleared on net_lost
+        router.scheduleOfflineReprobe(fakeContext, cellNet, cellId, "CELLULAR")
+        assertEquals(1, DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[cellId])
+        DnsResilienceManager.onNetworkChanged(fakeContext, "net_lost:CELLULAR", cellNet, "CELLULAR")
+        assertNull(
+            "offlineReprobeAttemptsByNet must be cleared on net_lost",
+            DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[cellId]
+        )
+
+        // Cleared on resetStateSync()
+        router.scheduleOfflineReprobe(fakeContext, cellNet, cellId, "CELLULAR")
+        assertEquals(1, DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[cellId])
+        DnsResilienceManager.resetStateSync()
+        assertTrue(
+            "offlineReprobeAttemptsByNet must be cleared on resetStateSync()",
+            DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet.isEmpty()
+        )
+    }
 }

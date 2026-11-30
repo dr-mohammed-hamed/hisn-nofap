@@ -178,6 +178,9 @@ object DnsResilienceManager {
         }
         override fun applyDnsShieldSafely(context: Context): Boolean =
             this@DnsResilienceManager.applyDnsShieldSafely(context)
+        override fun scheduleOfflineReprobe(context: Context, network: Network, netId: String, transport: String) {
+            networkRouter.scheduleOfflineReprobe(context, network, netId, transport)
+        }
     }
 
     fun getActiveMode(): DnsResilienceMode = activeMode

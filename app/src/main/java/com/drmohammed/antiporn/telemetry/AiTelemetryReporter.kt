@@ -306,6 +306,21 @@ object AiTelemetryReporter {
             val activePhysicalSummary = com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
                 .describeActivePhysicalNetwork(appContext)
             sb.appendLine("| **Active Physical Network** | `${sanitizeMarkdownCell(activePhysicalSummary)}` |")
+            val bgDataStatus = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N) {
+                val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                when (cm?.restrictBackgroundStatus) {
+                    android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED ->
+                        "RESTRICTED (Data Saver ON, App Blocked)"
+                    android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_WHITELISTED ->
+                        "WHITELISTED"
+                    android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_DISABLED ->
+                        "UNRESTRICTED"
+                    else -> "UNKNOWN"
+                }
+            } else {
+                "N/A (API < 24)"
+            }
+            sb.appendLine("| **App Background Data Status** | `${sanitizeMarkdownCell(bgDataStatus)}` |")
             val isPendingOfflineDpmSync = CurfewConfig.isPendingDpmPrivateDnsSync(appContext)
             val pendingDpmHost = if (isPendingOfflineDpmSync) {
                 CurfewConfig.getPendingDpmPrivateDnsHost(appContext)

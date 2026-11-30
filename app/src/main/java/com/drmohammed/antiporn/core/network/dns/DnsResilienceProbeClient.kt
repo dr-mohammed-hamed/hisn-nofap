@@ -67,11 +67,21 @@ internal object DnsResilienceProbeClient {
         val isIpv6: Boolean
     )
 
+    internal data class Tls443ProbeResult(
+        val reachable: Boolean,
+        val matchedEndpoint: String? = null,
+        val failureSummary: String? = null
+    )
+
     private val ANTI_SPOOF_TLS443_ENDPOINTS = listOf(
         DohTlsProbeEndpoint("1.1.1.3", DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST, isIpv6 = false),
         DohTlsProbeEndpoint("94.140.14.15", DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST, isIpv6 = false),
+        DohTlsProbeEndpoint("76.76.2.11", DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST, isIpv6 = false),
+        DohTlsProbeEndpoint("8.8.8.8", "dns.google", isIpv6 = false),
         DohTlsProbeEndpoint("2606:4700:4700::1113", DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST, isIpv6 = true),
-        DohTlsProbeEndpoint("2a10:50c0::bad1:ff", DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST, isIpv6 = true)
+        DohTlsProbeEndpoint("2a10:50c0::bad1:ff", DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST, isIpv6 = true),
+        DohTlsProbeEndpoint("2606:1a40::11", DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST, isIpv6 = true),
+        DohTlsProbeEndpoint("2001:4860:4860::8888", "dns.google", isIpv6 = true)
     )
 
     private val probeTxIdCounter = AtomicInteger(0x4000)
@@ -141,34 +151,58 @@ internal object DnsResilienceProbeClient {
         network: Network,
         families: LinkIpFamilies = LinkIpFamilies(hasIpv4 = true, hasIpv6 = false),
         internetProbeOverride: ((Network) -> Boolean)? = null
-    ): Boolean {
-        internetProbeOverride?.let { return it(network) }
+    ): Boolean = verifyPhysicalInternetAndDohReachableDetailed(
+        network = network,
+        families = families,
+        internetProbeOverride = internetProbeOverride
+    ).reachable
+
+    fun verifyPhysicalInternetAndDohReachableDetailed(
+        network: Network,
+        families: LinkIpFamilies = LinkIpFamilies(hasIpv4 = true, hasIpv6 = false),
+        internetProbeOverride: ((Network) -> Boolean)? = null
+    ): Tls443ProbeResult {
+        internetProbeOverride?.let {
+            val ok = it(network)
+            return Tls443ProbeResult(
+                reachable = ok,
+                matchedEndpoint = if (ok) "override" else null,
+                failureSummary = if (ok) null else "override_false"
+            )
+        }
         val orderedEndpoints = when {
             families.hasIpv6 && !families.hasIpv4 ->
                 ANTI_SPOOF_TLS443_ENDPOINTS.filter { it.isIpv6 } + ANTI_SPOOF_TLS443_ENDPOINTS.filterNot { it.isIpv6 }
             families.hasIpv6 && families.hasIpv4 -> ANTI_SPOOF_TLS443_ENDPOINTS
             else -> ANTI_SPOOF_TLS443_ENDPOINTS.filterNot { it.isIpv6 }
         }
+        val errors = mutableListOf<String>()
         for (endpoint in orderedEndpoints) {
-            if (verifyTls443Endpoint(network, endpoint)) {
+            val (ok, err) = verifyTls443EndpointDetailed(network, endpoint)
+            if (ok) {
                 Timber.tag(TAG).d("Anti-Spoof TLS 443 probe succeeded via ${endpoint.ip}:443 (${endpoint.sniHost})")
-                return true
+                return Tls443ProbeResult(reachable = true, matchedEndpoint = endpoint.ip)
             }
+            if (err != null) errors.add(err)
         }
-        return false
+        return Tls443ProbeResult(
+            reachable = false,
+            failureSummary = errors.take(4).joinToString("; ").ifBlank { null }
+        )
     }
 
-    private fun verifyTls443Endpoint(network: Network, endpoint: DohTlsProbeEndpoint): Boolean {
+    private fun verifyTls443EndpointDetailed(network: Network, endpoint: DohTlsProbeEndpoint): Pair<Boolean, String?> {
         var rawSocket: Socket? = null
         return try {
             val addr = InetAddress.getByName(endpoint.ip)
             rawSocket = network.socketFactory.createSocket()
             rawSocket.soTimeout = ANTI_SPOOF_TIMEOUT_MS
             rawSocket.connect(InetSocketAddress(addr, 443), ANTI_SPOOF_TIMEOUT_MS)
-            verifyTls443OnSocket(rawSocket, endpoint.sniHost)
+            val ok = verifyTls443OnSocket(rawSocket, endpoint.sniHost)
+            if (ok) true to null else false to "${endpoint.ip}:TlsVerifyFalse"
         } catch (e: Exception) {
             Timber.tag(TAG).d(e, "Anti-Spoof TLS 443 probe failed for ${endpoint.ip}")
-            false
+            false to "${endpoint.ip}:${e.javaClass.simpleName}(${e.message?.take(40)})"
         } finally {
             closeQuietly(rawSocket)
         }

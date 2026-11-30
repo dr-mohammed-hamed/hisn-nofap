@@ -31,8 +31,10 @@ internal class DnsResilienceNetworkRouter(
         const val CAPTIVE_PORTAL_RECOVERY_DELAY_MS = 3_000L
         const val EXHAUSTED_CONSENT_BACKOFF_MS = 5L * 60_000L
         val SAME_NET_RECOVERY_DELAYS_MS = longArrayOf(15L * 60_000L, 60L * 60_000L)
+        val OFFLINE_REPROBE_DELAYS_MS = longArrayOf(20_000L, 60_000L)
 
         val recoveryAttemptCountByNet = ConcurrentHashMap<String, Int>()
+        internal val offlineReprobeAttemptsByNet = ConcurrentHashMap<String, Int>()
         val primaryBlockedOnNetIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
         val sameNetRecoveredNetIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
         val exhaustedDotNetLastMs = ConcurrentHashMap<String, Long>()
@@ -85,6 +87,7 @@ internal class DnsResilienceNetworkRouter(
 
         fun clearAllStateForNetwork(netId: String) {
             recoveryAttemptCountByNet.remove(netId)
+            offlineReprobeAttemptsByNet.remove(netId)
             primaryBlockedOnNetIds.remove(netId)
             sameNetRecoveredNetIds.remove(netId)
             exhaustedDotNetLastMs.remove(netId)
@@ -93,6 +96,7 @@ internal class DnsResilienceNetworkRouter(
 
         fun reset() {
             recoveryAttemptCountByNet.clear()
+            offlineReprobeAttemptsByNet.clear()
             primaryBlockedOnNetIds.clear()
             sameNetRecoveredNetIds.clear()
             exhaustedDotNetLastMs.clear()
@@ -277,6 +281,7 @@ internal class DnsResilienceNetworkRouter(
             transitionType.startsWith("net_validated")
         if (netId != null && isLostOrValidated && !isProtectedNetValidated) {
             clearConsentAndExhaustedForNetwork(netId)
+            offlineReprobeAttemptsByNet.remove(netId)
             primaryBlockedOnNetIds.remove(netId)
             sameNetRecoveredNetIds.remove(netId)
             DnsFallbackConsentNotifier.cancelNotificationIfIdle(context)
@@ -375,6 +380,42 @@ internal class DnsResilienceNetworkRouter(
                         "${currentTransport.lowercase()}_unvalidated_timeout_10s"
                     )
                 }
+            }
+        }
+    }
+
+    fun scheduleOfflineReprobe(context: Context, network: Network, netId: String, transport: String) {
+        val current = offlineReprobeAttemptsByNet[netId] ?: 0
+        if (current >= OFFLINE_REPROBE_DELAYS_MS.size) {
+            Timber.tag(TAG).d("Offline reprobe budget exhausted for $netId ($transport); stopping")
+            return
+        }
+        val attempt = current + 1
+        offlineReprobeAttemptsByNet[netId] = attempt
+        if (DnsResilienceManager.delayOverride != null) {
+            Timber.tag(TAG).d("Skipping async offline reprobe launch under test delayOverride for $netId (attempt=$attempt)")
+            return
+        }
+        val delayMs = OFFLINE_REPROBE_DELAYS_MS[attempt - 1]
+        Timber.tag(TAG).i("Scheduling offline reprobe #$attempt in ${delayMs}ms for $netId ($transport)")
+        schedulePendingEvaluation(netId, delayMs) {
+            val snap = DnsResilienceManager.getRuntimeSnapshot()
+            if (snap.mode != DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT || snap.isRestoringPrimary) {
+                return@schedulePendingEvaluation
+            }
+            val cm = DnsResilienceManager.getConnectivityManager(context)
+            val currentTransport = DnsResilienceManager.resolvePhysicalTransportLabel(context, cm, network)
+                ?: if (DnsResilienceManager.physicalTransportProvider == null && cm != null) return@schedulePendingEvaluation else transport
+            if (currentTransport in DnsResilienceManager.SUPPORTED_TRANSPORTS &&
+                !DnsResilienceManager.isNetworkValidated(cm, network) &&
+                isTargetNetworkPrimaryOrSolePhysical(context, network)
+            ) {
+                DnsResilienceManager.evaluateNetworkUnvalidatedOrDotError(
+                    context,
+                    network,
+                    currentTransport,
+                    "${currentTransport.lowercase()}_offline_reprobe_$attempt"
+                )
             }
         }
     }
