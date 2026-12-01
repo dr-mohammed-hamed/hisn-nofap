@@ -25,7 +25,7 @@ internal object DnsResilienceEvaluationRunner {
     private const val STAGE_A_PROBE_BUDGET_MS = 8_000L
     private const val LEVEL2_VALIDATION_GRACE_MS = 6_000L
     private const val LEVEL2_VALIDATION_POLL_MS = 500L
-    private const val OS_QUIRK_RECHECK_GRACE_MS = 2_000L
+    private const val OS_QUIRK_RECHECK_GRACE_MS = 5_000L
 
     private data class StageAResult(
         val handled: Boolean,
@@ -351,6 +351,13 @@ internal object DnsResilienceEvaluationRunner {
         host: HostCallbacks
     ) {
         if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) {
+            if (attemptedLevel2Override && !ProtectionTransitionGuard.isTeardownInProgress) {
+                host.applyDnsShieldSafely(context)
+            }
+            return
+        }
+        if (!triggerReason.startsWith("dpm_host_not_serving") && DnsResilienceManager.isNetworkValidated(cm, network)) {
+            Timber.tag(TAG).i("Network $netId ($resolvedTransport) validated before Level 3 escalation; aborting escalation")
             if (attemptedLevel2Override && !ProtectionTransitionGuard.isTeardownInProgress) {
                 host.applyDnsShieldSafely(context)
             }

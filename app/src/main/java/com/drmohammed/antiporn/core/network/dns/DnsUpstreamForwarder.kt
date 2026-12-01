@@ -36,8 +36,8 @@ class DnsUpstreamForwarder(
 
     companion object {
         private const val TAG = "AntiPorn_DnsForwarder"
-        private const val DOT_TIMEOUT_MS = 1_000
-        private const val DOH_TIMEOUT_MS = 2_000
+        private const val DOT_TIMEOUT_MS = 2_200
+        private const val DOH_TIMEOUT_MS = 2_800
         private const val TIER1_UDP_TIMEOUT_MS = 650
         private const val TIER2_UDP_TIMEOUT_MS = 800
         private const val TIER3_UDP_TIMEOUT_MS = 1_200
@@ -133,7 +133,7 @@ class DnsUpstreamForwarder(
         transactionId: Short,
         rawDnsPayload: ByteArray,
         enqueuedAtMs: Long = 0L,
-        maxQueryAgeMs: Long = 4_000L,
+        maxQueryAgeMs: Long = 5_500L,
         maxResponsePayloadBytes: Int = DnsWireValidator.MAX_IPV4_UDP_DNS_PAYLOAD
     ): ByteArray? {
         val lookupGen = networkGeneration.get()

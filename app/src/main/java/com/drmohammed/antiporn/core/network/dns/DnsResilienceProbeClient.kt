@@ -32,8 +32,8 @@ internal object DnsResilienceProbeClient {
 
     private const val TAG = "AntiPorn_DnsResProbe"
     const val DOT_PORT = 853
-    private const val ANTI_SPOOF_TIMEOUT_MS = 1_500
-    const val DOT_PROBE_TIMEOUT_MS = 2_000
+    private const val ANTI_SPOOF_TIMEOUT_MS = 3_000
+    const val DOT_PROBE_TIMEOUT_MS = 3_000
     private const val DOT_PROBE_QUERY_DOMAIN = "example.com"
 
     internal val ALTERNATE_FAMILY_PRESETS = listOf(

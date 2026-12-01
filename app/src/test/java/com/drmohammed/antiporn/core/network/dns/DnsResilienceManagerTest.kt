@@ -1325,4 +1325,47 @@ class DnsResilienceManagerTest {
         )
         assertFalse(DnsResilienceManager.isLocalVpnDohResilienceActiveForBlocked853())
     }
+
+    @Test
+    fun testEscalateToLevel3_abortsWhenNetworkValidatedBeforeEscalation_andDoesNotNotifyConsent() = kotlinx.coroutines.runBlocking {
+        val cellNet = createMockNetwork(603)
+        val cellId = DnsResilienceManager.resolveNetworkId(cellNet)
+        var networkValidated = false
+        var consentNotified = false
+        var level3Activated = false
+
+        DnsResilienceManager.resetStateSync()
+        DnsResilienceManager.policyHostProvider = { "family.cloudflare-dns.com" }
+        DnsResilienceManager.curfewOrVpnActiveChecker = { false }
+        DnsResilienceManager.physicalTransportProvider = { _, _ -> "CELLULAR" }
+        DnsResilienceManager.activeNetworkProvider = { cellNet }
+        DnsResilienceManager.allPhysicalNetworksProvider = { listOf(cellNet) }
+        DnsResilienceManager.isNetworkValidatedChecker = { networkValidated }
+        DnsResilienceManager.internetProbeOverride = { true }
+        DnsResilienceManager.dotProbeOverride = { _, host ->
+            if (host != "family.cloudflare-dns.com") {
+                // Simulate network becoming validated during Stage A before escalateToLevel3 runs
+                networkValidated = true
+            }
+            false
+        }
+        DnsResilienceManager.localVpnFallbackEnabledChecker = { false }
+        DnsResilienceManager.consentNotifierOverride = { _, _ -> consentNotified = true }
+        DnsResilienceManager.level3ActivationOverride = { _, _ ->
+            level3Activated = true
+            true
+        }
+
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(
+            fakeContext,
+            cellNet,
+            "CELLULAR",
+            "cellular_unvalidated_timeout_10s"
+        )
+
+        assertFalse("escalateToLevel3 must abort when network is validated", level3Activated)
+        assertFalse("DNS_RESILIENCE_AWAITING_CONSENT / consent notifier must NOT fire when validated", consentNotified)
+        assertFalse("Network must NOT be marked exhausted when validated", DnsResilienceManager.isExhaustedDotOnNetwork(fakeContext, cellId))
+        assertEquals(DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT, DnsResilienceManager.getActiveMode())
+    }
 }

@@ -15,9 +15,11 @@ class DnsFilteringValidatorTest {
         assertTrue(DnsFilteringValidator.isKnownFamilyPreset(DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST))
         assertTrue(DnsFilteringValidator.isKnownFamilyPreset(DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST))
         assertTrue(DnsFilteringValidator.isKnownFamilyPreset(DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST))
+        assertTrue(DnsFilteringValidator.isKnownFamilyPreset("family.cloudflare-dns.com"))
         assertTrue(DnsFilteringValidator.isKnownFamilyPreset("FAMILY-FILTER-DNS.CLEANBROWSING.ORG"))
         assertTrue(DnsFilteringValidator.isKnownFamilyPreset("dns-family.adguard.com"))
 
+        assertFalse(DnsFilteringValidator.isKnownFamilyPreset("eeb276.dns.nextdns.io"))
         assertFalse(DnsFilteringValidator.isKnownFamilyPreset("p0.freedns.controld.com"))
         assertFalse(DnsFilteringValidator.isKnownFamilyPreset("custom.controld.com"))
         assertFalse(DnsFilteringValidator.isKnownFamilyPreset("adguard-dns.com"))
