@@ -102,6 +102,23 @@ class SystemAppsManagerViewModel(
         }
     }
 
+    @VisibleForTesting
+    internal var isSystemAppUninstalledOrDisabledAction: (Context, String) -> Boolean = { ctx, pkgName ->
+        runCatching {
+            val pm = ctx.packageManager
+            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(
+                    pkgName,
+                    PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(pkgName, PackageManager.MATCH_UNINSTALLED_PACKAGES)
+            }
+            !appInfo.enabled || (appInfo.flags and ApplicationInfo.FLAG_INSTALLED) == 0
+        }.getOrDefault(false)
+    }
+
     private val _uiState = MutableStateFlow(SystemAppsManagerUiState())
     val uiState: StateFlow<SystemAppsManagerUiState> = _uiState.asStateFlow()
 
@@ -128,11 +145,14 @@ class SystemAppsManagerViewModel(
                     if (inFlight.contains(item.packageName)) {
                         item
                     } else {
-                        val hidden = if (isDeviceOwner) {
+                        val isDpmHidden = if (isDeviceOwner) {
                             isApplicationHiddenAction(context, item.packageName).getOrNull() ?: false
                         } else {
                             false
                         }
+                        val isSystemUninstalledOrDisabled = item.isSystem &&
+                            isSystemAppUninstalledOrDisabledAction(context, item.packageName)
+                        val hidden = isDpmHidden || isSystemUninstalledOrDisabled
                         if (hidden != item.isHidden) item.copy(isHidden = hidden) else item
                     }
                 }

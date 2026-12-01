@@ -1,12 +1,12 @@
 {
-  "versionCode": 37,
-  "versionName": "1.98",
+  "versionCode": 39,
+  "versionName": "1.99.1",
   "minSupportedVersion": 1,
   "apkFileName": "antiporn-release.apk",
   "downloadUrl": "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release.apk",
-  "fileSizeBytes": 29302463,
-  "sha256ApkHash": "00419b54af25b3f6aec07eaffb0e6f80c4d38e9b8198880d663066ee7c46d832",
+  "fileSizeBytes": 29450480,
+  "sha256ApkHash": "4db10d6b995cb22350665e33be38cd0ae8b0c14c988d7d5c69061fdbaa139fa8",
   "sha256CertificateChecksum": "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-  "releaseNotes": "إصدار 1.98 (كود البناء 37): تعزيز ثبات التفعيل وتجميد الحسابات على أندرويد 11، وتطوير وحدة إمكانية الوصول مع الإصلاح التلقائي، وتحسين دقة المناطق الزمنية للحظر الفوري والحفاظ على قوائم السماح، وتحديث واجهة القلاع والدعم.",
-  "releaseDate": "2026-11-28"
+  "releaseNotes": "إصدار 1.99.1 (كود البناء 39): إصلاح تعذر تبديل الـ Private DNS عندما يحجب المضيف الحالي المزود الجديد، وإصلاح استعادة متجر Galaxy Store وتحديث حالته تلقائياً ويدوياً، ومنع ظهور نافذة خطأ Private DNS على شبكات PORT_853_BLOCKED أثناء وضع الإنقاذ DoH.",
+  "releaseDate": "2026-12-01"
 }
