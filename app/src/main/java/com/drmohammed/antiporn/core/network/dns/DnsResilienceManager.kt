@@ -207,6 +207,16 @@ object DnsResilienceManager {
         ResilienceRuntimeSnapshot(activeMode, overrideDotHost, protectedNetworkId, protectedTransport, failoverTriggerClass, isRestoringPrimary)
     }
 
+    /**
+     * Returns true when Level 3 Local VPN DoH resilience is actively mitigating
+     * a PORT_853_BLOCKED network and strict DoT (port 853) must NOT be re-armed.
+     */
+    fun isLocalVpnDohResilienceActiveForBlocked853(): Boolean {
+        val snap = getRuntimeSnapshot()
+        return snap.mode == DnsResilienceMode.FALLBACK_LOCAL_VPN_DOH &&
+            snap.triggerClass == FailoverTriggerClass.PORT_853_BLOCKED
+    }
+
     @VisibleForTesting
     internal fun setStateForTest(
         mode: DnsResilienceMode,

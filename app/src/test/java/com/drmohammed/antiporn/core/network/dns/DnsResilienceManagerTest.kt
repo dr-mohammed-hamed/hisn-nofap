@@ -1298,4 +1298,31 @@ class DnsResilienceManagerTest {
             DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet.isEmpty()
         )
     }
+
+    @Test
+    fun testIsLocalVpnDohResilienceActiveForBlocked853() {
+        DnsResilienceManager.setStateForTest(
+            mode = DnsResilienceManager.DnsResilienceMode.FALLBACK_LOCAL_VPN_DOH,
+            netId = "net1",
+            transport = "WIFI",
+            triggerClass = DnsResilienceManager.FailoverTriggerClass.PORT_853_BLOCKED
+        )
+        assertTrue(DnsResilienceManager.isLocalVpnDohResilienceActiveForBlocked853())
+
+        DnsResilienceManager.setStateForTest(
+            mode = DnsResilienceManager.DnsResilienceMode.FALLBACK_LOCAL_VPN_DOH,
+            netId = "net1",
+            transport = "WIFI",
+            triggerClass = DnsResilienceManager.FailoverTriggerClass.OS_DOT_VALIDATION_QUIRK
+        )
+        assertFalse(DnsResilienceManager.isLocalVpnDohResilienceActiveForBlocked853())
+
+        DnsResilienceManager.setStateForTest(
+            mode = DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT,
+            netId = "net1",
+            transport = "WIFI",
+            triggerClass = DnsResilienceManager.FailoverTriggerClass.PORT_853_BLOCKED
+        )
+        assertFalse(DnsResilienceManager.isLocalVpnDohResilienceActiveForBlocked853())
+    }
 }

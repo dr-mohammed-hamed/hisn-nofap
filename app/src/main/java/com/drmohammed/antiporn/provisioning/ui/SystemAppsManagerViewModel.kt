@@ -74,6 +74,10 @@ class SystemAppsManagerViewModel(
         { ctx, pkg, hidden -> SafeDpmGateway.setApplicationHidden(ctx, pkg, hidden) }
 
     @VisibleForTesting
+    internal var enableSystemAppAction: suspend (Context, String) -> DpmExecutionResult<Unit> =
+        { ctx, pkg -> SafeDpmGateway.enableSystemApp(ctx, pkg) }
+
+    @VisibleForTesting
     internal var isApplicationHiddenAction: suspend (Context, String) -> DpmExecutionResult<Boolean> =
         { ctx, pkg -> SafeDpmGateway.isApplicationHidden(ctx, pkg) }
 
@@ -160,11 +164,14 @@ class SystemAppsManagerViewModel(
                     val pkgName = appInfo.packageName ?: continue
                     val label = loadAppLabelAction(context, appInfo, pkgName)
                     val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                    val isHidden = if (isDeviceOwner) {
+                    val isDpmHidden = if (isDeviceOwner) {
                         isApplicationHiddenAction(context, pkgName).getOrNull() ?: false
                     } else {
                         false
                     }
+                    val isSystemUninstalledOrDisabled = isSystem &&
+                        (!appInfo.enabled || (appInfo.flags and ApplicationInfo.FLAG_INSTALLED) == 0)
+                    val isHidden = isDpmHidden || isSystemUninstalledOrDisabled
                     items.add(
                         SystemAppItem(
                             packageName = pkgName,
@@ -229,6 +236,9 @@ class SystemAppsManagerViewModel(
         viewModelScope.launch(ioDispatcher) {
             try {
                 val (setResult, verification) = withContext(NonCancellable) {
+                    if (!targetHidden && item.isSystem) {
+                        enableSystemAppAction(appContext, item.packageName)
+                    }
                     val set = setApplicationHiddenAction(appContext, item.packageName, targetHidden)
                     val verify = isApplicationHiddenAction(appContext, item.packageName)
                     set to verify

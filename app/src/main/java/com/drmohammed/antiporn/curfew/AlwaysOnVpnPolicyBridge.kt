@@ -303,11 +303,13 @@ internal object AlwaysOnVpnPolicyBridge {
                     var restored = restoreDnsShieldOnCurfewRelease(context)
                     if (!restored) {
                         val targetHost = DnsShield.getEffectiveDnsHost(context)
-                        val preArmed = StandaloneDotEnforcer.preArmStandaloneDotFailClosed(context, targetHost)
-                        if (preArmed) {
-                            Timber.tag(TAG).i("Post-curfew DPM DNS deferred; fail-closed Settings.Global pre-armed to $targetHost")
-                            CurfewConfig.setDnsRestorePending(context, true)
-                            restored = true
+                        if (!DnsResilienceManager.isLocalVpnDohResilienceActiveForBlocked853()) {
+                            val preArmed = StandaloneDotEnforcer.preArmStandaloneDotFailClosed(context, targetHost)
+                            if (preArmed) {
+                                Timber.tag(TAG).i("Post-curfew DPM DNS deferred; fail-closed Settings.Global pre-armed to $targetHost")
+                                CurfewConfig.setDnsRestorePending(context, true)
+                                restored = true
+                            }
                         }
                     }
                     if (!restored) {

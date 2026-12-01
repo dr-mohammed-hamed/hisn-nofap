@@ -135,4 +135,20 @@ class DnsFilteringValidatorTest {
         assertEquals(0, response.ancount)
         assertTrue(response.ips.isEmpty())
     }
+
+    @Test
+    fun testResolveTargetAddress_fallsBackToBootstrapWhenSystemDnsFails() {
+        val constructor = android.net.Network::class.java.declaredConstructors.firstOrNull {
+            it.parameterTypes.size == 1 && it.parameterTypes[0] == Int::class.javaPrimitiveType
+        } ?: android.net.Network::class.java.declaredConstructors.first()
+        constructor.isAccessible = true
+        val stubNetwork = if (constructor.parameterTypes.isEmpty()) {
+            constructor.newInstance() as android.net.Network
+        } else {
+            constructor.newInstance(101) as android.net.Network
+        }
+
+        val resolved = DnsFilteringValidator.resolveTargetAddress("test123.dns.nextdns.io", stubNetwork)
+        assertEquals("45.90.28.0", resolved.hostAddress)
+    }
 }

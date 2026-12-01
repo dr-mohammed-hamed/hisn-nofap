@@ -28,7 +28,8 @@ class SystemAppsManagerViewModelTest {
         return ApplicationInfo().apply {
             packageName = pkg
             nonLocalizedLabel = label
-            flags = if (isSystem) ApplicationInfo.FLAG_SYSTEM else 0
+            enabled = true
+            flags = (if (isSystem) ApplicationInfo.FLAG_SYSTEM else 0) or ApplicationInfo.FLAG_INSTALLED
         }
     }
 
@@ -246,5 +247,41 @@ class SystemAppsManagerViewModelTest {
         assertTrue(settledState.inFlightPackages.isEmpty())
         assertTrue(settledState.masterAppList.first().isHidden)
         assertEquals(1, settledState.frozenCount)
+    }
+
+    @Test
+    fun `executeFreezeChange unfreeze system app calls enableSystemAppAction before setApplicationHiddenAction`() = runBlocking {
+        val callOrder = mutableListOf<String>()
+        val vm = createViewModel(
+            setAction = { _, _, hidden ->
+                callOrder.add("setApplicationHidden:$hidden")
+                DpmExecutionResult.Success(true, 1L, "setApplicationHidden")
+            },
+            isHiddenAction = { _, _ ->
+                DpmExecutionResult.Success(false, 1L, "isApplicationHidden")
+            }
+        ).apply {
+            enableSystemAppAction = { _, pkg ->
+                callOrder.add("enableSystemApp:$pkg")
+                DpmExecutionResult.Success(Unit, 1L, "enableSystemApp")
+            }
+        }
+        val galaxyStoreItem = SystemAppItem(
+            packageName = "com.sec.android.app.samsungapps",
+            label = "Galaxy Store",
+            isSystem = true,
+            isHidden = true,
+            isSelfApp = false,
+            isCritical = false
+        )
+
+        vm.executeFreezeChange(galaxyStoreItem, targetHidden = false)
+
+        val event = vm.events.first()
+        assertEquals(SystemAppsManagerEvent.FreezeSuccess("Galaxy Store", false), event)
+        assertEquals(
+            listOf("enableSystemApp:com.sec.android.app.samsungapps", "setApplicationHidden:false"),
+            callOrder
+        )
     }
 }

@@ -724,10 +724,16 @@ class CurfewBlackholeVpnService : VpnService() {
                             ) {
                                 return@runInternalTransition
                             }
-                            CurfewVpnDnsBridge.preArmStandaloneDotFailClosed(
-                                appContext,
-                                DnsShield.getEffectiveDnsHost(appContext)
-                            )
+                            if (DnsResilienceManager.isLocalVpnDohResilienceActiveForBlocked853()) {
+                                Timber.tag(TAG).i(
+                                    "Skipping fail-closed DoT pre-arm on PORT_853_BLOCKED network; scheduling Local VPN recovery instead"
+                                )
+                            } else {
+                                CurfewVpnDnsBridge.preArmStandaloneDotFailClosed(
+                                    appContext,
+                                    DnsShield.getEffectiveDnsHost(appContext)
+                                )
+                            }
                         }
                     }
                     ProtectionWatchdogRuntime.scheduleCheck(500L)

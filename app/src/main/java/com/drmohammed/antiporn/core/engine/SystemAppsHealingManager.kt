@@ -42,13 +42,18 @@ object SystemAppsHealingManager {
     internal val isHealingRunning = AtomicBoolean(false)
     private val healSyncLock = Any()
 
-    private fun isAppAlreadyEnabled(pm: PackageManager, pkg: String): Boolean {
+    @VisibleForTesting
+    internal fun isAppAlreadyEnabled(context: Context, pm: PackageManager, pkg: String): Boolean {
         return try {
+            val isHidden = SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull() == true
+            if (isHidden) return false
             val setting = pm.getApplicationEnabledSetting(pkg)
             val settingEnabled = setting == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT ||
                 setting == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             val appInfo = pm.getApplicationInfo(pkg, 0)
-            settingEnabled && appInfo.enabled
+            val isInstalled = (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED) != 0
+            val hasLauncher = pm.getLaunchIntentForPackage(pkg) != null
+            settingEnabled && appInfo.enabled && isInstalled && hasLauncher
         } catch (_: Exception) {
             false
         }
@@ -139,7 +144,7 @@ object SystemAppsHealingManager {
                     for (info in resolved.orEmpty()) {
                         val pkg = info.activityInfo?.packageName
                         if (!pkg.isNullOrBlank() && pkg != context.packageName) {
-                            if (!isAppAlreadyEnabled(pm, pkg)) {
+                            if (!isAppAlreadyEnabled(context, pm, pkg)) {
                                 SafeDpmGateway.enableSystemAppBlocking(context, pkg)
                             }
                         }
@@ -152,9 +157,23 @@ object SystemAppsHealingManager {
             // 2. Direct package enablement for known OEM stores
             for (pkg in PREINSTALLED_OEM_STORES) {
                 if (!isPackagePresent(pm, pkg)) continue
-                if (isAppAlreadyEnabled(pm, pkg)) continue
+                if (!force && isAppAlreadyEnabled(context, pm, pkg)) continue
                 try {
                     SafeDpmGateway.enableSystemAppBlocking(context, pkg)
+                    if (SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull() == true) {
+                        SafeDpmGateway.setApplicationHiddenBlocking(context, pkg, false)
+                    }
+                    if (pm.getLaunchIntentForPackage(pkg) == null) {
+                        val hiddenAfter = SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull()
+                        val enabledAfter = runCatching { pm.getApplicationEnabledSetting(pkg) }.getOrNull()
+                        com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordDpm(
+                            context = context,
+                            action = "OEM_STORE_HEAL_POST_CHECK",
+                            latencyMs = 0L,
+                            isSuccess = false,
+                            details = "pkg=$pkg, hidden=$hiddenAfter, enabledState=$enabledAfter, launchIntent=null"
+                        )
+                    }
                 } catch (t: Throwable) {
                     Timber.tag(TAG).d(t, "Skipping OEM store enablement for $pkg")
                 }

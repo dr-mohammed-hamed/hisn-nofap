@@ -506,7 +506,7 @@ internal object DnsResilienceEvaluationRunner {
             details = "net=$netId, transport=$resolvedTransport, trigger=$triggerReason, captive=$isCaptive, tls443=false, v4=${families.hasIpv4}, v6=${families.hasIpv6}, err=${failureSummary ?: "none"}"
         )
         val isDo = DnsResilienceManager.isDeviceOwnerChecker?.invoke(context) ?: SafeDpmGateway.isDeviceOwner(context)
-        if (isDo) {
+        if (isDo && !DnsResilienceManager.isLocalVpnDohResilienceActiveForBlocked853()) {
             CurfewVpnDnsBridge.preArmStandaloneDotFailClosed(context, targetPolicyHost)
         }
         host.scheduleOfflineReprobe(context, network, netId, resolvedTransport)

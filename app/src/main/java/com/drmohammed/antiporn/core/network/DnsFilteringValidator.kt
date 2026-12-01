@@ -63,6 +63,23 @@ object DnsFilteringValidator {
                lower == "dns-family.adguard.com"
     }
 
+    @androidx.annotation.VisibleForTesting
+    internal fun resolveTargetAddress(cleanHost: String, network: android.net.Network?): java.net.InetAddress {
+        val systemAddrs = runCatching {
+            if (network != null) network.getAllByName(cleanHost).toList()
+            else java.net.InetAddress.getAllByName(cleanHost).toList()
+        }.getOrDefault(emptyList())
+            .filterNot { isSinkholeOrLocal(it.hostAddress.orEmpty()) }
+
+        val preferredSystem = systemAddrs.firstOrNull { it is java.net.Inet4Address } ?: systemAddrs.firstOrNull()
+        if (preferredSystem != null) return preferredSystem
+
+        val bootstrapAddrs = com.drmohammed.antiporn.core.network.dns.DnsResilienceProbeClient
+            .resolveBootstrapAddresses(cleanHost)
+        return bootstrapAddrs.firstOrNull()
+            ?: throw IOException("Unable to resolve $cleanHost via system DNS or bootstrap")
+    }
+
     /**
      * Executes the comprehensive pre-flight DoT probe against the given DNS host.
      * Must be called from a background thread (e.g. Dispatchers.IO).
@@ -86,12 +103,7 @@ object DnsFilteringValidator {
             val rawSocket = if (network != null) {
                 val base = network.socketFactory.createSocket()
                 try {
-                    val resolved = try {
-                        network.getAllByName(cleanHost).firstOrNull { it is java.net.Inet4Address }
-                            ?: network.getByName(cleanHost)
-                    } catch (e: Exception) {
-                        java.net.InetAddress.getByName(cleanHost)
-                    }
+                    val resolved = resolveTargetAddress(cleanHost, network)
                     base.connect(InetSocketAddress(resolved, DOT_PORT), CONNECT_TIMEOUT_MS)
                     factory.createSocket(base, cleanHost, DOT_PORT, true) as SSLSocket
                 } catch (e: Exception) {
@@ -99,8 +111,9 @@ object DnsFilteringValidator {
                     throw e
                 }
             } else {
+                val resolved = resolveTargetAddress(cleanHost, null)
                 val s = factory.createSocket() as SSLSocket
-                s.connect(InetSocketAddress(cleanHost, DOT_PORT), CONNECT_TIMEOUT_MS)
+                s.connect(InetSocketAddress(resolved, DOT_PORT), CONNECT_TIMEOUT_MS)
                 s
             }
             socket = rawSocket
