@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.provisioning.engine
 
 import android.content.Context
+import android.os.Build
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.ADMIN_COMPONENT_REGEX
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.DPM_BEGIN_MARKER
@@ -123,7 +124,8 @@ internal object AdbPackageFreezeManager {
     private data class FreezePassOutcome(
         val promotionResult: PromotionResult,
         val survivingAuth: SurvivingAuthSnapshot,
-        val restoredCleanly: Boolean
+        val restoredCleanly: Boolean,
+        val failedDisablePackages: Set<String> = emptySet()
     )
 
     suspend fun executePackageFreezePromotion(
@@ -133,7 +135,8 @@ internal object AdbPackageFreezeManager {
         userId: Int,
         reconnectProvider: (suspend () -> AdbClient?)? = null,
         prefetchedAudit: AccountAuditReport? = null,
-        remainingBudgetMsProvider: () -> Long = { Long.MAX_VALUE }
+        remainingBudgetMsProvider: () -> Long = { Long.MAX_VALUE },
+        sdkInt: Int = Build.VERSION.SDK_INT
     ): PromotionResult {
         val appContext = context?.applicationContext ?: context
         val authenticatorMap = AdbAccountInspector.buildLocalAuthenticatorMap(appContext)
@@ -162,7 +165,8 @@ internal object AdbPackageFreezeManager {
             localMultiAuthenticatorMap = localDiscovery.packagesByType,
             xmlAuthCount = localDiscovery.xmlAuthCount,
             prefetchedAudit = prefetchedAudit,
-            remainingBudgetMsProvider = remainingBudgetMsProvider
+            remainingBudgetMsProvider = remainingBudgetMsProvider,
+            sdkInt = sdkInt
         )
     }
 
@@ -177,7 +181,8 @@ internal object AdbPackageFreezeManager {
         localMultiAuthenticatorMap: Map<String, Set<String>> = emptyMap(),
         xmlAuthCount: Int = 0,
         prefetchedAudit: AccountAuditReport? = null,
-        remainingBudgetMsProvider: () -> Long = { Long.MAX_VALUE }
+        remainingBudgetMsProvider: () -> Long = { Long.MAX_VALUE },
+        sdkInt: Int = Build.VERSION.SDK_INT
     ): PromotionResult {
         require(userId >= 0) { "Invalid userId: $userId" }
         require(ADMIN_COMPONENT_REGEX.matches(adminComponent)) { "Unsafe adminComponent: $adminComponent" }
@@ -234,6 +239,13 @@ internal object AdbPackageFreezeManager {
                 passOutcome.survivingAuth.types.isEmpty() ||
                 round >= MAX_CONVERGENCE_ROUNDS
             ) {
+                return result
+            }
+
+            if (shouldAbortApi30ProtectedDisable(sdkInt, passOutcome.survivingAuth, passOutcome.failedDisablePackages, auditReport)) {
+                Timber.tag(TAG).i(
+                    "Stopping API $sdkInt freeze convergence after round $round: protected authenticator failed disable (${passOutcome.failedDisablePackages.joinToString(",")})"
+                )
                 return result
             }
 
@@ -329,6 +341,7 @@ internal object AdbPackageFreezeManager {
         var promotionResult: PromotionResult? = null
         var survivingAuth = SurvivingAuthSnapshot(observed = false, types = emptyList())
         var restoredCleanly = false
+        var failedDisablePackages: Set<String> = emptySet()
         try {
             val delaySeconds = (safePackages.size * 2 + 35).coerceIn(40, 70)
             val watchdogScript = buildWatchdogScript(lockPath, userId, safePackages, delaySeconds)
@@ -346,6 +359,9 @@ internal object AdbPackageFreezeManager {
             val atomicScript = buildAtomicFreezeAndDpmScript(lockPath, userId, adminComponent, safePackages, trackedTypes)
             val shellResult = shellExecutor(atomicScript)
             val rawOutput = shellResult.combinedOutput()
+            failedDisablePackages = AdbShellValidation.extractFailedDisablePackages(
+                AdbShellValidation.extractPreDpmOutput(rawOutput)
+            ).toSet()
             recordPartialDisableFailures(appContext, userId, safePackages.size, rawOutput, shellResult.stderrText)
             survivingAuth = AdbShellValidation.extractSurvivingAuthSnapshot(rawOutput)
             if (survivingAuth.observed && appContext != null) {
@@ -361,10 +377,24 @@ internal object AdbPackageFreezeManager {
             restoredCleanly = verifyAndRecoverInFinally(appContext, userId, lockPath, safePackages, priorLedgerPackages, shellExecutor, reconnectAndHeal)
         }
         return FreezePassOutcome(
-            promotionResult = promotionResult,
+            promotionResult = promotionResult ?: error("Missing promotionResult"),
             survivingAuth = survivingAuth,
-            restoredCleanly = restoredCleanly
+            restoredCleanly = restoredCleanly,
+            failedDisablePackages = failedDisablePackages
         )
+    }
+
+    private fun shouldAbortApi30ProtectedDisable(
+        sdkInt: Int,
+        survivingAuth: SurvivingAuthSnapshot,
+        failedDisablePackages: Set<String>,
+        @Suppress("UNUSED_PARAMETER") auditReport: AccountAuditReport
+    ): Boolean {
+        if (sdkInt > Build.VERSION_CODES.R || !survivingAuth.observed || failedDisablePackages.isEmpty()) return false
+        return survivingAuth.types.any { type ->
+            val liveServices = survivingAuth.survivingServices[type].orEmpty()
+            liveServices.isNotEmpty() && liveServices.all { it in failedDisablePackages }
+        }
     }
 
     private fun recordPartialDisableFailures(appContext: Context?, userId: Int, targetCount: Int, rawOutput: String, stderrText: String = "") {

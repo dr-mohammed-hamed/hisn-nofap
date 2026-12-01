@@ -1,30 +1,20 @@
 ﻿package com.drmohammed.antiporn.provisioning.ui
 
 import android.content.BroadcastReceiver
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.View
-import android.widget.FrameLayout
-import android.widget.ImageView
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -44,10 +34,8 @@ import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.card.MaterialCardView
-import com.google.android.material.color.MaterialColors
-import com.google.android.material.textfield.TextInputEditText
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
@@ -55,72 +43,19 @@ import timber.log.Timber
 /**
  * Onboarding Setup Wizard for non-technical users to grant Device Owner permission
  * directly from the device with minimum friction.
- * Adheres strictly to Material 3, Idiomatic Kotlin, and < 400 lines per file.
+ * Delegates view binding and dual-layout mirroring to [ProvisioningWizardViewBinder].
  */
 class ProvisioningWizardActivity : AppCompatActivity() {
 
-    // Stepper Views
-    private lateinit var step1Circle: FrameLayout
-    private lateinit var step1Number: TextView
-    private lateinit var step1Check: ImageView
-    private lateinit var step1Label: TextView
-    private lateinit var stepperLine1: View
-
-    private lateinit var step2Circle: FrameLayout
-    private lateinit var step2Number: TextView
-    private lateinit var step2Label: TextView
-
-    // Gate & OEM Cards
-    private lateinit var cardWifiWarning: MaterialCardView
-    private lateinit var btnConnectWifi: MaterialButton
-    private lateinit var cardOemWarning: MaterialCardView
-    private lateinit var tvOemWarningTitle: TextView
-    private lateinit var tvOemWarningDesc: TextView
-    private var ivOemWarningIcon: ImageView? = null
-    private lateinit var cardOemPermissionWarning: MaterialCardView
-    private lateinit var tvOemPermissionWarningTitle: TextView
-    private lateinit var tvOemPermissionWarningDesc: TextView
-
-    // Split-Screen Auto-Pilot Views
-    private lateinit var layoutStandardWizard: View
-    private lateinit var layoutSplitScreenMode: View
-    private lateinit var tvSplitRadarStatus: TextView
-    private lateinit var ivSplitRadarIcon: ImageView
-    private lateinit var etSplitPairingCode: TextInputEditText
-    private lateinit var btnSplitPairAndActivate: MaterialButton
-    private lateinit var btnSplitReopenSettings: MaterialButton
-
-    // OEM Smart Routing Views
-    private lateinit var cardNotificationTip: View
-    private lateinit var btnTrySplitScreen: MaterialButton
-    private lateinit var cardXiaomiSplitHint: View
-    private lateinit var btnStartXiaomiSplit: MaterialButton
-    private lateinit var tvCableQuickHint: TextView
-
-    // Fallback WebADB Cards
-    private lateinit var cardWebAdbFallback: MaterialCardView
-    private lateinit var btnCopyWebAdbLink: MaterialButton
-    private lateinit var btnOpenWebAdb: MaterialButton
-
-    // Stepper Cards & Inputs
-    private lateinit var cardStep2: MaterialCardView
-    private lateinit var tvStep2Desc: TextView
-    private lateinit var btnOpenDevOptions: MaterialButton
-    private lateinit var cardStep3: MaterialCardView
-    private lateinit var tvRadarStatus: TextView
-    private lateinit var ivRadarIcon: ImageView
-    private lateinit var etPairingCode: TextInputEditText
-    private lateinit var btnPairAndActivate: MaterialButton
-
     private val viewModel: ProvisioningWizardViewModel by viewModel()
-
-    // main's outcome flows are coordinated here; promotion decisions stay in the ViewModel.
+    private val viewBinder = ProvisioningWizardViewBinder()
     private val outcomeDialogs = ProvisioningOutcomeDialogCoordinator()
     private val recoveryCoordinator = ProvisioningRecoveryCoordinator()
-    private val dangerDialogHelper = ProvisioningDangerDialogHelper { setupOemGuidance() }
+    private val dangerDialogHelper = ProvisioningDangerDialogHelper { viewBinder.setupOemGuidance(this) }
 
     private var isWifiValid = false
     private var hasAutoLaunchedAdjacent = false
+    private var autoDiscoveryEscalationJob: Job? = null
 
     private val wifiWatcher by lazy {
         ProvisioningWifiWatcher(this) { isConnected -> onWifiStateChanged(isConnected) }
@@ -170,26 +105,37 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_provisioning_wizard)
 
-        findViewById<View>(R.id.scrollWizard)?.let { scrollView ->
-            ViewCompat.setOnApplyWindowInsetsListener(scrollView) { view, windowInsets ->
-                val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-                view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
-                windowInsets
+        viewBinder.bindViews(
+            activity = this,
+            onCodeChanged = ::validateInputs,
+            onManualPortsChanged = { pairingPort, connectPort ->
+                viewModel.updateManualPorts(pairingPort, connectPort)
+                validateInputs()
             }
-        }
-
-        bindViews()
+        )
         setupFragmentResultListeners()
         setupListeners()
         observeViewModel()
-        setupOemGuidance()
-        setupLegacyPureSite()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode) {
-            updateMultiWindowUi(true)
+        viewBinder.setupOemGuidance(this)
+        viewBinder.setupLegacyPureSite()
+
+        if (isInMultiWindowMode) {
+            handleMultiWindowChange(true)
         }
         if (savedInstanceState != null) {
             val restoredConnPort = savedInstanceState.getInt(KEY_DISCOVERED_CONNECT_PORT, 0)
             if (restoredConnPort > 0) viewModel.updateConnectPort(restoredConnPort)
+            if (savedInstanceState.getBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, false)) {
+                viewModel.setAutoDiscoveryExhausted(true)
+            }
+            if (savedInstanceState.getBoolean(KEY_MANUAL_PORT_EXPANDED, false)) {
+                viewModel.setManualPortExpanded(true)
+            }
+            val savedManualPairing = savedInstanceState.getInt(KEY_MANUAL_PAIRING_PORT, 0).takeIf { it > 0 }
+            val savedManualConnect = savedInstanceState.getInt(KEY_MANUAL_CONNECT_PORT, 0).takeIf { it > 0 }
+            if (savedManualPairing != null || savedManualConnect != null) {
+                viewModel.updateManualPorts(savedManualPairing, savedManualConnect)
+            }
             recoveryCoordinator.restoreState(savedInstanceState)
             outcomeDialogs.restoreState(savedInstanceState, this, ::executeRetryAlreadyPaired)
         }
@@ -227,11 +173,15 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        viewModel.uiState.value.pendingBlockingUsersJson?.let {
+        val state = viewModel.uiState.value
+        state.pendingBlockingUsersJson?.let {
             outState.putString(KEY_PENDING_BLOCKING_USERS_JSON, it)
         }
-        val connectPort = viewModel.uiState.value.discoveredConnectPort
-        if (connectPort > 0) outState.putInt(KEY_DISCOVERED_CONNECT_PORT, connectPort)
+        if (state.discoveredConnectPort > 0) outState.putInt(KEY_DISCOVERED_CONNECT_PORT, state.discoveredConnectPort)
+        outState.putBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, state.isAutoDiscoveryExhausted)
+        outState.putBoolean(KEY_MANUAL_PORT_EXPANDED, state.isManualPortExpanded)
+        state.manualPairingPort?.let { outState.putInt(KEY_MANUAL_PAIRING_PORT, it) }
+        state.manualConnectPort?.let { outState.putInt(KEY_MANUAL_CONNECT_PORT, it) }
         outcomeDialogs.saveState(outState)
         recoveryCoordinator.saveState(outState)
     }
@@ -263,167 +213,63 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         }
     }
 
-    private fun bindViews() {
-        step1Circle = findViewById(R.id.step1Circle)
-        step1Number = findViewById(R.id.step1Number)
-        step1Check = findViewById(R.id.step1Check)
-        step1Label = findViewById(R.id.step1Label)
-        stepperLine1 = findViewById(R.id.stepperLine1)
+    private fun setupListeners() {
+        viewBinder.bindListeners(
+            WizardClickCallbacks(
+                onConnectWifi = ::openWifiSettings,
+                onOpenDevOptions = ::onOpenDevOptionsClicked,
+                onLaunchAdjacentSettings = {
+                    ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_ADJACENT) {
+                        launchAdjacentDevSettings()
+                    }
+                },
+                onToggleManualPorts = {
+                    viewModel.setManualPortExpanded(!viewModel.uiState.value.isManualPortExpanded)
+                },
+                onPairAndActivate = ::onPairAndActivateClicked
+            )
+        )
+    }
 
-        step2Circle = findViewById(R.id.step2Circle)
-        step2Number = findViewById(R.id.step2Number)
-        step2Label = findViewById(R.id.step2Label)
-
-        cardWifiWarning = findViewById(R.id.cardWifiWarning)
-        btnConnectWifi = findViewById(R.id.btnConnectWifi)
-        cardOemWarning = findViewById(R.id.cardOemWarning)
-        tvOemWarningTitle = findViewById(R.id.tvOemWarningTitle)
-        tvOemWarningDesc = findViewById(R.id.tvOemWarningDesc)
-        ivOemWarningIcon = findViewById(R.id.ivOemWarningIcon)
-        cardOemPermissionWarning = findViewById(R.id.cardOemPermissionWarning)
-        tvOemPermissionWarningTitle = findViewById(R.id.tvOemPermissionWarningTitle)
-        tvOemPermissionWarningDesc = findViewById(R.id.tvOemPermissionWarningDesc)
-
-        // Split-Screen Auto-Pilot Views
-        layoutStandardWizard = findViewById(R.id.layoutStandardWizard)
-        layoutSplitScreenMode = findViewById(R.id.layoutSplitScreenMode)
-        tvSplitRadarStatus = findViewById(R.id.tvSplitRadarStatus)
-        ivSplitRadarIcon = findViewById(R.id.ivSplitRadarIcon)
-        etSplitPairingCode = findViewById(R.id.etSplitPairingCode)
-        btnSplitPairAndActivate = findViewById(R.id.btnSplitPairAndActivate)
-        btnSplitReopenSettings = findViewById(R.id.btnSplitReopenSettings)
-
-        // OEM Smart Routing Views
-        cardNotificationTip = findViewById(R.id.cardNotificationTip)
-        btnTrySplitScreen = findViewById(R.id.btnTrySplitScreen)
-        cardXiaomiSplitHint = findViewById(R.id.cardXiaomiSplitHint)
-        btnStartXiaomiSplit = findViewById(R.id.btnStartXiaomiSplit)
-        tvCableQuickHint = findViewById(R.id.tvCableQuickHint)
-
-        cardStep2 = findViewById(R.id.cardStep2)
-        tvStep2Desc = findViewById(R.id.tvStep2Desc)
-        btnOpenDevOptions = findViewById(R.id.btnOpenDevOptions)
-        cardStep3 = findViewById(R.id.cardStep3)
-        ivRadarIcon = findViewById(R.id.ivRadarIcon)
-        tvRadarStatus = findViewById(R.id.tvRadarStatus)
-        etPairingCode = findViewById(R.id.etPairingCode)
-        btnPairAndActivate = findViewById(R.id.btnPairAndActivate)
-
-        cardWebAdbFallback = findViewById(R.id.cardWebAdbFallback)
-        btnCopyWebAdbLink = findViewById(R.id.btnCopyWebAdbLink)
-        btnOpenWebAdb = findViewById(R.id.btnOpenWebAdb)
-
-        etPairingCode.doAfterTextChanged {
-            val s = it?.toString() ?: ""
-            if (etSplitPairingCode.text?.toString() != s) {
-                etSplitPairingCode.setText(s)
-                etSplitPairingCode.setSelection(s.length)
+    private fun openWifiSettings() {
+        try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+            } else {
+                Intent(Settings.ACTION_WIFI_SETTINGS)
             }
-            validateInputs()
-        }
-        etSplitPairingCode.doAfterTextChanged {
-            val s = it?.toString() ?: ""
-            if (etPairingCode.text?.toString() != s) {
-                etPairingCode.setText(s)
-                etPairingCode.setSelection(s.length)
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(this, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
             }
-            validateInputs()
         }
     }
 
-    private fun setupListeners() {
-        btnConnectWifi.setOnClickListener {
-            try {
-                val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
-                } else {
-                    Intent(Settings.ACTION_WIFI_SETTINGS)
-                }
-                startActivity(intent)
-            } catch (_: Exception) {
-                try {
-                    startActivity(Intent(Settings.ACTION_WIFI_SETTINGS))
-                } catch (_: Exception) {
-                    Toast.makeText(this, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
-                }
-            }
+    private fun onOpenDevOptionsClicked() {
+        if (!isWifiValid) {
+            Toast.makeText(this, R.string.provisioning_wifi_required_title, Toast.LENGTH_SHORT).show()
+            return
         }
-
-        btnOpenDevOptions.setOnClickListener {
-            if (!isWifiValid) {
-                Toast.makeText(this, R.string.provisioning_wifi_required_title, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-            ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_DEV_OPTIONS) {
-                if (!isDevOptionsEnabled()) {
-                    showEnableDevOptionsDialog()
-                } else {
-                    launchWirelessDebuggingScreen()
-                }
-            }
+        ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_DEV_OPTIONS) {
+            if (!isDevOptionsEnabled()) showEnableDevOptionsDialog() else launchWirelessDebuggingScreen()
         }
+    }
 
-        btnTrySplitScreen.setOnClickListener {
-            ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_ADJACENT) {
-                launchAdjacentDevSettings()
-            }
+    private fun onPairAndActivateClicked(code: String) {
+        val state = viewModel.uiState.value
+        if (state.isPromoting || recoveryCoordinator.isHealing || DeviceOwnerPromoter.isPromotionActive) {
+            Toast.makeText(this, R.string.provisioning_error_already_in_progress, Toast.LENGTH_SHORT).show()
+            return
         }
-
-        btnStartXiaomiSplit.setOnClickListener {
-            ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_ADJACENT) {
-                launchAdjacentDevSettings()
-            }
+        if (code.length != 6 || state.effectivePairingPort() <= 0) {
+            Toast.makeText(this, R.string.provisioning_input_label, Toast.LENGTH_SHORT).show()
+            return
         }
-
-        btnSplitReopenSettings.setOnClickListener {
-            ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_ADJACENT) {
-                launchAdjacentDevSettings()
-            }
-        }
-
-        tvCableQuickHint.setOnClickListener {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.provisioning_cable_quick_url))).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                })
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Failed opening cable quick URL")
-            }
-        }
-
-        btnCopyWebAdbLink.setOnClickListener {
-            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            val clip = ClipData.newPlainText("WebADB Install URL", getString(R.string.provisioning_webadb_url))
-            clipboard?.setPrimaryClip(clip)
-            Toast.makeText(this, R.string.provisioning_webadb_link_copied, Toast.LENGTH_SHORT).show()
-        }
-
-        btnOpenWebAdb.setOnClickListener {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(getString(R.string.provisioning_webadb_url))).apply {
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                })
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Failed opening WebADB URL")
-            }
-        }
-
-        btnPairAndActivate.setOnClickListener {
-            val state = viewModel.uiState.value
-            if (state.isPromoting) return@setOnClickListener
-            val code = PairingCodeReceiver.sanitizePairingCode(etPairingCode.text?.toString())
-            if (code.length != 6 || state.discoveredPairingPort == 0 || state.discoveredConnectPort == 0) {
-                Toast.makeText(this, R.string.provisioning_input_label, Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-
-            ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_PAIR, code) {
-                executePairingAndPromotion(code)
-            }
-        }
-
-        btnSplitPairAndActivate.setOnClickListener {
-            btnPairAndActivate.performClick()
+        ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_PAIR, code) {
+            executePairingAndPromotion(code)
         }
     }
 
@@ -432,7 +278,9 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     viewModel.uiState.collect { state ->
-                        renderPromotionUi(state)
+                        viewBinder.renderPromotionUi(this@ProvisioningWizardActivity, state)
+                        syncAutoDiscoveryEscalation(state)
+                        validateInputs()
                     }
                 }
                 launch {
@@ -440,9 +288,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                         if (isFinishing || isDestroyed) return@collect
                         when (event) {
                             is ProvisioningWizardEvent.PromotionSucceeded -> onProvisioningSuccessful()
-                            is ProvisioningWizardEvent.SecondaryUsersBlocking -> {
-                                showBlockingSecondaryUsersDialog(event.users)
-                            }
+                            is ProvisioningWizardEvent.SecondaryUsersBlocking -> showBlockingSecondaryUsersDialog(event.users)
                             is ProvisioningWizardEvent.OemPermissionRequired -> {
                                 outcomeDialogs.showOemPermission(this@ProvisioningWizardActivity, event.oemType, ::executeRetryAlreadyPaired)
                             }
@@ -471,17 +317,6 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderPromotionUi(state: ProvisioningWizardUiState) {
-        val textRes = when {
-            state.isPromoting && state.isCleaningSecondaryUsers -> R.string.provisioning_cleaning_and_activating
-            state.isPromoting -> R.string.provisioning_in_progress_title
-            else -> R.string.provisioning_btn_pair_and_activate
-        }
-        btnPairAndActivate.setText(textRes)
-        btnSplitPairAndActivate.setText(textRes)
-        updateRadarUi()
-    }
-
     private fun executePairingAndPromotion(code: String) {
         viewModel.startPairingAndPromotion(code)
     }
@@ -493,8 +328,9 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         ) { _, bundle ->
             when (bundle.getString(BlockingSecondaryUsersDialogFragment.RESULT_ACTION)) {
                 BlockingSecondaryUsersDialogFragment.ACTION_OPEN_SETTINGS -> {
-                    val usersJson = bundle.getString(BlockingSecondaryUsersDialogFragment.RESULT_USERS_JSON)
-                    val users = BlockingSecondaryUser.listFromJson(usersJson)
+                    val users = BlockingSecondaryUser.listFromJson(
+                        bundle.getString(BlockingSecondaryUsersDialogFragment.RESULT_USERS_JSON)
+                    )
                     try {
                         startActivity(AdbSecondaryUserInspector.resolveSettingsIntentForUsers(this, users))
                     } catch (e: Exception) {
@@ -509,9 +345,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                         ?: emptySet()
                     executeRemoveSecondaryUsersAndPromote(approvedUserIds)
                 }
-                BlockingSecondaryUsersDialogFragment.ACTION_CANCEL -> {
-                    viewModel.setPendingBlockingUsersJson(null)
-                }
+                BlockingSecondaryUsersDialogFragment.ACTION_CANCEL -> viewModel.setPendingBlockingUsersJson(null)
             }
         }
 
@@ -525,27 +359,17 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                     AdbPairingNotificationService.refreshNotificationState(this)
                     when (bundle.getString(DangerPrivateSpaceDialogFragment.RESULT_ACTION_TYPE)) {
                         DANGER_ACTION_DEV_OPTIONS -> {
-                            if (!isDevOptionsEnabled()) {
-                                showEnableDevOptionsDialog()
-                            } else {
-                                launchWirelessDebuggingScreen()
-                            }
+                            if (!isDevOptionsEnabled()) showEnableDevOptionsDialog() else launchWirelessDebuggingScreen()
                         }
                         DANGER_ACTION_ADJACENT -> launchAdjacentDevSettings()
                         DANGER_ACTION_PAIR -> {
                             val code = bundle.getString(DangerPrivateSpaceDialogFragment.RESULT_PAIRING_CODE).orEmpty()
-                            if (code.length == 6) {
-                                executePairingAndPromotion(code)
-                            }
+                            if (code.length == 6) executePairingAndPromotion(code)
                         }
                     }
                 }
-                DangerPrivateSpaceDialogFragment.ACTION_CLEARED_PROFILE -> {
-                    setupOemGuidance()
-                }
-                DangerPrivateSpaceDialogFragment.ACTION_CANCEL -> {
-                    ProvisioningAckStore.clearAck(this)
-                }
+                DangerPrivateSpaceDialogFragment.ACTION_CLEARED_PROFILE -> viewBinder.setupOemGuidance(this)
+                DangerPrivateSpaceDialogFragment.ACTION_CANCEL -> ProvisioningAckStore.clearAck(this)
             }
         }
 
@@ -568,7 +392,6 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     private fun showBlockingSecondaryUsersDialog(users: List<BlockingSecondaryUser>) {
         if (isFinishing || isDestroyed || users.isEmpty()) return
-        // main's isShowing guard, expressed through the rotation-safe DialogFragment path.
         if (supportFragmentManager.findFragmentByTag(BlockingSecondaryUsersDialogFragment.TAG) != null) return
         viewModel.setPendingBlockingUsersJson(BlockingSecondaryUser.listToJson(users))
         supportFragmentManager.showSafely(BlockingSecondaryUsersDialogFragment.TAG) {
@@ -593,23 +416,16 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         viewModel.retryAlreadyPaired()
     }
 
-    /** Mirrors main's viewBinder.setPromotionButtonsBusy without abandoning dev's direct binding. */
     private fun setPromotionButtonsBusy(textRes: Int?) {
-        if (textRes != null) {
-            btnPairAndActivate.setText(textRes)
-            btnSplitPairAndActivate.setText(textRes)
-            btnPairAndActivate.isEnabled = false
-            btnSplitPairAndActivate.isEnabled = false
-        } else {
-            validateInputs()
-        }
+        viewBinder.setPromotionButtonsBusy(textRes)
+        if (textRes == null) validateInputs()
     }
 
     private fun checkAndShowRecoveryDialogIfNeeded() {
         recoveryCoordinator.checkAndShowIfNeeded(
             activity = this,
             canShowDialog = ::canShowRecoveryDialog,
-            discoveredConnectPort = { viewModel.uiState.value.discoveredConnectPort },
+            discoveredConnectPort = { viewModel.uiState.value.effectiveConnectPort() },
             onBusyChanged = ::setPromotionButtonsBusy,
             onValidationNeeded = ::validateInputs,
             onDeviceOwnerConfirmed = ::onProvisioningSuccessful
@@ -633,10 +449,6 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             onReady()
             return
         }
-        showDangerPrivateSpaceDialog(actionType, pairingCode)
-    }
-
-    private fun showDangerPrivateSpaceDialog(actionType: String, pairingCode: String? = null) {
         if (isFinishing || isDestroyed) return
         supportFragmentManager.showSafely(DangerPrivateSpaceDialogFragment.TAG) {
             DangerPrivateSpaceDialogFragment.newInstance(actionType, pairingCode)
@@ -667,73 +479,40 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupOemGuidance() {
-        val isXiaomi = OemProvisioningHelper.isXiaomi()
-        if (isXiaomi) {
-            cardXiaomiSplitHint.visibility = View.VISIBLE
-            cardNotificationTip.visibility = View.GONE
-        } else {
-            cardXiaomiSplitHint.visibility = View.GONE
-            cardNotificationTip.visibility = View.VISIBLE
-        }
-
-        val warnings = OemProvisioningHelper.getAllOemWarnings(this)
-        val primaryWarning = warnings.getOrNull(0)
-        if (primaryWarning != null) {
-            cardOemWarning.visibility = View.VISIBLE
-            tvOemWarningTitle.setText(primaryWarning.titleRes)
-            tvOemWarningDesc.setText(primaryWarning.descRes)
-            if (primaryWarning.isCritical) {
-                val colorRed = MaterialColors.getColor(
-                    this,
-                    androidx.appcompat.R.attr.colorError,
-                    ContextCompat.getColor(this, R.color.status_red)
-                )
-                cardOemWarning.strokeColor = colorRed
-                tvOemWarningTitle.setTextColor(colorRed)
-                ivOemWarningIcon?.setColorFilter(colorRed)
-            } else {
-                val colorPrimary = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary, ContextCompat.getColor(this, R.color.md_theme_light_primary))
-                cardOemWarning.strokeColor = colorPrimary
-                tvOemWarningTitle.setTextColor(colorPrimary)
-                ivOemWarningIcon?.setColorFilter(colorPrimary)
-            }
-        } else {
-            cardOemWarning.visibility = View.GONE
-        }
-
-        val secondaryWarning = warnings.getOrNull(1)
-        if (secondaryWarning != null) {
-            cardOemPermissionWarning.visibility = View.VISIBLE
-            tvOemPermissionWarningTitle.setText(secondaryWarning.titleRes)
-            tvOemPermissionWarningDesc.setText(secondaryWarning.descRes)
-        } else {
-            cardOemPermissionWarning.visibility = View.GONE
-        }
-    }
-
-    private fun setupLegacyPureSite() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            findViewById<View>(R.id.layoutStepper)?.visibility = View.GONE
-            cardStep2.visibility = View.GONE
-            cardStep3.visibility = View.GONE
-            findViewById<View>(R.id.cardLegacyPureSite)?.visibility = View.VISIBLE
-            findViewById<View>(R.id.btnOpenPureSite)?.setOnClickListener {
-                try {
-                    val url = getString(R.string.provisioning_webadb_url)
-                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
-                } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Failed opening PureSite")
-                }
-            }
-        }
-    }
-
     private fun onWifiStateChanged(isValid: Boolean) {
         isWifiValid = isValid
-        cardWifiWarning.visibility = if (isValid) View.GONE else View.VISIBLE
-        btnOpenDevOptions.isEnabled = isValid
+        viewBinder.updateWifiWarning(isValid)
+        syncAutoDiscoveryEscalation(viewModel.uiState.value)
         validateInputs()
+    }
+
+    private fun syncAutoDiscoveryEscalation(state: ProvisioningWizardUiState) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) ||
+            ProtectionEngine.isDeviceOwner(this) ||
+            !isWifiValid ||
+            state.discoveredPairingPort > 0 ||
+            state.isAutoDiscoveryExhausted
+        ) {
+            cancelAutoDiscoveryEscalation()
+            return
+        }
+        if (autoDiscoveryEscalationJob?.isActive == true) return
+        autoDiscoveryEscalationJob = lifecycleScope.launch {
+            delay(AUTO_REFRESH_MDNS_DELAY_MS)
+            if (isWifiValid && viewModel.uiState.value.discoveredPairingPort <= 0) {
+                AdbPairingNotificationService.refreshMdns(this@ProvisioningWizardActivity)
+            }
+            delay(MANUAL_FALLBACK_REVEAL_DELAY_MS)
+            if (isWifiValid && viewModel.uiState.value.discoveredPairingPort <= 0) {
+                viewModel.setAutoDiscoveryExhausted(true)
+            }
+        }
+    }
+
+    private fun cancelAutoDiscoveryEscalation() {
+        autoDiscoveryEscalationJob?.cancel()
+        autoDiscoveryEscalationJob = null
     }
 
     override fun onStart() {
@@ -756,15 +535,13 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        // main's post-Device-Owner verification gate: never declare success while a freeze
-        // recovery ledger still tracks disabled packages.
         if (ProtectionEngine.isDeviceOwner(this) && !DeviceOwnerPromoter.isPromotionActive &&
             !viewModel.uiState.value.isPromoting && !recoveryCoordinator.isHealing
         ) {
             recoveryCoordinator.reconcileOnDeviceOwnerResume(
                 activity = this,
                 canShowDialog = ::canShowRecoveryDialog,
-                discoveredConnectPort = { viewModel.uiState.value.discoveredConnectPort },
+                discoveredConnectPort = { viewModel.uiState.value.effectiveConnectPort() },
                 onConnectPortDiscovered = { viewModel.updateConnectPort(it) },
                 onBusyChanged = ::setPromotionButtonsBusy,
                 onValidationNeeded = ::validateInputs,
@@ -776,12 +553,14 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             AdbPairingNotificationService.capturedPairingPort,
             AdbPairingNotificationService.capturedConnectPort
         )
-        updateRadarUi()
-        setupOemGuidance()
-        checkDevOptionsStatus()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInMultiWindowMode) {
-            updateMultiWindowUi(true)
-        }
+        viewBinder.setupOemGuidance(this)
+        viewBinder.updateDevOptionsStatus(
+            this,
+            isDevOptionsEnabled(),
+            viewModel.uiState.value.effectivePairingPort() > 0
+        )
+        viewBinder.updateRadarUi(this, viewModel.uiState.value)
+        if (isInMultiWindowMode) handleMultiWindowChange(true)
         validateInputs()
         outcomeDialogs.reconcilePendingStickyOutcome(
             activity = this,
@@ -795,31 +574,18 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
-        updateMultiWindowUi(isInMultiWindowMode)
+        handleMultiWindowChange(isInMultiWindowMode)
     }
 
-    private fun updateMultiWindowUi(isInMultiWindow: Boolean) {
-        layoutSplitScreenMode.visibility = if (isInMultiWindow) View.VISIBLE else View.GONE
-        layoutStandardWizard.visibility = if (isInMultiWindow) View.GONE else View.VISIBLE
+    private fun handleMultiWindowChange(isInMultiWindow: Boolean) {
+        viewBinder.updateMultiWindowUi(this, isInMultiWindow, viewModel.uiState.value)
         if (isInMultiWindow) {
-            val currentCode = etPairingCode.text?.toString() ?: ""
-            if (etSplitPairingCode.text?.toString() != currentCode) {
-                etSplitPairingCode.setText(currentCode)
-                etSplitPairingCode.setSelection(currentCode.length)
-            }
-            updateRadarUi()
             if (!hasAutoLaunchedAdjacent) {
                 hasAutoLaunchedAdjacent = true
                 launchAdjacentDevSettings()
             }
         } else {
             hasAutoLaunchedAdjacent = false
-            val currentCode = etSplitPairingCode.text?.toString() ?: ""
-            if (etPairingCode.text?.toString() != currentCode) {
-                etPairingCode.setText(currentCode)
-                etPairingCode.setSelection(currentCode.length)
-            }
-            updateRadarUi()
         }
     }
 
@@ -854,6 +620,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        cancelAutoDiscoveryEscalation()
         wifiWatcher.stopWatching()
         try { unregisterReceiver(provisioningReceiver) } catch (_: Exception) {}
     }
@@ -882,13 +649,6 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
     } catch (_: Exception) { false }
 
-    private fun checkDevOptionsStatus() {
-        val devEnabled = isDevOptionsEnabled()
-        btnOpenDevOptions.setText(if (devEnabled) R.string.provisioning_btn_open_dev_options else R.string.provisioning_btn_enable_dev_options)
-        tvStep2Desc.setText(if (devEnabled) R.string.provisioning_step2_desc else R.string.provisioning_step2_desc_disabled)
-        updateStepperUi(devEnabled, viewModel.uiState.value.discoveredPairingPort > 0)
-    }
-
     private fun showEnableDevOptionsDialog() {
         if (isFinishing || isDestroyed) return
         supportFragmentManager.showSafely(TAG_ENABLE_DEV_OPTIONS) {
@@ -902,67 +662,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateStepperUi(devOptionsEnabled: Boolean, portsDiscovered: Boolean) {
-        val colorPrimary = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary, ContextCompat.getColor(this, R.color.md_theme_light_primary))
-        val colorOnPrimary = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimary, ContextCompat.getColor(this, R.color.white))
-        val colorOnSurfaceVariant = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant, ContextCompat.getColor(this, R.color.md_theme_light_onSurfaceVariant))
-        val colorOutlineVariant = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutlineVariant, ContextCompat.getColor(this, R.color.md_theme_light_outlineVariant))
-        val colorGreen = ContextCompat.getColor(this, R.color.status_green)
-
-        step1Circle.setBackgroundResource(if (portsDiscovered) R.drawable.bg_stepper_circle_done else R.drawable.bg_stepper_circle_active)
-        step1Number.visibility = if (portsDiscovered) View.GONE else View.VISIBLE
-        step1Check.visibility = if (portsDiscovered) View.VISIBLE else View.GONE
-        step1Label.setTextColor(if (portsDiscovered) colorGreen else colorPrimary)
-        stepperLine1.setBackgroundColor(if (portsDiscovered) colorGreen else colorOutlineVariant)
-        cardStep2.strokeColor = if (portsDiscovered) colorGreen else colorPrimary
-
-        step2Circle.setBackgroundResource(if (portsDiscovered) R.drawable.bg_stepper_circle_active else R.drawable.bg_stepper_circle_inactive)
-        step2Number.setTextColor(if (portsDiscovered) colorOnPrimary else colorOnSurfaceVariant)
-        step2Label.setTextColor(if (portsDiscovered) colorPrimary else colorOnSurfaceVariant)
-        cardStep3.strokeColor = if (portsDiscovered) colorPrimary else colorOutlineVariant
-    }
-
-    private fun updateRadarUi() {
-        val colorGreen = ContextCompat.getColor(this, R.color.status_green)
-        val colorOrange = ContextCompat.getColor(this, R.color.status_orange)
-        val pairingPort = viewModel.uiState.value.discoveredPairingPort
-
-        if (pairingPort > 0) {
-            val foundText = getString(R.string.provisioning_radar_port_found, pairingPort)
-            tvRadarStatus.text = foundText
-            tvRadarStatus.setTextColor(colorGreen)
-            ivRadarIcon.setColorFilter(colorGreen)
-
-            tvSplitRadarStatus.text = foundText
-            tvSplitRadarStatus.setTextColor(colorGreen)
-            ivSplitRadarIcon.setColorFilter(colorGreen)
-        } else {
-            tvRadarStatus.setText(R.string.provisioning_radar_waiting)
-            tvRadarStatus.setTextColor(colorOrange)
-            ivRadarIcon.setColorFilter(colorOrange)
-
-            tvSplitRadarStatus.setText(R.string.provisioning_radar_waiting)
-            tvSplitRadarStatus.setTextColor(colorOrange)
-            ivSplitRadarIcon.setColorFilter(colorOrange)
-        }
-        updateStepperUi(isDevOptionsEnabled(), pairingPort > 0)
-        validateInputs()
-    }
-
     private fun validateInputs() {
-        val state = viewModel.uiState.value
-        if (state.isPromoting || recoveryCoordinator.isHealing) {
-            btnPairAndActivate.isEnabled = false
-            btnSplitPairAndActivate.isEnabled = false
-            return
-        }
-        val sanitizedCode = PairingCodeReceiver.sanitizePairingCode(etPairingCode.text?.toString())
-        val codeLength = sanitizedCode.length
-        val isValid = (codeLength == 6) &&
-            (state.discoveredPairingPort > 0 && state.discoveredConnectPort > 0) &&
-            isWifiValid
-        btnPairAndActivate.isEnabled = isValid
-        btnSplitPairAndActivate.isEnabled = isValid
+        viewBinder.validateInputs(
+            state = viewModel.uiState.value,
+            isBusy = recoveryCoordinator.isHealing || DeviceOwnerPromoter.isPromotionActive,
+            isWifiValid = isWifiValid
+        )
     }
 
     private fun onProvisioningSuccessful() {
@@ -981,8 +686,14 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "AntiPorn_WizardAct"
+        private const val AUTO_REFRESH_MDNS_DELAY_MS = 6_000L
+        private const val MANUAL_FALLBACK_REVEAL_DELAY_MS = 5_500L
         private const val KEY_PENDING_BLOCKING_USERS_JSON = "key_pending_blocking_users_json"
         private const val KEY_DISCOVERED_CONNECT_PORT = "key_discovered_connect_port"
+        private const val KEY_AUTO_DISCOVERY_EXHAUSTED = "key_auto_discovery_exhausted"
+        private const val KEY_MANUAL_PORT_EXPANDED = "key_manual_port_expanded"
+        private const val KEY_MANUAL_PAIRING_PORT = "key_manual_pairing_port"
+        private const val KEY_MANUAL_CONNECT_PORT = "key_manual_connect_port"
         private const val DANGER_ACTION_NONE = "danger_action_none"
         private const val DANGER_ACTION_DEV_OPTIONS = "danger_action_dev_options"
         private const val DANGER_ACTION_ADJACENT = "danger_action_adjacent"

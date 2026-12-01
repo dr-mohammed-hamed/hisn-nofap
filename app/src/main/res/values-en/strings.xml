@@ -1475,6 +1475,13 @@
     <string name="provisioning_error_timeout_seconds">Promotion timed out after %1$d seconds.</string>
     <string name="provisioning_error_connect_port_timeout">Connect port discovery timed out after successful pairing.</string>
     <string name="provisioning_error_post_verify_failed">Device Owner verification failed after activation. Wireless debugging was kept open for safety; please retry.</string>
+    <string name="provisioning_error_usage_stats_required">Could not grant Usage Access permission automatically. Please enable Usage Access for Hisn in Settings and retry.</string>
+    <string name="provisioning_manual_port_toggle">Could not detect port automatically? Enter it manually</string>
+    <string name="provisioning_manual_pairing_port_hint">Pairing port (5 digits)</string>
+    <string name="provisioning_manual_connect_port_hint">Connect port (optional, 5 digits)</string>
+    <string name="provisioning_manual_port_helper">Only needed if automatic radar failed after retrying. Copy the pairing port from the \"Pair device with pairing code\" dialog.</string>
+    <string name="provisioning_radar_port_manual">Manual pairing port entered (%1$d)</string>
+    <string name="provisioning_manual_port_invalid_range">Enter a port between 1 and 65535</string>
     <string name="provisioning_error_heal_failed">Could not re-enable stranded apps via Wireless ADB. Please retry or re-enable them manually.</string>
     <string name="provisioning_error_accounts_blocked_generic">Active accounts on the device are preventing automatic Device Owner activation.</string>
     <string name="provisioning_error_admin_removing">The system is finishing a previous cleanup. Please retry in a few seconds.</string>

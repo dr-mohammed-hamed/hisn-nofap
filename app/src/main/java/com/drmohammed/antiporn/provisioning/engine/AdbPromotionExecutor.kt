@@ -59,9 +59,14 @@ internal object AdbPromotionExecutor {
 
     private fun buildOemPermissionOutcome(context: Context?, rawOutput: String, isRealmeOrOppo: Boolean): SetupBypassOutcome.OemPermissionRequired {
         val oemType = if (isRealmeOrOppo) OemPermissionType.REALME_OPPO_PERMISSION_MONITORING else OemPermissionType.XIAOMI_SECURITY_SETTINGS
+        val defaultMsg = if (isRealmeOrOppo) {
+            "Disable permission monitoring in Developer options and retry."
+        } else {
+            "Enable USB debugging (Security settings) in Developer options and retry."
+        }
         val msg = context.safeGetString(
             if (isRealmeOrOppo) R.string.provisioning_error_realme_permission_monitoring else R.string.provisioning_error_xiaomi_security_settings
-        ) ?: sanitizeUserFacingError(rawOutput)
+        ) ?: sanitizeUserFacingError(rawOutput).ifBlank { defaultMsg }
         return SetupBypassOutcome.OemPermissionRequired(oemType, msg)
     }
 
@@ -295,16 +300,26 @@ internal object AdbPromotionExecutor {
             val res = shellExecutor("appops set ${appContext.packageName} ACCESS_RESTRICTED_SETTINGS allow")
             if (!res.isSuccess) Timber.tag(TAG).w("Grant ACCESS_RESTRICTED_SETTINGS failed (exit=${res.exitCode}): ${sanitizeUserFacingError(res.combinedOutput(), 200)}")
         }
-        runShellStep("Grant GET_USAGE_STATS") {
-            val res = shellExecutor("appops set ${appContext.packageName} GET_USAGE_STATS allow")
-            if (!res.isSuccess) Timber.tag(TAG).w("Grant GET_USAGE_STATS failed (exit=${res.exitCode}): ${sanitizeUserFacingError(res.combinedOutput(), 200)}")
+        val usageStatsRes = shellExecutor("appops set ${appContext.packageName} GET_USAGE_STATS allow")
+        val usageStatsOutput = usageStatsRes.combinedOutput()
+        if (!usageStatsRes.isSuccess) {
+            Timber.tag(TAG).w("Grant GET_USAGE_STATS failed (exit=${usageStatsRes.exitCode}): ${sanitizeUserFacingError(usageStatsOutput, 200)}")
         }
         if (!hasUsageStatsChecker(appContext)) {
             Timber.tag(TAG).e("Grant GET_USAGE_STATS failed: capability is not granted")
-            BlackBoxRecorder.recordPairing(appContext, "ADB_GET_USAGE_STATS_GRANT", isSuccess = false)
+            BlackBoxRecorder.recordPairing(
+                appContext,
+                "ADB_GET_USAGE_STATS_GRANT",
+                isSuccess = false,
+                details = sanitizeUserFacingError(usageStatsOutput, 200).ifBlank { "hasUsageStats=false" }
+            )
+            if (isXiaomi || isRealmeOrOppo) {
+                val outcome = buildOemPermissionOutcome(appContext, usageStatsOutput, isRealmeOrOppo)
+                return PromotionResult.OemPermissionRequired(outcome.oemType, outcome.message)
+            }
             return PromotionResult.Failure(
-                appContext.safeGetString(R.string.provisioning_error_post_verify_failed)
-                    ?: "Failed to grant usage stats access"
+                appContext.safeGetString(R.string.provisioning_error_usage_stats_required)
+                    ?: "Failed to grant Usage Stats permission. Please enable Usage Access for Hisn in Settings and retry."
             )
         }
         BlackBoxRecorder.recordPairing(appContext, "ADB_GET_USAGE_STATS_GRANT", isSuccess = true)

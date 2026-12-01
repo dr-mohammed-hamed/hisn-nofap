@@ -1753,6 +1753,13 @@
     <string name="provisioning_error_timeout_seconds">انتهت مهلة التفعيل بعد %1$d ثانية.</string>
     <string name="provisioning_error_connect_port_timeout">انتهت مهلة اكتشاف منفذ الاتصال بعد نجاح الاقتران.</string>
     <string name="provisioning_error_post_verify_failed">تعذر التحقق من تفعيل صلاحية مالك الجهاز بعد الانتهاء. تم الإبقاء على التصحيح اللاسلكي مفتوحاً للأمان، يرجى إعادة المحاولة.</string>
+    <string name="provisioning_error_usage_stats_required">تعذر منح صلاحية الوصول إلى بيانات الاستخدام تلقائياً. يرجى تفعيل الصلاحية لتطبيق حصن من الإعدادات ثم إعادة المحاولة.</string>
+    <string name="provisioning_manual_port_toggle">تعذر التقاط المنفذ تلقائياً؟ أدخله يدوياً</string>
+    <string name="provisioning_manual_pairing_port_hint">منفذ الاقتران (5 أرقام)</string>
+    <string name="provisioning_manual_connect_port_hint">منفذ الاتصال (اختياري، 5 أرقام)</string>
+    <string name="provisioning_manual_port_helper">يُستخدم فقط عند فشل الرادار التلقائي بعد إعادة المحاولة. انسخ رقم المنفذ من نافذة «إقران الجهاز برمز الإقران».</string>
+    <string name="provisioning_radar_port_manual">تم إدخال منفذ الاقتران يدوياً (%1$d)</string>
+    <string name="provisioning_manual_port_invalid_range">أدخل رقماً بين 1 و65535</string>
     <string name="provisioning_error_heal_failed">تعذر إعادة تفعيل التطبيقات المجمّدة عبر التصحيح اللاسلكي. يرجى إعادة المحاولة أو تفعيلها يدوياً.</string>
     <string name="provisioning_error_accounts_blocked_generic">توجد حسابات نشطة على الهاتف تمنع تفعيل صلاحية مالك الجهاز تلقائياً.</string>
     <string name="provisioning_error_admin_removing">النظام يُنهي تنظيف محاولة سابقة حالياً. يرجى إعادة المحاولة بعد ثوانٍ قليلة.</string>

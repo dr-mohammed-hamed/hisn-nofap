@@ -88,10 +88,13 @@ class ProvisioningWifiWatcher(
      * Unregisters the callback to prevent leaks.
      */
     fun stopWatching() {
+        mainHandler.removeCallbacksAndMessages(null)
         networkCallback?.let {
             try {
                 connectivityManager?.unregisterNetworkCallback(it)
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed unregistering network callback")
+            }
             networkCallback = null
         }
     }

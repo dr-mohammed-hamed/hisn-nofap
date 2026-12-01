@@ -4,12 +4,18 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.provisioning.engine.AdbMdnsDiscovery
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
+import com.drmohammed.antiporn.provisioning.engine.SerialResolveCoordinator
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.ConnectException
 import java.net.ServerSocket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Unit tests for Wireless Debugging provisioning flow helpers:
@@ -72,8 +78,20 @@ class ProvisioningFlowUnitTest {
             server.close()
         }
 
-        // When closed, binding should succeed -> returns false (nothing is listening)!
+        // When closed, connect probe must fail -> returns false (nothing is listening)!
         assertFalse("Closed socket must report listening=false", AdbMdnsDiscovery.isPortActuallyListening(port))
+        assertFalse(
+            "Closed socket with unreachable fallback host must report listening=false",
+            AdbMdnsDiscovery.isPortActuallyListening(port, "127.0.0.1")
+        )
+    }
+
+    @Test
+    fun testPromotionTimeoutMs_extendsTo90sOnAndroid11Only() {
+        assertEquals(90_000L, DeviceOwnerPromoter.promotionTimeoutMs(30))
+        assertEquals(65_000L, DeviceOwnerPromoter.promotionTimeoutMs(31))
+        assertEquals(65_000L, DeviceOwnerPromoter.promotionTimeoutMs(34))
+        assertEquals(65_000L, DeviceOwnerPromoter.promotionTimeoutMs(29))
     }
 
     @Test
@@ -122,6 +140,107 @@ class ProvisioningFlowUnitTest {
                 fallback,
                 DeviceOwnerPromoter.sanitizeDnsHostForAdb(invalid)
             )
+        }
+    }
+
+    @Test
+    fun testSerialResolveCoordinator_timeoutAdvancesQueueAndIgnoresLateCallback() {
+        val dispatched = mutableListOf<String>()
+        lateinit var firstDone: () -> Unit
+        val secondLatch = CountDownLatch(1)
+        val thirdLatch = CountDownLatch(1)
+
+        val coordinator = SerialResolveCoordinator<String>(
+            timeoutMs = 120L,
+            busyRetryDelayMs = 50L,
+            labelOf = { it }
+        ) { item, onResolved, _, _ ->
+            dispatched.add(item)
+            when (item) {
+                "first" -> firstDone = onResolved // stall until timeout
+                "second" -> secondLatch.countDown() // hold without finishing until late callback test
+                "third" -> {
+                    onResolved()
+                    thirdLatch.countDown()
+                }
+            }
+        }
+        try {
+            coordinator.enqueue("first")
+            coordinator.enqueue("second")
+            assertTrue("Second item must dispatch after first times out", secondLatch.await(2, TimeUnit.SECONDS))
+            // Late completion from timed-out 'first' must NOT unblock/corrupt 'second'
+            firstDone()
+            assertFalse("Third item must wait until active 'second' finishes", thirdLatch.await(150, TimeUnit.MILLISECONDS))
+            assertEquals(listOf("first", "second"), dispatched)
+        } finally {
+            coordinator.stopAndClear()
+        }
+    }
+
+    @Test
+    fun testSerialResolveCoordinator_busyFailureRetriesOnceAndStopsOnClear() {
+        val attempts = AtomicInteger(0)
+        val doneLatch = CountDownLatch(1)
+        val coordinator = SerialResolveCoordinator<String>(
+            timeoutMs = 2_000L,
+            busyRetryDelayMs = 60L,
+            labelOf = { it }
+        ) { _, _, onBusyFailure, _ ->
+            attempts.incrementAndGet()
+            onBusyFailure()
+            if (attempts.get() >= 2) doneLatch.countDown()
+        }
+        try {
+            coordinator.enqueue("svc")
+            assertTrue("Busy failure must retry once", doneLatch.await(2, TimeUnit.SECONDS))
+            Thread.sleep(150L)
+            assertEquals("Must only retry once after FAILURE_ALREADY_ACTIVE", 2, attempts.get())
+        } finally {
+            coordinator.stopAndClear()
+        }
+    }
+
+    @Test
+    fun testDeviceOwnerPromoter_candidateHostIsolationAndPairFallback() = runBlocking {
+        AdbMdnsDiscovery.lastDiscoveredPairingHost = "192.168.1.50"
+        AdbMdnsDiscovery.lastDiscoveredConnectHost = "192.168.1.60"
+        AdbMdnsDiscovery.lastDiscoveredHost = "192.168.1.60"
+        try {
+            assertEquals(
+                listOf("127.0.0.1", "192.168.1.50", "192.168.1.60"),
+                DeviceOwnerPromoter.pairingCandidateHosts()
+            )
+            assertEquals(
+                listOf("127.0.0.1", "192.168.1.60"),
+                DeviceOwnerPromoter.connectCandidateHosts()
+            )
+
+            // Transport ConnectException falls back to pairing host and succeeds
+            val triedTransport = mutableListOf<String>()
+            DeviceOwnerPromoter.pairWithHostFallback(37111, "123456") { host, _, _ ->
+                triedTransport.add(host)
+                if (host == "127.0.0.1") throw ConnectException("Connection refused")
+            }
+            assertEquals(listOf("127.0.0.1", "192.168.1.50"), triedTransport)
+
+            // Non-transport SPAKE2 auth failure must NOT retry wrong pairing code on other hosts
+            val triedAuthFail = mutableListOf<String>()
+            var threwAuth = false
+            try {
+                DeviceOwnerPromoter.pairWithHostFallback(37111, "000000") { host, _, _ ->
+                    triedAuthFail.add(host)
+                    throw IllegalStateException("SPAKE2 authentication failed")
+                }
+            } catch (_: IllegalStateException) {
+                threwAuth = true
+            }
+            assertTrue(threwAuth)
+            assertEquals(listOf("127.0.0.1"), triedAuthFail)
+        } finally {
+            AdbMdnsDiscovery.lastDiscoveredPairingHost = null
+            AdbMdnsDiscovery.lastDiscoveredConnectHost = null
+            AdbMdnsDiscovery.lastDiscoveredHost = null
         }
     }
 }

@@ -2,7 +2,9 @@ package com.drmohammed.antiporn.provisioning.engine
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.AdminReceiver
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
@@ -56,9 +58,14 @@ object DeviceOwnerPromoter {
     private const val LOCALHOST = "127.0.0.1"
     private const val ADB_KEY_FILENAME = "antiporn_adb.key"
     private const val PROMOTION_TIMEOUT_MS = 65_000L
+    private const val PROMOTION_TIMEOUT_API30_MS = 90_000L
     private const val MAX_DNS_HOST_LENGTH = 253
     private val DNS_LABEL_REGEX = Regex("^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
     private val promotionMutex = Mutex()
+
+    @VisibleForTesting
+    internal fun promotionTimeoutMs(sdkInt: Int = Build.VERSION.SDK_INT): Long =
+        if (sdkInt == Build.VERSION_CODES.R) PROMOTION_TIMEOUT_API30_MS else PROMOTION_TIMEOUT_MS
 
     val isPromotionActive: Boolean
         get() = promotionMutex.isLocked
@@ -86,11 +93,11 @@ object DeviceOwnerPromoter {
         pairingCode: String
     ): PromotionResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
-        runWithPromotionLockAndTimeout(appContext, PROMOTION_TIMEOUT_MS, true, "pairAndPromote", "PAIR_AND_PROMOTE_EXCEPTION") { startTime ->
+        val timeoutMs = promotionTimeoutMs()
+        runWithPromotionLockAndTimeout(appContext, timeoutMs, true, "pairAndPromote", "PAIR_AND_PROMOTE_EXCEPTION") { startTime ->
             val keyProvider = FileKeyProvider(File(appContext.filesDir, ADB_KEY_FILENAME))
             BlackBoxRecorder.recordPairing(appContext, "PAIR_TLS_START", isSuccess = true, details = "pairingPort=$pairingPort")
-            Timber.tag(TAG).i("Pairing via SPAKE2 TLS to $LOCALHOST:$pairingPort with code length ${pairingCode.length}...")
-            AdbClient.pairTls(LOCALHOST, pairingPort, pairingCode.trim(), keyProvider)
+            pairWithHostFallback(pairingPort, pairingCode.trim(), keyProvider)
 
             val pairDuration = SystemClock.elapsedRealtime() - startTime
             Timber.tag(TAG).i("Pairing handshake successful in ${pairDuration}ms! Waiting 500ms for adbd key persistence...")
@@ -98,7 +105,7 @@ object DeviceOwnerPromoter {
             delay(500)
 
             val adminComponent = ComponentName(appContext, AdminReceiver::class.java).flattenToShortString()
-            val remainingBudgetProvider: () -> Long = { (startTime + PROMOTION_TIMEOUT_MS) - SystemClock.elapsedRealtime() }
+            val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
             val finalResult = connectWithRetry(appContext, connectPort, keyProvider) { client, reconnectProvider ->
                 AdbPromotionExecutor.executeZeroAccountPromotion(
                     appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
@@ -109,9 +116,77 @@ object DeviceOwnerPromoter {
         }
     }
 
+    @VisibleForTesting
+    internal fun isTransportConnectFailure(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            if (cur is java.net.ConnectException ||
+                cur is java.net.NoRouteToHostException ||
+                cur is java.net.UnknownHostException ||
+                cur is java.net.SocketTimeoutException
+            ) return true
+            cur = cur.cause
+        }
+        return false
+    }
+
+    @VisibleForTesting
+    internal fun pairingCandidateHosts(
+        pairingHost: String? = AdbMdnsDiscovery.lastDiscoveredPairingHost,
+        legacyHost: String? = AdbMdnsDiscovery.lastDiscoveredHost
+    ): List<String> = listOfNotNull(
+        LOCALHOST,
+        pairingHost?.trim()?.takeIf { it.isNotBlank() && it != LOCALHOST },
+        legacyHost?.trim()?.takeIf { it.isNotBlank() && it != LOCALHOST }
+    ).distinct()
+
+    @VisibleForTesting
+    internal fun connectCandidateHosts(
+        connectHost: String? = AdbMdnsDiscovery.lastDiscoveredConnectHost,
+        legacyHost: String? = AdbMdnsDiscovery.lastDiscoveredHost
+    ): List<String> = listOfNotNull(
+        LOCALHOST,
+        connectHost?.trim()?.takeIf { it.isNotBlank() && it != LOCALHOST },
+        legacyHost?.trim()?.takeIf { it.isNotBlank() && it != LOCALHOST }
+    ).distinct()
+
+    @VisibleForTesting
+    internal suspend fun pairWithHostFallback(
+        pairingPort: Int,
+        pairingCode: String,
+        pairExecutor: suspend (String, Int, String) -> Unit
+    ) {
+        require(pairingPort in 1..65535) { "Invalid pairingPort: $pairingPort" }
+        val candidateHosts = pairingCandidateHosts()
+        var lastError: Exception? = null
+        for (host in candidateHosts) {
+            try {
+                Timber.tag(TAG).i("Pairing via SPAKE2 TLS to $host:$pairingPort with code length ${pairingCode.length}...")
+                pairExecutor(host, pairingPort, pairingCode)
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+                Timber.tag(TAG).w(e, "Pairing via SPAKE2 TLS to $host:$pairingPort failed: ${e.message}")
+                if (!isTransportConnectFailure(e)) throw e
+            }
+        }
+        throw (lastError ?: IllegalStateException("Failed to pair over TLS"))
+    }
+
+    private suspend fun pairWithHostFallback(
+        pairingPort: Int,
+        pairingCode: String,
+        keyProvider: FileKeyProvider
+    ) = pairWithHostFallback(pairingPort, pairingCode) { host, port, code ->
+        AdbClient.pairTls(host, port, code, keyProvider)
+    }
+
     suspend fun promoteIfAlreadyPaired(context: Context, connectPort: Int): PromotionResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
-        runWithPromotionLockAndTimeout(appContext, PROMOTION_TIMEOUT_MS, true, "promoteIfAlreadyPaired", "PAIR_AND_PROMOTE_EXCEPTION") { startTime ->
+        val timeoutMs = promotionTimeoutMs()
+        runWithPromotionLockAndTimeout(appContext, timeoutMs, true, "promoteIfAlreadyPaired", "PAIR_AND_PROMOTE_EXCEPTION") { startTime ->
             val keyFile = File(appContext.filesDir, ADB_KEY_FILENAME)
             if (!keyFile.exists()) {
                 return@runWithPromotionLockAndTimeout PromotionResult.Failure(
@@ -120,7 +195,7 @@ object DeviceOwnerPromoter {
             }
             val keyProvider = FileKeyProvider(keyFile)
             val adminComponent = ComponentName(appContext, AdminReceiver::class.java).flattenToShortString()
-            val remainingBudgetProvider: () -> Long = { (startTime + PROMOTION_TIMEOUT_MS) - SystemClock.elapsedRealtime() }
+            val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
             val finalResult = connectWithRetry(appContext, connectPort, keyProvider) { client, reconnectProvider ->
                 AdbPromotionExecutor.executeZeroAccountPromotion(
                     appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
@@ -148,7 +223,8 @@ object DeviceOwnerPromoter {
                 ?: "Explicit user consent for valid secondary user IDs is required."
             return@withContext PromotionResult.Failure(err)
         }
-        runWithPromotionLockAndTimeout(appContext, PROMOTION_TIMEOUT_MS, false, "removeSecondaryUsersAndPromote", "REMOVE_USERS_AND_PROMOTE_EXCEPTION") { startTime ->
+        val timeoutMs = promotionTimeoutMs()
+        runWithPromotionLockAndTimeout(appContext, timeoutMs, false, "removeSecondaryUsersAndPromote", "REMOVE_USERS_AND_PROMOTE_EXCEPTION") { startTime ->
             val keyFile = File(appContext.filesDir, ADB_KEY_FILENAME)
             if (!keyFile.exists()) {
                 return@runWithPromotionLockAndTimeout PromotionResult.Failure(
@@ -167,7 +243,7 @@ object DeviceOwnerPromoter {
                 }
                 if (outcome.remainingUsers.isNotEmpty()) return@connectWithRetry PromotionResult.SecondaryUsersBlocking(outcome.remainingUsers)
                 delay(1200L)
-                val remainingBudgetProvider: () -> Long = { (startTime + PROMOTION_TIMEOUT_MS) - SystemClock.elapsedRealtime() }
+                val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
                 AdbPromotionExecutor.executeZeroAccountPromotion(
                     appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
                 )
@@ -195,7 +271,7 @@ object DeviceOwnerPromoter {
             if (!keyFile.exists()) return@withContext HealingOutcome.NotPaired
 
             withTimeout(25_000L) {
-                val port = resolveConnectPort(connectPort)
+                val port = resolveConnectPort(appContext, connectPort)
                 if (port <= 0) {
                     return@withTimeout HealingOutcome.Failed(
                         localizedString(appContext, R.string.provisioning_error_heal_failed)
@@ -288,30 +364,34 @@ object DeviceOwnerPromoter {
         }
     }
 
-    private suspend fun resolveConnectPort(connectPort: Int): Int {
-        var effectivePort = connectPort.takeIf { it > 0 } ?: AdbPairingNotificationService.capturedConnectPort
+    private suspend fun resolveConnectPort(appContext: Context, connectPort: Int): Int {
+        var effectivePort = connectPort.takeIf { it in 1..65535 }
+            ?: AdbPairingNotificationService.capturedConnectPort.takeIf { it in 1..65535 }
+            ?: 0
         if (effectivePort <= 0) {
-            Timber.tag(TAG).i("Connect port is 0, polling up to 8s for mDNS resolution...")
+            Timber.tag(TAG).i("Connect port is 0, requesting mDNS refresh and polling up to 8s...")
+            AdbPairingNotificationService.refreshMdns(appContext, forConnectPort = true)
             val pollStart = SystemClock.elapsedRealtime()
             while (effectivePort <= 0 && SystemClock.elapsedRealtime() - pollStart < 8000) {
                 delay(250)
-                effectivePort = AdbPairingNotificationService.capturedConnectPort
+                effectivePort = AdbPairingNotificationService.capturedConnectPort.takeIf { it in 1..65535 } ?: 0
             }
         }
         return effectivePort
     }
 
     private suspend fun openFreshAdbClient(fallbackPort: Int, keyProvider: FileKeyProvider): AdbClient? {
-        val port = AdbPairingNotificationService.capturedConnectPort.takeIf { it > 0 } ?: fallbackPort
-        if (port <= 0) return null
-        val hosts = listOfNotNull(LOCALHOST, AdbMdnsDiscovery.lastDiscoveredHost?.takeIf { it != LOCALHOST && it.isNotBlank() })
+        val port = fallbackPort.takeIf { it in 1..65535 }
+            ?: AdbPairingNotificationService.capturedConnectPort.takeIf { it in 1..65535 }
+            ?: return null
+        val hosts = connectCandidateHosts()
         for (host in hosts) {
             try {
                 return AdbClient.connectTls(host, port, keyProvider)
             } catch (e: CancellationException) {
                 throw e
-            } catch (t: Throwable) {
-                Timber.tag(TAG).w("Reconnect TLS to $host:$port failed: ${t.message}")
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Reconnect TLS to $host:$port failed: ${e.message}")
             }
         }
         return null
@@ -323,7 +403,8 @@ object DeviceOwnerPromoter {
         keyProvider: FileKeyProvider,
         block: suspend (AdbClient, suspend () -> AdbClient?) -> PromotionResult
     ): PromotionResult {
-        var effectiveConnectPort = resolveConnectPort(connectPort)
+        val hasExplicitPort = connectPort in 1..65535
+        var effectiveConnectPort = resolveConnectPort(appContext, connectPort)
         if (effectiveConnectPort <= 0) {
             val timeoutErr = localizedString(appContext, R.string.provisioning_error_connect_port_timeout)
                 ?: "Connect port discovery timed out after successful pairing"
@@ -332,15 +413,18 @@ object DeviceOwnerPromoter {
             return PromotionResult.Failure(timeoutErr)
         }
         Timber.tag(TAG).i("Connecting to main connectPort: $effectiveConnectPort...")
-        val targetHosts = listOfNotNull(LOCALHOST, AdbMdnsDiscovery.lastDiscoveredHost?.takeIf { it != LOCALHOST && it.isNotBlank() })
-        var lastException: Throwable? = null
+        val targetHosts = connectCandidateHosts()
+        var lastException: Exception? = null
         var connectedClient: AdbClient? = null
         var connectedPort = effectiveConnectPort
         var isRetry = false
 
         hostLoop@ for (host in targetHosts) {
             for (attempt in 1..2) {
-                if (isRetry) effectiveConnectPort = AdbPairingNotificationService.capturedConnectPort.takeIf { it > 0 } ?: effectiveConnectPort
+                if (isRetry && !hasExplicitPort) {
+                    effectiveConnectPort = AdbPairingNotificationService.capturedConnectPort.takeIf { it in 1..65535 }
+                        ?: effectiveConnectPort
+                }
                 try {
                     Timber.tag(TAG).i("Connecting to $host:$effectiveConnectPort (attempt $attempt)...")
                     connectedClient = AdbClient.connectTls(host, effectiveConnectPort, keyProvider)
@@ -348,10 +432,10 @@ object DeviceOwnerPromoter {
                     break@hostLoop
                 } catch (e: CancellationException) {
                     throw e
-                } catch (t: Throwable) {
-                    lastException = t
+                } catch (e: Exception) {
+                    lastException = e
                     isRetry = true
-                    Timber.tag(TAG).w("Connect attempt $attempt to $host:$effectiveConnectPort failed: ${t.message}")
+                    Timber.tag(TAG).w(e, "Connect attempt $attempt to $host:$effectiveConnectPort failed: ${e.message}")
                     if (attempt < 2) delay(500)
                 }
             }

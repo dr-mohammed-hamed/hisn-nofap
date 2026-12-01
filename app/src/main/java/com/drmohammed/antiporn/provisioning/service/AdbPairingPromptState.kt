@@ -90,8 +90,8 @@ internal class AdbPairingPromptState {
         }
     }
 
-    fun onPairingServiceLost(): ServiceLostSnapshot = synchronized(lock) {
-        if (isPromoting) {
+    fun onPairingServiceLost(isExternalPromotionActive: Boolean = false): ServiceLostSnapshot = synchronized(lock) {
+        if (isPromoting || isExternalPromotionActive) {
             return@synchronized ServiceLostSnapshot(
                 pairingPort = capturedPairingPort,
                 connectPort = capturedConnectPort,
@@ -109,8 +109,8 @@ internal class AdbPairingPromptState {
         )
     }
 
-    fun onConnectServiceLost(): ServiceLostSnapshot = synchronized(lock) {
-        if (isPromoting) {
+    fun onConnectServiceLost(isExternalPromotionActive: Boolean = false): ServiceLostSnapshot = synchronized(lock) {
+        if (isPromoting || isExternalPromotionActive) {
             return@synchronized ServiceLostSnapshot(
                 pairingPort = capturedPairingPort,
                 connectPort = capturedConnectPort,

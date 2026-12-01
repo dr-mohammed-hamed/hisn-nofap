@@ -1778,4 +1778,178 @@ class AdbPromotionExecutorHardeningTest {
         assertEquals(true, rejectionDidBypass)
         assertTrue(rejectionCommands.contains("settings --user 0 put secure user_setup_complete 1"))
     }
+
+    @Test
+    fun executeZeroAccountPromotionWithShell_silentUsageStatsFailure_routesOemAndGenericCleanly() = runBlocking {
+        val silentUsageShell: suspend (String) -> ShellResult = { cmd ->
+            when {
+                cmd.startsWith("getprop ") -> shellOk("30")
+                cmd.startsWith("pm grant ") -> shellOk("")
+                cmd.startsWith("appops set ") -> shellOk("")
+                else -> error("Must not run further commands when GET_USAGE_STATS is missing: $cmd")
+            }
+        }
+
+        val xiaomiResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = silentUsageShell,
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { false },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 30 },
+            isXiaomi = true,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> error("Unused") },
+            packageFreezeRunner = { _, _, _ -> error("Unused") }
+        )
+        assertTrue(xiaomiResult is PromotionResult.OemPermissionRequired)
+        assertEquals(OemPermissionType.XIAOMI_SECURITY_SETTINGS, (xiaomiResult as PromotionResult.OemPermissionRequired).oemType)
+
+        val oppoResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = silentUsageShell,
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { false },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 30 },
+            isXiaomi = false,
+            isRealmeOrOppo = true,
+            postPromotionVerifier = { _, _, _ -> error("Unused") },
+            packageFreezeRunner = { _, _, _ -> error("Unused") }
+        )
+        assertTrue(oppoResult is PromotionResult.OemPermissionRequired)
+        assertEquals(OemPermissionType.REALME_OPPO_PERMISSION_MONITORING, (oppoResult as PromotionResult.OemPermissionRequired).oemType)
+
+        val genericResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = silentUsageShell,
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { false },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 30 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> error("Unused") },
+            packageFreezeRunner = { _, _, _ -> error("Unused") }
+        )
+        assertTrue(genericResult is PromotionResult.Failure)
+        assertFalse((genericResult as PromotionResult.Failure).message.contains("post_verify_failed"))
+    }
+
+    @Test
+    fun executePackageFreezeWithShell_api30ProtectedPrimaryDisableFail_abortsWithoutRound2() = runBlocking {
+        var atomicPasses = 0
+        val result = AdbPackageFreezeManager.executePackageFreezeWithShell(
+            context = context,
+            userId = 0,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            accountAuthenticatorMap = mapOf("com.osp.app.signin" to "com.osp.app.signin"),
+            sdkInt = 30,
+            shellExecutor = { cmd ->
+                when {
+                    cmd == "dumpsys account --checkin" -> shellOk("com.osp.app.signin,1")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                    cmd == "pm list packages -d --user 0" -> shellOk("")
+                    cmd.startsWith("( trap '' HUP;") -> shellOk("")
+                    cmd.startsWith("sh -c '") -> {
+                        atomicPasses++
+                        shellFail(
+                            stdout = """
+                                java.lang.SecurityException: Cannot disable protected package
+                                ${AdbShellValidation.DISABLE_FAIL_PREFIX}com.osp.app.signin
+                                ${AdbShellValidation.SURVIVING_AUTH_BEGIN_MARKER}
+                                com.osp.app.signin
+                                ${AdbShellValidation.SURVIVING_AUTH_END_MARKER}
+                                ${AdbShellValidation.SURVIVING_AUTH_LINES_BEGIN_MARKER}
+                                ServiceInfo: AuthenticatorDescription {type=com.osp.app.signin}, ComponentInfo{com.osp.app.signin/.Auth}, uid 10050
+                                ${AdbShellValidation.SURVIVING_AUTH_LINES_END_MARKER}
+                                ${AdbShellValidation.DPM_BEGIN_MARKER}
+                                java.lang.IllegalStateException: already some accounts on the device
+                                ${AdbShellValidation.DPM_END_MARKER}
+                            """.trimIndent(),
+                            exitCode = 1
+                        )
+                    }
+                    cmd == "pm list packages -U --user 0" -> shellOk(
+                        """
+                        package:com.osp.app.signin uid:10050
+                        package:com.samsung.android.sibling uid:10050
+                        """.trimIndent()
+                    )
+                    cmd.startsWith("cmd package query-services") -> shellOk(
+                        """
+                        Service #0:
+                          ServiceInfo:
+                            packageName=com.samsung.android.sibling
+                            enabled=true
+                        """.trimIndent()
+                    )
+                    cmd.startsWith("rm -f ") -> shellOk("")
+                    else -> error("Unexpected command: $cmd")
+                }
+            }
+        )
+
+        assertTrue(result is PromotionResult.AccountsBlocking)
+        assertEquals("API 30 must abort immediately after Round 1 when primary authenticator had DISABLE_FAIL", 1, atomicPasses)
+    }
+
+    @Test
+    fun executeZeroAccountPromotionWithShell_usageStatsIOException_propagatesInsteadOfMisclassifyingOem() = runBlocking {
+        var threwIo = false
+        try {
+            AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+                context = context,
+                adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+                userId = 0,
+                shellExecutor = { cmd ->
+                    when {
+                        cmd.startsWith("getprop ") -> shellOk("30")
+                        cmd.startsWith("pm grant ") -> shellOk("")
+                        cmd.startsWith("appops set ") && cmd.contains("GET_USAGE_STATS") ->
+                            throw IOException("ADB socket closed")
+                        cmd.startsWith("appops set ") -> shellOk("")
+                        else -> shellOk("")
+                    }
+                },
+                isDeviceOwnerChecker = { false },
+                canWriteSecureSettingsChecker = { true },
+                hasUsageStatsChecker = { false },
+                blockingUsersInspector = { emptyList() },
+                sdkVersionProvider = { 30 },
+                isXiaomi = true,
+                isRealmeOrOppo = false,
+                postPromotionVerifier = { _, _, _ -> error("Unused") },
+                packageFreezeRunner = { _, _, _ -> error("Unused") }
+            )
+        } catch (_: IOException) {
+            threwIo = true
+        }
+        assertTrue("IOException during GET_USAGE_STATS must propagate instead of returning OemPermissionRequired", threwIo)
+    }
+
+    @Test
+    fun pairingPromptState_externalPromotionPreservesPortsOnServiceLost() {
+        val state = AdbPairingPromptState()
+        state.onPairingPortDiscovered(37111)
+        state.onConnectPortDiscovered(41222)
+
+        val pairingLost = state.onPairingServiceLost(isExternalPromotionActive = true)
+        val connectLost = state.onConnectServiceLost(isExternalPromotionActive = true)
+
+        assertEquals(37111, pairingLost.pairingPort)
+        assertEquals(41222, connectLost.connectPort)
+        assertFalse(pairingLost.shouldBroadcast)
+        assertFalse(connectLost.shouldBroadcast)
+        assertEquals(37111 to 41222, state.currentPorts())
+    }
 }

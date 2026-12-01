@@ -157,4 +157,80 @@ class ProvisioningWizardViewModelTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `startPairingAndPromotion uses manual ports when radar failed and allows zero connectPort`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var observedPairing = -1
+            var observedConnect = -1
+            val vm = createViewModel(
+                scope = scope,
+                pairAction = { pairing, connect, _ ->
+                    observedPairing = pairing
+                    observedConnect = connect
+                    PromotionResult.Success
+                }
+            )
+            vm.setAutoDiscoveryExhausted(true)
+            vm.setManualPortExpanded(true)
+            vm.updateManualPorts(pairingPort = 38123, connectPort = null)
+
+            vm.startPairingAndPromotion("123456")
+
+            assertEquals(38123, observedPairing)
+            assertEquals(0, observedConnect)
+            assertEquals(ProvisioningWizardEvent.PromotionSucceeded, vm.events.first())
+
+            // Radar discovery clears exhausted flag without wiping manual ports
+            vm.updateDiscoveredPorts(pairingPort = 39000, connectPort = 0)
+            assertFalse(vm.uiState.value.isAutoDiscoveryExhausted)
+            assertEquals(39000, vm.uiState.value.effectivePairingPort())
+            assertEquals(38123, vm.uiState.value.manualPairingPort)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `manual ports validate range, override stale connect port when expanded, and external outcome does not unlock active local promotion`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(
+                scope = scope,
+                isActiveCheck = { true },
+                pairAction = { _, _, _ -> PromotionResult.Success }
+            )
+            // Out-of-range ports normalize to null
+            vm.updateManualPorts(pairingPort = 0, connectPort = 70000)
+            assertNull(vm.uiState.value.manualPairingPort)
+            assertNull(vm.uiState.value.manualConnectPort)
+
+            // When manual ports are expanded, manualConnectPort overrides stale discoveredConnectPort
+            vm.updateDiscoveredPorts(pairingPort = 0, connectPort = 35000)
+            vm.updateManualPorts(pairingPort = 37111, connectPort = 41234)
+            vm.setManualPortExpanded(true)
+            assertEquals(41234, vm.uiState.value.effectiveConnectPort())
+
+            // Verify concurrent external outcome broadcast does not clear isPromoting during active local promotion
+            var duringPromotionPromotingState = false
+            val concurrentVm = createViewModel(scope = scope)
+            concurrentVm.updateDiscoveredPorts(37000, 41000)
+            concurrentVm.pairAndPromoteAction = { _, _, _ ->
+                concurrentVm.isPromotionActiveCheck = { true }
+                concurrentVm.onExternalBroadcastFailureWithOutcome(
+                    blockingUsers = emptyList(),
+                    oemType = com.drmohammed.antiporn.provisioning.engine.OemPermissionType.XIAOMI_SECURITY_SETTINGS,
+                    accountsPayload = null,
+                    errorMessage = "oem"
+                )
+                duringPromotionPromotingState = concurrentVm.uiState.value.isPromoting
+                PromotionResult.Success
+            }
+            concurrentVm.startPairingAndPromotion("123456")
+            assertTrue("Concurrent external outcome broadcast must not clear isPromoting during local promotion", duringPromotionPromotingState)
+        } finally {
+            scope.cancel()
+        }
+    }
 }

@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -24,18 +23,20 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import timber.log.Timber
 
 internal data class WizardClickCallbacks(
     val onConnectWifi: () -> Unit,
     val onOpenDevOptions: () -> Unit,
     val onLaunchAdjacentSettings: () -> Unit,
-    val onPairAndActivate: () -> Unit
+    val onToggleManualPorts: () -> Unit,
+    val onPairAndActivate: (code: String) -> Unit
 )
 
 /**
- * Binds and updates views for [ProvisioningWizardActivity], keeping standard and
- * split-screen layouts synchronized without embedding business or coroutine logic.
+ * Binds and synchronizes standard and split-screen views for [ProvisioningWizardActivity],
+ * keeping Activity lifecycle and orchestration concise and under Constitution size limits.
  */
 internal class ProvisioningWizardViewBinder {
 
@@ -63,6 +64,12 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var tvSplitRadarStatus: TextView
     private lateinit var ivSplitRadarIcon: ImageView
     private lateinit var etSplitPairingCode: TextInputEditText
+    private lateinit var btnSplitToggleManualPorts: MaterialButton
+    private lateinit var layoutSplitManualPorts: View
+    private lateinit var tilSplitManualPairingPort: TextInputLayout
+    private lateinit var tilSplitManualConnectPort: TextInputLayout
+    private lateinit var etSplitManualPairingPort: TextInputEditText
+    private lateinit var etSplitManualConnectPort: TextInputEditText
     private lateinit var btnSplitPairAndActivate: MaterialButton
     private lateinit var btnSplitReopenSettings: MaterialButton
 
@@ -82,13 +89,24 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var tvRadarStatus: TextView
     private lateinit var ivRadarIcon: ImageView
     private lateinit var etPairingCode: TextInputEditText
+    private lateinit var btnToggleManualPorts: MaterialButton
+    private lateinit var layoutManualPorts: View
+    private lateinit var tilManualPairingPort: TextInputLayout
+    private lateinit var tilManualConnectPort: TextInputLayout
+    private lateinit var etManualPairingPort: TextInputEditText
+    private lateinit var etManualConnectPort: TextInputEditText
     private lateinit var btnPairAndActivate: MaterialButton
 
     private var layoutStepper: View? = null
     private var cardLegacyPureSite: View? = null
     private var btnOpenPureSite: View? = null
+    private var isSyncingInputs = false
 
-    fun bindViews(activity: AppCompatActivity, onInputsChanged: () -> Unit) {
+    fun bindViews(
+        activity: AppCompatActivity,
+        onCodeChanged: () -> Unit,
+        onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit
+    ) {
         activity.findViewById<View>(R.id.scrollWizard)?.let { scrollView ->
             ViewCompat.setOnApplyWindowInsetsListener(scrollView) { view, windowInsets ->
                 val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -120,6 +138,12 @@ internal class ProvisioningWizardViewBinder {
         tvSplitRadarStatus = activity.findViewById(R.id.tvSplitRadarStatus)
         ivSplitRadarIcon = activity.findViewById(R.id.ivSplitRadarIcon)
         etSplitPairingCode = activity.findViewById(R.id.etSplitPairingCode)
+        btnSplitToggleManualPorts = activity.findViewById(R.id.btnSplitToggleManualPorts)
+        layoutSplitManualPorts = activity.findViewById(R.id.layoutSplitManualPorts)
+        tilSplitManualPairingPort = activity.findViewById(R.id.tilSplitManualPairingPort)
+        tilSplitManualConnectPort = activity.findViewById(R.id.tilSplitManualConnectPort)
+        etSplitManualPairingPort = activity.findViewById(R.id.etSplitManualPairingPort)
+        etSplitManualConnectPort = activity.findViewById(R.id.etSplitManualConnectPort)
         btnSplitPairAndActivate = activity.findViewById(R.id.btnSplitPairAndActivate)
         btnSplitReopenSettings = activity.findViewById(R.id.btnSplitReopenSettings)
 
@@ -136,6 +160,12 @@ internal class ProvisioningWizardViewBinder {
         ivRadarIcon = activity.findViewById(R.id.ivRadarIcon)
         tvRadarStatus = activity.findViewById(R.id.tvRadarStatus)
         etPairingCode = activity.findViewById(R.id.etPairingCode)
+        btnToggleManualPorts = activity.findViewById(R.id.btnToggleManualPorts)
+        layoutManualPorts = activity.findViewById(R.id.layoutManualPorts)
+        tilManualPairingPort = activity.findViewById(R.id.tilManualPairingPort)
+        tilManualConnectPort = activity.findViewById(R.id.tilManualConnectPort)
+        etManualPairingPort = activity.findViewById(R.id.etManualPairingPort)
+        etManualConnectPort = activity.findViewById(R.id.etManualConnectPort)
         btnPairAndActivate = activity.findViewById(R.id.btnPairAndActivate)
 
         btnCopyWebAdbLink = activity.findViewById(R.id.btnCopyWebAdbLink)
@@ -144,14 +174,63 @@ internal class ProvisioningWizardViewBinder {
         cardLegacyPureSite = activity.findViewById(R.id.cardLegacyPureSite)
         btnOpenPureSite = activity.findViewById(R.id.btnOpenPureSite)
 
-        etPairingCode.doAfterTextChanged {
-            syncInputText(etSplitPairingCode, it?.toString().orEmpty())
-            onInputsChanged()
+        bindMirroredInput(etPairingCode, etSplitPairingCode) { onCodeChanged() }
+        bindMirroredInput(etManualPairingPort, etSplitManualPairingPort) {
+            emitManualPorts(activity, onManualPortsChanged)
         }
-        etSplitPairingCode.doAfterTextChanged {
-            syncInputText(etPairingCode, it?.toString().orEmpty())
-            onInputsChanged()
+        bindMirroredInput(etManualConnectPort, etSplitManualConnectPort) {
+            emitManualPorts(activity, onManualPortsChanged)
         }
+    }
+
+    private fun bindMirroredInput(
+        primary: TextInputEditText,
+        mirror: TextInputEditText,
+        onChanged: () -> Unit
+    ) {
+        primary.doAfterTextChanged {
+            if (isSyncingInputs) return@doAfterTextChanged
+            isSyncingInputs = true
+            try {
+                syncInputText(mirror, it?.toString().orEmpty())
+            } finally {
+                isSyncingInputs = false
+            }
+            onChanged()
+        }
+        mirror.doAfterTextChanged {
+            if (isSyncingInputs) return@doAfterTextChanged
+            isSyncingInputs = true
+            try {
+                syncInputText(primary, it?.toString().orEmpty())
+            } finally {
+                isSyncingInputs = false
+            }
+            onChanged()
+        }
+    }
+
+    private fun emitManualPorts(
+        context: Context,
+        onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit
+    ) {
+        val rawPairing = PairingCodeReceiver.sanitizePairingCode(etManualPairingPort.text?.toString())
+        val rawConnect = PairingCodeReceiver.sanitizePairingCode(etManualConnectPort.text?.toString())
+        val pairingPort = rawPairing.toIntOrNull()
+        val connectPort = rawConnect.toIntOrNull()
+
+        val pairingErr = if (rawPairing.isNotEmpty() && pairingPort !in 1..65535) {
+            context.getString(R.string.provisioning_manual_port_invalid_range)
+        } else null
+        val connectErr = if (rawConnect.isNotEmpty() && connectPort !in 1..65535) {
+            context.getString(R.string.provisioning_manual_port_invalid_range)
+        } else null
+        tilManualPairingPort.error = pairingErr
+        tilSplitManualPairingPort.error = pairingErr
+        tilManualConnectPort.error = connectErr
+        tilSplitManualConnectPort.error = connectErr
+
+        onManualPortsChanged(pairingPort, connectPort)
     }
 
     private fun syncInputText(target: TextInputEditText, value: String) {
@@ -170,21 +249,26 @@ internal class ProvisioningWizardViewBinder {
         tvCableQuickHint.setOnClickListener { openExternalUrl(it.context, R.string.provisioning_cable_quick_url) }
         btnCopyWebAdbLink.setOnClickListener { copyWebAdbLink(it.context) }
         btnOpenWebAdb.setOnClickListener { openExternalUrl(it.context, R.string.provisioning_webadb_url) }
-        btnPairAndActivate.setOnClickListener { callbacks.onPairAndActivate() }
-        btnSplitPairAndActivate.setOnClickListener { btnPairAndActivate.performClick() }
+        btnToggleManualPorts.setOnClickListener { callbacks.onToggleManualPorts() }
+        btnSplitToggleManualPorts.setOnClickListener { callbacks.onToggleManualPorts() }
+        btnPairAndActivate.setOnClickListener { callbacks.onPairAndActivate(currentPairingCode(isSplit = false)) }
+        btnSplitPairAndActivate.setOnClickListener { callbacks.onPairAndActivate(currentPairingCode(isSplit = true)) }
     }
 
-    fun currentPairingCode(): String = PairingCodeReceiver.sanitizePairingCode(etPairingCode.text?.toString())
+    fun currentPairingCode(isSplit: Boolean = false): String {
+        val field = if (isSplit) etSplitPairingCode else etPairingCode
+        return PairingCodeReceiver.sanitizePairingCode(field.text?.toString())
+    }
 
     fun updateWifiWarning(isValid: Boolean) {
         cardWifiWarning.visibility = if (isValid) View.GONE else View.VISIBLE
         btnOpenDevOptions.isEnabled = isValid
     }
 
-    fun updateDevOptionsStatus(context: Context, devEnabled: Boolean, portsDiscovered: Boolean) {
+    fun updateDevOptionsStatus(context: Context, devEnabled: Boolean, effectivePortFound: Boolean) {
         btnOpenDevOptions.setText(if (devEnabled) R.string.provisioning_btn_open_dev_options else R.string.provisioning_btn_enable_dev_options)
         tvStep2Desc.setText(if (devEnabled) R.string.provisioning_step2_desc else R.string.provisioning_step2_desc_disabled)
-        updateStepperUi(context, portsDiscovered)
+        updateStepperUi(context, effectivePortFound)
     }
 
     fun updateStepperUi(context: Context, portsDiscovered: Boolean) {
@@ -207,17 +291,65 @@ internal class ProvisioningWizardViewBinder {
         cardStep3.strokeColor = if (portsDiscovered) colorPrimary else colorOutlineVariant
     }
 
-    fun updateRadarUi(context: Context, discoveredPairingPort: Int) {
+    fun renderPromotionUi(context: Context, state: ProvisioningWizardUiState) {
+        val textRes = when {
+            state.isPromoting && state.isCleaningSecondaryUsers -> R.string.provisioning_cleaning_and_activating
+            state.isPromoting -> R.string.provisioning_in_progress_title
+            else -> R.string.provisioning_btn_pair_and_activate
+        }
+        btnPairAndActivate.setText(textRes)
+        btnSplitPairAndActivate.setText(textRes)
+
+        val showManualToggle = (state.isAutoDiscoveryExhausted && state.discoveredPairingPort <= 0) || state.isManualPortExpanded
+        val toggleVis = if (showManualToggle) View.VISIBLE else View.GONE
+        val inputsVis = if (state.isManualPortExpanded) View.VISIBLE else View.GONE
+        btnToggleManualPorts.visibility = toggleVis
+        btnSplitToggleManualPorts.visibility = toggleVis
+        layoutManualPorts.visibility = inputsVis
+        layoutSplitManualPorts.visibility = inputsVis
+
+        restoreManualPortFieldsIfNeeded(state)
+        updateRadarUi(context, state)
+    }
+
+    private fun restoreManualPortFieldsIfNeeded(state: ProvisioningWizardUiState) {
+        isSyncingInputs = true
+        try {
+            state.manualPairingPort?.toString()?.let { expected ->
+                if (!etManualPairingPort.isFocused && !etSplitManualPairingPort.isFocused) {
+                    syncInputText(etManualPairingPort, expected)
+                    syncInputText(etSplitManualPairingPort, expected)
+                }
+            }
+            state.manualConnectPort?.toString()?.let { expected ->
+                if (!etManualConnectPort.isFocused && !etSplitManualConnectPort.isFocused) {
+                    syncInputText(etManualConnectPort, expected)
+                    syncInputText(etSplitManualConnectPort, expected)
+                }
+            }
+        } finally {
+            isSyncingInputs = false
+        }
+    }
+
+    fun updateRadarUi(context: Context, state: ProvisioningWizardUiState) {
         val colorGreen = ContextCompat.getColor(context, R.color.status_green)
         val colorOrange = ContextCompat.getColor(context, R.color.status_orange)
-        val (text, color) = if (discoveredPairingPort > 0) {
-            context.getString(R.string.provisioning_radar_port_found, discoveredPairingPort) to colorGreen
-        } else {
-            context.getString(R.string.provisioning_radar_waiting) to colorOrange
+        val effectivePort = state.effectivePairingPort()
+        val (text, color) = when {
+            state.discoveredPairingPort in 1..65535 -> {
+                context.getString(R.string.provisioning_radar_port_found, state.discoveredPairingPort) to colorGreen
+            }
+            effectivePort in 1..65535 -> {
+                context.getString(R.string.provisioning_radar_port_manual, effectivePort) to colorGreen
+            }
+            else -> {
+                context.getString(R.string.provisioning_radar_waiting) to colorOrange
+            }
         }
         applyRadarStatus(tvRadarStatus, ivRadarIcon, text, color)
         applyRadarStatus(tvSplitRadarStatus, ivSplitRadarIcon, text, color)
-        updateStepperUi(context, discoveredPairingPort > 0)
+        updateStepperUi(context, effectivePort > 0)
     }
 
     private fun applyRadarStatus(statusView: TextView, iconView: ImageView, text: CharSequence, color: Int) {
@@ -226,14 +358,24 @@ internal class ProvisioningWizardViewBinder {
         iconView.setColorFilter(color)
     }
 
-    fun updateMultiWindowUi(isInMultiWindow: Boolean) {
+    fun updateMultiWindowUi(context: Context, isInMultiWindow: Boolean, state: ProvisioningWizardUiState) {
         layoutSplitScreenMode.visibility = if (isInMultiWindow) View.VISIBLE else View.GONE
         layoutStandardWizard.visibility = if (isInMultiWindow) View.GONE else View.VISIBLE
-        if (isInMultiWindow) {
-            syncInputText(etSplitPairingCode, etPairingCode.text?.toString().orEmpty())
-        } else {
-            syncInputText(etPairingCode, etSplitPairingCode.text?.toString().orEmpty())
+        isSyncingInputs = true
+        try {
+            if (isInMultiWindow) {
+                syncInputText(etSplitPairingCode, etPairingCode.text?.toString().orEmpty())
+                syncInputText(etSplitManualPairingPort, etManualPairingPort.text?.toString().orEmpty())
+                syncInputText(etSplitManualConnectPort, etManualConnectPort.text?.toString().orEmpty())
+            } else {
+                syncInputText(etPairingCode, etSplitPairingCode.text?.toString().orEmpty())
+                syncInputText(etManualPairingPort, etSplitManualPairingPort.text?.toString().orEmpty())
+                syncInputText(etManualConnectPort, etSplitManualConnectPort.text?.toString().orEmpty())
+            }
+        } finally {
+            isSyncingInputs = false
         }
+        updateRadarUi(context, state)
     }
 
     fun setPromotionButtonsBusy(@StringRes busyTextRes: Int?) {
@@ -248,13 +390,19 @@ internal class ProvisioningWizardViewBinder {
         }
     }
 
-    fun validateInputs(isPromoting: Boolean, portsReady: Boolean, isWifiValid: Boolean) {
-        if (isPromoting) {
+    fun validateInputs(
+        state: ProvisioningWizardUiState,
+        isBusy: Boolean,
+        isWifiValid: Boolean
+    ) {
+        if (state.isPromoting || isBusy) {
             btnPairAndActivate.isEnabled = false
             btnSplitPairAndActivate.isEnabled = false
             return
         }
-        val isValid = currentPairingCode().length == 6 && portsReady && isWifiValid
+        val isValid = currentPairingCode().length == 6 &&
+            state.effectivePairingPort() > 0 &&
+            isWifiValid
         btnPairAndActivate.isEnabled = isValid
         btnSplitPairAndActivate.isEnabled = isValid
     }
@@ -293,7 +441,7 @@ internal class ProvisioningWizardViewBinder {
     }
 
     fun setupLegacyPureSite() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
             layoutStepper?.visibility = View.GONE
             cardStep2.visibility = View.GONE
             cardStep3.visibility = View.GONE

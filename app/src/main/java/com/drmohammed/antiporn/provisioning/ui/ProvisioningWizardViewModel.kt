@@ -28,10 +28,25 @@ import timber.log.Timber
 data class ProvisioningWizardUiState(
     val discoveredPairingPort: Int = 0,
     val discoveredConnectPort: Int = 0,
+    val manualPairingPort: Int? = null,
+    val manualConnectPort: Int? = null,
+    val isAutoDiscoveryExhausted: Boolean = false,
+    val isManualPortExpanded: Boolean = false,
     val isPromoting: Boolean = false,
     val isCleaningSecondaryUsers: Boolean = false,
     val pendingBlockingUsersJson: String? = null
-)
+) {
+    fun effectivePairingPort(): Int =
+        discoveredPairingPort.takeIf { it in 1..65535 }
+            ?: manualPairingPort?.takeIf { it in 1..65535 }
+            ?: 0
+
+    fun effectiveConnectPort(): Int =
+        (if (isManualPortExpanded) manualConnectPort?.takeIf { it in 1..65535 } else null)
+            ?: discoveredConnectPort.takeIf { it in 1..65535 }
+            ?: manualConnectPort?.takeIf { it in 1..65535 }
+            ?: 0
+}
 
 sealed class ProvisioningWizardEvent {
     data object PromotionSucceeded : ProvisioningWizardEvent()
@@ -94,7 +109,25 @@ class ProvisioningWizardViewModel(
         _uiState.update { current ->
             current.copy(
                 discoveredPairingPort = pairingPort,
-                discoveredConnectPort = if (connectPort > 0) connectPort else current.discoveredConnectPort
+                discoveredConnectPort = if (connectPort > 0) connectPort else current.discoveredConnectPort,
+                isAutoDiscoveryExhausted = if (pairingPort > 0) false else current.isAutoDiscoveryExhausted
+            )
+        }
+    }
+
+    fun setAutoDiscoveryExhausted(exhausted: Boolean) {
+        _uiState.update { it.copy(isAutoDiscoveryExhausted = exhausted) }
+    }
+
+    fun setManualPortExpanded(expanded: Boolean) {
+        _uiState.update { it.copy(isManualPortExpanded = expanded) }
+    }
+
+    fun updateManualPorts(pairingPort: Int?, connectPort: Int?) {
+        _uiState.update {
+            it.copy(
+                manualPairingPort = pairingPort?.takeIf { p -> p in 1..65535 },
+                manualConnectPort = connectPort?.takeIf { p -> p in 1..65535 }
             )
         }
     }
@@ -110,7 +143,7 @@ class ProvisioningWizardViewModel(
 
     fun onExternalBroadcastFailure(blockingUsers: List<BlockingSecondaryUser>, errorMessage: String?) {
         val state = _uiState.value
-        if (blockingUsers.isEmpty() && state.isPromoting && isPromotionActiveCheck()) {
+        if (state.isPromoting && isPromotionActiveCheck()) {
             Timber.tag(TAG).i("Ignoring concurrent failure broadcast while local promotion is active")
             return
         }
@@ -138,8 +171,8 @@ class ProvisioningWizardViewModel(
     ) {
         val state = _uiState.value
         val hasOutcome = blockingUsers.isNotEmpty() || oemType != null || accountsPayload != null
-        if (!hasOutcome && state.isPromoting && isPromotionActiveCheck()) {
-            Timber.tag(TAG).i("Ignoring concurrent failure broadcast while local promotion is active")
+        if (state.isPromoting && isPromotionActiveCheck()) {
+            Timber.tag(TAG).i("Ignoring concurrent external failure broadcast (hasOutcome=$hasOutcome) while local promotion is active")
             return
         }
         _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false) }
@@ -164,7 +197,7 @@ class ProvisioningWizardViewModel(
      */
     fun retryAlreadyPaired() {
         if (_uiState.value.isPromoting || isPromotionActiveCheck()) return
-        val connectPort = _uiState.value.discoveredConnectPort.takeIf { it > 0 }
+        val connectPort = _uiState.value.effectiveConnectPort().takeIf { it > 0 }
             ?: AdbPairingNotificationService.capturedConnectPort
         _uiState.update { it.copy(isPromoting = true, isCleaningSecondaryUsers = false) }
         workScope.launch {
@@ -188,8 +221,8 @@ class ProvisioningWizardViewModel(
         if (state.isPromoting || isPromotionActiveCheck()) return
 
         _uiState.update { it.copy(isPromoting = true, isCleaningSecondaryUsers = false) }
-        val pairingPort = state.discoveredPairingPort
-        val connectPort = state.discoveredConnectPort
+        val pairingPort = state.effectivePairingPort()
+        val connectPort = state.effectiveConnectPort()
 
         workScope.launch {
             try {
@@ -218,7 +251,7 @@ class ProvisioningWizardViewModel(
                 pendingBlockingUsersJson = null
             )
         }
-        val effectiveConnectPort = state.discoveredConnectPort.takeIf { it > 0 }
+        val effectiveConnectPort = state.effectiveConnectPort().takeIf { it > 0 }
             ?: AdbPairingNotificationService.capturedConnectPort
 
         workScope.launch {

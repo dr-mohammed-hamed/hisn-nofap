@@ -46,12 +46,18 @@ class AdbPairingNotificationService : Service() {
 
     @Volatile
     private var isServiceDestroyed = false
+    @Volatile
+    private var isStopping = false
+    @Volatile
+    private var lastKnownConnectPortBeforeDestroy = 0
     private var mdnsDiscovery: AdbMdnsDiscovery? = null
     private var adbWifiObserver: ContentObserver? = null
 
     override fun onCreate() {
         super.onCreate()
         isServiceDestroyed = false
+        isStopping = false
+        lastKnownConnectPortBeforeDestroy = 0
         activeInstance = WeakReference(this)
         AdbPairingNotificationFactory.createNotificationChannels(this)
         registerAdbWifiObserver()
@@ -87,7 +93,20 @@ class AdbPairingNotificationService : Service() {
                 handleSubmitPairingCodeIntent(intent)
                 return START_STICKY
             }
+            ACTION_REFRESH_MDNS -> {
+                isStopping = false
+                if (!promptState.isPromoting && isWirelessAdbEnabled() &&
+                    (promptState.capturedPairingPort <= 0 || promptState.capturedConnectPort <= 0)
+                ) {
+                    Timber.tag(TAG).i("Refreshing mDNS radar after stalled discovery")
+                    mdnsDiscovery?.restartDiscovery() ?: startMdnsRadar()
+                } else if (mdnsDiscovery == null) {
+                    startMdnsRadar()
+                }
+                return START_STICKY
+            }
         }
+        isStopping = false
         startMdnsRadar()
         return START_STICKY
     }
@@ -127,7 +146,9 @@ class AdbPairingNotificationService : Service() {
                 AdbPairingOutcomeDispatcher.dispatchResult(dispatchCtx, result)
             } catch (t: Throwable) {
                 if (t is CancellationException) {
-                    val lastKnownConnectPort = connectPort.takeIf { it > 0 } ?: capturedConnectPort
+                    val lastKnownConnectPort = connectPort.takeIf { it > 0 }
+                        ?: capturedConnectPort.takeIf { it > 0 }
+                        ?: lastKnownConnectPortBeforeDestroy
                     promptState.cancelPromotionWithoutStickyOutcome()
                     withContext(NonCancellable + Dispatchers.IO) {
                         notifyRecoveryOnCancellationIfNeeded(lastKnownConnectPort)
@@ -193,7 +214,8 @@ class AdbPairingNotificationService : Service() {
 
     private fun isWirelessAdbEnabled(): Boolean = try {
         Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0) == 1
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Timber.tag(TAG).w(e, "Failed reading adb_wifi_enabled")
         false
     }
 
@@ -220,14 +242,14 @@ class AdbPairingNotificationService : Service() {
             onPairingServiceLost = {
                 Timber.tag(TAG).i("Pairing service lost via mDNS. Resetting pairing port.")
                 postMdnsEventOnMain {
-                    val snapshot = promptState.onPairingServiceLost()
+                    val snapshot = promptState.onPairingServiceLost(DeviceOwnerPromoter.isPromotionActive)
                     AdbPairingOutcomeDispatcher.dispatchServiceLost(this, snapshot, syncCompanionPortsFromState())
                 }
             },
             onConnectServiceLost = {
                 Timber.tag(TAG).i("Connect service lost via mDNS. Resetting connect port.")
                 postMdnsEventOnMain {
-                    val snapshot = promptState.onConnectServiceLost()
+                    val snapshot = promptState.onConnectServiceLost(DeviceOwnerPromoter.isPromotionActive)
                     AdbPairingOutcomeDispatcher.dispatchServiceLost(this, snapshot, syncCompanionPortsFromState())
                 }
             }
@@ -250,6 +272,7 @@ class AdbPairingNotificationService : Service() {
     }
 
     private fun stopForegroundAndSelf() {
+        isStopping = true
         try {
             AdbPairingOutcomeDispatcher.cancelPairingPromptNotification(this)
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -263,6 +286,7 @@ class AdbPairingNotificationService : Service() {
 
     override fun onDestroy() {
         isServiceDestroyed = true
+        lastKnownConnectPortBeforeDestroy = capturedConnectPort
         mainHandler.removeCallbacksAndMessages(null)
         if (activeInstance?.get() === this) activeInstance = null
         serviceJob.cancel()
@@ -306,6 +330,7 @@ class AdbPairingNotificationService : Service() {
         const val ACTION_REFRESH_ACK_STATE = "com.drmohammed.antiporn.ACTION_REFRESH_ACK_STATE"
         const val ACTION_CLEAR_STICKY_OUTCOME = "com.drmohammed.antiporn.ACTION_CLEAR_STICKY_OUTCOME"
         const val ACTION_SUBMIT_PAIRING_CODE = "com.drmohammed.antiporn.ACTION_SUBMIT_PAIRING_CODE"
+        const val ACTION_REFRESH_MDNS = "com.drmohammed.antiporn.ACTION_REFRESH_MDNS"
         const val ACTION_PORTS_DISCOVERED = "com.drmohammed.antiporn.PORTS_DISCOVERED"
         const val EXTRA_PAIRING_PORT = "extra_pairing_port"
         const val EXTRA_CONNECT_PORT = "extra_connect_port"
@@ -313,8 +338,21 @@ class AdbPairingNotificationService : Service() {
 
         fun refreshNotificationState(context: Context) {
             if (capturedPairingPort <= 0) return
+            val svc = activeInstance?.get()
+            if (svc != null && !svc.isServiceDestroyed && !svc.isStopping) {
+                svc.mainHandler.post {
+                    if (!svc.isServiceDestroyed && !svc.isStopping) {
+                        svc.promptState.refreshPromptPorts(DeviceOwnerPromoter.isPromotionActive)?.let { (pairPort, connPort) ->
+                            AdbPairingOutcomeDispatcher.notifyPairingPrompt(svc, pairPort, connPort)
+                        }
+                    }
+                }
+                return
+            }
+            val appCtx = context.applicationContext ?: context
+            val intent = Intent(appCtx, AdbPairingNotificationService::class.java).apply { action = ACTION_REFRESH_ACK_STATE }
             try {
-                context.startService(Intent(context, AdbPairingNotificationService::class.java).apply { action = ACTION_REFRESH_ACK_STATE })
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) appCtx.startForegroundService(intent) else appCtx.startService(intent)
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Failed starting service for ACTION_REFRESH_ACK_STATE")
             }
@@ -322,20 +360,36 @@ class AdbPairingNotificationService : Service() {
 
         fun clearStickyOutcome(context: Context, suppressReprompt: Boolean = false) {
             pendingStickyOutcome = null
-            activeInstance?.get()?.let { it.handleClearStickyOutcome(refreshPrompt = !suppressReprompt); return }
+            activeInstance?.get()?.takeIf { !it.isServiceDestroyed && !it.isStopping }?.let { svc ->
+                svc.mainHandler.post {
+                    if (!svc.isServiceDestroyed && !svc.isStopping) {
+                        svc.handleClearStickyOutcome(refreshPrompt = !suppressReprompt)
+                    }
+                }
+                return
+            }
             if (!DeviceOwnerPromoter.isPromotionActive) {
                 AdbPairingOutcomeDispatcher.cancelPairingPromptNotification(context)
             }
-            if (capturedPairingPort > 0) {
-                try {
-                    context.startService(Intent(context, AdbPairingNotificationService::class.java).apply {
-                        action = ACTION_CLEAR_STICKY_OUTCOME
-                        putExtra(EXTRA_SUPPRESS_REPROMPT, suppressReprompt)
-                    })
-                } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Failed starting service for ACTION_CLEAR_STICKY_OUTCOME")
+        }
+
+        fun refreshMdns(context: Context, forConnectPort: Boolean = false) {
+            if (!forConnectPort && (capturedPairingPort > 0 || DeviceOwnerPromoter.isPromotionActive)) return
+            if (forConnectPort && capturedConnectPort > 0) return
+            val svc = activeInstance?.get()
+            if (svc != null && !svc.isServiceDestroyed && !svc.isStopping) {
+                svc.mainHandler.post {
+                    if (svc.isServiceDestroyed || svc.isStopping || !svc.isWirelessAdbEnabled()) return@post
+                    val needsPairing = !forConnectPort && svc.promptState.capturedPairingPort <= 0 && !svc.promptState.isPromoting
+                    val needsConnect = forConnectPort && svc.promptState.capturedConnectPort <= 0
+                    if (needsPairing || needsConnect) {
+                        Timber.tag(TAG).i("Refreshing mDNS radar in-process after stalled discovery (forConnectPort=$forConnectPort)")
+                        svc.mdnsDiscovery?.restartDiscovery() ?: svc.startMdnsRadar()
+                    }
                 }
+                return
             }
+            start(context.applicationContext ?: context)
         }
 
         fun start(context: Context) {
