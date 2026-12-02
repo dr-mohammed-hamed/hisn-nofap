@@ -349,7 +349,6 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.weekendCurfewEndHour != current.weekendCurfewEndHour ||
             cloudPolicy.weekendCurfewEndMinute != current.weekendCurfewEndMinute ||
             cloudPolicy.isVpnBlackholeEnabled != current.isVpnBlackholeEnabled ||
-            cloudPolicy.isInstantInternetKillEnabled != current.isInstantInternetKillEnabled ||
             cloudPolicy.isIncognitoBlocked != current.isIncognitoBlocked ||
             cloudPolicy.lockNewInstallsUntilApproved != current.lockNewInstallsUntilApproved ||
             cloudPolicy.isScreenAiEnabledGlobally != current.isScreenAiEnabledGlobally ||

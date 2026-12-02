@@ -92,7 +92,7 @@
             android:layout_marginTop="6dp"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="12sp"
-            tools:text="targets=45, vpnEnabled=true, instantKill=false" />
+            tools:text="targets=45, vpnEnabled=true" />
 
         <!-- Error Details (if failed) -->
         <TextView

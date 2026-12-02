@@ -39,7 +39,7 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
- * Dedicated Sub-Screen for Other Settings (Date & Time Lock, Timezone, Total Internet Cutoff,
+ * Dedicated Sub-Screen for Other Settings (Date & Time Lock, Timezone,
  * and Guardian-only Immediate Device Owner Removal Danger Zone).
  */
 class OtherSettingsActivity : AppCompatActivity() {
@@ -54,7 +54,6 @@ class OtherSettingsActivity : AppCompatActivity() {
     private var isClearAppDataAllowed = true
     private var isDualAppsAllowed = true
     private var selectedTimeZoneId = CurfewConfig.DEFAULT_TIMEZONE_ID
-    private var isTotalInternetKillEnabled = false
 
     private lateinit var toolbar: MaterialToolbar
     private lateinit var switchLockDateTime: MaterialSwitch
@@ -66,7 +65,6 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var switchAllowAppsDataClearing: MaterialSwitch
     private lateinit var cardAllowDualApps: View
     private lateinit var switchAllowDualApps: MaterialSwitch
-    private lateinit var switchTotalInternetKill: MaterialSwitch
     private lateinit var btnSaveOtherSettingsChanges: MaterialButton
 
     private var isSaving = false
@@ -147,7 +145,6 @@ class OtherSettingsActivity : AppCompatActivity() {
                     initialPolicy = updated
                     hasPendingResultOk = true
                     pendingResultPolicyJson = updated.toJson()
-                    isTotalInternetKillEnabled = updated.isInstantInternetKillEnabled
                     applyDraftToViews()
                     updateSaveButtonState()
                 },
@@ -170,15 +167,6 @@ class OtherSettingsActivity : AppCompatActivity() {
             }
         }
 
-        supportFragmentManager.setFragmentResultListener(REQ_TOTAL_INTERNET_KILL_CONFIRM, this) { _, bundle ->
-            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
-                isTotalInternetKillEnabled = true
-                updateSaveButtonState()
-            } else {
-                revertTotalInternetKillSwitch()
-            }
-        }
-
         supportFragmentManager.setFragmentResultListener(REQ_DISCARD_CHANGES, this) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                 backPressedCallback.isEnabled = false
@@ -196,7 +184,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         outState.putBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
         outState.putBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
         outState.putString(STATE_TIMEZONE_ID, selectedTimeZoneId)
-        outState.putBoolean(STATE_TOTAL_INTERNET_KILL, isTotalInternetKillEnabled)
     }
 
     private fun restoreDraftState(state: Bundle) {
@@ -204,7 +191,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         isClearAppDataAllowed = state.getBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
         isDualAppsAllowed = state.getBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
         selectedTimeZoneId = state.getString(STATE_TIMEZONE_ID, selectedTimeZoneId).ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
-        isTotalInternetKillEnabled = state.getBoolean(STATE_TOTAL_INTERNET_KILL, isTotalInternetKillEnabled)
         applyDraftToViews()
     }
 
@@ -232,17 +218,6 @@ class OtherSettingsActivity : AppCompatActivity() {
             return false
         }
         return true
-    }
-
-    private fun isTotalInternetKillLockedBySupervisor(): Boolean {
-        val isSupervised = initialPolicy.isSupervised || !initialPolicy.guardianUid.isNullOrBlank()
-        return !isRemote && isSupervised && !initialPolicy.selfControlCurfewAllowed
-    }
-
-    private fun updateTotalInternetKillLockState() {
-        val locked = isTotalInternetKillLockedBySupervisor()
-        switchTotalInternetKill.isEnabled = !locked
-        switchTotalInternetKill.alpha = if (locked) 0.45f else 1.0f
     }
 
     private fun handleRemoteTeardownCompleted() {
@@ -277,7 +252,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         cardAllowDualApps = findViewById(R.id.cardAllowDualApps)
         switchAllowDualApps = findViewById<MaterialSwitch>(R.id.switchAllowDualApps).apply { isSaveEnabled = false }
         cardAllowDualApps.visibility = if (shouldShowDualAppsToggle()) View.VISIBLE else View.GONE
-        switchTotalInternetKill = findViewById<MaterialSwitch>(R.id.switchTotalInternetKill).apply { isSaveEnabled = false }
         btnSaveOtherSettingsChanges = findViewById(R.id.btnSaveOtherSettingsChanges)
 
         val timezoneOptions = IslamicTimeZoneRegistry.getAllOptions()
@@ -295,7 +269,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         isClearAppDataAllowed = initialPolicy.isClearAppDataAllowed
         isDualAppsAllowed = initialPolicy.isDualAppsAllowed
         selectedTimeZoneId = initialPolicy.timeZoneId.ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
-        isTotalInternetKillEnabled = initialPolicy.isInstantInternetKillEnabled
         applyDraftToViews()
     }
 
@@ -304,8 +277,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchLockDateTime.isChecked = isDateTimeLocked
         switchAllowAppsDataClearing.isChecked = isClearAppDataAllowed
         switchAllowDualApps.isChecked = isDualAppsAllowed
-        switchTotalInternetKill.isChecked = isTotalInternetKillEnabled
-        updateTotalInternetKillLockState()
         updateTimezoneViews()
         isProgrammaticUpdate = false
     }
@@ -359,32 +330,7 @@ class OtherSettingsActivity : AppCompatActivity() {
             }
         }
 
-        switchTotalInternetKill.setOnCheckedChangeListener { _, isChecked ->
-            if (isProgrammaticUpdate) return@setOnCheckedChangeListener
-            if (isChecked) {
-                supportFragmentManager.showSafely(TAG_TOTAL_INTERNET_KILL_CONFIRM) {
-                    ConfirmActionDialogFragment.newInstance(
-                        requestKey = REQ_TOTAL_INTERNET_KILL_CONFIRM,
-                        titleRes = R.string.dialog_total_internet_kill_title,
-                        messageRes = R.string.dialog_total_internet_kill_message,
-                        positiveRes = android.R.string.ok,
-                        negativeRes = android.R.string.cancel
-                    )
-                }
-            } else {
-                isTotalInternetKillEnabled = false
-                updateSaveButtonState()
-            }
-        }
-
         btnSaveOtherSettingsChanges.setOnClickListener { saveChanges() }
-    }
-
-    private fun revertTotalInternetKillSwitch() {
-        isProgrammaticUpdate = true
-        switchTotalInternetKill.isChecked = false
-        isTotalInternetKillEnabled = false
-        isProgrammaticUpdate = false
     }
 
     private fun updateTimezoneViews() {
@@ -398,12 +344,10 @@ class OtherSettingsActivity : AppCompatActivity() {
         return isDateTimeLocked != initialPolicy.isDateTimeLocked ||
                 isClearAppDataAllowed != initialPolicy.isClearAppDataAllowed ||
                 isDualAppsAllowed != initialPolicy.isDualAppsAllowed ||
-                selectedTimeZoneId != initialPolicy.timeZoneId ||
-                isTotalInternetKillEnabled != initialPolicy.isInstantInternetKillEnabled
+                selectedTimeZoneId != initialPolicy.timeZoneId
     }
 
     private fun updateSaveButtonState() {
-        updateTotalInternetKillLockState()
         val switchesEnabled = !isSaving && !isDangerZoneBusy
         switchLockDateTime.isEnabled = switchesEnabled
         switchAllowAppsDataClearing.isEnabled = switchesEnabled
@@ -425,7 +369,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         val draftClearAppDataAllowed = isClearAppDataAllowed
         val draftDualAppsAllowed = isDualAppsAllowed
         val draftTimeZoneId = selectedTimeZoneId
-        val draftTotalInternetKillEnabled = isTotalInternetKillEnabled
         val app = applicationContext
         val policyRepo = PolicyRepository.getInstance(app)
 
@@ -449,7 +392,6 @@ class OtherSettingsActivity : AppCompatActivity() {
                                     isClearAppDataAllowed = draftClearAppDataAllowed,
                                     isDualAppsAllowed = draftDualAppsAllowed,
                                     timeZoneId = draftTimeZoneId,
-                                    isInstantInternetKillEnabled = draftTotalInternetKillEnabled,
                                     version = latest.version + 1,
                                     updatedAt = TrustedTimeProvider.currentTimeMillis(app)
                                 )
@@ -461,8 +403,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                                 isDateTimeLocked = draftDateTimeLocked,
                                 isClearAppDataAllowed = draftClearAppDataAllowed,
                                 isDualAppsAllowed = draftDualAppsAllowed,
-                                timeZoneId = draftTimeZoneId,
-                                isInstantInternetKillEnabled = draftTotalInternetKillEnabled
+                                timeZoneId = draftTimeZoneId
                             )
                         }
                     }
@@ -520,8 +461,6 @@ class OtherSettingsActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "OtherSettings"
-        private const val REQ_TOTAL_INTERNET_KILL_CONFIRM = "req_other_total_internet_kill"
-        private const val TAG_TOTAL_INTERNET_KILL_CONFIRM = "tag_other_total_internet_kill"
         private const val REQ_DISCARD_CHANGES = "req_other_discard_changes"
         private const val TAG_DISCARD_CHANGES = "tag_other_discard_changes"
         const val EXTRA_IS_REMOTE = "extra_is_remote"
@@ -537,6 +476,5 @@ class OtherSettingsActivity : AppCompatActivity() {
         private const val STATE_CLEAR_APP_DATA_ALLOWED = "state_clear_app_data_allowed"
         private const val STATE_DUAL_APPS_ALLOWED = "state_dual_apps_allowed"
         private const val STATE_TIMEZONE_ID = "state_timezone_id"
-        private const val STATE_TOTAL_INTERNET_KILL = "state_total_internet_kill"
     }
 }

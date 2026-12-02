@@ -31,15 +31,14 @@ data class ActiveFortressSession(
 }
 
 /**
- * Point-in-time snapshot of all active restriction modes (Night Curfew, Active Fortress, Instant Kill).
+ * Point-in-time snapshot of all active restriction modes (Night Curfew and Active Fortress).
  */
 data class ActiveModesSnapshot(
     val isNightCurfewActive: Boolean,
     val isNightCurfewWindowActiveNow: Boolean,
     val isNightCurfewOverriddenForWindow: Boolean,
     val nightCurfewWindowEndWallMs: Long,
-    val activeFortress: ActiveFortressSession?,
-    val isInstantInternetKillEnabled: Boolean
+    val activeFortress: ActiveFortressSession?
 ) {
     val isAnyModeActive: Boolean
         get() = isNightCurfewActive || activeFortress != null
@@ -63,7 +62,6 @@ data class EffectiveRestrictionProfile(
     val effectiveVpnBypassPackages: Set<String>,
     val isNightCurfewActive: Boolean,
     val activeFortress: ActiveFortressSession?,
-    val isInstantInternetKillActive: Boolean,
     val signature: String,
     val appPolicy: EffectiveAppPolicy = EffectiveAppPolicy.AllowList(effectiveAllowedUserApps),
     val shouldRestrictAppStoresAndSearch: Boolean = isBlockActive && appPolicy is EffectiveAppPolicy.AllowList

@@ -367,7 +367,6 @@ class CurfewTest {
         val bundle = com.drmohammed.antiporn.core.model.DevicePolicyBundle.defaultPolicy()
         assertFalse(bundle.isCurfewEnabled)
         assertTrue(bundle.isVpnBlackholeEnabled)
-        assertFalse(bundle.isInstantInternetKillEnabled)
         assertFalse(bundle.isWeekendCurfewEnabled)
         assertEquals(20, bundle.weekendCurfewStartHour)
         assertEquals(0, bundle.weekendCurfewStartMinute)
@@ -534,11 +533,9 @@ class CurfewTest {
     }
 
     @Test
-    fun testCurfewShieldInactiveOutcome_instantKillAndOptOutSeparation() {
+    fun testCurfewShieldInactiveOutcome_lingerAndOptOutSeparation() {
         val optOutClean = com.drmohammed.antiporn.shields.CurfewShield.resolveInactiveOutcome(
             isCurfewEnabled = false,
-            isInstantKillEnabled = false,
-            isInstantVpnEnforced = false,
             isLockdownLingering = false
         )
         assertFalse(optOutClean.needsEnforcement)
@@ -546,39 +543,17 @@ class CurfewTest {
 
         val optOutLingeringVpn = com.drmohammed.antiporn.shields.CurfewShield.resolveInactiveOutcome(
             isCurfewEnabled = false,
-            isInstantKillEnabled = false,
-            isInstantVpnEnforced = false,
             isLockdownLingering = true
         )
         assertTrue(optOutLingeringVpn.needsEnforcement)
         assertEquals(com.drmohammed.antiporn.R.string.card_curfew_pending, optOutLingeringVpn.messageResId)
 
-        val instantKillHealthyWhileCurfewOff = com.drmohammed.antiporn.shields.CurfewShield.resolveInactiveOutcome(
-            isCurfewEnabled = false,
-            isInstantKillEnabled = true,
-            isInstantVpnEnforced = true,
-            isLockdownLingering = true
-        )
-        assertFalse("Healthy Instant Kill lockdown must not trigger linger tamper alert", instantKillHealthyWhileCurfewOff.needsEnforcement)
-        assertEquals(com.drmohammed.antiporn.R.string.card_curfew_off_optional_desc, instantKillHealthyWhileCurfewOff.messageResId)
-
-        val instantKillTampered = com.drmohammed.antiporn.shields.CurfewShield.resolveInactiveOutcome(
-            isCurfewEnabled = false,
-            isInstantKillEnabled = true,
-            isInstantVpnEnforced = false,
-            isLockdownLingering = false
-        )
-        assertTrue(instantKillTampered.needsEnforcement)
-        assertEquals(com.drmohammed.antiporn.R.string.card_instant_kill_pending, instantKillTampered.messageResId)
-
-        val daytimeInstantKillHealthy = com.drmohammed.antiporn.shields.CurfewShield.resolveInactiveOutcome(
+        val daytimeCurfewScheduled = com.drmohammed.antiporn.shields.CurfewShield.resolveInactiveOutcome(
             isCurfewEnabled = true,
-            isInstantKillEnabled = true,
-            isInstantVpnEnforced = true,
             isLockdownLingering = false
         )
-        assertFalse(daytimeInstantKillHealthy.needsEnforcement)
-        assertEquals(com.drmohammed.antiporn.R.string.card_curfew_scheduled_desc, daytimeInstantKillHealthy.messageResId)
+        assertFalse(daytimeCurfewScheduled.needsEnforcement)
+        assertEquals(com.drmohammed.antiporn.R.string.card_curfew_scheduled_desc, daytimeCurfewScheduled.messageResId)
     }
 
     @Test
@@ -755,15 +730,6 @@ class CurfewTest {
         assertFalse(
             CurfewEnforcer.isVpnTeardownAllowedOnReleaseFailSecure(
                 fetchPolicyFailed = true,
-                instantKill = false,
-                isVpnTeardownNeeded = true,
-                isAlwaysOnConfigured = true
-            )
-        )
-        assertFalse(
-            CurfewEnforcer.isVpnTeardownAllowedOnReleaseFailSecure(
-                fetchPolicyFailed = false,
-                instantKill = true,
                 isVpnTeardownNeeded = true,
                 isAlwaysOnConfigured = true
             )
@@ -771,7 +737,6 @@ class CurfewTest {
         assertTrue(
             CurfewEnforcer.isVpnTeardownAllowedOnReleaseFailSecure(
                 fetchPolicyFailed = false,
-                instantKill = false,
                 isVpnTeardownNeeded = true,
                 isAlwaysOnConfigured = false
             )
@@ -779,7 +744,6 @@ class CurfewTest {
         assertTrue(
             CurfewEnforcer.isVpnTeardownAllowedOnReleaseFailSecure(
                 fetchPolicyFailed = false,
-                instantKill = false,
                 isVpnTeardownNeeded = false,
                 isAlwaysOnConfigured = true
             )

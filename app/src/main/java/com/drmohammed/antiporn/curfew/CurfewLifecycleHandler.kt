@@ -49,7 +49,6 @@ internal object CurfewLifecycleHandler {
         effectiveProfile: EffectiveRestrictionProfile = EffectiveRestrictionResolver.resolve(context)
     ): Boolean = ProtectionTransitionGuard.runInternalTransition {
         var overallSuccess = true
-        val instantKill = effectiveProfile.isInstantInternetKillActive
         val vpnEnabled = effectiveProfile.shouldCutInternet
 
         val alwaysOnPkg = SafeDpmGateway.getAlwaysOnVpnPackageBlocking(context).getOrNull()
@@ -143,26 +142,19 @@ internal object CurfewLifecycleHandler {
             context,
             "CURFEW_ACTIVATED",
             isSuccess = overallSuccess,
-            details = "targets=${targets.size}, suspended=${newlySuspendedApps.size}, tracked=${activeTrackedApps.size}, failed=${failedApps.size}$failedDetails, vpnEnabled=$vpnEnabled, instantKill=$instantKill, fortress=${effectiveProfile.activeFortress?.fortressId ?: "none"}"
+            details = "targets=${targets.size}, suspended=${newlySuspendedApps.size}, tracked=${activeTrackedApps.size}, failed=${failedApps.size}$failedDetails, vpnEnabled=$vpnEnabled, fortress=${effectiveProfile.activeFortress?.fortressId ?: "none"}"
         )
         overallSuccess
     }
 
     fun enforceRelease(context: Context): Boolean = ProtectionTransitionGuard.runInternalTransition {
         var overallSuccess = true
-        val instantKill = CurfewConfig.isInstantInternetKillEnabled(context)
         val requiredMode = CurfewBlackholeVpnService.evaluateRequiredMode(context)
         val alwaysOnPkg = SafeDpmGateway.getAlwaysOnVpnPackageBlocking(context).getOrNull()
         val isLockdown = SafeDpmGateway.isAlwaysOnVpnLockdownEnabledBlocking(context).getOrNull() == true
 
-        if (instantKill) {
-            val (vpnChanged, vpnOk) = CurfewVpnDnsBridge.ensureBlackholeVpnActive(context, alwaysOnPkg, isLockdown)
-            if (!vpnOk) overallSuccess = false
-            if (vpnChanged) syncNotificationSafely(context, "enforceRelease InstantKill")
-        }
-
-        val isVpnTeardownNeeded = CurfewLifecycleSupport.isVpnReconcileNeeded(instantKill, requiredMode)
-        val isAlwaysOnConfigured = CurfewLifecycleSupport.isAlwaysOnUpdateNeeded(context, instantKill, requiredMode, alwaysOnPkg, isLockdown)
+        val isVpnTeardownNeeded = CurfewLifecycleSupport.isVpnReconcileNeeded(requiredMode)
+        val isAlwaysOnConfigured = CurfewLifecycleSupport.isAlwaysOnUpdateNeeded(context, requiredMode, alwaysOnPkg, isLockdown)
         val wasBlockEnforced = CurfewConfig.isLastBlockEnforced(context)
         val recordedCurfewPackages = CurfewConfig.getTrackedSuspendedPackages(context)
 
@@ -170,7 +162,6 @@ internal object CurfewLifecycleHandler {
         if (policyState.failed) {
             if (CurfewEnforcer.isVpnTeardownAllowedOnReleaseFailSecure(
                     fetchPolicyFailed = policyState.policyFailed,
-                    instantKill = instantKill,
                     isVpnTeardownNeeded = isVpnTeardownNeeded,
                     isAlwaysOnConfigured = isAlwaysOnConfigured
                 )
@@ -218,11 +209,9 @@ internal object CurfewLifecycleHandler {
 
         Timber.tag(TAG).i("Enforcing block OFF: Releasing daytime apps and stores")
         var dnsRestoreSuccess = true
-        if (!instantKill) {
-            if (!CurfewVpnDnsBridge.reconcileNonBlackholeVpnAndDns(context, requiredMode, alwaysOnPkg, isLockdown)) {
-                overallSuccess = false
-                dnsRestoreSuccess = false
-            }
+        if (!CurfewVpnDnsBridge.reconcileNonBlackholeVpnAndDns(context, requiredMode, alwaysOnPkg, isLockdown)) {
+            overallSuccess = false
+            dnsRestoreSuccess = false
         }
         CurfewConfig.setDnsRestorePending(context, !dnsRestoreSuccess)
 

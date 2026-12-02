@@ -220,30 +220,25 @@ class TelemetryAndGatewayTest {
     fun testAiTelemetryReporter_splitVpnPolicyVsLiveStateFormatting() {
         val daytimeScheduled = AiTelemetryReporter.formatVpnStatusDisplay(
             isVpnBlackholePolicyEnabled = true,
-            isInstantInternetKillPolicyEnabled = false,
             liveVpnStateSummary = "INACTIVE"
         )
         assertTrue(daytimeScheduled.scheduledBlackholePolicyLabel.contains("ENABLED"))
         assertTrue(daytimeScheduled.scheduledBlackholePolicyLabel.contains("Curfew"))
-        assertTrue(daytimeScheduled.instantInternetKillPolicyLabel.contains("OFF"))
         assertTrue(daytimeScheduled.liveTunnelStateLabel.contains("INACTIVE"))
         assertFalse(daytimeScheduled.liveTunnelStateLabel.contains("ACTIVE ("))
 
         val daytimeDnsVpn = AiTelemetryReporter.formatVpnStatusDisplay(
             isVpnBlackholePolicyEnabled = true,
-            isInstantInternetKillPolicyEnabled = false,
             liveVpnStateSummary = "ACTIVE (DNS_FILTERING_ONLY)"
         )
         assertTrue(daytimeDnsVpn.liveTunnelStateLabel.contains("ACTIVE (DNS_FILTERING_ONLY)"))
 
-        val instantKillActive = AiTelemetryReporter.formatVpnStatusDisplay(
+        val disabledPolicy = AiTelemetryReporter.formatVpnStatusDisplay(
             isVpnBlackholePolicyEnabled = false,
-            isInstantInternetKillPolicyEnabled = true,
             liveVpnStateSummary = "ACTIVE (CURFEW_BLACKHOLE)"
         )
-        assertTrue(instantKillActive.scheduledBlackholePolicyLabel.contains("DISABLED"))
-        assertTrue(instantKillActive.instantInternetKillPolicyLabel.contains("ENABLED"))
-        assertTrue(instantKillActive.liveTunnelStateLabel.contains("ACTIVE (CURFEW_BLACKHOLE)"))
+        assertTrue(disabledPolicy.scheduledBlackholePolicyLabel.contains("DISABLED"))
+        assertTrue(disabledPolicy.liveTunnelStateLabel.contains("ACTIVE (CURFEW_BLACKHOLE)"))
     }
 
     @Test

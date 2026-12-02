@@ -223,7 +223,6 @@ internal object AlwaysOnVpnPolicyBridge {
         if (unaffiliatedBlocked && blockingHost != null) {
             val effectiveProfile = EffectiveRestrictionResolver.resolve(context)
             if (requiredMode == CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY &&
-                !effectiveProfile.isInstantInternetKillActive &&
                 !effectiveProfile.isBlockActive
             ) {
                 if (CurfewBlackholeVpnService.isServiceOrTunnelActive() &&

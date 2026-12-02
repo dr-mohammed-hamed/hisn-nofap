@@ -18,7 +18,7 @@ import java.util.Calendar
 
 /**
  * Resolves the active protection modes and computes the effective restriction profile
- * using Strictest-Wins intersection across Night Curfew, Active Fortress, and Instant Kill.
+ * using Strictest-Wins intersection across Night Curfew and Active Fortress.
  */
 object EffectiveRestrictionResolver {
 
@@ -95,7 +95,7 @@ object EffectiveRestrictionResolver {
         }
 
         val isBlockActive = activeLayers.isNotEmpty()
-        val shouldCutInternet = resolvedPolicy.isInstantInternetKillEnabled || activeLayers.any { it.cutInternet }
+        val shouldCutInternet = activeLayers.any { it.cutInternet }
 
         val resolvedAppPolicy = intersectAppPolicies(activeLayers, resolvedPolicy.customBlacklistPackages)
         val effectiveAllowedUserApps = (resolvedAppPolicy as? EffectiveAppPolicy.AllowList)?.allowedApps ?: emptySet()
@@ -103,7 +103,6 @@ object EffectiveRestrictionResolver {
 
         val effectiveVpnBypassPackages = when {
             !shouldCutInternet -> setOf(context.packageName)
-            resolvedPolicy.isInstantInternetKillEnabled -> setOf(context.packageName)
             else -> {
                 val cuttingLayers = activeLayers.filter { it.cutInternet }
                 if (cuttingLayers.isEmpty()) {
@@ -135,7 +134,6 @@ object EffectiveRestrictionResolver {
             effectiveVpnBypassPackages = effectiveVpnBypassPackages,
             isNightCurfewActive = snapshot.isNightCurfewActive,
             activeFortress = snapshot.activeFortress,
-            isInstantInternetKillActive = resolvedPolicy.isInstantInternetKillEnabled,
             signature = signature,
             appPolicy = resolvedAppPolicy,
             shouldRestrictAppStoresAndSearch = shouldRestrictAppStoresAndSearch
@@ -215,8 +213,7 @@ object EffectiveRestrictionResolver {
             isNightCurfewWindowActiveNow = isWindowActiveNow,
             isNightCurfewOverriddenForWindow = isOverridden,
             nightCurfewWindowEndWallMs = windowEndWallMs,
-            activeFortress = activeFortress,
-            isInstantInternetKillEnabled = resolvedPolicy.isInstantInternetKillEnabled
+            activeFortress = activeFortress
         )
     }
 

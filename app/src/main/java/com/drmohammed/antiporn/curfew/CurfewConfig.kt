@@ -71,7 +71,6 @@ object CurfewConfig {
     fun getCurfewEndMinute(context: Context): Int = readPolicyOrFallback(context, END_MINUTE) { it.curfewEndMinute }
     fun isCurfewEnabled(context: Context): Boolean = readPolicyOrFallback(context, false, isError = true) { it.isCurfewEnabled }
     fun isCurfewEnabledFailSecure(context: Context): Boolean = readPolicyOrFallback(context, true, isError = true) { it.isCurfewEnabled }
-    fun isInstantInternetKillEnabled(context: Context): Boolean = readPolicyOrFallback(context, false) { it.isInstantInternetKillEnabled }
     fun isWeekendCurfewEnabled(context: Context): Boolean = readPolicyOrFallback(context, false) { it.isWeekendCurfewEnabled }
     fun getWeekendCurfewStartHour(context: Context): Int = readPolicyOrFallback(context, START_HOUR) { it.weekendCurfewStartHour }
     fun getWeekendCurfewStartMinute(context: Context): Int = readPolicyOrFallback(context, START_MINUTE) { it.weekendCurfewStartMinute }

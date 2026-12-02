@@ -29,7 +29,7 @@ import java.util.Calendar
 import java.util.TimeZone
 
 /**
- * Unified Central Coordinator for all Curfew, Fortress, and Guardian Lockdown notifications.
+ * Unified Central Coordinator for all Curfew and Fortress notifications.
  * Enforces Clean Architecture Single-Source-of-Truth via [EffectiveRestrictionResolver].
  */
 object ProtectionNotificationCoordinator {
@@ -43,7 +43,6 @@ object ProtectionNotificationCoordinator {
     const val NOTIFICATION_ID_EVENTS = NotificationRegistry.EVENT_NAP_ENDED_ID
 
     sealed class ProtectionState {
-        data class GuardianLockdown(val isCurfewAlsoActive: Boolean, val activeFortressName: String?) : ProtectionState()
         data class FortressActive(val fortressName: String, val isEmergency: Boolean, val endWallMs: Long, val remainingMs: Long) : ProtectionState()
         data class CurfewActive(val endHour: Int, val endMinute: Int) : ProtectionState()
         data class AppsOnlyActive(val activeFortressName: String?, val endHour: Int, val endMinute: Int, val endWallMs: Long) : ProtectionState()
@@ -91,10 +90,6 @@ object ProtectionNotificationCoordinator {
         val fortressName = activeFortress?.resolveDisplayName(context)
 
         return when {
-            effective.isInstantInternetKillActive -> ProtectionState.GuardianLockdown(
-                isCurfewAlsoActive = effective.isNightCurfewActive,
-                activeFortressName = fortressName
-            )
             activeFortress != null -> {
                 if (effective.shouldCutInternet) {
                     ProtectionState.FortressActive(
@@ -155,21 +150,6 @@ object ProtectionNotificationCoordinator {
             .setSilent(true)
 
         when (state) {
-            is ProtectionState.GuardianLockdown -> {
-                val desc = when {
-                    state.activeFortressName != null ->
-                        context.getString(R.string.notif_guardian_lockdown_desc_fortress_format, state.activeFortressName)
-                    state.isCurfewAlsoActive ->
-                        context.getString(R.string.notif_guardian_lockdown_desc_curfew)
-                    else ->
-                        context.getString(R.string.notif_guardian_lockdown_desc)
-                }
-                builder.setContentTitle(context.getString(R.string.notif_guardian_lockdown_title))
-                    .setContentText(desc)
-                    .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
-                    .setSmallIcon(R.drawable.ic_shield_vpn)
-                    .setCategory(NotificationCompat.CATEGORY_STATUS)
-            }
             is ProtectionState.FortressActive -> {
                 val desc = context.getString(R.string.notif_fortress_active_desc_format, state.fortressName)
                 builder.setContentTitle(context.getString(R.string.notif_fortress_active_title))

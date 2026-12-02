@@ -116,8 +116,7 @@ class GuardianRemoteTeardownUiHelper {
                                     deactivationRequestedAt = requestedAt,
                                     deactivationUnlockAt = maxOf(1L, requestedAt - 60_000L),
                                     deactivationHasQr = false,
-                                    remoteTeardownRequestedAt = requestedAt,
-                                    isInstantInternetKillEnabled = false
+                                    remoteTeardownRequestedAt = requestedAt
                                 )
                                 onPolicyUpdated(updated)
                                 val resIntent = Intent().apply {

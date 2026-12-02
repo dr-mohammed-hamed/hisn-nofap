@@ -146,7 +146,7 @@ class PolicySanitizationTest {
     }
 
     @Test
-    fun `sanitizeSupervisedSelfPolicy allows other settings and instant internet kill when selfControlOtherSettingsAllowed and selfControlCurfewAllowed are true`() {
+    fun `sanitizeSupervisedSelfPolicy allows other settings when selfControlOtherSettingsAllowed is true`() {
         val current = DevicePolicyBundle.defaultPolicy().copy(
             isSupervised = true,
             guardianUid = "guardian-1",
@@ -156,16 +156,14 @@ class PolicySanitizationTest {
             isDateTimeLocked = false,
             isClearAppDataAllowed = true,
             isDualAppsAllowed = true,
-            timeZoneId = "Africa/Cairo",
-            isInstantInternetKillEnabled = false
+            timeZoneId = "Africa/Cairo"
         )
 
         val updated = current.copy(
             isDateTimeLocked = true,
             isClearAppDataAllowed = false,
             isDualAppsAllowed = false,
-            timeZoneId = "Asia/Riyadh",
-            isInstantInternetKillEnabled = true
+            timeZoneId = "Asia/Riyadh"
         )
 
         val sanitized = repository.sanitizeSupervisedSelfPolicy(updated, current)
@@ -174,11 +172,10 @@ class PolicySanitizationTest {
         assertFalse(sanitized.isClearAppDataAllowed)
         assertFalse(sanitized.isDualAppsAllowed)
         assertEquals("Asia/Riyadh", sanitized.timeZoneId)
-        assertTrue(sanitized.isInstantInternetKillEnabled)
     }
 
     @Test
-    fun `sanitizeSupervisedSelfPolicy preserves other settings and instant internet kill when selfControlOtherSettingsAllowed is false`() {
+    fun `sanitizeSupervisedSelfPolicy preserves other settings when selfControlOtherSettingsAllowed is false`() {
         val current = DevicePolicyBundle.defaultPolicy().copy(
             isSupervised = true,
             guardianUid = "guardian-1",
@@ -188,16 +185,14 @@ class PolicySanitizationTest {
             isDateTimeLocked = true,
             isClearAppDataAllowed = false,
             isDualAppsAllowed = false,
-            timeZoneId = "Asia/Riyadh",
-            isInstantInternetKillEnabled = true
+            timeZoneId = "Asia/Riyadh"
         )
 
         val tampered = current.copy(
             isDateTimeLocked = false,
             isClearAppDataAllowed = true,
             isDualAppsAllowed = true,
-            timeZoneId = "Africa/Cairo",
-            isInstantInternetKillEnabled = false
+            timeZoneId = "Africa/Cairo"
         )
 
         val sanitized = repository.sanitizeSupervisedSelfPolicy(tampered, current)
@@ -206,11 +201,10 @@ class PolicySanitizationTest {
         assertFalse(sanitized.isClearAppDataAllowed)
         assertFalse(sanitized.isDualAppsAllowed)
         assertEquals("Asia/Riyadh", sanitized.timeZoneId)
-        assertTrue(sanitized.isInstantInternetKillEnabled)
     }
 
     @Test
-    fun `sanitizeSupervisedSelfPolicy preserves instant internet kill when selfControlCurfewAllowed is false even if selfControlOtherSettingsAllowed is true`() {
+    fun `sanitizeSupervisedSelfPolicy allows other settings when selfControlOtherSettingsAllowed is true even if selfControlCurfewAllowed is false`() {
         val current = DevicePolicyBundle.defaultPolicy().copy(
             isSupervised = true,
             guardianUid = "guardian-1",
@@ -220,16 +214,14 @@ class PolicySanitizationTest {
             isDateTimeLocked = false,
             isClearAppDataAllowed = true,
             isDualAppsAllowed = true,
-            timeZoneId = "Africa/Cairo",
-            isInstantInternetKillEnabled = true
+            timeZoneId = "Africa/Cairo"
         )
 
         val updated = current.copy(
             isDateTimeLocked = true,
             isClearAppDataAllowed = false,
             isDualAppsAllowed = false,
-            timeZoneId = "Asia/Dubai",
-            isInstantInternetKillEnabled = false
+            timeZoneId = "Asia/Dubai"
         )
 
         val sanitized = repository.sanitizeSupervisedSelfPolicy(updated, current)
@@ -238,7 +230,6 @@ class PolicySanitizationTest {
         assertFalse(sanitized.isClearAppDataAllowed)
         assertFalse(sanitized.isDualAppsAllowed)
         assertEquals("Asia/Dubai", sanitized.timeZoneId)
-        assertTrue(sanitized.isInstantInternetKillEnabled)
     }
 
     @Test
@@ -253,8 +244,7 @@ class PolicySanitizationTest {
             isDateTimeLocked = true,
             isClearAppDataAllowed = false,
             isDualAppsAllowed = false,
-            timeZoneId = "Asia/Riyadh",
-            isInstantInternetKillEnabled = true
+            timeZoneId = "Asia/Riyadh"
         )
         repository.updateLocalPolicyWithoutEnforcing(initial)
 
@@ -264,8 +254,7 @@ class PolicySanitizationTest {
                 isDateTimeLocked = false,
                 isClearAppDataAllowed = true,
                 isDualAppsAllowed = true,
-                timeZoneId = "Africa/Cairo",
-                isInstantInternetKillEnabled = false
+                timeZoneId = "Africa/Cairo"
             )
         }
 
@@ -275,7 +264,6 @@ class PolicySanitizationTest {
         assertFalse(saved.isClearAppDataAllowed)
         assertFalse(saved.isDualAppsAllowed)
         assertEquals("Asia/Riyadh", saved.timeZoneId)
-        assertTrue(saved.isInstantInternetKillEnabled)
     }
 
     @Test

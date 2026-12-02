@@ -30,7 +30,6 @@ object AiTelemetryReporter {
 
     internal data class VpnStatusDisplay(
         val scheduledBlackholePolicyLabel: String,
-        val instantInternetKillPolicyLabel: String,
         val liveTunnelStateLabel: String
     )
 
@@ -53,18 +52,12 @@ object AiTelemetryReporter {
 
     internal fun formatVpnStatusDisplay(
         isVpnBlackholePolicyEnabled: Boolean,
-        isInstantInternetKillPolicyEnabled: Boolean,
         liveVpnStateSummary: String
     ): VpnStatusDisplay {
         val scheduledLabel = if (isVpnBlackholePolicyEnabled) {
             "[ENABLED] (Scheduled during Curfew)"
         } else {
             "[DISABLED]"
-        }
-        val instantKillLabel = if (isInstantInternetKillPolicyEnabled) {
-            "[ENABLED] (Immediate)"
-        } else {
-            "[OFF]"
         }
         val liveLabel = if (liveVpnStateSummary.startsWith("ACTIVE")) {
             "[ON] $liveVpnStateSummary"
@@ -73,7 +66,6 @@ object AiTelemetryReporter {
         }
         return VpnStatusDisplay(
             scheduledBlackholePolicyLabel = scheduledLabel,
-            instantInternetKillPolicyLabel = instantKillLabel,
             liveTunnelStateLabel = liveLabel
         )
     }
@@ -185,13 +177,6 @@ object AiTelemetryReporter {
             currentPolicy?.isVpnBlackholeEnabled ?: false
         }
 
-        val isInstantKillPolicy = try {
-            CurfewConfig.isInstantInternetKillEnabled(appContext)
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed reading Instant Internet Kill flag for telemetry report", e)
-            currentPolicy?.isInstantInternetKillEnabled ?: false
-        }
-
         val liveVpnState = try {
             CurfewBlackholeVpnService.getLiveStateSummary()
         } catch (e: Exception) {
@@ -201,7 +186,6 @@ object AiTelemetryReporter {
 
         val vpnStatus = formatVpnStatusDisplay(
             isVpnBlackholePolicyEnabled = isVpnBlackholePolicy,
-            isInstantInternetKillPolicyEnabled = isInstantKillPolicy,
             liveVpnStateSummary = liveVpnState
         )
 
@@ -291,7 +275,6 @@ object AiTelemetryReporter {
             sb.appendLine("| **Guardian Identity** | `${sanitizeMarkdownCell(maskIdentifier(currentPolicy.guardianName))} (${sanitizeMarkdownCell(maskIdentifier(currentPolicy.guardianUid))})` |")
             sb.appendLine("| **Self-Control Allowed** | `${if (currentPolicy.isSelfControlAllowed) "[YES]" else "[LOCKED] LOCKED BY GUARDIAN"}` |")
             sb.appendLine("| **VPN Blackhole Policy (Curfew)** | `${sanitizeMarkdownCell(vpnStatus.scheduledBlackholePolicyLabel)}` |")
-            sb.appendLine("| **Instant Internet Kill Policy** | `${sanitizeMarkdownCell(vpnStatus.instantInternetKillPolicyLabel)}` |")
             sb.appendLine("| **Live VPN Service / Tunnel State** | `${sanitizeMarkdownCell(vpnStatus.liveTunnelStateLabel)}` |")
             sb.appendLine("| **Full System Filtering** | `${if (currentPolicy.isFullSystemFilteringEnabled) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **Ad Blocking Active** | `${if (currentPolicy.isAdBlockingEnabled) "[YES]" else "[NO]"}` |")
@@ -337,7 +320,6 @@ object AiTelemetryReporter {
         } else {
             sb.appendLine("[WARN] *Unable to load current device policy from SQLite (READ_ERROR).*")
             sb.appendLine("- **VPN Blackhole Policy (Curfew):** `${sanitizeMarkdownCell(vpnStatus.scheduledBlackholePolicyLabel)}`")
-            sb.appendLine("- **Instant Internet Kill Policy:** `${sanitizeMarkdownCell(vpnStatus.instantInternetKillPolicyLabel)}`")
             sb.appendLine("- **Live VPN Service / Tunnel State:** `${sanitizeMarkdownCell(vpnStatus.liveTunnelStateLabel)}`")
         }
         sb.appendLine()

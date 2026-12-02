@@ -165,7 +165,7 @@ service cloud.firestore {
               request.resource.data.get('curfewEndHour', null) == resource.data.get('curfewEndHour', null) &&
               request.resource.data.get('curfewEndMinute', null) == resource.data.get('curfewEndMinute', null) &&
               request.resource.data.get('isCurfewEnabled', null) == resource.data.get('isCurfewEnabled', null) &&
-              request.resource.data.get('isInstantInternetKillEnabled', false) == resource.data.get('isInstantInternetKillEnabled', false) &&
+              request.resource.data.get('isInstantInternetKillEnabled', false) == false &&
               request.resource.data.get('isWeekendCurfewEnabled', null) == resource.data.get('isWeekendCurfewEnabled', null) &&
               request.resource.data.get('weekendCurfewStartHour', null) == resource.data.get('weekendCurfewStartHour', null) &&
               request.resource.data.get('weekendCurfewStartMinute', null) == resource.data.get('weekendCurfewStartMinute', null) &&
@@ -261,7 +261,7 @@ service cloud.firestore {
               request.resource.data.get('isDateTimeLocked', false) == resource.data.get('isDateTimeLocked', false) &&
               request.resource.data.get('isClearAppDataAllowed', true) == resource.data.get('isClearAppDataAllowed', true) &&
               request.resource.data.get('isDualAppsAllowed', true) == resource.data.get('isDualAppsAllowed', true) &&
-              request.resource.data.get('isInstantInternetKillEnabled', false) == resource.data.get('isInstantInternetKillEnabled', false)
+              request.resource.data.get('isInstantInternetKillEnabled', false) == false
             )
           ) &&
           request.resource.data.get('remoteModeUnlockTarget', null) == resource.data.get('remoteModeUnlockTarget', null) &&

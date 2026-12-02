@@ -16,7 +16,6 @@ data class DevicePolicyBundle(
     val curfewStartHour: Int = com.drmohammed.antiporn.curfew.CurfewConfig.START_HOUR, val curfewStartMinute: Int = com.drmohammed.antiporn.curfew.CurfewConfig.START_MINUTE,
     val curfewEndHour: Int = com.drmohammed.antiporn.curfew.CurfewConfig.END_HOUR, val curfewEndMinute: Int = com.drmohammed.antiporn.curfew.CurfewConfig.END_MINUTE,
     val isCurfewEnabled: Boolean = false,
-    val isInstantInternetKillEnabled: Boolean = false,
     val isWeekendCurfewEnabled: Boolean = false,
     val weekendCurfewStartHour: Int = com.drmohammed.antiporn.curfew.CurfewConfig.START_HOUR, val weekendCurfewStartMinute: Int = com.drmohammed.antiporn.curfew.CurfewConfig.START_MINUTE,
     val weekendCurfewEndHour: Int = com.drmohammed.antiporn.curfew.CurfewConfig.END_HOUR, val weekendCurfewEndMinute: Int = com.drmohammed.antiporn.curfew.CurfewConfig.END_MINUTE,
@@ -133,7 +132,8 @@ data class DevicePolicyBundle(
             "curfewEndHour" to curfewEndHour,
             "curfewEndMinute" to curfewEndMinute,
             "isCurfewEnabled" to isCurfewEnabled,
-            "isInstantInternetKillEnabled" to isInstantInternetKillEnabled,
+            // Emitted as false for one release cycle to clear any legacy supervised wards
+            "isInstantInternetKillEnabled" to false,
             "isWeekendCurfewEnabled" to isWeekendCurfewEnabled,
             "weekendCurfewStartHour" to weekendCurfewStartHour,
             "weekendCurfewStartMinute" to weekendCurfewStartMinute,
@@ -210,7 +210,6 @@ data class DevicePolicyBundle(
         json.put("curfewStartHour", curfewStartHour); json.put("curfewStartMinute", curfewStartMinute)
         json.put("curfewEndHour", curfewEndHour); json.put("curfewEndMinute", curfewEndMinute)
         json.put("isCurfewEnabled", isCurfewEnabled)
-        json.put("isInstantInternetKillEnabled", isInstantInternetKillEnabled)
         json.put("isWeekendCurfewEnabled", isWeekendCurfewEnabled)
         json.put("weekendCurfewStartHour", weekendCurfewStartHour); json.put("weekendCurfewStartMinute", weekendCurfewStartMinute)
         json.put("weekendCurfewEndHour", weekendCurfewEndHour); json.put("weekendCurfewEndMinute", weekendCurfewEndMinute)
@@ -378,7 +377,6 @@ data class DevicePolicyBundle(
             val endHour = ((map["curfewEndHour"] as? Number)?.toInt() ?: com.drmohammed.antiporn.curfew.CurfewConfig.END_HOUR).coerceIn(0, 23)
             val endMin = ((map["curfewEndMinute"] as? Number)?.toInt() ?: com.drmohammed.antiporn.curfew.CurfewConfig.END_MINUTE).coerceIn(0, 59)
             val isCurfew = (map["isCurfewEnabled"] as? Boolean) ?: false
-            val isInstantKill = (map["isInstantInternetKillEnabled"] as? Boolean) ?: false
             val isWeekendCurfew = (map["isWeekendCurfewEnabled"] as? Boolean) ?: false
             val wkStartHour = ((map["weekendCurfewStartHour"] as? Number)?.toInt() ?: com.drmohammed.antiporn.curfew.CurfewConfig.START_HOUR).coerceIn(0, 23)
             val wkStartMin = ((map["weekendCurfewStartMinute"] as? Number)?.toInt() ?: com.drmohammed.antiporn.curfew.CurfewConfig.START_MINUTE).coerceIn(0, 59)
@@ -487,7 +485,6 @@ data class DevicePolicyBundle(
                 curfewStartHour = startHour, curfewStartMinute = startMin,
                 curfewEndHour = endHour, curfewEndMinute = endMin,
                 isCurfewEnabled = isCurfew,
-                isInstantInternetKillEnabled = isInstantKill,
                 isWeekendCurfewEnabled = isWeekendCurfew,
                 weekendCurfewStartHour = wkStartHour, weekendCurfewStartMinute = wkStartMin,
                 weekendCurfewEndHour = wkEndHour, weekendCurfewEndMinute = wkEndMin,
@@ -694,7 +691,6 @@ data class DevicePolicyBundle(
                     curfewEndHour = json.optInt("curfewEndHour", com.drmohammed.antiporn.curfew.CurfewConfig.END_HOUR).coerceIn(0, 23),
                     curfewEndMinute = json.optInt("curfewEndMinute", com.drmohammed.antiporn.curfew.CurfewConfig.END_MINUTE).coerceIn(0, 59),
                     isCurfewEnabled = json.optBoolean("isCurfewEnabled", false),
-                    isInstantInternetKillEnabled = json.optBoolean("isInstantInternetKillEnabled", false),
                     isWeekendCurfewEnabled = json.optBoolean("isWeekendCurfewEnabled", false),
                     weekendCurfewStartHour = json.optInt("weekendCurfewStartHour", com.drmohammed.antiporn.curfew.CurfewConfig.START_HOUR).coerceIn(0, 23),
                     weekendCurfewStartMinute = json.optInt("weekendCurfewStartMinute", com.drmohammed.antiporn.curfew.CurfewConfig.START_MINUTE).coerceIn(0, 59),

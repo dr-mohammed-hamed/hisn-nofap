@@ -18,7 +18,6 @@ class DevicePolicyBundleTest {
         assertEquals(7, policy.curfewEndHour)
         assertEquals(0, policy.curfewEndMinute)
         assertFalse(policy.isCurfewEnabled)
-        assertFalse(policy.isInstantInternetKillEnabled)
         assertFalse(policy.isWeekendCurfewEnabled)
         assertEquals(20, policy.weekendCurfewStartHour)
         assertEquals(0, policy.weekendCurfewStartMinute)
@@ -59,7 +58,6 @@ class DevicePolicyBundleTest {
             curfewEndHour = 6,
             curfewEndMinute = 30,
             isCurfewEnabled = true,
-            isInstantInternetKillEnabled = true,
             isWeekendCurfewEnabled = true,
             weekendCurfewStartHour = 23,
             weekendCurfewStartMinute = 45,
@@ -100,6 +98,7 @@ class DevicePolicyBundleTest {
         )
 
         val map = original.toMap()
+        assertEquals(false, map["isInstantInternetKillEnabled"])
         val restored = DevicePolicyBundle.fromMap(map)
 
         assertEquals(original.curfewStartHour, restored.curfewStartHour)
@@ -107,7 +106,6 @@ class DevicePolicyBundleTest {
         assertEquals(original.curfewEndHour, restored.curfewEndHour)
         assertEquals(original.curfewEndMinute, restored.curfewEndMinute)
         assertEquals(original.isCurfewEnabled, restored.isCurfewEnabled)
-        assertEquals(original.isInstantInternetKillEnabled, restored.isInstantInternetKillEnabled)
         assertEquals(original.isWeekendCurfewEnabled, restored.isWeekendCurfewEnabled)
         assertEquals(original.weekendCurfewStartHour, restored.weekendCurfewStartHour)
         assertEquals(original.weekendCurfewStartMinute, restored.weekendCurfewStartMinute)
@@ -155,7 +153,6 @@ class DevicePolicyBundleTest {
             curfewEndHour = 8,
             curfewEndMinute = 0,
             isCurfewEnabled = false,
-            isInstantInternetKillEnabled = true,
             isWeekendCurfewEnabled = true,
             weekendCurfewStartHour = 22,
             weekendCurfewStartMinute = 30,
@@ -203,7 +200,6 @@ class DevicePolicyBundleTest {
         assertEquals(original.curfewEndHour, restored.curfewEndHour)
         assertEquals(original.curfewEndMinute, restored.curfewEndMinute)
         assertEquals(original.isCurfewEnabled, restored.isCurfewEnabled)
-        assertEquals(original.isInstantInternetKillEnabled, restored.isInstantInternetKillEnabled)
         assertEquals(original.isWeekendCurfewEnabled, restored.isWeekendCurfewEnabled)
         assertEquals(original.weekendCurfewStartHour, restored.weekendCurfewStartHour)
         assertEquals(original.weekendCurfewStartMinute, restored.weekendCurfewStartMinute)

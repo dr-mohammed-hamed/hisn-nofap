@@ -54,17 +54,6 @@ class ProtectionNotificationCoordinatorTest {
     }
 
     @Test
-    fun testStateHierarchy_GuardianLockdown_HasHighestPriority() {
-        // State 1: Guardian Lockdown active while Curfew and Fortress are also active
-        val state = ProtectionNotificationCoordinator.ProtectionState.GuardianLockdown(
-            isCurfewAlsoActive = true,
-            activeFortressName = "Study Fortress"
-        )
-        assertTrue(state.isCurfewAlsoActive)
-        assertEquals("Study Fortress", state.activeFortressName)
-    }
-
-    @Test
     fun testStateHierarchy_FortressActive_HasChronometerData() {
         val endWall = 1_700_000_000_000L
         val remaining = 1_800_000L
@@ -177,21 +166,6 @@ class ProtectionNotificationCoordinatorTest {
         // Oreo+ and unbound
         setDeviceAdminBound(false)
         assertFalse(CurfewVpnStateCoordinator.canRunDnsVpnSilently(context, sdkInt = Build.VERSION_CODES.O))
-    }
-
-    @Test
-    fun testCanRunDnsVpnSilently_returnsFalseDuringGuardianLockdown() {
-        val prefs = InMemorySharedPreferences()
-        prefs.edit().putBoolean("instant_internet_kill", true).apply()
-        val context = object : ContextWrapper(null) {
-            override fun getApplicationContext(): Context = this
-            override fun getPackageName(): String = "com.drmohammed.antiporn"
-            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
-            override fun getSystemService(name: String): Any? = null
-        }
-        setDeviceAdminBound(true)
-        assertFalse(CurfewVpnStateCoordinator.canRunDnsVpnSilently(context, sdkInt = Build.VERSION_CODES.O))
-        setDeviceAdminBound(false)
     }
 
     @Test

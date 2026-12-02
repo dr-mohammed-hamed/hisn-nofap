@@ -41,17 +41,10 @@ object CurfewShield : ProtectionShield {
             CurfewScheduler.scheduleNextAlarms(context)
             val synced = CurfewEnforcer.syncBlockState(context)
             if (!synced) {
-                val msgRes = if (!CurfewConfig.isCurfewEnabled(context) &&
-                    CurfewConfig.isInstantInternetKillEnabled(context)
-                ) {
-                    R.string.card_instant_kill_pending
-                } else {
-                    R.string.card_curfew_pending
-                }
                 return ShieldResult(
                     shieldId = id,
                     success = false,
-                    message = context.getString(msgRes)
+                    message = context.getString(R.string.card_curfew_pending)
                 )
             }
             val isActive = CurfewEnforcer.isEffectiveBlockActive(context)
@@ -115,32 +108,16 @@ object CurfewShield : ProtectionShield {
                     ShieldStatus.Active(context.getString(R.string.card_curfew_active_desc))
                 }
             } else {
-                val isInstantKill = CurfewConfig.isInstantInternetKillEnabled(context)
                 val isCurfewEnabled = CurfewConfig.isCurfewEnabled(context)
-                val isInstantVpnEnforced = if (isInstantKill) {
-                    CurfewVpnDnsBridge.isBlackholeVpnLockdownEnforced(context, dpm, admin)
-                } else {
-                    false
-                }
-                val isLockdownLingering = if (!isInstantKill) {
-                    CurfewVpnDnsBridge.isLingeringVpnLockdownPresent(context, dpm, admin)
-                } else {
-                    false
-                }
+                val isLockdownLingering = CurfewVpnDnsBridge.isLingeringVpnLockdownPresent(context, dpm, admin)
 
                 val outcome = resolveInactiveOutcome(
                     isCurfewEnabled = isCurfewEnabled,
-                    isInstantKillEnabled = isInstantKill,
-                    isInstantVpnEnforced = isInstantVpnEnforced,
                     isLockdownLingering = isLockdownLingering
                 )
 
                 if (outcome.needsEnforcement) {
-                    if (isInstantKill) {
-                        Log.w(TAG, "Instant Internet Kill is enabled while curfew is inactive, but Blackhole VPN lockdown is unverified!")
-                    } else {
-                        Log.w(TAG, "Curfew is inactive but Blackhole VPN lockdown is still active!")
-                    }
+                    Log.w(TAG, "Curfew is inactive but Blackhole VPN lockdown is still active!")
                     ShieldStatus.NeedsEnforcement(context.getString(outcome.messageResId))
                 } else {
                     ShieldStatus.Active(context.getString(outcome.messageResId))
@@ -159,28 +136,17 @@ object CurfewShield : ProtectionShield {
 
     internal fun resolveInactiveOutcome(
         isCurfewEnabled: Boolean,
-        isInstantKillEnabled: Boolean,
-        isInstantVpnEnforced: Boolean,
         isLockdownLingering: Boolean
     ): InactiveCurfewOutcome {
-        val needsEnforcement = if (isInstantKillEnabled) {
-            !isInstantVpnEnforced
-        } else {
-            isLockdownLingering
-        }
+        val needsEnforcement = isLockdownLingering
         val activeDescResId = if (!isCurfewEnabled) {
             R.string.card_curfew_off_optional_desc
         } else {
             R.string.card_curfew_scheduled_desc
         }
-        val pendingDescResId = if (isInstantKillEnabled && !isCurfewEnabled) {
-            R.string.card_instant_kill_pending
-        } else {
-            R.string.card_curfew_pending
-        }
         return InactiveCurfewOutcome(
             needsEnforcement = needsEnforcement,
-            messageResId = if (needsEnforcement) pendingDescResId else activeDescResId
+            messageResId = if (needsEnforcement) R.string.card_curfew_pending else activeDescResId
         )
     }
 }

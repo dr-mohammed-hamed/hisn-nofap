@@ -298,11 +298,6 @@
     <string name="info_quiet_channel_name">تحديثات صامتة</string>
     <string name="info_quiet_channel_desc">إشعارات معلوماتية صامتة بدون صوت أو اهتزاز</string>
 
-    <string name="notif_guardian_lockdown_title">تم حظر الإنترنت بالكامل من المشرف</string>
-    <string name="notif_guardian_lockdown_desc">قام المشرف بعزل بيانات الإنترنت عن الجهاز. المكالمات وSMS تعمل بشكل طبيعي.</string>
-    <string name="notif_guardian_lockdown_desc_curfew">حظر المشرف نشط (بالتزامن مع الحظر الليلي). المكالمات وSMS تعمل بشكل طبيعي.</string>
-    <string name="notif_guardian_lockdown_desc_nap">حظر المشرف نشط (بالتزامن مع وضع القيلولة). المكالمات وSMS تعمل بشكل طبيعي.</string>
-
     <string name="notif_nap_active_title">وضع القيلولة قيد التشغيل</string>
     <string name="notif_nap_active_desc">تم عزل الإنترنت وتجميد التطبيقات لحفظ وقتك وتركيزك.</string>
     <string name="notif_action_extend_nap">تمديد 60 دقيقة</string>
@@ -610,10 +605,6 @@
     <string name="timezone_auto_detect_failed">تعذر الكشف التلقائي، تم استخدام توقيت القاهرة (الافتراضي)</string>
     <string name="section_timing_and_security_title">إعدادات التوقيت والأمان</string>
     <string name="date_time_lock_standalone_desc">قفل شاشة ضبط الوقت في إعدادات هاتف أندرويد لمنع التلاعب بساعات الحظر</string>
-
-    <string name="guardian_instant_internet_kill_title">قطع الإنترنت اللحظي (24/7)</string>
-
-    <string name="guardian_instant_internet_kill_desc">قطع بيانات الإنترنت فوراً عن هاتف الصديق في أي وقت طوال اليوم بنقرة واحدة</string>
 
     <string name="guardian_mode_vpn_blackhole_desc">قطع الإنترنت تلقائياً أثناء ساعات الحظر الليلي فقط</string>
 
@@ -1428,9 +1419,6 @@
     <string name="desc_allow_apps_data_clearing">يتيح مسح بيانات التطبيقات الأخرى وإدارتها، بينما يظل تطبيق حصن محمياً دائماً</string>
     <string name="switch_allow_dual_apps">السماح بالتطبيقات المزدوجة (شاومي)</string>
     <string name="desc_allow_dual_apps">مفعّل افتراضياً. عند إغلاقه يتم تعطيل ميزة التطبيقات المزدوجة (Dual Apps) والواجهة الثانية في هواتف شاومي لمنع تجاوز حجب المواقع عبر متصفح مستنسخ.</string>
-    <string name="switch_total_internet_kill">قطع الإنترنت بالكامل عن الجهاز</string>
-    <string name="dialog_total_internet_kill_title">تنبيه شديد: قطع الإنترنت بالكامل</string>
-    <string name="dialog_total_internet_kill_message">سيتم قطع الإنترنت نهائياً عن الهاتف (بيانات الهاتف والواي فاي) ولن يعود الإنترنت حتى تقوم بإلغاء تفعيل هذا الخيار من نفس هذه الشاشة. هل أنت متأكد؟</string>
 
     <!-- App Manager Additions -->
     <string name="switch_freeze_new_installs">تجميد التطبيقات الجديدة تلقائياً</string>
@@ -1455,7 +1443,6 @@
 
     <!-- Audit Hardening & Resilience Additions -->
     <string name="qr_emergency_trusted_time_required">يلزم التحقق من التوقيت المعتمد قبل بدء مهلة فتح الطوارئ. اتصل بالإنترنت وحاول مرة أخرى.</string>
-    <string name="card_instant_kill_pending">تم تفعيل قطع الإنترنت الفوري، لكن عزل الـ VPN يحتاج لتأكيد التطبيق.</string>
     <string name="error_evaluating_protection">تعذر فحص حالة الحماية</string>
     <string name="badge_count_overflow">99+</string>
     <string name="toast_curfew_invalid_same_start_end">لا يمكن أن يتطابق وقت بداية الحظر مع وقت نهايته.</string>
@@ -1852,7 +1839,6 @@
     <string name="notif_fortress_ended_desc_curfew_still_active">انتهى الحصن، لكن الحظر لا يزال نشطاً على جهازك.</string>
     <string name="notif_action_extend_fortress">تمديد الحصن</string>
     <string name="notif_apps_suspended_fortress_desc_format">حصن «%1$s» نشط: التطبيقات المشتتة معطلة مؤقتاً.</string>
-    <string name="notif_guardian_lockdown_desc_fortress_format">حظر المشرف نشط (بالتزامن مع حصن «%1$s»). المكالمات وSMS تعمل بشكل طبيعي.</string>
 
     <!-- Fortresses UI (Phase 3) -->
     <string name="curfew_picker_desc_run_only">حدد التطبيقات التي يُسمح بفتحها فقط أثناء التقييد (بدون إنترنت)</string>

@@ -182,12 +182,11 @@ internal object CurfewLifecycleSupport {
     }
 
     fun isVpnReconcileNeeded(
-        instantKill: Boolean,
         requiredMode: CurfewBlackholeVpnService.VpnMode,
         isServiceOrTunnelActive: Boolean = CurfewBlackholeVpnService.isServiceOrTunnelActive(),
         currentMode: CurfewBlackholeVpnService.VpnMode = CurfewBlackholeVpnService.currentMode
     ): Boolean {
-        if (instantKill || !isServiceOrTunnelActive) return false
+        if (!isServiceOrTunnelActive) return false
         return when (requiredMode) {
             CurfewBlackholeVpnService.VpnMode.IDLE -> true
             CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY ->
@@ -198,12 +197,10 @@ internal object CurfewLifecycleSupport {
 
     fun isAlwaysOnUpdateNeeded(
         context: Context,
-        instantKill: Boolean,
         requiredMode: CurfewBlackholeVpnService.VpnMode,
         alwaysOnPkg: String?,
         isLockdown: Boolean
     ): Boolean {
-        if (instantKill) return false
         val targetPkg = CurfewVpnDnsBridge.resolveTargetAlwaysOnPackage(context, requiredMode)
         return when (requiredMode) {
             CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY ->

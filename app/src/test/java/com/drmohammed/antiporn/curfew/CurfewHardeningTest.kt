@@ -523,7 +523,6 @@ class CurfewHardeningTest {
         assertFalse(
             "Daytime DNS_FILTERING_ONLY without active tunnel must not trigger curfew release reconcile",
             CurfewLifecycleSupport.isVpnReconcileNeeded(
-                instantKill = false,
                 requiredMode = CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY,
                 isServiceOrTunnelActive = false,
                 currentMode = CurfewBlackholeVpnService.VpnMode.IDLE
@@ -532,7 +531,6 @@ class CurfewHardeningTest {
         assertFalse(
             "Already running daytime DNS_FILTERING_ONLY must not trigger release reconcile",
             CurfewLifecycleSupport.isVpnReconcileNeeded(
-                instantKill = false,
                 requiredMode = CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY,
                 isServiceOrTunnelActive = true,
                 currentMode = CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY
@@ -541,7 +539,6 @@ class CurfewHardeningTest {
         assertTrue(
             "Active CURFEW_BLACKHOLE must trigger release reconcile when downgrading to DNS_FILTERING_ONLY",
             CurfewLifecycleSupport.isVpnReconcileNeeded(
-                instantKill = false,
                 requiredMode = CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY,
                 isServiceOrTunnelActive = true,
                 currentMode = CurfewBlackholeVpnService.VpnMode.CURFEW_BLACKHOLE
@@ -550,7 +547,6 @@ class CurfewHardeningTest {
         assertTrue(
             "Active tunnel must trigger release reconcile when requiredMode is IDLE",
             CurfewLifecycleSupport.isVpnReconcileNeeded(
-                instantKill = false,
                 requiredMode = CurfewBlackholeVpnService.VpnMode.IDLE,
                 isServiceOrTunnelActive = true,
                 currentMode = CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY
@@ -559,19 +555,9 @@ class CurfewHardeningTest {
         assertFalse(
             "Inactive tunnel with requiredMode=IDLE needs no reconcile",
             CurfewLifecycleSupport.isVpnReconcileNeeded(
-                instantKill = false,
                 requiredMode = CurfewBlackholeVpnService.VpnMode.IDLE,
                 isServiceOrTunnelActive = false,
                 currentMode = CurfewBlackholeVpnService.VpnMode.IDLE
-            )
-        )
-        assertFalse(
-            "Instant kill active must skip release reconcile",
-            CurfewLifecycleSupport.isVpnReconcileNeeded(
-                instantKill = true,
-                requiredMode = CurfewBlackholeVpnService.VpnMode.IDLE,
-                isServiceOrTunnelActive = true,
-                currentMode = CurfewBlackholeVpnService.VpnMode.CURFEW_BLACKHOLE
             )
         )
     }

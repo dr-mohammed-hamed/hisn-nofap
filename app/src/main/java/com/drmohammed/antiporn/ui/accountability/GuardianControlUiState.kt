@@ -27,7 +27,6 @@ data class GuardianControlUiState(
     val isWeekendCurfewEnabled: Boolean = false,
     val isSelfControlAllowed: Boolean = true,
     val isVpnBlackholeEnabled: Boolean = CurfewConfig.DEFAULT_VPN_BLACKHOLE_ENABLED,
-    val isInstantInternetKillEnabled: Boolean = false,
     val isIncognitoBlocked: Boolean = true,
     val lockNewInstallsUntilApproved: Boolean = false,
     val isDateTimeLocked: Boolean = false,
@@ -69,7 +68,6 @@ data class GuardianControlUiState(
                     isWeekendCurfewEnabled != initial.isWeekendCurfewEnabled ||
                     isSelfControlAllowed != initial.isSelfControlAllowed ||
                     isVpnBlackholeEnabled != initial.isVpnBlackholeEnabled ||
-                    isInstantInternetKillEnabled != initial.isInstantInternetKillEnabled ||
                     isIncognitoBlocked != initial.isIncognitoBlocked ||
                     lockNewInstallsUntilApproved != initial.lockNewInstallsUntilApproved ||
                     isDateTimeLocked != initial.isDateTimeLocked ||

@@ -365,11 +365,6 @@ class SelfControlViewModel(
                 curfewEndHour = pick(latest.curfewEndHour, baseline.curfewEndHour, draft.curfewEndHour),
                 curfewEndMinute = pick(latest.curfewEndMinute, baseline.curfewEndMinute, draft.curfewEndMinute),
                 isCurfewEnabled = pick(latest.isCurfewEnabled, baseline.isCurfewEnabled, draft.isCurfewEnabled),
-                isInstantInternetKillEnabled = pick(
-                    latest.isInstantInternetKillEnabled,
-                    baseline.isInstantInternetKillEnabled,
-                    draft.isInstantInternetKillEnabled
-                ),
                 isWeekendCurfewEnabled = pick(
                     latest.isWeekendCurfewEnabled,
                     baseline.isWeekendCurfewEnabled,

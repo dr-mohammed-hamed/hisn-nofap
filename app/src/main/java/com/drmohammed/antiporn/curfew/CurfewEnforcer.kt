@@ -270,10 +270,9 @@ object CurfewEnforcer {
 
     internal fun isVpnTeardownAllowedOnReleaseFailSecure(
         fetchPolicyFailed: Boolean,
-        instantKill: Boolean,
         isVpnTeardownNeeded: Boolean,
         isAlwaysOnConfigured: Boolean
-    ): Boolean = !fetchPolicyFailed && !instantKill && (isVpnTeardownNeeded || isAlwaysOnConfigured)
+    ): Boolean = !fetchPolicyFailed && (isVpnTeardownNeeded || isAlwaysOnConfigured)
 
     internal fun shouldExecuteReleaseCleanup(
         isVpnTeardownNeeded: Boolean,

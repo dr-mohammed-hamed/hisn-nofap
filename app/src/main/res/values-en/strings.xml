@@ -33,11 +33,6 @@
     <string name="info_quiet_channel_name">Quiet Status Updates</string>
     <string name="info_quiet_channel_desc">Silent informational updates without sound or vibration</string>
 
-    <string name="notif_guardian_lockdown_title">Full Internet Blocked by Guardian</string>
-    <string name="notif_guardian_lockdown_desc">The guardian has completely isolated device internet data. Calls and SMS work normally.</string>
-    <string name="notif_guardian_lockdown_desc_curfew">Guardian block is active (along with night curfew). Calls and SMS work normally.</string>
-    <string name="notif_guardian_lockdown_desc_nap">Guardian block is active (along with nap mode). Calls and SMS work normally.</string>
-
     <string name="notif_nap_active_title">Nap Mode is Active</string>
     <string name="notif_nap_active_desc">Internet isolated and apps paused to protect your time and focus.</string>
     <string name="notif_action_extend_nap">Extend 60 mins</string>
@@ -83,8 +78,6 @@
     <string name="section_timing_and_security_title">Timing &amp; Security Settings</string>
     <string name="date_time_lock_standalone_desc">Lock date and time in Android phone settings to prevent tampering with curfew</string>
 
-    <string name="guardian_instant_internet_kill_title">Instant Internet Kill (24/7)</string>
-    <string name="guardian_instant_internet_kill_desc">Instantly cut all internet data on ward device at any time 24/7 with 1 click</string>
     <string name="guardian_mode_vpn_blackhole_desc">Automatically cut internet during night curfew hours only</string>
     <string name="guardian_app_manager_card_title">Remote App Manager</string>
     <string name="guardian_app_manager_card_desc">Comprehensive inventory with 24/7 freeze, curfew whitelist, and uninstall protection</string>
@@ -1087,9 +1080,6 @@
     <string name="desc_allow_apps_data_clearing">Allows clearing data and managing other apps, while Hisn remains protected</string>
     <string name="switch_allow_dual_apps">Allow Dual Apps (Xiaomi)</string>
     <string name="desc_allow_dual_apps">Enabled by default. Turning this off disables Xiaomi Dual Apps / Second Space to prevent bypassing website blocks via cloned browsers.</string>
-    <string name="switch_total_internet_kill">Total Device Internet Cutoff</string>
-    <string name="dialog_total_internet_kill_title">Severe Warning: Total Internet Cutoff</string>
-    <string name="dialog_total_internet_kill_message">Internet access (Mobile Data &amp; Wi-Fi) will be completely cut off from this device until you disable this switch from this exact screen. Are you sure?</string>
 
     <!-- App Manager Additions -->
     <string name="switch_freeze_new_installs">Auto-Freeze New Installs</string>
@@ -1144,7 +1134,6 @@
 
     <!-- Audit Hardening & Resilience Additions -->
     <string name="qr_emergency_trusted_time_required">Trusted network time is required before requesting an emergency unlock delay. Connect to the internet and try again.</string>
-    <string name="card_instant_kill_pending">Instant internet kill is enabled, but VPN isolation requires enforcement.</string>
     <string name="error_evaluating_protection">Failed evaluating protection status</string>
     <string name="badge_count_overflow">99+</string>
     <string name="toast_curfew_invalid_same_start_end">Curfew start and end times cannot be identical.</string>
@@ -1574,7 +1563,6 @@
     <string name="notif_fortress_ended_desc_curfew_still_active">Fortress finished, but protection remains active on your device.</string>
     <string name="notif_action_extend_fortress">Extend Fortress</string>
     <string name="notif_apps_suspended_fortress_desc_format">%1$s is active: Distraction apps temporarily paused.</string>
-    <string name="notif_guardian_lockdown_desc_fortress_format">Guardian block is active (along with %1$s). Calls and SMS work normally.</string>
 
     <!-- Fortresses UI (Phase 3) -->
     <string name="curfew_picker_desc_run_only">Select apps allowed to open only (internet remains blocked)</string>

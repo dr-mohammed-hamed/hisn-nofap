@@ -1,12 +1,12 @@
 {
-  "versionCode": 39,
-  "versionName": "1.99.1",
+  "versionCode": 40,
+  "versionName": "1.99.2",
   "minSupportedVersion": 1,
   "apkFileName": "antiporn-release.apk",
   "downloadUrl": "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release.apk",
   "fileSizeBytes": 29450480,
-  "sha256ApkHash": "4db10d6b995cb22350665e33be38cd0ae8b0c14c988d7d5c69061fdbaa139fa8",
+  "sha256ApkHash": "e1346f75a440cb8eb6fa77e7effed72354286b2ed9c7bf74e127fa3e36603c69",
   "sha256CertificateChecksum": "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-  "releaseNotes": "إصدار 1.99.1 (كود البناء 39): إصلاح تعذر تبديل الـ Private DNS عندما يحجب المضيف الحالي المزود الجديد، وإصلاح استعادة متجر Galaxy Store وتحديث حالته تلقائياً ويدوياً، ومنع ظهور نافذة خطأ Private DNS على شبكات PORT_853_BLOCKED أثناء وضع الإنقاذ DoH.",
+  "releaseNotes": "إصدار 1.99.2 (كود البناء 40): حراسة الانتقال المرحلي لـ Private DNS ومنعه أثناء تقييم المرونة وعند استخدام مزودات Presets العائلية، ورفع مهلات DoT/DoH والفحوصات للشبكات الخلوية البطيئة، ومنع التصعيد للمستوى الثالث إذا تحققت الشبكة قبله.",
   "releaseDate": "2026-12-01"
 }

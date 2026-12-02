@@ -137,7 +137,6 @@ class DeviceOwnerTeardownHardeningTest {
     fun buildPostTeardownLocalPolicy_stripsAllLocksAndIncrementsVersion() {
         val lockedPolicy = DevicePolicyBundle.defaultPolicy().copy(
             isCurfewEnabled = true,
-            isInstantInternetKillEnabled = true,
             isDateTimeLocked = true,
             isSupervised = true,
             guardianUid = "g1",
@@ -153,7 +152,6 @@ class DeviceOwnerTeardownHardeningTest {
         val cleaned = DeviceOwnerTeardownManager.buildPostTeardownLocalPolicy(lockedPolicy, now)
 
         assertFalse(cleaned.isCurfewEnabled)
-        assertFalse(cleaned.isInstantInternetKillEnabled)
         assertFalse(cleaned.isDateTimeLocked)
         assertFalse(cleaned.isSupervised)
         assertNull(cleaned.guardianUid)

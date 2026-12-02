@@ -266,8 +266,7 @@ class GuardianAlertsViewBinder(
                             deactivationRequestedAt = requestedAt,
                             deactivationUnlockAt = maxOf(1L, requestedAt - 60_000L),
                             deactivationHasQr = false,
-                            remoteTeardownRequestedAt = requestedAt,
-                            isInstantInternetKillEnabled = false
+                            remoteTeardownRequestedAt = requestedAt
                         )
                         onPolicyAcknowledged(updated)
                         Toast.makeText(

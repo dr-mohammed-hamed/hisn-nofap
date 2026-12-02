@@ -15,8 +15,7 @@ data class SelfControlUiState(
         isNightCurfewWindowActiveNow = false,
         isNightCurfewOverriddenForWindow = false,
         nightCurfewWindowEndWallMs = 0L,
-        activeFortress = null,
-        isInstantInternetKillEnabled = false
+        activeFortress = null
     ),
     val isLocked: Boolean = false,
     val isSaving: Boolean = false,

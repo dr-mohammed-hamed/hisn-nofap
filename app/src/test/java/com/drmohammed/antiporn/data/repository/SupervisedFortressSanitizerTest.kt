@@ -88,7 +88,6 @@ class SupervisedFortressSanitizerTest {
             isCurfewEnabled = true,
             curfewStartHour = 21,
             curfewEndHour = 6,
-            isInstantInternetKillEnabled = true,
             customCurfewWhitelistPackages = setOf("com.whatsapp"),
             curfewAppMode = FortressAppMode.BLOCK_LIST,
             customCurfewBlacklistPackages = setOf("com.instagram.android", "com.snapchat.android"),
@@ -102,7 +101,6 @@ class SupervisedFortressSanitizerTest {
             isCurfewEnabled = false,
             curfewStartHour = 23,
             curfewEndHour = 5,
-            isInstantInternetKillEnabled = false,
             customCurfewWhitelistPackages = setOf("com.android.chrome"),
             curfewAppMode = FortressAppMode.ALLOW_LIST,
             customCurfewBlacklistPackages = emptySet(),
@@ -116,7 +114,6 @@ class SupervisedFortressSanitizerTest {
         assertTrue(sanitized.isCurfewEnabled)
         assertEquals(21, sanitized.curfewStartHour)
         assertEquals(6, sanitized.curfewEndHour)
-        assertTrue(sanitized.isInstantInternetKillEnabled)
         assertEquals(setOf("com.whatsapp"), sanitized.customCurfewWhitelistPackages)
         assertEquals(FortressAppMode.BLOCK_LIST, sanitized.curfewAppMode)
         assertEquals(setOf("com.instagram.android", "com.snapchat.android"), sanitized.customCurfewBlacklistPackages)

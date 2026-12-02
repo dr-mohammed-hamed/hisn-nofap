@@ -646,8 +646,7 @@ class PolicyRepository(
                 isDateTimeLocked = current.isDateTimeLocked,
                 isClearAppDataAllowed = current.isClearAppDataAllowed,
                 isDualAppsAllowed = current.isDualAppsAllowed,
-                timeZoneId = current.timeZoneId,
-                isInstantInternetKillEnabled = current.isInstantInternetKillEnabled
+                timeZoneId = current.timeZoneId
             )
         }
         if (!current.selfControlCurfewAllowed) {
@@ -657,7 +656,6 @@ class PolicyRepository(
                 curfewEndHour = current.curfewEndHour,
                 curfewEndMinute = current.curfewEndMinute,
                 isCurfewEnabled = current.isCurfewEnabled,
-                isInstantInternetKillEnabled = current.isInstantInternetKillEnabled,
                 isWeekendCurfewEnabled = current.isWeekendCurfewEnabled,
                 weekendCurfewStartHour = current.weekendCurfewStartHour,
                 weekendCurfewStartMinute = current.weekendCurfewStartMinute,

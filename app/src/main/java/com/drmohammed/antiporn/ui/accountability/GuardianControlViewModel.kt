@@ -197,7 +197,6 @@ class GuardianControlViewModel(
                             isWeekendCurfewEnabled = policy.isWeekendCurfewEnabled,
                             isSelfControlAllowed = policy.isSelfControlAllowed,
                             isVpnBlackholeEnabled = policy.isVpnBlackholeEnabled,
-                            isInstantInternetKillEnabled = policy.isInstantInternetKillEnabled,
                             isIncognitoBlocked = policy.isIncognitoBlocked,
                             lockNewInstallsUntilApproved = policy.lockNewInstallsUntilApproved,
                             isDateTimeLocked = policy.isDateTimeLocked,
@@ -306,7 +305,6 @@ class GuardianControlViewModel(
                 isWeekendCurfewEnabled = reverted.isWeekendCurfewEnabled,
                 isSelfControlAllowed = reverted.isSelfControlAllowed,
                 isVpnBlackholeEnabled = reverted.isVpnBlackholeEnabled,
-                isInstantInternetKillEnabled = reverted.isInstantInternetKillEnabled,
                 isIncognitoBlocked = reverted.isIncognitoBlocked,
                 lockNewInstallsUntilApproved = reverted.lockNewInstallsUntilApproved,
                 isDateTimeLocked = reverted.isDateTimeLocked,
@@ -323,7 +321,6 @@ class GuardianControlViewModel(
             it.copy(
                 currentPolicy = acknowledged,
                 initialPolicySnapshot = acknowledged.copy(),
-                isInstantInternetKillEnabled = acknowledged.isInstantInternetKillEnabled,
                 isSelfControlAllowed = acknowledged.isSelfControlAllowed,
                 isScreenAiEnabledGlobally = acknowledged.isScreenAiEnabledGlobally,
                 version = acknowledged.version
@@ -506,7 +503,6 @@ class GuardianControlViewModel(
                                         isWeekendCurfewEnabled = policy.isWeekendCurfewEnabled,
                                         isSelfControlAllowed = policy.isSelfControlAllowed,
                                         isVpnBlackholeEnabled = policy.isVpnBlackholeEnabled,
-                                        isInstantInternetKillEnabled = policy.isInstantInternetKillEnabled,
                                         isIncognitoBlocked = policy.isIncognitoBlocked,
                                         lockNewInstallsUntilApproved = policy.lockNewInstallsUntilApproved,
                                         isDateTimeLocked = policy.isDateTimeLocked,
