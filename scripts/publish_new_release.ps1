@@ -25,10 +25,27 @@ param(
     [switch]$PublishToGitHub,
 
     [Parameter(Mandatory = $false)]
-    [switch]$IncludeCanonicalAsset
+    [switch]$IncludeCanonicalAsset,
+
+    [Parameter(Mandatory = $false)]
+    [ValidateSet("stable", "beta")]
+    [string]$Channel = "stable",
+
+    [Parameter(Mandatory = $false)]
+    [switch]$PromoteBetaToStable
 )
 
 $ErrorActionPreference = "Stop"
+
+if ($PromoteBetaToStable) {
+    Write-Host "Promoting Beta metadata to Stable on Cloudflare R2 (no Gradle build)..." -ForegroundColor Cyan
+    & powershell -ExecutionPolicy Bypass -File scripts\deploy_r2_distribution.ps1 -PromoteBetaToStable
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Beta promotion failed!" -ForegroundColor Red
+        exit 1
+    }
+    exit 0
+}
 
 $localPropsFile = Join-Path $PSScriptRoot "..\local.properties"
 $localProps = @{}
@@ -47,7 +64,10 @@ Write-Host "  AntiPorn - All-in-One Automated Release & Deployer      " -Foregro
 Write-Host "==========================================================" -ForegroundColor Cyan
 
 $gradleFile = "app\build.gradle.kts"
-$versionJsonFile = "version.json"
+$versionJsonFile = if ($Channel -eq "beta") { "version-beta.json" } else { "version.json" }
+if ($Channel -eq "beta" -and -not (Test-Path $versionJsonFile) -and (Test-Path "version.json")) {
+    Copy-Item -Path "version.json" -Destination $versionJsonFile -Force
+}
 
 # 1. Bump version in build.gradle.kts if provided
 if ($NewVersionCode -gt 0 -or -not [string]::IsNullOrWhiteSpace($NewVersionName)) {
@@ -110,8 +130,8 @@ if (Test-Path $versionJsonFile) {
 }
 
 # 5. Upload & Overwrite on Cloudflare R2
-Write-Host "[5/5] Deploying and replacing release in Cloudflare R2..." -ForegroundColor Green
-& powershell -ExecutionPolicy Bypass -File scripts\deploy_r2_distribution.ps1
+Write-Host "[5/5] Deploying release ($Channel) in Cloudflare R2..." -ForegroundColor Green
+& powershell -ExecutionPolicy Bypass -File scripts\deploy_r2_distribution.ps1 -Channel $Channel -VersionFile $versionJsonFile
 if ($LASTEXITCODE -ne 0) {
     Write-Host "Upload to R2 failed!" -ForegroundColor Red
     exit 1

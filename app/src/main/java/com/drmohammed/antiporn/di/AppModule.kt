@@ -35,6 +35,7 @@ import com.drmohammed.antiporn.ui.main.MainViewModel
 import com.drmohammed.antiporn.ui.notification.NotificationCenterViewModel
 import com.drmohammed.antiporn.ui.settings.SettingsViewModel
 import com.drmohammed.antiporn.ui.waqf.WaqfSupportViewModel
+import com.drmohammed.antiporn.work.BetaTelemetryUploadWorker
 import com.drmohammed.antiporn.work.CloudSyncWorker
 import com.drmohammed.antiporn.work.OtaUpdateWorker
 import com.drmohammed.antiporn.work.WatchdogHealthWorker
@@ -152,5 +153,8 @@ val appModule = module {
     }
     worker { (workerParams: WorkerParameters) ->
         WatchdogHealthWorker(androidContext(), workerParams)
+    }
+    worker { (workerParams: WorkerParameters) ->
+        BetaTelemetryUploadWorker(androidContext(), workerParams)
     }
 }

@@ -124,17 +124,29 @@ class DiagnosticLogViewerActivity : AppCompatActivity() {
 
         // Setup Toolbar Menu (Share & Clear) directly without unnecessary inflate
         toolbar.menu.clear()
-        toolbar.menu.add(0, MENU_SHARE, 0, R.string.btn_share_telemetry).apply {
+        toolbar.menu.add(0, MENU_SEND_TO_DEVELOPER, 0, R.string.diag_send_developer_title).apply {
+            setIcon(R.drawable.ic_system_update)
+            setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        }
+        toolbar.menu.add(0, MENU_SHARE, 1, R.string.btn_share_telemetry).apply {
             setIcon(R.drawable.ic_share)
             setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
         }
-        toolbar.menu.add(0, MENU_CLEAR, 1, R.string.menu_clear_logs).apply {
+        toolbar.menu.add(0, MENU_CLEAR, 2, R.string.menu_clear_logs).apply {
             setIcon(R.drawable.ic_delete)
             setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
         }
 
         toolbar.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                MENU_SEND_TO_DEVELOPER -> {
+                    lifecycleScope.launch {
+                        DiagnosticUploadUiHelper.uploadWithUi(this@DiagnosticLogViewerActivity) {
+                            !isFinishing && !isDestroyed
+                        }
+                    }
+                    true
+                }
                 MENU_SHARE -> {
                     exportAndShareReport()
                     true
@@ -317,6 +329,7 @@ class DiagnosticLogViewerActivity : AppCompatActivity() {
         private const val KEY_CURRENT_FILTER = "key_current_filter"
         private const val MENU_SHARE = 101
         private const val MENU_CLEAR = 102
+        private const val MENU_SEND_TO_DEVELOPER = 103
         private const val REQ_CLEAR_LOGS = "req_log_viewer_clear"
         private const val TAG_CLEAR_LOGS = "tag_log_viewer_clear"
 

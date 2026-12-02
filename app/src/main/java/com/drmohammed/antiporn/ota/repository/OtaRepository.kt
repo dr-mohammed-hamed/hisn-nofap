@@ -6,6 +6,7 @@ import android.os.Build
 import android.util.Log
 import com.drmohammed.antiporn.R
 import androidx.core.content.pm.PackageInfoCompat
+import com.drmohammed.antiporn.ota.channel.OtaChannelManager
 import com.drmohammed.antiporn.ota.installer.OtaPackageInstaller
 import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
@@ -81,7 +82,9 @@ class OtaRepository(private val appContext: Context) {
     suspend fun checkForUpdates(context: Context): Result<OtaVersionInfo?> = withContext(Dispatchers.IO) {
         _updateState.value = OtaUpdateState.Checking
         try {
-            val remoteResult = OtaRemoteSource.fetchLatestVersion()
+            val isBeta = OtaChannelManager.isBetaEnabled(context)
+            val metadataUrl = OtaRemoteSource.versionUrlForChannel(isBeta)
+            val remoteResult = OtaRemoteSource.fetchLatestVersion(metadataUrl)
             val info = remoteResult.getOrThrow()
 
             val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

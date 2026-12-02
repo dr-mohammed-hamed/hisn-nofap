@@ -1,4 +1,4 @@
-plugins {
+﻿plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.google.services)
     alias(libs.plugins.ksp)
@@ -15,6 +15,12 @@ val localProps = Properties().apply {
 val otaBaseUrl = localProps.getProperty("ota.base.url")
     ?: providers.environmentVariable("OTA_BASE_URL").orNull
     ?: "https://example-releases.r2.dev"
+val telemetryUploadUrl = localProps.getProperty("telemetry.upload.url")
+    ?: providers.environmentVariable("TELEMETRY_UPLOAD_URL").orNull
+    ?: ""
+val telemetryClientKey = localProps.getProperty("telemetry.client.key")
+    ?: providers.environmentVariable("TELEMETRY_CLIENT_KEY").orNull
+    ?: ""
 
 val googleServicesFile = file("google-services.json")
 if (!googleServicesFile.exists()) {
@@ -59,12 +65,14 @@ android {
         applicationId = "com.drmohammed.antiporn"
         minSdk = 24
         targetSdk = 36
-        versionCode = 40
-        versionName = "1.99.2"
+        versionCode = 41
+        versionName = "1.99.3-beta.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("ar", "en")
         buildConfigField("String", "OTA_BASE_URL", "\"$otaBaseUrl\"")
+        buildConfigField("String", "TELEMETRY_UPLOAD_URL", "\"$telemetryUploadUrl\"")
+        buildConfigField("String", "TELEMETRY_CLIENT_KEY", "\"$telemetryClientKey\"")
         ndk {
             abiFilters.clear()
             abiFilters.addAll(supportedAbis)
@@ -266,4 +274,5 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 apply(from = "filter_generator.gradle.kts")
+
 

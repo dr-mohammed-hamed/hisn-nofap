@@ -58,6 +58,12 @@ interface DiagnosticEventDao {
     @Query("DELETE FROM diagnostic_events WHERE id NOT IN (SELECT id FROM diagnostic_events ORDER BY timestamp DESC, id DESC LIMIT :maxEvents)")
     fun enforceMaxEventsCapBlocking(maxEvents: Int): Int
 
+    @Query("SELECT MAX(id) FROM diagnostic_events WHERE is_success = 0")
+    suspend fun getLatestFailureEventId(): Long?
+
+    @Query("SELECT COUNT(*) FROM diagnostic_events WHERE is_success = 0 AND id > :lastUploadedId")
+    suspend fun countNewFailureEventsSince(lastUploadedId: Long): Int
+
     @Query("DELETE FROM diagnostic_events")
     suspend fun clearAllEvents(): Int
 

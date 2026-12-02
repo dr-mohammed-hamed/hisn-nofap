@@ -48,6 +48,14 @@ class DiagnosticLogsBottomSheet : BottomSheetDialogFragment() {
             )
             dismiss()
         }
+
+        binding.cardSendToDeveloper.setOnClickListener {
+            parentFragmentManager.setFragmentResult(
+                REQUEST_KEY,
+                bundleOf(RESULT_ACTION to ACTION_SEND_TO_DEVELOPER)
+            )
+            dismiss()
+        }
     }
 
     override fun onDestroyView() {
@@ -61,6 +69,7 @@ class DiagnosticLogsBottomSheet : BottomSheetDialogFragment() {
         const val RESULT_ACTION = "result_action"
         const val ACTION_VIEW_LOGS = "action_view_logs"
         const val ACTION_SHARE_TELEMETRY = "action_share_telemetry"
+        const val ACTION_SEND_TO_DEVELOPER = "action_send_to_developer"
 
         fun newInstance(): DiagnosticLogsBottomSheet = DiagnosticLogsBottomSheet()
     }

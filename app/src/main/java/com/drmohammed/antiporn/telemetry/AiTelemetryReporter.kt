@@ -119,12 +119,13 @@ object AiTelemetryReporter {
             }
             "$key=$masked$trailingComma"
         }
-        return FIRESTORE_PATH_REGEX.replace(afterKeyValues) { match ->
+        val afterPaths = FIRESTORE_PATH_REGEX.replace(afterKeyValues) { match ->
             val collection = match.groupValues[1]
             val value = match.groupValues[2]
             val masked = if (value == "None" || value.contains("***")) value else maskIdentifier(value)
             "/$collection/$masked"
         }
+        return TelemetryRedactor.redactEmails(afterPaths)
     }
 
     internal fun formatEventDetails(event: DiagnosticEventDto): String {
@@ -280,10 +281,10 @@ object AiTelemetryReporter {
             sb.appendLine("| **Ad Blocking Active** | `${if (currentPolicy.isAdBlockingEnabled) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **Local DNS VPN Fallback Enabled** | `${if (currentPolicy.isLocalVpnFallbackEnabled) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **Browser Filter Mode** | `${currentPolicy.browserFilterMode}` |")
-            sb.appendLine("| **Active DNS Host (Policy)** | `${sanitizeMarkdownCell(currentPolicy.dnsHost)}` |")
+            sb.appendLine("| **Active DNS Host (Policy)** | `${sanitizeMarkdownCell(TelemetryRedactor.redactDnsHost(currentPolicy.dnsHost))}` |")
             val runtimeDnsHost = com.drmohammed.antiporn.shields.DnsShield.getEffectiveDnsHost(appContext)
             val resilienceSnapshot = com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.getRuntimeSnapshot()
-            sb.appendLine("| **Effective Runtime DNS Host** | `${sanitizeMarkdownCell(runtimeDnsHost)} (ResilienceMode=${resilienceSnapshot.mode})` |")
+            sb.appendLine("| **Effective Runtime DNS Host** | `${sanitizeMarkdownCell(TelemetryRedactor.redactDnsHost(runtimeDnsHost))} (ResilienceMode=${resilienceSnapshot.mode})` |")
             sb.appendLine("| **Local Binary DNS Filter Entries** | `${BinaryDomainFilter.getLoadedEntriesCount()}` |")
             sb.appendLine("| **DNS Resilience Runtime** | `mode=${resilienceSnapshot.mode}, protectedNet=${sanitizeMarkdownCell(resilienceSnapshot.protectedNetworkId ?: "none")}, transport=${sanitizeMarkdownCell(resilienceSnapshot.protectedTransport ?: "none")}, trigger=${resilienceSnapshot.triggerClass ?: "none"}, restoring=${resilienceSnapshot.isRestoringPrimary}` |")
             val activePhysicalSummary = com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
@@ -310,11 +311,11 @@ object AiTelemetryReporter {
             } else {
                 null
             }
-            sb.appendLine("| **Pending Offline DPM DNS Sync** | `${if (isPendingOfflineDpmSync) "[PENDING] host=${sanitizeMarkdownCell(pendingDpmHost ?: runtimeDnsHost)}" else "[NONE]"}` |")
+            sb.appendLine("| **Pending Offline DPM DNS Sync** | `${if (isPendingOfflineDpmSync) "[PENDING] host=${sanitizeMarkdownCell(TelemetryRedactor.redactDnsHost(pendingDpmHost ?: runtimeDnsHost))}" else "[NONE]"}` |")
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                 val gMode = android.provider.Settings.Global.getString(appContext.contentResolver, "private_dns_mode")
                 val gHost = android.provider.Settings.Global.getString(appContext.contentResolver, "private_dns_specifier")
-                sb.appendLine("| **Settings.Global Private DNS** | `mode=$gMode, specifier=$gHost` |")
+                sb.appendLine("| **Settings.Global Private DNS** | `mode=$gMode, specifier=${TelemetryRedactor.redactDnsHost(gHost)}` |")
             }
             sb.appendLine("| **Local Device UID** | `${sanitizeMarkdownCell(if (cachedUid == "READ_ERROR") "READ_ERROR" else maskIdentifier(cachedUid))}` |")
         } else {

@@ -13,10 +13,12 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
+import com.drmohammed.antiporn.ota.channel.OtaChannelManager
 import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
 import com.drmohammed.antiporn.ota.repository.OtaRepository
 import com.drmohammed.antiporn.waqf.repository.WaqfRepository
+import com.drmohammed.antiporn.work.BetaTelemetryUploadWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -148,6 +150,23 @@ class SettingsViewModel(
         refreshAiState()
         refreshGoogleState()
         refreshDeviceOwnerState()
+        refreshBetaChannelState()
+    }
+
+    fun refreshBetaChannelState() {
+        val enabled = OtaChannelManager.isBetaEnabled(getApplication())
+        _uiState.update { it.copy(isBetaChannelEnabled = enabled) }
+    }
+
+    fun setBetaChannelEnabled(enabled: Boolean) {
+        val app = getApplication<Application>()
+        OtaChannelManager.setBetaEnabled(app, enabled)
+        if (enabled) {
+            BetaTelemetryUploadWorker.schedule(app)
+        } else {
+            BetaTelemetryUploadWorker.cancel(app)
+        }
+        _uiState.update { it.copy(isBetaChannelEnabled = enabled) }
     }
 
     fun refreshDisplayName() {

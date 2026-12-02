@@ -16,6 +16,7 @@ data class SettingsUiState(
     val aiModelName: String = "",
     val isDeviceOwner: Boolean = false,
     val otaState: OtaUpdateState = OtaUpdateState.Idle,
+    val isBetaChannelEnabled: Boolean = false,
     val appVersionName: String = "1.0",
     val appVersionCode: Long = 1L,
     val isGoogleLinked: Boolean = false,

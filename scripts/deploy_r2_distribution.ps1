@@ -14,7 +14,14 @@ param(
     [string]$ApkSourcePath = "app\build\outputs\apk\release\app-release-rotated.apk",
 
     [Parameter(Mandatory = $false)]
-    [string]$VersionFile = "version.json"
+    [string]$VersionFile = "version.json",
+
+    [Parameter(Mandatory = $false)]
+    [ValidateSet("stable", "beta")]
+    [string]$Channel = "stable",
+
+    [Parameter(Mandatory = $false)]
+    [switch]$PromoteBetaToStable
 )
 
 $localPropsFile = Join-Path $PSScriptRoot "..\local.properties"
@@ -62,32 +69,70 @@ if ($buckets -match $BucketName) {
     Write-Host "   -> $createResult" -ForegroundColor Gray
 }
 
+# 3. Handle PromoteBetaToStable fast-path (no rebuild/re-sign)
+if ($PromoteBetaToStable) {
+    $betaVersionFile = "version-beta.json"
+    if (-not (Test-Path $betaVersionFile)) {
+        Write-Host "Error: $betaVersionFile not found. Cannot promote beta to stable." -ForegroundColor Red
+        exit 1
+    }
+    $betaMeta = Get-Content $betaVersionFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ([string]::IsNullOrWhiteSpace($betaMeta.sha256ApkHash) -or
+        -not $betaMeta.fileSizeBytes -or
+        [string]::IsNullOrWhiteSpace($betaMeta.downloadUrl)) {
+        Write-Host "Error: $betaVersionFile is missing sha256ApkHash, fileSizeBytes, or downloadUrl." -ForegroundColor Red
+        exit 1
+    }
+
+    Copy-Item -Path $betaVersionFile -Destination "version.json" -Force
+    Write-Host "[3/3] Promoting $betaVersionFile -> $BucketName/version.json..." -ForegroundColor Green
+    $promoteRes = wrangler r2 object put "$BucketName/version.json" --file="version.json" --content-type="application/json" --remote --force 2>&1
+    Write-Host "   -> $promoteRes" -ForegroundColor Gray
+    Write-Host "`nPROMOTION COMPLETE! version.json now points to versionCode $($betaMeta.versionCode) ($($betaMeta.versionName))." -ForegroundColor Cyan
+    return
+}
+
 # 3. Read version metadata to get versioned APK naming
 $versionName = "latest"
+$versionCode = "0"
 if (Test-Path $VersionFile) {
     try {
         $vObjMeta = Get-Content $VersionFile -Raw -Encoding UTF8 | ConvertFrom-Json
         if (-not [string]::IsNullOrWhiteSpace($vObjMeta.versionName)) {
             $versionName = $vObjMeta.versionName
         }
+        if ($vObjMeta.versionCode) {
+            $versionCode = $vObjMeta.versionCode
+        }
     } catch {}
 }
-$versionedApkName = "antiporn-release-v$versionName.apk"
+$versionedApkName = if ($Channel -eq "beta") {
+    "antiporn-beta-v$versionName-b$versionCode.apk"
+} else {
+    "antiporn-release-v$versionName.apk"
+}
+$remoteVersionFile = if ($Channel -eq "beta") { "version-beta.json" } else { "version.json" }
 
-# 3. Upload release APK (both canonical and version-tagged for cache isolation)
+# 3. Upload release APK
 if (-not (Test-Path $ApkSourcePath)) {
     Write-Host "Error: Release APK not found at $ApkSourcePath" -ForegroundColor Red
     return
 }
 $apkSizeMb = [math]::Round((Get-Item $ApkSourcePath).Length / 1MB, 2)
-Write-Host "[3/4] Uploading $ApkSourcePath ($apkSizeMb MB) to $BucketName/$versionedApkName and antiporn-release.apk..." -ForegroundColor Green
-$uploadVersionedApk = wrangler r2 object put "$BucketName/$versionedApkName" --file="$ApkSourcePath" --content-type="application/vnd.android.package-archive" --remote --force 2>&1
-Write-Host "   -> $uploadVersionedApk" -ForegroundColor Gray
+if ($Channel -eq "beta") {
+    Write-Host "[3/4] Uploading BETA APK $ApkSourcePath ($apkSizeMb MB) to $BucketName/$versionedApkName..." -ForegroundColor Green
+    $uploadVersionedApk = wrangler r2 object put "$BucketName/$versionedApkName" --file="$ApkSourcePath" --content-type="application/vnd.android.package-archive" --remote --force 2>&1
+    Write-Host "   -> $uploadVersionedApk" -ForegroundColor Gray
+} else {
+    Write-Host "[3/4] Uploading $ApkSourcePath ($apkSizeMb MB) to $BucketName/$versionedApkName and antiporn-release.apk..." -ForegroundColor Green
+    $uploadVersionedApk = wrangler r2 object put "$BucketName/$versionedApkName" --file="$ApkSourcePath" --content-type="application/vnd.android.package-archive" --remote --force 2>&1
+    Write-Host "   -> $uploadVersionedApk" -ForegroundColor Gray
 
-$uploadApk = wrangler r2 object put "$BucketName/antiporn-release.apk" --file="$ApkSourcePath" --content-type="application/vnd.android.package-archive" --remote --force 2>&1
-Write-Host "   -> $uploadApk" -ForegroundColor Gray
+    $uploadApk = wrangler r2 object put "$BucketName/antiporn-release.apk" --file="$ApkSourcePath" --content-type="application/vnd.android.package-archive" --remote --force 2>&1
+    Write-Host "   -> $uploadApk" -ForegroundColor Gray
+}
 
-# 4. Upload version.json (OTA metadata)
+# 4. Upload OTA metadata (version.json or version-beta.json)
 if (Test-Path $VersionFile) {
     $r2BaseUrl = $env:CLOUDFLARE_R2_PUBLIC_URL
     if ([string]::IsNullOrWhiteSpace($r2BaseUrl) -and $localProps.ContainsKey("ota.base.url")) {
@@ -102,8 +147,8 @@ if (Test-Path $VersionFile) {
     $jsonContent = $vObj | ConvertTo-Json -Depth 4
     [System.IO.File]::WriteAllText($tempVersionFile, $jsonContent, [System.Text.UTF8Encoding]::new($false))
 
-    Write-Host "[4/4] Uploading $VersionFile to $BucketName/version.json..." -ForegroundColor Green
-    $uploadVer = wrangler r2 object put "$BucketName/version.json" --file="$tempVersionFile" --content-type="application/json" --remote --force 2>&1
+    Write-Host "[4/4] Uploading $VersionFile to $BucketName/$remoteVersionFile..." -ForegroundColor Green
+    $uploadVer = wrangler r2 object put "$BucketName/$remoteVersionFile" --file="$tempVersionFile" --content-type="application/json" --remote --force 2>&1
     Write-Host "   -> $uploadVer" -ForegroundColor Gray
     Remove-Item $tempVersionFile -Force -ErrorAction SilentlyContinue
 }
@@ -111,6 +156,7 @@ if (Test-Path $VersionFile) {
 Write-Host "`n==========================================================" -ForegroundColor Cyan
 Write-Host "  DEPLOYMENT COMPLETE!                                    " -ForegroundColor Cyan
 Write-Host "==========================================================" -ForegroundColor Cyan
-Write-Host "Bucket: $BucketName" -ForegroundColor White
-Write-Host "APK:    antiporn-release.apk" -ForegroundColor White
-Write-Host "OTA:    version.json" -ForegroundColor White
+Write-Host "Bucket:  $BucketName" -ForegroundColor White
+Write-Host "Channel: $Channel" -ForegroundColor White
+Write-Host "APK:     $versionedApkName" -ForegroundColor White
+Write-Host "OTA:     $remoteVersionFile" -ForegroundColor White

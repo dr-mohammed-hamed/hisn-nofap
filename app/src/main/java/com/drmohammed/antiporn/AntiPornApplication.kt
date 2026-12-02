@@ -14,11 +14,13 @@ import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.di.appModule
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
+import com.drmohammed.antiporn.ota.channel.OtaChannelManager
 import com.drmohammed.antiporn.ota.repository.OtaRepository
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationFactory
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.telemetry.GlobalCrashHandler
+import com.drmohammed.antiporn.work.BetaTelemetryUploadWorker
 import com.drmohammed.antiporn.work.CloudSyncWorker
 import com.drmohammed.antiporn.work.OtaUpdateWorker
 import com.drmohammed.antiporn.work.WatchdogHealthWorker
@@ -154,6 +156,9 @@ class AntiPornApplication : Application(), Configuration.Provider {
         OtaUpdateWorker.schedule(this)
         CloudSyncWorker.schedule(this)
         WatchdogHealthWorker.schedule(this)
+        if (OtaChannelManager.isBetaEnabled(this)) {
+            BetaTelemetryUploadWorker.schedule(this)
+        }
 
         // Prune diagnostic events, in-app notifications, and obsolete OTA APKs in background (non-blocking)
         applicationScope.launch {

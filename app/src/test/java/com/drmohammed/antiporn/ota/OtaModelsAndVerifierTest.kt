@@ -143,4 +143,13 @@ class OtaModelsAndVerifierTest {
         val nonExistent = File(tempFolder.root, "does_not_exist.bin")
         assertEquals("", OtaIntegrityVerifier.computeSha256(nonExistent))
     }
+
+    @Test
+    fun `versionUrlForChannel routes stable to version json and beta to version-beta json`() {
+        val stableUrl = com.drmohammed.antiporn.ota.remote.OtaRemoteSource.versionUrlForChannel(false)
+        val betaUrl = com.drmohammed.antiporn.ota.remote.OtaRemoteSource.versionUrlForChannel(true)
+
+        assertTrue("Expected stable URL to end with /version.json but was $stableUrl", stableUrl.endsWith("/version.json"))
+        assertTrue("Expected beta URL to end with /version-beta.json but was $betaUrl", betaUrl.endsWith("/version-beta.json"))
+    }
 }

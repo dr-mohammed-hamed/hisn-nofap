@@ -2125,4 +2125,20 @@
     <string name="guide_slide_content_desc">شريحة الدليل %1$d من %2$d</string>
     <string name="guide_slide_load_error">تعذر تحميل هذه الشريحة</string>
     <string name="guide_retry">إعادة المحاولة</string>
+
+    <!-- Beta OTA Channel & Direct Developer Telemetry Upload -->
+    <string name="ota_beta_channel_title">النسخ التجريبية (Beta)</string>
+    <string name="ota_beta_channel_subtitle_off">الحصول على الميزات الجديدة مبكراً والمساعدة في اكتشاف الأخطاء</string>
+    <string name="ota_beta_channel_subtitle_on">مشترك في قناة البيتا — يتم رفع السجلات التقنية المجهولة تلقائياً عند الأخطاء</string>
+    <string name="ota_beta_consent_title">الانضمام للنسخ التجريبية (Beta)</string>
+    <string name="ota_beta_consent_message">بموافقتك على الانضمام لقناة البيتا:\n• قد تحتوي النسخ التجريبية على أخطاء أو عدم استقرار.\n• سيرفع التطبيق سجلات الأعطال والأخطاء التقنية (بدون بيانات شخصية) تلقائياً للمطور لتحسين الاستقرار.\n• عند إيقاف البيتا لاحقاً، سيبقى جهازك على النسخة الحالية حتى يصدر تحديث مستقر برقم أعلى.</string>
+    <string name="ota_beta_consent_confirm">أوافق وانضم للبيتا</string>
+    <string name="ota_beta_disabled_notice">تم إيقاف قناة البيتا. ستعود للقناة المستقرة تلقائياً مع أول تحديث مستقر جديد.</string>
+    <string name="diag_send_developer_title">إرسال السجلات مباشرة للمطور</string>
+    <string name="diag_send_developer_subtitle">رفع تقرير تشخيصي مجهول مباشرة لفريق التطوير والحصول على كود متابعة</string>
+    <string name="diag_send_developer_uploading">جارٍ إرسال السجلات...</string>
+    <string name="diag_send_developer_success_title">تم إرسال السجلات بنجاح</string>
+    <string name="diag_send_developer_success_message">كود المتابعة الخاص بك: %1$s\nيمكنك إرسال هذا الكود للمطور عند التواصل حول المشكلة.</string>
+    <string name="diag_send_developer_copy_code">نسخ الكود</string>
+    <string name="diag_send_developer_failed">تعذّر إرسال السجلات حالياً. تحقق من الإنترنت وحاول مجدداً.</string>
 </resources>

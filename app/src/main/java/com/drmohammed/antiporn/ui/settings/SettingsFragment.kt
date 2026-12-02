@@ -20,6 +20,7 @@ import com.drmohammed.antiporn.databinding.FragmentSettingsBinding
 import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
+import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.qr.QrScannerBottomSheet
@@ -115,6 +116,7 @@ class SettingsFragment : Fragment() {
             when (action) {
                 DeviceOwnerDetailsBottomSheet.ACTION_VIEW_LOGS -> openDiagnosticLogViewer()
                 DeviceOwnerDetailsBottomSheet.ACTION_SHARE_TELEMETRY -> context?.let { shareDiagnosticReport(it) }
+                DeviceOwnerDetailsBottomSheet.ACTION_SEND_TO_DEVELOPER -> sendDiagnosticReportToDeveloper()
             }
         }
         childFragmentManager.setFragmentResultListener(DeviceOwnerDetailsBottomSheet.REQUEST_KEY, viewLifecycleOwner) { _, bundle ->
@@ -122,6 +124,13 @@ class SettingsFragment : Fragment() {
         }
         childFragmentManager.setFragmentResultListener(DiagnosticLogsBottomSheet.REQUEST_KEY, viewLifecycleOwner) { _, bundle ->
             handleDiagnosticsAction(bundle.getString(DiagnosticLogsBottomSheet.RESULT_ACTION))
+        }
+
+        childFragmentManager.setFragmentResultListener(REQ_BETA_CONSENT, viewLifecycleOwner) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                viewModel.setBetaChannelEnabled(true)
+                actionListener?.onCheckOtaRequested()
+            }
         }
 
         childFragmentManager.setFragmentResultListener(REQ_EDIT_DEVICE_NAME, viewLifecycleOwner) { _, bundle ->
@@ -246,6 +255,13 @@ class SettingsFragment : Fragment() {
         }
         binding.btnCheckUpdate.isEnabled = spec.buttonEnabled
         binding.btnCheckUpdate.setText(spec.buttonTextRes)
+        if (binding.switchBetaChannel.isChecked != state.isBetaChannelEnabled) {
+            binding.switchBetaChannel.isChecked = state.isBetaChannelEnabled
+        }
+        binding.tvBetaChannelSubtitle.setText(
+            if (state.isBetaChannelEnabled) R.string.ota_beta_channel_subtitle_on
+            else R.string.ota_beta_channel_subtitle_off
+        )
     }
 
     private fun renderGoogleSection(state: SettingsUiState, ctx: Context) {
@@ -307,6 +323,26 @@ class SettingsFragment : Fragment() {
         }
 
         binding.btnCheckUpdate.setOnClickListener { actionListener?.onCheckOtaRequested() }
+        binding.switchBetaChannel.setOnCheckedChangeListener { buttonView, isChecked ->
+            if (!buttonView.isPressed) return@setOnCheckedChangeListener
+            if (isChecked) {
+                buttonView.isChecked = false
+                childFragmentManager.showSafely(TAG_BETA_CONSENT) {
+                    com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment.newInstance(
+                        requestKey = REQ_BETA_CONSENT,
+                        titleRes = R.string.ota_beta_consent_title,
+                        messageRes = R.string.ota_beta_consent_message,
+                        positiveRes = R.string.ota_beta_consent_confirm,
+                        negativeRes = android.R.string.cancel
+                    )
+                }
+            } else {
+                viewModel.setBetaChannelEnabled(false)
+                context?.let { ctx ->
+                    Toast.makeText(ctx, R.string.ota_beta_disabled_notice, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
         binding.btnLinkGoogle.setOnClickListener { actionListener?.onLinkGoogleRequested() }
 
         binding.layoutBankingPreference.setOnClickListener {
@@ -359,6 +395,13 @@ class SettingsFragment : Fragment() {
         startActivity(Intent(currentCtx, DiagnosticLogViewerActivity::class.java))
     }
 
+    private fun sendDiagnosticReportToDeveloper() {
+        val ctx = context ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            DiagnosticUploadUiHelper.uploadWithUi(ctx) { isAdded && _binding != null }
+        }
+    }
+
     private fun shareDiagnosticReport(context: Context) {
         val appContext = context.applicationContext
         viewLifecycleOwner.lifecycleScope.launch {
@@ -396,5 +439,7 @@ class SettingsFragment : Fragment() {
         private const val DEACTIVATION_QR_REQUEST_KEY = "deactivation_qr_request"
         private const val REQ_EDIT_DEVICE_NAME = "req_edit_device_name"
         private const val TAG_EDIT_DEVICE_NAME = "tag_edit_device_name"
+        private const val REQ_BETA_CONSENT = "req_beta_channel_consent"
+        private const val TAG_BETA_CONSENT = "tag_beta_channel_consent"
     }
 }

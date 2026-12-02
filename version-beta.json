@@ -1,0 +1,12 @@
+﻿{
+    "versionCode":  41,
+    "versionName":  "1.99.3-beta.1",
+    "minSupportedVersion":  1,
+    "apkFileName":  "antiporn-release.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release.apk",
+    "fileSizeBytes":  30369289,
+    "sha256ApkHash":  "ea69e96b08f33b41437ff4e76a0fdfe8590cf477f535c5da14c74787b1f27dac",
+    "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
+    "releaseNotes":  "إصدار تجريبي 1.99.3-beta.1 (كود البناء 41): دعم قناة التحديثات التجريبية (Beta OTA) ورفع سجلات التشخيص تلقائياً ويدوياً مع تنقيح البيانات الحساسة.",
+    "releaseDate":  "2026-12-02"
+}

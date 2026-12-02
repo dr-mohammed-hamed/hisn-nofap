@@ -217,6 +217,34 @@ class TelemetryAndGatewayTest {
     }
 
     @Test
+    fun testTelemetryRedactor_redactDnsHost_whitelistsPublicAndMasksPrivate() {
+        assertEquals("family.adguard-dns.com", TelemetryRedactor.redactDnsHost("family.adguard-dns.com"))
+        assertEquals("***23.dns.nextdns.io", TelemetryRedactor.redactDnsHost("abc123.dns.nextdns.io"))
+        assertEquals("None", TelemetryRedactor.redactDnsHost("None"))
+    }
+
+    @Test
+    fun testTelemetryRedactor_redactEmails_masksEmailAddresses() {
+        val input = "Contact user@example.com for support"
+        val redacted = TelemetryRedactor.redactEmails(input)
+        assertFalse(redacted.contains("user@example.com"))
+        assertTrue(redacted.contains("[REDACTED_EMAIL]"))
+    }
+
+    @Test
+    fun testTelemetryRedactor_sanitizeForCloudUpload_removesEmailsAndNextDnsId() {
+        val raw = """
+            Account: user@example.com
+            Stacktrace: failed resolving abc123.dns.nextdns.io on device
+        """.trimIndent()
+        val sanitized = TelemetryRedactor.sanitizeForCloudUpload(raw)
+        assertFalse(sanitized.contains("user@example.com"))
+        assertFalse(sanitized.contains("abc123.dns.nextdns.io"))
+        assertTrue(sanitized.contains("[REDACTED_EMAIL]"))
+        assertTrue(sanitized.contains("***.dns.nextdns.io"))
+    }
+
+    @Test
     fun testAiTelemetryReporter_splitVpnPolicyVsLiveStateFormatting() {
         val daytimeScheduled = AiTelemetryReporter.formatVpnStatusDisplay(
             isVpnBlackholePolicyEnabled = true,

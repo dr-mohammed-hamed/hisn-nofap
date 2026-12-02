@@ -1838,4 +1838,20 @@
     <string name="guide_slide_content_desc">Guide slide %1$d of %2$d</string>
     <string name="guide_slide_load_error">Unable to load this slide</string>
     <string name="guide_retry">Retry</string>
+
+    <!-- Beta OTA Channel & Direct Developer Telemetry Upload -->
+    <string name="ota_beta_channel_title">Beta Program</string>
+    <string name="ota_beta_channel_subtitle_off">Get new features early and help catch bugs</string>
+    <string name="ota_beta_channel_subtitle_on">Enrolled in Beta — anonymous diagnostic logs upload automatically on errors</string>
+    <string name="ota_beta_consent_title">Join Beta Program</string>
+    <string name="ota_beta_consent_message">By joining the Beta Program:\n• Beta builds may contain bugs or instability.\n• The app will automatically upload anonymous crash and technical diagnostic logs (no personal data) to the developer to improve stability.\n• If you leave Beta later, your device stays on the current build until a newer Stable release is published.</string>
+    <string name="ota_beta_consent_confirm">Agree &amp; Join Beta</string>
+    <string name="ota_beta_disabled_notice">Beta disabled. You will return to Stable automatically on the next newer Stable release.</string>
+    <string name="diag_send_developer_title">Send Logs Directly to Developer</string>
+    <string name="diag_send_developer_subtitle">Upload an anonymous diagnostic report directly to the developer and get a reference code</string>
+    <string name="diag_send_developer_uploading">Uploading logs...</string>
+    <string name="diag_send_developer_success_title">Logs Sent Successfully</string>
+    <string name="diag_send_developer_success_message">Your reference code: %1$s\nShare this code with the developer if you\&#39;re reporting an issue.</string>
+    <string name="diag_send_developer_copy_code">Copy Code</string>
+    <string name="diag_send_developer_failed">Failed to upload logs. Check your internet connection and try again.</string>
 </resources>

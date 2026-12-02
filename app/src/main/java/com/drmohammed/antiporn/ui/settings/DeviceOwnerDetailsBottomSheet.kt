@@ -97,6 +97,11 @@ class DeviceOwnerDetailsBottomSheet : BottomSheetDialogFragment() {
             dismiss()
         }
 
+        binding.cardSendToDeveloper.setOnClickListener {
+            deliverAction(ACTION_SEND_TO_DEVELOPER)
+            dismiss()
+        }
+
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.uiState.collect { state ->
@@ -217,6 +222,7 @@ class DeviceOwnerDetailsBottomSheet : BottomSheetDialogFragment() {
         const val RESULT_ACTION = "result_action"
         const val ACTION_VIEW_LOGS = "action_view_logs"
         const val ACTION_SHARE_TELEMETRY = "action_share_telemetry"
+        const val ACTION_SEND_TO_DEVELOPER = "action_send_to_developer"
 
         private const val DEACTIVATION_QR_REQUEST_KEY = "deactivation_qr_request"
         private const val REQ_CONFIRM_REQUEST_DEACTIVATION = "req_do_confirm_request_deactivation"

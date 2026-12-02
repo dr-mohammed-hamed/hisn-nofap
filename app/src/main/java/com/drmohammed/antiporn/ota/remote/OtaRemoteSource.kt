@@ -30,6 +30,12 @@ object OtaRemoteSource {
     val DEFAULT_VERSION_URL: String
         get() = "${com.drmohammed.antiporn.BuildConfig.OTA_BASE_URL.trimEnd('/')}/version.json"
 
+    val BETA_VERSION_URL: String
+        get() = "${com.drmohammed.antiporn.BuildConfig.OTA_BASE_URL.trimEnd('/')}/version-beta.json"
+
+    fun versionUrlForChannel(isBeta: Boolean): String =
+        if (isBeta) BETA_VERSION_URL else DEFAULT_VERSION_URL
+
     private const val CONNECT_TIMEOUT_MS = 15_000 // 15 seconds
     private const val READ_TIMEOUT_MS = 15_000    // 15 seconds
     private const val DOWNLOAD_READ_TIMEOUT_MS = 30_000 // 30 seconds for binary streaming
