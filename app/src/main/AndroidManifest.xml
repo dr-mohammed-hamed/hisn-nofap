@@ -344,6 +344,13 @@
             android:launchMode="singleTop"
             android:label="@string/waqf_support_title" />
 
+        <!-- In-App Guide Slide Viewer -->
+        <activity
+            android:name=".ui.guide.AppGuideActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Antiporn"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
+
         <service
             android:name=".provisioning.service.AdbPairingNotificationService"
             android:foregroundServiceType="specialUse"

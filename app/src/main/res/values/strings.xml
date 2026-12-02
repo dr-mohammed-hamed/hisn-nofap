@@ -2114,4 +2114,15 @@
     <string name="toast_quick_unsuspend_blocked_by_lease">التطبيق مجمّد مؤقتاً بواسطة درع نشط حالياً</string>
     <string name="waqfa_daily_timer_remaining_hint">الوقت المتاح اليوم: متبقي %1$d د من %2$d د</string>
     <string name="waqfa_daily_timer_exhausted_hint">الوقت المتاح اليوم: انتهت الحصة (%1$d د حد يومي)</string>
+
+    <!-- App Guide -->
+    <string name="title_app_guide">دليل التطبيق</string>
+    <string name="guide_slide_counter">%1$d / %2$d</string>
+    <string name="guide_prev_slide">السابق</string>
+    <string name="guide_next_slide">التالي</string>
+    <string name="guide_close">إغلاق</string>
+    <string name="guide_rotate_screen">تدوير الشاشة</string>
+    <string name="guide_slide_content_desc">شريحة الدليل %1$d من %2$d</string>
+    <string name="guide_slide_load_error">تعذر تحميل هذه الشريحة</string>
+    <string name="guide_retry">إعادة المحاولة</string>
 </resources>

@@ -33,6 +33,7 @@ import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.ui.common.SecondaryProfileResolutionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.guide.AppGuideActivity
 import com.drmohammed.antiporn.ui.notification.NotificationCenterActivity
 import com.drmohammed.antiporn.ui.shields.ActiveShieldsBottomSheet
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +68,7 @@ class HomeFragment : Fragment() {
     private var lastEnforceClickTime = 0L
     private var lastNoticeClickTime = 0L
     private var lastBellClickTime = 0L
+    private var lastGuideClickTime = 0L
     private var lastProvisioningClickTime = 0L
     private var wasStopped = false
 
@@ -211,6 +213,19 @@ class HomeFragment : Fragment() {
     }
 
     private fun setupListeners() {
+        binding.btnAppGuide.setOnClickListener {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastGuideClickTime < 500L) return@setOnClickListener
+            lastGuideClickTime = now
+            val ctx = context ?: return@setOnClickListener
+            if (!isAdded || activity?.isFinishing == true || activity?.isDestroyed == true) return@setOnClickListener
+            try {
+                startActivity(Intent(ctx, AppGuideActivity::class.java))
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Unable to launch AppGuideActivity")
+            }
+        }
+
         binding.btnNotificationBell.setOnClickListener {
             val now = SystemClock.elapsedRealtime()
             if (now - lastBellClickTime < 500L) return@setOnClickListener

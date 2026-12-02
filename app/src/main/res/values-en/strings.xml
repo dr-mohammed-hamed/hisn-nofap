@@ -1827,4 +1827,15 @@
     <string name="toast_quick_unsuspend_blocked_by_lease">App is currently frozen by an active shield lease</string>
     <string name="waqfa_daily_timer_remaining_hint">Daily App Time: %1$dm remaining of %2$dm</string>
     <string name="waqfa_daily_timer_exhausted_hint">Daily App Time: Quota exhausted (%1$dm daily limit)</string>
+
+    <!-- App Guide -->
+    <string name="title_app_guide">App Guide</string>
+    <string name="guide_slide_counter">%1$d / %2$d</string>
+    <string name="guide_prev_slide">Previous</string>
+    <string name="guide_next_slide">Next</string>
+    <string name="guide_close">Close</string>
+    <string name="guide_rotate_screen">Rotate screen</string>
+    <string name="guide_slide_content_desc">Guide slide %1$d of %2$d</string>
+    <string name="guide_slide_load_error">Unable to load this slide</string>
+    <string name="guide_retry">Retry</string>
 </resources>

@@ -65,3 +65,7 @@ AI_CHANGES_REVIEW.md
 waqf_config.json
 scripts/waqf_config.json
 **/waqf_config.json
+
+# Large Guide Source PDF & Duplicate Slide Exports
+docs/Hisn_report.pdf
+docs/hisn_report_slides/

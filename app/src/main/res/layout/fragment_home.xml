@@ -24,7 +24,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:orientation="vertical"
-                android:paddingHorizontal="48dp"
+                android:paddingHorizontal="68dp"
                 android:paddingTop="12dp"
                 android:paddingBottom="10dp">
 
@@ -48,6 +48,27 @@
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="13sp" />
             </LinearLayout>
+
+            <!-- App Guide Button -->
+            <FrameLayout
+                android:id="@+id/btnAppGuide"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="start|center_vertical"
+                android:layout_marginStart="16dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="@string/title_app_guide">
+
+                <ImageView
+                    android:layout_width="26dp"
+                    android:layout_height="26dp"
+                    android:layout_gravity="center"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_guide_book"
+                    app:tint="?attr/colorOnSurface" />
+            </FrameLayout>
 
             <!-- Notification Bell with Unread Badge -->
             <FrameLayout
