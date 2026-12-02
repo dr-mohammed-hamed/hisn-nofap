@@ -1085,6 +1085,8 @@
     <string name="timezone_section_title">Curfew Timezone</string>
     <string name="switch_allow_apps_data_clearing">Allow Clearing App Data</string>
     <string name="desc_allow_apps_data_clearing">Allows clearing data and managing other apps, while Hisn remains protected</string>
+    <string name="switch_allow_dual_apps">Allow Dual Apps (Xiaomi)</string>
+    <string name="desc_allow_dual_apps">Enabled by default. Turning this off disables Xiaomi Dual Apps / Second Space to prevent bypassing website blocks via cloned browsers.</string>
     <string name="switch_total_internet_kill">Total Device Internet Cutoff</string>
     <string name="dialog_total_internet_kill_title">Severe Warning: Total Internet Cutoff</string>
     <string name="dialog_total_internet_kill_message">Internet access (Mobile Data &amp; Wi-Fi) will be completely cut off from this device until you disable this switch from this exact screen. Are you sure?</string>

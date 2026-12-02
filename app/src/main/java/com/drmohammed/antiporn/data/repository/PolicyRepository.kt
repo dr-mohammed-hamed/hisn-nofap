@@ -645,6 +645,7 @@ class PolicyRepository(
             sanitized = sanitized.copy(
                 isDateTimeLocked = current.isDateTimeLocked,
                 isClearAppDataAllowed = current.isClearAppDataAllowed,
+                isDualAppsAllowed = current.isDualAppsAllowed,
                 timeZoneId = current.timeZoneId,
                 isInstantInternetKillEnabled = current.isInstantInternetKillEnabled
             )

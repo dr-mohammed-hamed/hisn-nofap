@@ -145,12 +145,14 @@ object SecondaryProfileDetector {
         isManagedProfile: Boolean = false,
         isPrivateSpace: Boolean = false
     ): ProfileType {
+        val isClone = userId == 999 || userId == 95 || userId == 96
+        if (isClone) {
+            return ProfileType.CLONE_APP
+        }
         if (isFromDpmOnly) {
             return ProfileType.SECONDARY_USER
         }
-        val isClone = userId == 999 || userId == 95 || userId == 96
         return when {
-            isClone -> ProfileType.CLONE_APP
             isManagedProfile -> ProfileType.WORK_PROFILE
             userId >= 10 && isPrivateSpace -> ProfileType.PRIVATE_SPACE
             else -> ProfileType.SECONDARY_USER

@@ -155,6 +155,7 @@ class PolicySanitizationTest {
             selfControlCurfewAllowed = true,
             isDateTimeLocked = false,
             isClearAppDataAllowed = true,
+            isDualAppsAllowed = true,
             timeZoneId = "Africa/Cairo",
             isInstantInternetKillEnabled = false
         )
@@ -162,6 +163,7 @@ class PolicySanitizationTest {
         val updated = current.copy(
             isDateTimeLocked = true,
             isClearAppDataAllowed = false,
+            isDualAppsAllowed = false,
             timeZoneId = "Asia/Riyadh",
             isInstantInternetKillEnabled = true
         )
@@ -170,6 +172,7 @@ class PolicySanitizationTest {
 
         assertTrue(sanitized.isDateTimeLocked)
         assertFalse(sanitized.isClearAppDataAllowed)
+        assertFalse(sanitized.isDualAppsAllowed)
         assertEquals("Asia/Riyadh", sanitized.timeZoneId)
         assertTrue(sanitized.isInstantInternetKillEnabled)
     }
@@ -184,6 +187,7 @@ class PolicySanitizationTest {
             selfControlCurfewAllowed = true,
             isDateTimeLocked = true,
             isClearAppDataAllowed = false,
+            isDualAppsAllowed = false,
             timeZoneId = "Asia/Riyadh",
             isInstantInternetKillEnabled = true
         )
@@ -191,6 +195,7 @@ class PolicySanitizationTest {
         val tampered = current.copy(
             isDateTimeLocked = false,
             isClearAppDataAllowed = true,
+            isDualAppsAllowed = true,
             timeZoneId = "Africa/Cairo",
             isInstantInternetKillEnabled = false
         )
@@ -199,6 +204,7 @@ class PolicySanitizationTest {
 
         assertTrue(sanitized.isDateTimeLocked)
         assertFalse(sanitized.isClearAppDataAllowed)
+        assertFalse(sanitized.isDualAppsAllowed)
         assertEquals("Asia/Riyadh", sanitized.timeZoneId)
         assertTrue(sanitized.isInstantInternetKillEnabled)
     }
@@ -213,6 +219,7 @@ class PolicySanitizationTest {
             selfControlCurfewAllowed = false,
             isDateTimeLocked = false,
             isClearAppDataAllowed = true,
+            isDualAppsAllowed = true,
             timeZoneId = "Africa/Cairo",
             isInstantInternetKillEnabled = true
         )
@@ -220,6 +227,7 @@ class PolicySanitizationTest {
         val updated = current.copy(
             isDateTimeLocked = true,
             isClearAppDataAllowed = false,
+            isDualAppsAllowed = false,
             timeZoneId = "Asia/Dubai",
             isInstantInternetKillEnabled = false
         )
@@ -228,6 +236,7 @@ class PolicySanitizationTest {
 
         assertTrue(sanitized.isDateTimeLocked)
         assertFalse(sanitized.isClearAppDataAllowed)
+        assertFalse(sanitized.isDualAppsAllowed)
         assertEquals("Asia/Dubai", sanitized.timeZoneId)
         assertTrue(sanitized.isInstantInternetKillEnabled)
     }
@@ -243,6 +252,7 @@ class PolicySanitizationTest {
             selfControlCurfewAllowed = true,
             isDateTimeLocked = true,
             isClearAppDataAllowed = false,
+            isDualAppsAllowed = false,
             timeZoneId = "Asia/Riyadh",
             isInstantInternetKillEnabled = true
         )
@@ -253,6 +263,7 @@ class PolicySanitizationTest {
                 selfControlOtherSettingsAllowed = true,
                 isDateTimeLocked = false,
                 isClearAppDataAllowed = true,
+                isDualAppsAllowed = true,
                 timeZoneId = "Africa/Cairo",
                 isInstantInternetKillEnabled = false
             )
@@ -262,6 +273,7 @@ class PolicySanitizationTest {
         assertFalse(saved!!.selfControlOtherSettingsAllowed)
         assertTrue(saved.isDateTimeLocked)
         assertFalse(saved.isClearAppDataAllowed)
+        assertFalse(saved.isDualAppsAllowed)
         assertEquals("Asia/Riyadh", saved.timeZoneId)
         assertTrue(saved.isInstantInternetKillEnabled)
     }

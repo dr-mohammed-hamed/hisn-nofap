@@ -140,6 +140,19 @@ object SystemTamperShield : ProtectionShield {
                         }
                     }
                 }
+
+                // 4.3 Xiaomi Dual Apps engine policy (skip until initial policy is loaded to avoid cold-start unhide)
+                try {
+                    val policyRepo = PolicyRepository.getInstance(context.applicationContext)
+                    if (policyRepo.isInitialPolicyLoaded) {
+                        XiaomiDualAppsHelper.reconcileHiddenStateBlocking(
+                            context,
+                            policyRepo.getCurrentPolicy().isDualAppsAllowed
+                        )
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed reconciling Xiaomi Dual Apps policy: ${e.message}", e)
+                }
             }
 
             // 5. Block Date & Time tampering (Requires DO and isDateTimeLocked policy enabled by supervisor)
@@ -328,6 +341,12 @@ object SystemTamperShield : ProtectionShield {
                 Log.w(TAG, "Failed to query isClearAppDataAllowed policy during evaluation: ${e.message}", e)
                 true
             }
+            val isDualAppsAllowed = try {
+                PolicyRepository.getInstance(context.applicationContext).getCurrentPolicy().isDualAppsAllowed
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to query isDualAppsAllowed policy during evaluation: ${e.message}", e)
+                true
+            }
             val isAppsControlBlocked = restrictions?.getBoolean(UserManager.DISALLOW_APPS_CONTROL, false) ?: false
 
             val isDo = dpm.isDeviceOwnerApp(context.packageName)
@@ -347,9 +366,15 @@ object SystemTamperShield : ProtectionShield {
                 true
             }
 
+            val isDualAppsCompliant = if (isDo) {
+                XiaomiDualAppsHelper.isHiddenStateCompliant(context, isDualAppsAllowed)
+            } else {
+                true
+            }
+
             val isAppsControlCompliant = if (isClearAppDataAllowed) !isAppsControlBlocked else isAppsControlBlocked
             val isFullyProtected = if (isDo) {
-                val baseProtected = isSafeBootBlocked && isFactoryResetBlocked && isAddUserBlocked && isAddManagedProfileBlocked && isAddCloneProfileBlocked && isAddPrivateProfileBlocked && isUninstallBlocked && isClearDataBlocked && isAppsControlCompliant
+                val baseProtected = isSafeBootBlocked && isFactoryResetBlocked && isAddUserBlocked && isAddManagedProfileBlocked && isAddCloneProfileBlocked && isAddPrivateProfileBlocked && isUninstallBlocked && isClearDataBlocked && isAppsControlCompliant && isDualAppsCompliant
                 if (isDateTimeLocked) {
                     baseProtected && isDateTimeBlocked && isTargetTz
                 } else {

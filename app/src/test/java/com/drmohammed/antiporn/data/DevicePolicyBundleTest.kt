@@ -43,6 +43,7 @@ class DevicePolicyBundleTest {
         assertTrue(policy.isSelfControlAllowed)
         assertFalse(policy.isDateTimeLocked)
         assertTrue(policy.isClearAppDataAllowed)
+        assertTrue(policy.isDualAppsAllowed)
         assertEquals(DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST, policy.dnsHost)
         assertTrue(policy.isBlockExternalVpnEnabled)
         assertEquals(com.drmohammed.antiporn.curfew.CurfewConfig.getDefaultFallbackTimeZone(), policy.timeZoneId)
@@ -70,6 +71,7 @@ class DevicePolicyBundleTest {
             isSelfControlAllowed = false,
             isDateTimeLocked = true,
             isClearAppDataAllowed = false,
+            isDualAppsAllowed = false,
             customBlacklistPackages = setOf("com.bad.app1", "com.bad.app2"),
             customCurfewWhitelistPackages = setOf("com.work.app1"),
             customAiScanPackages = setOf("com.target.ai1"),
@@ -117,6 +119,7 @@ class DevicePolicyBundleTest {
         assertEquals(original.isSelfControlAllowed, restored.isSelfControlAllowed)
         assertEquals(original.isDateTimeLocked, restored.isDateTimeLocked)
         assertEquals(original.isClearAppDataAllowed, restored.isClearAppDataAllowed)
+        assertEquals(original.isDualAppsAllowed, restored.isDualAppsAllowed)
         assertEquals(original.customBlacklistPackages, restored.customBlacklistPackages)
         assertEquals(original.customCurfewWhitelistPackages, restored.customCurfewWhitelistPackages)
         assertEquals(original.customAiScanPackages, restored.customAiScanPackages)
@@ -164,6 +167,7 @@ class DevicePolicyBundleTest {
             isSelfControlAllowed = false,
             isDateTimeLocked = true,
             isClearAppDataAllowed = false,
+            isDualAppsAllowed = false,
             customBlacklistPackages = setOf("pkg.a"),
             customCurfewWhitelistPackages = setOf("pkg.b"),
             customAiScanPackages = setOf("pkg.ai.scan"),
@@ -211,6 +215,7 @@ class DevicePolicyBundleTest {
         assertEquals(original.isSelfControlAllowed, restored.isSelfControlAllowed)
         assertEquals(original.isDateTimeLocked, restored.isDateTimeLocked)
         assertEquals(original.isClearAppDataAllowed, restored.isClearAppDataAllowed)
+        assertEquals(original.isDualAppsAllowed, restored.isDualAppsAllowed)
         assertEquals(original.customBlacklistPackages, restored.customBlacklistPackages)
         assertEquals(original.customCurfewWhitelistPackages, restored.customCurfewWhitelistPackages)
         assertEquals(original.customAiScanPackages, restored.customAiScanPackages)
@@ -852,5 +857,16 @@ class DevicePolicyBundleTest {
         val fromMap = DevicePolicyBundle.fromMap(bundle.toMap())
         assertEquals(fromJson.wordShieldConfig, fromMap.wordShieldConfig)
         assertFalse(fromMap.selfControlWordShieldAllowed)
+    }
+
+    @Test
+    fun testDualAppsAllowed_defaultAndSerializationRoundtrip() {
+        assertTrue(DevicePolicyBundle.defaultPolicy().isDualAppsAllowed)
+        assertTrue(DevicePolicyBundle.fromJsonOrNull("{}")!!.isDualAppsAllowed)
+        assertTrue(DevicePolicyBundle.fromMap(emptyMap()).isDualAppsAllowed)
+
+        val disabled = DevicePolicyBundle(isDualAppsAllowed = false)
+        assertFalse(DevicePolicyBundle.fromJsonOrNull(disabled.toJson())!!.isDualAppsAllowed)
+        assertFalse(DevicePolicyBundle.fromMap(disabled.toMap()).isDualAppsAllowed)
     }
 }

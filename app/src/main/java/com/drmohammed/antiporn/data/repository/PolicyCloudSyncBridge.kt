@@ -360,6 +360,7 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.protectedAppPackages != current.protectedAppPackages ||
             cloudPolicy.isDateTimeLocked != current.isDateTimeLocked ||
             cloudPolicy.isClearAppDataAllowed != current.isClearAppDataAllowed ||
+            cloudPolicy.isDualAppsAllowed != current.isDualAppsAllowed ||
             cloudPolicy.timeZoneId != current.timeZoneId ||
             cloudPolicy.dnsHost != current.dnsHost ||
             cloudPolicy.browserFilterMode != current.browserFilterMode ||

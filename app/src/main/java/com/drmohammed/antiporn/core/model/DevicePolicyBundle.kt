@@ -52,6 +52,7 @@ data class DevicePolicyBundle(
     val selfControlNewAppsAllowed: Boolean = true,
     val isDateTimeLocked: Boolean = false,
     val isClearAppDataAllowed: Boolean = true,
+    val isDualAppsAllowed: Boolean = true,
     val timeZoneId: String = com.drmohammed.antiporn.curfew.CurfewConfig.getDefaultFallbackTimeZone(),
     val lastHeartbeat: Long = 0L,
     val breakoutStatus: String? = null,
@@ -168,6 +169,7 @@ data class DevicePolicyBundle(
             "selfControlNewAppsAllowed" to selfControlNewAppsAllowed,
             "isDateTimeLocked" to isDateTimeLocked,
             "isClearAppDataAllowed" to isClearAppDataAllowed,
+            "isDualAppsAllowed" to isDualAppsAllowed,
             "timeZoneId" to timeZoneId,
             "lastHeartbeat" to lastHeartbeat,
             "breakoutStatus" to breakoutStatus,
@@ -262,6 +264,7 @@ data class DevicePolicyBundle(
         json.put("selfControlNewAppsAllowed", selfControlNewAppsAllowed)
         json.put("isDateTimeLocked", isDateTimeLocked)
         json.put("isClearAppDataAllowed", isClearAppDataAllowed)
+        json.put("isDualAppsAllowed", isDualAppsAllowed)
         json.put("timeZoneId", timeZoneId)
         json.put("lastHeartbeat", lastHeartbeat)
         if (breakoutStatus != null) json.put("breakoutStatus", breakoutStatus)
@@ -356,6 +359,7 @@ data class DevicePolicyBundle(
             isSelfControlAllowed = true,
             isDateTimeLocked = false,
             isClearAppDataAllowed = true,
+            isDualAppsAllowed = true,
             timeZoneId = com.drmohammed.antiporn.curfew.CurfewConfig.getDefaultFallbackTimeZone()
         )
 
@@ -430,6 +434,7 @@ data class DevicePolicyBundle(
             val selfControlNewAppsAllowed = (map["selfControlNewAppsAllowed"] as? Boolean) ?: true
             val isDateTimeLocked = (map["isDateTimeLocked"] as? Boolean) ?: false
             val isClearAppDataAllowed = (map["isClearAppDataAllowed"] as? Boolean) ?: true
+            val isDualAppsAllowed = (map["isDualAppsAllowed"] as? Boolean) ?: true
             val timeZoneId = (map["timeZoneId"] as? String)?.takeIf { it.isNotBlank() } ?: com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_TIMEZONE_ID
             val lastHeartbeat = (map["lastHeartbeat"] as? Number)?.toLong() ?: 0L
             val breakoutStatus = (map["breakoutStatus"] as? String)?.takeIf { it.isNotBlank() }
@@ -516,6 +521,7 @@ data class DevicePolicyBundle(
                 selfControlNewAppsAllowed = selfControlNewAppsAllowed,
                 isDateTimeLocked = isDateTimeLocked,
                 isClearAppDataAllowed = isClearAppDataAllowed,
+                isDualAppsAllowed = isDualAppsAllowed,
                 timeZoneId = timeZoneId, lastHeartbeat = lastHeartbeat,
                 breakoutStatus = breakoutStatus,
                 breakoutRequestedAt = breakoutRequestedAt, breakoutUnlockAt = breakoutUnlockAt,
@@ -621,6 +627,7 @@ data class DevicePolicyBundle(
                 val selfControlNewAppsAllowed = json.optBoolean("selfControlNewAppsAllowed", true)
                 val isDateTimeLocked = json.optBoolean("isDateTimeLocked", false)
                 val isClearAppDataAllowed = json.optBoolean("isClearAppDataAllowed", true)
+                val isDualAppsAllowed = json.optBoolean("isDualAppsAllowed", true)
                 val timeZoneId = json.optNonBlankStringOrNull("timeZoneId") ?: com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_TIMEZONE_ID
                 val lastHeartbeat = json.optLong("lastHeartbeat", 0L)
                 val breakoutStatus = json.optNonBlankStringOrNull("breakoutStatus")
@@ -724,6 +731,7 @@ data class DevicePolicyBundle(
                     selfControlNewAppsAllowed = selfControlNewAppsAllowed,
                     isDateTimeLocked = isDateTimeLocked,
                     isClearAppDataAllowed = isClearAppDataAllowed,
+                    isDualAppsAllowed = isDualAppsAllowed,
                     timeZoneId = timeZoneId, lastHeartbeat = lastHeartbeat,
                     breakoutStatus = breakoutStatus,
                     breakoutRequestedAt = breakoutRequestedAt, breakoutUnlockAt = breakoutUnlockAt,

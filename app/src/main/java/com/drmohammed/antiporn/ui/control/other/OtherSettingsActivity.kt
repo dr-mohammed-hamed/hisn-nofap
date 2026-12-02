@@ -52,6 +52,7 @@ class OtherSettingsActivity : AppCompatActivity() {
 
     private var isDateTimeLocked = false
     private var isClearAppDataAllowed = true
+    private var isDualAppsAllowed = true
     private var selectedTimeZoneId = CurfewConfig.DEFAULT_TIMEZONE_ID
     private var isTotalInternetKillEnabled = false
 
@@ -63,6 +64,8 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var btnAutoDetectTimezone: MaterialButton
     private lateinit var btnResetToMakkah: MaterialButton
     private lateinit var switchAllowAppsDataClearing: MaterialSwitch
+    private lateinit var cardAllowDualApps: View
+    private lateinit var switchAllowDualApps: MaterialSwitch
     private lateinit var switchTotalInternetKill: MaterialSwitch
     private lateinit var btnSaveOtherSettingsChanges: MaterialButton
 
@@ -191,6 +194,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         pendingResultPolicyJson?.let { outState.putString(STATE_PENDING_RESULT_POLICY_JSON, it) }
         outState.putBoolean(STATE_DATE_TIME_LOCKED, isDateTimeLocked)
         outState.putBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
+        outState.putBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
         outState.putString(STATE_TIMEZONE_ID, selectedTimeZoneId)
         outState.putBoolean(STATE_TOTAL_INTERNET_KILL, isTotalInternetKillEnabled)
     }
@@ -198,6 +202,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private fun restoreDraftState(state: Bundle) {
         isDateTimeLocked = state.getBoolean(STATE_DATE_TIME_LOCKED, isDateTimeLocked)
         isClearAppDataAllowed = state.getBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
+        isDualAppsAllowed = state.getBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
         selectedTimeZoneId = state.getString(STATE_TIMEZONE_ID, selectedTimeZoneId).ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
         isTotalInternetKillEnabled = state.getBoolean(STATE_TOTAL_INTERNET_KILL, isTotalInternetKillEnabled)
         applyDraftToViews()
@@ -269,6 +274,9 @@ class OtherSettingsActivity : AppCompatActivity() {
         btnAutoDetectTimezone = findViewById(R.id.btnAutoDetectTimezone)
         btnResetToMakkah = findViewById(R.id.btnResetToMakkah)
         switchAllowAppsDataClearing = findViewById<MaterialSwitch>(R.id.switchAllowAppsDataClearing).apply { isSaveEnabled = false }
+        cardAllowDualApps = findViewById(R.id.cardAllowDualApps)
+        switchAllowDualApps = findViewById<MaterialSwitch>(R.id.switchAllowDualApps).apply { isSaveEnabled = false }
+        cardAllowDualApps.visibility = if (shouldShowDualAppsToggle()) View.VISIBLE else View.GONE
         switchTotalInternetKill = findViewById<MaterialSwitch>(R.id.switchTotalInternetKill).apply { isSaveEnabled = false }
         btnSaveOtherSettingsChanges = findViewById(R.id.btnSaveOtherSettingsChanges)
 
@@ -276,9 +284,16 @@ class OtherSettingsActivity : AppCompatActivity() {
         actvTimezonePicker.setAdapter(ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, timezoneOptions))
     }
 
+    private fun shouldShowDualAppsToggle(): Boolean {
+        if (isRemote) return true
+        if (com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper.isXiaomi()) return true
+        return com.drmohammed.antiporn.shields.XiaomiDualAppsHelper.isEnginePresent(this)
+    }
+
     private fun bindInitialPolicy() {
         isDateTimeLocked = initialPolicy.isDateTimeLocked
         isClearAppDataAllowed = initialPolicy.isClearAppDataAllowed
+        isDualAppsAllowed = initialPolicy.isDualAppsAllowed
         selectedTimeZoneId = initialPolicy.timeZoneId.ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
         isTotalInternetKillEnabled = initialPolicy.isInstantInternetKillEnabled
         applyDraftToViews()
@@ -288,6 +303,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         isProgrammaticUpdate = true
         switchLockDateTime.isChecked = isDateTimeLocked
         switchAllowAppsDataClearing.isChecked = isClearAppDataAllowed
+        switchAllowDualApps.isChecked = isDualAppsAllowed
         switchTotalInternetKill.isChecked = isTotalInternetKillEnabled
         updateTotalInternetKillLockState()
         updateTimezoneViews()
@@ -304,6 +320,12 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchAllowAppsDataClearing.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
             isClearAppDataAllowed = isChecked
+            updateSaveButtonState()
+        }
+
+        switchAllowDualApps.setOnCheckedChangeListener { _, isChecked ->
+            if (isProgrammaticUpdate) return@setOnCheckedChangeListener
+            isDualAppsAllowed = isChecked
             updateSaveButtonState()
         }
 
@@ -375,14 +397,19 @@ class OtherSettingsActivity : AppCompatActivity() {
     private fun hasUnsavedChanges(): Boolean {
         return isDateTimeLocked != initialPolicy.isDateTimeLocked ||
                 isClearAppDataAllowed != initialPolicy.isClearAppDataAllowed ||
+                isDualAppsAllowed != initialPolicy.isDualAppsAllowed ||
                 selectedTimeZoneId != initialPolicy.timeZoneId ||
                 isTotalInternetKillEnabled != initialPolicy.isInstantInternetKillEnabled
     }
 
     private fun updateSaveButtonState() {
         updateTotalInternetKillLockState()
+        val switchesEnabled = !isSaving && !isDangerZoneBusy
+        switchLockDateTime.isEnabled = switchesEnabled
+        switchAllowAppsDataClearing.isEnabled = switchesEnabled
+        switchAllowDualApps.isEnabled = switchesEnabled
         val dirty = hasUnsavedChanges()
-        val canSave = dirty && !isSaving && !isDangerZoneBusy
+        val canSave = dirty && switchesEnabled
         btnSaveOtherSettingsChanges.isEnabled = canSave
         btnSaveOtherSettingsChanges.alpha = if (canSave) 1.0f else 0.5f
         backPressedCallback.isEnabled = dirty
@@ -394,6 +421,11 @@ class OtherSettingsActivity : AppCompatActivity() {
         updateSaveButtonState()
         dangerZoneBinding?.refresh?.invoke()
 
+        val draftDateTimeLocked = isDateTimeLocked
+        val draftClearAppDataAllowed = isClearAppDataAllowed
+        val draftDualAppsAllowed = isDualAppsAllowed
+        val draftTimeZoneId = selectedTimeZoneId
+        val draftTotalInternetKillEnabled = isTotalInternetKillEnabled
         val app = applicationContext
         val policyRepo = PolicyRepository.getInstance(app)
 
@@ -413,10 +445,11 @@ class OtherSettingsActivity : AppCompatActivity() {
                                 guardianNameFallback = accountRepo.getMyDisplayName()
                             ) { latest ->
                                 latest.copy(
-                                    isDateTimeLocked = isDateTimeLocked,
-                                    isClearAppDataAllowed = isClearAppDataAllowed,
-                                    timeZoneId = selectedTimeZoneId,
-                                    isInstantInternetKillEnabled = isTotalInternetKillEnabled,
+                                    isDateTimeLocked = draftDateTimeLocked,
+                                    isClearAppDataAllowed = draftClearAppDataAllowed,
+                                    isDualAppsAllowed = draftDualAppsAllowed,
+                                    timeZoneId = draftTimeZoneId,
+                                    isInstantInternetKillEnabled = draftTotalInternetKillEnabled,
                                     version = latest.version + 1,
                                     updatedAt = TrustedTimeProvider.currentTimeMillis(app)
                                 )
@@ -425,10 +458,11 @@ class OtherSettingsActivity : AppCompatActivity() {
                     } else {
                         policyRepo.mergeAndSaveSelfPolicyPatch { latest ->
                             latest.copy(
-                                isDateTimeLocked = isDateTimeLocked,
-                                isClearAppDataAllowed = isClearAppDataAllowed,
-                                timeZoneId = selectedTimeZoneId,
-                                isInstantInternetKillEnabled = isTotalInternetKillEnabled
+                                isDateTimeLocked = draftDateTimeLocked,
+                                isClearAppDataAllowed = draftClearAppDataAllowed,
+                                isDualAppsAllowed = draftDualAppsAllowed,
+                                timeZoneId = draftTimeZoneId,
+                                isInstantInternetKillEnabled = draftTotalInternetKillEnabled
                             )
                         }
                     }
@@ -501,6 +535,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         private const val STATE_PENDING_RESULT_POLICY_JSON = "state_pending_result_policy_json"
         private const val STATE_DATE_TIME_LOCKED = "state_date_time_locked"
         private const val STATE_CLEAR_APP_DATA_ALLOWED = "state_clear_app_data_allowed"
+        private const val STATE_DUAL_APPS_ALLOWED = "state_dual_apps_allowed"
         private const val STATE_TIMEZONE_ID = "state_timezone_id"
         private const val STATE_TOTAL_INTERNET_KILL = "state_total_internet_kill"
     }

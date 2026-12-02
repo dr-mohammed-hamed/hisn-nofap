@@ -260,6 +260,7 @@ service cloud.firestore {
               request.resource.data.get('timeZoneId', null) == resource.data.get('timeZoneId', null) &&
               request.resource.data.get('isDateTimeLocked', false) == resource.data.get('isDateTimeLocked', false) &&
               request.resource.data.get('isClearAppDataAllowed', true) == resource.data.get('isClearAppDataAllowed', true) &&
+              request.resource.data.get('isDualAppsAllowed', true) == resource.data.get('isDualAppsAllowed', true) &&
               request.resource.data.get('isInstantInternetKillEnabled', false) == resource.data.get('isInstantInternetKillEnabled', false)
             )
           ) &&

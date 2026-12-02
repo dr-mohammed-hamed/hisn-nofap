@@ -206,6 +206,14 @@ internal object DeviceOwnerUnwindHelper {
             }
         }
 
+        if (com.drmohammed.antiporn.shields.XiaomiDualAppsHelper.isEnginePresent(appContext)) {
+            runStepSafely("unhide:com.miui.securitycore") {
+                if (dpm.isApplicationHidden(admin, "com.miui.securitycore")) {
+                    dpm.setApplicationHidden(admin, "com.miui.securitycore", false)
+                }
+            }
+        }
+
         // Static browser & protected package fallbacks in case a package wasn't returned above
         val extraBrowsers = (AppPolicyRegistry.getTargetBrowserPackages() + listOf(
             "org.chromium.chrome",

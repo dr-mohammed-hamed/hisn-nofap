@@ -510,6 +510,11 @@ internal class PolicyEnforcementHandler(
             if (e is CancellationException) throw e
             Timber.tag(TAG).e(e, "Failed reconciling DISALLOW_APPS_CONTROL restriction")
         }
+
+        com.drmohammed.antiporn.shields.XiaomiDualAppsHelper.reconcilePolicy(
+            appContext,
+            bundle.isDualAppsAllowed
+        )
     }
 
     private suspend fun queryApprovalsSafely(

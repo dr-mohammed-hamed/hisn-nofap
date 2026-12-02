@@ -506,6 +506,11 @@ class SelfControlViewModel(
                     baseline.isClearAppDataAllowed,
                     draft.isClearAppDataAllowed
                 ),
+                isDualAppsAllowed = pick(
+                    latest.isDualAppsAllowed,
+                    baseline.isDualAppsAllowed,
+                    draft.isDualAppsAllowed
+                ),
                 timeZoneId = pick(latest.timeZoneId, baseline.timeZoneId, draft.timeZoneId),
                 waqfaConfig = pick(latest.waqfaConfig, baseline.waqfaConfig, draft.waqfaConfig),
                 pageShieldConfig = pick(latest.pageShieldConfig, baseline.pageShieldConfig, draft.pageShieldConfig),
