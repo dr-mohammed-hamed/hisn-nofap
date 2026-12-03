@@ -13,6 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.notification.model.InAppNotification
 import com.drmohammed.antiporn.notification.model.NotificationActionType
@@ -62,6 +63,7 @@ class AppNotificationManager(
     fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
 
+        val localizedCtx = appContext.withAppLocale()
         val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
         // Note: Watchdog Fallback Channel is created LAZILY in DnsWatchdogService strictly
@@ -70,40 +72,40 @@ class AppNotificationManager(
         // 1. Curfew / VPN Ongoing Channel (LOW)
         val channelVpn = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_PROTECTION_VPN,
-            appContext.getString(R.string.protection_vpn_channel_name),
+            localizedCtx.getString(R.string.protection_vpn_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = appContext.getString(R.string.protection_vpn_channel_desc)
+            description = localizedCtx.getString(R.string.protection_vpn_channel_desc)
             setShowBadge(false)
         }
 
         // 3. Modesty AI Screen Channel (LOW)
         val channelAi = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_AI,
-            appContext.getString(R.string.ai_service_channel_name),
+            localizedCtx.getString(R.string.ai_service_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = appContext.getString(R.string.ai_service_channel_desc)
+            description = localizedCtx.getString(R.string.ai_service_channel_desc)
             setShowBadge(false)
         }
 
         // 4. OTA Update Channel (LOW)
         val channelOta = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_OTA,
-            appContext.getString(R.string.ota_notification_channel_name),
+            localizedCtx.getString(R.string.ota_notification_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = appContext.getString(R.string.ota_notification_channel_desc)
+            description = localizedCtx.getString(R.string.ota_notification_channel_desc)
             setShowBadge(false)
         }
 
         // 5. Protection Events & Approvals Channel (HIGH)
         val channelEvents = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-            appContext.getString(R.string.protection_events_channel_name),
+            localizedCtx.getString(R.string.protection_events_channel_name),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = appContext.getString(R.string.protection_events_channel_desc)
+            description = localizedCtx.getString(R.string.protection_events_channel_desc)
             setShowBadge(true)
             enableVibration(true)
         }
@@ -111,20 +113,20 @@ class AppNotificationManager(
         // 6. ADB Pairing Channel (HIGH)
         val channelPairing = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_PAIRING,
-            appContext.getString(R.string.provisioning_channel_name),
+            localizedCtx.getString(R.string.provisioning_channel_name),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = appContext.getString(R.string.provisioning_channel_desc)
+            description = localizedCtx.getString(R.string.provisioning_channel_desc)
             setShowBadge(true)
         }
 
         // 7. Critical Alerts Channel (HIGH)
         val channelCritical = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_CRITICAL_ALERTS,
-            appContext.getString(R.string.critical_alerts_channel_name),
+            localizedCtx.getString(R.string.critical_alerts_channel_name),
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = appContext.getString(R.string.critical_alerts_channel_desc)
+            description = localizedCtx.getString(R.string.critical_alerts_channel_desc)
             setShowBadge(true)
             enableVibration(true)
         }
@@ -132,20 +134,20 @@ class AppNotificationManager(
         // 8. Waqfa Ongoing Countdown Channel (LOW)
         val channelWaqfa = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_WAQFA_ONGOING,
-            appContext.getString(R.string.waqfa_ongoing_channel_name),
+            localizedCtx.getString(R.string.waqfa_ongoing_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = appContext.getString(R.string.waqfa_ongoing_channel_desc)
+            description = localizedCtx.getString(R.string.waqfa_ongoing_channel_desc)
             setShowBadge(false)
         }
 
         // 9. Quiet Informational Updates Channel (LOW, silent)
         val channelInfoQuiet = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_INFO_QUIET,
-            appContext.getString(R.string.info_quiet_channel_name),
+            localizedCtx.getString(R.string.info_quiet_channel_name),
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = appContext.getString(R.string.info_quiet_channel_desc)
+            description = localizedCtx.getString(R.string.info_quiet_channel_desc)
             setShowBadge(false)
             enableVibration(false)
             setSound(null, null)

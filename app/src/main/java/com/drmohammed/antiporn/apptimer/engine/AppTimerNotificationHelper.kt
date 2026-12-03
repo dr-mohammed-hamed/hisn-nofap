@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.apptimer.engine
 import android.content.Context
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.freeze.FreezeLeaseNotificationHelper
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
@@ -29,11 +30,12 @@ object AppTimerNotificationHelper {
     ) {
         try {
             val appCtx = context.applicationContext ?: context
-            val title = appCtx.getString(R.string.app_timer_notif_warn_title, appName)
+            val localizedCtx = appCtx.withAppLocale()
+            val title = localizedCtx.getString(R.string.app_timer_notif_warn_title, appName)
             val msg = if (remainingMinutes <= 1) {
-                appCtx.getString(R.string.app_timer_notif_warn_one_min_msg, appName)
+                localizedCtx.getString(R.string.app_timer_notif_warn_one_min_msg, appName)
             } else {
-                appCtx.resources.getQuantityString(
+                localizedCtx.resources.getQuantityString(
                     R.plurals.app_timer_notif_warn_msg,
                     remainingMinutes,
                     remainingMinutes,

@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.cloud.fcm
 import android.content.Context
 import android.util.Log
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
@@ -61,10 +62,11 @@ class AntiPornFirebaseMessagingService : FirebaseMessagingService() {
                 }
 
                 try {
+                    val localizedCtx = applicationContext.withAppLocale()
                     AppNotificationManager.getInstance(applicationContext).postEventNotification(
                         category = NotificationCategory.GUARDIAN,
-                        title = getString(R.string.notif_policy_update_title),
-                        message = getString(R.string.notif_policy_update_msg),
+                        title = localizedCtx.getString(R.string.notif_policy_update_title),
+                        message = localizedCtx.getString(R.string.notif_policy_update_msg),
                         dedupKey = "policy_update_fcm",
                         cooldownMs = 60_000L,
                         actionType = NotificationActionType.NONE,

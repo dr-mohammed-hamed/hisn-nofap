@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.notification.ProtectionNotificationCoordinator
 import com.drmohammed.antiporn.data.repository.WardActiveModesTelemetrySyncer
@@ -84,10 +85,11 @@ class CurfewAlarmReceiver : BroadcastReceiver() {
                         val timeFormatted = String.format(java.util.Locale.US, "%02d:%02d", startH, startM)
                         val yyyyMMdd = formatTargetDateKey(appContext)
 
+                        val localizedCtx = appContext.withAppLocale()
                         AppNotificationManager.getInstance(appContext).postEventNotification(
                             category = NotificationCategory.CURFEW,
-                            title = appContext.getString(R.string.notif_curfew_pre_warn_title),
-                            message = appContext.getString(R.string.notif_curfew_pre_warn_msg, timeFormatted),
+                            title = localizedCtx.getString(R.string.notif_curfew_pre_warn_title),
+                            message = localizedCtx.getString(R.string.notif_curfew_pre_warn_msg, timeFormatted),
                             dedupKey = "curfew_pre_warn_$yyyyMMdd",
                             cooldownMs = 60 * 60 * 1000L,
                             actionType = NotificationActionType.OPEN_CURFEW,
@@ -118,10 +120,11 @@ class CurfewAlarmReceiver : BroadcastReceiver() {
                         AppNotificationManager.getInstance(appContext)
                             .cancelSystemNotification(NotificationRegistry.EVENT_CURFEW_PRE_WARNING_ID)
                         val yyyyMMdd = formatTargetDateKey(appContext)
+                        val localizedCtx = appContext.withAppLocale()
                         AppNotificationManager.getInstance(appContext).postEventNotification(
                             category = NotificationCategory.CURFEW,
-                            title = appContext.getString(R.string.notif_curfew_start_title),
-                            message = appContext.getString(R.string.notif_curfew_start_msg),
+                            title = localizedCtx.getString(R.string.notif_curfew_start_title),
+                            message = localizedCtx.getString(R.string.notif_curfew_start_msg),
                             dedupKey = "curfew_start_$yyyyMMdd",
                             cooldownMs = 60 * 60 * 1000L,
                             actionType = NotificationActionType.OPEN_CURFEW,
@@ -138,10 +141,11 @@ class CurfewAlarmReceiver : BroadcastReceiver() {
                 if (action == ACTION_CURFEW_END) {
                     try {
                         val yyyyMMdd = formatTargetDateKey(appContext)
+                        val localizedCtx = appContext.withAppLocale()
                         AppNotificationManager.getInstance(appContext).postEventNotification(
                             category = NotificationCategory.CURFEW,
-                            title = appContext.getString(R.string.notif_curfew_end_title),
-                            message = appContext.getString(R.string.notif_curfew_end_msg),
+                            title = localizedCtx.getString(R.string.notif_curfew_end_title),
+                            message = localizedCtx.getString(R.string.notif_curfew_end_msg),
                             dedupKey = "curfew_end_$yyyyMMdd",
                             cooldownMs = 60 * 60 * 1000L,
                             actionType = NotificationActionType.NONE,

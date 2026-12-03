@@ -1854,4 +1854,9 @@
     <string name="diag_send_developer_success_message">Your reference code: %1$s\nShare this code with the developer if you\&#39;re reporting an issue.</string>
     <string name="diag_send_developer_copy_code">Copy Code</string>
     <string name="diag_send_developer_failed">Failed to upload logs. Check your internet connection and try again.</string>
+
+    <!-- App Language Settings -->
+    <string name="settings_language_title">App Language</string>
+    <string name="settings_language_dialog_title">Choose App Language</string>
+    <string name="settings_language_system">System Default</string>
 </resources>

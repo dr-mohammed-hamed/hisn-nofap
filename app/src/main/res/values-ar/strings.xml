@@ -1,0 +1,2149 @@
+<resources>
+    <string name="app_name">حصن</string>
+    <string name="splash_title">حِصْن</string>
+    <string name="splash_subtitle">درع الحماية الذاتي</string>
+
+    <string name="header_title">حِصن</string>
+    <string name="header_title_unified">حِصْن | HISN</string>
+    <string name="header_ayah_quran">حِصْنُ الْمُسْلِمِ الرَّقْمِيُّ</string>
+    <string name="header_subtitle_slogan">حِصْنُ الْمُسْلِمِ الرَّقْمِيُّ</string>
+    <string name="header_ayah_ref"></string>
+
+    <string name="header_subtitle">درع الحماية المشفر بصلاحية Device Owner</string>
+
+    <string name="status_active_title">الحماية نشطة ومقفولة</string>
+
+    <string name="status_active_desc">درع الـ DNS المضاد للإباحية والإعلانات مفروض على كامل الجهاز مع حظر الـ VPN وقفل التصفح المتخفي وفرض البحث الآمن.</string>
+
+    <string name="status_need_enforce_title">الحماية بحاجة لتأكيد التطبيق</string>
+    <string name="status_shield_need_enforce_format">%s بحاجة لتأكيد التطبيق</string>
+
+    <string name="status_need_enforce_desc">صلاحية Device Owner نشطة، اضغط على الزر أدناه لتطبيق وتثبيت درع الـ DNS وحماية المتصفحات.</string>
+
+    <string name="status_no_device_owner_title">صلاحية Device Owner غير مفعلة</string>
+
+    <string name="status_no_device_owner_desc">يحتاج التطبيق لصلاحية مسؤول الجهاز المالك لتثبيت الـ DNS وحظر الـ VPN وقفل المتصفحات على مستوى النظام.</string>
+
+    <string name="section_details_title">تفاصيل دروع الحماية</string>
+
+    <string name="card_device_owner_title">صلاحية مسؤول الجهاز (Device Owner)</string>
+
+    <string name="card_device_owner_active">مفعلة وتتحكم بالنظام بالكامل</string>
+
+    <string name="card_device_owner_inactive">غير مفعلة (اضغط للتفعيل الذاتي)</string>
+    <string name="toast_device_owner_already_active">صلاحية المالك نشطة ودرع حِصْن يعمل بأقصى كفاءة</string>
+
+    <string name="settings_deactivation_title">إلغاء حماية مالك الجهاز وحذف التطبيق</string>
+    <string name="settings_deactivation_desc">يتيح لك التراجع الآمن عن صلاحيات مالك الجهاز وفك قفل ضبط المصنع وحذف التطبيق بعد مهلة أمان لحمايتك من الانتكاسات.</string>
+    <string name="btn_request_deactivation">بدء طلب إلغاء الصلاحية</string>
+    <string name="btn_cancel_deactivation">تراجع / إلغاء الطلب</string>
+    <string name="btn_execute_deactivation">تأكيد الإلغاء النهائي</string>
+    <string name="deactivation_countdown_format">قيد الانتظار: متبقي %s</string>
+    <string name="dialog_deactivation_title">طلب إلغاء صلاحية مالك الجهاز</string>
+    <string name="dialog_deactivation_message">تبدأ فترة مهلة أمان مدتها 48 ساعة قبل أن تتمكن من إزالة الصلاحية أو حذف التطبيق.\n\nإذا كان لديك كود QR للرقابة الذاتية، يمكنك مسحه لتقليص المهلة إلى 24 ساعة.\n\nسيتم إشعار المشرف فوراً (إن وجد) مع إمكانية التراجع أثناء المهلة.</string>
+    <string name="btn_start_48h">بدء مهلة 48 ساعة</string>
+    <string name="btn_scan_qr_24h">مسح كود QR (24 ساعة)</string>
+    <string name="toast_deactivation_requested">تم بدء طلب إلغاء الصلاحية بنجاح</string>
+    <string name="toast_deactivation_cancelled">تم إلغاء طلب الحذف واستمرار الحماية</string>
+    <string name="toast_deactivation_success">تم فك جميع القيود وإلغاء صلاحية مالك الجهاز بنجاح.</string>
+    <string name="toast_deactivation_not_ready">مهلة الأمان لم تنتهِ بعد، يرجى الانتظار.</string>
+    <string name="toast_guardian_deactivation_alert">تنبيه: الخاضع للرقابة طلب إلغاء صلاحية مالك الجهاز!</string>
+    <string name="guardian_deactivation_alert_msg">طلب %1$s إلغاء صلاحية مالك الجهاز! متبقي: %2$s</string>
+    <string name="dialog_deactivation_cancel_confirm">هل أنت متأكد من إلغاء طلب إزالة الصلاحية والاستمرار في الحماية؟</string>
+    <string name="dialog_deactivation_execute_confirm">انتهت مهلة الأمان المحددة. هل تريد فك جميع القيود وإلغاء صلاحية مالك الجهاز نهائياً الآن؟</string>
+    <string name="btn_confirm_cancel_deactivation">نعم، إلغاء الطلب</string>
+    <string name="btn_confirm_execute_deactivation">تأكيد الفك النهائي</string>
+    <string name="toast_qr_verify_failed">فشل التحقق من كود الـ QR</string>
+    <string name="time_format_hours_minutes">%1$d ساعة و %2$d دقيقة</string>
+    <string name="time_format_minutes">%1$d دقيقة</string>
+    <string name="error_prefix">خطأ: %1$s</string>
+    <string name="error_deactivation_execution">خطأ في التفكيك: %1$s</string>
+    <string name="remote_app_manager_ai_scan_switch">المسح الذكي بالذكاء الاصطناعي</string>
+    <string name="remote_app_manager_ai_scan_disabled_hint">فحص الشاشة بـ AI معطل حالياً في الإعدادات العامة</string>
+
+    <string name="card_dns_title">درع فلترة الـ DNS وحظر الإباحية والإعلانات</string>
+
+    <string name="card_dns_default">family.cloudflare-dns.com (مفروض ومقفل)</string>
+
+    <string name="card_dns_active">%1$s (مفروض ومقفل)</string>
+
+    <string name="card_dns_active_prearmed_pending_dpm">%1$s (محمي ومجهز محلياً؛ بانتظار مزامنة النظام عند اتصال الشبكة)</string>
+
+    <string name="card_dns_pending">المضيف الحالي: %1$s (سيتم التحديث إلى %2$s)</string>
+
+    <string name="card_dns_inactive">غير مفروض</string>
+
+    <string name="card_dns_locked">إعدادات الـ DNS في الهاتف مقفولة وممنوع تعديلها نهائياً.</string>
+
+    <string name="card_dns_unlocked">مفعل على النظام.</string>
+
+    <string name="card_vpn_title">إغلاق ثغرة الـ VPN وتطبيقات التجاوز</string>
+
+    <string name="card_vpn_blocked">ممنوع استخدام أو إعداد أي تطبيق VPN (DISALLOW_CONFIG_VPN)</string>
+
+    <string name="card_vpn_unblocked">ثغرة الـ VPN غير مقفولة حالياً</string>
+
+    <string name="card_vpn_inactive">غير مقفول</string>
+
+    <string name="card_browser_title">قفل التصفح المتخفي وفرض البحث الآمن (Chrome &amp; Brave)</string>
+
+    <string name="card_browser_active">مفعل ومقفل على جميع المتصفحات الرئيسية</string>
+
+    <string name="card_browser_subtext">تم إلغاء وتعطيل وضع التصفح المتخفي نهائياً وفرض البحث الآمن</string>
+
+    <string name="card_browser_inactive">غير مفعل (يتطلب صلاحية Device Owner)</string>
+
+    <string name="card_browser_unblocked">حماية المتصفحات غير مطبقة حالياً</string>
+
+    <string name="card_developer_title">بيئة المطور وتصحيح أخطاء USB</string>
+
+    <string name="card_developer_desc">مفتوح ومتاح دائماً لأعمال تطوير وبرمجة التطبيقات</string>
+
+    <string name="card_adb_help_title">تفعيل الصلاحية العالية بدون كمبيوتر:</string>
+    <string name="card_adb_help_desc">يدعم التطبيق التفعيل الذاتي عبر التصحيح اللاسلكي المحلي دون الحاجة لكمبيوتر ودون حذف حساباتك.</string>
+    <string name="btn_open_provisioning_wizard">فتح معالج التفعيل الذاتي</string>
+    <string name="card_adb_pc_toggle_hint">أو للتفعيل عبر كابل USB وأمر الكمبيوتر:</string>
+    <string name="card_adb_help_cmd">adb shell dpm set-device-owner com.drmohammed.antiporn/.AdminReceiver</string>
+
+    <string name="btn_enforce_now">تطبيق وتأكيد القفل الآن</string>
+    <string name="btn_activate_device_owner_now">بدء التفعيل الذاتي الفوري</string>
+
+    <string name="btn_enforcing">جاري تطبيق الإعدادات&#8230;</string>
+
+    <string name="toast_enforce_success">تم تفعيل درع الـ DNS المشفر (%1$s) وحظر الـ VPN وقفل التصفح المتخفي بنجاح!</string>
+
+    <string name="toast_enforce_status_code">تم تفعيل درع الـ DNS بنجاح</string>
+    <string name="shield_dns_fallback_active">تم تفعيل درع الـ DNS بنجاح عبر مسار الحماية البديل</string>
+
+    <string name="toast_dpm_missing">فشل الوصول لخدمة DevicePolicyManager</string>
+
+    <string name="toast_not_device_owner">التطبيق لا يملك صلاحية Device Owner حالياً. يرجى تفعيلها عبر ADB.</string>
+
+    <string name="toast_error_applying">خطأ أثناء تطبيق السياسات: %1$s</string>
+
+    <string name="watchdog_notification_title">تطبيق حصن نشط.</string>
+
+    <string name="watchdog_notification_desc">تطبيق حصن نشط.</string>
+
+    <string name="admin_disable_warning">تحذير أمني: لا يمكن تعطيل حماية AntiPorn لمنع الالتفاف على المحتوى المحظور!</string>
+
+    <string name="card_system_tamper_title">حماية النظام ومنع الالتفاف (Anti-Tamper)</string>
+
+    <string name="card_system_tamper_active">قفل التوقيت المعتمد، ومنع الوضع الآمن والفورمات وإلغاء التثبيت</string>
+    <string name="card_system_tamper_active_no_time_lock">منع الوضع الآمن والفورمات وإلغاء التثبيت (قفل التوقيت غير مفعّل في السياسة)</string>
+
+    <string name="card_system_tamper_inactive">غير مفعلة (يتطلب صلاحية Device Owner)</string>
+
+    <string name="card_system_tamper_pending">حماية النظام وتثبيت التوقيت بحاجة للتطبيق</string>
+
+    <string name="card_system_tamper_subtext">حظر الوضع الآمن، وإعادة ضبط المصنع، ومنع إلغاء التثبيت (وقفل الوقت في حال تفعيله من المشرف)</string>
+
+    <string name="shield_dns_success">تم فرض خادم DNS المشفر وحظر تغيير الإعدادات بنجاح</string>
+
+    <string name="shield_vpn_success">تم حظر تطبيقات الـ VPN ومنع التجاوز بنجاح</string>
+
+    <string name="shield_browser_success">تم قفل التصفح المتخفي وفرض البحث الآمن بنجاح</string>
+
+    <string name="shield_system_tamper_success">تم قفل التوقيت وحظر الفورمات وإلغاء التثبيت بنجاح</string>
+
+    <string name="shield_dns_unsupported">ميزة Private DNS تتطلب أندرويد 10 (API 29) أو أحدث</string>
+    <string name="shield_dns_local_filter_active">فلترة DNS المحلية نشطة (Private DNS تلقائي مع تشفير DoT)</string>
+    <string name="shield_dns_resilience_doh_active">فلترة DNS المحلية نشطة (وضع الإنقاذ المشفّر DoH 443 + الفلتر الثنائي)</string>
+    <string name="shield_dns_local_filter_unaffiliated_notice">درع فلترة المواقع وحماية DNS نشط عبر (%1$s). ملاحظة: لتخصيص خادم DNS أو فلاتر إضافية، يتطلب نظام أندرويد إيقاف التطبيقات المزدوجة أو المجلد الآمن مؤقتاً.</string>
+    <string name="shield_dns_unaffiliated_users_notice">درع DNS نشط ومحمي عبر (%1$s). لتغيير الخادم النظامي إلى (%2$s)، يرجى إيقاف المرسل المزدوج أو المجلد الآمن مؤقتاً لتوافق نظام أندرويد.</string>
+    <string name="shield_dns_unaffiliated_users_error">تعذر تفعيل درع DNS النظامي لوجود ملفات شخصية ثانوية (مثل المرسل المزدوج أو المجلد الآمن). يرجى إزالتها لتفعيل الحماية.</string>
+    <string name="shield_dns_unaffiliated_users_error_with_app">تعذر تفعيل درع DoT لوجود تطبيق منسوخ (%1$s). يرجى إزالته لتفعيل الحماية المباشرة.</string>
+    <string name="shield_dns_unaffiliated_hostile_dns_error">يوجد خادم DNS مسبق غير عائلي (%1$s) يتجاوز درع الطوارئ، ولا يمكن استبداله تلقائياً لوجود (%2$s). انقر هنا لإزالة النسخة المنسوخة وتفعيل الحماية النظامية فوراً.</string>
+    <string name="shield_dns_emergency_vpn_needs_consent">درع الطوارئ (VPN) بانتظار موافقتك اليدوية للعمل بالتوازي مع السماح بتطبيقات VPN الخارجية. اضغط على الزر أدناه لمنح الموافقة.</string>
+    <string name="btn_grant_emergency_vpn_consent">منح موافقة VPN الطوارئ</string>
+    <string name="toast_emergency_vpn_consent_denied">لم يتم منح موافقة الـ VPN. يرجى الموافقة لتشغيل درع الطوارئ أو إزالة التطبيق المنسوخ.</string>
+    <string name="shield_dns_emergency_vpn_active_notice">درع الطوارئ (VPN) يحمي الهاتف الأساسي حالياً لوجود (%1$s). تنبيه: التطبيقات المنسوخة نفسها خارج نطاق حماية الـ VPN — انقر لإزالتها وتفعيل الحماية النظامية الكاملة.</string>
+    <string name="shield_dns_cloned_app_default">تطبيق مستنسخ</string>
+    <string name="shield_dns_unaffiliated_dot_locked_notice">درع DoT النظامي يحمي كافة التطبيقات (بما فيها المنسوخة) عبر (%1$s). ملاحظة: لتغيير خادم DNS أو تفعيل حجب الإعلانات يلزم إزالة البروفايل الثانوي — انقر للخيارات.</string>
+    <string name="profile_type_clone_app">تطبيق مستنسخ</string>
+    <string name="profile_type_work_profile">ملف عمل (Work Profile)</string>
+    <string name="profile_type_private_space">مساحة خاصة (Private Space)</string>
+    <string name="profile_type_secondary_user">مستخدم ثانوي</string>
+    <string name="profile_empty_container_hint">حاوية استنساخ فارغة (بدون تطبيقات ظاهرة)</string>
+    <string name="profile_entry_format">%1$s (مستخدم #%2$d) — %3$s</string>
+    <string name="dialog_cloned_app_resolution_title">إدارة البروفايلات الثانوية وتعارض DoT</string>
+    <string name="dialog_select_profile_title">اختر البروفايل المطلوب معالجته</string>
+    <string name="dialog_cloned_app_resolution_msg">تم اكتشاف تطبيق منسوخ على جهازك: (%1$s).\n\nنظام أندرويد يمنع تفعيل خادم DoT المشفر بوجود بروفايلات مستنسخة، وتعمل الحماية حالياً عبر درع الطوارئ الداخلي (VPN).\n\nاختر طريقة الحل المفضلة:</string>
+    <string name="btn_open_cloned_app_settings">إلغاء يدوي من إعدادات الهاتف</string>
+    <string name="btn_remove_cloned_profile_dpm">إزالة فورية تلقائية (Device Owner)</string>
+    <string name="btn_remove_selected_profile_dpm">إزالة البروفايل المحدد نهائياً</string>
+    <string name="dialog_confirm_remove_clone_title">تأكيد إزالة البروفايل المحدد</string>
+    <string name="dialog_confirm_remove_clone_msg">تحذير: سيتم حذف البروفايل المستنسخ وتطبيق (%1$s) نهائياً مع كافة بياناته ومحادثاته، وسيتم تفعيل درع DoT الأصلي فوراً.\n\nهل أنت متأكد من المتابعة؟</string>
+    <string name="dialog_confirm_remove_clone_single_msg">تحذير شديد: سيتم حذف البروفايل المستنسخ (مستخدم #%2$d) وتطبيق (%1$s) نهائياً مع كافة بياناته ومحادثاته ولا يمكن التراجع عن هذا الإجراء.</string>
+    <string name="dialog_confirm_remove_empty_clone_msg">سيتم حذف حاوية الاستنساخ الفارغة (مستخدم #%1$d) نهائياً لتفعيل درع DoT النظامي الكامل على الهاتف.</string>
+    <string name="dialog_confirm_remove_work_or_private_msg">تحذير شديد لخطورة فقدان البيانات: أنت على وشك حذف «%1$s» (مستخدم #%2$d) نهائياً من الجهاز بكل تطبيقاته وملفاته وحساباته ولا يمكن التراجع عن الحذف.\n\nيُفضّل إزالته يدوياً من إعدادات الهاتف إذا كنت غير متأكد من محتوياته.</string>
+    <string name="dialog_confirm_remove_profile_checkbox">أدرك تماماً أن حذف هذا البروفايل نهائي وسيؤدي لفقدان كل بياناته، وأتحمل مسؤولية الحذف.</string>
+    <string name="msg_cloned_app_removed_success">تمت إزالة البروفايل الثانوي بنجاح، وجارٍ تفعيل درع DoT الأصلي.</string>
+    <string name="msg_profile_removed_more_remaining">تمت إزالة البروفايل المحدد، ولا تزال هناك بروفايلات ثانوية أخرى على النظام.</string>
+    <string name="msg_cloned_app_remove_still_present">لا يزال البروفايل الثانوي موجوداً في النظام. بقي درع الطوارئ مفعلاً — يرجى إزالته يدوياً من إعدادات الهاتف.</string>
+    <string name="msg_cloned_app_remove_failed">تعذر إزالة البروفايل تلقائياً (قيود نظام الشركة المصنعة). يرجى إزالته يدوياً من إعدادات الهاتف.</string>
+    <string name="dialog_web_filter_unaffiliated_warning_title">تنبيه بشأن التطبيقات المزدوجة والمجلد الآمن</string>
+    <string name="dialog_web_filter_unaffiliated_warning_msg">تنبيه: ميزة حجب الإعلانات والفلاتر المتقدمة تتطلب نظام أندرويد موحداً بدون تطبيقات مزدوجة أو مجلد آمن. الحماية الأساسية ضد المواقع غير اللائقة تعمل بكفاءة عبر الخادم العائلي المشفر.</string>
+    <string name="dialog_web_filter_save_blocked_title">يتعذر تطبيق التغيير حالياً</string>
+    <string name="dialog_web_filter_save_blocked_dns_msg">تم إيقاف الحفظ لتجنب التضليل: نظام أندرويد يقفل Private DNS حالياً على (%2$s) ولا يمكن تغييره إلى (%1$s) لوجود بروفايل ثانوي (مثل التطبيقات المنسوخة) وغياب صلاحية WRITE_SECURE_SETTINGS.\n\nأزل البروفايل الثانوي أولاً لتفعيل تغيير خادم DNS فوراً.</string>
+    <string name="dialog_web_filter_save_blocked_filter_msg">تم إيقاف الحفظ لتجنب التضليل: خادم DoT النظامي المقفول (%1$s) يتجاوز نفق فلترة الإعلانات والمواقع المحلي في أندرويد، ولا يمكن تخفيضه لوجود بروفايل ثانوي وغياب صلاحية WRITE_SECURE_SETTINGS.\n\nأزل البروفايل الثانوي أولاً لتفعيل حجب الإعلانات والفلاتر الكاملة.</string>
+    <string name="dialog_web_filter_save_blocked_hostile_msg">تم إيقاف الحفظ لتجنب التضليل: يوجد خادم DNS مسبق غير عائلي (%1$s) لا يمكن تغييره بسبب وجود بروفايل ثانوي وغياب صلاحية WRITE_SECURE_SETTINGS.\n\nأزل البروفايل الثانوي الآن لحل التعارض واستعادة الحماية الكاملة.</string>
+    <string name="btn_resolve_secondary_profile_now">إدارة / إزالة البروفايل الثانوي</string>
+
+    <string name="default_dns_text">تلقائي</string>
+
+    <string name="card_app_suspension_title">حظر وتجميد التطبيقات المحددة (App Blocker)</string>
+
+    <string name="card_app_suspension_active">درع تجميد التطبيقات المحددة مفعّل ويعمل بشكل طبيعي</string>
+
+    <string name="card_app_suspension_suspended">تم تجميد %1$d من التطبيقات المحددة في قائمة الحظر</string>
+
+    <string name="card_app_suspension_pending">توجد %1$d تطبيقات بحاجة لتطبيق التجميد</string>
+
+    <string name="card_app_suspension_inactive">غير مفعلة (يتطلب صلاحية Device Owner)</string>
+
+    <string name="card_app_suspension_subtext">تجميد التطبيقات المضافة إلى القائمة السوداء أو المعلّقة للموافقة</string>
+
+    <string name="shield_app_suspension_none_found">تم الفحص: لا توجد أي تطبيقات محظورة مثبتة على الجهاز</string>
+
+    <string name="shield_app_suspension_blocked_count">تم تجميد %1$d من التطبيقات المحظورة بنجاح</string>
+
+    <!-- Night Curfew Strings -->
+    <string name="card_curfew_title">حظر النوم الآلي المجدول (Night Curfew)</string>
+
+    <string name="card_curfew_active_desc">حظر النوم نشط حالياً - تطبيقات التشتيت معلقة</string>
+
+    <string name="card_curfew_active_desc_test">حظر النوم نشط حالياً - تطبيقات التشتيت معلقة (تجريبي)</string>
+
+    <string name="card_curfew_scheduled_desc">مجدول تلقائياً - جميع التطبيقات المسموحة نشطة</string>
+
+    <string name="card_curfew_off_optional_desc">مطفأ اختيارياً — يبدأ فقط عند تفعيله</string>
+
+    <string name="card_curfew_inactive_desc">غير مفعل (يتطلب صلاحية Device Owner)</string>
+
+    <string name="card_curfew_pending">حظر التجوال الليلي بحاجة لتأكيد تعليق التطبيقات وعزل الإنترنت</string>
+
+    <string name="card_curfew_subtext">تعليق تلقائي لتطبيقات التشتيت (يوتيوب، المتجر، الألعاب) واستثناء تطبيقات العمل والقرآن والأدوات الأساسية</string>
+
+    <string name="shield_curfew_active_applied">تم تفعيل حظر النوم الليلي وتعليق التطبيقات الترفيهية</string>
+
+    <string name="shield_curfew_scheduled_applied">تمت جدولة حظر النوم بنجاح</string>
+
+    <string name="shield_curfew_disabled_applied">الحظر الليلي مطفأ حالياً (اختياري)</string>
+
+    <string name="btn_test_curfew_on">اختبار قفل النوم الآن</string>
+
+    <string name="btn_test_curfew_off">إنهاء اختبار القفل</string>
+
+    <string name="toast_curfew_test_on">تم تفعيل قفل النوم تجريبياً (تطبيقات التشتيت معلقة الآن)</string>
+
+    <string name="toast_curfew_test_off">تم إنهاء الاختبار وفك التعليق عن تطبيقات النهار بنجاح</string>
+
+    <string name="btn_curfew_night_locked">الحظر الليلي نشط تلقائياً</string>
+
+    <string name="card_curfew_night_locked_hint">الحظر الليلي قيد التشغيل المجدول ولا يمكن إيقافه أثناء ساعات الحظر</string>
+
+    <string name="curfew_play_store_blocked">متجر Google Play مغلق أثناء حظر التجول الليلي لحماية وقتك!</string>
+
+    <string name="btn_grant_usage_access">منح إذن الوصول لبيانات الاستخدام</string>
+
+    <string name="card_curfew_usage_missing_subtext">إذن الوصول لبيانات الاستخدام مطلوب لتأمين إغلاق متجر Google Play أثناء الحظر.</string>
+
+    <string name="toast_open_settings_failed">تعذر فتح شاشة الإعدادات</string>
+    <string name="toast_open_app_failed">تعذر فتح التطبيق المطلوب</string>
+
+    <string name="curfew_google_search_blocked">بحث Google وتطبيق Gemini مغلقان أثناء حظر التجول الليلي!</string>
+
+    <!-- Nap Mode Strings -->
+    <string name="btn_nap_start">وضع القيلولة — ساعة كاملة</string>
+
+    <string name="btn_nap_active">القيلولة مفعّلة</string>
+
+    <string name="btn_nap_extend">+ ساعة</string>
+
+    <string name="btn_nap_night_locked">الحظر الليلي مفعّل</string>
+
+    <string name="dialog_nap_confirm_title">تأكيد وضع القيلولة</string>
+
+    <string name="dialog_nap_confirm_msg">سيُحظر الهاتف تماماً لمدة ساعة كاملة بدون نت، ولا يمكن الفك أو التقليل من داخل التطبيق. متأكد؟</string>
+
+    <string name="toast_nap_started">بدأت القيلولة — ساعة كاملة</string>
+
+    <string name="toast_nap_extended">تمت إضافة ساعة</string>
+
+    <string name="nap_countdown_format">متبقٍ %1$02d:%2$02d</string>
+
+    <!-- Curfew Blackhole VPN Strings -->
+    <string name="curfew_vpn_channel_name">عزل شبكة الحظر الليلي</string>
+
+    <string name="curfew_vpn_channel_desc">قناة إشعارات حظر الإنترنت التام أثناء فترة النوم</string>
+
+    <string name="curfew_vpn_notification_title">الحظر الليلي نشط: تم عزل الإنترنت</string>
+
+    <string name="curfew_vpn_notification_desc">تم قطع اتصال الإنترنت بالكامل. المكالمات ورسائل SMS تعمل بشكل طبيعي.</string>
+
+    <string name="dns_vpn_notification_title">درع الفلترة والحماية الرقمية نشط</string>
+    <string name="dns_vpn_notification_desc">فلترة شبكة DNS المحلية وحظر المحتوى الإباحي تعمل في الخلفية</string>
+
+    <string name="curfew_vpn_session_name">عزل شبكة الحظر الليلي (حِصْن)</string>
+    <string name="curfew_vpn_dns_filter_session">حماية حصن</string>
+
+    <!-- Unified Protection & Curfew Notification Strings -->
+    <string name="protection_vpn_channel_name">درع الحماية وفلترة الشبكة (حِصْن)</string>
+    <string name="protection_vpn_channel_desc">إشعارات فلترة DNS المحلية، أوضاع الحظر الليلي، وعزل الإنترنت</string>
+    <string name="protection_events_channel_name">تنبيهات وأحداث الحماية</string>
+    <string name="protection_events_channel_desc">تنبيهات استجابات المشرف وانتهاء فترات الحظر</string>
+    <string name="critical_alerts_channel_name">تنبيهات الأمان الحرجة</string>
+    <string name="critical_alerts_channel_desc">إشعارات عاجلة لمحاولات التلاعب الأمني وتجاوز الحماية</string>
+    <string name="info_quiet_channel_name">تحديثات صامتة</string>
+    <string name="info_quiet_channel_desc">إشعارات معلوماتية صامتة بدون صوت أو اهتزاز</string>
+
+    <string name="notif_nap_active_title">وضع القيلولة قيد التشغيل</string>
+    <string name="notif_nap_active_desc">تم عزل الإنترنت وتجميد التطبيقات لحفظ وقتك وتركيزك.</string>
+    <string name="notif_action_extend_nap">تمديد 60 دقيقة</string>
+    <string name="notif_nap_ended_title">انتهى وضع القيلولة</string>
+    <string name="notif_nap_ended_desc">تمت استعادة التطبيقات والاتصال بالإنترنت بنجاح.</string>
+    <string name="notif_nap_ended_desc_curfew_still_active">انتهت القيلولة، لكن الحظر لا يزال نشطاً على جهازك.</string>
+
+    <string name="notif_curfew_active_title">الحظر الليلي نشط: تم عزل الإنترنت</string>
+    <string name="notif_curfew_active_desc_format">تم عزل الإنترنت والتطبيقات حتى %1$s. المكالمات وSMS تعمل بشكل طبيعي.</string>
+
+    <string name="notif_apps_suspended_title">تطبيقات التشتت معطلة مؤقتاً</string>
+    <string name="notif_apps_suspended_nap_desc">وضع القيلولة نشط: التطبيقات معطلة مؤقتاً لحفظ وقتك.</string>
+    <string name="notif_apps_suspended_curfew_desc_format">الحظر الليلي نشط: التطبيقات معطلة حتى %1$s لحفظ وقتك.</string>
+
+    <string name="notif_approval_granted_title">تمت الموافقة على التطبيق</string>
+    <string name="notif_approval_granted_desc">وافق المشرف %1$s على تشغيل تطبيق %2$s.</string>
+    <string name="notif_approval_rejected_title">تم رفض طلب التطبيق</string>
+    <string name="notif_approval_rejected_desc">رفض المشرف %1$s فك حظر تطبيق %2$s.</string>
+
+    <!-- AI Shield Strings -->
+    <string name="card_ai_shield_title">فحص الذكاء الاصطناعي (YOLO11 تجريبي)</string>
+
+    <string name="card_ai_shield_active_desc">الفحص اللحظي نشط: يراقب الريلز والشورتس والمتصفحات</string>
+
+    <string name="card_ai_shield_idle_desc">الفحص متوقف حالياً. اضغط للتشغيل والتجربة الميدانية</string>
+
+    <string name="card_ai_shield_subtext" formatted="false">فحص محلي 100% بنموذج YOLO11n لحفظ العورات مع اهتزاز وتنبيه فوري</string>
+
+    <string name="ai_model_active_format">الموديل: %1$s</string>
+
+    <string name="ai_init_failed_desc">تعذر تحميل موديل الذكاء الاصطناعي (دخل الموديل %1$d) — أعد التشغيل وتحقق من الأصول</string>
+
+    <string name="btn_ai_shield_start">تشغيل فحص الذكاء الاصطناعي</string>
+
+    <string name="btn_ai_shield_stop">إيقاف فحص الذكاء الاصطناعي</string>
+
+    <string name="ai_fps_format">معدل الفحص: %1$.1f FPS</string>
+
+    <string name="ai_last_detection_format">آخر رصد: %1$s (الثقة: %2$d%%)</string>
+
+    <string name="ai_no_detections_yet">لم يتم رصد أي مخالفات بعد</string>
+
+    <string name="ai_alert_toast_format">رصد محتوى غير محتشم: %1$s (الثقة: %2$d%%)</string>
+
+    <string name="ai_alert_hard_porn">تحذير عاجل: تم رصد محتوى إباحي صريح! (الثقة: %1$d%%)</string>
+
+    <string name="ai_alert_soft_porn">تنبيه: تم رصد محتوى فاضح / عري جزئي: %1$s (الثقة: %2$d%%)</string>
+
+    <string name="ai_service_notification_title">فحص الذكاء الاصطناعي نشط</string>
+
+    <string name="ai_service_notification_desc">مراقبة الشاشة وحفظ العورات تعمل محلياً على الهاتف</string>
+
+    <string name="ai_service_channel_name">درع الذكاء الاصطناعي (AI Shield)</string>
+
+    <string name="ai_service_channel_desc">إشعارات خدمة التقاط الشاشة وتحليل النماذج المحلية</string>
+
+    <string name="ai_service_action_stop">إيقاف</string>
+    <string name="ai_service_resume_prompt">تم إيقاف الفحص مؤقتاً عند قفل الشاشة. انقر هنا لإعادة تفعيل الدرع فوراً.</string>
+
+    <string name="ai_permission_denied">تم رفض إذن التقاط الشاشة</string>
+
+    <!-- Accountability Hub Strings -->
+    <string name="title_accountability_hub">مركز التحكم والإشراف</string>
+
+    <string name="subtitle_accountability_hub">إدارة الحماية المشتركة والتحكم التبادلي بين الأصدقاء</string>
+
+    <string name="title_guardian_control">لوحة تحكم الصديق</string>
+
+    <string name="my_pairing_code_label">رمز الاقتران الخاص بجهازي</string>
+
+    <string name="my_pairing_code_hint">شارك هذا الرمز المكون من 6 خانات مع صديقك ليتمكن من ربط حمايتك</string>
+
+    <string name="btn_copy_code">نسخ الرمز</string>
+
+    <string name="btn_add_partner">إضافة صديق / شريك جديد</string>
+
+    <string name="section_my_wards">من أحميهم</string>
+
+    <string name="section_my_guardians">من يحمونني</string>
+
+    <string name="empty_wards_msg">لا يوجد أشخاص تحت إشرافك حالياً. أضف صديقك عبر رمزه لحمايته.</string>
+
+    <string name="empty_guardians_msg">لم تربط حمايتك بأي صديق بعد. شارك رمزك مع صديق موثوق.</string>
+
+    <string name="dialog_add_partner_title">إضافة شريك مساءلة</string>
+
+    <string name="dialog_add_partner_code_hint">أدخل الرمز المكون من 6 أرقام/أحرف</string>
+
+    <string name="dialog_add_as_ward">أنا سأحميه (أكون ولياً ومشرفاً عليه)</string>
+
+    <string name="dialog_add_as_guardian">هو سيحميني (يكون ولياً ومشرفاً علي)</string>
+
+    <string name="dialog_btn_connect">ربط الآن</string>
+
+    <string name="dialog_btn_cancel">إلغاء</string>
+
+    <string name="toast_code_copied">تم نسخ رمز الاقتران إلى الحافظة</string>
+
+    <string name="toast_partner_added">تم ربط الشريك بنجاح!</string>
+
+    <string name="toast_partner_failed">فشل ربط الشريك: %1$s</string>
+
+    <string name="toast_policy_saved">تم إرسال السياسة الجديدة إلى جهاز الصديق بنجاح</string>
+
+    <string name="btn_open_accountability_hub">مركز المساءلة وشريك الحماية</string>
+
+    <string name="card_accountability_title">شريك المساءلة السحابي (Accountability Hub)</string>
+
+    <string name="card_accountability_subtext">شارك رمزك مع صديق موثوق للتحكم بحمايتك عن بعد ومنع الإلغاء الذاتي</string>
+
+    <string name="guardian_control_ward_name">التحكم في حماية: %1$s</string>
+
+    <string name="guardian_curfew_timings_title">مواقيت الحظر الليلي</string>
+
+    <string name="guardian_curfew_start_label">وقت بداية الحظر</string>
+
+    <string name="guardian_curfew_end_label">وقت نهاية الحظر</string>
+
+    <string name="guardian_curfew_time_format">%1$02d:%2$02d</string>
+
+    <string name="guardian_enforcement_strength_title">قوة المنع أثناء الحظر</string>
+
+    <string name="guardian_mode_vpn_blackhole">قطع الإنترنت بالكامل (VPN Blackhole)</string>
+
+    <string name="guardian_mode_app_freeze_only">تجميد التطبيقات المحددة فقط مع إبقاء الإنترنت</string>
+
+    <string name="guardian_incognito_title">قفل التصفح المتخفي ومحركات البحث</string>
+
+    <string name="guardian_incognito_desc">منع التصفح المتخفي وفرض البحث الآمن في Chrome و Brave</string>
+
+    <string name="guardian_zero_trust_title">تجميد أي تطبيق جديد فوراً (Strict Zero-Trust)</string>
+
+    <string name="guardian_zero_trust_desc">أي تطبيق يتم تثبيته يُقفل فوراً حتى توافق عليه من هذه الشاشة</string>
+
+    <string name="guardian_pending_apps_title">التطبيقات الجديدة بانتظار موافقتك</string>
+
+    <string name="guardian_no_pending_apps">لا توجد تطبيقات جديدة بانتظار الموافقة</string>
+
+    <string name="btn_approve_app">موافقة</string>
+
+    <string name="btn_reject_app">رفض</string>
+
+    <string name="btn_save_policy_changes">حفظ وتطبيق التغييرات عن بُعد</string>
+
+    <string name="btn_change_start_time">تعديل وقت البدء</string>
+
+    <string name="btn_change_end_time">تعديل وقت الانتهاء</string>
+
+    <string name="status_ward_badge">مكفول</string>
+
+    <string name="btn_manage_ward">إدارة الحماية</string>
+
+    <string name="btn_delete_partner">حذف</string>
+
+    <string name="guardian_default_name">الحارس</string>
+
+    <string name="toast_approval_granted">تمت الموافقة وفك التجميد</string>
+
+    <string name="toast_approval_rejected">تم رفض التطبيق</string>
+
+    <string name="toast_approval_failed">فشلت معالجة طلب الموافقة</string>
+
+    <string name="toast_policy_push_failed">فشل إرسال السياسة إلى السحابة</string>
+
+    <string name="partner_pairing_code_label">رمز الربط: %1$s</string>
+
+    <string name="dialog_delete_partner_title">حذف شريك المساءلة</string>
+
+    <string name="dialog_delete_partner_msg">هل أنت متأكد من حذف الشريك %1$s؟</string>
+
+    <string name="error_pairing_code_not_found">رمز الاقتران غير موجود أو غير صالح</string>
+
+    <string name="error_pairing_code_incomplete">بيانات الرمز غير مكتملة</string>
+    <string name="error_pairing_code_expired">انتهت صلاحية رمز الاقتران (15 دقيقة). يرجى توليد رمز جديد.</string>
+    <string name="error_pairing_code_already_used">تم استخدام رمز الاقتران هذا مسبقاً.</string>
+    <string name="status_offline_full_title">وضع الحصن المحلي الكامل (أوفلاين 100%)</string>
+    <string name="status_offline_full_desc">يعمل التطبيق محلياً دون أي اتصال بالسحابة لحفظ الخصوصية وتصفير التكاليف، ولن يتصل بالسحابة إلا بموافقتك عند تفعيل الإشراف.</string>
+    <string name="btn_enable_supervision_ward">تفعيل الإشراف وتوليد رمز اقتران</string>
+    <string name="btn_enable_supervision_guardian">الدخول كمشرف (متابعة مكفول)</string>
+    <string name="btn_cancel_pairing_session">إلغاء وإغلاق الاتصال السحابي</string>
+    <string name="label_pairing_countdown">صالح لمدة: %s دقيقة</string>
+    <string name="pairing_session_cancelled">تم إلغاء جلسة الاقتران وإغلاق الاتصال السحابي بنجاح.</string>
+    <string name="pairing_session_expired">انتهت مهلة الـ 15 دقيقة لرمز الاقتران، وتم الرجوع للوضع المحلي.</string>
+    <string name="btn_generate_pairing_code_for_me">توليد رمز اقتران لحماية جهازي</string>
+    <string name="btn_generating_pairing_code">جاري توليد رمز الاقتران…</string>
+    <string name="error_pairing_code_publish_failed">تعذر الاتصال بالسحابة لتوليد رمز الاقتران. تحقق من الاتصال بالإنترنت وحاول مجدداً.</string>
+
+    <string name="partner_default_name">صديق المساءلة</string>
+
+    <string name="error_cannot_pair_self">لا يمكنك الاقتران مع رمز جهازك نفسه!</string>
+
+    <string name="dialog_cannot_delete_guardian_title">حماية شريك المساءلة</string>
+
+    <string name="dialog_cannot_delete_guardian_msg">لا يمكن حذف شريك الحماية من هذا الجهاز منعاً للالتفاف الذاتي. يجب على المشرف إزالتك من تطبيقه أو استخدام منفذ ADB للطوارئ.</string>
+
+    <string name="guardian_dns_title">خادم حظر المواقع الإباحية (DNS)</string>
+
+    <string name="guardian_dns_desc">يتحكم في تشفير وتصفية اتصالات الجهاز بالكامل لمنع المواقع الإباحية والإعلانات الخبيثة عبر Private DNS.</string>
+
+    <string name="guardian_dns_hint">عنوان خادم DNS المشفر (DoT Hostname)</string>
+
+    <string name="dns_table_title">مقارنة الخوادم المعتمدة</string>
+    <string name="dns_col_server">الخادم</string>
+    <string name="dns_col_porn">إباحية</string>
+    <string name="dns_col_ads">إعلانات</string>
+    <string name="dns_col_youtube">يوتيوب</string>
+    <string name="dns_col_speed">الاستجابة</string>
+    <string name="cd_dns_feature_supported">مدعوم</string>
+    <string name="cd_dns_feature_not_supported">غير مدعوم</string>
+    <string name="dns_speed_fast">فائق (15ms)</string>
+    <string name="dns_speed_warn">متوسطة (خارجي)</string>
+    <string name="dns_speed_medium">متوسط</string>
+    <string name="dns_preset_cloudflare_title">Cloudflare Family (افتراضي)</string>
+    <string name="dns_preset_controld_title">Control D (خفيف)</string>
+    <string name="dns_preset_adguard_title">AdGuard Family</string>
+    <string name="dns_manual_input_label">أو أدخل عنوان خادم مخصص (DoT Hostname):</string>
+
+    <string name="btn_dns_preset_controld">Control D (شامل)</string>
+
+    <string name="btn_dns_preset_adguard">AdGuard Family (إعلانات + بورن)</string>
+
+    <string name="btn_dns_preset_cloudflare">Cloudflare Family (سريع - افتراضي)</string>
+
+    <string name="btn_dns_preset_custom_family">DNS عائلي مخصص</string>
+
+    <string name="error_invalid_dns_host">يرجى إدخال عنوان خادم DNS صحيح (مثال: family.adguard-dns.com)</string>
+
+    <string name="error_unknown">خطأ غير معروف</string>
+
+    <string name="toast_partner_deleted">تم حذف الشريك بنجاح</string>
+
+    <string name="toast_partner_delete_failed">فشل حذف الشريك: %1$s</string>
+
+    <string name="toast_load_policy_failed">فشل تحميل سياسة الحماية الحالية. يرجى التحقق من الاتصال بالإنترنت.</string>
+
+    <string name="error_loading_pending_apps">تعذر تحميل طلبات الموافقة المعلقة. تحقق من الاتصال بالإنترنت.</string>
+
+    <string name="btn_retry">إعادة المحاولة</string>
+
+    <string name="guardian_offline_banner_desc">تعذر الاتصال بالخادم. يتم عرض السياسة المحلية/المؤقتة.</string>
+
+    <string name="guardian_sync_applied">مطبق ومحدث على هاتف المكفول الآن</string>
+    <string name="guardian_sync_pending">بانتظار مزامنة هاتف المكفول...</string>
+    <string name="guardian_sync_offline_minutes">غير متصل منذ %1$d دقيقة</string>
+
+    <string name="toast_offline_policy_edit_note">تعذر الوصول إلى الخادم؛ يرجى التحقق من الاتصال بالإنترنت ثم إعادة المحاولة.</string>
+
+    <string name="error_ward_already_has_guardian">هذا الجهاز مقيد بالفعل بمشرف آخر ولا يمكن ربطه!</string>
+
+    <string name="error_already_supervised">جهازك مقيد بالفعل بمشرف معتمد!</string>
+
+    <string name="pairing_code_locked_badge">الجهاز مقيد بمشرف</string>
+
+    <string name="status_supervised_banner_title">جهازك مقيد تحت إشراف معتمد</string>
+
+    <string name="status_supervised_banner_desc">تم حجب رمز الاقتران لمنع الالتفاف أو إضافة أي مشرفين آخرين. فك الإشراف مقتصر على المشرف فقط من تطبيقه.</string>
+
+    <string name="dialog_revoke_ward_title">إلغاء الإشراف وفك الحماية</string>
+
+    <string name="dialog_revoke_ward_msg">هل أنت متأكد من إلغاء الإشراف على %1$s؟ سيعود جهازه حراً بالكامل وستُعاد سياساته للإعدادات الافتراضية الآمنة مع توليد رمز اقتران جديد له.</string>
+
+    <string name="toast_supervision_revoked">تم إلغاء الإشراف بنجاح واستعادة حرية الجهاز</string>
+
+    <string name="toast_supervision_revoked_ward">تم إلغاء الإشراف من قِبل المشرف — استعادة الوضع المستقل وتوليد رمز جديد</string>
+
+    <string name="overlay_permission_prompt">يرجى تفعيل خيار (الظهور فوق التطبيقات الأخرى) لتمكين درع التعتيم الموضعي</string>
+
+    <string name="guardian_status_active">مشرف حماية نشط وموثق</string>
+
+    <string name="dialog_add_ward_only_note">أدخل رمز اقتران الشخص الذي ترغب في حمايته والإشراف عليه. إذا كنت ترغب في أن يشرف شخص آخر عليك، فشارك معه رمزك الظاهر في الشاشة الرئيسية.</string>
+
+    <string name="toast_app_suspended_by_guardian">تم إيقاف هذا التطبيق بانتظار موافقة المشرف</string>
+
+    <!-- Remote Curfew & App Management Controls -->
+    <string name="guardian_curfew_master_switch_title">تفعيل الحظر الليلي المجدول</string>
+
+    <string name="guardian_curfew_master_switch_desc">تشغيل أو إيقاف الحظر الليلي التلقائي بالكامل عن هاتف الصديق</string>
+
+    <string name="guardian_weekend_curfew_title">جدولة عطلة نهاية الأسبوع (الخميس والجمعة)</string>
+
+    <string name="guardian_weekend_curfew_desc">تخصيص مواعيد بدء وانتهاء مختلفة لعطلة نهاية الأسبوع</string>
+
+    <string name="guardian_weekend_curfew_switch">تفعيل جدولة نهاية الأسبوع</string>
+
+    <string name="guardian_weekend_curfew_start_label">بدء حظر العطلة</string>
+
+    <string name="guardian_weekend_curfew_end_label">انتهاء حظر العطلة</string>
+
+    <string name="btn_change_weekend_start_time">تغيير</string>
+
+    <string name="btn_change_weekend_end_time">تغيير</string>
+
+    <string name="guardian_date_time_lock_title">التحكم في وقت وتاريخ الهاتف</string>
+    <string name="guardian_date_time_lock_desc">قفل تعديل الوقت والتاريخ على هاتف المكفول لمنع التلاعب بساعات الحظر</string>
+    <string name="guardian_timezone_title">المنطقة الزمنية وتوقيت الهاتف</string>
+    <string name="guardian_timezone_subtitle">تعديل المنطقة الزمنية للسفر أو التوقيت الصيفي</string>
+    <string name="guardian_timezone_dropdown_label">المنطقة الزمنية والمدينة الإسلامية الأقرب</string>
+    <string name="guardian_timezone_info">يتم ضبط توقيت الهاتف عبر المنطقة الزمنية الرسمية مع إبقاء مزامنة الوقت الدقيق للشبكة (NTP) لحماية شهادات الأمان واستقرار الإنترنت.</string>
+    <string name="guardian_timezone_preview_format">الوقت المقدر الآن في هاتف المكفول: %s</string>
+    <string name="guardian_timezone_badge_format">%1$s (%2$s)</string>
+    <string name="guardian_timezone_preview_time_format">%1$s (%2$s)</string>
+    <string name="btn_reset_to_makkah">استعادة توقيت القاهرة (الافتراضي)</string>
+    <string name="btn_auto_detect_timezone">كشف التوقيت الحالي تلقائياً</string>
+    <string name="timezone_detected_toast">تم ضبط المنطقة الزمنية تلقائياً على: %s</string>
+    <string name="timezone_auto_detect_failed">تعذر الكشف التلقائي، تم استخدام توقيت القاهرة (الافتراضي)</string>
+    <string name="section_timing_and_security_title">إعدادات التوقيت والأمان</string>
+    <string name="date_time_lock_standalone_desc">قفل شاشة ضبط الوقت في إعدادات هاتف أندرويد لمنع التلاعب بساعات الحظر</string>
+
+    <string name="guardian_mode_vpn_blackhole_desc">قطع الإنترنت تلقائياً أثناء ساعات الحظر الليلي فقط</string>
+
+    <string name="guardian_app_manager_card_title">إدارة تطبيقات الصديق</string>
+
+    <string name="guardian_app_manager_card_desc">جرد شامل لجميع التطبيقات المثبتة مع إمكانية التجميد 24/7، الاستثناء ليلاً، ومنع الحذف</string>
+
+    <string name="btn_open_app_manager">فتح إدارة التطبيقات</string>
+
+    <string name="remote_app_manager_title">تطبيقات الصديق</string>
+
+    <string name="remote_app_manager_search_hint">بحث باسم التطبيق أو الحزمة...</string>
+
+    <string name="remote_app_manager_empty">لا توجد تطبيقات تم جردها بعد أو تعذر الاتصال</string>
+
+    <string name="remote_app_manager_freeze_switch">تجميد دائم 24/7</string>
+
+    <string name="remote_app_manager_curfew_switch">متاح في الحظر الليلي</string>
+    <string name="remote_app_manager_curfew_internet_switch">إتاحة الإنترنت أثناء الحظر الليلي</string>
+    <string name="remote_app_manager_curfew_internet_disabled_hint">يتطلب تفعيل الإتاحة في الحظر الليلي أولاً</string>
+
+    <string name="remote_app_manager_protect_switch">منع الإلغاء والإيقاف</string>
+
+    <string name="btn_save_app_manager_changes">حفظ التغييرات</string>
+
+    <string name="toast_app_manager_saved">تم حفظ وتطبيق سياسات التطبيقات بنجاح</string>
+
+    <string name="toast_app_manager_save_failed">فشل حفظ سياسات التطبيقات</string>
+
+    <string name="status_currently_suspended">مجمد حالياً على الهاتف</string>
+    <string name="btn_quick_unsuspend">فك التجميد الآن</string>
+    <string name="dialog_quick_unsuspend_title">فك تجميد التطبيق</string>
+    <string name="dialog_quick_unsuspend_msg_local">هل تريد فك تجميد تطبيق %1$s فوراً على هاتفك؟</string>
+    <string name="dialog_quick_unsuspend_msg_remote">هل تريد إرسال أمر فك تجميد فوري لتطبيق %1$s على هاتف %2$s؟</string>
+    <string name="toast_quick_unsuspend_local_success">تم فك تجميد %1$s بنجاح</string>
+    <string name="toast_quick_unsuspend_remote_sent">تم إرسال أمر فك التجميد لتطبيق %1$s إلى هاتف %2$s بنجاح</string>
+    <string name="toast_quick_unsuspend_failed">تعذر فك تجميد التطبيق: %1$s</string>
+    <string name="toast_quick_unsuspend_rejected">هذا التطبيق مرفوض من المشرف ولا يمكن إلغاء تجميده ذاتياً.</string>
+    <string name="toast_quick_unsuspend_blacklisted">هذا التطبيق مدرج في القائمة السوداء ولا يمكن إلغاء تجميده.</string>
+    <string name="toast_quick_unsuspend_forbidden">صلاحية الموافقة على التطبيقات غير مفعلة من المشرف.</string>
+    <string name="btn_unsuspend_action">فك التجميد</string>
+    <string name="btn_repair_stuck_apps">إصلاح وفك تجميد التطبيقات المعلقة</string>
+    <string name="toast_repair_stuck_apps_success">تم فك تجميد %1$d تطبيق معلق بنجاح</string>
+    <string name="toast_no_stuck_apps">جميع التطبيقات في حالتها الطبيعية ولا توجد تطبيقات معلقة</string>
+
+    <!-- Unsaved Changes & Dialog Clarifications -->
+    <string name="dialog_unsaved_changes_title">تعديلات غير محفوظة</string>
+
+    <string name="dialog_unsaved_changes_msg">لديك تعديلات غير محفوظة. هل ترغب في تجاهل التعديلات والخروج أم البقاء؟</string>
+
+    <string name="btn_discard_changes">تجاهل والخروج</string>
+
+    <string name="btn_keep_editing">متابعة التعديل</string>
+
+    <string name="dialog_add_as_ward_desc">ستتمكن من تحديد مواعيد نومه، وإدارة تطبيقاته، والموافقة على تثبيتاته.</string>
+
+    <string name="dialog_add_as_guardian_desc">سيمتلك صلاحية الإشراف على جهازك وتحديد أوقات الحظر وإدارة تطبيقاتك.</string>
+
+    <string name="remote_app_manager_curfew_disabled_hint">غير متاح لأن التطبيق مجمّد كلياً 24/7</string>
+
+    <string name="btn_back">رجوع</string>
+
+    <!-- In-App Provisioning Wizard Strings -->
+    <string name="provisioning_wizard_title">معالج تفعيل الحماية القصوى</string>
+
+    <string name="provisioning_wizard_subtitle">تفعيل صلاحية المالك (Device Owner) ذاتياً بدون كمبيوتر بأقل احتكاك</string>
+
+    <!-- Stepper Navigation (2-Step Zero-Account Flow) -->
+    <string name="stepper_number_1">1</string>
+    <string name="stepper_number_2">2</string>
+    <string name="stepper_step_1">1. اللاسلكي</string>
+    <string name="stepper_step_2">2. الاقتران والتفعيل</string>
+
+    <string name="provisioning_zero_account_banner_title">تفعيل سيادي فوري بدون حذف الحسابات</string>
+    <string name="provisioning_zero_account_banner_desc">درع حِصْن يدعم التجاوز التلقائي؛ جميع حساباتك (Google، واتساب، تيليجرام) في أمان تام ولن تُمس إطلاقاً.</string>
+
+    <string name="provisioning_legacy_title">هواتف أندرويد 7 إلى 10</string>
+    <string name="provisioning_legacy_desc">نظراً لأن أندرويد 10 فما دون لا يدعم التصحيح اللاسلكي برمز إقران، يمكنك التفعيل بنقرة واحدة عبر كابل USB من موقع PureSite دون حذف أي حساب.</string>
+    <string name="provisioning_btn_open_puresite">فتح موقع التثبيت PureSite</string>
+
+    <string name="provisioning_step1_title">الخطوة 1: فحص الحسابات (إلزامي لأندرويد)</string>
+
+    <string name="provisioning_step1_ready">الجهاز جاهز للاقتران بنجاح (لا توجد حسابات مسجلة)</string>
+    <string name="provisioning_step1_success_title">الحسابات جاهزة ومطابقة للمواصفات</string>
+    <string name="provisioning_step1_success_desc">لا توجد حسابات مسجلة تمنع التفعيل. يمكنك الانتقال للخطوة التالية.</string>
+    <string name="provisioning_step1_warning_reassurance">ملاحظة أمان: حساباتك وصورك محفوظة في السحابة وستعيد ربطها فور انتهاء التفعيل.</string>
+
+    <string name="provisioning_step1_accounts_found">يوجد %1$d حسابات مسجلة يجب حذفها مؤقتاً لتفعيل صلاحية المالك.</string>
+
+    <string name="provisioning_btn_open_accounts">فتح شاشة الحسابات للحذف المؤقت</string>
+
+    <string name="provisioning_step2_title">الخطوة 1: تشغيل تصحيح الأخطاء اللاسلكي</string>
+
+    <string name="provisioning_step2_desc">1. اضغط على الزر أدناه للانتقال لتصحيح الأخطاء اللاسلكي.\n2. فعّل مفتاح "تصحيح الأخطاء اللاسلكي" (Wireless Debugging).\n3. اضغط على اسم الخيار نفسه للدخول إلى صفحته، ثم اختر "إقران الجهاز برمز إقران".</string>
+    <string name="provisioning_step2_desc_disabled">خيارات المطور غير مفعلة على هاتفك بعد. اضغط أدناه لفتح شاشة "حول الهاتف" والنقر 7 مرات على "رقم الإصدار".</string>
+
+    <string name="provisioning_btn_open_dev_options">فتح تصحيح الأخطاء اللاسلكي</string>
+    <string name="provisioning_btn_enable_dev_options">تفعيل خيارات المطور (7 نقرات)</string>
+
+    <string name="dialog_enable_dev_title">كيفية تفعيل خيارات المطور (5 ثوانٍ)</string>
+    <string name="dialog_enable_dev_desc">1. سنفتح لك شاشة "حول الهاتف" (About Phone).\n2. انقر 7 مرات متتالية وسريعة على "رقم الإصدار" (Build Number).\n3. أدخل رمز قفل الشاشة عند طلبه.\n4. بعد ظهور رسالة "أنت الآن مطور"، عُد للتطبيق بنقرة رجوع.</string>
+    <string name="dialog_enable_dev_btn_open">الانتقال إلى "حول الهاتف" الآن</string>
+
+    <string name="provisioning_step3_title">الخطوة 2: إدخال رمز الاقتران والتفعيل</string>
+
+    <string name="provisioning_radar_waiting">الرادار يبحث عن إشارة الاقتران اللاسلكي...</string>
+
+    <string name="provisioning_radar_port_found">تم التقاط المنفذ تلقائياً (%1$d)</string>
+
+    <string name="provisioning_input_hint">أدخل رمز الـ 6 أرقام هنا</string>
+
+    <string name="provisioning_btn_pair_and_activate">تأكيد وتفعيل الحماية القصوى</string>
+
+    <string name="provisioning_notification_hint">نصيحة ذكية: يمكنك إدخال الرمز مباشرة من شريط الإشعارات العلوي دون مغادرة شاشة الإعدادات!</string>
+    <string name="provisioning_tip_notification_title">نصيحة لتوفير الوقت</string>
+    <string name="provisioning_tip_notification_body">يمكنك كتابة الرمز مباشرة من شريط الإشعارات العلوي دون مغادرة شاشة الإعدادات!</string>
+
+    <string name="provisioning_otg_title">هل تواجه مشكلة أو لا تملك Wi-Fi؟</string>
+
+    <string name="provisioning_otg_desc">يمكنك توصيل هاتفك بهاتف آخر عبر كابل الشاحن (Type-C to Type-C) وتفعيل الحماية بضغطة واحدة من هاتف الصديق دون الحاجة لشبكة Wi-Fi أو كمبيوتر.</string>
+
+    <string name="provisioning_radar_active_title">رادار اقتران Device Owner نشط</string>
+
+    <string name="provisioning_radar_active_desc">بانتظار فتح نافذة الاقتران برمز في خيارات المطور...</string>
+
+    <string name="provisioning_prompt_title">أدخل رمز اقتران Device Owner</string>
+
+    <string name="provisioning_prompt_desc">تم التقاط المنفذ (%1$d). أدخل الـ 6 أرقام الظاهرة على الشاشة:</string>
+
+    <string name="provisioning_input_label">أدخل رمز الـ 6 أرقام</string>
+
+    <string name="provisioning_action_submit">إرسال وتفعيل</string>
+
+    <string name="provisioning_channel_name">معالج اقتران Device Owner</string>
+
+    <string name="provisioning_channel_desc">إشعارات تفاعلية لإدخال كود اقتران أندرويد اللاسلكي</string>
+
+    <string name="provisioning_in_progress_title">جاري تفعيل صلاحية المالك...</string>
+
+    <string name="provisioning_in_progress_desc">يتم الآن تطبيق التشفير ومنح صلاحية Device Owner للهاتف.</string>
+
+    <string name="provisioning_success_title">تم تفعيل الحماية القصوى بنجاح!</string>
+
+    <string name="provisioning_success_desc">أصبح التطبيق الآن مسؤول المالك. يمكنك إعادة إضافة حساباتك بأمان.</string>
+
+    <string name="provisioning_failed_title">تعذر تفعيل صلاحية المالك</string>
+    <string name="provisioning_tap_to_retry">اضغط هنا لإعادة المحاولة من داخل المعالج</string>
+    <string name="provisioning_error_xiaomi_security_settings">تنبيه لأجهزة شاومي / ريدمي:\nيرجى الدخول إلى خيارات المطور وتفعيل خيار \'تصحيح أخطاء USB (إعدادات الأمان)\'، ثم إعادة المحاولة.</string>
+    <string name="provisioning_error_realme_permission_monitoring">تنبيه لأجهزة ريلمي / أوبو:\nيرجى الدخول إلى خيارات المطور وتفعيل خيار \'تعطيل مراقبة الأذونات\' (Disable permission monitoring)، ثم إعادة المحاولة.</string>
+
+    <!-- Split-Screen Auto-Pilot & Smart OEM Strings -->
+    <string name="provisioning_split_mode_title">وضع تقسيم الشاشة للاقتران</string>
+    <string name="provisioning_split_mode_subtitle">الإعدادات مفتوحة في النصف الآخر. أدخل رمز الـ 6 أرقام واضغط اقتران:</string>
+    <string name="provisioning_split_reopen_settings">إعادة فتح الإعدادات في النصف الثاني</string>
+    <string name="provisioning_xiaomi_split_title">الاقتران الذكي عبر تقسيم الشاشة (لهواتف شاومي)</string>
+    <string name="provisioning_xiaomi_split_cue">افتح التطبيقات المفتوحة (Recent Apps) واضغط تقسيم الشاشة لحصن، وسأفتح لك الإعدادات تلقائياً في النصف الآخر.</string>
+    <string name="provisioning_xiaomi_security_reminder">تنبيه هام لشاومي: تأكد من تفعيل خيار \'تصحيح أخطاء USB (إعدادات الأمان)\' في خيارات المطور.</string>
+    <string name="provisioning_btn_start_split">بدء وضع تقسيم الشاشة</string>
+    <string name="provisioning_btn_try_split_screen">لم يظهر الإشعار؟ استخدم وضع تقسيم الشاشة</string>
+    <string name="provisioning_cable_quick_hint">التثبيت السريع بكابل عبر hisn.uk (من كمبيوتر أو موبايل آخر)</string>
+    <string name="provisioning_cable_quick_url">https://hisn.uk</string>
+    <string name="provisioning_webadb_title">التفعيل البديل عبر هاتف آخر أو كمبيوتر (WebADB)</string>
+    <string name="provisioning_webadb_desc">إذا واجهت أي صعوبة في الإقران اللاسلكي، يمكنك تفعيل الحماية فوراً وبنقرة واحدة عبر كابل USB من موقع التثبيت:</string>
+    <string name="provisioning_webadb_url">https://puresite.app/install</string>
+    <string name="provisioning_webadb_copy_link">نسخ رابط الموقع</string>
+    <string name="provisioning_webadb_link_copied">تم نسخ رابط الموقع بنجاح</string>
+    <string name="provisioning_error_samsung_secure_folder">يرجى نقل كافة الملفات الهامة خارج «المجلد الآمن» (Secure Folder) أو «المرسال المزدوج» في سامسونج ثم إزالتهما نهائياً قبل إعادة محاولة التفعيل لتجنب فقدان البيانات.</string>
+    <string name="provisioning_error_ack_required">تم إيقاف التفعيل: يتطلب تفعيل مالك الجهاز تأكيد إقرار حماية البيانات في المعالج أولاً (صلاحية الإقرار 15 دقيقة).</string>
+    <string name="provisioning_prompt_ack_required_title">مطلوب تأكيد أمان البيانات في المعالج</string>
+    <string name="provisioning_prompt_ack_required_desc">لحماية بيانات المجلد الآمن من الحذف الدائم، يرجى النقر هنا لفتح المعالج وقراءة التحذير وتأكيد المتابعة أولاً.</string>
+    <string name="provisioning_error_realme_precondition">لهواتف ريلمي وأوبو: يرجى تسجيل الخروج من حساب HeyTap/Realme في الإعدادات وتفعيل \'تعطيل مراقبة الأذونات\' بخيارات المطور.</string>
+    <string name="provisioning_error_already_device_owner">يوجد بالفعل تطبيق مالك مسجل على الجهاز، أو تم تفعيل الحماية مسبقاً.</string>
+    <string name="provisioning_failed_accounts_title">تعذر التفعيل: يرجى حذف الحسابات أولاً</string>
+    <string name="provisioning_failed_accounts_desc">يوجد %1$d حسابات مسجلة على الهاتف تمنع تفعيل صلاحية المالك.</string>
+    <string name="provisioning_failed_accounts_action">اضغط هنا لفتح الحسابات وحذفها مؤقتاً ثم إعادة المحاولة.</string>
+
+    <string name="toast_provisioning_success">مبروك! تم تفعيل صلاحية المالك (Device Owner) بنجاح</string>
+
+    <string name="toast_provisioning_failed">فشل الاقتران: %1$s</string>
+
+    <!-- Provisioning Wi-Fi & Live Guide & OEM Strings -->
+    <string name="provisioning_wifi_required_title">الاتصال بشبكة Wi-Fi مطلوب</string>
+    <string name="provisioning_wifi_required_desc">ميزة التصحيح اللاسلكي لا تعمل عبر بيانات الهاتف، وتتطلب اتصالاً نشطاً وموثوقاً بشبكة Wi-Fi للمتابعة.</string>
+    <string name="provisioning_wifi_btn_connect">تشغيل والاتصال بالـ Wi-Fi</string>
+    <string name="provisioning_guide_notif_title">معالج اقتران «حِصْن» اللاسلكي</string>
+    <string name="provisioning_guide_notif_waiting_toggle">بانتظار تفعيل مفتاح "تصحيح الأخطاء اللاسلكي" في الإعدادات...</string>
+    <string name="provisioning_guide_notif_toggle_done">رائع! الآن اضغط على نص «تصحيح الأخطاء اللاسلكي» للدخول، ثم اضغط «إقران برمز».</string>
+    <string name="oem_xiaomi_title">تنبيه لأجهزة شاومي وريدمي وبوكو</string>
+    <string name="oem_xiaomi_desc">يشترط نظام شاومي تفعيل خياري: (تصحيح أخطاء USB) و(تصحيح أخطاء USB - إعدادات الأمان) داخل خيارات المطور للمتابعة.</string>
+    <string name="oem_samsung_multiuser_title">تنبيه لسامسونج: وُجد مجلد آمن أو مستخدم إضافي</string>
+    <string name="oem_samsung_multiuser_desc">تم رصد «المجلد الآمن» (Secure Folder) أو «المرسال المزدوج». تفعيل مالك الجهاز سيؤدي لحذفهما نهائياً ومسح بياناتهما فوراً! يجب نقل كافة ملفاتك وصورك للخارج وإلغاء تثبيتهما قبل المتابعة.</string>
+    <string name="oem_samsung_preventive_title">تحذير وقائي لمستخدمي هواتف سامسونج (المجلد الآمن)</string>
+    <string name="oem_samsung_preventive_desc">نظام سامسونج قد يُخفي «المجلد الآمن» عن الفحص الأولي. تفعيل صلاحية المالك سيحذف المجلد الآمن نهائياً ويمسح محتوياته بلا رجعة. إذا كنت تستخدمه، انقل ملفاتك للخارج واحذفه أولاً.</string>
+    <string name="dialog_danger_samsung_preventive_desc">جهازك من نوع سامسونج. على هواتف سامسونج، قد لا يظهر «المجلد الآمن» في الفحص المبدئي، ولكن بمجرد تفعيل مالك الجهاز سيقوم نظام Knox بحذفه نهائياً ومسح كافة الصور والمستندات الموجودة بداخله بلا رجعة!\n\nإذا كنت تستخدم المجلد الآمن، يرجى الخروج الآن ونقل كافة ملفاتك الهامة لخارجه وإزالته قبل المتابعة.</string>
+    <string name="oem_realme_oppo_title">تنبيه هام لأجهزة ريلمي وأوبو وون بلس (OPPO / Realme)</string>
+    <string name="oem_realme_oppo_desc">يجب تفعيل خيار «تعطيل مراقبة الأذونات» (Disable permission monitoring) بأسفل خيارات المطور ثم إعادة تشغيل الهاتف قبل الاقتران، لمنح صلاحية ضبط Private DNS وحماية التطبيقات المنسوخة.</string>
+    <string name="oem_clone_profile_warning_title">تم اكتشاف تطبيق مستنسخ (App Cloner)</string>
+    <string name="oem_clone_profile_warning_desc">وجود تطبيق منسوخ يمنع أندرويد تلقائياً من تغيير Private DNS عبر صلاحية المالك وحدها. لن يتم حذف تطبيقك المنسوخ عند التفعيل، لكن لضمان الحماية الكاملة يجب تفعيل «تعطيل مراقبة الأذونات» في خيارات المطور أو إزالة النسخة المنسوخة.</string>
+    <string name="dialog_enable_dev_desc_miui">1. سنفتح لك شاشة "حول الهاتف" (About Phone).\n2. انقر 7 مرات متتالية وسريعة على "إصدار OS / MIUI".\n3. أدخل رمز قفل الشاشة عند طلبه.\n4. بعد ظهور رسالة "أنت الآن مطور"، عُد للتطبيق بنقرة رجوع.</string>
+
+
+
+    <!-- Accountability Supervision Additional Strings -->
+    <string name="status_device_supervised_compact">الجهاز مقيد بمشرف واحد ومعتمد</string>
+    <string name="dialog_add_ward_hint">أدخل رمز اقتران الجهاز لإضافته تحت إشرافك وإدارة حمايته:</string>
+    <string name="my_display_name_label">اسمي في الحماية:</string>
+    <string name="dialog_edit_my_name_title">تعديل اسمك الظاهر</string>
+    <string name="dialog_edit_my_name_hint">أدخل اسمك (مثال: محمد، أبي...)</string>
+    <string name="dialog_edit_ward_name_title">تعديل اسم المكفول</string>
+    <string name="dialog_edit_ward_name_hint">أدخل اسماً مخصصاً لهذا الجهاز (مثال: هاتف عمر)</string>
+    <string name="toast_name_saved">تم تحديث الاسم بنجاح</string>
+    <string name="toast_rename_failed">فشل تحديث الاسم</string>
+    <string name="btn_save">حفظ</string>
+    <string name="btn_edit">تعديل</string>
+
+    <!-- DNS Probing & Validation Strings -->
+    <string name="dns_probe_progress_title">جاري فحص كفاءة خادم الـ DNS&#8230;</string>
+    <string name="dns_probe_progress_message">يتم الآن اختبار استجابة الخادم عبر منفذ DoT المشفر (853) والتأكد من حجب المواقع الإباحية&#8230;</string>
+    <string name="dns_probe_dialog_failed_title">فشل اعتماد خادم الـ DNS</string>
+    <string name="dns_probe_error_not_blocking">عذراً، هذا الخادم لا يحجب المواقع الإباحية!</string>
+    <string name="dns_probe_error_not_blocking_detail">تم رفض الخادم لأن الفحص أثبت سماحه بنطاقات إباحية صريحة (%1$s -> %2$s).\n\nلحماية الهاتف، يرجى تفعيل فلتر الحظر في لوحة تحكم حساب الخادم أولاً أو اختيار أحد الخوادم العائلية الجاهزة.</string>
+    <string name="dns_probe_error_unreachable">تعذر الاتصال بالخادم عبر منفذ DoT (853) المشفر</string>
+    <string name="dns_probe_error_unreachable_detail">فشل الاتصال بالخادم عبر منفذ DoT (853) المشفر (%1$s).\n\nتأكد من اتصال هاتفك بالإنترنت ومن صحة اسم الخادم ودعمه لبروتوكول DNS over TLS لحماية هاتف المكفول من انقطاع الإنترنت.</string>
+    <string name="dns_probe_error_broken">الخادم لا يستجيب لاستعلامات الإنترنت الأساسية</string>
+    <string name="dns_probe_error_broken_detail">الخادم متصل ولكنه عاجز عن حل نطاقات الإنترنت الأساسية (%1$s). يرجى مراجعة إعدادات الخادم.</string>
+
+    <!-- Google Identity & Account Security -->
+    <string name="default_web_client_id" translatable="false">221894351636-j95hinbtur9gobe0ukdtrjdfgakkotjb.apps.googleusercontent.com</string>
+    <string name="error_google_client_id_missing">معرف عميل Google غير مهيأ في الإعدادات</string>
+    <string name="title_account_security">أمان الحساب واستعادة الهوية</string>
+    <string name="account_secured_google">الحساب مؤمن بحساب Google:</string>
+    <string name="account_unsecured_warning">الحساب غير مؤمن: قد تفقد بياناتك وإشرافك عند حذف التطبيق أو الفورمات</string>
+    <string name="btn_secure_with_google">تأمين الحساب عبر Google</string>
+    <string name="toast_account_secured_success">تم تأمين الحساب وربطه بـ Google بنجاح</string>
+    <string name="toast_account_secured_failed">فشل تأمين الحساب: %s</string>
+
+    <!-- Heartbeat & Activity Status -->
+    <string name="status_online_recently">متصل مؤخراً</string>
+    <string name="status_offline_hours">آخر ظهور: منذ %d ساعة</string>
+    <string name="status_offline_days">آخر ظهور: منذ %d يوم</string>
+
+    <!-- Settings Device Display Name -->
+    <string name="settings_device_name_title">اسم الجهاز للشركاء</string>
+    <string name="settings_device_name_desc">الاسم الذي يظهر لمشرفك عند ربط الجهاز ومتابعته</string>
+    <string name="dialog_edit_device_name_title">تعديل اسم الجهاز للشركاء</string>
+    <string name="dialog_edit_device_name_hint">أدخل اسماً يميز هذا الجهاز للمشرف (مثال: هاتف أحمد)</string>
+    <string name="device_name_not_set">لم يُحدد بعد</string>
+    <string name="btn_request_unlink">طلب فك الارتباط</string>
+    <string name="guardian_status_active_verified">مشرف نشط ومعتمد</string>
+
+    <!-- 24h Emergency Breakout -->
+    <string name="btn_request_emergency_breakout">طلب فك ارتباط اضطراري (مهلة 24 ساعة)</string>
+    <string name="dialog_breakout_title">طلب فك الارتباط الاضطراري</string>
+    <string name="dialog_breakout_msg" formatted="false">في حال فقدان هاتف المشرف أو تلفه، يمكنك بدء مهلة أمان مدتها 24 ساعة.\n\nتظل جميع قيود الحماية فعالة بنسبة 100% خلال المهلة، ويُخطر المشرف بالطلب.\n\nإذا لم يرفض المشرف الطلب خلال 24 ساعة، سيتم تحرير الجهاز تلقائياً.</string>
+    <string name="dialog_breakout_confirm">بدء مهلة الـ 24 ساعة</string>
+    <string name="breakout_pending_title">طلب فك الارتباط قيد الانتظار</string>
+    <string name="breakout_pending_time_remaining">الوقت المتبقي: %s</string>
+    <string name="btn_cancel_breakout">إلغاء طلب فك الارتباط</string>
+    <string name="btn_complete_breakout">إتمام تحرير الجهاز الآن</string>
+    <string name="toast_breakout_requested">تم إرسال طلب فك الارتباط وبدء مهلة الـ 24 ساعة</string>
+    <string name="toast_breakout_cancelled">تم إلغاء طلب فك الارتباط</string>
+    <string name="toast_breakout_completed">تم تحرير الجهاز وفك الإشراف بنجاح</string>
+
+    <!-- Guardian Breakout Veto Banner -->
+    <string name="guardian_breakout_alert_title">تنبيه: طلب فك ارتباط معلق</string>
+    <string name="guardian_breakout_alert_msg">طلب %1$s فك الارتباط الاضطراري (متبقي %2$s). إذا لم ترفض الطلب سيتم تحرير جهازه.</string>
+    <string name="btn_reject_breakout">رفض وإلغاء الطلب</string>
+    <string name="toast_breakout_rejected">تم رفض طلب فك الارتباط وإبقاء الإشراف</string>
+    <string name="error_breakout_already_pending">يوجد طلب فك ارتباط اضطراري قيد الانتظار بالفعل</string>
+    <string name="error_breakout_not_ready">لم تنتهِ مهلة الـ 24 ساعة بعد</string>
+    <string name="error_trusted_time_required">يتطلب فك الارتباط توثيق الوقت عبر الشبكة لمنع التلاعب</string>
+    <string name="error_switch_account_while_supervised">لا يمكن التبديل إلى حساب Google مسجل مسبقاً أثناء خضوع الجهاز للإشراف حمايةً لرابط الإشراف</string>
+
+    <!-- Guardian Self-Control Alert Banner -->
+    <string name="guardian_self_control_alert_title">تنبيه: تم تعديل الإعدادات ذاتياً بواسطة التابع</string>
+    <string name="guardian_self_control_alert_msg">قام %1$s بتعديل إعدادات الحماية ذاتياً في %2$s. يمكنك استعادة إعداداتك السابقة أو إقرار هذا التعديل.</string>
+    <string name="btn_revert_self_control">استعادة إعداداتي السابقة</string>
+    <string name="btn_dismiss_self_control">إقرار وقبول التعديل</string>
+    <string name="toast_self_control_reverted">تمت استعادة إعدادات المشرف السابقة بنجاح</string>
+    <string name="toast_self_control_dismissed">تم إقرار واعتماد التعديلات بنجاح</string>
+
+    <!-- Enterprise Provisioning (OOBE QR Code) -->
+    <string name="provisioning_setup_title">تهيئة حماية حِصن</string>
+    <string name="provisioning_setup_subtitle">جاري تفعيل دروع الحماية المؤسسية وتأمين النظام&#8230;</string>
+    <string name="provisioning_setup_completed_title">اكتملت تهيئة حماية حِصن بنجاح</string>
+    <string name="provisioning_setup_completed_subtitle">تم تفعيل دروع الأمان المؤسسية وتأمين الهاتف. يمكنك استكمال الإعداد أو تجميد تطبيقات النظام غير المرغوبة.</string>
+    <string name="btn_complete_setup">إكمال الإعداد</string>
+    <string name="btn_manage_system_apps">إدارة تطبيقات النظام (متقدم)</string>
+    <string name="provisioning_setup_notice">الرجاء الانتظار، لا تقم بإغلاق الهاتف أثناء التهيئة الأولية.</string>
+
+    <!-- System Apps Manager & Freezer (Device Owner) -->
+    <string name="title_system_apps_manager">إدارة تطبيقات النظام</string>
+    <string name="subtitle_system_apps_manager">تجميد وإلغاء تجميد تطبيقات وخدمات النظام بصلاحيات مسؤول الجهاز</string>
+    <string name="search_apps_hint">ابحث باسم التطبيق أو الحزمة&#8230;</string>
+    <string name="chip_filter_all">الكل (%1$d)</string>
+    <string name="chip_filter_system">تطبيقات النظام (%1$d)</string>
+    <string name="chip_filter_frozen">المجمّدة (%1$d)</string>
+    <string name="badge_system_app">نظام</string>
+    <string name="badge_user_app">مستخدم</string>
+    <string name="switch_frozen_label">تجميد</string>
+    <string name="app_frozen_status">مجمّد / مخفي</string>
+    <string name="app_active_status">نشط</string>
+    <string name="self_app_protected_hint">تطبيق الحصن (محمي دائماً)</string>
+    <string name="critical_system_warning_title">تحذير: حزمة نظام حرجة!</string>
+    <string name="critical_system_warning_message">الحزمة (%1$s) من مكونات النظام الأساسية الحساسة. قد يؤدي تجميدها إلى عدم استقرار واجهة الهاتف أو تعطل بعض الوظائف. هل أنت متأكد من رغبتك في تجميدها؟</string>
+    <string name="btn_confirm_freeze">تجميد على مسؤوليتي</string>
+    <string name="toast_freeze_protected_error">تعذر تجميد هذا التطبيق لأنه محمي من نواة النظام</string>
+    <string name="toast_freeze_success">تم تجميد %1$s بنجاح</string>
+    <string name="toast_unfreeze_success">تم فك تجميد %1$s بنجاح</string>
+    <string name="empty_apps_search">لم يتم العثور على تطبيقات مطابقة للبحث</string>
+    <string name="btn_done">تم</string>
+
+    <!-- OTA Auto-Update & Maintenance -->
+    <string name="card_ota_title">تحديثات النظام</string>
+    <string name="card_ota_current_version">الإصدار الحالي: %1$s (%2$d)</string>
+    <string name="btn_check_update">التحقق من وجود تحديثات</string>
+    <string name="btn_checking_update">جارٍ التحقق&#8230;</string>
+    <string name="btn_download_update">تثبيت التحديث الآن</string>
+    <string name="ota_up_to_date">أنت تستخدم أحدث إصدار</string>
+    <string name="ota_update_available">يتوفر إصدار جديد (%1$s)</string>
+    <string name="ota_downloading">جارٍ تنزيل التحديث (%1$d%%)</string>
+    <string name="ota_installing">جارٍ تثبيت التحديث&#8230;</string>
+    <string name="ota_verifying">جارٍ التحقق من سلامة الحزمة&#8230;</string>
+    <string name="btn_verifying_update">جارٍ الفحص&#8230;</string>
+    <string name="ota_dialog_prompt">هل ترغب في تنزيل وتثبيت التحديث الآن؟</string>
+    <string name="ota_notification_channel_name">تحديثات النظام</string>
+    <string name="ota_notification_channel_desc">إشعارات تحديثات تطبيق الحصن</string>
+    <string name="ota_notification_title">تحديث الحصن (%1$s)</string>
+    <string name="ota_notification_downloading_indeterminate">جارٍ تنزيل التحديث&#8230;</string>
+    <string name="ota_notification_installing">جارٍ تثبيت تحديث الحصن (%1$s)&#8230;</string>
+    <string name="ota_notification_success">تم تحديث تطبيق الحصن إلى الإصدار %1$s بنجاح</string>
+    <string name="ota_error_install_failed">فشل تثبيت التحديث: %1$s</string>
+    <string name="ota_error_check_failed">فشل التحقق من وجود تحديثات: %1$s</string>
+    <string name="ota_error_corrupted_package">حزمة التحديث تالفة أو غير صالحة</string>
+    <string name="ota_error_unexpected">خطأ أثناء تثبيت التحديث: %1$s</string>
+
+    <!-- Active Shields BottomSheet & UI Redesign -->
+    <string name="header_active_shields_pill">الدروع النشطة</string>
+    <string name="bottom_sheet_shields_title">دروع الحماية النشطة</string>
+    <string name="bottom_sheet_shields_subtitle">الحماية المطبقة على النظام لحجب المحتوى المحظور ومنع التجاوز</string>
+    <string name="bottom_sheet_shields_count">%1$d دروع نشطة</string>
+    <string name="bottom_sheet_empty_title">لا توجد دروع نشطة حالياً</string>
+    <string name="bottom_sheet_empty_desc">يحتاج التطبيق لصلاحية مسؤول الجهاز (Device Owner) لتفعيل منظومة الدروع المقفولة.</string>
+    <string name="btn_close">إغلاق</string>
+
+    <string name="shield_active_badge">نشط ومفعل</string>
+    <string name="shield_active_do_title">درع الصلاحية الكاملة (Device Owner)</string>
+    <string name="shield_active_do_desc">صلاحية إدارة الجهاز نشطة وتتحكم بالنظام بالكامل لمنع الإلغاء أو التجاوز.</string>
+    <string name="shield_active_dns_title">درع AntiPorn DNS النشط</string>
+    <string name="shield_active_dns_desc">خادم DNS مشفر (%1$s) مفروض ومقفل لمنع المواقع الإباحية.</string>
+    <string name="shield_active_curfew_title">درع الحصن الليلي</string>
+    <string name="shield_active_curfew_desc">مفعل لحظر تطبيقات الترفيه وعزل الإنترنت في ساعات الحظر الليلي المجدولة.</string>
+    <string name="shield_active_browser_title">درع قفل التصفح المتخفي والبحث الآمن</string>
+    <string name="shield_active_browser_desc">معطل تماماً على جميع المتصفحات مع فرض Google SafeSearch الصارم.</string>
+    <string name="shield_active_time_title">درع منع تغيير الوقت والتلاعب</string>
+    <string name="shield_active_time_desc">مقفول بالكامل ومربوط بالتوقيت المعتمد ومنع تغيير إعدادات الوقت والتاريخ.</string>
+    <string name="shield_active_freeze_title">درع تجميد التطبيقات الجديدة</string>
+    <string name="shield_active_freeze_desc">تجميد وحظر فوري لأي تطبيق يتم تثبيته حتى مراجعته والموافقة عليه.</string>
+    <string name="shield_active_vpn_title">درع حظر شبكات الـ VPN</string>
+    <string name="shield_active_vpn_desc">منع إنشاء أو تهيئة أي اتصال VPN لتجاوز منظومة الحظر المفروضة.</string>
+
+    <!-- Dedicated Nap Card -->
+    <string name="card_nap_title">وضع القيلولة المؤقت</string>
+    <string name="card_nap_subtext">إيقاف مؤقت لتطبيقات الترفيه خلال النهار لتجديد التركيز والإنتاجية.</string>
+
+    <!-- Self-Control Panel & Pluggable Gates -->
+    <string name="title_self_control">لوحة التحكم الذاتي</string>
+    <string name="card_self_control_title">لوحة التحكم والحماية الذاتية</string>
+    <string name="card_self_control_subtext">إدارة سياسات الحصن، مواعيد الحظر، تجميد التطبيقات، والموافقات محلياً.</string>
+    <string name="btn_open_self_control">فتح لوحة التحكم</string>
+    <string name="self_control_subtitle">التحكم المباشر في دروع وسياسات هذا الهاتف</string>
+    <string name="self_control_curfew_master_desc">تشغيل أو إيقاف الحظر الليلي التلقائي بالكامل على هذا الهاتف</string>
+    <string name="self_control_curfew_weekday_title">جدولة الحظر الليلي اليومي</string>
+    <string name="self_control_curfew_weekday_desc">تحديد ساعات النوم المعتادة لحظر الترفيه وعزل الشبكة</string>
+    <string name="self_control_pending_apps_title">التطبيقات المعلقة للموافقة</string>
+    <string name="self_control_pending_apps_desc">تطبيقات جديدة تم تجميدها فور تثبيتها وتنتظر الموافقة أو الرفض</string>
+    <string name="self_control_no_pending_apps">لا توجد تطبيقات معلقة بانتظار الموافقة حالياً</string>
+    <string name="self_control_local_app_manager_title">مدير التطبيقات المحلي</string>
+    <string name="self_control_local_app_manager_desc">تجميد تطبيقات محددة 24/7 أو استثناؤها ليلاً أو حمايتها من الحذف</string>
+    <string name="btn_open_local_app_manager">فتح مدير التطبيقات</string>
+    <string name="self_control_dns_section_title">مزود الـ DNS المشفر</string>
+    <string name="self_control_dns_section_desc">اختيار خادم حجب المواقع والإعلانات عبر بروتوكول DNS over TLS (DoT)</string>
+    <string name="self_control_security_switches_title">إعدادات الأمان المتقدمة</string>
+    <string name="self_control_security_switches_desc">التحكم في التصفح الخفي وقفل التثبيت والقطع اللحظي للإنترنت</string>
+    <string name="toast_self_policy_saved">تم تطبيق وحفظ سياسات الحماية بنجاح</string>
+    <string name="toast_self_policy_save_failed">تعذر حفظ السياسات، يرجى إعادة المحاولة</string>
+    <string name="toast_guardian_policy_saved">تم إرسال وحفظ سياسات المشرف بنجاح</string>
+    <string name="toast_guardian_policy_save_failed">تعذر إرسال سياسات المشرف، يرجى إعادة المحاولة</string>
+    <string name="gate_open_title">الوصول المباشر</string>
+    <string name="gate_access_denied">تم رفض الوصول إلى لوحة التحكم</string>
+    <string name="gate_access_denied_by_guardian">تم إيقاف التحكم الذاتي بواسطة المشرف. جميع الدروع مدارة عن بُعد.</string>
+    <string name="guardian_tile_self_control_title">صلاحيات التحكم الذاتي</string>
+    <string name="guardian_self_control_settings_title">صلاحيات التحكم الذاتي للمكفول</string>
+    <string name="guardian_self_control_master_switch">تفعيل إمكانية التحكم الذاتي للمكفول</string>
+    <string name="guardian_self_control_master_switch_desc">إلغاء التفعيل يقفل كامل صفحة التحكم الذاتي في جهاز المكفول</string>
+    <string name="guardian_self_control_granular_header">تخصيص الأقسام المصرح بها</string>
+    <string name="self_control_perm_curfew">الحظر الليلي</string>
+    <string name="self_control_perm_curfew_desc">السماح للمكفول بضبط ساعات وأيام حظر التجوال</string>
+    <string name="self_control_perm_web">المواقع والشبكات</string>
+    <string name="self_control_perm_web_desc">السماح للمكفول بتعديل تصفية المواقع والـ DNS</string>
+    <string name="self_control_perm_apps">إدارة التطبيقات</string>
+    <string name="self_control_perm_apps_desc">السماح للمكفول بإضافة واستثناء تطبيقات من القائمة السوداء</string>
+    <string name="self_control_perm_waqfa">نظام وقفة</string>
+    <string name="self_control_perm_waqfa_desc">السماح للمكفول بضبط فترات الاستراحة والحد اليومي</string>
+    <string name="self_control_perm_page_shield">درع الصفحات (Shorts والريلز)</string>
+    <string name="self_control_perm_page_shield_desc">السماح للمكفول بضبط وتعديل حجب مقاطع Shorts داخل التطبيقات</string>
+    <string name="self_control_perm_new_apps">السماح بالتطبيقات الجديدة</string>
+    <string name="self_control_perm_new_apps_desc">السماح للمكفول بالموافقة الذاتية على التطبيقات المثبتة حديثاً</string>
+    <string name="guardian_qr_reset_section_title">رمز الاستجابة السريعة (QR)</string>
+    <string name="guardian_qr_reset_section_desc">في حال رغبة المكفول بإنشاء رمز باركود جديد لحماية نفسه، يمكنك إلغاء القفل القديم وإعادته للافتراضي</string>
+    <string name="self_control_section_locked_by_guardian">عذراً، هذا القسم مدار ومقفل من قبل المشرف</string>
+    <string name="toast_guardian_permissions_saved">تم تحديث الصلاحية بنجاح</string>
+    <string name="btn_manage_my_device">إدارة جهازي</string>
+
+    <!-- Modern Redesign & Navigation Tokens -->
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_self_control">الذاتي</string>
+    <string name="nav_accountability">الإشراف</string>
+    <string name="nav_settings">الإعدادات</string>
+
+    <!-- Home Tab Hero & Status -->
+    <string name="home_shield_active">الدرع نشط</string>
+    <string name="home_shield_inactive">الحماية متوقفة</string>
+    <string name="home_shield_tap_hint">اضغط لعرض كافة الدروع الفعالة</string>
+    <string name="btn_hero_nap_start">أخذ قيلولة (ساعة)</string>
+    <string name="btn_hero_nap_active">قيلولة نشطة (%s)</string>
+    <string name="btn_hero_nap_extend">+60 دقيقة تمديد</string>
+
+    <!-- Settings Tab Strings -->
+    <string name="settings_ai_title">فحص الشاشة بالذكاء الاصطناعي</string>
+    <string name="settings_ai_desc">كشف وتعتيم المحتوى الحساس فوراً على شاشة الجهاز دون إرسال أي بيانات للخارج</string>
+    <string name="settings_ota_title">تحديثات التطبيق</string>
+    <string name="settings_ota_desc">التحقق من وجود إصدارات جديدة لنظام الحصن</string>
+    <string name="settings_google_title">ربط الحساب السحابي</string>
+    <string name="settings_google_desc">ربط الحساب بجوجل لمزامنة الإشراف واستعادة الحماية بعد الفورمات</string>
+    <string name="settings_google_linked">مرتبط: %s</string>
+    <string name="settings_google_unlinked">غير مرتبط بجوجل</string>
+    <string name="ai_metrics_full_format">%1$s | %2$s\n%3$s</string>
+    <string name="ai_metrics_simple_format">%1$s | %2$s</string>
+    <string name="account_secured_google_email">الحساب مؤمن بحساب Google: %s</string>
+    <!-- Self Control QR Barrier & Export -->
+    <string name="qr_scanner_title">مسح رمز الـ QR لتأكيد الحفظ</string>
+    <string name="qr_scanner_subtitle">وجّه الكاميرا نحو رمز الـ QR المطبوع أو على الهاتف الآخر</string>
+    <string name="qr_scan_aim_camera">وجّه الكاميرا نحو رمز الـ QR...</string>
+    <string name="qr_scan_success">تم التحقق من الرمز بنجاح!</string>
+    <string name="qr_scan_invalid">الرمز غير مطابق لهذا الهاتف</string>
+    <string name="qr_scan_error_init">تعذر تشغيل قارئ الرموز على هذا الجهاز</string>
+    <string name="qr_scan_camera_permission_required">يلزم منح إذن الكاميرا لمسح رمز الـ QR</string>
+    <string name="qr_scan_camera_permission_grant">منح الإذن</string>
+    <string name="qr_torch_on">تشغيل الفلاش</string>
+    <string name="qr_torch_off">إطفاء الفلاش</string>
+    <string name="qr_emergency_bypass_title">طلب تجاوز الطوارئ</string>
+    <string name="qr_emergency_bypass_active_format">طلب الطوارئ قيد الانتظار: متبقي %s</string>
+    <string name="qr_emergency_bypass_ready">انتهت فترة الانتظار! انقر للمتابعة</string>
+    <string name="qr_emergency_bypass_action">طلب فتح طوارئ (تأخير %d ساعة)</string>
+    <string name="qr_emergency_confirm_title">تأكيد طلب فتح الطوارئ</string>
+    <string name="qr_emergency_confirm_message">سيتم بدء عد تنازلي لمدة %d ساعة قبل السماح بتعديل الإعدادات بدون رمز QR. هل تريد المتابعة؟</string>
+    <string name="qr_emergency_cancel">إلغاء طلب الطوارئ</string>
+    <string name="qr_emergency_time_hours_minutes">%1$d س %2$d د</string>
+    <string name="qr_emergency_time_minutes">%1$d دقيقة</string>
+    <string name="qr_export_dialog_title">رمز حماية لوحة التحكم الذاتي</string>
+    <string name="qr_export_dialog_subtitle">احفظ هذا الرمز في مكان بعيد عن متناولك (اطبعه أو أرسله لهاتف آخر) ثم احذفه من هذا الهاتف لتأخير الاندفاعية.</string>
+    <string name="qr_export_warning">احتفظ به الآن فلن يظهر مرة أخرى</string>
+    <string name="qr_export_share">مشاركة الرمز</string>
+    <string name="qr_export_print">طباعة الرمز</string>
+    <string name="qr_export_save">حفظ كصورة</string>
+    <string name="qr_export_close">إغلاق</string>
+    <string name="qr_export_save_success">تم حفظ الصورة في معرض الصور بنجاح</string>
+    <string name="qr_export_share_chooser">مشاركة رمز الحماية عبر...</string>
+    <string name="qr_export_share_text">رمز حماية لوحة التحكم الذاتي - تطبيق حِصن. احتفظ به بأمان.</string>
+    <string name="qr_export_share_error">تعذر مشاركة الرمز: %s</string>
+    <string name="qr_export_print_not_supported">الطباعة غير مدعومة على هذا الجهاز</string>
+    <string name="qr_export_print_error">تعذر تشغيل خدمة الطباعة</string>
+    <string name="qr_export_save_error_gallery">تعذر حفظ الصورة في المعرض</string>
+    <string name="qr_export_save_error">تعذر حفظ الصورة: %s</string>
+    <string name="qr_export_gallery_warning_title">تنبيه هام عند الحفظ في المعرض</string>
+    <string name="qr_export_gallery_warning_message">تم حفظ الصورة في المعرض بنجاح.\n\nتنبيه: كاميرا الهاتف لا تستطيع مسح صورة معروضة على شاشة نفس الهاتف! يجب نقل هذه الصورة لجهاز آخر أو طباعتها لتتمكن من فك القفل.</string>
+    <string name="qr_wizard_acknowledge_checkbox">أقر بأنني قمت بنقل أو طباعة هذا الرمز وسأتمكن من مسحه بكاميرا الهاتف</string>
+    <string name="qr_wizard_btn_activate_lock">تأكيد وتفعيل القفل الآن</string>
+    <string name="qr_wizard_test_success_toast">تم تفعيل قفل الـ QR بنجاح لحماية الإعدادات</string>
+    <string name="qr_emergency_unlock_completed_toast">تم إنهاء انتظار الطوارئ وتعطيل قفل الـ QR بالكامل بنجاح</string>
+    <string name="qr_emergency_trusted_time_offline_hint">يعمل عداد الطوارئ في وضع عدم الاتصال بأمان</string>
+
+    <!-- Self Control QR Lock UI -->
+    <string name="self_control_qr_card_title">درع تأخير الاندفاعية (رمز الـ QR)</string>
+    <string name="self_control_qr_card_subtitle">منع التعديل اللحظي للدروع</string>
+    <string name="self_control_qr_switch_title">تفعيل قفل الـ QR لتأكيد الحفظ</string>
+    <string name="self_control_qr_switch_desc">عند التفعيل، لن يُسمح بحفظ أو تطبيق أي تعديلات في هذه اللوحة إلا بعد مسح رمز الـ QR الفعلي بكاميرا الهاتف لتأخير الاندفاعية.</string>
+    <string name="self_control_qr_btn_show">عرض ومشاركة الرمز</string>
+    <string name="self_control_qr_btn_regenerate">إعادة إنشاء رمز جديد</string>
+    <string name="self_control_qr_disabled_toast">تم إيقاف قفل الـ QR</string>
+    <string name="self_control_qr_regenerate_confirm_title">إعادة إنشاء رمز QR جديد</string>
+    <string name="self_control_qr_regenerate_confirm_message">هل تريد إعادة إنشاء رمز QR جديد؟ سيصبح الرمز القديم غير صالح.</string>
+    <string name="self_control_qr_btn_regenerate_confirm">إعادة إنشاء</string>
+
+    <!-- Browser URL Filter -->
+    <string name="title_browser_url_filter">التحكم في مواقع المتصفح</string>
+    <string name="browser_filter_card_title">فلترة وحظر مواقع المتصفح</string>
+    <string name="browser_filter_card_desc">تحديد المواقع المسموحة أو المحظورة في المتصفحات المدعومة عبر Device Owner</string>
+    <string name="browser_filter_scope_title">نطاق وقوة التصفية</string>
+    <string name="browser_filter_scope_browser_only">تصفية بسيطة على المتصفحات (الوضع الخفيف - بدون VPN)</string>
+    <string name="browser_filter_scope_browser_only_desc" formatted="false">يتم حظر المواقع المحددة داخل متصفح Chrome والمتصفحات المتوافقة فقط، مع استمرار عمل Private DNS عالي السرعة على الهاتف بنسبة 100% بدون تشغيل نفق VPN وبدون أي استهلاك زائد للبطارية.</string>
+    <string name="browser_filter_scope_full_system">تصفية قوية فائقة لكل الهاتف (النظام الكامل - Local VPN)</string>
+    <string name="browser_filter_scope_full_system_desc">تفعيل نفق الحماية المحلي (Local VPN Split-Tunnel) على مدار الساعة لفحص وتصفية كل استعلام DNS يخرج من الهاتف بالكامل (تطبيقات، ألعاب، متصفحات، تليجرام ويب) مع الفلتر المحلي الصارم.</string>
+    <string name="browser_filter_btn_manage">إدارة مواقع المتصفح</string>
+    <string name="browser_filter_mode_off">معطل (تصفح اعتيادي مع البحث الآمن)</string>
+    <string name="browser_filter_mode_blocklist">قائمة الحظر (حظر مواقع محددة)</string>
+    <string name="browser_filter_mode_whitelist">قائمة بيضاء فقط (حظر كل الإنترنت عدا مواقع محددة)</string>
+    <string name="browser_filter_desc_off">المتصفح متاح بالكامل مع الحماية العامة وإجبار البحث الآمن ومنع المواقع الإباحية عبر خادم DNS.</string>
+    <string name="browser_filter_desc_blocklist">يمكن للمستخدم تصفح كافة المواقع بحرية، باستثناء المواقع المضافة في قائمة الحظر أدناه.</string>
+    <string name="browser_filter_desc_whitelist">يتم حظر الإنترنت في المتصفح بالكامل، ولن يتمكن المستخدم من فتح أي موقع سوى المواقع المحددة في القائمة البيضاء أدناه.</string>
+    <string name="browser_filter_hint_url">أدخل نطاق الموقع (مثال: example.com)</string>
+    <string name="browser_filter_btn_add">إضافة</string>
+    <string name="browser_filter_error_invalid_url">صيغة النطاق غير صالحة. يرجى إدخال نطاق صحيح مثل example.com</string>
+    <string name="browser_filter_error_duplicate_url">هذا الموقع مضاف بالفعل في القائمة.</string>
+    <string name="browser_filter_presets_title">قوالب حظر سريعة</string>
+    <string name="browser_filter_preset_social">حظر منصات التواصل الشهيرة (فيسبوك، إنستغرام، تيك توك، إكس، ريديت...)</string>
+    <string name="browser_filter_social_added">تمت إضافة %1$d موقع من منصات التواصل الاجتماعي لقائمة الحظر</string>
+    <string name="browser_filter_empty_blocklist">قائمة الحظر فارغة حالياً.</string>
+    <string name="browser_filter_empty_whitelist">القائمة البيضاء فارغة حالياً.</string>
+    <string name="browser_filter_whitelist_empty_warning">لا يمكن تفعيل وضع القائمة البيضاء وقائمتك فارغة تماماً؛ لأن ذلك سيمنع كافة مواقع الإنترنت. يرجى إضافة موقع واحد على الأقل.</string>
+    <string name="browser_filter_saved_success">تم حفظ وتطبيق سياسة مواقع المتصفح بنجاح</string>
+    <string name="browser_filter_count_format">المواقع المسجلة: %1$d</string>
+    <string name="browser_filter_status_off">الوضع: معطل</string>
+    <string name="browser_filter_status_blocklist">الوضع: قائمة حظر (%1$d موقع)</string>
+    <string name="browser_filter_status_whitelist">الوضع: قائمة بيضاء فقط (%1$d موقع)</string>
+    <string name="browser_filter_url_deleted">تم حذف %1$s</string>
+    <string name="browser_filter_undo">تراجع</string>
+    <string name="browser_filter_item_delete_cd">حذف الموقع</string>
+    <string name="browser_filter_list_title">قائمة المواقع</string>
+    <string name="browser_filter_btn_save">حفظ وتطبيق السياسة</string>
+    <string name="browser_filter_info_title">سياسة تصفية عناوين الويب للمتصفحات</string>
+    <string name="browser_filter_info_desc">يتم تطبيق هذه القواعد إجبارياً على مستوى نظام التشغيل (Device Owner) في كافة المتصفحات المتوافقة مثل Google Chrome، Brave، و Edge.</string>
+
+    <!-- YouTube Restricted Mode & Telegram Web Shield -->
+    <string name="youtube_restricted_switch_title">وضع يوتيوب الآمن الصارم (Restricted Mode)</string>
+    <string name="youtube_restricted_switch_desc">إجبار وضع تقييد المحتوى الصارم لليوتيوب على مستوى DNS والمتصفح لمنع المقاطع غير الملائمة</string>
+    <string name="telegram_web_switch_title">حجب تليجرام ويب (Telegram Web Shield)</string>
+    <string name="telegram_web_switch_desc">حجب كافة نطاقات تليجرام ويب لمنع الالتفاف عبر المتصفح (t.me, web.telegram.org)</string>
+
+    <!-- Telemetry & Diagnostic Report -->
+    <string name="settings_telemetry_title">سجل الفحص والتشخيص</string>
+    <string name="settings_telemetry_desc">توليد ومشاركة تقرير تفصيلي للأخطاء وأداء النظام للذكاء الاصطناعي</string>
+    <string name="btn_share_telemetry">مشاركة السجل</string>
+    <string name="share_telemetry_chooser_title">مشاركة تقرير الفحص والتشخيص</string>
+    <string name="toast_telemetry_copied">تم نسخ تقرير الفحص للحافظة وجارٍ فتح نافذة المشاركة</string>
+    <string name="error_share_report_failed">تعذر فتح نافذة مشاركة ملف التقرير</string>
+    <!-- Self Control Locked Gate State -->
+    <string name="self_control_locked_title">التحكم الذاتي مقفل</string>
+    <string name="self_control_locked_desc">قام المشرف أو شريك التعافي بقفل إعدادات التحكم الذاتي لحمايتك وضمان ثباتك.</string>
+    <string name="btn_go_to_accountability">الانتقال إلى شريك التعافي</string>
+
+    <!-- Black Box Diagnostic Log Viewer -->
+    <string name="title_log_viewer">سجل الصندوق الأسود</string>
+    <string name="btn_view_logs">عرض السجلات</string>
+    <string name="bottom_sheet_logs_title">سجلات النظام والتشخيص</string>
+    <string name="bottom_sheet_logs_subtitle">أدوات متقدمة لتشخيص النظام وتصدير السجلات الفنية</string>
+    <string name="btn_check_update_short">تحقق الآن</string>
+    <string name="card_ota_status_compact">الإصدار %1$s • %2$s</string>
+    <string name="ota_status_up_to_date_short">أحدث إصدار</string>
+    <string name="ota_status_checking_short">جارٍ الفحص&#8230;</string>
+    <string name="ota_status_available_short">يتوفر %1$s</string>
+    <string name="ota_status_downloading_short">جارٍ التنزيل %1$d%%</string>
+    <string name="ota_status_installing_short">جارٍ التثبيت&#8230;</string>
+    <string name="ota_status_error_short">خطأ بالتحديث</string>
+    <string name="ai_shield_status_stopped_short">متوقف حالياً</string>
+    <string name="ai_shield_status_running_short">يعمل بنشاط</string>
+    <string name="filter_chip_all">الكل</string>
+    <string name="filter_chip_shields">دروع الحماية</string>
+    <string name="filter_chip_curfew">الحظر والليلي</string>
+    <string name="filter_chip_cloud">المزامنة والسحابة</string>
+    <string name="filter_chip_time">التوقيت</string>
+    <string name="filter_chip_dpm">أوامر النظام</string>
+    <string name="filter_chip_pairing">الاقتران والربط</string>
+    <string name="filter_chip_network">الشبكة</string>
+    <string name="menu_clear_logs">مسح السجلات</string>
+    <string name="dialog_clear_logs_title">تأكيد مسح السجلات</string>
+    <string name="dialog_clear_logs_msg">هل أنت متأكد من رغبتك في مسح كافة سجلات الصندوق الأسود من الهاتف؟ لا يمكن التراجع عن هذا الإجراء.</string>
+    <string name="toast_logs_cleared">تم مسح جميع السجلات بنجاح</string>
+    <string name="empty_logs_text">لا توجد سجلات تشخيصية مسجلة حتى الآن.</string>
+    <string name="total_events_count_format">عرض %1$d من أصل %2$d حدث</string>
+    <string name="btn_delete">مسح</string>
+    <string name="status_curfew_active">الحظر نشط</string>
+    <string name="status_curfew_normal">طبيعي</string>
+    <string name="policy_summary_format">v%1$d | %2$s (%3$02d:%4$02d)</string>
+    <string name="log_latency_format">%1$d ms</string>
+    <string name="telemetry_share_subject">تقرير تشخيص حِصْن</string>
+
+    <!-- Notification Center & History -->
+    <string name="title_notification_center">مركز الإشعارات</string>
+    <string name="action_mark_all_read">تحديد الكل كمقروء</string>
+    <string name="action_clear_notifications">مسح السجل</string>
+    <string name="filter_all">الكل</string>
+    <string name="filter_approvals">الموافقات</string>
+    <string name="filter_guardian">المشرف</string>
+    <string name="filter_curfew">الحظر الليلي</string>
+    <string name="filter_shields">الدروع</string>
+    <string name="filter_ai">الرؤية والذكاء</string>
+    <string name="filter_ota">التحديثات</string>
+    <string name="filter_system">النظام</string>
+    <string name="empty_notifications_title">لا توجد إشعارات حالياً</string>
+    <string name="empty_notifications_desc">سجل الإشعارات فارغ. ستظهر هنا كافة الأحداث والتنبيهات فور ورودها.</string>
+    <string name="confirm_clear_notifications_title">مسح سجل الإشعارات</string>
+    <string name="confirm_clear_notifications_msg">هل أنت متأكد من رغبتك في حذف كافة الإشعارات المسجلة؟</string>
+    <string name="btn_confirm_clear">مسح</string>
+
+    <!-- Event Notification Strings -->
+    <string name="notif_curfew_pre_warn_title">اقتراب موعد حظر التجوال</string>
+    <string name="notif_curfew_pre_warn_msg">سيبدأ حظر التجوال الليلي خلال 15 دقيقة (الساعة %1$s). يُرجى إنهاء مهامك وحفظ عملك.</string>
+    <string name="notif_curfew_start_title">بدء سريان حظر التجوال الليلي</string>
+    <string name="notif_curfew_start_msg">تم تفعيل حظر التجوال الليلي. التطبيقات والإنترنت محظورة الآن حتى الصباح.</string>
+    <string name="notif_curfew_end_title">صباح الخير! انتهى موعد حظر التجوال</string>
+    <string name="notif_curfew_end_msg">انتهت فترة حظر التجوال الليلي، وفُتحت التطبيقات والإنترنت بنجاح.</string>
+    <string name="notif_tamper_alert_title">رصد محاولة تعديل دروع الحماية</string>
+    <string name="notif_tamper_alert_msg">تم رصد محاولة تعطيل أو تغيير إعدادات الحماية (مثل DNS أو الوقت) وتمت إعادة فرض الحصانة تلقائياً.</string>
+    <string name="notif_policy_update_title">تحديث إعدادات الحماية</string>
+    <string name="notif_policy_update_msg">قام المشرف بتحديث إعدادات الحماية والسياسات الخاصة بجهازك.</string>
+    <string name="notif_ota_success_title">اكتمل تحديث التطبيق بنجاح</string>
+    <string name="notif_ota_success_msg">تم تحديث تطبيق «حِصْن» إلى الإصدار %1$s بنجاح وتطبيق كافة تدابير الحماية.</string>
+    <string name="notif_ota_fail_title">تعذر تثبيت التحديث التلقائي</string>
+    <string name="notif_ota_fail_msg">فشل تثبيت حزمة التحديث (رمز الخطأ: %1$d).</string>
+    <string name="notif_ota_repo_fail_title">تعذر إكمال التحديث التلقائي</string>
+    <string name="notif_ota_repo_fail_msg">فشل تثبيت التحديث (%1$s): %2$s</string>
+    <string name="notif_ota_repo_download_fail_title">تعذر تنزيل التحديث التلقائي</string>
+    <string name="notif_ota_repo_download_fail_msg">حدث خطأ أثناء تنزيل أو معالجة التحديث (%1$s).</string>
+    <string name="notif_approval_deferred_curfew_desc">تمت الموافقة على %1$s من قِبل %2$s، وسيُتاح للاستخدام فور انتهاء موعد الحظر الصباحي.</string>
+    <string name="notif_breakout_alert_title">طلب كسر طوارئ معلّق</string>
+    <string name="notif_breakout_alert_desc">طلب %1$s فك حظر الطوارئ (متبقي %2$s). يمكنك الرفض لحماية المكفول.</string>
+    <string name="notif_ward_approval_req_title">طلب تطبيق جديد للمراجعة</string>
+    <string name="notif_ward_approval_req_desc">يطلب المكفول تثبيت واستخدام تطبيق (%1$s).</string>
+    <string name="notif_ward_self_qr_approved_title">تمت الموافقة ذاتياً عبر QR</string>
+    <string name="notif_ward_self_qr_approved_desc">وافق المكفول على تشغيل تطبيق %1$s عبر رمز QR (وفق صلاحياتك).</string>
+    <string name="notif_self_qr_approval_granted_desc">تمت الموافقة الذاتية عبر رمز QR على تشغيل تطبيق %1$s بنجاح.</string>
+    <string name="notif_self_qr_approval_deferred_curfew_desc">تمت الموافقة الذاتية على %1$s عبر رمز QR، وسيُتاح للاستخدام فور انتهاء موعد الحظر الصباحي.</string>
+    <string name="notif_self_qr_approval_rejected_desc">تم رفض تشغيل تطبيق %1$s ذاتياً ولا يمكن تشغيله إلا بموافقة المشرف.</string>
+    <string name="notif_ward_self_qr_rejected_title">تم الرفض ذاتياً من المكفول</string>
+    <string name="notif_ward_self_qr_rejected_desc">رفض المكفول تشغيل تطبيق %1$s ذاتياً من جهازه.</string>
+    <string name="label_decision_source_self_qr">تمت الموافقة ذاتياً عبر QR</string>
+    <string name="label_decision_source_self_rejected">تم الرفض ذاتياً</string>
+    <string name="label_decision_source_guardian">تمت الموافقة بواسطة: %1$s</string>
+    <string name="label_decision_source_rejected">تم الرفض بواسطة: %1$s</string>
+    <string name="title_approvals_hub">مركز مراجعة التطبيقات</string>
+    <string name="tab_approvals_pending">معلقة للمراجعة</string>
+    <string name="tab_approvals_approved">تمت الموافقة</string>
+    <string name="tab_approvals_rejected">مرفوضة / ملغية</string>
+    <string name="empty_approvals_pending">لا توجد طلبات معلقة حالياً - هاتف المكفول في أمان</string>
+    <string name="empty_approvals_approved">لا توجد تطبيقات تمت الموافقة عليها بعد</string>
+    <string name="empty_approvals_rejected">لا توجد تطبيقات مرفوضة</string>
+    <string name="btn_revoke_approval">إلغاء الموافقة وحظر</string>
+    <string name="btn_reapprove">إعادة النظر والموافقة</string>
+    <string name="label_ward_prefix">المكفول: %1$s</string>
+    <string name="label_requested_time">وقت الطلب: %1$s</string>
+    <string name="label_decided_time">وقت القرار: %1$s</string>
+    <string name="filter_all_wards">جميع المكفولين</string>
+    <string name="badge_high_risk">شديد الخطورة</string>
+
+    <!-- Waqfa Mindful Intervention System Tokens -->
+    <string name="waqfa_title">وَقْفَة</string>
+    <string name="waqfa_mindful_prompt">توقف لحظة... اضبط نيتك وحدد هدفك</string>
+    <string name="waqfa_attempting_open">أنت تحاول فتح: %1$s</string>
+    <string name="waqfa_intent_purposeful">لوظيفة معينة ومحددة</string>
+    <string name="waqfa_intent_escapism">بدون هدف أو بدافع الهروب</string>
+    <string name="waqfa_escapism_reflection">ما الذي تحاول الهروب منه حقاً؟ خذ نفساً عميقاً... التشتت لا يحل المشاعر.</string>
+    <string name="waqfa_reason_hint">اكتب اسم المهمة أو الشعور الحالي...</string>
+    <string name="waqfa_reason_required_error">كتابة السبب أو الشعور إجبارية للمتابعة</string>
+    <string name="waqfa_duration_label">حدد مدة البقاء المسموحة:</string>
+    <string name="waqfa_start_session_button">بدء الجلسة بوعي</string>
+    <string name="waqfa_retreat_button">تراجع للشاشة الرئيسية</string>
+    <string name="waqfa_minutes_format">%1$d دقيقة</string>
+    <string name="waqfa_question_intent">ما هي نيتك وهدفك الآن؟</string>
+    <string name="waqfa_label_reason_header">سبب الدخول أو الشعور الدافع:</string>
+
+    <!-- Waqfa Settings & Cards -->
+    <string name="waqfa_settings_title">نظام «وَقْفَة» للوعي الذاتي</string>
+    <string name="waqfa_settings_desc">اعتراض التطبيقات المشتتة وتوجيه الوعي وإلزامية النية المحددة</string>
+    <string name="waqfa_switch_master">تفعيل نظام «وَقْفَة»</string>
+    <string name="waqfa_switch_master_desc">اعتراض التطبيقات المحددة لحظياً وفرض بوابة تحديد النية والوقت</string>
+    <string name="waqfa_target_apps_title">التطبيقات الخاضعة لوقفة</string>
+    <string name="waqfa_target_apps_desc">%1$d تطبيق خاضع لنظام وقفة</string>
+    <string name="waqfa_btn_select_apps">اختيار التطبيقات</string>
+    <string name="waqfa_reason_required_title">إلزامية كتابة السبب / الشعور</string>
+    <string name="waqfa_reason_required_desc">منع الدخول للتطبيق إلا بعد كتابة وظيفة الدخول أو الشعور النفسي</string>
+    <string name="waqfa_timeout_reaction_title">إجراء النظام عند انتهاء الوقت</string>
+    <string name="waqfa_timeout_reaction_desc">الإجراء المتخذ فور انتهاء الدقائق المحددة للجلسة</string>
+    <string name="waqfa_reaction_exit_only">إخراج للشاشة الرئيسية فقط</string>
+    <string name="waqfa_reaction_exit_and_freeze">إخراج وتجميد مؤقت للتهدئة</string>
+    <string name="waqfa_reaction_notify_only">تنبيه فقط دون إخراج</string>
+    <string name="waqfa_cooldown_duration_title">مدة التجميد المؤقت (التهدئة)</string>
+    <string name="waqfa_cooldown_duration_desc">فترة تجميد التطبيق عند اختيار الطرد والتجميد (بالدقائق)</string>
+    <string name="waqfa_unit_minutes">دقائق</string>
+    <string name="waqfa_quick_durations_title">خيارات المدد السريعة (بالدقائق)</string>
+    <string name="waqfa_quick_durations_desc">أزرار المدد الافتراضية المعروضة للمستخدم أثناء الاعتراض</string>
+    <string name="waqfa_switch_allow_open_session">السماح بالوقت المفتوح</string>
+    <string name="waqfa_switch_allow_open_session_desc">إتاحة خيار الدخول للجلسة دون تحديد مؤقت زمني أو طرد قسري</string>
+    <string name="waqfa_switch_allow_custom_duration">السماح بالوقت اليدوي في وقفة</string>
+    <string name="waqfa_switch_allow_custom_duration_desc">إتاحة كتابة عدد دقائق مخصص في شاشة اعتراض وقفة</string>
+    <string name="waqfa_btn_add_duration">إضافة مدة</string>
+    <string name="waqfa_dialog_add_duration_title">إضافة مدة سريعة جديدة</string>
+    <string name="waqfa_dialog_add_duration_hint">المدة بالدقائق (1 - 180)</string>
+    <string name="waqfa_dialog_custom_duration_title">تحديد وقت مخصص</string>
+    <string name="waqfa_dialog_custom_duration_hint">أدخل المدة بالدقائق (1 - 180)</string>
+    <string name="waqfa_chip_custom">مخصص</string>
+    <string name="waqfa_chip_custom_format">مخصص (%1$d د)</string>
+    <string name="waqfa_chip_open">وقت مفتوح</string>
+    <string name="waqfa_notif_open_session_title">جلسة «وَقْفَة» مفتوحة: %1$s</string>
+    <string name="waqfa_notif_open_session_msg">الوقت المنقضي:</string>
+    <string name="waqfa_error_min_one_duration">يجب الإبقاء على مدة سريعة واحدة على الأقل</string>
+    <string name="waqfa_error_invalid_duration">يرجى إدخال مدة صحيحة بين 1 و 180 دقيقة</string>
+    <string name="waqfa_btn_cancel">إلغاء</string>
+    <string name="waqfa_btn_add">إضافة</string>
+    <string name="waqfa_btn_set">تأكيد</string>
+    <string name="waqfa_btn_save_settings">حفظ وتطبيق إعدادات وَقْفَة</string>
+    <string name="waqfa_settings_saved_toast">تم حفظ وتطبيق إعدادات وَقْفَة بنجاح</string>
+    <string name="waqfa_settings_save_failed_toast">تعذر حفظ الإعدادات، يرجى إعادة المحاولة</string>
+    <string name="waqfa_card_status_active">مفعّل (%1$d تطبيق)</string>
+    <string name="waqfa_card_status_inactive">معطّل</string>
+    <string name="waqfa_btn_manage">إدارة نظام وقفة</string>
+    <string name="waqfa_guardian_card_title">نظام «وَقْفَة» (التحكم عن بُعد)</string>
+    <string name="waqfa_guardian_card_desc">ضبط اعتراض التطبيقات وتحديد شروط الوعي للمكفول</string>
+
+    <!-- Waqfa App Picker Bottom Sheet -->
+    <string name="waqfa_picker_title">اختيار التطبيقات الخاضعة لوقفة</string>
+    <string name="waqfa_picker_desc">حدد التطبيقات التي ترغب في اعتراضها وفرض نافذة الوعي عند فتحها</string>
+    <string name="waqfa_picker_search_hint">بحث في التطبيقات...</string>
+    <string name="waqfa_btn_confirm_selection">تأكيد الاختيار</string>
+    <string name="waqfa_btn_confirm_selection_count">تأكيد الاختيار (%1$d تطبيق محدد)</string>
+
+    <!-- Waqfa Notifications -->
+    <string name="waqfa_ongoing_channel_name">عداد جلسات وقفة النشطة</string>
+    <string name="waqfa_ongoing_channel_desc">إشعار مستمر يعرض الوقت المتبقي لجلسة التطبيق الخاضع لنظام وقفة بالوقت الفعلي</string>
+    <string name="waqfa_notif_ongoing_title">جلسة «وَقْفَة» نشطة: %1$s</string>
+    <string name="waqfa_notif_ongoing_msg">الوقت المتبقي للجلسة:</string>
+    <string name="waqfa_notif_btn_early_exit">إنهاء الجلسة الآن</string>
+    <string name="waqfa_notif_warning_title">شارفت جلسة «وَقْفَة» على الانتهاء</string>
+    <string name="waqfa_notif_warning_msg">تبقى دقيقة واحدة فقط لتطبيق %1$s. احفظ ما تعمل عليه الآن.</string>
+    <string name="waqfa_notif_btn_extend_2m">تمديد طارئ (+2 دقيقة)</string>
+    <string name="waqfa_toast_extended_success">تم تمديد الجلسة دقيقتين إضافيتين لإنقاذ عملك</string>
+    <string name="waqfa_toast_already_extended">تم استخدام التمديد الاستثنائي مسبقاً لهذه الجلسة</string>
+    <string name="waqfa_notif_cooldown_started_title">تم تجميد التطبيق مؤقتاً</string>
+    <string name="waqfa_notif_cooldown_started_msg">تم تجميد تطبيق %1$s لمدة %2$d دقائق للتهدئة واستعادة التركيز.</string>
+    <string name="waqfa_notif_cooldown_ended_title">فك تجميد التطبيق</string>
+    <string name="waqfa_notif_cooldown_ended_msg">انتهت فترة التهدئة لتطبيق %1$s وأصبح بإمكانك استخدامه بوعي.</string>
+    <string name="waqfa_notif_session_timeout_title">انتهى وقت جلسة «وَقْفَة»</string>
+    <string name="waqfa_notif_session_timeout_msg">انتهت مدة الـ %1$d دقيقة المحددة لتطبيق %2$s.</string>
+
+    <!-- Modern Distributed Hub & Sub-Screens -->
+    <string name="hub_title_curfew">الحظر الليلي</string>
+    <string name="hub_title_web_filter">المواقع والشبكة</string>
+    <string name="hub_title_app_manager">إدارة التطبيقات</string>
+    <string name="hub_title_waqfa">نظام وَقْفَة</string>
+    <string name="hub_title_other_settings">إعدادات إضافية</string>
+    <string name="qr_card_title_concise">قفل الباركود</string>
+    <string name="qr_card_desc_concise">منع تعديل الحماية إلا بمسح الرمز</string>
+
+    <!-- Curfew Sub-Screen -->
+    <string name="curfew_title">الحظر الليلي</string>
+    <string name="curfew_master_switch">تفعيل الحظر الليلي</string>
+    <string name="curfew_weekday_label">أيام الأسبوع</string>
+    <string name="curfew_weekend_switch">حظر عطلة نهاية الأسبوع</string>
+    <string name="curfew_weekend_label">عطلة نهاية الأسبوع</string>
+    <string name="curfew_internet_kill_switch">قطع الإنترنت أثناء الحظر</string>
+    <string name="curfew_allowed_apps_title">التطبيقات المسموحة</string>
+    <string name="curfew_allowed_apps_none">جميع التطبيقات معلقة أثناء الحظر</string>
+    <string name="curfew_allowed_apps_count_format">%1$d تطبيق مسموح</string>
+    <string name="curfew_allowed_apps_count_with_net_format">%1$d مسموح (%2$d بالنت)</string>
+    <string name="curfew_btn_edit_allowed_apps">تعديل</string>
+    <string name="curfew_picker_title">التطبيقات المسموحة في الحظر</string>
+    <string name="curfew_picker_desc">حدد التطبيقات التي يسمح بفتحها أو اتصالها بالإنترنت أثناء الحظر</string>
+    <string name="curfew_picker_search_hint">بحث عن تطبيق...</string>
+    <string name="curfew_picker_opt_run">تشغيل</string>
+    <string name="curfew_picker_opt_net">نت</string>
+    <string name="curfew_picker_btn_confirm">تأكيد الاختيار</string>
+    <string name="curfew_picker_btn_confirm_count">تأكيد الاختيار (%1$d)</string>
+    <string name="dialog_curfew_immediate_title">تفعيل الحظر الليلي الآن؟</string>
+    <string name="dialog_curfew_immediate_msg">الوقت الحالي يقع ضمن فترة الحظر الليلي التي اخترتها. عند التأكيد، سيبدأ الحظر فوراً بتعليق التطبيقات غير المسموحة وعزل الإنترنت (إذا كان مفعّلاً) حتى نهاية الفترة المحددة.</string>
+    <string name="btn_curfew_enable_now">تفعيل وتطبيق الآن</string>
+
+    <!-- Web & Network Sub-Screen -->
+    <string name="web_filter_title">المواقع والشبكة</string>
+    <string name="dns_host_title">خادم DNS المشفر</string>
+    <string name="switch_block_incognito">منع التصفح الخفي</string>
+    <string name="switch_block_vpn">منع تطبيقات الـ VPN</string>
+    <string name="switch_block_telegram_web">حظر تيليجرام ويب</string>
+    <string name="switch_youtube_restricted">وضع يوتيوب المقيد</string>
+    <string name="switch_full_system_filter">تطبيق الفلترة على كامل النظام (VPN)</string>
+    <string name="switch_block_ads">حجب الإعلانات والمتتبعات</string>
+    <string name="switch_block_external_vpn">حظر إنشاء VPN غير التطبيق</string>
+    <string name="dialog_external_vpn_coexistence_title">تنبيه بخصوص شبكات VPN الخارجية</string>
+    <string name="dialog_external_vpn_coexistence_msg">عند السماح بتطبيقات VPN الخارجية وتشغيل أحدها (مثل تطبيقات الدراسة أو العمل)، سيقوم نظام أندرويد بإيقاف الفلترة الشاملة الداخلية للتطبيق مؤقتاً لصالح التطبيق الآخر، بينما ستستمر حماية خادم DNS المشفر في العمل.</string>
+    <string name="shield_vpn_disabled_by_policy">مسموح بتطبيقات VPN الخارجية (معطل بطلب المستخدم أو المشرف)</string>
+    <string name="dialog_whitelist_full_system_warning_title">تحذير: القائمة البيضاء مع فلترة النظام</string>
+    <string name="dialog_whitelist_full_system_warning_msg">تفعيل حصر التصفح على المواقع المسموحة فقط بالتزامن مع فلترة النظام الشاملة قد يمنع اتصالات التطبيقات والـ CDNs الخارجية. يُنصح بإبقاء فلترة النظام مغلقة عند استخدام وضع المواقع المسموحة للمنصات التعليمية، حيث يتكفل المتصفح بحصر التصفح بأمان.</string>
+    <string name="vpn_permission_denied_msg">يتطلب تفعيل فلترة DNS المحلية وحجب الإعلانات الموافقة على إذن الـ VPN.</string>
+    <string name="tab_blocked_websites">المحظورة (%1$d)</string>
+    <string name="tab_allowed_websites">المسموحة (%1$d)</string>
+    <string name="switch_whitelist_only">حصر التصفح على المواقع المسموحة فقط</string>
+    <string name="empty_allowed_urls">لا توجد مواقع مسموحة مضافة حالياً</string>
+    <string name="empty_blocked_urls">لا توجد مواقع محظورة مضافة حالياً</string>
+    <string name="dialog_empty_whitelist_title">قائمة المواقع المسموحة فارغة</string>
+    <string name="dialog_empty_whitelist_desc">لا يمكن تفعيل حظر التصفح الشامل وحصر التصفح على المواقع المسموحة دون إضافة موقع واحد على الأقل، لتجنب قطع الاتصال بالإنترنت تماماً.</string>
+    <string name="dialog_add_allowed_title">السماح بموقع</string>
+    <string name="blocked_urls_section_title">إدارة المواقع</string>
+    <string name="btn_add_blocked_url">إضافة موقع</string>
+    <string name="dialog_add_url_title">حظر موقع</string>
+    <string name="dialog_add_url_hint">example.com</string>
+
+    <!-- Other Settings Sub-Screen -->
+    <string name="other_settings_title">إعدادات إضافية</string>
+    <string name="switch_lock_date_time">قفل التاريخ والوقت للهاتف</string>
+    <string name="timezone_section_title">المنطقة الزمنية للحظر</string>
+    <string name="switch_allow_apps_data_clearing">السماح بمسح بيانات التطبيقات</string>
+    <string name="desc_allow_apps_data_clearing">يتيح مسح بيانات التطبيقات الأخرى وإدارتها، بينما يظل تطبيق حصن محمياً دائماً</string>
+    <string name="switch_allow_dual_apps">السماح بالتطبيقات المزدوجة (شاومي)</string>
+    <string name="desc_allow_dual_apps">مفعّل افتراضياً. عند إغلاقه يتم تعطيل ميزة التطبيقات المزدوجة (Dual Apps) والواجهة الثانية في هواتف شاومي لمنع تجاوز حجب المواقع عبر متصفح مستنسخ.</string>
+
+    <!-- App Manager Additions -->
+    <string name="switch_freeze_new_installs">تجميد التطبيقات الجديدة تلقائياً</string>
+    <string name="btn_save_changes">حفظ التعديلات</string>
+
+    <!-- Accessibility Service & Waqfa Engine Strings -->
+    <string name="accessibility_service_name">محرك حماية الوصول (الحصن)</string>
+    <string name="accessibility_service_description">تُستخدم هذه الخدمة لرصد فتح التطبيقات المقيدة في منظومة «وَقْفَة» وحماية التركيز على الجهاز محلياً دون جمع أو مشاركة أي بيانات شخصية.</string>
+    <string name="waqfa_engine_status_instant">محرك الوصول اللحظي (0ms) نشط</string>
+    <string name="waqfa_engine_status_fallback">مراقب الاستخدام الدوري (احتياطي)</string>
+    <string name="waqfa_engine_status_dormant">المحرك غير نشط</string>
+    <string name="waqfa_permission_dialog_title">تفعيل صلاحية الوصول لمنظومة «وَقْفَة»</string>
+    <string name="waqfa_permission_dialog_desc">تتطلب ميزة «وَقْفَة» صلاحية الوصول لرصد التطبيقات المستهدفة واعتراضها فوراً في 0ms دون وميض. يرجى تفعيل الخدمة أو منح إذن الوصول لبيانات الاستخدام كبديل.</string>
+    <string name="waqfa_permission_dialog_enable_btn">تفعيل الخدمة</string>
+    <string name="waqfa_permission_dialog_fallback_btn">استخدام البديل (بيانات الاستخدام)</string>
+    <string name="waqfa_permission_dialog_skip_btn">لاحقاً</string>
+    <string name="waqfa_could_not_open_settings">تعذر فتح شاشة الإعدادات</string>
+    <string name="waqfa_engine_status_fallback_clickable">مراقب الاستخدام الدوري (احتياطي) • اضغط للترقية إلى 0ms</string>
+    <string name="waqfa_engine_status_dormant_clickable">المحرك غير نشط • اضغط للتفعيل</string>
+    <string name="waqfa_engine_status_instant_toast">محرك الوصول اللحظي (0ms) نشط ويعمل بأعلى كفاءة</string>
+    <string name="waqfa_engine_status_remote_toast">حالة محرك وقفة تعتمد على صلاحيات جهاز الابن الخاضع للإشراف</string>
+
+    <!-- Audit Hardening & Resilience Additions -->
+    <string name="qr_emergency_trusted_time_required">يلزم التحقق من التوقيت المعتمد قبل بدء مهلة فتح الطوارئ. اتصل بالإنترنت وحاول مرة أخرى.</string>
+    <string name="error_evaluating_protection">تعذر فحص حالة الحماية</string>
+    <string name="badge_count_overflow">99+</string>
+    <string name="toast_curfew_invalid_same_start_end">لا يمكن أن يتطابق وقت بداية الحظر مع وقت نهايته.</string>
+    <string name="shield_dns_local_filter_needs_sync">مرشح الـ DNS المحلي نشط، لكن إعدادات DNS الخاص أو القيود تحتاج للمزامنة.</string>
+
+    <!-- Auto-Freeze New Installs & High-Risk Custom Strings -->
+    <string name="dialog_freeze_new_installs_title">تأكيد تفعيل تجميد التطبيقات الجديدة</string>
+    <string name="dialog_freeze_new_installs_msg">عند تفعيل هذا الخيار، سيتم تجميد أي تطبيق جديد يتم تثبيته على الجهاز فوراً ولن يعمل حتى تتم الموافقة عليه يدوياً من إدارة التطبيقات.\n\nالتطبيقات شديدة الخطورة سيتم تمييزها بشارة حمراء.\n\nهل ترغب بالتفعيل؟</string>
+    <string name="btn_confirm_freeze_new_installs">تفعيل التجميد</string>
+    <string name="badge_high_risk_app">شديد الخطورة</string>
+    <string name="toast_high_risk_app_suspended">تم تجميد هذا التطبيق لاحتوائه على مخاطر عالية، وهو بانتظار موافقة المشرف</string>
+    <string name="notification_high_risk_app_frozen_title">تطبيق شديد الخطورة معلّق</string>
+    <string name="notification_high_risk_app_frozen_msg">تم تجميد %1$s لاحتوائه على مخاطر عالية، وهو بانتظار الموافقة في لوحة التحكم.</string>
+    <!-- Remote Self-Control QR Reset Additions -->
+    <string name="btn_reset_ward_qr_lock">إلغاء قفل الـ QR عن المكفول</string>
+    <string name="dialog_reset_ward_qr_title">إلغاء قفل الرقابة الذاتية</string>
+    <string name="dialog_reset_ward_qr_msg">هل أنت متأكد من إلغاء قفل الـ QR عن هاتف المكفول؟\n\nسيتم فك القفل فورياً وحذف التوكن الضائع بمجرد اتصال جهازه بالإنترنت، ليتمكن من الدخول لإعداداته وإنشاء رمز جديد متى شاء.</string>
+    <string name="toast_reset_ward_qr_success">تم إرسال أمر فك قفل الـ QR بنجاح</string>
+    <string name="toast_reset_ward_qr_failed">فشل إرسال أمر فك القفل، تحقق من اتصالك بالإنترنت</string>
+    <string name="notif_self_control_qr_reset_by_guardian_title">تم إلغاء قفل الرقابة الذاتية</string>
+    <string name="notif_self_control_qr_reset_by_guardian_msg">قام المشرف بإلغاء قفل الـ QR وحذف التوكن عن بُعد بنجاح.</string>
+
+    <!-- Safe Banking Cloak -->
+    <string name="banking_app_not_installed">تطبيق البنك غير مثبت على الهاتف</string>
+    <string name="banking_dev_options_warning">تنبيه: تطبيق البنك قد يرفض العمل إذا كانت خيارات المطورين (Developer Options) مفعلة.</string>
+    <string name="banking_shortcut_label">تطبيق بنكي</string>
+    <string name="banking_shortcut_long_label">تطبيق بنكي آمن</string>
+    <string name="banking_shortcut_custom_long_label_format">%1$s (آمن)</string>
+    <string name="card_banking_list_title">تطبيقات البنوك</string>
+    <string name="card_banking_list_desc">التشغيل الآمن لإنستاباي والتطبيقات المصرفية</string>
+    <string name="bottom_sheet_banking_title">تطبيقات البنوك والمصارف</string>
+    <string name="bottom_sheet_banking_subtitle">تشغيل آمن بدون تعارض مع منظومة الحماية</string>
+    <string name="btn_safe_launch">تشغيل آمن</string>
+    <string name="btn_pin_shortcut">اختصار</string>
+    <string name="no_banking_apps_installed">لا توجد تطبيقات بنكية مثبتة</string>
+    <string name="notif_banking_cloak_active_title">الوضع البنكي الآمن نشط</string>
+    <string name="notif_banking_cloak_active_auto_msg">تم إيقاف خدمة الوصول مؤقتاً لحماية معاملاتك البنكية. اضغط هنا لاستعادة الحماية فوراً عند الانتهاء.</string>
+    <string name="notif_banking_cloak_active_manual_msg">تم إيقاف خدمة الوصول مؤقتاً لحماية معاملاتك البنكية. اضغط هنا لفتح إعدادات إمكانية الوصول وإعادة تفعيلها عند الانتهاء.</string>
+    <string name="notif_banking_manual_restore_title">أعِد تفعيل خدمة الوصول</string>
+    <string name="notif_banking_manual_restore_msg">انتهت جلستك البنكية. اضغط هنا لفتح إعدادات إمكانية الوصول وإعادة تفعيل حماية حصن.</string>
+    <string name="bottom_sheet_do_title">صلاحية مسؤول الجهاز</string>
+    <string name="bottom_sheet_do_subtitle">إدارة الصلاحية السيادية والتفكيك الآمن</string>
+    <string name="card_do_status_active_title">الصلاحية نشطة ومحمية</string>
+    <string name="card_do_status_active_desc">التطبيق يمتلك صلاحية مسؤول الجهاز المالك (Device Owner) لتأمين النظام ضد التخطي.</string>
+    <string name="shortcut_pin_success">تم إرسال طلب إضافة الاختصار إلى الشاشة الرئيسية</string>
+    <string name="shortcut_not_supported">مشغل الشاشة لا يدعم إضافة الاختصارات تلقائياً</string>
+
+    <!-- Page Shield (درع الصفحات) -->
+    <string name="page_shield_title">درع الصفحات</string>
+    <string name="page_shield_desc">حجب أقسام محددة داخل التطبيقات (مثل الريلز) دون حظر التطبيق بالكامل</string>
+    <string name="page_shield_active_desc">مفعّل لحماية %d تطبيق</string>
+    <string name="page_shield_master_switch">تفعيل درع الصفحات</string>
+    <string name="page_shield_master_switch_desc">تشغيل الكشف الذكي للصفحات المحظورة عبر خدمة الوصول</string>
+    <string name="page_shield_app_youtube">YouTube</string>
+    <string name="page_shield_yt_shorts_title">مقاطع Shorts والريلز</string>
+    <string name="page_shield_yt_shorts_desc">حجب مشغل الفيديوهات القصيرة داخل يوتيوب فور الدخول إليه</string>
+    <string name="page_shield_app_facebook">فيسبوك</string>
+    <string name="page_shield_fb_reels_title">ريلز فيسبوك (Facebook Reels)</string>
+    <string name="page_shield_fb_reels_desc">حجب مشغل مقاطع الفيديو القصيرة (Reels) داخل فيسبوك فور فتحه</string>
+    <string name="page_shield_app_pages_count">%1$d من %2$d صفحات محجوبة</string>
+    <string name="page_shield_app_pages_none">لا توجد صفحات محجوبة</string>
+    <string name="page_shield_target_pages_label">الصفحات المستهدفة للحجب</string>
+    <string name="page_shield_reaction_label">رد الفعل عند دخول الصفحة</string>
+    <string name="page_shield_reaction_exit_only">الإخراج من التطبيق فقط (Exit Only)</string>
+    <string name="page_shield_reaction_exit_and_freeze">الإخراج وتجميد التطبيق (Exit &amp; Freeze)</string>
+    <string name="page_shield_freeze_duration_label">مدة التجميد (بالدقائق)</string>
+    <string name="page_shield_freeze_duration_hint">15</string>
+    <string name="page_shield_notif_frozen_title">تم تجميد التطبيق مؤقتاً</string>
+    <string name="page_shield_notif_frozen_msg">تم تجميد %1$s لمدة %2$d دقيقة بسبب محاولة دخول صفحة محظورة</string>
+    <string name="page_shield_notif_unfrozen_title">انتهت فترة تجميد التطبيق</string>
+    <string name="page_shield_notif_unfrozen_msg">تم رفع التجميد عن %1$s وأصبح جاهزاً للاستخدام</string>
+    <string name="word_shield_notif_frozen_title">تم تجميد التطبيق مؤقتاً</string>
+    <string name="word_shield_notif_frozen_msg">تم تجميد %1$s لمدة %2$d دقيقة بواسطة درع الكلمات</string>
+    <string name="word_shield_notif_unfrozen_title">انتهت فترة تجميد التطبيق</string>
+    <string name="word_shield_notif_unfrozen_msg">تم رفع التجميد عن %1$s وأصبح جاهزاً للاستخدام</string>
+    <string name="page_shield_save_btn">حفظ التغييرات</string>
+    <string name="page_shield_saved_toast">تم حفظ إعدادات درع الصفحات بنجاح</string>
+    <string name="page_shield_save_failed_toast">فشل حفظ إعدادات درع الصفحات</string>
+    <string name="self_control_tile_page_shield_title">درع الصفحات</string>
+    <string name="self_control_tile_page_shield_desc">حجب الريلز وShorts داخل التطبيقات</string>
+    <string name="self_control_page_shield_locked_by_guardian">تم قفل إعدادات درع الصفحات بواسطة المشرف</string>
+    <string name="page_shield_guardian_card_title">درع الصفحات (عن بُعد)</string>
+    <string name="page_shield_registered_apps_header">التطبيقات المدعومة</string>
+    <string name="page_shield_freeze_range_error">مدة التجميد يجب أن تكون بين 1 و 1440 دقيقة</string>
+
+    <!-- Remote Accessibility, Capability Sync & Guardian Vision Guard AI -->
+    <string name="feature_name_page_shield">درع الصفحات</string>
+    <string name="feature_name_waqfa">نظام «وَقْفَة»</string>
+    <string name="feature_name_vision_ai">حارس غض البصر (الذكاء الاصطناعي)</string>
+    <string name="feature_name_word_shield">درع الكلمات</string>
+    <string name="feature_name_custom_shield">الدرع المخصص</string>
+    <string name="list_separator">، </string>
+    <string name="notif_remote_a11y_required_title">يلزم تفعيل خدمة الوصول للحماية</string>
+    <string name="notif_remote_a11y_required_msg">تتطلب إعدادات الحماية (%1$s) تفعيل خدمة إمكانية الوصول لتطبيق الحصن. اضغط هنا لفتح الإعدادات وتفعيلها.</string>
+    <string name="notif_remote_usage_access_required_title">يلزم منح إذن الوصول لبيانات الاستخدام</string>
+    <string name="notif_remote_usage_access_required_msg">يتطلب نظام «وَقْفَة» منح إذن الوصول لبيانات الاستخدام لمراقبة التطبيقات المستهدفة. اضغط هنا لفتح الإعدادات.</string>
+    <string name="guardian_vision_ai_title">حارس غض البصر (الذكاء الاصطناعي)</string>
+    <string name="guardian_vision_ai_desc">تفعيل الفحص الذكي اللحظي لحفظ العورات على جهاز المكفول</string>
+    <string name="guardian_alert_a11y_tamper_title">تنبيه: تم إيقاف خدمة الوصول على جهاز المكفول</string>
+    <string name="guardian_alert_a11y_tamper_msg">قام المكفول بتعطيل خدمة إمكانية الوصول المطلوبة لتشغيل الحماية المفعّلة. يرجى متابعة الجهاز وإعادة تفعيلها.</string>
+    <string name="guardian_alert_a11y_pending_qr_title">بانتظار تفعيل خدمة الوصول يدوياً</string>
+    <string name="guardian_alert_a11y_pending_qr_msg">الحماية المفعّلة تتطلب تفعيل خدمة الوصول يدوياً على جهاز المكفول (بسبب التفعيل عبر QR بدون صلاحية النظام). تم إرسال إشعار توجيهي للجهاز.</string>
+    <string name="guardian_alert_usage_access_pending_title">بانتظار إذن الوصول لبيانات الاستخدام</string>
+    <string name="guardian_alert_usage_access_pending_msg">يتطلب نظام «وَقْفَة» تفعيل إذن الوصول لبيانات الاستخدام على جهاز المكفول ليعمل بشكل كامل. تم إرسال إشعار توجيهي للجهاز.</string>
+
+    <!-- Wave 3: Accessibility Onboarding, Banking Shortcut Prompt & Smart Engine UX -->
+    <string name="a11y_onboarding_title">تفعيل خدمة إمكانية الوصول</string>
+    <string name="a11y_onboarding_step1_badge">الخطوة 1</string>
+    <string name="a11y_onboarding_step2_badge">الخطوة 2</string>
+    <string name="a11y_onboarding_step3_badge">الخطوة 3 (أندرويد 13+)</string>
+    <string name="a11y_onboarding_reason_page_shield">لحجب مقاطع Shorts والريلز فور ظهورها داخل التطبيقات، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
+    <string name="a11y_onboarding_reason_waqfa">لتشغيل نظام «وَقْفَة» بالوضع الفوري السريع (0ms) واعتراض التطبيقات لحظة فتحها، يحتاج تطبيق «الحِصْن» إلى خدمة إمكانية الوصول.</string>
+    <string name="a11y_onboarding_reason_vision_ai">لتشغيل «حارس غض البصر» بالذكاء الاصطناعي وفحص الشاشة تلقائياً على هذا الإصدار من أندرويد، يحتاج تطبيق «الحِصْن» إلى خدمة إمكانية الوصول.</string>
+    <string name="a11y_onboarding_reason_word_shield">لحجب الكلمات والعبارات المحظورة فور كتابتها في المتصفحات والتطبيقات، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
+    <string name="a11y_onboarding_reason_custom_shield">لتشغيل «الدرع المخصص» وحماية القواعد التي تم ضبطها فورياً، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
+    <string name="a11y_onboarding_reason_guardian">قام مشرفك بتفعيل درع حماية يتطلب تشغيل خدمة إمكانية الوصول لتطبيق «الحِصْن» ليعمل بشكل كامل على جهازك.</string>
+    <string name="a11y_onboarding_reason_general">لتشغيل دروع الحماية الفورية المفعّلة بكفاءة تامة، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
+    <string name="a11y_onboarding_step2_desc">ابحث عن «الحِصْن» داخل قائمة الخدمات المثبّتة، ثم قم بتفعيل المفتاح والموافقة على التشغيل.</string>
+    <string name="a11y_onboarding_open_settings_btn">فتح إعدادات إمكانية الوصول الآن</string>
+    <string name="a11y_onboarding_restricted_title">هل ظهرت رسالة «إعداد مقيد»؟</string>
+    <string name="a11y_onboarding_restricted_desc">في أندرويد 13 وما فوق، قد يحظر النظام الزر مؤقتاً. اضغط «فتح معلومات التطبيق» أدناه، ثم اضغط النقاط الثلاث (⋮) بالأعلى واختر «السماح بالإعدادات المقيدة»، ثم عُد لتفعيل الخدمة.</string>
+    <string name="a11y_onboarding_open_app_info_btn">فتح معلومات التطبيق</string>
+    <string name="a11y_onboarding_later_btn">لاحقاً</string>
+    <string name="a11y_onboarding_enabled_success_toast">تم تفعيل خدمة إمكانية الوصول بنجاح! الحماية نشطة الآن.</string>
+
+    <string name="banking_shortcut_prompt_title">اختصار الدخول البنكي الآمن</string>
+    <string name="banking_shortcut_prompt_msg">تم تفعيل الحماية الفورية. لفتح إنستاباي وتطبيقات البنوك دون تعارض، يمكنك إضافة اختصار الدخول البنكي الآمن للشاشة الرئيسية</string>
+    <string name="banking_shortcut_prompt_add_btn">إضافة الاختصار الآن</string>
+    <string name="banking_shortcut_prompt_later_btn">لاحقاً</string>
+
+    <string name="waqfa_instant_mode_title">الوضع الفوري السريع (0ms)</string>
+    <string name="waqfa_instant_mode_desc" formatted="false">إبقاء هذا الخيار مغلقاً يضمن توافقاً كاملاً (100%) مع إنستاباي وتطبيقات البنوك. إذا كان درع الصفحات أو حارس غض البصر مفعّلاً، يعمل النظام تلقائياً بسرعة 0ms ويعود لاختيارك فور إيقافهما.</string>
+    <string name="waqfa_instant_mode_desc_auto_upgraded">النظام يعمل حالياً بالوضع الفوري (0ms) تلقائياً لأن درع الصفحات أو حارس غض البصر نشط، وسيعود تلقائياً للوضع المتوافق مع البنوك فور إيقافهما.</string>
+    <string name="waqfa_engine_status_auto_upgraded">الوضع الفوري (0ms) نشط تلقائياً عبر الحماية المفعّلة</string>
+    <string name="waqfa_engine_status_bank_compatible">الوضع المتوافق مع البنوك نشط (إذن الاستخدام)</string>
+    <string name="waqfa_engine_status_bank_compatible_toast">الوضع المتوافق مع البنوك نشط ويعمل دون الحاجة لخدمة الوصول</string>
+    <string name="waqfa_remote_warning_a11y_qr">تنبيه: جهاز المكفول مُفعّل عبر QR ولا يمتلك صلاحية التفعيل التلقائي. سيتطلب الوضع الفوري (0ms) موافقة المكفول يدوياً على خدمة الوصول من الإعدادات.</string>
+    <string name="waqfa_remote_warning_usage_access">تنبيه: لم يتم منح إذن الوصول لبيانات الاستخدام على جهاز المكفول بعد. سيصل تنبيه للجهاز ويلزم منحه ليعمل نظام «وَقْفَة».</string>
+    <string name="waqfa_usage_access_dialog_title">يلزم إذن الوصول لبيانات الاستخدام</string>
+    <string name="waqfa_usage_access_dialog_msg">تم حفظ إعدادات «وَقْفَة» بالوضع المتوافق مع البنوك. امنح إذن «الوصول لبيانات الاستخدام» لتطبيق الحصن الآن لتفعيل مراقبة التطبيقات المختارة.</string>
+    <string name="waqfa_usage_access_dialog_open_btn">فتح إعدادات الاستخدام</string>
+    <string name="waqfa_usage_access_granted_toast">تم منح إذن الوصول لبيانات الاستخدام بنجاح!</string>
+
+    <string name="page_shield_engine_status_active">محرك درع الصفحات نشط (خدمة الوصول تعمل)</string>
+    <string name="page_shield_engine_status_auto_ready">جاهز للتفعيل التلقائي فور الحفظ (صلاحية النظام متوفرة)</string>
+    <string name="page_shield_engine_status_needs_manual">يلزم تفعيل خدمة الوصول يدوياً • اضغط للإعداد</string>
+    <string name="page_shield_engine_status_active_toast">خدمة الوصول نشطة ودرع الصفحات يعمل بأعلى كفاءة</string>
+    <string name="page_shield_engine_status_remote_active">خدمة الوصول نشطة على جهاز المكفول</string>
+    <string name="page_shield_engine_status_remote_auto_ready">جهاز المكفول يدعم التفعيل التلقائي عند الحفظ</string>
+    <string name="page_shield_engine_status_remote_needs_manual">سيتطلب تفعيله موافقة يدوية لخدمة الوصول على جهاز المكفول</string>
+    <string name="page_shield_remote_warning_a11y_qr">تنبيه: جهاز المكفول مُفعّل عبر QR ولا يدعم التفعيل الصامت لخدمة الوصول. سيصل إشعار للمكفول لتفعيل الخدمة يدوياً بعد الحفظ.</string>
+
+    <string name="home_a11y_required_title">أكمل تفعيل خدمة الوصول</string>
+    <string name="home_a11y_required_desc">بعض دروع الحماية المفعّلة تحتاج إلى تشغيل خدمة إمكانية الوصول لتطبيق «الحِصْن» حتى تعمل بكفاءة.</string>
+    <string name="home_a11y_required_title_guardian">إجراء مطلوب: تفعيل خدمة الوصول</string>
+    <string name="home_a11y_required_desc_guardian">قام مشرفك بتفعيل حماية تتطلب تشغيل خدمة إمكانية الوصول لتطبيق «الحِصْن». اضغط أدناه لإكمال التفعيل.</string>
+    <string name="home_a11y_required_btn">إكمال التفعيل الآن</string>
+
+    <string name="banking_mode_hint_a11y_off">إنستاباي وتطبيقات البنوك تعمل الآن مباشرة من الشاشة الرئيسية دون الحاجة لهذه القائمة.</string>
+    <string name="banking_mode_hint_a11y_on_adb">سيتم إيقاف الحماية لحظياً عند فتح البنك وإعادتها تلقائياً فور خروجك.</string>
+    <string name="banking_mode_hint_a11y_on_qr">سيتم إيقاف خدمة الوصول نظيفاً لفتح البنك، وستحتاج ضغطة واحدة من الإشعار لإعادة تفعيل الدرع بعد الانتهاء.</string>
+
+    <!-- Universal Private Space & Secure Folder Danger Modal -->
+    <string name="dialog_danger_private_space_title">تنبيه شديد الخطورة: احتمال فقدان بيانات دائم</string>
+    <string name="dialog_danger_private_space_desc">تم رصد وجود «المجلد الآمن» أو «المساحة الخاصة» على جهازك.\n\nبمجرد تفعيل حصن كمالك للجهاز، سيقوم نظام أندرويد (تحديداً أندرويد 15 وسامسونج) بحذف هذه المساحة ومسح كافة الصور والملفات والمستندات الموجودة بداخلها فوراً وبلا رجعة!\n\nيرجى الخروج الآن ونقل كافة ملفاتك الهامة (مثل أوراق الزمالة أو الصور) إلى مكان آمن خارج هذه المساحة، ثم إلغاء تثبيت المساحة قبل المتابعة.</string>
+    <string name="dialog_danger_private_space_checkbox">أقر بأنني قمت بنقل جميع ملفاتي الهامة (أو لا أحتاجها)، وأتحمل كامل المسؤولية عن حذف هذه المساحة.</string>
+    <string name="dialog_danger_private_space_btn_recheck">إعادة الفحص الآن</string>
+    <string name="dialog_danger_private_space_btn_proceed">متابعة التفعيل على مسؤوليتي</string>
+    <string name="dialog_danger_private_space_cleared">رائع! تم التأكد من خلو الجهاز من المساحات الخاصة، يمكنك التفعيل بأمان الآن.</string>
+    <string name="dialog_danger_private_space_still_exists">تنبيه: ما زالت المساحة الخاصة أو المجلد الآمن نشطاً في الهاتف. يرجى إزالتها أولاً ثم الضغط مجدداً.</string>
+
+    <!-- Guardian Immediate Device Owner Removal (Danger Zone & Two-Stage Warning) -->
+    <string name="other_settings_danger_zone_title">منطقة الخطر: إزالة الصلاحية بالكامل</string>
+    <string name="other_settings_danger_zone_desc">إجراء خطير وفوري: يُلغي صلاحية مالك الجهاز بالكامل عن هاتف المكفول فوراً دون انتظار مهلة الـ 48 ساعة، مما يسمح بحذف التطبيق وفك كافة القيود.</string>
+    <string name="btn_remote_remove_device_owner">إزالة الصلاحية بالكامل من هاتف المكفول</string>
+    <string name="other_settings_remote_teardown_pending_status">تم إرسال أمر إزالة الصلاحية الفورية؛ سيتم التنفيذ تلقائياً بمجرد اتصال هاتف المكفول بالإنترنت.</string>
+    <string name="btn_cancel_remote_teardown">إلغاء أمر الإزالة المعلّق</string>
+    <string name="dialog_remote_teardown_stage1_title">تحذير شديد اللهجة: إزالة الحماية بالكامل!</string>
+    <string name="dialog_remote_teardown_stage1_msg">أنت على وشك إرسال أمر فوري لإزالة صلاحية مالك الجهاز (Device Owner) بالكامل من هاتف «%1$s».\n\nتنبيه هام جداً — سيترتب على هذا الإجراء فوراً:\n• تجاوز مهلة الأمان (48 ساعة) وإسقاط الصلاحية نهائياً.\n• السماح للمكفول بحذف تطبيق «حِصْن» وتنفيذ ضبط المصنع.\n• إيقاف كافة فلاتر الإنترنت والـ DNS والحظر الليلي وتجميد التطبيقات.\n• فك الارتباط وإنهاء الإشراف بينكما تلقائياً.\n• إذا كان هاتف المكفول غير متصل بالإنترنت الآن، سيُنفَّذ الأمر تلقائياً فور اتصاله.\n\nهل تريد المتابعة لخطوة التأكيد النهائي؟</string>
+    <string name="btn_remote_teardown_stage1_continue">فهمت المخاطر، متابعة</string>
+    <string name="dialog_remote_teardown_stage2_title">التأكيد النهائي القاطع</string>
+    <string name="dialog_remote_teardown_stage2_msg">بمجرد وصول هذا الأمر إلى هاتف «%1$s»، ستُزال صلاحية مالك الجهاز وتفك كافة القيود نهائياً ولا يمكن استعادتها عن بُعد إلا بإعادة التفعيل الفيزيائي للهاتف عبر ADB أو QR.</string>
+    <string name="checkbox_remote_teardown_acknowledge">أُقرّ بأنني أفهم خطورة هذا الإجراء الفوري وأنه لا يمكن التراجع عنه بعد تنفيذه على هاتف المكفول.</string>
+    <string name="btn_remote_teardown_confirm_countdown">تأكيد الإزالة (%1$d)</string>
+    <string name="btn_remote_teardown_confirm_final">تأكيد إزالة الصلاحية نهائياً</string>
+    <string name="dialog_cancel_remote_teardown_title">إلغاء أمر الإزالة المعلّق</string>
+    <string name="dialog_cancel_remote_teardown_msg">هل تريد إلغاء أمر إزالة الصلاحية الفورية المرسل لهاتف «%1$s» والإبقاء على الحماية والإشراف نشطين؟ (يعمل فقط إذا لم يكن هاتف المكفول قد نفّذ الأمر بعد).</string>
+    <string name="btn_confirm_cancel_remote_teardown">نعم، إلغاء الأمر</string>
+    <string name="toast_guardian_remote_teardown_sent">تم إرسال أمر إزالة الصلاحية الفورية؛ سيُنفّذ تلقائياً فور اتصال هاتف المكفول</string>
+    <string name="toast_guardian_remote_teardown_failed">تعذر إرسال أمر إزالة الصلاحية: %1$s</string>
+    <string name="toast_guardian_remote_teardown_cancelled">تم إلغاء أمر الإزالة المعلّق واستمرار الحماية</string>
+    <string name="toast_guardian_remote_teardown_completed">تم تنفيذ إزالة الصلاحية على هاتف المكفول بنجاح وانتهى الإشراف</string>
+    <string name="toast_guardian_supervision_ended">انتهى الإشراف على هذا الجهاز</string>
+    <string name="btn_approve_immediate_teardown">موافقة وإزالة فورية الآن</string>
+    <string name="guardian_remote_teardown_pending_banner">بانتظار تنفيذ أمر إزالة الصلاحية الفورية على هاتف «%1$s» فور اتصاله بالإنترنت.</string>
+    <string name="notif_guardian_remote_teardown_completed_title">اكتملت إزالة الصلاحية من هاتف المكفول</string>
+    <string name="notif_guardian_remote_teardown_completed_msg">نفّذ هاتف «%1$s» أمر إزالة صلاحية مالك الجهاز بالكامل بنجاح، وتم إنهاء الإشراف بأمان.</string>
+    <string name="notif_ward_remote_teardown_completed_title">تمت إزالة صلاحية مالك الجهاز</string>
+    <string name="notif_ward_remote_teardown_completed_msg">قام مشرفك بإزالة صلاحية مالك الجهاز بالكامل من هاتفك وفك كافة القيود. يمكنك حذف التطبيق الآن بأمان إن شئت.</string>
+
+    <!-- Hierarchical Clarity Web Filter & BottomSheets -->
+    <string name="web_engine_status_light_title">الوضع الخفيف (Private DNS)</string>
+    <string name="web_engine_status_light_desc">بدون استهلاك بطارية • الحماية عبر الـ DNS والمتصفحات</string>
+    <string name="web_engine_status_vpn_title">الفلترة المحلية نشطة (Local VPN)</string>
+    <string name="web_engine_status_vpn_reason_full">يغطي كامل الجهاز • مفعّل بسبب: الفلترة الشاملة</string>
+    <string name="web_engine_status_vpn_reason_ads">يغطي كامل الجهاز • مفعّل بسبب: حجب الإعلانات</string>
+    <string name="web_engine_status_vpn_reason_both">يغطي كامل الجهاز • مفعّل بسبب: الفلترة الشاملة وحجب الإعلانات</string>
+
+    <string name="web_card_network_title">أمان الشبكة والـ DNS</string>
+    <string name="web_dns_active_label">خادم التصفية المشفر</string>
+    <string name="web_dns_btn_change">تغيير</string>
+    <string name="web_dns_summary_cloudflare">Cloudflare Family • إباحية + يوتيوب</string>
+    <string name="web_dns_summary_controld">Control D • إباحية + إعلانات + يوتيوب</string>
+    <string name="web_dns_summary_adguard">AdGuard Family • إباحية + إعلانات</string>
+    <string name="web_dns_summary_custom_format">%1$s • مخصص</string>
+    <string name="switch_block_external_vpn_desc">يمنع أي تطبيق VPN آخر من تجاوز حماية حصن</string>
+
+    <string name="web_card_content_title">قواعد التصفح والمحتوى</string>
+    <string name="switch_block_incognito_desc">تعطيل التصفح الخاص في المتصفحات المدعومة</string>
+    <string name="switch_block_telegram_web_desc">منع فتح تيليجرام عبر المتصفح والروابط المباشرة</string>
+    <string name="switch_youtube_restricted_desc">تصفية المحتوى غير المناسب والتعليقات الحساسة</string>
+    <string name="web_scope_badge_browsers">المتصفحات</string>
+    <string name="web_scope_badge_all_device">كامل الجهاز</string>
+    <string name="web_sites_mode_blocklist">حظر مواقع محددة</string>
+    <string name="web_sites_mode_whitelist">وضع الدراسة: المسموحة فقط</string>
+    <string name="web_sites_summary_format">%1$d محظور • %2$d مسموح</string>
+    <string name="web_sites_btn_manage">إدارة القائمة</string>
+    <string name="web_whitelist_inline_warning">تشغيل وضع الدراسة مع فلترة كامل الجهاز قد يمنع اتصالات بعض التطبيقات. يُنصح بإيقاف فلترة كامل الجهاز.</string>
+    <string name="web_whitelist_btn_disable_full">إيقاف فلترة النظام</string>
+
+    <string name="web_card_vpn_expand_title">توسيع الحماية لخارج المتصفح</string>
+    <string name="web_badge_local_vpn">VPN محلي</string>
+    <string name="switch_full_system_filter_title">تطبيق القواعد على كامل الجهاز</string>
+    <string name="switch_full_system_filter_desc">يطبّق قائمة المواقع وتيليجرام ويب ويوتيوب داخل كل التطبيقات، وليس المتصفحات فقط</string>
+    <string name="switch_block_ads_desc">يحجب الإعلانات والمتتبعات عبر فلتر محلي داخل الجهاز</string>
+    <string name="switch_local_vpn_fallback_title">المحرك الاحتياطي للـ DNS (Local DNS VPN)</string>
+    <string name="switch_local_vpn_fallback_desc">يبقى مطفأً طالما Private DNS يعمل، ويعمل تلقائياً بصمت فقط عند تعثر جميع خوادم Private DNS (مفيد لهواتف OPPO و Realme) ثم يعود تلقائياً عند تحسن الشبكة</string>
+    <string name="notif_dns_fallback_consent_title">مطلوب موافقتك لحل تعثر شبكة الـ DNS</string>
+    <string name="notif_dns_fallback_consent_msg">خادم Private DNS يعلق على هذه الشبكة. اضغط للموافقة لمرة واحدة على تشغيل المحرك الاحتياطي (Local DNS VPN) بصمت عند الحاجة.</string>
+    <string name="dialog_dns_fallback_consent_title">تشغيل المحرك الاحتياطي للـ DNS؟</string>
+    <string name="dialog_dns_fallback_consent_desc">تعذّر الاتصال بخوادم Private DNS على هذه الشبكة (يحدث ذلك في بعض الهواتف مثل OPPO/Realme أو الشبكات المقيدة).\n\nبالموافقة لمرة واحدة، سيعمل محرك Local DNS VPN الاحتياطي بصمت عند الحاجة فقط لضمان استمرار الإنترنت والحماية، وسيعود تلقائياً لـ Private DNS بمجرد تحسن الشبكة.</string>
+    <string name="btn_dns_fallback_approve">موافقة وتفعيل الآن</string>
+    <string name="btn_dns_fallback_not_now">ليس الآن</string>
+    <string name="toast_dns_fallback_enabled">تم تفعيل المحرك الاحتياطي للـ DNS بنجاح</string>
+    <string name="web_ads_dns_confirmed_hint">خادم الـ DNS الحالي يحجب الإعلانات بالفعل دون الحاجة لتشغيل VPN محلي.</string>
+    <string name="web_ads_dns_custom_hint">إذا كان خادمك المخصص يحجب الإعلانات بالفعل، فلا حاجة لتشغيل VPN حجب الإعلانات.</string>
+    <string name="web_unaffiliated_inline_warning">توجد تطبيقات مزدوجة أو بروفايل ثانوي يمنع تشغيل الفلترة المحلية. الحماية الأساسية عبر الـ DNS لا تزال تعمل.</string>
+
+    <string name="web_trust_footer_text">حماية مفعّلة تلقائياً في المتصفحات المدعومة (Chrome, Brave, Edge, Samsung, Vivaldi): البحث الآمن، تصفية المواقع الضارة، منع وضع الضيف، وقفل DNS المتصفح.</string>
+
+    <string name="dns_picker_title">اختيار خادم الـ DNS المشفر</string>
+    <string name="dns_picker_desc">اختر خادم التصفية المناسب لحماية الشبكة عبر Private DNS</string>
+    <string name="dns_preset_custom_title">خادم مخصص (Custom DoT)</string>
+    <string name="dns_picker_btn_confirm">تأكيد الخادم</string>
+    <string name="dns_picker_validating">جاري التحقق من الخادم...</string>
+
+    <string name="website_rules_title">إدارة قائمة المواقع</string>
+    <string name="website_rules_desc">أضف أو احذف المواقع المحظورة والمسموحة في المتصفحات أو النظام</string>
+    <string name="website_rules_search_hint">ابحث في المواقع...</string>
+    <string name="website_rules_btn_done">تم</string>
+
+    <!-- Smart ADB Secondary-User Detection & Explicit-Consent Cleanup -->
+    <string name="provisioning_blocking_dialog_title">تم إيقاف التفعيل مؤقتاً لحماية بياناتك</string>
+    <string name="provisioning_blocking_dialog_intro">رصدنا مساحات أو حسابات فرعية على جهازك تمنع نظام أندرويد من تفعيل الحماية الكاملة. راجع العناصر التالية بعناية قبل اتخاذ أي إجراء:</string>
+    <string name="provisioning_blocking_irreversible_warning">تحذير نهائي: حذف هذه المساحات سيمحو محتوياتها وبياناتها من الجهاز نهائياً ولا يمكن التراجع عنه بعد التأكيد.</string>
+    <string name="provisioning_blocking_consent_checkbox">أؤكد أنني راجعت القائمة أعلاه ونقلت أي ملفات أو محادثات مهمة أحتاجها، وأوافق على حذف هذه المساحات فقط لإتمام التفعيل.</string>
+    <string name="provisioning_blocking_btn_open_settings">فتح الإعدادات لنقل بياناتي أولاً</string>
+    <string name="provisioning_blocking_btn_confirm_countdown">انتظر %1$d ثوانٍ للتأكيد...</string>
+    <string name="provisioning_blocking_btn_confirm_ready">نعم، احذف المحدد وأكمل التفعيل</string>
+    <string name="provisioning_blocking_btn_cancel">إلغاء دون حذف أي شيء</string>
+    <string name="provisioning_blocking_apps_format">التطبيقات المتأثرة: %1$s</string>
+    <string name="provisioning_blocking_apps_more_format">%1$s وغيرها (+%2$d)</string>
+    <string name="provisioning_blocking_apps_encrypted_warning">محتوى مشفّر ومحمي من النظام — قد يحتوي على صور أو ملفات أو تطبيقات مخفية.</string>
+    <string name="provisioning_blocking_apps_none_visible">لا توجد تطبيقات خارجية ظاهرة (قد يحتوي على ملفات أو إعدادات محلية).</string>
+
+    <string name="provisioning_blocking_cat_secure_folder_title">المجلد الآمن (Secure Folder) — رقم %1$d</string>
+    <string name="provisioning_blocking_cat_secure_folder_note">حذفه يزيل المجلد الآمن ومحتوياته فقط ولا يمس ملفاتك خارج المجلد.</string>
+    <string name="provisioning_blocking_cat_dual_app_title">تطبيق مزدوج / مستنسخ — رقم %1$d</string>
+    <string name="provisioning_blocking_cat_dual_app_note">حذفه يزيل النسخة الثانية فقط ولا يمس تطبيقاتك الأساسية.</string>
+    <string name="provisioning_blocking_cat_private_space_title">المساحة الخاصة (Private Space) — رقم %1$d</string>
+    <string name="provisioning_blocking_cat_private_space_note">حذفه يزيل هذه المساحة الخاصة ومحتوياتها فقط ولا يمس حسابك الأساسي.</string>
+    <string name="provisioning_blocking_cat_work_profile_title">ملف العمل (Work Profile) — رقم %1$d</string>
+    <string name="provisioning_blocking_cat_work_profile_note">حذفه يزيل ملف العمل وتطبيقاته فقط ولا يمس تطبيقاتك الشخصية.</string>
+    <string name="provisioning_blocking_cat_guest_user_title">مستخدم ضيف (Guest) — رقم %1$d</string>
+    <string name="provisioning_blocking_cat_guest_user_note">حذفه يزيل جلسة الضيف ومحتوياتها فقط ولا يمس حسابك الأساسي.</string>
+    <string name="provisioning_blocking_cat_secondary_user_title">مستخدم ثانوي إضافي — رقم %1$d</string>
+    <string name="provisioning_blocking_cat_secondary_user_note">حذفه يزيل هذا المستخدم الثانوي ومحتوياته فقط ولا يمس حسابك الأساسي.</string>
+
+    <string name="provisioning_blocking_users_notif_title">مطلوب تأكيد لحذف مساحة فرعية وإكمال التفعيل</string>
+    <string name="provisioning_blocking_users_notif_desc">تم إيقاف التفعيل مؤقتاً لحماية بياناتك. اضغط هنا لمراجعة التطبيقات والمساحات المتأثرة قبل الحذف.</string>
+    <string name="provisioning_cleaning_and_activating">جاري التنظيف وتفعيل الحماية...</string>
+    <string name="provisioning_error_adb_not_paired">انتهت جلسة الاقتران اللاسلكي. يرجى إدخال رمز اقتران جديد من خيارات المطور.</string>
+    <string name="provisioning_error_remove_secondary_user_failed">تعذر حذف المستخدم/المساحة (%1$s) عبر التصحيح اللاسلكي. يرجى فتح الإعدادات وحذفها يدوياً ثم إعادة المحاولة.</string>
+    <string name="provisioning_error_consent_required">مطلوب موافقة صريحة من المستخدم على أرقام المساحات المحددة قبل الحذف.</string>
+    <string name="provisioning_error_already_in_progress">عملية التفعيل جارية بالفعل.</string>
+    <string name="provisioning_error_not_paired">لم يتم إقران الجهاز بعد.</string>
+    <string name="provisioning_error_timeout_seconds">انتهت مهلة التفعيل بعد %1$d ثانية.</string>
+    <string name="provisioning_error_connect_port_timeout">انتهت مهلة اكتشاف منفذ الاتصال بعد نجاح الاقتران.</string>
+    <string name="provisioning_error_post_verify_failed">تعذر التحقق من تفعيل صلاحية مالك الجهاز بعد الانتهاء. تم الإبقاء على التصحيح اللاسلكي مفتوحاً للأمان، يرجى إعادة المحاولة.</string>
+    <string name="provisioning_error_usage_stats_required">تعذر منح صلاحية الوصول إلى بيانات الاستخدام تلقائياً. يرجى تفعيل الصلاحية لتطبيق حصن من الإعدادات ثم إعادة المحاولة.</string>
+    <string name="provisioning_manual_port_toggle">تعذر التقاط المنفذ تلقائياً؟ أدخله يدوياً</string>
+    <string name="provisioning_manual_pairing_port_hint">منفذ الاقتران (5 أرقام)</string>
+    <string name="provisioning_manual_connect_port_hint">منفذ الاتصال (اختياري، 5 أرقام)</string>
+    <string name="provisioning_manual_port_helper">يُستخدم فقط عند فشل الرادار التلقائي بعد إعادة المحاولة. انسخ رقم المنفذ من نافذة «إقران الجهاز برمز الإقران».</string>
+    <string name="provisioning_radar_port_manual">تم إدخال منفذ الاقتران يدوياً (%1$d)</string>
+    <string name="provisioning_manual_port_invalid_range">أدخل رقماً بين 1 و65535</string>
+    <string name="provisioning_error_heal_failed">تعذر إعادة تفعيل التطبيقات المجمّدة عبر التصحيح اللاسلكي. يرجى إعادة المحاولة أو تفعيلها يدوياً.</string>
+    <string name="provisioning_error_accounts_blocked_generic">توجد حسابات نشطة على الهاتف تمنع تفعيل صلاحية مالك الجهاز تلقائياً.</string>
+    <string name="provisioning_error_admin_removing">النظام يُنهي تنظيف محاولة سابقة حالياً. يرجى إعادة المحاولة بعد ثوانٍ قليلة.</string>
+    <string name="provisioning_error_unknown">خطأ غير معروف</string>
+
+    <!-- Blocking Accounts Guidance Dialog & Notification -->
+    <string name="provisioning_accounts_dialog_title">مطلوب إزالة الحسابات مؤقتاً لإكمال التفعيل</string>
+    <string name="provisioning_accounts_dialog_intro">رفض نظام الهاتف إخفاء الحسابات تلقائياً (وهو أمر شائع في أجهزة سامسونج أندرويد 11 وبعض الأنظمة المحمية).\n\nاطمئن: إزالة الحساب من إعدادات الهاتف لا تحذف صورك أو ملفاتك أو محادثاتك، وهي مجرد تسجيل خروج مؤقت لمدة دقيقة فقط ويمكنك تسجيل الدخول مجدداً فور التفعيل.</string>
+    <string name="provisioning_accounts_dialog_list_header">الحسابات المطلوب إزالتها مؤقتاً فقط:</string>
+    <string name="provisioning_accounts_dialog_steps">١. اضغط «فتح إعدادات الحسابات» بالأسفل.\n٢. اختر كل حساب ظاهر (مثل حساب سامسونج أو جوجل) واضغط «إزالة الحساب».\n٣. اضغط زر الرجوع ثم اختر «أعد المحاولة الآن» دون الحاجة لإعادة إدخال رمز الاقتران.</string>
+    <string name="provisioning_accounts_btn_open_settings">فتح إعدادات الحسابات</string>
+    <string name="provisioning_accounts_btn_retry_now">أعد المحاولة الآن</string>
+    <string name="provisioning_accounts_notif_title">إجراء مطلوب: أزل الحسابات مؤقتاً لإكمال التفعيل</string>
+    <string name="provisioning_accounts_notif_desc">اضغط هنا لفتح إعدادات الحسابات (%1$s) وإكمال التفعيل دون إعادة اقتران.</string>
+    <string name="provisioning_accounts_fallback_label">حسابات الهاتف المسجلة (مثل جوجل أو حساب الشركة)</string>
+    <string name="provisioning_accounts_list_item">• %1$s</string>
+    <string name="provisioning_account_label_google">جوجل (Google)</string>
+    <string name="provisioning_account_label_samsung">سامسونج (Samsung)</string>
+    <string name="provisioning_account_label_xiaomi">شاومي (Xiaomi)</string>
+    <string name="provisioning_account_label_oppo_group">أوبو / ريلمي / ون بلس</string>
+    <string name="provisioning_account_label_huawei">هواوي (Huawei)</string>
+    <string name="provisioning_account_label_honor">هونر (Honor)</string>
+    <string name="provisioning_account_label_vivo">فيفو (Vivo)</string>
+    <string name="provisioning_account_label_transsion">ترانشن / تكنو / إنفينيكس</string>
+    <string name="provisioning_account_label_whatsapp_business">واتساب للأعمال (WhatsApp Business)</string>
+    <string name="provisioning_account_label_whatsapp">واتساب (WhatsApp)</string>
+    <string name="provisioning_account_label_telegram">تيليجرام (Telegram)</string>
+    <string name="provisioning_account_label_messenger">ماسنجر (Messenger)</string>
+    <string name="provisioning_account_label_facebook">فيسبوك (Facebook)</string>
+    <string name="provisioning_account_label_microsoft">مايكروسوفت / أوتلوك (Microsoft)</string>
+    <string name="provisioning_account_label_viber">فايبر (Viber)</string>
+
+    <!-- OEM Permission Guidance Dialog & Notification -->
+    <string name="provisioning_oem_dialog_title">مطلوب تفعيل إذن من خيارات المطور للمتابعة</string>
+    <string name="provisioning_oem_dialog_xiaomi_desc">اطمئن: لم يتم تعطيل أو إخفاء أي تطبيقات على جهازك.\n\nتمنع أجهزة شاومي / ريدمي / بوكو إتمام التفعيل قبل تفعيل خيار أمان إضافي:\n\n١. اضغط «فتح خيارات المطور» بالأسفل.\n٢. مرّر للأسفل وفعّل خيار «تصحيح أخطاء USB (إعدادات الأمان)».\n٣. وافق على رسالة التنبيه، ثم اضغط رجوع واختر «إعادة المحاولة الآن».</string>
+    <string name="provisioning_oem_dialog_realme_desc">اطمئن: لم يتم تعطيل أو إخفاء أي تطبيقات على جهازك.\n\nتمنع أجهزة ريلمي / أوبو / ون بلس إتمام التفعيل قبل تعطيل مراقبة الأذونات:\n\n١. اضغط «فتح خيارات المطور» بالأسفل.\n٢. مرّر لأسفل القائمة وفعّل خيار «تعطيل مراقبة الأذونات» (Disable permission monitoring).\n٣. اضغط رجوع واختر «إعادة المحاولة الآن».</string>
+    <string name="provisioning_oem_btn_retry_now">إعادة المحاولة الآن</string>
+    <string name="provisioning_oem_btn_open_dev_options">فتح خيارات المطور</string>
+    <string name="provisioning_oem_notif_title">إجراء مطلوب: فعّل خيار المطور للمتابعة</string>
+
+    <!-- Freeze Recovery Apology & Action Dialog -->
+    <string name="provisioning_recovery_dialog_title">نعتذر: بقيت بعض التطبيقات معطلة مؤقتاً</string>
+    <string name="provisioning_recovery_dialog_intro">نعتذر عن هذا الإزعاج. لم تكتمل جلسة التفعيل السابقة بشكل سليم، مما أدى إلى بقاء التطبيقات التالية معطلة أو مخفية مؤقتاً:</string>
+    <string name="provisioning_recovery_dialog_outro">يمكنك استعادتها فوراً بالضغط على «إصلاح سريع عبر ADB» (مع تشغيل التصحيح اللاسلكي) أو تفعيلها يدوياً من «فتح إعدادات التطبيقات».</string>
+    <string name="provisioning_recovery_package_line">• %1$s (%2$s)</string>
+    <string name="provisioning_recovery_btn_quick_adb">إصلاح سريع عبر ADB</string>
+    <string name="provisioning_recovery_btn_open_settings">فتح إعدادات التطبيقات</string>
+    <string name="provisioning_recovery_adb_unavailable_hint">ملاحظة: يتطلب الإصلاح السريع أن يكون «التصحيح اللاسلكي» مفعّلاً ومقترناً. يمكنك تشغيله أولاً أو الضغط على «فتح إعدادات التطبيقات» لتفعيل تطبيقاتك فوراً.</string>
+    <string name="provisioning_recovery_toast_healed">تمت استعادة %1$d تطبيق/تطبيقات بنجاح.</string>
+    <string name="provisioning_recovery_toast_already_restored">جميع التطبيقات المعلّقة نشطة ومفعّلة بالفعل.</string>
+    <string name="provisioning_recovery_toast_not_paired">لا يوجد اقتران لاسلكي نشط حالياً. فعّل التصحيح اللاسلكي أو استخدم «فتح إعدادات التطبيقات».</string>
+    <string name="provisioning_recovery_notif_title">استعادة التطبيقات المعطلة مؤقتاً</string>
+    <string name="provisioning_recovery_notif_desc">اضغط هنا لاستعادة %1$d تطبيق/تطبيقات بقيت معطلة بعد انقطاع جلسة التفعيل السابقة.</string>
+
+    <!-- Developer Support (دعم المطور واستمرار المشروع) -->
+    <string name="waqf_settings_card_title">ادعم تطوير «حِصْن» واستمراره</string>
+    <string name="waqf_settings_card_subtitle" formatted="false">مجاني 100% بلا إعلانات — إن لمست نفعاً، يمكنك شكر المطور بدعم اختياري</string>
+    <string name="waqf_support_title">دعم المطور وتطوير «حِصْن»</string>
+    <string name="waqf_hero_badge" formatted="false">مشروع فردي مجاني 100% • بلا إعلانات</string>
+    <string name="waqf_hero_hadith">قال رسول الله ﷺ: «مَنْ صَنَعَ إِلَيْكُمْ مَعْرُوفاً فَكَافِئُوهُ، فَإِنْ لَمْ تَجِدُوا مَا تُكَافِئُونَهُ فَادْعُوا لَهُ»</string>
+    <string name="waqf_hero_title">إن لمست في «حِصْن» نفعاً حقيقياً… ادعم استمرار تطويره</string>
+    <string name="waqf_hero_body" formatted="false">بُني تطبيق «حِصْن» بجهدٍ فرديّ خالص، ليكون خلاصةَ سنواتٍ من الدراسة الطبية والتجربة العملية الواقعية في مواجهة الإدمان الرقمي، تُوّجت بعملٍ برمجيّ متواصل لإخراجه للناس مجاناً بنسبة 100% بلا إعلانات ولا اشتراكات مدفوعة، عوناً لكل من يسعى لحفظ وقته وقلبه وأسرته.\n\nاستمرار هذا التطبيق قوياً ومتجدداً — وتغطية التكاليف الفعلية لخوادم التحديثات السحابية، وعتاد تطوير نماذج الذكاء الاصطناعي، وساعات البحث والبرمجة المتواصلة — يتطلب وقتاً ونفقةً مستمرة.\n\nإن وجدت في «حِصْن» أثراً حقيقياً في حياتك، وأردت أن تشكر الله على هذه النعمة وتُكافئ مطور التطبيق على جهده، فدعمك المادي الاختياري هو رسالة تقدير عملية تُعينني على الاستمرار في تطويره وإبقائه مجانياً للجميع. وإن لم يتيسر لك ذلك اليوم، فدعوةٌ صادقةٌ بظهر الغيب هي أثمنُ مكافأة.</string>
+    <string name="waqf_hero_notice">توضيح شفاف: «حِصْن» مشروع برمجي مفتوح المصدر يطوّره ويديره مطوّر فردي بصفة شخصية، وليس جمعية خيرية أو مؤسسة أهلية أو صندوق تبرعات أو وقفاً رسمياً. أي تحويل مالي هو مكافأة تقديرية ودعم شخصي اختياري مباشر للمطوّر مقابل جهده ولتغطية تكاليف التشغيل والتطوير، ولا يؤثر بأي شكل على مجانية التطبيق الكاملة للجميع.</string>
+    <string name="waqf_offline_banner_title">وضع عدم الاتصال</string>
+    <string name="waqf_offline_banner_desc">يظهر حالياً رابط InstaPay الأساسي فقط. اتصل بالإنترنت واضغط إعادة المحاولة لتحميل المحافظ الإلكترونية وبقية قنوات الدعم.</string>
+    <string name="waqf_btn_retry">إعادة المحاولة</string>
+    <string name="waqf_channels_section_title">قنوات دعم المطور</string>
+    <string name="waqf_tap_to_copy_hint">اضغط للنسخ</string>
+    <string name="waqf_copied_toast">تم نسخ %1$s إلى الحافظة</string>
+    <string name="waqf_open_link_failed">تعذر فتح الرابط. يمكنك نسخ المعرّف واستخدامه يدوياً.</string>
+    <string name="waqf_invalid_action">هذا الإجراء غير متاح أو غير صالح حالياً.</string>
+    <string name="waqf_dial_failed">تعذر فتح تطبيق الاتصال. يمكنك نسخ الرقم بدلاً من ذلك.</string>
+    <string name="waqf_share_card_badge">نشر الفائدة</string>
+    <string name="waqf_share_card_title">الدالّ على الخير كفاعله</string>
+    <string name="waqf_share_card_body">إن لم يتيسر الدعم المادي اليوم، فدعوتك الصادقة للمطور ومشاركتك لتطبيق «حِصْن» مع من يحتاجه قد تكون سبباً في نفع إنسان وحفظ بيت، فالدالّ على الخير كفاعله.</string>
+    <string name="waqf_share_btn_label">شارك التطبيق وانشر الفائدة</string>
+    <string name="waqf_share_chooser_title">مشاركة تطبيق حِصن عبر...</string>
+    <string name="waqf_share_message" formatted="false">تطبيق «حِصْن» — أول تطبيق يستخدم أقوى صلاحية في نظام أندرويد (Device Owner) للحماية من الفتنة والإدمان الرقمي، واستعادة الإرادة والتركيز.\n\nتطبيق مجاني 100% ومفتوح المصدر، بلا إعلانات ولا اشتراكات.\n\nالموقع الرسمي:\nhttps://hisn.uk/\n\nقناة تيليجرام:\nhttps://t.me/hisn_org</string>
+    <string name="waqf_share_failed">تعذر فتح نافذة المشاركة</string>
+
+    <!-- Fortresses -->
+    <string name="fortress_emergency_default_name">حصن الطوارئ</string>
+    <string name="toast_fortress_extended">تم تمديد الحصن بنجاح</string>
+    <string name="notif_fortress_active_title">الحصن نشط: تم عزل الإنترنت</string>
+    <string name="notif_fortress_active_desc_format">حصن «%1$s» نشط: تم عزل الإنترنت وتجميد التطبيقات المشتتة.</string>
+    <string name="notif_fortress_ended_title">انتهت مدة الحصن</string>
+    <string name="notif_fortress_ended_desc">تمت استعادة التطبيقات والاتصال بالإنترنت بنجاح.</string>
+    <string name="notif_fortress_ended_desc_curfew_still_active">انتهى الحصن، لكن الحظر لا يزال نشطاً على جهازك.</string>
+    <string name="notif_action_extend_fortress">تمديد الحصن</string>
+    <string name="notif_apps_suspended_fortress_desc_format">حصن «%1$s» نشط: التطبيقات المشتتة معطلة مؤقتاً.</string>
+
+    <!-- Fortresses UI (Phase 3) -->
+    <string name="curfew_picker_desc_run_only">حدد التطبيقات التي يُسمح بفتحها فقط أثناء التقييد (بدون إنترنت)</string>
+    <string name="fortresses_title">الحصون</string>
+    <string name="fortresses_subtitle">حصن الطوارئ والحصون المخصصة للتركيز والعزل</string>
+    <string name="fortresses_btn_add">إضافة حصن جديد</string>
+    <string name="fortress_badge_emergency">إلزامي • طوارئ</string>
+    <string name="fortress_badge_active">نشط حالياً</string>
+    <string name="fortress_duration_minutes_format">%1$d دقيقة</string>
+    <string name="fortress_internet_cut_on">عزل الإنترنت: مفعّل</string>
+    <string name="fortress_internet_cut_off">عزل الإنترنت: معطّل</string>
+    <string name="fortress_allowed_apps_summary_none">لا توجد تطبيقات مستثناة</string>
+    <string name="fortress_allowed_apps_summary_run_only">%1$d تطبيق مسموح</string>
+    <string name="fortress_allowed_apps_summary_with_net">%1$d مسموح (%2$d بالنت)</string>
+    <string name="fortress_active_edit_blocked_toast">هذا الحصن نشط حالياً. يرجى فكّه أو انتظار انتهائه قبل التعديل أو الحذف.</string>
+    <string name="fortress_delete_confirm_title">حذف الحصن</string>
+    <string name="fortress_delete_confirm_msg">هل تريد حذف حصن «%1$s» نهائياً؟</string>
+    <string name="fortress_btn_delete">حذف الحصن</string>
+    <string name="fortress_btn_edit">تعديل</string>
+    <string name="fortress_toast_deleted">تم حذف الحصن بنجاح</string>
+    <string name="fortress_toast_saved">تم حفظ إعدادات الحصن بنجاح</string>
+    <string name="fortress_editor_title_create">إضافة حصن جديد</string>
+    <string name="fortress_editor_title_edit">تعديل الحصن</string>
+    <string name="fortress_editor_title_emergency">إعدادات حصن الطوارئ</string>
+    <string name="fortress_editor_name_label">اسم الحصن</string>
+    <string name="fortress_editor_name_hint">مثال: حصن المذاكرة أو حصن النوم</string>
+    <string name="fortress_editor_duration_label">مدة الحصن</string>
+    <string name="fortress_chip_30m">30 دقيقة</string>
+    <string name="fortress_chip_1h">ساعة</string>
+    <string name="fortress_chip_2h">ساعتان</string>
+    <string name="fortress_chip_custom">مخصص</string>
+    <string name="fortress_editor_custom_minutes_label">المدة بالدقائق (1 - 720)</string>
+    <string name="fortress_editor_internet_cut_title">عزل الإنترنت بالكامل</string>
+    <string name="fortress_editor_internet_cut_desc">قطع الاتصال بالإنترنت عن التطبيقات غير المستثناة أثناء الحصن</string>
+    <string name="fortress_editor_emergency_internet_note">عزل الإنترنت إلزامي ولا يمكن تعطيله في حصن الطوارئ لضمان الحماية القصوى.</string>
+    <string name="fortress_editor_allowed_apps_title">التطبيقات المسموحة أثناء الحصن</string>
+    <string name="fortress_editor_emergency_apps_note">في حصن الطوارئ يُسمح بتشغيل التطبيقات المختارة دون إنترنت فقط.</string>
+    <string name="fortress_editor_btn_select_apps">تحديد التطبيقات</string>
+    <string name="fortress_error_name_required">يرجى إدخال اسم الحصن</string>
+    <string name="fortress_error_duration_range">يرجى إدخال مدة صحيحة بين 1 و 720 دقيقة</string>
+
+    <!-- Home Fortresses -->
+    <string name="home_emergency_fortress_desc">حوّل هاتفك لهاتف مكالمات فقط بدون إنترنت أو تطبيقات</string>
+    <string name="home_btn_start_emergency_fortress">تشغيل %1$s</string>
+    <string name="home_fortress_button_active_format">%1$s (نشط)</string>
+    <string name="home_fortress_active_badge">نشط</string>
+    <string name="home_fortress_another_active_hint">حصن آخر نشط حالياً</string>
+    <string name="home_btn_extend_fortress_minutes">+%1$d د تمديد</string>
+    <string name="fortress_countdown_format">المتبقي: %1$s</string>
+    <string name="dialog_fortress_start_title">تفعيل %1$s</string>
+    <string name="dialog_fortress_start_msg_emergency">سيتم عزل الإنترنت وتجميد التطبيقات غير المستثناة لمدة %1$d دقيقة. لا يمكن إلغاء حصن الطوارئ يدوياً بدون قفل QR. هل تريد المتابعة؟</string>
+    <string name="dialog_fortress_start_msg_custom_net_cut">سيتم عزل الإنترنت وتجميد التطبيقات غير المستثناة لمدة %1$d دقيقة. هل تريد المتابعة؟</string>
+    <string name="dialog_fortress_start_msg_custom_no_net">سيتم تجميد التطبيقات غير المستثناة لمدة %1$d دقيقة. هل تريد المتابعة؟</string>
+    <string name="toast_fortress_started">تم تفعيل %1$s لمدة %2$d دقيقة</string>
+    <string name="toast_fortress_another_active">يوجد حصن آخر نشط حالياً</string>
+
+    <!-- Self-Control Fortresses & Active Modes -->
+    <string name="hub_title_fortresses">الحصون</string>
+    <string name="hub_subtitle_fortresses">إدارة حصن الطوارئ والحصون المخصصة</string>
+    <string name="self_control_active_modes_title">أوضاع الحماية النشطة الآن</string>
+    <string name="active_modes_manage">إدارة الأوضاع النشطة</string>
+    <string name="active_modes_sheet_title">الأوضاع النشطة</string>
+    <string name="self_control_active_curfew_row">الحظر الليلي نشط حالياً</string>
+    <string name="self_control_active_fortress_row">حصن نشط: %1$s (المتبقي %2$s)</string>
+    <string name="self_control_btn_unlock_curfew_qr">فك الحظر الليلي عبر QR</string>
+    <string name="self_control_btn_unlock_curfew_direct">فك الحظر الليلي مؤقتاً</string>
+    <string name="self_control_btn_unlock_fortress_qr">فك الحصن عبر QR</string>
+    <string name="self_control_btn_unlock_fortress_direct">فك الحصن الآن</string>
+    <string name="self_control_unlock_curfew_confirm_title">فك الحظر الليلي</string>
+    <string name="self_control_unlock_curfew_confirm_msg">سيتم فك الحظر الليلي لهذه الفترة الليلية فقط، وسيعود تلقائياً في الفترة القادمة.</string>
+    <string name="self_control_unlock_fortress_confirm_title">فك الحصن النشط</string>
+    <string name="self_control_unlock_fortress_confirm_msg">هل تريد إنهاء حصن «%1$s» واستعادة التطبيقات والاتصال الآن؟</string>
+    <string name="toast_curfew_unlocked">تم فك الحظر الليلي لهذه الفترة</string>
+    <string name="toast_fortress_unlocked">تم فك الحصن بنجاح</string>
+    <string name="toast_mode_unlock_failed">تعذر فك الوضع النشط؛ تحقق من الصلاحيات أو رمز QR</string>
+
+    <!-- Guardian Active Modes & Fortress Permissions -->
+    <string name="guardian_active_modes_banner_title">أوضاع نشطة لدى المكفول</string>
+    <string name="guardian_active_fortress_status">حصن نشط: %1$s (المتبقي %2$s)</string>
+    <string name="guardian_active_curfew_status">الحظر الليلي نشط حالياً</string>
+    <string name="guardian_btn_unlock_fortress">فك الحصن</string>
+    <string name="guardian_btn_unlock_curfew">فك الحظر الليلي</string>
+    <string name="guardian_btn_unlock_all_modes">فك الكل</string>
+    <string name="guardian_confirm_unlock_title">فك الوضع النشط عن بُعد</string>
+    <string name="guardian_confirm_unlock_fortress_msg">هل تريد إرسال أمر فك الحصن النشط لدى %1$s الآن؟</string>
+    <string name="guardian_confirm_unlock_curfew_msg">هل تريد إرسال أمر فك الحظر الليلي الحالي لدى %1$s؟</string>
+    <string name="guardian_confirm_unlock_all_msg">هل تريد إرسال أمر فك الحصن النشط والحظر الليلي لدى %1$s الآن؟</string>
+    <string name="toast_guardian_remote_unlock_sent">تم إرسال أمر الفك عن بُعد بنجاح</string>
+    <string name="self_control_perm_fortresses">إدارة وتعديل الحصون</string>
+    <string name="self_control_perm_fortresses_desc">السماح للمكفول بإضافة وتعديل الحصون وإعدادات حصن الطوارئ</string>
+    <string name="self_control_perm_fortress_unlock">السماح بفك الحصون</string>
+    <string name="self_control_perm_fortress_unlock_desc">السماح للمكفول بفك الحصون المخصصة أو الحظر الليلي من شاشة التحكم الذاتي</string>
+    <string name="self_control_perm_other_settings">إعدادات إضافية</string>
+    <string name="self_control_perm_other_settings_desc">السماح للمكفول بتعديل قفل التاريخ والوقت، المنطقة الزمنية، مسح البيانات، وقطع الإنترنت</string>
+    <string name="fortress_meta_separator" translatable="false">•</string>
+
+    <!-- Word Shield (درع الكلمات) -->
+    <string name="word_shield_title">درع الكلمات</string>
+    <string name="word_shield_guardian_card_title">درع الكلمات (عن بُعد)</string>
+    <string name="self_control_tile_word_shield_title">درع الكلمات</string>
+    <string name="self_control_perm_word_shield">تعديل إعدادات درع الكلمات</string>
+    <string name="self_control_perm_word_shield_desc">السماح للمكفول بإضافة أو حذف الكلمات وتفعيل أو إيقاف درع الكلمات</string>
+    <string name="word_shield_active_desc">نشط لحظر %d كلمة</string>
+    <string name="word_shield_master_switch">تفعيل درع الكلمات</string>
+    <string name="word_shield_master_switch_desc">رصد الكلمات المحظورة أثناء الكتابة محلياً بخصوصية تامة 100%</string>
+    <string name="word_shield_engine_status_active">محرك درع الكلمات نشط (خدمة الوصول تعمل)</string>
+    <string name="word_shield_engine_status_auto_ready">جاهز للتفعيل التلقائي فور الحفظ (صلاحية النظام متوفرة)</string>
+    <string name="word_shield_engine_status_needs_manual">يلزم تفعيل خدمة الوصول يدوياً • اضغط للإعداد</string>
+    <string name="word_shield_engine_status_active_toast">خدمة الوصول نشطة ودرع الكلمات يعمل بأعلى كفاءة</string>
+    <string name="word_shield_engine_status_remote_active">خدمة الوصول نشطة على جهاز المكفول</string>
+    <string name="word_shield_engine_status_remote_auto_ready">جهاز المكفول يدعم التفعيل التلقائي عند الحفظ</string>
+    <string name="word_shield_engine_status_remote_needs_manual">سيتطلب تفعيله موافقة يدوية لخدمة الوصول على جهاز المكفول</string>
+    <string name="word_shield_remote_warning_a11y_qr">تنبيه: جهاز المكفول مُفعّل عبر QR ولا يدعم التفعيل الصامت لخدمة الوصول. سيصل إشعار للمكفول لتفعيل الخدمة يدوياً بعد الحفظ.</string>
+    <string name="word_shield_words_header">الكلمات المحظورة</string>
+    <string name="word_shield_words_count">(%d)</string>
+    <string name="word_shield_toggle_visibility_cd">إظهار أو إخفاء الكلمات</string>
+    <string name="word_shield_add_word_hint">أضف كلمة أو الصق عدة كلمات...</string>
+    <string name="word_shield_add_btn">إضافة</string>
+    <string name="word_shield_empty_list">القائمة فارغة — أضف الكلمات التي تريد حظرها</string>
+    <string name="word_shield_remove_word_cd">حذف الكلمة</string>
+    <string name="word_shield_masked_placeholder" translatable="false">••••••</string>
+    <string name="word_shield_reaction_header">رد الفعل عند الكتابة</string>
+    <string name="word_shield_reaction_erase_only">مسح الكلمة فقط</string>
+    <string name="word_shield_reaction_exit_only">الخروج من التطبيق فقط</string>
+    <string name="word_shield_reaction_exit_and_freeze">الخروج من التطبيق وتجميده</string>
+    <string name="word_shield_reaction_apply_fortress">تطبيق حصن مخصص</string>
+    <string name="word_shield_freeze_duration_label">مدة التجميد (بالدقائق)</string>
+    <string name="word_shield_freeze_duration_hint" translatable="false">5</string>
+    <string name="word_shield_freeze_range_error">مدة التجميد يجب أن تكون بين 1 و 1440 دقيقة</string>
+    <string name="word_shield_fortress_dropdown_label">اختر الحصن</string>
+    <string name="word_shield_fortress_emergency_label">حصن الطوارئ</string>
+    <string name="word_shield_save_btn">حفظ التغييرات</string>
+    <string name="word_shield_saved_toast">تم حفظ إعدادات درع الكلمات بنجاح</string>
+    <string name="word_shield_save_failed_toast">فشل حفظ إعدادات درع الكلمات</string>
+    <string name="word_shield_quick_add_cd">إضافة كلمة جديدة بسرعة</string>
+    <string name="word_shield_quick_add_title">إضافة كلمة جديدة</string>
+    <string name="word_shield_quick_add_message">ستُضاف الكلمة مباشرة إلى درع الكلمات دون مسح رمز QR.</string>
+    <string name="word_shield_quick_add_success_toast">تمت إضافة الكلمة إلى درع الكلمات</string>
+    <string name="word_shield_quick_add_disabled_toast">تمت الإضافة — فعّل درع الكلمات من إعداداته ليصبح سارياً</string>
+    <string name="word_shield_quick_add_failed_toast">فشل إضافة الكلمة</string>
+    <string name="word_shield_scope_header">نطاق المراقبة (التطبيقات المستهدفة)</string>
+    <string name="word_shield_scope_smart_auto">النطاق الذكي (موصى به)</string>
+    <string name="word_shield_scope_smart_auto_desc">المتصفحات + التطبيقات المختارة (يحافظ على سرعة الهاتف وعمل تطبيقات البنوك تلقائياً)</string>
+    <string name="word_shield_scope_all_apps">جميع التطبيقات</string>
+    <string name="word_shield_scope_all_apps_desc">يراقب كل تطبيقات الهاتف (ما عدا البنوك واللانشر)</string>
+    <string name="word_shield_select_apps_btn">اختيار التطبيقات المستهدفة</string>
+    <string name="word_shield_scope_summary_count">%d تطبيقاً محدداً (المتصفحات والتطبيقات)</string>
+    <string name="word_shield_picker_title">تطبيقات درع الكلمات</string>
+    <string name="word_shield_picker_desc">المتصفحات وتطبيقات البحث والتواصل محددة تلقائياً. يمكنك إضافة أو إلغاء تحديد أي تطبيق.</string>
+
+    <!-- Dual-Mode (Allowlist / Blocklist) for Fortresses & Night Curfew -->
+    <string name="curfew_picker_title_blocklist">التطبيقات المحظورة</string>
+    <string name="curfew_picker_desc_blocklist">اختر التطبيقات التي تريد حظر تشغيلها فقط؛ ستعمل بقية التطبيقات بشكل طبيعي</string>
+    <string name="curfew_picker_cb_block">حظر</string>
+    <string name="curfew_picker_btn_confirm_block_count">تأكيد حظر (%1$d)</string>
+    <string name="app_mode_section_title">نمط تقييد التطبيقات</string>
+    <string name="app_mode_block_list_label">حظر تطبيقات معينة فقط</string>
+    <string name="app_mode_allow_list_label">استثناء تطبيقات معينة (حظر الكل)</string>
+    <string name="app_mode_internet_cut_disabled_note">عزل الإنترنت معطّل في نمط حظر التطبيقات المحددة لأن بقية الهاتف يعمل بشكل طبيعي.</string>
+    <string name="fortress_editor_blocked_apps_title">التطبيقات المحظورة أثناء الحصن</string>
+    <string name="fortress_editor_btn_select_blocked_apps">تحديد التطبيقات المحظورة</string>
+    <string name="fortress_blocked_apps_summary_none">لم يتم تحديد تطبيقات للحظر</string>
+    <string name="fortress_blocked_apps_summary_format">حظر %1$d تطبيق</string>
+    <string name="fortress_error_blocklist_empty">يرجى تحديد تطبيق واحد على الأقل للحظر</string>
+    <string name="curfew_blocked_apps_title">التطبيقات المحظورة أثناء الحظر الليلي</string>
+    <string name="curfew_btn_edit_blocked_apps">تحديد التطبيقات المحظورة</string>
+    <string name="curfew_blocked_apps_none">لم يتم تحديد تطبيقات للحظر</string>
+    <string name="curfew_blocked_apps_count_format">%1$d تطبيق محظور</string>
+    <string name="curfew_error_blocklist_empty">يرجى تحديد تطبيق واحد على الأقل للحظر عند تفعيل الحظر الليلي بهذا النمط</string>
+
+    <!-- Save-Time Activation Guard -->
+    <string name="shield_name_word">درع الكلمات</string>
+    <string name="shield_name_page">درع الصفحات</string>
+    <string name="shield_name_waqfa">درع وَقْفَة</string>
+    <string name="shield_name_curfew">درع الحظر الليلي</string>
+    <string name="shield_inactive_guard_title_format">%1$s غير مفعّل</string>
+    <string name="shield_inactive_guard_local_msg_format">قمت بتعديل إعدادات %1$s، لكن الدرع نفسه ما زال متوقفاً ولن تبدأ الحماية. هل تريد تفعيله الآن مع الحفظ؟</string>
+    <string name="shield_inactive_guard_remote_msg_format">قمت بتعديل إعدادات %1$s، لكن الدرع ما زال متوقفاً لدى المكفول. هل تريد تفعيله الآن عند الحفظ؟</string>
+    <string name="shield_inactive_guard_enable_and_save">تفعيل وحفظ</string>
+    <string name="shield_inactive_guard_save_without_enable">حفظ بدون تفعيل</string>
+    <string name="shield_saved_disabled_local_toast_format">تم حفظ إعدادات %1$s، تنبيه: الدرع ما زال متوقفاً ولن يعمل حتى تفعيله</string>
+    <string name="shield_saved_disabled_remote_toast_format">تم إرسال إعدادات %1$s، تنبيه: الدرع ما زال متوقفاً لدى المكفول</string>
+
+    <!-- App Timer (الوقت المتاح للتطبيق) Notifications -->
+    <string name="app_timer_notif_warn_title">تنبيه الوقت المتاح: %1$s</string>
+    <plurals name="app_timer_notif_warn_msg">
+        <item quantity="zero">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
+        <item quantity="one">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
+        <item quantity="two">متبقي دقيقتان من حصتك اليومية في %2$s.</item>
+        <item quantity="few">متبقي %1$d دقائق من حصتك اليومية في %2$s.</item>
+        <item quantity="many">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
+        <item quantity="other">متبقي %1$d دقيقة من حصتك اليومية في %2$s.</item>
+    </plurals>
+    <string name="app_timer_notif_warn_one_min_msg">متبقي أقل من دقيقة واحدة من حصتك اليومية في %1$s.</string>
+    <string name="app_timer_notif_frozen_title">انتهى الوقت المتاح اليوم</string>
+    <string name="app_timer_notif_frozen_msg">استنفدت حصة %1$s (%2$d د) لهذا اليوم؛ سيتجدد فتحه عند منتصف الليل.</string>
+    <string name="app_timer_notif_unfrozen_title">تجدد الوقت المتاح للتطبيق</string>
+    <string name="app_timer_notif_unfrozen_msg">تم فك تجميد %1$s وتجديد رصيده اليومي.</string>
+    <string name="app_timer_notif_paused_title">تتبع الوقت المتاح متوقف مؤقتاً</string>
+    <string name="app_timer_notif_paused_msg">فعّل خدمة إمكانية الوصول أو إذن بيانات الاستخدام ليستمر احتساب الوقت المتاح للتطبيقات.</string>
+    <string name="feature_name_app_timer">الوقت المتاح للتطبيق</string>
+    <string name="a11y_onboarding_reason_app_timer">لحساب الوقت المتاح لكل تطبيق لحظياً وإغلاقه تلقائياً فور نفاد الحصة اليومية، يحتاج «الحِصْن» إلى خدمة إمكانية الوصول.</string>
+
+    <!-- App Manager Unified Filters, Badges, and Bottom Sheet -->
+    <string name="app_manager_filter_all">الكل</string>
+    <string name="app_manager_filter_frozen_now">مجمّد الآن</string>
+    <string name="app_manager_filter_daily_timer">عليه مؤقت يومي</string>
+    <string name="app_manager_filter_frozen_247">تجميد 24/7</string>
+    <string name="app_manager_filter_shields">محمي بالدروع</string>
+    <string name="app_manager_filter_curfew">متاح بالحظر</string>
+    <string name="app_manager_filter_pending">بانتظار الاعتماد</string>
+    <string name="app_manager_filter_count_format">%1$s (%2$d)</string>
+    <string name="app_manager_empty_filtered">لا توجد تطبيقات تطابق هذا الفلتر أو البحث</string>
+    <string name="app_manager_card_tap_hint">اضغط لضبط الوقت المتاح والقيود</string>
+
+    <string name="app_status_active_normal">نشط بدون تجميد</string>
+    <string name="app_status_frozen_247">مجمّد دائماً 24/7</string>
+    <string name="app_status_frozen_app_timer">انتهى الوقت المتاح اليوم</string>
+    <string name="app_status_frozen_waqfa">تجميد مؤقت — وَقْفَة</string>
+    <string name="app_status_frozen_page_shield">تجميد مؤقت — درع الصفحات</string>
+    <string name="app_status_frozen_word_shield">تجميد مؤقت — درع الكلمات</string>
+    <string name="app_status_frozen_curfew">موقوف بالحظر الليلي</string>
+    <string name="app_status_frozen_approval">بانتظار اعتماد المشرف</string>
+    <string name="app_status_frozen_external">مجمّد على مستوى النظام</string>
+
+    <string name="app_badge_freeze_until_midnight">حتى منتصف الليل</string>
+    <string name="app_badge_freeze_until_time">حتى %1$s</string>
+    <string name="app_badge_timer_remaining">متبقي %1$d د / %2$d د</string>
+    <string name="app_badge_timer_exhausted">انتهت الحصة (%1$d د)</string>
+    <string name="app_badge_shield_waqfa">وَقْفَة</string>
+    <string name="app_badge_shield_pages">الصفحات (%1$d)</string>
+    <string name="app_badge_shield_protect">محمي</string>
+    <string name="app_badge_shield_ai">AI</string>
+    <string name="app_badge_curfew_allowed">متاح ليلاً</string>
+    <string name="app_badge_pending_approval">قيد الانتظار</string>
+    <string name="app_badge_rejected_approval">مرفوض</string>
+
+    <string name="app_sheet_section_live_status">الحالة المباشرة الآن</string>
+    <string name="app_sheet_unsuspend_blocked_timer">لا يمكن فك التجميد يدوياً بعد انتهاء الوقت المتاح اليوم؛ يمكنك زيادة الحد اليومي ثم الحفظ أو الانتظار لمنتصف الليل.</string>
+    <string name="app_sheet_unsuspend_blocked_lease">التطبيق مجمّد مؤقتاً بواسطة %1$s (%2$s).</string>
+    <string name="app_sheet_section_daily_timer">الوقت المتاح يومياً</string>
+    <string name="app_timer_chip_unlimited">بدون حد</string>
+    <string name="app_timer_chip_minutes">%1$d د</string>
+    <string name="app_timer_chip_custom">مخصص…</string>
+    <string name="app_timer_usage_progress_text">المستهلك اليوم: %1$d د من %2$d د (متبقي %3$d د)</string>
+    <string name="app_timer_usage_no_limit">المستهلك اليوم: %1$d د (بدون حد يومي)</string>
+    <string name="app_timer_usage_exhausted_note">استُهلكت الحصة اليومية بالكامل لهذا اليوم</string>
+    <string name="app_timer_locked_by_guardian">تعديل حدود الوقت المتاح مقفول بواسطة المشرف.</string>
+    <string name="app_timer_monotonic_floor_hint">حد المشرف الأعلى: %1$d د يومياً (يمكنك التشديد لوقت أقل فقط).</string>
+    <string name="app_timer_monotonic_floor_violation">لا يمكن زيادة الوقت عن حد المشرف (%1$d د يومياً) أو إلغاء المؤقت.</string>
+    <string name="app_timer_dialog_custom_title">تحديد الوقت المتاح يومياً</string>
+    <string name="app_timer_dialog_custom_hint">الدقائق يومياً (1 – 720)</string>
+    <string name="app_timer_error_invalid_limit">أدخل رقماً صحيحاً بين 1 و 720 دقيقة</string>
+
+    <string name="app_sheet_section_rules">القيود والحماية</string>
+    <string name="app_sheet_section_shields">ملخص الدروع الأخرى</string>
+    <string name="app_sheet_shield_waqfa_active">وَقْفَة: مفعّل لهذا التطبيق</string>
+    <string name="app_sheet_shield_waqfa_inactive">وَقْفَة: غير مشمول</string>
+    <plurals name="app_sheet_shield_page_active">
+        <item quantity="zero">درع الصفحات: لا توجد صفحات محجوبة</item>
+        <item quantity="one">درع الصفحات: صفحة واحدة محجوبة</item>
+        <item quantity="two">درع الصفحات: صفحتان محجوبتان</item>
+        <item quantity="few">درع الصفحات: %1$d صفحات محجوبة</item>
+        <item quantity="many">درع الصفحات: %1$d صفحة محجوبة</item>
+        <item quantity="other">درع الصفحات: %1$d صفحة محجوبة</item>
+    </plurals>
+    <string name="app_sheet_shield_page_inactive">درع الصفحات: لا توجد قواعد مفعّلة</string>
+    <string name="app_sheet_btn_open_waqfa">ضبط وَقْفَة</string>
+    <string name="app_sheet_btn_open_page_shield">درع الصفحات</string>
+    <string name="app_sheet_btn_done">تم</string>
+
+    <string name="toast_quick_unsuspend_blocked_by_timer">لا يمكن فك التجميد يدوياً بعد نفاد الوقت المتاح اليوم</string>
+    <string name="toast_quick_unsuspend_blocked_by_lease">التطبيق مجمّد مؤقتاً بواسطة درع نشط حالياً</string>
+    <string name="waqfa_daily_timer_remaining_hint">الوقت المتاح اليوم: متبقي %1$d د من %2$d د</string>
+    <string name="waqfa_daily_timer_exhausted_hint">الوقت المتاح اليوم: انتهت الحصة (%1$d د حد يومي)</string>
+
+    <!-- App Guide -->
+    <string name="title_app_guide">دليل التطبيق</string>
+    <string name="guide_slide_counter">%1$d / %2$d</string>
+    <string name="guide_prev_slide">السابق</string>
+    <string name="guide_next_slide">التالي</string>
+    <string name="guide_close">إغلاق</string>
+    <string name="guide_rotate_screen">تدوير الشاشة</string>
+    <string name="guide_slide_content_desc">شريحة الدليل %1$d من %2$d</string>
+    <string name="guide_slide_load_error">تعذر تحميل هذه الشريحة</string>
+    <string name="guide_retry">إعادة المحاولة</string>
+
+    <!-- Beta OTA Channel & Direct Developer Telemetry Upload -->
+    <string name="ota_beta_channel_title">النسخ التجريبية (Beta)</string>
+    <string name="ota_beta_channel_subtitle_off">الحصول على الميزات الجديدة مبكراً والمساعدة في اكتشاف الأخطاء</string>
+    <string name="ota_beta_channel_subtitle_on">مشترك في قناة البيتا — يتم رفع السجلات التقنية المجهولة تلقائياً عند الأخطاء</string>
+    <string name="ota_beta_consent_title">الانضمام للنسخ التجريبية (Beta)</string>
+    <string name="ota_beta_consent_message">بموافقتك على الانضمام لقناة البيتا:\n• قد تحتوي النسخ التجريبية على أخطاء أو عدم استقرار.\n• سيرفع التطبيق سجلات الأعطال والأخطاء التقنية (بدون بيانات شخصية) تلقائياً للمطور لتحسين الاستقرار.\n• عند إيقاف البيتا لاحقاً، سيبقى جهازك على النسخة الحالية حتى يصدر تحديث مستقر برقم أعلى.</string>
+    <string name="ota_beta_consent_confirm">أوافق وانضم للبيتا</string>
+    <string name="ota_beta_disabled_notice">تم إيقاف قناة البيتا. ستعود للقناة المستقرة تلقائياً مع أول تحديث مستقر جديد.</string>
+    <string name="diag_send_developer_title">إرسال السجلات مباشرة للمطور</string>
+    <string name="diag_send_developer_subtitle">رفع تقرير تشخيصي مجهول مباشرة لفريق التطوير والحصول على كود متابعة</string>
+    <string name="diag_send_developer_uploading">جارٍ إرسال السجلات...</string>
+    <string name="diag_send_developer_success_title">تم إرسال السجلات بنجاح</string>
+    <string name="diag_send_developer_success_message">كود المتابعة الخاص بك: %1$s\nيمكنك إرسال هذا الكود للمطور عند التواصل حول المشكلة.</string>
+    <string name="diag_send_developer_copy_code">نسخ الكود</string>
+    <string name="diag_send_developer_failed">تعذّر إرسال السجلات حالياً. تحقق من الإنترنت وحاول مجدداً.</string>
+
+    <!-- App Language Settings -->
+    <string name="settings_language_title">لغة التطبيق</string>
+    <string name="settings_language_dialog_title">اختر لغة التطبيق</string>
+    <string name="settings_language_system">لغة النظام (تلقائي)</string>
+</resources>

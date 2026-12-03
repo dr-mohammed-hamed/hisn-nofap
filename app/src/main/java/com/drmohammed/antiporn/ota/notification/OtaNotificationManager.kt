@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 
@@ -24,15 +25,16 @@ object OtaNotificationManager {
 
     private fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val localizedCtx = context.withAppLocale()
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
-            val channelName = context.getString(R.string.ota_notification_channel_name)
+            val channelName = localizedCtx.getString(R.string.ota_notification_channel_name)
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 channelName,
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = context.getString(R.string.ota_notification_channel_desc)
+                description = localizedCtx.getString(R.string.ota_notification_channel_desc)
                 setShowBadge(false)
             }
             notificationManager.createNotificationChannel(channel)
@@ -61,13 +63,14 @@ object OtaNotificationManager {
 
         try {
             ensureChannel(context)
+            val localizedCtx = context.withAppLocale()
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
 
             val progressText = if (percent >= 0) {
-                context.getString(R.string.ota_downloading, percent)
+                localizedCtx.getString(R.string.ota_downloading, percent)
             } else {
-                context.getString(R.string.ota_notification_downloading_indeterminate)
+                localizedCtx.getString(R.string.ota_notification_downloading_indeterminate)
             }
 
             val isIndeterminate = percent < 0
@@ -75,7 +78,7 @@ object OtaNotificationManager {
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_system_update)
-                .setContentTitle(context.getString(R.string.ota_notification_title, info.versionName))
+                .setContentTitle(localizedCtx.getString(R.string.ota_notification_title, info.versionName))
                 .setContentText(progressText)
                 .setProgress(100, currentProgress, isIndeterminate)
                 .setOngoing(true)

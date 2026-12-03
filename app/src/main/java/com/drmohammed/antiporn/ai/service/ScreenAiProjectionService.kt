@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -326,10 +327,11 @@ class ScreenAiProjectionService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val localized = withAppLocale()
             val notification = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_ai_shield)
-                .setContentTitle(getString(R.string.ai_service_notification_title))
-                .setContentText(getString(R.string.ai_service_resume_prompt))
+                .setContentTitle(localized.getString(R.string.ai_service_notification_title))
+                .setContentText(localized.getString(R.string.ai_service_resume_prompt))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
@@ -361,12 +363,13 @@ class ScreenAiProjectionService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val localized = withAppLocale()
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle(getString(R.string.ai_service_notification_title))
-            .setContentText(getString(R.string.ai_service_notification_desc))
+            .setContentTitle(localized.getString(R.string.ai_service_notification_title))
+            .setContentText(localized.getString(R.string.ai_service_notification_desc))
             .setSmallIcon(R.drawable.ic_ai_shield)
             .setContentIntent(openAppPendingIntent)
-            .addAction(R.drawable.ic_ai_shield, getString(R.string.ai_service_action_stop), stopPendingIntent)
+            .addAction(R.drawable.ic_ai_shield, localized.getString(R.string.ai_service_action_stop), stopPendingIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)
             .setSilent(true)

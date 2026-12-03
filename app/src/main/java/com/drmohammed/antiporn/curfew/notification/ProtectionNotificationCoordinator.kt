@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService
 import com.drmohammed.antiporn.curfew.CurfewConfig
@@ -142,6 +143,7 @@ object ProtectionNotificationCoordinator {
             (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         val contentPendingIntent = PendingIntent.getActivity(context, 0, openAppIntent, piFlags)
 
+        val localizedCtx = context.withAppLocale()
         val builder = NotificationCompat.Builder(context, CHANNEL_ID_PROTECTION)
             .setContentIntent(contentPendingIntent)
             .setOngoing(true)
@@ -151,19 +153,19 @@ object ProtectionNotificationCoordinator {
 
         when (state) {
             is ProtectionState.FortressActive -> {
-                val desc = context.getString(R.string.notif_fortress_active_desc_format, state.fortressName)
-                builder.setContentTitle(context.getString(R.string.notif_fortress_active_title))
+                val desc = localizedCtx.getString(R.string.notif_fortress_active_desc_format, state.fortressName)
+                builder.setContentTitle(localizedCtx.getString(R.string.notif_fortress_active_title))
                     .setContentText(desc)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
                     .setSmallIcon(R.drawable.ic_shield_curfew)
                     .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
                 val remainingMs = FortressSessionController.remainingMs(context).takeIf { it > 0L } ?: state.remainingMs
-                attachFortressCountdownAndExtend(context, builder, remainingMs, R.drawable.ic_shield_curfew, piFlags)
+                attachFortressCountdownAndExtend(localizedCtx, builder, remainingMs, R.drawable.ic_shield_curfew, piFlags)
             }
             is ProtectionState.CurfewActive -> {
-                val formattedEnd = formatTimeOfDay(context, state.endHour, state.endMinute)
-                val desc = context.getString(R.string.notif_curfew_active_desc_format, formattedEnd)
-                builder.setContentTitle(context.getString(R.string.notif_curfew_active_title))
+                val formattedEnd = formatTimeOfDay(localizedCtx, state.endHour, state.endMinute)
+                val desc = localizedCtx.getString(R.string.notif_curfew_active_desc_format, formattedEnd)
+                builder.setContentTitle(localizedCtx.getString(R.string.notif_curfew_active_title))
                     .setContentText(desc)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
                     .setSmallIcon(R.drawable.ic_shield_curfew)
@@ -171,24 +173,24 @@ object ProtectionNotificationCoordinator {
             }
             is ProtectionState.AppsOnlyActive -> {
                 val desc = if (state.activeFortressName != null) {
-                    context.getString(R.string.notif_apps_suspended_fortress_desc_format, state.activeFortressName)
+                    localizedCtx.getString(R.string.notif_apps_suspended_fortress_desc_format, state.activeFortressName)
                 } else {
-                    val formattedEnd = formatTimeOfDay(context, state.endHour, state.endMinute)
-                    context.getString(R.string.notif_apps_suspended_curfew_desc_format, formattedEnd)
+                    val formattedEnd = formatTimeOfDay(localizedCtx, state.endHour, state.endMinute)
+                    localizedCtx.getString(R.string.notif_apps_suspended_curfew_desc_format, formattedEnd)
                 }
-                builder.setContentTitle(context.getString(R.string.notif_apps_suspended_title))
+                builder.setContentTitle(localizedCtx.getString(R.string.notif_apps_suspended_title))
                     .setContentText(desc)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
                     .setSmallIcon(R.drawable.ic_shield_freeze)
                     .setCategory(NotificationCompat.CATEGORY_STATUS)
                 if (state.activeFortressName != null && state.endWallMs > 0L) {
                     val remainingMs = FortressSessionController.remainingMs(context)
-                    attachFortressCountdownAndExtend(context, builder, remainingMs, R.drawable.ic_shield_freeze, piFlags)
+                    attachFortressCountdownAndExtend(localizedCtx, builder, remainingMs, R.drawable.ic_shield_freeze, piFlags)
                 }
             }
             is ProtectionState.DnsFilteringActive, is ProtectionState.Inactive -> {
-                val desc = context.getString(R.string.dns_vpn_notification_desc)
-                builder.setContentTitle(context.getString(R.string.dns_vpn_notification_title))
+                val desc = localizedCtx.getString(R.string.dns_vpn_notification_desc)
+                builder.setContentTitle(localizedCtx.getString(R.string.dns_vpn_notification_title))
                     .setContentText(desc)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
                     .setSmallIcon(R.drawable.ic_shield_dns)

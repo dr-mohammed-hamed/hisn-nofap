@@ -7,6 +7,7 @@ import android.content.Intent
 import timber.log.Timber
 import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationCategory
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
@@ -54,16 +55,17 @@ object WaqfaNotificationHelper {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
+            val localizedCtx = appContext.withAppLocale()
             val isOpen = session.isOpenSession || session.plannedEndAtTrustedMs <= 0L
             val title = if (isOpen) {
-                appContext.getString(R.string.waqfa_notif_open_session_title, session.appName)
+                localizedCtx.getString(R.string.waqfa_notif_open_session_title, session.appName)
             } else {
-                appContext.getString(R.string.waqfa_notif_ongoing_title, session.appName)
+                localizedCtx.getString(R.string.waqfa_notif_ongoing_title, session.appName)
             }
             val msg = if (isOpen) {
-                appContext.getString(R.string.waqfa_notif_open_session_msg)
+                localizedCtx.getString(R.string.waqfa_notif_open_session_msg)
             } else {
-                appContext.getString(R.string.waqfa_notif_ongoing_msg)
+                localizedCtx.getString(R.string.waqfa_notif_ongoing_msg)
             }
             val timerBaseMs = if (isOpen) session.startedAtTrustedMs else session.plannedEndAtTrustedMs
 
@@ -82,7 +84,7 @@ object WaqfaNotificationHelper {
                 .setSilent(true)
                 .addAction(
                     android.R.drawable.ic_menu_close_clear_cancel,
-                    appContext.getString(R.string.waqfa_notif_btn_early_exit),
+                    localizedCtx.getString(R.string.waqfa_notif_btn_early_exit),
                     exitPendingIntent
                 )
 

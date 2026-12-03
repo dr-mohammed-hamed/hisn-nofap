@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
@@ -24,9 +25,10 @@ internal object DnsFallbackConsentNotifier {
     fun notifyOnceForNetwork(context: Context, netId: String) {
         try {
             val appCtx = context.applicationContext ?: context
+            val localizedCtx = appCtx.withAppLocale()
             val notifMgr = AppNotificationManager.getInstance(appCtx)
-            val title = appCtx.getString(R.string.notif_dns_fallback_consent_title)
-            val message = appCtx.getString(R.string.notif_dns_fallback_consent_msg)
+            val title = localizedCtx.getString(R.string.notif_dns_fallback_consent_title)
+            val message = localizedCtx.getString(R.string.notif_dns_fallback_consent_msg)
 
             notifMgr.postEventNotification(
                 category = NotificationCategory.SHIELDS,

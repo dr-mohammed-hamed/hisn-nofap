@@ -2141,4 +2141,9 @@
     <string name="diag_send_developer_success_message">كود المتابعة الخاص بك: %1$s\nيمكنك إرسال هذا الكود للمطور عند التواصل حول المشكلة.</string>
     <string name="diag_send_developer_copy_code">نسخ الكود</string>
     <string name="diag_send_developer_failed">تعذّر إرسال السجلات حالياً. تحقق من الإنترنت وحاول مجدداً.</string>
+
+    <!-- App Language Settings -->
+    <string name="settings_language_title">لغة التطبيق</string>
+    <string name="settings_language_dialog_title">اختر لغة التطبيق</string>
+    <string name="settings_language_system">لغة النظام (تلقائي)</string>
 </resources>

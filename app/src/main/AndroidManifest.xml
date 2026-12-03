@@ -50,6 +50,8 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Antiporn"
+        android:localeConfig="@xml/locales_config"
+        tools:targetApi="33"
         android:enableOnBackInvokedCallback="true">
 
         <activity
@@ -418,6 +420,16 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/hisn_accessibility_config" />
+        </service>
+
+        <!-- Auto-store per-app language preference on Android 12 (API 32) and below -->
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="autoStoreLocales"
+                android:value="true" />
         </service>
     </application>
 

@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.watchdog.ProtectionWatchdogRuntime
 import com.drmohammed.antiporn.watchdog.WatchdogOrchestrator
@@ -151,8 +152,9 @@ class DnsWatchdogService : Service() {
         try {
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
-            val channelTitle = getString(R.string.watchdog_notification_title)
-            val channelDesc = getString(R.string.watchdog_notification_desc)
+            val localized = withAppLocale()
+            val channelTitle = localized.getString(R.string.watchdog_notification_title)
+            val channelDesc = localized.getString(R.string.watchdog_notification_desc)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 // Lazily create fallback channel with IMPORTANCE_LOW to prevent secondary OS alerts

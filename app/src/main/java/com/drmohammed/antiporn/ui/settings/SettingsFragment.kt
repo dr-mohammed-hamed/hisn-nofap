@@ -16,6 +16,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
+import com.drmohammed.antiporn.core.locale.AppLanguage
+import com.drmohammed.antiporn.core.locale.AppLocaleManager
 import com.drmohammed.antiporn.databinding.FragmentSettingsBinding
 import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
@@ -58,6 +60,7 @@ class SettingsFragment : Fragment() {
 
     private var lastViewLogsClickTime = 0L
     private var lastEditNameClickTime = 0L
+    private var lastLanguageClickTime = 0L
     private var lastDeviceOwnerClickTime = 0L
     private var lastBankingClickTime = 0L
     private var lastWaqfClickTime = 0L
@@ -150,6 +153,17 @@ class SettingsFragment : Fragment() {
                 }
             }
         }
+
+        childFragmentManager.setFragmentResultListener(REQ_SELECT_LANGUAGE, viewLifecycleOwner) { _, bundle ->
+            val selectedTag = bundle.getString(LanguagePickerDialogFragment.RESULT_LANGUAGE_TAG)
+            val selectedLanguage = AppLanguage.fromTag(selectedTag)
+            context?.let { ctx ->
+                if (selectedLanguage != AppLanguage.SYSTEM) {
+                    binding.tvCurrentLanguage.text = selectedLanguage.getDisplayLabel(ctx)
+                }
+                AppLocaleManager.applyLanguage(ctx, selectedLanguage)
+            }
+        }
     }
 
     override fun onResume() {
@@ -170,6 +184,7 @@ class SettingsFragment : Fragment() {
         val ctx = context ?: return
 
         binding.tvDeviceDisplayName.text = state.myDisplayName.ifBlank { getString(R.string.device_name_not_set) }
+        binding.tvCurrentLanguage.text = AppLocaleManager.getSelectedLanguage().getDisplayLabel(ctx)
         renderAiSection(state, ctx)
         renderOtaSection(state)
         renderGoogleSection(state, ctx)
@@ -309,6 +324,15 @@ class SettingsFragment : Fragment() {
             }
         }
 
+        binding.layoutLanguagePreference.setOnClickListener {
+            val currentTime = SystemClock.elapsedRealtime()
+            if (currentTime - lastLanguageClickTime < 800L) return@setOnClickListener
+            lastLanguageClickTime = currentTime
+            childFragmentManager.showSafely(LanguagePickerDialogFragment.TAG) {
+                LanguagePickerDialogFragment.newInstance(REQ_SELECT_LANGUAGE)
+            }
+        }
+
         binding.switchAiShield.setOnCheckedChangeListener { buttonView, isChecked ->
             if (buttonView.isPressed) {
                 if (viewModel.uiState.value.isAiControlLocked) {
@@ -441,5 +465,6 @@ class SettingsFragment : Fragment() {
         private const val TAG_EDIT_DEVICE_NAME = "tag_edit_device_name"
         private const val REQ_BETA_CONSENT = "req_beta_channel_consent"
         private const val TAG_BETA_CONSENT = "tag_beta_channel_consent"
+        private const val REQ_SELECT_LANGUAGE = "req_select_language"
     }
 }

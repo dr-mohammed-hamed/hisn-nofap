@@ -19,6 +19,7 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordina
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import java.lang.ref.WeakReference
@@ -687,8 +688,9 @@ object BankingCloakManager {
                 )
             }
 
-            val title = appContext.getString(R.string.notif_banking_cloak_active_title)
-            val message = appContext.getString(
+            val localizedCtx = appContext.withAppLocale()
+            val title = localizedCtx.getString(R.string.notif_banking_cloak_active_title)
+            val message = localizedCtx.getString(
                 if (canAutoRestore) R.string.notif_banking_cloak_active_auto_msg
                 else R.string.notif_banking_cloak_active_manual_msg
             )
@@ -726,8 +728,9 @@ object BankingCloakManager {
                 flags
             )
 
-            val title = appContext.getString(R.string.notif_banking_manual_restore_title)
-            val message = appContext.getString(R.string.notif_banking_manual_restore_msg)
+            val localizedCtx = appContext.withAppLocale()
+            val title = localizedCtx.getString(R.string.notif_banking_manual_restore_title)
+            val message = localizedCtx.getString(R.string.notif_banking_manual_restore_msg)
 
             val notification = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
                 .setSmallIcon(R.drawable.ic_shield_device_owner)
