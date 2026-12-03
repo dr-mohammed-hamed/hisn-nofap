@@ -142,7 +142,13 @@ class PolicyRepository(
                         .onFailure { Timber.tag(TAG).w(it, "Failed notifying accessibility modules after cold-start Room reconcile") }
                     runCatching { WaqfaSessionManager.getInstance(appContext).updateConfig(effectivePolicy.waqfaConfig) }
                         .onFailure { Timber.tag(TAG).w(it, "Failed updating Waqfa config after cold-start Room reconcile") }
-                    runCatching { AccessibilityPolicyCoordinator.reconcile(appContext, effectivePolicy) }
+                    runCatching {
+                        if (AccessibilityPolicyCoordinator.isAccessibilityRequired(effectivePolicy)) {
+                            com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                                .clearStandbyState(appContext)
+                        }
+                        AccessibilityPolicyCoordinator.reconcile(appContext, effectivePolicy)
+                    }
                         .onFailure { Timber.tag(TAG).w(it, "Failed reconciling accessibility after cold-start Room reconcile") }
                 }
                 if (adopted) {

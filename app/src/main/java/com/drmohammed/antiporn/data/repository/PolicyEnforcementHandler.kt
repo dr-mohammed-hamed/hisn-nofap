@@ -571,6 +571,10 @@ internal class PolicyEnforcementHandler(
     }
 
     private fun reconcileAccessibilityAndCapabilities(bundle: DevicePolicyBundle) {
+        if (AccessibilityPolicyCoordinator.isAccessibilityRequired(bundle)) {
+            com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                .clearStandbyState(appContext)
+        }
         val reconcileResult = AccessibilityPolicyCoordinator.reconcile(appContext, bundle)
 
         if (reconcileResult is AccessibilityReconcileResult.NeedsManualActivation) {

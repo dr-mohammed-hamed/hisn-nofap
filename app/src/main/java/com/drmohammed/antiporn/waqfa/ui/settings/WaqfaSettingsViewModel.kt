@@ -330,6 +330,10 @@ class WaqfaSettingsViewModel(
                         var reconcileResult: AccessibilityReconcileResult? = null
                         if (success) {
                             sessionManager.updateConfig(state.config)
+                            if (AccessibilityPolicyCoordinator.isAccessibilityRequired(updatedPolicy)) {
+                                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                                    .clearStandbyState(app)
+                            }
                             val rawReconcile = AccessibilityPolicyCoordinator.reconcile(app, updatedPolicy)
                             reconcileResult = if (!wasA11yActiveBeforeSave && rawReconcile is AccessibilityReconcileResult.AlreadyActive) {
                                 AccessibilityReconcileResult.EnabledSilently

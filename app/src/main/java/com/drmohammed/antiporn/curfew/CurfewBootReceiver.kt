@@ -33,7 +33,7 @@ class CurfewBootReceiver : BroadcastReceiver() {
             details = "action=$action"
         )
 
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
 
         // Synchronously persist trusted time state on the main thread before OS kills process
         if (action == Intent.ACTION_SHUTDOWN || action == "android.intent.action.QUICKBOOT_POWEROFF") {
@@ -69,6 +69,12 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     }
                     if (action == Intent.ACTION_BOOT_COMPLETED) {
                         restoreBankingCloakAfterBoot(appContext)
+                    }
+                    if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                        com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                            .clearStandbyState(appContext)
+                        com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
+                            .reconcile(appContext)
                     }
                     FortressSessionController.migrateLegacyNapSessionIfNeeded(appContext)
                     rescheduleFortressIfNeeded(appContext)

@@ -51,7 +51,7 @@ object OnDemandA11yController {
     private const val KEY_STANDBY_BOOT_COUNT = "standby_boot_count"
     private const val BOOT_COUNT_CACHE_TTL_MS = 60_000L
     private const val WAKE_TRIGGER_TTL_MS = 10_000L
-    internal const val STANDBY_IDLE_DELAY_MS = 3_000L
+    internal const val STANDBY_IDLE_DELAY_MS = 15_000L
 
     @VisibleForTesting @Volatile internal var deps = OnDemandDeps()
 
@@ -178,6 +178,7 @@ object OnDemandA11yController {
 
     fun clearStandbyState(context: Context) {
         synchronized(standbyLock) {
+            standbyGeneration++
             cancelPendingStandby()
             standbyDormantMem = false
             bootCountMem = -1
@@ -296,7 +297,7 @@ object OnDemandA11yController {
                     pendingStandby = null
                     pendingToken = null
                 }
-                enterIfIdle(c)
+                enterIfIdle(c, gen)
             }
             pendingStandby = r
             pendingToken = token
@@ -307,7 +308,7 @@ object OnDemandA11yController {
         }
     }
 
-    private fun enterIfIdle(context: Context) {
+    private fun enterIfIdle(context: Context, expectedGen: Long) {
         val c = app(context)
         val bundle = policy(c)
         if (!isEligibleForOnDemand(c, bundle)) return
@@ -325,7 +326,10 @@ object OnDemandA11yController {
             !isBanking &&
             fg != c.packageName
         ) return
-        persist(c, true)
+        synchronized(standbyLock) {
+            if (expectedGen != standbyGeneration) return
+            persist(c, true)
+        }
         if (!disable(c)) {
             clearStandbyState(c)
             return

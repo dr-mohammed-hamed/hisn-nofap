@@ -6,8 +6,10 @@ import android.content.Context
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.PowerManager
+import android.os.SystemClock
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
 import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +51,44 @@ class WaqfaForegroundWatcher internal constructor(
     private var dynamicScheduler: WatcherScheduler? = injectedScheduler
 
     @Volatile
-    private var lastUsageQueryMs = 0L
+    private var lastUsageQueryMonoMs = 0L
+
+    @Volatile
+    private var isInitialQueryAfterWake: Boolean = true
+
+    @Volatile
+    private var fastPollUntilMs: Long = 0L
+
+    private fun monotonicNowMs(): Long =
+        try {
+            SystemClock.elapsedRealtime()
+        } catch (e: RuntimeException) {
+            Timber.tag(TAG).w(e, "SystemClock.elapsedRealtime() failed; falling back to nanoTime")
+            System.nanoTime() / 1_000_000L
+        }
+
+    private fun extendFastPollWindow() {
+        fastPollUntilMs = monotonicNowMs() + ON_DEMAND_FAST_WINDOW_MS
+    }
+
+    internal fun computeOnDemandPollDelayMs(): Long {
+        val nowMono = monotonicNowMs()
+        if (nowMono < fastPollUntilMs) {
+            return ON_DEMAND_FAST_POLL_INTERVAL_MS
+        }
+        val onLauncher = lastForegroundPackage.isNotBlank() &&
+            try {
+                LauncherPackageCache.isDefaultLauncher(context, lastForegroundPackage)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "LauncherPackageCache check failed for $lastForegroundPackage")
+                false
+            }
+        return if (onLauncher) {
+            ON_DEMAND_LAUNCHER_IDLE_POLL_INTERVAL_MS
+        } else {
+            ON_DEMAND_STEADY_POLL_INTERVAL_MS
+        }
+    }
 
     @Synchronized
     private fun getOrCreateSchedulerLocked(): WatcherScheduler? {
@@ -113,10 +152,10 @@ class WaqfaForegroundWatcher internal constructor(
                 return
             }
 
-            evaluateForegroundPackage(config)
+            evaluateForegroundPackage(config, runGen)
             synchronized(this@WaqfaForegroundWatcher) {
                 if (isRunning && runGen == watcherGeneration && isScreenOn && !eventBus.isAccessibilityActive.value) {
-                    val delayMs = if (isOnDemand) ON_DEMAND_POLL_INTERVAL_MS else checkIntervalMs
+                    val delayMs = if (isOnDemand) computeOnDemandPollDelayMs() else checkIntervalMs
                     val sched = getOrCreateSchedulerLocked()
                     sched?.removeCallbacks(this)
                     sched?.postDelayed(this, delayMs)
@@ -130,6 +169,8 @@ class WaqfaForegroundWatcher internal constructor(
         if (isRunning) return
         watcherGeneration++
         isRunning = true
+        isInitialQueryAfterWake = true
+        extendFastPollWindow()
 
         stateCollectorJob?.cancel()
         stateCollectorJob = null
@@ -185,7 +226,9 @@ class WaqfaForegroundWatcher internal constructor(
         watcherScope?.cancel()
         watcherScope = null
         lastForegroundPackage = ""
-        lastUsageQueryMs = 0L
+        lastUsageQueryMonoMs = 0L
+        isInitialQueryAfterWake = true
+        fastPollUntilMs = 0L
         handlerThread?.quitSafely()
         handlerThread = null
         if (injectedScheduler == null) {
@@ -197,6 +240,7 @@ class WaqfaForegroundWatcher internal constructor(
     @Synchronized
     fun notifyConfigChanged() {
         if (isRunning && isScreenOn && !eventBus.isAccessibilityActive.value) {
+            watcherGeneration++
             val sched = getOrCreateSchedulerLocked() ?: return
             sched.removeCallbacks(checkRunnable)
             val config = getConfig()
@@ -212,6 +256,9 @@ class WaqfaForegroundWatcher internal constructor(
     fun onScreenStateChanged(screenOn: Boolean) {
         isScreenOn = screenOn
         if (screenOn) {
+            watcherGeneration++
+            isInitialQueryAfterWake = true
+            extendFastPollWindow()
             if (isRunning && !eventBus.isAccessibilityActive.value) {
                 val sched = getOrCreateSchedulerLocked()
                 sched?.removeCallbacks(checkRunnable)
@@ -226,7 +273,13 @@ class WaqfaForegroundWatcher internal constructor(
         Timber.tag(TAG).d("WaqfaForegroundWatcher screen state: screenOn=$screenOn, a11yActive=${eventBus.isAccessibilityActive.value}")
     }
 
-    internal fun evaluateForegroundPackage(config: WaqfaConfig) {
+    internal fun evaluateForegroundPackage(
+        config: WaqfaConfig,
+        expectedGen: Long = watcherGeneration
+    ) {
+        synchronized(this) {
+            if (!isRunning || !isScreenOn || expectedGen != watcherGeneration) return
+        }
         val usm = usageStatsManager ?: return
         val isCloaked = BankingCloakManager.isCloaked(context)
         val isOnDemand = OnDemandA11yController.isStandbyDormant(context)
@@ -234,41 +287,78 @@ class WaqfaForegroundWatcher internal constructor(
             return
         }
 
-        val delayMs = if (isOnDemand) ON_DEMAND_POLL_INTERVAL_MS else checkIntervalMs
-        val now = System.currentTimeMillis()
-        val lookbackMs = if (lastUsageQueryMs == 0L) {
+        val delayMs = if (isOnDemand) computeOnDemandPollDelayMs() else checkIntervalMs
+        val nowWall = System.currentTimeMillis()
+        val nowMono = monotonicNowMs()
+        val lookbackMs = if (lastUsageQueryMonoMs == 0L) {
             delayMs * 3L
         } else {
-            maxOf(delayMs * 3L, now - lastUsageQueryMs).coerceAtMost(30_000L)
+            maxOf(delayMs * 3L, (nowMono - lastUsageQueryMonoMs).coerceAtLeast(0L)).coerceAtMost(30_000L)
         }
-        lastUsageQueryMs = now
-        val events = try {
-            usm.queryEvents(now - lookbackMs, now)
+        lastUsageQueryMonoMs = nowMono
+
+        var latestForeground = queryLatestForegroundPackage(usm, (nowWall - lookbackMs).coerceAtLeast(0L), nowWall)
+            ?: return
+
+        synchronized(this) {
+            if (!isRunning || !isScreenOn || expectedGen != watcherGeneration) return
+        }
+
+        if (isInitialQueryAfterWake) {
+            isInitialQueryAfterWake = false
+            if (latestForeground.isBlank()) {
+                latestForeground = queryLatestForegroundPackage(
+                    usm,
+                    (nowWall - INITIAL_WAKE_LOOKBACK_MS).coerceAtLeast(0L),
+                    nowWall
+                ) ?: return
+            }
+        }
+
+        synchronized(this) {
+            if (!isRunning || !isScreenOn || expectedGen != watcherGeneration) return
+        }
+
+        if (latestForeground.isNotBlank()) {
+            if (latestForeground != lastForegroundPackage) {
+                extendFastPollWindow()
+            }
+            // Wake Accessibility FIRST so Android starts binding in parallel with UsageStats fallback.
+            OnDemandA11yController.onForegroundObservedByUsageStats(context, latestForeground)
+            onForegroundPackageDetected(latestForeground)
+        }
+    }
+
+    private fun queryLatestForegroundPackage(
+        usm: UsageStatsManager,
+        startTimeMs: Long,
+        endTimeMs: Long
+    ): String? {
+        return try {
+            val events = usm.queryEvents(startTimeMs, endTimeMs)
+            if (events == null) {
+                OnDemandA11yController.onUsageStatsUnavailable(context)
+                return null
+            }
+            var latestForeground = ""
+            val event = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                @Suppress("DEPRECATION")
+                val isForeground = event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
+                    event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
+                if (isForeground) {
+                    val pkg = event.packageName ?: ""
+                    if (pkg.isNotBlank()) {
+                        latestForeground = pkg
+                    }
+                }
+            }
+            latestForeground
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Error querying usage events in WaqfaForegroundWatcher")
             OnDemandA11yController.onUsageStatsUnavailable(context)
             null
-        } ?: return
-
-        var latestForeground = ""
-        val event = UsageEvents.Event()
-
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            @Suppress("DEPRECATION")
-            val isForeground = event.eventType == UsageEvents.Event.ACTIVITY_RESUMED ||
-                event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
-            if (isForeground) {
-                val pkg = event.packageName ?: ""
-                if (pkg.isNotBlank()) {
-                    latestForeground = pkg
-                }
-            }
-        }
-
-        if (latestForeground.isNotBlank()) {
-            onForegroundPackageDetected(latestForeground)
-            OnDemandA11yController.onForegroundObservedByUsageStats(context, latestForeground)
         }
     }
 
@@ -282,7 +372,11 @@ class WaqfaForegroundWatcher internal constructor(
 
     companion object {
         private const val TAG = "AntiPorn_WaqfaWatcher"
-        private const val ON_DEMAND_POLL_INTERVAL_MS = 600L
+        internal const val ON_DEMAND_FAST_POLL_INTERVAL_MS = 250L
+        internal const val ON_DEMAND_LAUNCHER_IDLE_POLL_INTERVAL_MS = 500L
+        internal const val ON_DEMAND_STEADY_POLL_INTERVAL_MS = 850L
+        internal const val ON_DEMAND_FAST_WINDOW_MS = 5_000L
+        internal const val INITIAL_WAKE_LOOKBACK_MS = 5L * 60_000L
 
         @Volatile
         private var instance: WaqfaForegroundWatcher? = null

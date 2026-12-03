@@ -56,12 +56,18 @@ class OnDemandA11yControllerTest {
 
     private class FakeScheduler : OnDemandA11yController.StandbyScheduler {
         var pending: Runnable? = null
+        var lastDelayMs: Long = -1L
+        var removedCount: Int = 0
         override fun postDelayed(runnable: Runnable, delayMs: Long): Boolean {
             pending = runnable
+            lastDelayMs = delayMs
             return true
         }
         override fun removeCallbacks(runnable: Runnable) {
-            if (pending === runnable) pending = null
+            if (pending === runnable) {
+                pending = null
+                removedCount++
+            }
         }
         fun runPending() {
             val r = pending ?: return
@@ -314,5 +320,16 @@ class OnDemandA11yControllerTest {
 
         assertEquals("com.android.chrome", OnDemandA11yController.consumeLastWakeTriggerPackage())
         assertNull(OnDemandA11yController.consumeLastWakeTriggerPackage())
+    }
+
+    @Test
+    fun standbyIdleDelayPreventsQuickSwitchThrashing() {
+        assertEquals(15_000L, OnDemandA11yController.STANDBY_IDLE_DELAY_MS)
+        OnDemandA11yController.onForegroundObservedByA11y(context, LAUNCHER)
+        assertEquals(15_000L, scheduler.lastDelayMs)
+        val firstPending = scheduler.pending
+        OnDemandA11yController.onForegroundObservedByA11y(context, "com.android.chrome")
+        assertEquals(1, scheduler.removedCount)
+        assertTrue(scheduler.pending !== firstPending)
     }
 }

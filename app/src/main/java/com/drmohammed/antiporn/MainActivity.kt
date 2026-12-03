@@ -392,6 +392,10 @@ class MainActivity : AppCompatActivity(),
 
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     val reconcileResult = withContext(Dispatchers.IO) {
+                        if (AccessibilityPolicyCoordinator.isAccessibilityRequired(savedPolicy)) {
+                            com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                                .clearStandbyState(this@MainActivity)
+                        }
                         AccessibilityPolicyCoordinator.reconcile(this@MainActivity, savedPolicy)
                     }
                     if (isFinishing || isDestroyed) return@launch
