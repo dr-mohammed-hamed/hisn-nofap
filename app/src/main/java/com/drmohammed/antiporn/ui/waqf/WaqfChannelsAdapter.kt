@@ -154,7 +154,7 @@ class WaqfChannelsAdapter(
                 )
                 val lp = binding.btnSecondaryAction.layoutParams as? ViewGroup.MarginLayoutParams
                 if (lp != null) {
-                    lp.marginStart = if (primary != null) (10f * density).toInt() else 0
+                    lp.marginStart = if (primary != null) (8f * density).toInt() else 0
                     binding.btnSecondaryAction.layoutParams = lp
                 }
                 binding.btnSecondaryAction.setOnClickListener {
