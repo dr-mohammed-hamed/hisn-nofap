@@ -22,6 +22,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -83,8 +85,22 @@ class OtaRepository(private val appContext: Context) {
         _updateState.value = OtaUpdateState.Checking
         try {
             val isBeta = OtaChannelManager.isBetaEnabled(context)
-            val metadataUrl = OtaRemoteSource.versionUrlForChannel(isBeta)
-            val remoteResult = OtaRemoteSource.fetchLatestVersion(metadataUrl)
+            val remoteResult = if (isBeta) {
+                coroutineScope {
+                    val stableDeferred = async {
+                        OtaRemoteSource.fetchLatestVersion(OtaRemoteSource.DEFAULT_VERSION_URL)
+                    }
+                    val betaDeferred = async {
+                        OtaRemoteSource.fetchLatestVersion(OtaRemoteSource.BETA_VERSION_URL)
+                    }
+                    selectLatestVersion(
+                        stableResult = stableDeferred.await(),
+                        betaResult = betaDeferred.await()
+                    )
+                }
+            } else {
+                OtaRemoteSource.fetchLatestVersion(OtaRemoteSource.DEFAULT_VERSION_URL)
+            }
             val info = remoteResult.getOrThrow()
 
             val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -346,6 +362,28 @@ class OtaRepository(private val appContext: Context) {
 
         @Volatile
         private var instance: OtaRepository? = null
+
+        /**
+         * Selects the newest available version across Stable and Beta metadata responses.
+         * Prefers Stable on equal version codes, and falls back to whichever channel succeeded
+         * if the other request fails.
+         */
+        internal fun selectLatestVersion(
+            stableResult: Result<OtaVersionInfo>,
+            betaResult: Result<OtaVersionInfo>
+        ): Result<OtaVersionInfo> {
+            val stable = stableResult.getOrNull()
+            val beta = betaResult.getOrNull()
+            return when {
+                stable != null && beta != null -> {
+                    if (beta.versionCode > stable.versionCode) Result.success(beta)
+                    else Result.success(stable)
+                }
+                beta != null -> Result.success(beta)
+                stable != null -> Result.success(stable)
+                else -> betaResult
+            }
+        }
 
         /**
          * Returns thread-safe singleton instance of [OtaRepository].

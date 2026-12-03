@@ -150,4 +150,47 @@ class OtaRepositoryAndNotificationTest {
 
         assertEquals(0, deletedCount)
     }
+
+    @Test
+    fun testSelectLatestVersion_prefersNewerStableOverOlderBeta() {
+        val stable = OtaVersionInfo(43L, "1.99.3", 1L, "stable.apk", "https://example.com/s.apk", 100L)
+        val beta = OtaVersionInfo(42L, "1.99.3-beta.2", 1L, "beta.apk", "https://example.com/b.apk", 100L)
+
+        val selected = OtaRepository.selectLatestVersion(Result.success(stable), Result.success(beta))
+        assertTrue(selected.isSuccess)
+        assertEquals(43L, selected.getOrThrow().versionCode)
+        assertEquals("1.99.3", selected.getOrThrow().versionName)
+    }
+
+    @Test
+    fun testSelectLatestVersion_prefersNewerBetaOverOlderStable() {
+        val stable = OtaVersionInfo(43L, "1.99.3", 1L, "stable.apk", "https://example.com/s.apk", 100L)
+        val beta = OtaVersionInfo(44L, "1.99.4-beta.1", 1L, "beta.apk", "https://example.com/b.apk", 100L)
+
+        val selected = OtaRepository.selectLatestVersion(Result.success(stable), Result.success(beta))
+        assertTrue(selected.isSuccess)
+        assertEquals(44L, selected.getOrThrow().versionCode)
+        assertEquals("1.99.4-beta.1", selected.getOrThrow().versionName)
+    }
+
+    @Test
+    fun testSelectLatestVersion_prefersStableOnEqualVersionCode() {
+        val stable = OtaVersionInfo(43L, "1.99.3", 1L, "stable.apk", "https://example.com/s.apk", 100L)
+        val beta = OtaVersionInfo(43L, "1.99.3-beta.3", 1L, "beta.apk", "https://example.com/b.apk", 100L)
+
+        val selected = OtaRepository.selectLatestVersion(Result.success(stable), Result.success(beta))
+        assertTrue(selected.isSuccess)
+        assertEquals("1.99.3", selected.getOrThrow().versionName)
+    }
+
+    @Test
+    fun testSelectLatestVersion_fallsBackWhenOneChannelFails() {
+        val stable = OtaVersionInfo(43L, "1.99.3", 1L, "stable.apk", "https://example.com/s.apk", 100L)
+        val beta = OtaVersionInfo(44L, "1.99.4-beta.1", 1L, "beta.apk", "https://example.com/b.apk", 100L)
+        val err = Result.failure<OtaVersionInfo>(RuntimeException("Network error"))
+
+        assertEquals(43L, OtaRepository.selectLatestVersion(Result.success(stable), err).getOrThrow().versionCode)
+        assertEquals(44L, OtaRepository.selectLatestVersion(err, Result.success(beta)).getOrThrow().versionCode)
+        assertTrue(OtaRepository.selectLatestVersion(err, err).isFailure)
+    }
 }

@@ -1,12 +1,12 @@
 ﻿{
-    "versionCode":  41,
-    "versionName":  "1.99.3-beta.1",
+    "versionCode":  44,
+    "versionName":  "1.99.4-beta.1",
     "minSupportedVersion":  1,
     "apkFileName":  "antiporn-release.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release.apk",
-    "fileSizeBytes":  30369289,
-    "sha256ApkHash":  "ea69e96b08f33b41437ff4e76a0fdfe8590cf477f535c5da14c74787b1f27dac",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.3-beta.2-b42.apk",
+    "fileSizeBytes":  30406210,
+    "sha256ApkHash":  "e24728f6910b3236c6577fe8f0b9c917392e4e626b6833992182d57f682d54ae",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.3-beta.1 (كود البناء 41): دعم قناة التحديثات التجريبية (Beta OTA) ورفع سجلات التشخيص تلقائياً ويدوياً مع تنقيح البيانات الحساسة.",
-    "releaseDate":  "2026-12-02"
+    "releaseNotes":  "إصدار تجريبي 1.99.4-beta.1 (كود البناء 44): دعم الترقية التلقائية من قناة البيتا إلى القناة المستقرة عند توفر إصدار مستقر أحدث.",
+    "releaseDate":  "2026-12-03"
 }

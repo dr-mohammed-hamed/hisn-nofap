@@ -1,12 +1,12 @@
 {
-  "versionCode": 40,
-  "versionName": "1.99.2",
+  "versionCode": 43,
+  "versionName": "1.99.3",
   "minSupportedVersion": 1,
   "apkFileName": "antiporn-release.apk",
   "downloadUrl": "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release.apk",
-  "fileSizeBytes": 29450480,
-  "sha256ApkHash": "e1346f75a440cb8eb6fa77e7effed72354286b2ed9c7bf74e127fa3e36603c69",
+  "fileSizeBytes": 30406210,
+  "sha256ApkHash": "ac16e21ae805d2ba052144333a60cfb01f93e8124a091e65c6a2d34b5dba02f0",
   "sha256CertificateChecksum": "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-  "releaseNotes": "إصدار 1.99.2 (كود البناء 40): حراسة الانتقال المرحلي لـ Private DNS ومنعه أثناء تقييم المرونة وعند استخدام مزودات Presets العائلية، ورفع مهلات DoT/DoH والفحوصات للشبكات الخلوية البطيئة، ومنع التصعيد للمستوى الثالث إذا تحققت الشبكة قبله.",
-  "releaseDate": "2026-12-01"
+  "releaseNotes": "إصدار 1.99.3 (كود البناء 43): إضافة عارض الدليل التفاعلي داخل التطبيق، ودعم تبديل اللغة الفوري وتوطين إشعارات الخلفية، وقناة تحديثات Beta التجريبية ورفع التقارير التشخيصية، وتعزيز ثبات VPN وحماية التلاعب ومزامنة السياسات السحابية وتحسينات واجهة الوقف.",
+  "releaseDate": "2026-12-03"
 }
