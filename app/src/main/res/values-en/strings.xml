@@ -1080,6 +1080,19 @@
     <string name="desc_allow_apps_data_clearing">Allows clearing data and managing other apps, while Hisn remains protected</string>
     <string name="switch_allow_dual_apps">Allow Dual Apps (Xiaomi)</string>
     <string name="desc_allow_dual_apps">Enabled by default. Turning this off disables Xiaomi Dual Apps / Second Space to prevent bypassing website blocks via cloned browsers.</string>
+    <string name="switch_show_galaxy_store">Show Galaxy Store</string>
+    <string name="desc_show_galaxy_store">Re-enable Samsung Galaxy Store on One UI 8.5+ devices via Knox Service Plugin.</string>
+    <string name="dialog_galaxy_store_ksp_title">Important Note About Galaxy Store</string>
+    <string name="dialog_galaxy_store_ksp_msg">Starting with Android 16 (One UI 8.5), Samsung automatically hides and blocks Galaxy Store on Device Owner managed devices. For this option to work and show the store again, you must download the free Knox Service Plugin app from Google Play on the Samsung phone.</string>
+    <string name="btn_understand_and_enable">Got it / Enable</string>
+    <string name="ksp_status_installed">Knox Service Plugin is installed and ready</string>
+    <string name="ksp_status_not_installed">Knox Service Plugin is not installed yet</string>
+    <string name="ksp_status_ward_not_installed">Not installed on ward device (ask them to download it from Google Play)</string>
+    <string name="btn_download_ksp">Download Knox Service Plugin</string>
+    <string name="btn_share_ksp_link">Share app link with ward</string>
+    <string name="ksp_remote_install_note">Note: Guardians cannot force-install apps remotely; the ward must download Knox Service Plugin from Google Play on their phone.</string>
+    <string name="share_ksp_link_message">Please download the free Knox Service Plugin app from Google Play to enable Galaxy Store on your device:\n%1$s</string>
+    <string name="toast_unable_to_open_link">Unable to open link on this device</string>
 
     <!-- App Manager Additions -->
     <string name="switch_freeze_new_installs">Auto-Freeze New Installs</string>

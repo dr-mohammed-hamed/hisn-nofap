@@ -157,6 +157,17 @@ object SystemAppsHealingManager {
             // 2. Direct package enablement for known OEM stores
             for (pkg in PREINSTALLED_OEM_STORES) {
                 if (!isPackagePresent(pm, pkg)) continue
+                if (pkg == com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.GALAXY_STORE_PACKAGE &&
+                    com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.isDeviceAffectedByKnoxGalaxyStoreLock(context)
+                ) {
+                    val isHidden = SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull() == true
+                    val enabledState = runCatching { pm.getApplicationEnabledSetting(pkg) }
+                        .onFailure { Timber.tag(TAG).w(it, "Failed checking enabled state for $pkg") }
+                        .getOrNull()
+                    if (!isHidden && enabledState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
+                        continue
+                    }
+                }
                 if (!force && isAppAlreadyEnabled(context, pm, pkg)) continue
                 try {
                     SafeDpmGateway.enableSystemAppBlocking(context, pkg)

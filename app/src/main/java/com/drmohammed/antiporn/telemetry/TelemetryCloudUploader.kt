@@ -27,6 +27,8 @@ object TelemetryCloudUploader {
     private const val TAIL_KEEP_BYTES = 100_000
     private const val TRUNCATION_MARKER = "\n\n[TRUNCATED_FOR_UPLOAD_LIMIT]\n\n"
 
+    private const val LOGS_PATH = "/v1/logs"
+
     enum class UploadTrigger(val wireName: String) {
         MANUAL("manual"),
         AUTO_BETA("auto_beta")
@@ -34,15 +36,39 @@ object TelemetryCloudUploader {
 
     data class UploadSuccess(val referenceCode: String)
 
+    class TelemetryUploadException(
+        val userReason: String,
+        message: String,
+        cause: Throwable? = null
+    ) : IOException(message, cause)
+
+    internal fun normalizeUploadEndpoint(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isEmpty()) return ""
+        val withoutTrailingSlash = trimmed.trimEnd('/')
+        return if (withoutTrailingSlash.endsWith(LOGS_PATH)) {
+            withoutTrailingSlash
+        } else {
+            "$withoutTrailingSlash$LOGS_PATH"
+        }
+    }
+
     suspend fun uploadCurrentReport(
         context: Context,
         trigger: UploadTrigger
     ): Result<UploadSuccess> = withContext(Dispatchers.IO) {
-        val endpoint = BuildConfig.TELEMETRY_UPLOAD_URL.trim()
+        val endpoint = normalizeUploadEndpoint(BuildConfig.TELEMETRY_UPLOAD_URL)
         val clientKey = BuildConfig.TELEMETRY_CLIENT_KEY.trim()
         if (endpoint.isEmpty() || clientKey.isEmpty()) {
+            recordUploadOutcome(
+                context = context,
+                trigger = trigger,
+                isSuccess = false,
+                details = "trigger=${trigger.wireName}",
+                error = "not_configured"
+            )
             return@withContext Result.failure(
-                IllegalStateException("Telemetry upload endpoint not configured")
+                TelemetryUploadException("Not configured", "Telemetry upload endpoint not configured")
             )
         }
 
@@ -84,25 +110,83 @@ object TelemetryCloudUploader {
                     connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                 }.getOrNull().orEmpty()
                 Timber.w("Telemetry upload failed with HTTP $statusCode: $errBody")
-                return@withContext Result.failure(IOException("Upload failed with HTTP $statusCode"))
+                recordUploadOutcome(
+                    context = context,
+                    trigger = trigger,
+                    isSuccess = false,
+                    details = "trigger=${trigger.wireName}, http=$statusCode",
+                    error = "HTTP $statusCode"
+                )
+                return@withContext Result.failure(
+                    TelemetryUploadException("HTTP $statusCode", "Upload failed with HTTP $statusCode")
+                )
             }
 
             val responseBody = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             val json = JSONObject(responseBody)
             val referenceCode = json.optString("referenceCode", "")
             if (referenceCode.isBlank()) {
-                return@withContext Result.failure(IOException("Missing referenceCode in server response"))
+                recordUploadOutcome(
+                    context = context,
+                    trigger = trigger,
+                    isSuccess = false,
+                    details = "trigger=${trigger.wireName}, http=200",
+                    error = "missing_reference_code"
+                )
+                return@withContext Result.failure(
+                    TelemetryUploadException("Invalid response", "Missing referenceCode in server response")
+                )
             }
 
             Timber.i("Telemetry uploaded successfully (trigger=${trigger.wireName}, ref=$referenceCode)")
+            recordUploadOutcome(
+                context = context,
+                trigger = trigger,
+                isSuccess = true,
+                details = "trigger=${trigger.wireName}, ref=$referenceCode"
+            )
             Result.success(UploadSuccess(referenceCode))
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
             Timber.w(t, "Telemetry cloud upload failed")
-            Result.failure(t)
+            val reason = when (t) {
+                is java.net.SocketTimeoutException -> "Timeout"
+                is java.net.UnknownHostException -> "Offline/DNS"
+                else -> t.javaClass.simpleName.ifBlank { "Network error" }
+            }
+            recordUploadOutcome(
+                context = context,
+                trigger = trigger,
+                isSuccess = false,
+                details = "trigger=${trigger.wireName}",
+                error = "$reason: ${t.message ?: "unknown"}"
+            )
+            Result.failure(
+                if (t is TelemetryUploadException) t else TelemetryUploadException(reason, t.message ?: reason, t)
+            )
         } finally {
             runCatching { connection?.disconnect() }
+        }
+    }
+
+    private fun recordUploadOutcome(
+        context: Context,
+        trigger: UploadTrigger,
+        isSuccess: Boolean,
+        details: String,
+        error: String? = null
+    ) {
+        runCatching {
+            BlackBoxRecorder.recordCloudSync(
+                context = context,
+                action = "TELEMETRY_UPLOAD",
+                isSuccess = isSuccess,
+                details = details,
+                error = error
+            )
+        }.onFailure {
+            Timber.w(it, "Failed recording telemetry upload outcome")
         }
     }
 

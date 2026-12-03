@@ -641,4 +641,27 @@ class TelemetryAndGatewayTest {
             }
         }
     }
+
+    @Test
+    fun testTelemetryUploadEndpointNormalization() {
+        assertEquals("", TelemetryCloudUploader.normalizeUploadEndpoint("   "))
+        assertEquals(
+            "https://hisn-telemetry-worker.example.workers.dev/v1/logs",
+            TelemetryCloudUploader.normalizeUploadEndpoint("https://hisn-telemetry-worker.example.workers.dev")
+        )
+        assertEquals(
+            "https://hisn-telemetry-worker.example.workers.dev/v1/logs",
+            TelemetryCloudUploader.normalizeUploadEndpoint("https://hisn-telemetry-worker.example.workers.dev/")
+        )
+        assertEquals(
+            "https://hisn-telemetry-worker.example.workers.dev/v1/logs",
+            TelemetryCloudUploader.normalizeUploadEndpoint("  https://hisn-telemetry-worker.example.workers.dev/v1/logs/  ")
+        )
+
+        val cause = IllegalStateException("root")
+        val ex = TelemetryCloudUploader.TelemetryUploadException("Timeout", "Timed out", cause)
+        assertEquals("Timeout", ex.userReason)
+        assertEquals("Timed out", ex.message)
+        assertEquals(cause, ex.cause)
+    }
 }

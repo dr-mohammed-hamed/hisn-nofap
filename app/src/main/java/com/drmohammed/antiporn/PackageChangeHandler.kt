@@ -92,7 +92,11 @@ object PackageChangeHandler {
             !isAlreadyApproved &&
             !isCustomBlacklisted &&
             !isAlreadyPendingOrRejected
-        val shouldFreeze = if (isReplacingUnseeded) {
+        val isKspAutoAllowed = packageName == com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.KSP_PACKAGE &&
+            policy.isGalaxyStoreVisible &&
+            !isCustomBlacklisted &&
+            !isAlreadyRejected
+        val shouldFreeze = if (isReplacingUnseeded || isKspAutoAllowed) {
             false
         } else {
             isAlreadyRejected ||
@@ -102,7 +106,9 @@ object PackageChangeHandler {
         val autoApproveDecidedBy = if (
             !shouldFreeze && !isAlreadyApproved && !isCustomBlacklisted && !isAlreadyPendingOrRejected
         ) {
-            if (isReplacingUnseeded && policy.lockNewInstallsUntilApproved) {
+            if (isKspAutoAllowed) {
+                "KSP_GALAXY_STORE_POLICY"
+            } else if (isReplacingUnseeded && policy.lockNewInstallsUntilApproved) {
                 "INITIAL_DEVICE_BASELINE"
             } else {
                 "AUTO_APPROVED_UNLOCKED"
@@ -196,6 +202,22 @@ object PackageChangeHandler {
                                 SafeDpmGateway.setApplicationRestrictionsBlocking(appContext, packageName, restrictionsBundle)
                             } catch (e: Exception) {
                                 Timber.tag(TAG).e(e, "Failed applying browser restrictions to $packageName")
+                            }
+                        }
+
+                        if (packageName == com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.KSP_PACKAGE) {
+                            try {
+                                val latestPolicy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
+                                com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.reconcilePolicy(
+                                    appContext,
+                                    latestPolicy.isGalaxyStoreVisible
+                                )
+                                com.drmohammed.antiporn.data.repository.AccountabilityRepository
+                                    .getInstance(appContext)
+                                    .updateHeartbeat()
+                            } catch (e: Exception) {
+                                if (e is kotlinx.coroutines.CancellationException) throw e
+                                Timber.tag(TAG).w(e, "Failed handling KSP installation event")
                             }
                         }
 

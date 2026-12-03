@@ -52,6 +52,7 @@ data class DevicePolicyBundle(
     val isDateTimeLocked: Boolean = false,
     val isClearAppDataAllowed: Boolean = true,
     val isDualAppsAllowed: Boolean = true,
+    val isGalaxyStoreVisible: Boolean = false,
     val timeZoneId: String = com.drmohammed.antiporn.curfew.CurfewConfig.getDefaultFallbackTimeZone(),
     val lastHeartbeat: Long = 0L,
     val breakoutStatus: String? = null,
@@ -80,6 +81,8 @@ data class DevicePolicyBundle(
     val wardCapabilitiesUpdatedAt: Long = 0L,
     val wardA11yTamperAt: Long = 0L,
     val wardSdkInt: Int? = null,
+    val wardNeedsGalaxyStoreKsp: Boolean = false,
+    val wardHasKnoxServicePlugin: Boolean = false,
     // Fortresses & Remote Mode Unlock policy fields
     val fortressesConfig: FortressesConfig = FortressesConfig.default(),
     val selfControlFortressesAllowed: Boolean = true,
@@ -170,6 +173,7 @@ data class DevicePolicyBundle(
             "isDateTimeLocked" to isDateTimeLocked,
             "isClearAppDataAllowed" to isClearAppDataAllowed,
             "isDualAppsAllowed" to isDualAppsAllowed,
+            "isGalaxyStoreVisible" to isGalaxyStoreVisible,
             "timeZoneId" to timeZoneId,
             "lastHeartbeat" to lastHeartbeat,
             "breakoutStatus" to breakoutStatus,
@@ -264,6 +268,7 @@ data class DevicePolicyBundle(
         json.put("isDateTimeLocked", isDateTimeLocked)
         json.put("isClearAppDataAllowed", isClearAppDataAllowed)
         json.put("isDualAppsAllowed", isDualAppsAllowed)
+        json.put("isGalaxyStoreVisible", isGalaxyStoreVisible)
         json.put("timeZoneId", timeZoneId)
         json.put("lastHeartbeat", lastHeartbeat)
         if (breakoutStatus != null) json.put("breakoutStatus", breakoutStatus)
@@ -291,6 +296,8 @@ data class DevicePolicyBundle(
         json.put("wardCapabilitiesUpdatedAt", wardCapabilitiesUpdatedAt)
         json.put("wardA11yTamperAt", wardA11yTamperAt)
         if (wardSdkInt != null) json.put("wardSdkInt", wardSdkInt)
+        json.put("wardNeedsGalaxyStoreKsp", wardNeedsGalaxyStoreKsp)
+        json.put("wardHasKnoxServicePlugin", wardHasKnoxServicePlugin)
         json.put("fortressesConfig", fortressesConfig.toJson())
         json.put("selfControlFortressesAllowed", selfControlFortressesAllowed)
         json.put("selfControlFortressUnlockAllowed", selfControlFortressUnlockAllowed)
@@ -359,6 +366,7 @@ data class DevicePolicyBundle(
             isDateTimeLocked = false,
             isClearAppDataAllowed = true,
             isDualAppsAllowed = true,
+            isGalaxyStoreVisible = false,
             timeZoneId = com.drmohammed.antiporn.curfew.CurfewConfig.getDefaultFallbackTimeZone()
         )
 
@@ -433,6 +441,7 @@ data class DevicePolicyBundle(
             val isDateTimeLocked = (map["isDateTimeLocked"] as? Boolean) ?: false
             val isClearAppDataAllowed = (map["isClearAppDataAllowed"] as? Boolean) ?: true
             val isDualAppsAllowed = (map["isDualAppsAllowed"] as? Boolean) ?: true
+            val isGalaxyStoreVisible = (map["isGalaxyStoreVisible"] as? Boolean) ?: false
             val timeZoneId = (map["timeZoneId"] as? String)?.takeIf { it.isNotBlank() } ?: com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_TIMEZONE_ID
             val lastHeartbeat = (map["lastHeartbeat"] as? Number)?.toLong() ?: 0L
             val breakoutStatus = (map["breakoutStatus"] as? String)?.takeIf { it.isNotBlank() }
@@ -461,6 +470,8 @@ data class DevicePolicyBundle(
             val wardCapabilitiesUpdatedAt = (map["wardCapabilitiesUpdatedAt"] as? Number)?.toLong() ?: 0L
             val wardA11yTamperAt = (map["wardA11yTamperAt"] as? Number)?.toLong() ?: 0L
             val wardSdkInt = (map["wardSdkInt"] as? Number)?.toInt()
+            val wardNeedsGalaxyStoreKsp = (map["wardNeedsGalaxyStoreKsp"] as? Boolean) ?: false
+            val wardHasKnoxServicePlugin = (map["wardHasKnoxServicePlugin"] as? Boolean) ?: false
 
             val fortressesConfig = FortressesConfig.fromMap(map["fortressesConfig"])
             val selfControlFortressesAllowed = (map["selfControlFortressesAllowed"] as? Boolean) ?: true
@@ -519,6 +530,7 @@ data class DevicePolicyBundle(
                 isDateTimeLocked = isDateTimeLocked,
                 isClearAppDataAllowed = isClearAppDataAllowed,
                 isDualAppsAllowed = isDualAppsAllowed,
+                isGalaxyStoreVisible = isGalaxyStoreVisible,
                 timeZoneId = timeZoneId, lastHeartbeat = lastHeartbeat,
                 breakoutStatus = breakoutStatus,
                 breakoutRequestedAt = breakoutRequestedAt, breakoutUnlockAt = breakoutUnlockAt,
@@ -542,6 +554,8 @@ data class DevicePolicyBundle(
                 wardCapabilitiesUpdatedAt = wardCapabilitiesUpdatedAt,
                 wardA11yTamperAt = wardA11yTamperAt,
                 wardSdkInt = wardSdkInt,
+                wardNeedsGalaxyStoreKsp = wardNeedsGalaxyStoreKsp,
+                wardHasKnoxServicePlugin = wardHasKnoxServicePlugin,
                 fortressesConfig = fortressesConfig,
                 selfControlFortressesAllowed = selfControlFortressesAllowed,
                 selfControlFortressUnlockAllowed = selfControlFortressUnlockAllowed,
@@ -625,6 +639,7 @@ data class DevicePolicyBundle(
                 val isDateTimeLocked = json.optBoolean("isDateTimeLocked", false)
                 val isClearAppDataAllowed = json.optBoolean("isClearAppDataAllowed", true)
                 val isDualAppsAllowed = json.optBoolean("isDualAppsAllowed", true)
+                val isGalaxyStoreVisible = json.optBoolean("isGalaxyStoreVisible", false)
                 val timeZoneId = json.optNonBlankStringOrNull("timeZoneId") ?: com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_TIMEZONE_ID
                 val lastHeartbeat = json.optLong("lastHeartbeat", 0L)
                 val breakoutStatus = json.optNonBlankStringOrNull("breakoutStatus")
@@ -666,6 +681,8 @@ data class DevicePolicyBundle(
                 } else {
                     null
                 }
+                val wardNeedsGalaxyStoreKsp = json.optBoolean("wardNeedsGalaxyStoreKsp", false)
+                val wardHasKnoxServicePlugin = json.optBoolean("wardHasKnoxServicePlugin", false)
                 val fortressesConfig = FortressesConfig.fromJson(json.optJSONObject("fortressesConfig"))
                 val selfControlFortressesAllowed = json.optBoolean("selfControlFortressesAllowed", true)
                 val selfControlFortressUnlockAllowed = json.optBoolean("selfControlFortressUnlockAllowed", true)
@@ -728,6 +745,7 @@ data class DevicePolicyBundle(
                     isDateTimeLocked = isDateTimeLocked,
                     isClearAppDataAllowed = isClearAppDataAllowed,
                     isDualAppsAllowed = isDualAppsAllowed,
+                isGalaxyStoreVisible = isGalaxyStoreVisible,
                     timeZoneId = timeZoneId, lastHeartbeat = lastHeartbeat,
                     breakoutStatus = breakoutStatus,
                     breakoutRequestedAt = breakoutRequestedAt, breakoutUnlockAt = breakoutUnlockAt,
@@ -752,6 +770,8 @@ data class DevicePolicyBundle(
                     wardCapabilitiesUpdatedAt = wardCapabilitiesUpdatedAt,
                     wardA11yTamperAt = wardA11yTamperAt,
                     wardSdkInt = wardSdkInt,
+                wardNeedsGalaxyStoreKsp = wardNeedsGalaxyStoreKsp,
+                wardHasKnoxServicePlugin = wardHasKnoxServicePlugin,
                     fortressesConfig = fortressesConfig,
                     selfControlFortressesAllowed = selfControlFortressesAllowed,
                     selfControlFortressUnlockAllowed = selfControlFortressUnlockAllowed,

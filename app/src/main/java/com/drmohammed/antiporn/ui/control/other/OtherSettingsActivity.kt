@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.ui.control.other
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -11,7 +12,9 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
@@ -22,6 +25,7 @@ import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper
 import com.drmohammed.antiporn.ui.accountability.GuardianRemoteTeardownUiHelper
 import com.drmohammed.antiporn.ui.accountability.RemoteTeardownDialogFragment
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
@@ -30,6 +34,7 @@ import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +58,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private var isDateTimeLocked = false
     private var isClearAppDataAllowed = true
     private var isDualAppsAllowed = true
+    private var isGalaxyStoreVisible = false
     private var selectedTimeZoneId = CurfewConfig.DEFAULT_TIMEZONE_ID
 
     private lateinit var toolbar: MaterialToolbar
@@ -65,9 +71,16 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var switchAllowAppsDataClearing: MaterialSwitch
     private lateinit var cardAllowDualApps: View
     private lateinit var switchAllowDualApps: MaterialSwitch
+    private lateinit var cardShowGalaxyStore: View
+    private lateinit var switchShowGalaxyStore: MaterialSwitch
+    private lateinit var layoutKspStatusSection: View
+    private lateinit var tvKspStatusBadge: TextView
+    private lateinit var btnKspAction: MaterialButton
+    private lateinit var tvKspRemoteNote: TextView
     private lateinit var btnSaveOtherSettingsChanges: MaterialButton
 
     private var isSaving = false
+    private var kspExplanationDialog: AlertDialog? = null
     private var isDangerZoneBusy = false
     private var isProgrammaticUpdate = false
     private var lastAutoDetectClickTime = 0L
@@ -183,6 +196,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         outState.putBoolean(STATE_DATE_TIME_LOCKED, isDateTimeLocked)
         outState.putBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
         outState.putBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
+        outState.putBoolean(STATE_GALAXY_STORE_VISIBLE, isGalaxyStoreVisible)
         outState.putString(STATE_TIMEZONE_ID, selectedTimeZoneId)
     }
 
@@ -190,6 +204,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         isDateTimeLocked = state.getBoolean(STATE_DATE_TIME_LOCKED, isDateTimeLocked)
         isClearAppDataAllowed = state.getBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
         isDualAppsAllowed = state.getBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
+        isGalaxyStoreVisible = state.getBoolean(STATE_GALAXY_STORE_VISIBLE, isGalaxyStoreVisible)
         selectedTimeZoneId = state.getString(STATE_TIMEZONE_ID, selectedTimeZoneId).ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
         applyDraftToViews()
     }
@@ -197,12 +212,20 @@ class OtherSettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!isRemote) {
-            ensureLocalAccessPermitted()
+            if (ensureLocalAccessPermitted() && !isSaving && !hasUnsavedChanges()) {
+                val latestLocal = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
+                if (latestLocal != initialPolicy) {
+                    initialPolicy = latestLocal
+                    bindInitialPolicy()
+                    updateSaveButtonState()
+                }
+            }
         } else {
             teardownUiHelper.syncRemoteCompletionStateOnResume(this, wardId, wardName) {
                 handleRemoteTeardownCompleted()
             }
         }
+        updateKspStatusViews()
     }
 
     private fun ensureLocalAccessPermitted(): Boolean {
@@ -252,6 +275,13 @@ class OtherSettingsActivity : AppCompatActivity() {
         cardAllowDualApps = findViewById(R.id.cardAllowDualApps)
         switchAllowDualApps = findViewById<MaterialSwitch>(R.id.switchAllowDualApps).apply { isSaveEnabled = false }
         cardAllowDualApps.visibility = if (shouldShowDualAppsToggle()) View.VISIBLE else View.GONE
+        cardShowGalaxyStore = findViewById(R.id.cardShowGalaxyStore)
+        switchShowGalaxyStore = findViewById<MaterialSwitch>(R.id.switchShowGalaxyStore).apply { isSaveEnabled = false }
+        layoutKspStatusSection = findViewById(R.id.layoutKspStatusSection)
+        tvKspStatusBadge = findViewById(R.id.tvKspStatusBadge)
+        btnKspAction = findViewById(R.id.btnKspAction)
+        tvKspRemoteNote = findViewById(R.id.tvKspRemoteNote)
+        cardShowGalaxyStore.visibility = if (shouldShowGalaxyStoreToggle()) View.VISIBLE else View.GONE
         btnSaveOtherSettingsChanges = findViewById(R.id.btnSaveOtherSettingsChanges)
 
         val timezoneOptions = IslamicTimeZoneRegistry.getAllOptions()
@@ -264,10 +294,19 @@ class OtherSettingsActivity : AppCompatActivity() {
         return com.drmohammed.antiporn.shields.XiaomiDualAppsHelper.isEnginePresent(this)
     }
 
+    private fun shouldShowGalaxyStoreToggle(): Boolean {
+        return if (isRemote) {
+            initialPolicy.wardNeedsGalaxyStoreKsp || initialPolicy.isGalaxyStoreVisible
+        } else {
+            SamsungGalaxyStoreHelper.isDeviceAffectedByKnoxGalaxyStoreLock(this) || initialPolicy.isGalaxyStoreVisible
+        }
+    }
+
     private fun bindInitialPolicy() {
         isDateTimeLocked = initialPolicy.isDateTimeLocked
         isClearAppDataAllowed = initialPolicy.isClearAppDataAllowed
         isDualAppsAllowed = initialPolicy.isDualAppsAllowed
+        isGalaxyStoreVisible = initialPolicy.isGalaxyStoreVisible
         selectedTimeZoneId = initialPolicy.timeZoneId.ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
         applyDraftToViews()
     }
@@ -277,7 +316,9 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchLockDateTime.isChecked = isDateTimeLocked
         switchAllowAppsDataClearing.isChecked = isClearAppDataAllowed
         switchAllowDualApps.isChecked = isDualAppsAllowed
+        switchShowGalaxyStore.isChecked = isGalaxyStoreVisible
         updateTimezoneViews()
+        updateKspStatusViews()
         isProgrammaticUpdate = false
     }
 
@@ -298,6 +339,42 @@ class OtherSettingsActivity : AppCompatActivity() {
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
             isDualAppsAllowed = isChecked
             updateSaveButtonState()
+        }
+
+        switchShowGalaxyStore.setOnCheckedChangeListener { _, isChecked ->
+            if (isProgrammaticUpdate) return@setOnCheckedChangeListener
+            if (isChecked && !isGalaxyStoreVisible) {
+                showGalaxyStoreKspExplanationDialog()
+            } else {
+                isGalaxyStoreVisible = isChecked
+                updateKspStatusViews()
+                updateSaveButtonState()
+            }
+        }
+
+        btnKspAction.setOnClickListener {
+            if (isRemote) {
+                val shareMessage = getString(
+                    R.string.share_ksp_link_message,
+                    SamsungGalaxyStoreHelper.KSP_PLAY_STORE_URL
+                )
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, shareMessage)
+                }
+                runCatching {
+                    startActivity(Intent.createChooser(shareIntent, getString(R.string.btn_share_ksp_link)))
+                }.onFailure {
+                    Toast.makeText(this, R.string.toast_unable_to_open_link, Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                val playIntent = Intent(Intent.ACTION_VIEW, Uri.parse(SamsungGalaxyStoreHelper.KSP_PLAY_STORE_URL))
+                runCatching {
+                    startActivity(playIntent)
+                }.onFailure {
+                    Toast.makeText(this, R.string.toast_unable_to_open_link, Toast.LENGTH_SHORT).show()
+                }
+            }
         }
 
         actvTimezonePicker.setOnItemClickListener { parent, _, position, _ ->
@@ -333,6 +410,76 @@ class OtherSettingsActivity : AppCompatActivity() {
         btnSaveOtherSettingsChanges.setOnClickListener { saveChanges() }
     }
 
+    private fun showGalaxyStoreKspExplanationDialog() {
+        if (isFinishing || isDestroyed || kspExplanationDialog?.isShowing == true) return
+        val revertSwitch = {
+            isProgrammaticUpdate = true
+            switchShowGalaxyStore.isChecked = false
+            isProgrammaticUpdate = false
+            isGalaxyStoreVisible = false
+            updateKspStatusViews()
+            updateSaveButtonState()
+        }
+        kspExplanationDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.dialog_galaxy_store_ksp_title)
+            .setMessage(R.string.dialog_galaxy_store_ksp_msg)
+            .setPositiveButton(R.string.btn_understand_and_enable) { _, _ ->
+                isProgrammaticUpdate = true
+                switchShowGalaxyStore.isChecked = true
+                isProgrammaticUpdate = false
+                isGalaxyStoreVisible = true
+                updateKspStatusViews()
+                updateSaveButtonState()
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                revertSwitch()
+            }
+            .setOnCancelListener {
+                revertSwitch()
+            }
+            .show()
+    }
+
+    private fun updateKspStatusViews() {
+        if (!isGalaxyStoreVisible) {
+            layoutKspStatusSection.visibility = View.GONE
+            return
+        }
+        layoutKspStatusSection.visibility = View.VISIBLE
+        val isInstalled = if (isRemote) {
+            initialPolicy.wardHasKnoxServicePlugin
+        } else {
+            SamsungGalaxyStoreHelper.isKspInstalled(this)
+        }
+        if (isInstalled) {
+            val green = ContextCompat.getColor(this, R.color.status_green)
+            tvKspStatusBadge.text = getString(R.string.ksp_status_installed)
+            tvKspStatusBadge.setTextColor(green)
+            val checkIcon = ContextCompat.getDrawable(this, R.drawable.ic_check_small)?.mutate()?.apply {
+                setTint(green)
+            }
+            tvKspStatusBadge.setCompoundDrawablesRelativeWithIntrinsicBounds(checkIcon, null, null, null)
+            tvKspStatusBadge.compoundDrawablePadding = (6 * resources.displayMetrics.density).toInt()
+            btnKspAction.visibility = View.GONE
+            tvKspRemoteNote.visibility = View.GONE
+        } else {
+            tvKspStatusBadge.text = if (isRemote) {
+                getString(R.string.ksp_status_ward_not_installed)
+            } else {
+                getString(R.string.ksp_status_not_installed)
+            }
+            tvKspStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.status_orange))
+            tvKspStatusBadge.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
+            btnKspAction.visibility = View.VISIBLE
+            btnKspAction.text = if (isRemote) {
+                getString(R.string.btn_share_ksp_link)
+            } else {
+                getString(R.string.btn_download_ksp)
+            }
+            tvKspRemoteNote.visibility = if (isRemote) View.VISIBLE else View.GONE
+        }
+    }
+
     private fun updateTimezoneViews() {
         val option = IslamicTimeZoneRegistry.findByIanaId(selectedTimeZoneId)
         val cityName = option.majorCities.split("/").firstOrNull()?.trim() ?: option.majorCities
@@ -344,6 +491,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         return isDateTimeLocked != initialPolicy.isDateTimeLocked ||
                 isClearAppDataAllowed != initialPolicy.isClearAppDataAllowed ||
                 isDualAppsAllowed != initialPolicy.isDualAppsAllowed ||
+                isGalaxyStoreVisible != initialPolicy.isGalaxyStoreVisible ||
                 selectedTimeZoneId != initialPolicy.timeZoneId
     }
 
@@ -352,6 +500,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchLockDateTime.isEnabled = switchesEnabled
         switchAllowAppsDataClearing.isEnabled = switchesEnabled
         switchAllowDualApps.isEnabled = switchesEnabled
+        switchShowGalaxyStore.isEnabled = switchesEnabled
         val dirty = hasUnsavedChanges()
         val canSave = dirty && switchesEnabled
         btnSaveOtherSettingsChanges.isEnabled = canSave
@@ -368,6 +517,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         val draftDateTimeLocked = isDateTimeLocked
         val draftClearAppDataAllowed = isClearAppDataAllowed
         val draftDualAppsAllowed = isDualAppsAllowed
+        val draftGalaxyStoreVisible = isGalaxyStoreVisible
         val draftTimeZoneId = selectedTimeZoneId
         val app = applicationContext
         val policyRepo = PolicyRepository.getInstance(app)
@@ -391,6 +541,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                                     isDateTimeLocked = draftDateTimeLocked,
                                     isClearAppDataAllowed = draftClearAppDataAllowed,
                                     isDualAppsAllowed = draftDualAppsAllowed,
+                                    isGalaxyStoreVisible = draftGalaxyStoreVisible,
                                     timeZoneId = draftTimeZoneId,
                                     version = latest.version + 1,
                                     updatedAt = TrustedTimeProvider.currentTimeMillis(app)
@@ -403,6 +554,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                                 isDateTimeLocked = draftDateTimeLocked,
                                 isClearAppDataAllowed = draftClearAppDataAllowed,
                                 isDualAppsAllowed = draftDualAppsAllowed,
+                                isGalaxyStoreVisible = draftGalaxyStoreVisible,
                                 timeZoneId = draftTimeZoneId
                             )
                         }
@@ -455,6 +607,8 @@ class OtherSettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        kspExplanationDialog?.dismiss()
+        kspExplanationDialog = null
         teardownUiHelper.dismiss()
         super.onDestroy()
     }
@@ -475,6 +629,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         private const val STATE_DATE_TIME_LOCKED = "state_date_time_locked"
         private const val STATE_CLEAR_APP_DATA_ALLOWED = "state_clear_app_data_allowed"
         private const val STATE_DUAL_APPS_ALLOWED = "state_dual_apps_allowed"
+        private const val STATE_GALAXY_STORE_VISIBLE = "state_galaxy_store_visible"
         private const val STATE_TIMEZONE_ID = "state_timezone_id"
     }
 }

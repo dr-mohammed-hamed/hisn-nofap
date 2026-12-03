@@ -34,15 +34,22 @@ object DiagnosticUploadUiHelper {
                 context = context.applicationContext,
                 trigger = UploadTrigger.MANUAL
             )
+            if (progressDialog.isShowing) {
+                runCatching { progressDialog.dismiss() }
+            }
             if (!isStillAlive()) return
 
             result.onSuccess { success ->
-                showSuccessDialog(context, success.referenceCode)
+                if (isStillAlive()) {
+                    showSuccessDialog(context, success.referenceCode)
+                }
             }.onFailure { error ->
                 Timber.w(error, "Manual diagnostic upload failed")
+                val reason = (error as? TelemetryCloudUploader.TelemetryUploadException)?.userReason
+                    ?: error.javaClass.simpleName.ifBlank { "Error" }
                 Toast.makeText(
                     context,
-                    R.string.diag_send_developer_failed,
+                    "${context.getString(R.string.diag_send_developer_failed)} ($reason)",
                     Toast.LENGTH_LONG
                 ).show()
             }

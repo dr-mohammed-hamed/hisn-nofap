@@ -214,6 +214,14 @@ internal object DeviceOwnerUnwindHelper {
             }
         }
 
+        runStepSafely("clearKspRestrictions") {
+            dpm.setApplicationRestrictions(
+                admin,
+                com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.KSP_PACKAGE,
+                Bundle()
+            )
+        }
+
         // Static browser & protected package fallbacks in case a package wasn't returned above
         val extraBrowsers = (AppPolicyRegistry.getTargetBrowserPackages() + listOf(
             "org.chromium.chrome",

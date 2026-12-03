@@ -506,6 +506,11 @@ class SelfControlViewModel(
                     baseline.isDualAppsAllowed,
                     draft.isDualAppsAllowed
                 ),
+                isGalaxyStoreVisible = pick(
+                    latest.isGalaxyStoreVisible,
+                    baseline.isGalaxyStoreVisible,
+                    draft.isGalaxyStoreVisible
+                ),
                 timeZoneId = pick(latest.timeZoneId, baseline.timeZoneId, draft.timeZoneId),
                 waqfaConfig = pick(latest.waqfaConfig, baseline.waqfaConfig, draft.waqfaConfig),
                 pageShieldConfig = pick(latest.pageShieldConfig, baseline.pageShieldConfig, draft.pageShieldConfig),

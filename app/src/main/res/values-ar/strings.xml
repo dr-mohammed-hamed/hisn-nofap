@@ -1419,6 +1419,19 @@
     <string name="desc_allow_apps_data_clearing">يتيح مسح بيانات التطبيقات الأخرى وإدارتها، بينما يظل تطبيق حصن محمياً دائماً</string>
     <string name="switch_allow_dual_apps">السماح بالتطبيقات المزدوجة (شاومي)</string>
     <string name="desc_allow_dual_apps">مفعّل افتراضياً. عند إغلاقه يتم تعطيل ميزة التطبيقات المزدوجة (Dual Apps) والواجهة الثانية في هواتف شاومي لمنع تجاوز حجب المواقع عبر متصفح مستنسخ.</string>
+    <string name="switch_show_galaxy_store">إظهار Galaxy Store</string>
+    <string name="desc_show_galaxy_store">إعادة إظهار متجر سامسونج على أجهزة One UI 8.5+ عبر Knox Service Plugin.</string>
+    <string name="dialog_galaxy_store_ksp_title">توضيح مهم حول Galaxy Store</string>
+    <string name="dialog_galaxy_store_ksp_msg">بدءاً من Android 16 (One UI 8.5)، تقوم سامسونج تلقائياً بإخفاء وحجب متجر Galaxy Store على الأجهزة المُدارة بوضع Device Owner. لكي يعمل هذا الخيار ويظهر المتجر مجدداً، يجب تنزيل تطبيق Knox Service Plugin المجاني من متجر Google Play على هاتف سامسونج.</string>
+    <string name="btn_understand_and_enable">فهمت / تفعيل</string>
+    <string name="ksp_status_installed">تطبيق Knox Service Plugin مثبَّت وجاهز</string>
+    <string name="ksp_status_not_installed">تطبيق Knox Service Plugin غير مثبَّت بعد</string>
+    <string name="ksp_status_ward_not_installed">غير مثبَّت على هاتف التابع (اطلب منه تنزيله من Google Play)</string>
+    <string name="btn_download_ksp">تنزيل Knox Service Plugin</string>
+    <string name="btn_share_ksp_link">مشاركة رابط التطبيق مع التابع</string>
+    <string name="ksp_remote_install_note">ملاحظة: لا يمكن للمشرف فرض تثبيت التطبيق عن بُعد؛ يجب على التابع تنزيل Knox Service Plugin من متجر Google Play على هاتفه.</string>
+    <string name="share_ksp_link_message">يرجى تنزيل تطبيق Knox Service Plugin المجاني من Google Play لتفعيل ظهور متجر Galaxy Store على جهازك:\n%1$s</string>
+    <string name="toast_unable_to_open_link">تعذّر فتح الرابط على هذا الجهاز</string>
 
     <!-- App Manager Additions -->
     <string name="switch_freeze_new_installs">تجميد التطبيقات الجديدة تلقائياً</string>

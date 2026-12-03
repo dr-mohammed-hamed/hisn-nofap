@@ -865,4 +865,40 @@ class DevicePolicyBundleTest {
         assertFalse(DevicePolicyBundle.fromJsonOrNull(disabled.toJson())!!.isDualAppsAllowed)
         assertFalse(DevicePolicyBundle.fromMap(disabled.toMap()).isDualAppsAllowed)
     }
+
+    @Test
+    fun testGalaxyStoreVisibleAndWardTelemetry_roundtripAndToMapExclusion() {
+        assertFalse(DevicePolicyBundle.defaultPolicy().isGalaxyStoreVisible)
+        assertFalse(DevicePolicyBundle.defaultPolicy().wardNeedsGalaxyStoreKsp)
+        assertFalse(DevicePolicyBundle.defaultPolicy().wardHasKnoxServicePlugin)
+        assertFalse(DevicePolicyBundle.fromJsonOrNull("{}")!!.isGalaxyStoreVisible)
+        assertFalse(DevicePolicyBundle.fromMap(emptyMap()).isGalaxyStoreVisible)
+
+        val bundle = DevicePolicyBundle(
+            isGalaxyStoreVisible = true,
+            wardNeedsGalaxyStoreKsp = true,
+            wardHasKnoxServicePlugin = true
+        )
+        val map = bundle.toMap()
+        assertEquals(true, map["isGalaxyStoreVisible"])
+        assertFalse(map.containsKey("wardNeedsGalaxyStoreKsp"))
+        assertFalse(map.containsKey("wardHasKnoxServicePlugin"))
+        assertTrue(DevicePolicyBundle.fromMap(map).isGalaxyStoreVisible)
+
+        val fromJson = DevicePolicyBundle.fromJsonOrNull(bundle.toJson())!!
+        assertTrue(fromJson.isGalaxyStoreVisible)
+        assertTrue(fromJson.wardNeedsGalaxyStoreKsp)
+        assertTrue(fromJson.wardHasKnoxServicePlugin)
+
+        val fromRawMap = DevicePolicyBundle.fromMap(
+            mapOf(
+                "isGalaxyStoreVisible" to true,
+                "wardNeedsGalaxyStoreKsp" to true,
+                "wardHasKnoxServicePlugin" to true
+            )
+        )
+        assertTrue(fromRawMap.isGalaxyStoreVisible)
+        assertTrue(fromRawMap.wardNeedsGalaxyStoreKsp)
+        assertTrue(fromRawMap.wardHasKnoxServicePlugin)
+    }
 }

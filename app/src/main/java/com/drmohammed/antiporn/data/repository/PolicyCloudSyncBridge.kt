@@ -360,6 +360,7 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.isDateTimeLocked != current.isDateTimeLocked ||
             cloudPolicy.isClearAppDataAllowed != current.isClearAppDataAllowed ||
             cloudPolicy.isDualAppsAllowed != current.isDualAppsAllowed ||
+            cloudPolicy.isGalaxyStoreVisible != current.isGalaxyStoreVisible ||
             cloudPolicy.timeZoneId != current.timeZoneId ||
             cloudPolicy.dnsHost != current.dnsHost ||
             cloudPolicy.browserFilterMode != current.browserFilterMode ||

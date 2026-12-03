@@ -515,6 +515,10 @@ internal class PolicyEnforcementHandler(
             appContext,
             bundle.isDualAppsAllowed
         )
+        com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.reconcilePolicy(
+            appContext,
+            bundle.isGalaxyStoreVisible
+        )
     }
 
     private suspend fun queryApprovalsSafely(

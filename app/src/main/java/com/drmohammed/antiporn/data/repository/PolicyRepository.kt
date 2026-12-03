@@ -652,6 +652,7 @@ class PolicyRepository(
                 isDateTimeLocked = current.isDateTimeLocked,
                 isClearAppDataAllowed = current.isClearAppDataAllowed,
                 isDualAppsAllowed = current.isDualAppsAllowed,
+                isGalaxyStoreVisible = current.isGalaxyStoreVisible,
                 timeZoneId = current.timeZoneId
             )
         }

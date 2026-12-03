@@ -38,7 +38,9 @@ internal fun collectWardCapabilityFields(
         "wardHasUsageStats" to hasUsageStats,
         "wardCanWriteSecureSettings" to canWriteSecure,
         "wardCapabilitiesUpdatedAt" to now,
-        "wardSdkInt" to android.os.Build.VERSION.SDK_INT
+        "wardSdkInt" to android.os.Build.VERSION.SDK_INT,
+        "wardNeedsGalaxyStoreKsp" to com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.isDeviceAffectedByKnoxGalaxyStoreLock(appContext),
+        "wardHasKnoxServicePlugin" to com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.isKspInstalled(appContext)
     )
     if (recordTamper) {
         fields["wardA11yTamperAt"] = now

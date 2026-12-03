@@ -261,6 +261,7 @@ service cloud.firestore {
               request.resource.data.get('isDateTimeLocked', false) == resource.data.get('isDateTimeLocked', false) &&
               request.resource.data.get('isClearAppDataAllowed', true) == resource.data.get('isClearAppDataAllowed', true) &&
               request.resource.data.get('isDualAppsAllowed', true) == resource.data.get('isDualAppsAllowed', true) &&
+              request.resource.data.get('isGalaxyStoreVisible', false) == resource.data.get('isGalaxyStoreVisible', false) &&
               request.resource.data.get('isInstantInternetKillEnabled', false) == false
             )
           ) &&
@@ -282,6 +283,7 @@ service cloud.firestore {
             'wardHasAccessibilityService', 'wardHasUsageStats',
             'wardCanWriteSecureSettings', 'wardCapabilitiesUpdatedAt',
             'wardA11yTamperAt', 'wardSdkInt',
+            'wardNeedsGalaxyStoreKsp', 'wardHasKnoxServicePlugin',
             'wardActiveFortressId', 'wardActiveFortressName',
             'wardActiveFortressIsEmergency', 'wardActiveFortressEndsAtWall',
             'wardIsCurfewActiveNow', 'wardActiveModesUpdatedAt'
