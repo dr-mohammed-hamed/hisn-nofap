@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
@@ -50,6 +51,8 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
     private val filteredApps = mutableListOf<AppItem>()
     private lateinit var adapter: AppPickerAdapter
     private var currentSavedSelections: Set<String>? = null
+    private var hiddenInitialTargets: Set<String> = emptySet()
+    private var isAppsLoaded = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -60,8 +63,8 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (allApps.isNotEmpty()) {
-            val selected = allApps.filter { it.isSelected }.map { it.packageName }
+        if (isAppsLoaded) {
+            val selected = allApps.filter { it.isSelected }.map { it.packageName }.toSet() + hiddenInitialTargets
             outState.putStringArrayList(KEY_CURRENT_SELECTIONS, ArrayList(selected))
         } else {
             currentSavedSelections?.let {
@@ -111,7 +114,7 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
         binding.btnConfirmSelection.isEnabled = false
         binding.btnConfirmSelection.setOnClickListener {
             binding.btnConfirmSelection.isEnabled = false
-            val selected = allApps.filter { it.isSelected }.map { it.packageName }.toSet()
+            val selected = allApps.filter { it.isSelected }.map { it.packageName }.toSet() + hiddenInitialTargets
             parentFragmentManager.setFragmentResult(
                 REQUEST_KEY,
                 Bundle().apply {
@@ -159,18 +162,6 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
                             )
                         )
                     }
-
-                    val extraPackages = initialTargets - seenPackages
-                    for (orphan in extraPackages) {
-                        if (isPackageRestricted(orphan, appContext.packageName, criticalPackages)) continue
-                        list.add(
-                            AppItem(
-                                packageName = orphan,
-                                appName = orphan,
-                                isSelected = true
-                            )
-                        )
-                    }
                 } else if (wardId.isBlank()) {
                     Timber.tag(TAG).w("Refusing remote waqfa app load: blank wardId")
                     withContext(Dispatchers.Main) {
@@ -214,24 +205,18 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
                             )
                         )
                     }
-
-                    val extraPackages = initialTargets - seenPackages
-                    for (orphan in extraPackages) {
-                        if (isPackageRestricted(orphan, appContext.packageName, criticalPackages)) continue
-                        list.add(
-                            AppItem(
-                                packageName = orphan,
-                                appName = orphan,
-                                isSelected = true
-                            )
-                        )
-                    }
                 }
+
+                val hiddenTargets = (initialTargets - seenPackages)
+                    .filterNot { isPackageRestricted(it, appContext.packageName, criticalPackages) }
+                    .toSet()
 
                 list.sortBy { it.appName.lowercase() }
 
                 withContext(Dispatchers.Main) {
                     if (_binding != null) {
+                        hiddenInitialTargets = hiddenTargets
+                        isAppsLoaded = true
                         allApps.clear()
                         allApps.addAll(list)
                         filterApps(binding.etSearchApp.text?.toString().orEmpty())
@@ -262,16 +247,15 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun filterApps(query: String) {
-        filteredApps.clear()
-        if (query.isBlank()) {
-            filteredApps.addAll(allApps)
+        val next = if (query.isBlank()) {
+            allApps.toList()
         } else {
             val q = query.trim().lowercase()
-            filteredApps.addAll(allApps.filter {
+            allApps.filter {
                 it.appName.lowercase().contains(q) || it.packageName.lowercase().contains(q)
-            })
+            }
         }
-        adapter.notifyDataSetChanged()
+        adapter.submitItems(next)
     }
 
     private fun updateConfirmButton() {
@@ -289,10 +273,25 @@ class WaqfaAppPickerBottomSheet : BottomSheetDialogFragment() {
     }
 
     inner class AppPickerAdapter(
-        private val items: List<AppItem>,
+        private val items: MutableList<AppItem>,
         private val isLocalMode: Boolean,
         private val onItemClick: (AppItem) -> Unit
     ) : RecyclerView.Adapter<AppPickerAdapter.AppViewHolder>() {
+
+        fun submitItems(newItems: List<AppItem>) {
+            val oldItems = items.toList()
+            val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                override fun getOldListSize(): Int = oldItems.size
+                override fun getNewListSize(): Int = newItems.size
+                override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                    oldItems[oldPos].packageName == newItems[newPos].packageName
+                override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
+                    oldItems[oldPos] == newItems[newPos]
+            })
+            items.clear()
+            items.addAll(newItems)
+            diff.dispatchUpdatesTo(this)
+        }
 
         inner class AppViewHolder(val itemBinding: ItemWaqfaAppPickerBinding) :
             RecyclerView.ViewHolder(itemBinding.root)

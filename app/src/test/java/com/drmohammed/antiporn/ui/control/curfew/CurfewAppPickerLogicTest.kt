@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.control.curfew
 
+import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,65 +10,84 @@ import org.junit.Test
 class CurfewAppPickerLogicTest {
 
     // =========================================================================
-    // 1. CurfewAppPickerBottomSheet.buildOrphanedItems
+    // 1. CurfewPickerDataHelper.partitionVisibleAndHidden
     // =========================================================================
 
     @Test
-    fun `buildOrphanedItems preserves unseen run-only and run-plus-net packages without duplicating seen packages`() {
-        val initialWhitelist = setOf("com.seen.app", "com.orphan.runonly", "com.orphan.runandnet")
-        val initialVpnBypass = setOf("com.seen.app", "com.orphan.runandnet")
-        val seenPackages = setOf("com.seen.app")
+    fun `partitionVisibleAndHidden excludes uninstalled apps from visible items while preserving hidden whitelist and vpnBypass`() {
+        val installedApps = listOf(
+            InstalledAppDto("com.seen.app", "Seen App"),
+            InstalledAppDto("com.other.app", "Other App")
+        )
+        val initialWhitelist = setOf("com.seen.app", "com.uninstalled.runonly", "com.uninstalled.runandnet")
+        val initialVpnBypass = setOf("com.seen.app", "com.uninstalled.runandnet", "com.uninstalled.vpnonly")
 
-        val items = CurfewAppPickerBottomSheet.buildOrphanedItems(
+        val result = CurfewPickerDataHelper.partitionVisibleAndHidden(
+            installedApps = installedApps,
             initialWhitelist = initialWhitelist,
             initialVpnBypass = initialVpnBypass,
-            seenPackages = seenPackages,
+            isBlockMode = false,
             isRestricted = { false }
         )
 
-        val byPkg = items.associateBy { it.packageName }
-        assertEquals(2, byPkg.size)
-        assertFalse(byPkg.containsKey("com.seen.app"))
+        val visibleByPkg = result.visibleItems.associateBy { it.packageName }
+        assertEquals(2, visibleByPkg.size)
+        assertFalse(visibleByPkg.containsKey("com.uninstalled.runonly"))
+        assertFalse(visibleByPkg.containsKey("com.uninstalled.runandnet"))
+        assertFalse(visibleByPkg.containsKey("com.uninstalled.vpnonly"))
 
-        val runOnly = byPkg.getValue("com.orphan.runonly")
-        assertTrue(runOnly.isRunAllowed)
-        assertFalse(runOnly.isNetAllowed)
+        assertTrue(visibleByPkg.getValue("com.seen.app").isRunAllowed)
+        assertTrue(visibleByPkg.getValue("com.seen.app").isNetAllowed)
+        assertFalse(visibleByPkg.getValue("com.other.app").isRunAllowed)
+        assertFalse(visibleByPkg.getValue("com.other.app").isNetAllowed)
 
-        val runAndNet = byPkg.getValue("com.orphan.runandnet")
-        assertTrue(runAndNet.isRunAllowed)
-        assertTrue(runAndNet.isNetAllowed)
+        assertEquals(
+            setOf("com.uninstalled.runonly", "com.uninstalled.runandnet"),
+            result.hiddenRunPackages
+        )
+        assertEquals(
+            setOf("com.uninstalled.runandnet"),
+            result.hiddenNetPackages
+        )
     }
 
     @Test
-    fun `buildOrphanedItems excludes restricted packages`() {
-        val restricted = setOf("com.android.vending", "com.blacklisted.app")
-        val items = CurfewAppPickerBottomSheet.buildOrphanedItems(
+    fun `partitionVisibleAndHidden drops restricted packages from both visible and hidden sets`() {
+        val restricted = setOf("com.android.vending", "com.blacklisted.app", "com.restricted.installed")
+        val installedApps = listOf(
+            InstalledAppDto("com.restricted.installed", "Restricted Installed"),
+            InstalledAppDto("com.allowed.installed", "Allowed Installed")
+        )
+
+        val result = CurfewPickerDataHelper.partitionVisibleAndHidden(
+            installedApps = installedApps,
             initialWhitelist = setOf("com.android.vending", "com.blacklisted.app", "com.allowed.orphan"),
             initialVpnBypass = setOf("com.blacklisted.app", "com.allowed.orphan"),
-            seenPackages = emptySet(),
+            isBlockMode = false,
             isRestricted = { restricted.contains(it) }
         )
 
-        assertEquals(1, items.size)
-        assertEquals("com.allowed.orphan", items.first().packageName)
-        assertTrue(items.first().isRunAllowed)
-        assertTrue(items.first().isNetAllowed)
+        assertEquals(listOf("com.allowed.installed"), result.visibleItems.map { it.packageName })
+        assertEquals(setOf("com.allowed.orphan"), result.hiddenRunPackages)
+        assertEquals(setOf("com.allowed.orphan"), result.hiddenNetPackages)
     }
 
     @Test
-    fun `buildOrphanedItems enforces invariant that isNetAllowed is false when package is not in initialWhitelist`() {
-        val items = CurfewAppPickerBottomSheet.buildOrphanedItems(
-            initialWhitelist = emptySet(),
-            initialVpnBypass = setOf("com.orphan.vpnonly"),
-            seenPackages = emptySet(),
+    fun `partitionVisibleAndHidden clears net flags and hiddenNetPackages in block mode`() {
+        val installedApps = listOf(InstalledAppDto("com.seen.app", "Seen App"))
+
+        val result = CurfewPickerDataHelper.partitionVisibleAndHidden(
+            installedApps = installedApps,
+            initialWhitelist = setOf("com.seen.app", "com.uninstalled.blocked"),
+            initialVpnBypass = setOf("com.seen.app", "com.uninstalled.blocked"),
+            isBlockMode = true,
             isRestricted = { false }
         )
 
-        assertEquals(1, items.size)
-        val item = items.first()
-        assertEquals("com.orphan.vpnonly", item.packageName)
-        assertFalse(item.isRunAllowed)
-        assertFalse(item.isNetAllowed)
+        assertTrue(result.visibleItems.single().isRunAllowed)
+        assertFalse(result.visibleItems.single().isNetAllowed)
+        assertEquals(setOf("com.uninstalled.blocked"), result.hiddenRunPackages)
+        assertEquals(emptySet<String>(), result.hiddenNetPackages)
     }
 
     // =========================================================================

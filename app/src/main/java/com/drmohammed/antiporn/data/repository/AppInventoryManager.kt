@@ -11,6 +11,7 @@ import com.drmohammed.antiporn.AdminReceiver
 import com.drmohammed.antiporn.AntiPornApplication
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.data.model.InstalledAppDto
+import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -106,6 +107,12 @@ class AppInventoryManager internal constructor(
         }
 
         val systemCritical = AppPolicyRegistry.getSystemCriticalPackages()
+        val installedBrowsers = try {
+            InstalledBrowsersCache.getInstalledBrowsers(context)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed resolving installed browsers for inventory")
+            emptySet()
+        }
 
         return installedApplications
             .filter { appInfo ->
@@ -163,7 +170,8 @@ class AppInventoryManager internal constructor(
                     activeFreezeOwners = freezeOwners,
                     freezeUntilEpochMs = freezeUntil,
                     dailyUsedSecondsToday = usedSecondsToday,
-                    dailyUsageDayKey = if (usedSecondsToday > 0 || appTimerLimits.containsKey(pkg)) todayKey else null
+                    dailyUsageDayKey = if (usedSecondsToday > 0 || appTimerLimits.containsKey(pkg)) todayKey else null,
+                    isBrowser = installedBrowsers.contains(pkg)
                 )
             }
     }

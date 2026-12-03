@@ -11,7 +11,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.util.Log
 import android.util.LruCache
 import android.widget.ImageView
 import kotlinx.coroutines.CoroutineScope
@@ -20,19 +19,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import kotlin.coroutines.coroutineContext
-import java.io.BufferedInputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.lang.ref.WeakReference
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Collections
 import java.util.WeakHashMap
-import java.util.regex.Pattern
 import timber.log.Timber
 
 /**
@@ -47,14 +39,10 @@ import timber.log.Timber
  */
 object AppIconResolver {
 
-    private const val TAG = "AntiPorn_AppIconResolver"
     private const val TARGET_ICON_SIZE_PX = 128
-    private const val CONNECT_TIMEOUT_MS = 3500
-    private const val READ_TIMEOUT_MS = 4000
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val activeJobs = Collections.synchronizedMap(WeakHashMap<ImageView, Job>())
-    private val playStoreSemaphore = Semaphore(3)
     private val avatarCache = LruCache<String, Bitmap>(64)
 
     // Allocate 1/8th of available runtime memory for icon caching (max 8MB)
@@ -67,7 +55,13 @@ object AppIconResolver {
         }
     }
 
-    private val ogImagePattern = Pattern.compile("property=[\"']og:image[\"']\\s+content=[\"']([^\"']+)[\"']")
+    internal fun buildCacheKey(packageName: String, isLocalMode: Boolean): String =
+        if (isLocalMode) "local:$packageName" else "remote:$packageName"
+
+    internal fun resolveScopeSubdir(isLocalMode: Boolean): String =
+        if (isLocalMode) "local" else "remote"
+
+    internal fun shouldUseLocalPackageManager(isLocalMode: Boolean): Boolean = isLocalMode
 
     // Vibrant Material 3 harmonious palette for deterministic avatar backgrounds
     private val avatarColors = intArrayOf(
@@ -102,10 +96,11 @@ object AppIconResolver {
             return
         }
 
-        imageView.tag = packageName
+        val cacheKey = buildCacheKey(packageName, isLocalMode)
+        imageView.tag = cacheKey
 
         // Tier 1: Instant Memory Cache hit (0ms)
-        val cached = memoryCache.get(packageName)
+        val cached = memoryCache.get(cacheKey)
         if (cached != null && !cached.isRecycled) {
             cancelLoad(imageView)
             imageView.setImageBitmap(cached)
@@ -128,9 +123,9 @@ object AppIconResolver {
                 }
 
                 val targetView = viewRef.get()
-                if (isActive && targetView != null && targetView.tag == packageName) {
+                if (isActive && targetView != null && targetView.tag == cacheKey) {
                     if (resolvedBitmap != null && !resolvedBitmap.isRecycled) {
-                        memoryCache.put(packageName, resolvedBitmap)
+                        memoryCache.put(cacheKey, resolvedBitmap)
                         targetView.setImageBitmap(resolvedBitmap)
                     }
                 }
@@ -181,9 +176,9 @@ object AppIconResolver {
         packageName: String,
         isLocalMode: Boolean
     ): Bitmap? {
-        val diskFile = getDiskCacheFile(context, packageName)
+        val diskFile = getDiskCacheFile(context, packageName, isLocalMode)
 
-        // Tier 2: Disk Cache
+        // Tier 2: Partitioned Disk Cache
         if (diskFile.exists()) {
             if (diskFile.length() > 0) {
                 try {
@@ -202,16 +197,18 @@ object AppIconResolver {
             }
         }
 
-        // Tier 3: Local PackageManager (if in local mode or app installed on supervisor's device)
-        val localBitmap = tryExtractFromPackageManager(context, packageName)
-        if (localBitmap != null) {
-            saveBitmapToDisk(localBitmap, diskFile)
-            return localBitmap
+        // Tier 3: Local PackageManager (strictly gated to local mode)
+        if (shouldUseLocalPackageManager(isLocalMode)) {
+            val localBitmap = tryExtractFromPackageManager(context, packageName)
+            if (localBitmap != null) {
+                saveBitmapToDisk(localBitmap, diskFile)
+                return localBitmap
+            }
         }
 
         // Tier 4: Fetch from Google Play Store CDN (only in remote ward mode)
         if (!isLocalMode) {
-            val playStoreBitmap = fetchGooglePlayIcon(packageName)
+            val playStoreBitmap = AppIconPlayStoreClient.fetchIcon(packageName)
             if (playStoreBitmap != null) {
                 saveBitmapToDisk(playStoreBitmap, diskFile)
                 return playStoreBitmap
@@ -229,107 +226,8 @@ object AppIconResolver {
         } catch (e: PackageManager.NameNotFoundException) {
             null
         } catch (e: Exception) {
-            Log.w(TAG, "Failed extracting local icon for $packageName", e)
+            Timber.w(e, "Failed extracting local icon for $packageName")
             null
-        }
-    }
-
-    private suspend fun fetchGooglePlayIcon(packageName: String): Bitmap? = playStoreSemaphore.withPermit {
-        var connection: HttpURLConnection? = null
-        try {
-            val currentJob = coroutineContext[Job]
-            val storeUrl = "https://play.google.com/store/apps/details?id=$packageName&hl=en"
-            connection = (URL(storeUrl).openConnection() as HttpURLConnection).apply {
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                instanceFollowRedirects = true
-            }
-
-            val completionHandler = currentJob?.invokeOnCompletion {
-                try {
-                    connection?.disconnect()
-                } catch (e: Exception) {
-                    Timber.w(e, "Error disconnecting HTTP connection")
-                }
-            }
-
-            val iconUrl = if (connection.responseCode == HttpURLConnection.HTTP_OK) {
-                connection.inputStream.bufferedReader().useLines { lines ->
-                    var found: String? = null
-                    for (line in lines) {
-                        val matcher = ogImagePattern.matcher(line)
-                        if (matcher.find()) {
-                            found = matcher.group(1)?.replace("&amp;", "&")
-                            break
-                        }
-                    }
-                    found
-                }
-            } else {
-                null
-            }
-
-            completionHandler?.dispose()
-
-            if (iconUrl != null) {
-                downloadBitmap(iconUrl, currentJob)
-            } else {
-                null
-            }
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            Timber.d("Could not resolve Play Store icon for $packageName: ${e.message}")
-            null
-        } finally {
-            try {
-                connection?.disconnect()
-            } catch (e: Exception) {
-                Timber.w(e, "Error disconnecting HTTP connection")
-            }
-        }
-    }
-
-    private fun downloadBitmap(urlStr: String, parentJob: Job? = null): Bitmap? {
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                instanceFollowRedirects = true
-            }
-
-            val completionHandler = parentJob?.invokeOnCompletion {
-                try {
-                    conn?.disconnect()
-                } catch (e: Exception) {
-                    Timber.w(e, "Error disconnecting download connection")
-                }
-            }
-
-            val bitmap = if (conn.responseCode == HttpURLConnection.HTTP_OK) {
-                BufferedInputStream(conn.inputStream).use { stream ->
-                    val raw = BitmapFactory.decodeStream(stream)
-                    raw?.let { scaleBitmap(it, TARGET_ICON_SIZE_PX) }
-                }
-            } else {
-                null
-            }
-
-            completionHandler?.dispose()
-            bitmap
-        } catch (e: Exception) {
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            Timber.w(e, "Failed downloading bitmap from $urlStr")
-            null
-        } finally {
-            try {
-                conn?.disconnect()
-            } catch (e: Exception) {
-                Timber.w(e, "Error disconnecting download connection")
-            }
         }
     }
 
@@ -356,16 +254,9 @@ object AppIconResolver {
         }
     }
 
-    private fun scaleBitmap(bitmap: Bitmap, targetSize: Int): Bitmap {
-        if (bitmap.width == targetSize && bitmap.height == targetSize) {
-            return bitmap
-        }
-        return Bitmap.createScaledBitmap(bitmap, targetSize, targetSize, true)
-    }
-
     private fun saveBitmapToDisk(bitmap: Bitmap, file: File) {
+        val tempFile = File(file.parentFile, "${file.name}.${Thread.currentThread().id}.tmp")
         try {
-            val tempFile = File(file.parentFile, "${file.name}.tmp")
             FileOutputStream(tempFile).use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
@@ -376,12 +267,16 @@ object AppIconResolver {
                 tempFile.delete()
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Failed saving icon to disk for ${file.name}", e)
+            Timber.w(e, "Failed saving icon to disk for ${file.name}")
+        } finally {
+            if (tempFile.exists()) {
+                tempFile.delete()
+            }
         }
     }
 
-    private fun getDiskCacheFile(context: Context, packageName: String): File {
-        val dir = File(context.cacheDir, "app_icons")
+    private fun getDiskCacheFile(context: Context, packageName: String, isLocalMode: Boolean): File {
+        val dir = File(File(context.cacheDir, "app_icons"), resolveScopeSubdir(isLocalMode))
         if (!dir.exists()) {
             dir.mkdirs()
         }

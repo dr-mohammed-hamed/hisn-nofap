@@ -176,4 +176,27 @@ class AppInventoryAndZeroTrustTest {
         assertEquals(1800, reconstructed.dailyUsedSecondsToday)
         assertEquals("2026-11-29", reconstructed.dailyUsageDayKey)
     }
+
+    @Test
+    fun testInstalledAppDto_isBrowserSerializationAndDeserialization() {
+        val browserDto = InstalledAppDto(
+            packageName = "com.android.chrome",
+            appName = "Chrome",
+            updatedAt = 100L,
+            isBrowser = true
+        )
+        val browserMap = browserDto.toMap()
+        assertEquals(true, browserMap["isBrowser"])
+        assertTrue(InstalledAppDto.fromMap(browserMap).isBrowser)
+
+        val nonBrowserDto = InstalledAppDto(
+            packageName = "com.example.game",
+            appName = "Game",
+            updatedAt = 100L,
+            isBrowser = false
+        )
+        val nonBrowserMap = nonBrowserDto.toMap()
+        assertFalse(nonBrowserMap.containsKey("isBrowser"))
+        assertFalse(InstalledAppDto.fromMap(nonBrowserMap).isBrowser)
+    }
 }

@@ -2,7 +2,7 @@ package com.drmohammed.antiporn.ui.accountability
 
 import android.content.Context
 import android.os.SystemClock
-import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
+import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.apptimer.data.AppTimerActiveSessionStore
 import com.drmohammed.antiporn.apptimer.data.AppTimerRepository
 import com.drmohammed.antiporn.apptimer.time.AppTimerDateBoundaryHelper
@@ -163,38 +163,7 @@ class RemoteAppManagerDataLoader(
     fun parseAndSortInventory(
         inventoryDoc: DocumentSnapshot?,
         policy: DevicePolicyBundle
-    ): List<InstalledAppDto> {
-        val rawApps = (inventoryDoc?.get("apps") as? List<*>) ?: emptyList<Any?>()
-        val parsedApps = rawApps.mapNotNull { raw ->
-            @Suppress("UNCHECKED_CAST")
-            (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }
-        }.filter { it.packageName.isNotBlank() }.toMutableList()
-
-        val existingPackages = parsedApps.map { it.packageName }.toSet()
-        val extraPackages = (policy.customBlacklistPackages +
-            policy.customCurfewWhitelistPackages +
-            policy.curfewVpnBypassPackages +
-            policy.protectedAppPackages +
-            policy.customAiScanPackages +
-            policy.appTimerConfig.dailyLimitsMinutes.keys)
-            .filter { !existingPackages.contains(it) }
-
-        for (orphan in extraPackages) {
-            parsedApps.add(
-                InstalledAppDto(
-                    packageName = orphan,
-                    appName = orphan,
-                    isSuspended = policy.customBlacklistPackages.contains(orphan),
-                    isCurfewWhitelisted = policy.customCurfewWhitelistPackages.contains(orphan),
-                    isCurfewVpnBypassed = policy.curfewVpnBypassPackages.contains(orphan),
-                    isProtected = policy.protectedAppPackages.contains(orphan),
-                    isAiScanTarget = policy.customAiScanPackages.contains(orphan) || AiExemptionRegistry.isTarget(orphan)
-                )
-            )
-        }
-
-        return parsedApps.sortedWith(compareBy({ it.appName.lowercase() }, { it.packageName }))
-    }
+    ): List<InstalledAppDto> = parseAndSortInventoryDoc(inventoryDoc, policy)
 
     fun repairStuckApps(context: Context): Int = CurfewEnforcer.repairStuckSuspendedApps(context)
 
@@ -220,6 +189,31 @@ class RemoteAppManagerDataLoader(
 
     companion object {
         private const val TAG = "AntiPorn_AppMgrLoader"
+        private const val HISN_PACKAGE_NAME = "com.drmohammed.antiporn"
+
+        @VisibleForTesting
+        internal fun parseAndSortInventoryDoc(
+            inventoryDoc: DocumentSnapshot?,
+            @Suppress("UNUSED_PARAMETER") policy: DevicePolicyBundle
+        ): List<InstalledAppDto> {
+            val rawApps = (inventoryDoc?.get("apps") as? List<*>) ?: emptyList<Any?>()
+            return parseAndSortRawApps(rawApps)
+        }
+
+        @VisibleForTesting
+        internal fun parseAndSortRawApps(rawApps: List<*>): List<InstalledAppDto> {
+            val systemCritical = AppPolicyRegistry.getSystemCriticalPackages()
+            return rawApps.mapNotNull { raw ->
+                @Suppress("UNCHECKED_CAST")
+                (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }
+            }
+                .filter { app ->
+                    app.packageName.isNotBlank() &&
+                        app.packageName !in systemCritical &&
+                        app.packageName != HISN_PACKAGE_NAME
+                }
+                .sortedWith(compareBy({ it.appName.lowercase() }, { it.packageName }))
+        }
 
         internal fun resolveRemoteCurfewTargetPackages(
             apps: List<InstalledAppDto>,

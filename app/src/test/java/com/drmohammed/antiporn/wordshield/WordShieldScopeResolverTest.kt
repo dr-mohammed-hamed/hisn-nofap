@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.wordshield
 
 import android.content.Context
 import android.content.ContextWrapper
+import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
@@ -151,5 +152,62 @@ class WordShieldScopeResolverTest {
         val fromMap = WordShieldConfig.fromMap(original.toMap())
         assertEquals(listOf(CUSTOM_APP), fromMap.targetPackages)
         assertEquals(listOf(TELEGRAM), fromMap.excludedPackages)
+    }
+
+    @Test
+    fun detectBrowsersFromInventory_detectsFlaggedAndKnownBrowsers() {
+        val inventory = listOf(
+            InstalledAppDto(packageName = "com.custom.browser", appName = "Custom", isBrowser = true),
+            InstalledAppDto(packageName = "com.brave.browser", appName = "Brave", isBrowser = false),
+            InstalledAppDto(packageName = YOUTUBE, appName = "YouTube", isBrowser = false),
+            InstalledAppDto(packageName = CALCULATOR, appName = "Calculator", isBrowser = false)
+        )
+
+        val detected = WordShieldScopeResolver.detectBrowsersFromInventory(inventory)
+        assertEquals(setOf("com.custom.browser", "com.brave.browser"), detected)
+    }
+
+    @Test
+    fun getRemoteDefaultSmartPackages_andEffectiveSelected_combineDefaultsAndRemoteBrowsers() {
+        val remoteBrowsers = setOf("com.brave.browser", "com.custom.browser")
+        val defaults = WordShieldScopeResolver.getRemoteDefaultSmartPackages(remoteBrowsers)
+        assertTrue("com.brave.browser" in defaults)
+        assertTrue("com.custom.browser" in defaults)
+        assertTrue(YOUTUBE in defaults)
+
+        val config = WordShieldConfig(
+            targetPackages = listOf(CUSTOM_APP),
+            excludedPackages = listOf(TELEGRAM)
+        )
+        val effective = WordShieldScopeResolver.getEffectiveSelectedPackagesForRemote(config, remoteBrowsers)
+        assertTrue("com.brave.browser" in effective)
+        assertTrue("com.custom.browser" in effective)
+        assertTrue(CUSTOM_APP in effective)
+        assertFalse(TELEGRAM in effective)
+    }
+
+    @Test
+    fun computeUpdatedScopeConfig_preservesUninstalledDefaultsAndNonVisibleEntries() {
+        val remoteBrowsers = setOf(CHROME)
+        val resolvedDefaults = WordShieldScopeResolver.getRemoteDefaultSmartPackages(remoteBrowsers)
+        // Notice: com.reddit.frontpage is in DEFAULT_SMART_SCOPE_PACKAGES but NOT in visiblePool (uninstalled on ward)
+        val visiblePool = setOf(CHROME, YOUTUBE, TELEGRAM, CUSTOM_APP, CALCULATOR)
+        val current = WordShieldConfig(
+            targetPackages = listOf("com.uninstalled.legacy.target"),
+            excludedPackages = listOf(TELEGRAM, "com.uninstalled.legacy.excluded")
+        )
+
+        // User unchecks YOUTUBE, re-checks TELEGRAM, and checks CUSTOM_APP
+        val selectedVisible = setOf(CHROME, TELEGRAM, CUSTOM_APP)
+        val updated = WordShieldScopeResolver.computeUpdatedScopeConfig(
+            current = current,
+            selectedVisible = selectedVisible,
+            visiblePool = visiblePool,
+            resolvedDefaults = resolvedDefaults
+        )
+
+        assertEquals(listOf(CUSTOM_APP, "com.uninstalled.legacy.target"), updated.targetPackages)
+        assertEquals(listOf(YOUTUBE, "com.uninstalled.legacy.excluded"), updated.excludedPackages)
+        assertFalse("com.reddit.frontpage" in updated.excludedPackages)
     }
 }

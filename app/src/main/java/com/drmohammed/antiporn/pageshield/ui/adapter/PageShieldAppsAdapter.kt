@@ -18,7 +18,8 @@ class PageShieldAppsAdapter(
     private val onToggleExpand: (packageName: String) -> Unit,
     private val onPageToggled: (packageName: String, pageId: String, isChecked: Boolean) -> Unit,
     private val onReactionChanged: (packageName: String, reaction: PageShieldReaction) -> Unit,
-    private val onFreezeDurationChanged: (packageName: String, minutes: Int) -> Unit
+    private val onFreezeDurationChanged: (packageName: String, minutes: Int) -> Unit,
+    private val isLocalMode: Boolean = true
 ) : RecyclerView.Adapter<PageShieldAppsAdapter.AppViewHolder>() {
 
     private var apps: List<ProtectedAppDefinition> = emptyList()
@@ -106,7 +107,7 @@ class PageShieldAppsAdapter(
                 imageView = binding.ivAppIcon,
                 packageName = packageName,
                 appName = context.getString(appDef.appNameResId),
-                isLocalMode = true
+                isLocalMode = isLocalMode
             )
             binding.tvAppName.setText(appDef.appNameResId)
 

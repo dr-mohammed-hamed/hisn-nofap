@@ -16,7 +16,6 @@ import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
-import com.drmohammed.antiporn.data.repository.AppInventoryManager
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.google.firebase.firestore.ListenerRegistration
@@ -44,7 +43,6 @@ class RemoteAppManagerViewModel(
     application: Application,
     private val policyRepository: PolicyRepository,
     private val accountabilityRepository: AccountabilityRepository,
-    private val appInventoryManager: AppInventoryManager,
     private val approvalRepository: ApprovalRepository,
     private val appTimerRepository: AppTimerRepository,
     private val aggregator: ManagedAppStateAggregator,

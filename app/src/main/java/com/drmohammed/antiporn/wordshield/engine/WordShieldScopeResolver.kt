@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.wordshield.engine
 import android.content.Context
 import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
 import com.drmohammed.antiporn.banking.BankingAppRegistry
+import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
 
@@ -32,6 +33,73 @@ object WordShieldScopeResolver {
         "com.instagram.barcelona",
         "com.discord"
     )
+
+    val KNOWN_BROWSER_PACKAGES: Set<String> = setOf(
+        "com.android.chrome",
+        "com.chrome.beta",
+        "com.chrome.dev",
+        "com.chrome.canary",
+        "com.microsoft.emmx",
+        "org.mozilla.firefox",
+        "org.mozilla.focus",
+        "org.mozilla.klar",
+        "com.brave.browser",
+        "com.opera.browser",
+        "com.opera.mini.native",
+        "com.opera.gx",
+        "com.sec.android.app.sbrowser",
+        "com.duckduckgo.mobile.android",
+        "com.vivaldi.browser",
+        "com.kiwibrowser.browser",
+        "com.UCMobile.intl",
+        "com.mi.globalbrowser",
+        "com.huawei.browser",
+        "mark.via.gp",
+        "com.transsion.phoenix",
+        "com.alohamobile.browser",
+        "org.torproject.torbrowser",
+        "com.yandex.browser",
+        "com.ecosia.android",
+        "com.amazon.cloud9"
+    )
+
+    fun detectBrowsersFromInventory(apps: List<InstalledAppDto>): Set<String> =
+        apps.asSequence()
+            .filter { it.packageName.isNotBlank() && (it.isBrowser || it.packageName in KNOWN_BROWSER_PACKAGES) }
+            .map { it.packageName }
+            .toSet()
+
+    fun getRemoteDefaultSmartPackages(remoteBrowsers: Set<String>): Set<String> =
+        DEFAULT_SMART_SCOPE_PACKAGES + remoteBrowsers
+
+    fun getEffectiveSelectedPackagesForRemote(
+        config: WordShieldConfig,
+        remoteBrowsers: Set<String>
+    ): Set<String> {
+        val defaults = getRemoteDefaultSmartPackages(remoteBrowsers)
+        return (defaults + config.targetPackages) - config.excludedPackages.toSet()
+    }
+
+    fun computeUpdatedScopeConfig(
+        current: WordShieldConfig,
+        selectedVisible: Set<String>,
+        visiblePool: Set<String>,
+        resolvedDefaults: Set<String>
+    ): WordShieldConfig {
+        val visibleSelected = selectedVisible intersect visiblePool
+        val visibleDefaults = resolvedDefaults intersect visiblePool
+
+        val preservedTargets = current.targetPackages.filter { it !in visiblePool }
+        val preservedExcluded = current.excludedPackages.filter { it !in visiblePool }
+
+        val updatedTargets = (preservedTargets + (visibleSelected - visibleDefaults)).distinct().sorted()
+        val updatedExcluded = (preservedExcluded + (visibleDefaults - visibleSelected)).distinct().sorted()
+
+        return current.copy(
+            targetPackages = updatedTargets,
+            excludedPackages = updatedExcluded
+        ).normalized()
+    }
 
     fun getDefaultSmartPackages(context: Context?): Set<String> {
         val browsers = if (context != null) InstalledBrowsersCache.getInstalledBrowsers(context) else emptySet()

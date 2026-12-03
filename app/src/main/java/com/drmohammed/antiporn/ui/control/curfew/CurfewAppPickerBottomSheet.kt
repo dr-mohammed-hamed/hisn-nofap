@@ -5,30 +5,19 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.annotation.VisibleForTesting
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
-import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
-import com.drmohammed.antiporn.curfew.CurfewAppResolver
-import com.drmohammed.antiporn.curfew.CurfewConfig
-import com.drmohammed.antiporn.data.model.InstalledAppDto
-import com.drmohammed.antiporn.data.repository.AppInventoryManager
 import com.drmohammed.antiporn.databinding.BottomSheetCurfewAppPickerBinding
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
-import com.drmohammed.antiporn.shields.AppSuspensionShield
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -54,6 +43,8 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
     private var isAppsLoaded = false
     private var savedRunPackages: Set<String>? = null
     private var savedNetPackages: Set<String>? = null
+    private var hiddenInitialRunPackages: Set<String> = emptySet()
+    private var hiddenInitialVpnBypass: Set<String> = emptySet()
     private var savedSearchQuery: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -175,109 +166,39 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
 
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val criticalPackages = CurfewAppResolver.resolveCoreSystemCriticalPackages(appContext)
-                val list = mutableListOf<CurfewAppItem>()
-
-                if (!isRemote) {
-                    // Local Mode
-                    val installed = AppInventoryManager.getInstance(appContext).getInstalledApps()
-                    val seenPackages = mutableSetOf<String>()
-                    for (app in installed) {
-                        val pkg = app.packageName
-                        if (isPackageRestricted(pkg, appContext.packageName, criticalPackages, customBlacklist)) continue
-                        seenPackages.add(pkg)
-
-                        val isRun = initialWhitelist.contains(pkg)
-                        val isNet = isRun && initialVpnBypass.contains(pkg)
-
-                        list.add(
-                            CurfewAppItem(
-                                packageName = pkg,
-                                appName = app.appName.ifBlank { pkg },
-                                isRunAllowed = isRun,
-                                isNetAllowed = isNet
-                            )
-                        )
-                    }
-
-                    // Append any previously saved packages not returned by getInstalledApps()
-                    list.addAll(
-                        buildOrphanedItems(
-                            initialWhitelist = initialWhitelist,
-                            initialVpnBypass = initialVpnBypass,
-                            seenPackages = seenPackages,
-                            isRestricted = { pkg ->
-                                isPackageRestricted(pkg, appContext.packageName, criticalPackages, customBlacklist)
-                            }
-                        )
-                    )
-                } else if (wardId.isBlank()) {
+                if (isRemote && wardId.isBlank()) {
                     Timber.tag(TAG).w("Refusing remote curfew app load: blank wardId")
                     withContext(Dispatchers.Main) {
                         if (isAdded) dismissAllowingStateLoss()
                     }
                     return@launch
-                } else {
-                    // Remote Mode (Guardian inspecting Ward)
-                    val firestore = FirebaseFirestore.getInstance()
-                    var inventoryDoc: DocumentSnapshot? = null
-                    try {
-                        inventoryDoc = firestore.collection("inventories").document(wardId).get().await()
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        try {
-                            inventoryDoc = firestore.collection("inventories").document(wardId).get(Source.CACHE).await()
-                        } catch (cacheEx: Exception) {
-                            if (cacheEx is CancellationException) throw cacheEx
-                            Timber.tag(TAG).w(cacheEx, "Failed to fetch ward inventory from cache")
-                        }
-                    }
-
-                    @Suppress("UNCHECKED_CAST")
-                    val rawApps = (inventoryDoc?.get("apps") as? List<*>) ?: emptyList<Any?>()
-                    val parsedApps = rawApps.mapNotNull { raw ->
-                        @Suppress("UNCHECKED_CAST")
-                        (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }
-                    }.filter { it.packageName.isNotBlank() }
-
-                    val seenPackages = mutableSetOf<String>()
-                    for (app in parsedApps) {
-                        val pkg = app.packageName
-                        if (isPackageRestricted(pkg, appContext.packageName, criticalPackages, customBlacklist)) continue
-                        seenPackages.add(pkg)
-
-                        val isRun = initialWhitelist.contains(pkg)
-                        val isNet = isRun && initialVpnBypass.contains(pkg)
-
-                        list.add(
-                            CurfewAppItem(
-                                packageName = pkg,
-                                appName = app.appName.ifBlank { pkg },
-                                isRunAllowed = isRun,
-                                isNetAllowed = isNet
-                            )
-                        )
-                    }
-
-                    // Append any orphaned whitelisted apps not in inventory
-                    list.addAll(
-                        buildOrphanedItems(
-                            initialWhitelist = initialWhitelist,
-                            initialVpnBypass = initialVpnBypass,
-                            seenPackages = seenPackages,
-                            isRestricted = { pkg ->
-                                isPackageRestricted(pkg, appContext.packageName, criticalPackages, customBlacklist)
-                            }
-                        )
-                    )
                 }
 
-                list.sortBy { it.appName.lowercase() }
+                val result = if (!isRemote) {
+                    CurfewPickerDataHelper.loadLocalApps(
+                        appContext = appContext,
+                        initialWhitelist = initialWhitelist,
+                        initialVpnBypass = initialVpnBypass,
+                        customBlacklist = customBlacklist,
+                        isBlockMode = isBlockMode
+                    )
+                } else {
+                    CurfewPickerDataHelper.loadRemoteApps(
+                        appContext = appContext,
+                        wardId = wardId,
+                        initialWhitelist = initialWhitelist,
+                        initialVpnBypass = initialVpnBypass,
+                        customBlacklist = customBlacklist,
+                        isBlockMode = isBlockMode
+                    )
+                }
 
                 withContext(Dispatchers.Main) {
                     if (_binding != null) {
                         allApps.clear()
-                        allApps.addAll(list)
+                        allApps.addAll(result.visibleItems)
+                        hiddenInitialRunPackages = result.hiddenRunPackages
+                        hiddenInitialVpnBypass = result.hiddenNetPackages
                         isAppsLoaded = true
                         binding.btnConfirmSelection.isEnabled = true
                         binding.btnConfirmSelection.alpha = 1.0f
@@ -293,22 +214,6 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
                 }
             }
         }
-    }
-
-    private fun isPackageRestricted(
-        pkg: String,
-        selfPackageName: String,
-        criticalPackages: Set<String>,
-        customBlacklist: Set<String>
-    ): Boolean {
-        if (pkg.isBlank()) return true
-        if (pkg == selfPackageName) return true
-        if (criticalPackages.contains(pkg)) return true
-        if (AppPolicyRegistry.isImmune(pkg)) return true
-        if (customBlacklist.contains(pkg)) return true
-        if (CurfewConfig.KNOWN_APP_STORES.contains(pkg)) return true
-        if (CurfewConfig.CURFEW_SEARCH_APPS.contains(pkg)) return true
-        return false
     }
 
     private fun filterApps(query: String) {
@@ -340,12 +245,13 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
 
     private fun confirmSelection() {
         if (!isAppsLoaded) return
+        binding.btnConfirmSelection.isEnabled = false
         val pickerMode = FortressAppMode.fromWire(arguments?.getString(ARG_PICKER_MODE))
         val isBlockMode = pickerMode == FortressAppMode.BLOCK_LIST
         val allowNetSelection = !isBlockMode && (arguments?.getBoolean(ARG_ALLOW_NET_SELECTION, true) ?: true)
-        val selected = allApps.filter { it.isRunAllowed }.map { it.packageName }.toSet()
+        val selected = allApps.filter { it.isRunAllowed }.map { it.packageName }.toSet() + hiddenInitialRunPackages
         val newVpnBypass = if (allowNetSelection) {
-            allApps.filter { it.isRunAllowed && it.isNetAllowed }.map { it.packageName }.toSet()
+            allApps.filter { it.isRunAllowed && it.isNetAllowed }.map { it.packageName }.toSet() + hiddenInitialVpnBypass
         } else {
             emptySet()
         }
@@ -369,11 +275,11 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
             outState.putBoolean(KEY_STATE_LOADED, true)
             outState.putStringArrayList(
                 KEY_SAVED_RUN,
-                ArrayList(allApps.filter { it.isRunAllowed }.map { it.packageName })
+                ArrayList(allApps.filter { it.isRunAllowed }.map { it.packageName } + hiddenInitialRunPackages)
             )
             outState.putStringArrayList(
                 KEY_SAVED_NET,
-                ArrayList(allApps.filter { it.isRunAllowed && it.isNetAllowed }.map { it.packageName })
+                ArrayList(allApps.filter { it.isRunAllowed && it.isNetAllowed }.map { it.packageName } + hiddenInitialVpnBypass)
             )
         } else if (savedRunPackages != null) {
             outState.putBoolean(KEY_STATE_LOADED, true)
@@ -410,31 +316,6 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
         private const val KEY_STATE_LOADED = "state_apps_loaded"
         private const val KEY_SAVED_RUN = "state_saved_run_packages"
         private const val KEY_SAVED_NET = "state_saved_net_packages"
-
-        @VisibleForTesting
-        internal fun buildOrphanedItems(
-            initialWhitelist: Set<String>,
-            initialVpnBypass: Set<String>,
-            seenPackages: Set<String>,
-            isRestricted: (String) -> Boolean
-        ): List<CurfewAppItem> {
-            val extraPackages = (initialWhitelist + initialVpnBypass) - seenPackages
-            val result = mutableListOf<CurfewAppItem>()
-            for (orphan in extraPackages) {
-                if (isRestricted(orphan)) continue
-                val isRun = initialWhitelist.contains(orphan)
-                val isNet = isRun && initialVpnBypass.contains(orphan)
-                result.add(
-                    CurfewAppItem(
-                        packageName = orphan,
-                        appName = orphan,
-                        isRunAllowed = isRun,
-                        isNetAllowed = isNet
-                    )
-                )
-            }
-            return result
-        }
 
         fun newInstance(
             isRemote: Boolean,

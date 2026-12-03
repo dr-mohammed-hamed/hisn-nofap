@@ -73,7 +73,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         }
 
         setupToolbar(isRemote)
-        setupRecyclerView()
+        setupRecyclerView(isLocalMode = !isRemote)
         setupListeners()
         observeUiState()
 
@@ -124,7 +124,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupRecyclerView() {
+    private fun setupRecyclerView(isLocalMode: Boolean) {
         appsAdapter = PageShieldAppsAdapter(
             onToggleExpand = { packageName ->
                 viewModel.toggleAppExpanded(packageName)
@@ -137,7 +137,8 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             },
             onFreezeDurationChanged = { packageName, minutes ->
                 viewModel.setFreezeDurationMinutes(packageName, minutes)
-            }
+            },
+            isLocalMode = isLocalMode
         )
         binding.rvProtectedApps.layoutManager = LinearLayoutManager(this)
         binding.rvProtectedApps.adapter = appsAdapter

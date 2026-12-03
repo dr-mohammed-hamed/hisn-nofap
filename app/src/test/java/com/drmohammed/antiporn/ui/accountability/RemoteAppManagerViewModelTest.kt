@@ -272,4 +272,29 @@ class RemoteAppManagerViewModelTest {
         val blockTargets = RemoteAppManagerDataLoader.resolveRemoteCurfewTargetPackages(apps, blockPolicy)
         assertEquals(setOf("com.blocked", "com.curfew.black"), blockTargets)
     }
+
+    @Test
+    fun `parseAndSortInventory never synthesizes orphan rows for uninstalled policy packages and filters critical apps`() {
+        val policyWithUninstalledRefs = DevicePolicyBundle.defaultPolicy().copy(
+            customBlacklistPackages = setOf("com.uninstalled.blacklisted"),
+            customCurfewWhitelistPackages = setOf("com.uninstalled.whitelisted"),
+            curfewVpnBypassPackages = setOf("com.uninstalled.vpnbypass"),
+            protectedAppPackages = setOf("com.uninstalled.protected"),
+            customAiScanPackages = setOf("com.uninstalled.aiscan"),
+            appTimerConfig = AppTimerConfig(dailyLimitsMinutes = mapOf("com.uninstalled.timed" to 30))
+        )
+
+        val emptyDocResult = RemoteAppManagerDataLoader.parseAndSortInventoryDoc(null, policyWithUninstalledRefs)
+        assertTrue("Expected no synthesized orphan rows when inventoryDoc is null", emptyDocResult.isEmpty())
+
+        val rawApps = listOf(
+            mapOf("packageName" to "com.whatsapp", "appName" to "WhatsApp"),
+            mapOf("packageName" to "com.drmohammed.antiporn", "appName" to "Hisn"),
+            mapOf("packageName" to "com.android.settings", "appName" to "Settings"),
+            mapOf("packageName" to "com.android.systemui", "appName" to "System UI"),
+            mapOf("packageName" to "", "appName" to "Blank")
+        )
+        val parsed = RemoteAppManagerDataLoader.parseAndSortRawApps(rawApps)
+        assertEquals(listOf("com.whatsapp"), parsed.map { it.packageName })
+    }
 }

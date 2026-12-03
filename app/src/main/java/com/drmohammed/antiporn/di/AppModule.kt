@@ -130,7 +130,7 @@ val appModule = module {
     viewModel { WebFilterViewModel(androidApplication(), get(), get()) }
     viewModel { DnsPickerValidationViewModel() }
     viewModel { AccountabilityViewModel(androidApplication(), get(), get(), get(), get()) }
-    viewModel { RemoteAppManagerViewModel(androidApplication(), get(), get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { RemoteAppManagerViewModel(androidApplication(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { GuardianControlViewModel(androidApplication(), get(), get(), get()) }
     viewModel { GuardianSelfControlSettingsViewModel(androidApplication(), get()) }
     viewModel { GuardianApprovalsHubViewModel(androidApplication(), get(), get(), get(), get()) }

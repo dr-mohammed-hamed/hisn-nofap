@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResul
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
@@ -20,6 +21,8 @@ import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
 import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -31,6 +34,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -58,7 +62,8 @@ data class WordShieldSettingsUiState(
     val canWriteSecureSettings: Boolean = false,
     val wardHasAccessibilityService: Boolean? = null,
     val wardCanWriteSecureSettings: Boolean? = null,
-    val lastReconcileResult: AccessibilityReconcileResult? = null
+    val lastReconcileResult: AccessibilityReconcileResult? = null,
+    val remoteDetectedBrowsers: Set<String> = emptySet()
 )
 
 class WordShieldSettingsViewModel(
@@ -123,8 +128,41 @@ class WordShieldSettingsViewModel(
             )
         }
 
-        if (!isRemote) {
+        if (isRemote && !wardId.isNullOrBlank()) {
+            loadRemoteDetectedBrowsers(wardId)
+        } else if (!isRemote) {
             refreshEngineStatus()
+        }
+    }
+
+    private fun loadRemoteDetectedBrowsers(wardId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val firestore = FirebaseFirestore.getInstance()
+                val doc = try {
+                    firestore.collection("inventories").document(wardId).get().await()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Timber.tag(TAG).w(e, "Network fetch failed for ward inventory (%s), trying cache", wardId)
+                    try {
+                        firestore.collection("inventories").document(wardId).get(Source.CACHE).await()
+                    } catch (cacheEx: Exception) {
+                        if (cacheEx is CancellationException) throw cacheEx
+                        Timber.tag(TAG).w(cacheEx, "Cache fetch failed for ward inventory (%s)", wardId)
+                        null
+                    }
+                }
+                val rawApps = (doc?.get("apps") as? List<*>) ?: emptyList<Any?>()
+                val parsedApps = rawApps.mapNotNull { raw ->
+                    @Suppress("UNCHECKED_CAST")
+                    (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }
+                }.filter { it.packageName.isNotBlank() }
+                val browsers = WordShieldScopeResolver.detectBrowsersFromInventory(parsedApps)
+                _uiState.update { it.copy(remoteDetectedBrowsers = browsers) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).w(e, "Failed loading remote inventory browsers for wardId=%s", wardId)
+            }
         }
     }
 
@@ -143,28 +181,21 @@ class WordShieldSettingsViewModel(
     }
 
     fun setMasterEnabled(enabled: Boolean) {
-        _uiState.update {
-            it.copy(config = it.config.copy(isEnabled = enabled))
-        }
+        _uiState.update { it.copy(config = it.config.copy(isEnabled = enabled)) }
     }
 
     fun addWords(rawInput: String) {
         if (rawInput.isBlank()) return
-        val parsed = rawInput.split('\n', '\r', ',', '،')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
+        val parsed = rawInput.split('\n', '\r', ',', '،').map { it.trim() }.filter { it.isNotEmpty() }
         if (parsed.isEmpty()) return
-
         _uiState.update { current ->
-            val combined = current.config.blockedWords + parsed
-            current.copy(config = current.config.copy(blockedWords = combined).normalized())
+            current.copy(config = current.config.copy(blockedWords = current.config.blockedWords + parsed).normalized())
         }
     }
 
     fun removeWord(word: String) {
         _uiState.update { current ->
-            val updated = current.config.blockedWords.filterNot { it == word }
-            current.copy(config = current.config.copy(blockedWords = updated))
+            current.copy(config = current.config.copy(blockedWords = current.config.blockedWords.filterNot { it == word }))
         }
     }
 
@@ -173,47 +204,61 @@ class WordShieldSettingsViewModel(
     }
 
     fun setReaction(reaction: WordShieldReaction) {
-        _uiState.update { current ->
-            current.copy(config = current.config.copy(reaction = reaction))
-        }
+        _uiState.update { it.copy(config = it.config.copy(reaction = reaction)) }
     }
 
     fun setFreezeDurationMinutes(minutes: Int) {
         val coerced = minutes.coerceIn(WordShieldConfig.MIN_FREEZE_MINUTES, WordShieldConfig.MAX_FREEZE_MINUTES)
-        _uiState.update { current ->
-            current.copy(config = current.config.copy(freezeDurationMinutes = coerced))
-        }
+        _uiState.update { it.copy(config = it.config.copy(freezeDurationMinutes = coerced)) }
     }
 
     fun setTargetFortressId(fortressId: String?) {
         val clean = fortressId?.trim()?.takeIf { it.isNotEmpty() }
-        _uiState.update { current ->
-            current.copy(config = current.config.copy(targetFortressId = clean))
-        }
+        _uiState.update { it.copy(config = it.config.copy(targetFortressId = clean)) }
     }
 
     fun setScopeMode(mode: WordShieldScopeMode) {
-        _uiState.update { current ->
-            current.copy(config = current.config.copy(scopeMode = mode))
-        }
+        _uiState.update { it.copy(config = it.config.copy(scopeMode = mode)) }
     }
 
-    fun updateSelectedApps(finalSelected: Set<String>) {
-        val defaults = WordShieldScopeResolver.getDefaultSmartPackages(getApplication())
-        val newTargets = (finalSelected - defaults).sorted()
-        val newExcluded = (defaults - finalSelected).sorted()
+    fun updateSelectedApps(
+        finalSelected: Set<String>,
+        visiblePackages: Set<String>? = null,
+        resolvedRemoteBrowsers: Set<String>? = null
+    ) {
         _uiState.update { current ->
+            val effectiveBrowsers = if (current.isRemote) resolvedRemoteBrowsers ?: current.remoteDetectedBrowsers else emptySet()
+            val resolvedDefaults = if (current.isRemote) {
+                WordShieldScopeResolver.getRemoteDefaultSmartPackages(effectiveBrowsers)
+            } else {
+                WordShieldScopeResolver.getDefaultSmartPackages(getApplication())
+            }
+            val visiblePool = visiblePackages
+                ?: (resolvedDefaults + finalSelected + current.config.targetPackages + current.config.excludedPackages)
+            val updatedConfig = WordShieldScopeResolver.computeUpdatedScopeConfig(
+                current = current.config,
+                selectedVisible = finalSelected,
+                visiblePool = visiblePool,
+                resolvedDefaults = resolvedDefaults
+            )
             current.copy(
-                config = current.config.copy(
-                    targetPackages = newTargets,
-                    excludedPackages = newExcluded
-                ).normalized()
+                config = updatedConfig,
+                remoteDetectedBrowsers = if (current.isRemote && resolvedRemoteBrowsers != null) resolvedRemoteBrowsers else current.remoteDetectedBrowsers
             )
         }
     }
 
-    fun getEffectiveSelectedPackages(): Set<String> =
-        WordShieldScopeResolver.getEffectiveSelectedPackages(getApplication(), _uiState.value.config)
+    fun getEffectiveSelectedPackages(): Set<String> {
+        val state = _uiState.value
+        return if (state.isRemote) {
+            WordShieldScopeResolver.getEffectiveSelectedPackagesForRemote(
+                config = state.config,
+                remoteBrowsers = state.remoteDetectedBrowsers
+            )
+        } else {
+            WordShieldScopeResolver.getEffectiveSelectedPackages(getApplication(), state.config)
+        }
+    }
 
     fun shouldPromptMasterActivation(): Boolean {
         val initial = initialConfig ?: return false

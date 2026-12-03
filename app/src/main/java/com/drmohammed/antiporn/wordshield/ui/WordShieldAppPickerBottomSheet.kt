@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
@@ -21,6 +22,7 @@ import com.drmohammed.antiporn.databinding.ItemWaqfaAppPickerBinding
 import com.drmohammed.antiporn.ui.accountability.AppIconResolver
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
+import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -49,6 +51,8 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
     private val filteredApps = mutableListOf<AppItem>()
     private lateinit var adapter: AppPickerAdapter
     private var currentSavedSelections: Set<String>? = null
+    private var isAppsLoaded = false
+    private var resolvedRemoteBrowsers: Set<String>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,12 +63,14 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        val selected = if (allApps.isNotEmpty()) {
-            allApps.filter { it.isSelected }.map { it.packageName }
+        if (isAppsLoaded) {
+            val selected = allApps.filter { it.isSelected }.map { it.packageName }
+            outState.putStringArrayList(KEY_CURRENT_SELECTIONS, ArrayList(selected))
         } else {
-            currentSavedSelections?.toList().orEmpty()
+            currentSavedSelections?.let {
+                outState.putStringArrayList(KEY_CURRENT_SELECTIONS, ArrayList(it))
+            }
         }
-        outState.putStringArrayList(KEY_CURRENT_SELECTIONS, ArrayList(selected))
     }
 
     override fun onCreateView(
@@ -104,9 +110,16 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
         binding.btnConfirmSelection.setOnClickListener {
             binding.btnConfirmSelection.isEnabled = false
             val selected = allApps.filter { it.isSelected }.map { it.packageName }
+            val visible = allApps.map { it.packageName }
             parentFragmentManager.setFragmentResult(
                 REQUEST_KEY,
-                Bundle().apply { putStringArrayList(RESULT_TARGETS, ArrayList(selected)) }
+                Bundle().apply {
+                    putStringArrayList(RESULT_TARGETS, ArrayList(selected))
+                    putStringArrayList(RESULT_VISIBLE_PACKAGES, ArrayList(visible))
+                    resolvedRemoteBrowsers?.let { browsers ->
+                        putStringArrayList(RESULT_RESOLVED_BROWSERS, ArrayList(browsers))
+                    }
+                }
             )
             dismiss()
         }
@@ -124,10 +137,17 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
 
         viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val list = if (isRemote) {
+                if (isRemote && wardId.isBlank()) {
+                    Timber.tag(TAG).w("Refusing remote WordShield app load: blank wardId")
+                    withContext(Dispatchers.Main) {
+                        if (isAdded) dismissAllowingStateLoss()
+                    }
+                    return@launch
+                }
+                val (list, loadedBrowsers) = if (isRemote) {
                     loadRemoteApps(appContext, wardId, initialSelected)
                 } else {
-                    loadLocalApps(appContext, initialSelected)
+                    loadLocalApps(appContext, initialSelected) to null
                 }
                 list.sortWith(
                     compareByDescending<AppItem> { it.isSelected }
@@ -135,6 +155,8 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
                 )
                 withContext(Dispatchers.Main) {
                     if (_binding != null) {
+                        isAppsLoaded = true
+                        resolvedRemoteBrowsers = loadedBrowsers
                         allApps.clear()
                         allApps.addAll(list)
                         filterApps(binding.etSearchApp.text?.toString().orEmpty())
@@ -159,10 +181,10 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
         val intent = Intent(Intent.ACTION_MAIN, null).apply { addCategory(Intent.CATEGORY_LAUNCHER) }
         for (info in pm.queryIntentActivities(intent, 0)) {
             val pkg = info.activityInfo?.packageName ?: continue
-            if (!seen.add(pkg) || isExcludedPackage(appContext, pkg)) continue
-            list.add(AppItem(pkg, info.loadLabel(pm).toString(), pkg in initialSelected))
+            if (!seen.add(pkg) || isExcludedPackage(appContext, pkg, isRemote = false)) continue
+            val label = info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+            list.add(AppItem(pkg, label, pkg in initialSelected))
         }
-        appendOrphans(appContext, list, seen, initialSelected)
         return list
     }
 
@@ -170,68 +192,74 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
         appContext: Context,
         wardId: String,
         initialSelected: Set<String>
-    ): MutableList<AppItem> {
+    ): Pair<MutableList<AppItem>, Set<String>?> {
         val list = mutableListOf<AppItem>()
         val seen = mutableSetOf<String>()
+        var loadedBrowsers: Set<String>? = null
         if (wardId.isNotBlank()) {
             val firestore = FirebaseFirestore.getInstance()
             val doc: DocumentSnapshot? = try {
                 firestore.collection("inventories").document(wardId).get().await()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
+                Timber.tag(TAG).w(e, "Network fetch failed for ward inventory (%s), trying cache", wardId)
                 try {
                     firestore.collection("inventories").document(wardId).get(Source.CACHE).await()
                 } catch (cacheEx: Exception) {
                     if (cacheEx is CancellationException) throw cacheEx
+                    Timber.tag(TAG).w(cacheEx, "Cache fetch failed for ward inventory (%s)", wardId)
                     null
                 }
             }
-            val rawApps = (doc?.get("apps") as? List<*>) ?: emptyList<Any?>()
-            rawApps.mapNotNull { raw ->
-                @Suppress("UNCHECKED_CAST")
-                (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }
-            }.filter { it.packageName.isNotBlank() }.forEach { app ->
-                val pkg = app.packageName
-                if (seen.add(pkg) && !isExcludedPackage(appContext, pkg)) {
-                    list.add(AppItem(pkg, app.appName.ifBlank { pkg }, pkg in initialSelected))
+            if (doc != null) {
+                val rawApps = (doc.get("apps") as? List<*>) ?: emptyList<Any?>()
+                val parsedApps = rawApps.mapNotNull { raw ->
+                    @Suppress("UNCHECKED_CAST")
+                    (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }
+                }.filter { it.packageName.isNotBlank() }
+
+                val detectedBrowsers = WordShieldScopeResolver.detectBrowsersFromInventory(parsedApps)
+                loadedBrowsers = detectedBrowsers
+
+                val hasScopeConfigArgs = arguments?.containsKey(ARG_TARGET_PACKAGES) == true &&
+                    arguments?.containsKey(ARG_EXCLUDED_PACKAGES) == true
+                val effectiveSelected = currentSavedSelections ?: if (hasScopeConfigArgs) {
+                    val targets = arguments?.getStringArrayList(ARG_TARGET_PACKAGES)?.toSet().orEmpty()
+                    val excluded = arguments?.getStringArrayList(ARG_EXCLUDED_PACKAGES)?.toSet().orEmpty()
+                    val remoteDefaults = WordShieldScopeResolver.getRemoteDefaultSmartPackages(detectedBrowsers)
+                    (remoteDefaults + targets) - excluded
+                } else {
+                    initialSelected + detectedBrowsers
+                }
+
+                parsedApps.forEach { app ->
+                    val pkg = app.packageName
+                    if (seen.add(pkg) && !isExcludedPackage(appContext, pkg, isRemote = true)) {
+                        list.add(AppItem(pkg, app.appName.ifBlank { pkg }, pkg in effectiveSelected))
+                    }
                 }
             }
         }
-        appendOrphans(appContext, list, seen, initialSelected)
-        return list
+        return list to loadedBrowsers
     }
 
-    private fun appendOrphans(
-        appContext: Context,
-        list: MutableList<AppItem>,
-        seen: MutableSet<String>,
-        initialSelected: Set<String>
-    ) {
-        for (pkg in initialSelected) {
-            if (seen.add(pkg) && !isExcludedPackage(appContext, pkg)) {
-                list.add(AppItem(pkg, pkg, isSelected = true))
-            }
-        }
-    }
-
-    private fun isExcludedPackage(appContext: Context, pkg: String): Boolean {
+    private fun isExcludedPackage(appContext: Context, pkg: String, isRemote: Boolean): Boolean {
         if (pkg.isBlank() || pkg == appContext.packageName) return true
         if (pkg == "com.android.systemui" || pkg == "android") return true
         if (BankingAppRegistry.isAllowed(pkg)) return true
-        return LauncherPackageCache.isDefaultLauncher(appContext, pkg)
+        return !isRemote && LauncherPackageCache.isDefaultLauncher(appContext, pkg)
     }
 
     private fun filterApps(query: String) {
-        filteredApps.clear()
-        if (query.isBlank()) {
-            filteredApps.addAll(allApps)
+        val next = if (query.isBlank()) {
+            allApps.toList()
         } else {
             val q = query.trim().lowercase(Locale.ROOT)
-            filteredApps.addAll(allApps.filter {
+            allApps.filter {
                 it.appName.lowercase(Locale.ROOT).contains(q) || it.packageName.lowercase(Locale.ROOT).contains(q)
-            })
+            }
         }
-        adapter.notifyDataSetChanged()
+        adapter.submitItems(next)
     }
 
     private fun updateConfirmButton() {
@@ -249,10 +277,25 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
     }
 
     inner class AppPickerAdapter(
-        private val items: List<AppItem>,
+        private val items: MutableList<AppItem>,
         private val isLocalMode: Boolean,
         private val onItemClick: (AppItem) -> Unit
     ) : RecyclerView.Adapter<AppPickerAdapter.AppViewHolder>() {
+
+        fun submitItems(newItems: List<AppItem>) {
+            val oldItems = items.toList()
+            val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+                override fun getOldListSize(): Int = oldItems.size
+                override fun getNewListSize(): Int = newItems.size
+                override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean =
+                    oldItems[oldPos].packageName == newItems[newPos].packageName
+                override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean =
+                    oldItems[oldPos] == newItems[newPos]
+            })
+            items.clear()
+            items.addAll(newItems)
+            diff.dispatchUpdatesTo(this)
+        }
 
         inner class AppViewHolder(val itemBinding: ItemWaqfaAppPickerBinding) :
             RecyclerView.ViewHolder(itemBinding.root)
@@ -290,22 +333,30 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
         const val TAG = "WordShieldAppPicker"
         const val REQUEST_KEY = "word_shield_app_picker_request"
         const val RESULT_TARGETS = "result_word_shield_targets"
+        const val RESULT_VISIBLE_PACKAGES = "result_word_shield_visible_packages"
+        const val RESULT_RESOLVED_BROWSERS = "result_word_shield_resolved_browsers"
 
         private const val ARG_IS_REMOTE = "arg_is_remote"
         private const val ARG_WARD_ID = "arg_ward_id"
         private const val ARG_INITIAL_SELECTED = "arg_initial_selected"
+        private const val ARG_TARGET_PACKAGES = "arg_target_packages"
+        private const val ARG_EXCLUDED_PACKAGES = "arg_excluded_packages"
         private const val KEY_CURRENT_SELECTIONS = "key_current_selections"
         private const val PAYLOAD_CHECKBOX = "payload_checkbox"
 
         fun newInstance(
             isRemote: Boolean,
             wardId: String,
-            initialSelectedPackages: Set<String>
+            initialSelectedPackages: Set<String>,
+            targetPackages: Set<String> = emptySet(),
+            excludedPackages: Set<String> = emptySet()
         ): WordShieldAppPickerBottomSheet = WordShieldAppPickerBottomSheet().apply {
             arguments = Bundle().apply {
                 putBoolean(ARG_IS_REMOTE, isRemote)
                 putString(ARG_WARD_ID, wardId)
                 putStringArrayList(ARG_INITIAL_SELECTED, ArrayList(initialSelectedPackages))
+                putStringArrayList(ARG_TARGET_PACKAGES, ArrayList(targetPackages))
+                putStringArrayList(ARG_EXCLUDED_PACKAGES, ArrayList(excludedPackages))
             }
         }
     }

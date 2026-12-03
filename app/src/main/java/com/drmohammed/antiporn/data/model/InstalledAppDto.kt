@@ -17,7 +17,8 @@ data class InstalledAppDto(
     val activeFreezeOwners: List<String> = emptyList(),
     val freezeUntilEpochMs: Long? = null,
     val dailyUsedSecondsToday: Int = 0,
-    val dailyUsageDayKey: String? = null
+    val dailyUsageDayKey: String? = null,
+    val isBrowser: Boolean = false
 ) {
 
     /**
@@ -51,6 +52,9 @@ data class InstalledAppDto(
         if (!dayKey.isNullOrBlank()) {
             map["dailyUsageDayKey"] = dayKey
         }
+        if (isBrowser) {
+            map["isBrowser"] = true
+        }
         return map
     }
 
@@ -80,7 +84,8 @@ data class InstalledAppDto(
                 activeFreezeOwners = freezeOwners,
                 freezeUntilEpochMs = freezeUntil,
                 dailyUsedSecondsToday = usedSec,
-                dailyUsageDayKey = usageDayKey
+                dailyUsageDayKey = usageDayKey,
+                isBrowser = map["isBrowser"] as? Boolean ?: false
             )
         }
     }

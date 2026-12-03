@@ -218,7 +218,9 @@ class WordShieldSettingsActivity : AppCompatActivity() {
 
         supportFragmentManager.setFragmentResultListener(WordShieldAppPickerBottomSheet.REQUEST_KEY, this) { _, bundle ->
             val selected = bundle.getStringArrayList(WordShieldAppPickerBottomSheet.RESULT_TARGETS)?.toSet()
-            if (selected != null) viewModel.updateSelectedApps(selected)
+            val visible = bundle.getStringArrayList(WordShieldAppPickerBottomSheet.RESULT_VISIBLE_PACKAGES)?.toSet()
+            val resolvedBrowsers = bundle.getStringArrayList(WordShieldAppPickerBottomSheet.RESULT_RESOLVED_BROWSERS)?.toSet()
+            if (selected != null) viewModel.updateSelectedApps(selected, visible, resolvedBrowsers)
         }
 
         binding.btnSelectWordShieldApps.setOnClickListener {
@@ -227,7 +229,9 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             WordShieldAppPickerBottomSheet.newInstance(
                 isRemote = state.isRemote,
                 wardId = state.wardId.orEmpty(),
-                initialSelectedPackages = viewModel.getEffectiveSelectedPackages()
+                initialSelectedPackages = viewModel.getEffectiveSelectedPackages(),
+                targetPackages = state.config.targetPackages.toSet(),
+                excludedPackages = state.config.excludedPackages.toSet()
             ).show(supportFragmentManager, WordShieldAppPickerBottomSheet.TAG)
         }
 
