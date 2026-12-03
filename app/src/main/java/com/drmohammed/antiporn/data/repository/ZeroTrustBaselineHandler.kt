@@ -207,7 +207,10 @@ internal class ZeroTrustBaselineHandler(
                 }
             }
 
-            if (policy.customCurfewWhitelistPackages.contains(pkg)) {
+            val isWardEditableCurfewWhitelist = policy.isSupervised &&
+                policy.selfControlCurfewAllowed &&
+                policy.lastSelfModifiedAt != null
+            if (policy.customCurfewWhitelistPackages.contains(pkg) && !isWardEditableCurfewWhitelist) {
                 Timber.tag(TAG).i("🌱 [AUTO_ADOPT_WHITELISTED] Package '$pkg' is in customCurfewWhitelistPackages. Auto-adopting into approved baseline.")
                 val appName = resolveAppName(pm, pkgInfo)
                 val nowMs = TrustedTimeProvider.currentTimeMillis(appContext)
@@ -291,7 +294,15 @@ internal class ZeroTrustBaselineHandler(
 
             Timber.tag(TAG).w("🚨 [RECONCILE_STRAY_APP] Found unapproved active package '$pkg' (escaped receiver). Freezing silently in background!")
             val isHighRisk = AppPolicyRegistry.isHighRisk(pkg)
-            if (freezeLocalFn(pkg, false, isHighRisk)) {
+            val frozen = freezeLocalFn(pkg, false, isHighRisk)
+            com.drmohammed.antiporn.telemetry.BlackBoxRecorder.record(
+                context = appContext,
+                tag = com.drmohammed.antiporn.telemetry.BlackBoxRecorder.TAG_SHIELD,
+                actionName = "ZERO_TRUST_RECONCILE_FREEZE",
+                isSuccess = frozen,
+                metadata = "pkg=$pkg, highRisk=$isHighRisk"
+            )
+            if (frozen) {
                 strayAppFrozen = true
             }
         }

@@ -866,6 +866,17 @@ internal class PolicyCloudSyncBridge(
                 preservedTimers = true
             }
 
+            val shouldPreserveLockNewInstalls = isFromGuardian &&
+                isNotReset &&
+                candidateCloudVersion <= current.version &&
+                current.lockNewInstallsUntilApproved &&
+                !updatedPolicy.lockNewInstallsUntilApproved &&
+                ((current.isSelfControlAllowed && current.selfControlNewAppsAllowed) ||
+                    (current.lastSelfModifiedAt != null && current.lastSelfModifiedAt >= updatedPolicy.updatedAt))
+            if (shouldPreserveLockNewInstalls) {
+                updatedPolicy = updatedPolicy.copy(lockNewInstallsUntilApproved = true)
+            }
+
             return EqualVersionPreservationResult(
                 policy = updatedPolicy,
                 preservedCustomFortresses = shouldPreserveWardCustomFortresses,

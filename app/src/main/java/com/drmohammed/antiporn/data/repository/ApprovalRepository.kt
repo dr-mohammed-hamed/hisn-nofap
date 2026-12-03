@@ -200,6 +200,7 @@ class ApprovalRepository(
         currentTimeMillisProvider = { currentTimeMillisProvider() },
         appLabelResolver = { pkg -> resolveAppLabel(pkg) },
         firestoreUploaderProvider = { firestoreUploader },
+        isPackageInstalledProvider = { pkg -> isPackageInstalledProvider(pkg) },
         onUnsuspendAndApprove = { pkg, decidedBy, sync, forceInv ->
             unsuspendAndApprove(pkg, decidedBy, syncToCloud = sync, forceInventorySync = forceInv)
         },
@@ -411,6 +412,7 @@ class ApprovalRepository(
 
         var outcome: ApprovalDecisionResult = ApprovalDecisionResult.FAILED_DPM_ERROR
         var notifyDeferred: Boolean? = null
+        var shouldDeleteCloudInsteadOfSync = false
 
         synchronized(stateLock) {
             if (isSelf) {
@@ -466,15 +468,16 @@ class ApprovalRepository(
                     val isDpmSuccess = setPackagesSuspendedProvider(arrayOf(packageName), false)
                     if (!isDpmSuccess) {
                         if (!isPackageInstalledProvider(packageName)) {
-                            Timber.tag(TAG).i("Package $packageName is uninstalled; marking pending approval as approved/resolved")
-                            approvalDao.upsertApprovalStatusBlocking(
-                                packageName = packageName,
-                                appName = resolvedAppLabel,
-                                status = PendingApprovalEntity.STATUS_APPROVED,
-                                decidedBy = decidedBy,
-                                decidedAt = now,
-                                isSynced = targetSynced
-                            )
+                            val existing = approvalDao.getApprovalByPackageNameBlocking(packageName)
+                            if (existing?.isRejected == true && !overrideRejected) {
+                                Timber.tag(TAG).w("Package $packageName is uninstalled and REJECTED; preserving rejection record")
+                                return ApprovalDecisionResult.BLOCKED_REJECTED
+                            }
+                            Timber.tag(TAG).i("Package $packageName is uninstalled; removing local record and scheduling cloud delete (overrideRejected=$overrideRejected)")
+                            if (existing != null) {
+                                approvalDao.deletePendingApprovalBlocking(packageName)
+                            }
+                            shouldDeleteCloudInsteadOfSync = true
                             outcome = ApprovalDecisionResult.APPROVED
                         } else {
                             Timber.tag(TAG).e("Failed unfreezing package $packageName: DPM returned failure")
@@ -501,7 +504,11 @@ class ApprovalRepository(
         }
 
         watcherSyncer()
-        if (syncToCloud) cloudDecisionSyncer(packageName)
+        if (shouldDeleteCloudInsteadOfSync) {
+            cloudSyncBridge.deleteApprovalFromCloudAsync(packageName)
+        } else if (syncToCloud) {
+            cloudDecisionSyncer(packageName)
+        }
         if (outcome == ApprovalDecisionResult.APPROVED && forceInventorySync) {
             try {
                 AppInventoryManager.getInstance(appContext).syncInventoryToCloudAsync(force = true)

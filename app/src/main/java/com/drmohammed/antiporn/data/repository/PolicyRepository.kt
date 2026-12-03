@@ -705,7 +705,8 @@ class PolicyRepository(
             sanitized = sanitized.copy(wordShieldConfig = current.wordShieldConfig)
         }
         if (!current.selfControlNewAppsAllowed) {
-            sanitized = sanitized.copy(lockNewInstallsUntilApproved = current.lockNewInstallsUntilApproved)
+            val tightened = current.lockNewInstallsUntilApproved || sanitized.lockNewInstallsUntilApproved
+            sanitized = sanitized.copy(lockNewInstallsUntilApproved = tightened)
         }
         if (!current.selfControlFortressesAllowed) {
             sanitized = sanitized.copy(fortressesConfig = current.fortressesConfig)

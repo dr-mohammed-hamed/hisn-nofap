@@ -233,6 +233,35 @@ class PolicySanitizationTest {
     }
 
     @Test
+    fun `sanitizeSupervisedSelfPolicy allows tightening lockNewInstallsUntilApproved when selfControlNewAppsAllowed is false and blocks loosening`() {
+        val currentDisabled = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = true,
+            guardianUid = "guardian-1",
+            isSelfControlAllowed = true,
+            selfControlNewAppsAllowed = false,
+            lockNewInstallsUntilApproved = false
+        )
+        val tightened = repository.sanitizeSupervisedSelfPolicy(
+            bundle = currentDisabled.copy(lockNewInstallsUntilApproved = true),
+            current = currentDisabled
+        )
+        assertTrue(
+            "Ward must be allowed to ratchet-up lockNewInstallsUntilApproved from false to true",
+            tightened.lockNewInstallsUntilApproved
+        )
+
+        val currentEnabled = currentDisabled.copy(lockNewInstallsUntilApproved = true)
+        val loosened = repository.sanitizeSupervisedSelfPolicy(
+            bundle = currentEnabled.copy(lockNewInstallsUntilApproved = false),
+            current = currentEnabled
+        )
+        assertTrue(
+            "Ward must NOT be allowed to loosen lockNewInstallsUntilApproved from true to false when selfControlNewAppsAllowed is false",
+            loosened.lockNewInstallsUntilApproved
+        )
+    }
+
+    @Test
     fun `mergeAndSaveSelfPolicyPatch prevents supervised ward from flipping selfControlOtherSettingsAllowed from false to true`() = runBlocking {
         val initial = DevicePolicyBundle.defaultPolicy().copy(
             isSupervised = true,

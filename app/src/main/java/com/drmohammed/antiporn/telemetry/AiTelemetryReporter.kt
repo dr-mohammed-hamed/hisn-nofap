@@ -275,6 +275,42 @@ object AiTelemetryReporter {
             sb.appendLine("| **Supervised by Guardian** | `${if (currentPolicy.isSupervised) "[YES]" else "[NO] (Standalone)"}` |")
             sb.appendLine("| **Guardian Identity** | `${sanitizeMarkdownCell(maskIdentifier(currentPolicy.guardianName))} (${sanitizeMarkdownCell(maskIdentifier(currentPolicy.guardianUid))})` |")
             sb.appendLine("| **Self-Control Allowed** | `${if (currentPolicy.isSelfControlAllowed) "[YES]" else "[LOCKED] LOCKED BY GUARDIAN"}` |")
+            sb.appendLine("| **Auto-Freeze New Installs (Zero-Trust)** | `${currentPolicy.lockNewInstallsUntilApproved}` |")
+            sb.appendLine("| **Self-Control: New Apps Allowed** | `${currentPolicy.selfControlNewAppsAllowed}` |")
+            sb.appendLine("| **Self-Control: Apps Manager Allowed** | `${currentPolicy.selfControlAppsAllowed}` |")
+            sb.appendLine("| **Self-Control: Curfew Allowed** | `${currentPolicy.selfControlCurfewAllowed}` |")
+            val (approvalsSummary, baselineFlagsSummary) = try {
+                val approvals = com.drmohammed.antiporn.data.repository.ApprovalRepository
+                    .getInstance(appContext)
+                    .getLocalPendingApprovals()
+                val pendingCount = approvals.count { it.isPending }
+                val approvedCount = approvals.count { it.isApproved }
+                val rejectedCount = approvals.count { it.isRejected }
+                val prefs = appContext.getSharedPreferences(
+                    com.drmohammed.antiporn.data.repository.ApprovalRepository.PREFS_NAME,
+                    Context.MODE_PRIVATE
+                )
+                val baselineSeeded = prefs.getBoolean(
+                    com.drmohammed.antiporn.data.repository.ApprovalRepository.KEY_BASELINE_SEEDED,
+                    false
+                )
+                val highRiskNormV1 = prefs.getBoolean(
+                    com.drmohammed.antiporn.data.repository.ApprovalRepository.KEY_HIGH_RISK_NORMALIZATION_V1,
+                    false
+                )
+                val doEnabledAt = prefs.getLong(
+                    com.drmohammed.antiporn.data.repository.ApprovalRepository.KEY_DEVICE_OWNER_ENABLED_AT,
+                    0L
+                )
+                "PENDING=$pendingCount, APPROVED=$approvedCount, REJECTED=$rejectedCount" to
+                    "baselineSeeded=$baselineSeeded, highRiskNormV1=$highRiskNormV1, doEnabledAt=$doEnabledAt"
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.e(TAG, "Failed reading Zero-Trust approvals summary for telemetry", e)
+                "ERROR (${e.message ?: "unknown"})" to "ERROR"
+            }
+            sb.appendLine("| **Zero-Trust Approvals Summary** | `$approvalsSummary` |")
+            sb.appendLine("| **Zero-Trust Baseline Flags** | `$baselineFlagsSummary` |")
             sb.appendLine("| **VPN Blackhole Policy (Curfew)** | `${sanitizeMarkdownCell(vpnStatus.scheduledBlackholePolicyLabel)}` |")
             sb.appendLine("| **Live VPN Service / Tunnel State** | `${sanitizeMarkdownCell(vpnStatus.liveTunnelStateLabel)}` |")
             sb.appendLine("| **Full System Filtering** | `${if (currentPolicy.isFullSystemFilteringEnabled) "[YES]" else "[NO]"}` |")

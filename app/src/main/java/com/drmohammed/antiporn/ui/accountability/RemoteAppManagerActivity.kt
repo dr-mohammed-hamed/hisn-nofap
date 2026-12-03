@@ -263,8 +263,12 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         binding.btnSaveAppManagerChanges.alpha = if (state.isSaveEnabled) 1.0f else 0.5f
         backPressedCallback.isEnabled = dirty && (state.isLocalMode || !state.isPolicyLoadFailed)
 
+        val isLockNewInstallsLockedByGuardian = state.isLocalMode &&
+            state.currentPolicy.isSupervised &&
+            !state.currentPolicy.selfControlNewAppsAllowed &&
+            state.currentPolicy.lockNewInstallsUntilApproved
         binding.switchLockNewInstalls.isEnabled = state.isLocalMode || !state.isPolicyLoadFailed
-        bindLockNewInstallsSwitch(state.lockNewInstallsUntilApproved)
+        bindLockNewInstallsSwitch(state.lockNewInstallsUntilApproved, isLockNewInstallsLockedByGuardian)
 
         renderFilterChips(state.selectedFilter, state.filterCounts, state.isLocalMode)
         adapter.submitList(state.displayedOverviews)
@@ -299,7 +303,10 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         }
     }
 
-    private fun bindLockNewInstallsSwitch(checked: Boolean) {
+    private fun bindLockNewInstallsSwitch(
+        checked: Boolean,
+        isLockedByGuardian: Boolean = false
+    ) {
         binding.switchLockNewInstalls.setOnCheckedChangeListener(null)
         if (binding.switchLockNewInstalls.isChecked != checked) {
             binding.switchLockNewInstalls.isChecked = checked
@@ -307,6 +314,9 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         binding.switchLockNewInstalls.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) {
                 showFreezeNewInstallsConfirmationDialog()
+            } else if (isLockedByGuardian) {
+                bindLockNewInstallsSwitch(true, isLockedByGuardian = true)
+                Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
             } else {
                 viewModel.setLockNewInstalls(false)
             }

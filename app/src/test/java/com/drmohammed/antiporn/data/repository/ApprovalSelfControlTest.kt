@@ -29,6 +29,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -646,6 +647,73 @@ class ApprovalSelfControlTest {
         repo.enforcePendingSuspensionsLocked(listOf("com.already.approved", "com.still.pending"))
 
         assertEquals(listOf(listOf("com.still.pending")), suspendedCalls)
+    }
+
+    @Test
+    fun unsuspendAndApprove_uninstalledPackage_doesNotWriteApprovedAndQueuesCloudDelete() {
+        fakeDao.savePendingApprovalBlocking(
+            PendingApprovalEntity(
+                packageName = "com.ghost.app",
+                appName = "Ghost App",
+                requestedAt = 1000L,
+                status = PendingApprovalEntity.STATUS_PENDING,
+                isCloudSynced = true
+            )
+        )
+        repo.isPackageInstalledProvider = { false }
+        repo.setPackagesSuspendedProvider = { _, _ -> false }
+
+        val result = repo.unsuspendAndApprove(
+            packageName = "com.ghost.app",
+            decidedBy = "Guardian",
+            syncToCloud = true
+        )
+
+        assertEquals(ApprovalDecisionResult.APPROVED, result)
+        assertNull(fakeDao.getApprovalByPackageNameBlocking("com.ghost.app"))
+        val queuedDeletes = fakeContext.getSharedPreferences(
+            ApprovalCloudSyncBridge.DELETE_QUEUE_PREFS,
+            Context.MODE_PRIVATE
+        ).getStringSet(ApprovalCloudSyncBridge.KEY_PENDING_DELETES, emptySet())
+        assertTrue(queuedDeletes?.contains("com.ghost.app") == true)
+    }
+
+    @Test
+    fun cloudSyncBridge_statusApprovedForUninstalledPackage_doesNotWriteApprovedToDao() {
+        val bridge = ApprovalCloudSyncBridge(
+            appContext = fakeContext,
+            approvalDao = fakeDao,
+            scope = notifScope,
+            policyProvider = { DevicePolicyBundle.defaultPolicy() },
+            currentTimeMillisProvider = { fakeNowMs },
+            appLabelResolver = { it },
+            firestoreUploaderProvider = { null },
+            isPackageInstalledProvider = { false },
+            onUnsuspendAndApprove = { pkg, decidedBy, sync, forceInv ->
+                repo.unsuspendAndApprove(pkg, decidedBy, syncToCloud = sync, forceInventorySync = forceInv)
+            },
+            onRecordRejection = { pkg, decidedBy, sync ->
+                repo.recordRejection(pkg, decidedBy, syncToCloud = sync)
+            }
+        )
+
+        bridge.processSnapshotRecordsForTesting(
+            listOf(
+                ApprovalCloudSyncBridge.SnapshotApprovalRecord(
+                    packageName = "com.uninstalled.ghost",
+                    status = PendingApprovalEntity.STATUS_APPROVED,
+                    decidedBy = "Guardian",
+                    decidedAt = fakeNowMs
+                )
+            )
+        )
+
+        assertNull(fakeDao.getApprovalByPackageNameBlocking("com.uninstalled.ghost"))
+        val queuedDeletes = fakeContext.getSharedPreferences(
+            ApprovalCloudSyncBridge.DELETE_QUEUE_PREFS,
+            Context.MODE_PRIVATE
+        ).getStringSet(ApprovalCloudSyncBridge.KEY_PENDING_DELETES, emptySet())
+        assertTrue(queuedDeletes?.contains("com.uninstalled.ghost") == true)
     }
 
     private class NoOpInAppNotificationDao : InAppNotificationDao {

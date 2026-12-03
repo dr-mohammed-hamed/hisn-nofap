@@ -155,6 +155,7 @@ object PackageChangeHandler {
                             "[ZERO_TRUST_CHECK] Package: $packageName | lockNewInstalls=${policy.lockNewInstallsUntilApproved} | isHighRisk=$isHighRisk | isCustomBlacklisted=${decision.isCustomBlacklisted} | isReplacing=$isReplacing | isAlreadyApproved=${decision.isAlreadyApproved} | shouldFreeze=${decision.shouldFreeze}"
                         )
 
+                        var zeroTrustActionSuccess = true
                         if (decision.shouldFreeze) {
                             val isImmune = CurfewAppResolver.isSystemCriticalOrImmune(appContext, packageName)
                             if (isImmune) {
@@ -162,13 +163,14 @@ object PackageChangeHandler {
                             } else if (decision.isCustomBlacklisted && decision.isAlreadyApproved) {
                                 Timber.tag(TAG).w("[BLACKLIST_FREEZE] Freezing custom-blacklisted package $packageName")
                                 val msg = appContext.getString(R.string.toast_app_suspended_by_guardian)
-                                SafeDpmGateway.setPackageSuspendedWithMessageBlocking(
+                                zeroTrustActionSuccess = SafeDpmGateway.setPackageSuspendedWithMessageBlocking(
                                     context = appContext,
                                     packageName = packageName,
                                     message = msg
-                                )
+                                ).getOrNull() == true
                             } else {
                                 val frozen = approvalRepo.freezeAndSubmitApprovalLocal(packageName, isHighRisk = isHighRisk)
+                                zeroTrustActionSuccess = frozen
                                 Timber.tag(TAG).w("[FREEZE_STATUS] Result of local freeze for $packageName: $frozen")
                             }
                         } else {
@@ -178,6 +180,14 @@ object PackageChangeHandler {
                             }
                             CurfewEnforcer.handlePackageAdded(appContext, packageName)
                         }
+
+                        com.drmohammed.antiporn.telemetry.BlackBoxRecorder.record(
+                            context = appContext,
+                            tag = com.drmohammed.antiporn.telemetry.BlackBoxRecorder.TAG_SHIELD,
+                            actionName = "ZERO_TRUST_PACKAGE_ADDED",
+                            isSuccess = zeroTrustActionSuccess,
+                            metadata = "pkg=$packageName, lockNew=${policy.lockNewInstallsUntilApproved}, shouldFreeze=${decision.shouldFreeze}, isApproved=${decision.isAlreadyApproved}, replacing=$isReplacing, src=$source"
+                        )
 
                         if (AppPolicyRegistry.isRestrictedBrowser(packageName)) {
                             try {

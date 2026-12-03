@@ -192,6 +192,56 @@ class GuardianSelfControlSettingsViewModelTest {
     }
 
     @Test
+    fun `pushPolicyChange via safe merge preserves cloud lockNewInstallsUntilApproved`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val app = FakeApplication()
+            val policyRepo = PolicyRepository(
+                context = app,
+                policyDao = FakeDevicePolicyDao(),
+                partnerDao = FakePartnerDao()
+            )
+            val cloudLatest = DevicePolicyBundle.defaultPolicy().copy(
+                version = 10L,
+                isSupervised = true,
+                lockNewInstallsUntilApproved = true,
+                selfControlCurfewAllowed = true
+            )
+            val vm = GuardianSelfControlSettingsViewModel(
+                application = app,
+                policyRepository = policyRepo
+            ).apply {
+                this.ioDispatcher = Dispatchers.Unconfined
+                this.coroutineScopeOverride = scope
+                this.nowProvider = { 1_750_000_000_000L }
+                this.mergeAndPushPatchAction = { _, _, transform ->
+                    transform(cloudLatest)
+                }
+            }
+
+            // Local VM initialized with stale policy where lockNewInstallsUntilApproved was false
+            val staleLocal = DevicePolicyBundle.defaultPolicy().copy(
+                version = 5L,
+                isSupervised = true,
+                lockNewInstallsUntilApproved = false,
+                selfControlCurfewAllowed = true
+            )
+            vm.initialize("ward-1", staleLocal)
+
+            vm.pushPolicyChange { it.copy(selfControlCurfewAllowed = false) }
+
+            assertEquals(11L, vm.uiState.value.currentPolicy.version)
+            assertFalse(vm.uiState.value.currentPolicy.selfControlCurfewAllowed)
+            assertTrue(
+                "Cloud lockNewInstallsUntilApproved=true must be preserved when toggling another permission",
+                vm.uiState.value.currentPolicy.lockNewInstallsUntilApproved
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `restorePolicyState ignores malformed JSON and push or reset exceptions emit failure events`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {

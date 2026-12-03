@@ -36,6 +36,7 @@ internal class ApprovalCloudSyncBridge(
     private val currentTimeMillisProvider: () -> Long,
     private val appLabelResolver: (String) -> String,
     private val firestoreUploaderProvider: () -> (suspend (PendingApprovalEntity) -> Boolean)?,
+    private val isPackageInstalledProvider: (String) -> Boolean,
     private val onUnsuspendAndApprove: (packageName: String, decidedBy: String?, syncToCloud: Boolean, forceInventorySync: Boolean) -> ApprovalDecisionResult,
     private val onRecordRejection: (packageName: String, decidedBy: String?, syncToCloud: Boolean) -> Unit
 ) {
@@ -43,35 +44,113 @@ internal class ApprovalCloudSyncBridge(
     private var approvalsListener: ListenerRegistration? = null
     private val cloudUploadMutex = Mutex()
     private val snapshotMutex = Mutex()
+    private val deleteQueueLock = Any()
     private val listenerGeneration = AtomicLong(0L)
 
     fun syncApprovalDecisionAsync(packageName: String) {
         scope.launch {
-            try {
-                val entity = approvalDao.getApprovalByPackageNameBlocking(packageName) ?: return@launch
-                uploadSingleApprovalSync(entity)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w(TAG, "Failed syncing approval decision for $packageName to cloud: ${e.message}")
+            cloudUploadMutex.withLock {
+                try {
+                    val entity = approvalDao.getApprovalByPackageNameBlocking(packageName) ?: return@launch
+                    uploadSingleApprovalSync(entity)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.w(TAG, "Failed syncing approval decision for $packageName to cloud: ${e.message}")
+                }
             }
         }
     }
 
+    private fun enqueuePendingCloudDelete(packageName: String) {
+        synchronized(deleteQueueLock) {
+            val prefs = appContext.getSharedPreferences(DELETE_QUEUE_PREFS, Context.MODE_PRIVATE)
+            val current = prefs.getStringSet(KEY_PENDING_DELETES, emptySet())?.toMutableSet() ?: mutableSetOf()
+            if (current.add(packageName)) {
+                prefs.edit().putStringSet(KEY_PENDING_DELETES, current).apply()
+            }
+        }
+    }
+
+    private fun removePendingCloudDelete(packageName: String) {
+        synchronized(deleteQueueLock) {
+            val prefs = appContext.getSharedPreferences(DELETE_QUEUE_PREFS, Context.MODE_PRIVATE)
+            val current = prefs.getStringSet(KEY_PENDING_DELETES, emptySet())?.toMutableSet() ?: return
+            if (current.remove(packageName)) {
+                prefs.edit().putStringSet(KEY_PENDING_DELETES, current).apply()
+            }
+        }
+    }
+
+    private fun getPendingCloudDeletes(): Set<String> = synchronized(deleteQueueLock) {
+        val prefs = appContext.getSharedPreferences(DELETE_QUEUE_PREFS, Context.MODE_PRIVATE)
+        prefs.getStringSet(KEY_PENDING_DELETES, emptySet())?.toSet() ?: emptySet()
+    }
+
+    private fun shouldDeleteCloudApproval(packageName: String): Boolean {
+        val local = approvalDao.getApprovalByPackageNameBlocking(packageName)
+        if (local?.isRejected == true) return false
+        val isInstalled = isPackageInstalledProvider(packageName)
+        val stillInDb = local != null && (local.isApproved || local.isPending || local.isRejected)
+        return !isInstalled || !stillInDb
+    }
+
     fun deleteApprovalFromCloudAsync(packageName: String) {
+        if (packageName.isBlank() || packageName.contains("/")) {
+            Log.w(TAG, "Ignoring cloud delete for invalid packageName='$packageName'")
+            return
+        }
+        enqueuePendingCloudDelete(packageName)
         val myUid = resolveUid()
         if (myUid.isBlank()) return
         scope.launch {
+            cloudUploadMutex.withLock {
+                try {
+                    if (!shouldDeleteCloudApproval(packageName)) {
+                        removePendingCloudDelete(packageName)
+                        return@withLock
+                    }
+                    FirebaseFirestore.getInstance().collection("policies")
+                        .document(myUid)
+                        .collection("approvals")
+                        .document(packageName)
+                        .delete()
+                        .await()
+                    removePendingCloudDelete(packageName)
+                    Log.i(TAG, "Deleted cloud approval document for $packageName ($myUid)")
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.w(TAG, "Failed deleting cloud approval document for $packageName: ${e.message}")
+                }
+            }
+        }
+    }
+
+    suspend fun flushPendingCloudDeletes() = withContext(Dispatchers.IO) {
+        val pendingDeletes = getPendingCloudDeletes()
+        if (pendingDeletes.isEmpty()) return@withContext
+        val uid = resolveUid()
+        if (uid.isBlank()) return@withContext
+        for (pkg in pendingDeletes) {
+            if (pkg.isBlank() || pkg.contains("/")) {
+                removePendingCloudDelete(pkg)
+                continue
+            }
             try {
-                FirebaseFirestore.getInstance().collection("policies")
-                    .document(myUid)
-                    .collection("approvals")
-                    .document(packageName)
-                    .delete()
-                    .await()
-                Log.i(TAG, "Deleted cloud approval document for $packageName ($myUid)")
+                if (shouldDeleteCloudApproval(pkg)) {
+                    FirebaseFirestore.getInstance().collection("policies")
+                        .document(uid)
+                        .collection("approvals")
+                        .document(pkg)
+                        .delete()
+                        .await()
+                    removePendingCloudDelete(pkg)
+                    Log.i(TAG, "Flushed pending cloud approval delete for $pkg ($uid)")
+                } else {
+                    removePendingCloudDelete(pkg)
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.w(TAG, "Failed deleting cloud approval document for $packageName: ${e.message}")
+                Log.w(TAG, "Failed flushing pending cloud delete for $pkg: ${e.message}")
             }
         }
     }
@@ -79,6 +158,7 @@ internal class ApprovalCloudSyncBridge(
     suspend fun syncPendingApprovalsToCloud() = withContext(Dispatchers.IO) {
         cloudUploadMutex.withLock {
             try {
+                flushPendingCloudDeletes()
                 val unsynced = approvalDao.getUnsyncedApprovalsBlocking()
                 if (unsynced.isEmpty()) return@withLock
                 Log.i(TAG, "Syncing ${unsynced.size} unsynced pending approvals to cloud")
@@ -276,9 +356,39 @@ internal class ApprovalCloudSyncBridge(
         }
     }
 
+    internal data class SnapshotApprovalRecord(
+        val packageName: String,
+        val status: String,
+        val decidedBy: String?,
+        val decidedAt: Long
+    )
+
+    @androidx.annotation.VisibleForTesting
+    internal fun processSnapshotRecordsForTesting(records: List<SnapshotApprovalRecord>) {
+        processSnapshotRecordsLocked(listenerGeneration.get(), records)
+    }
+
     private fun processSnapshotsLocked(
         gen: Long,
         documents: List<com.google.firebase.firestore.DocumentSnapshot>
+    ) {
+        val records = documents.mapNotNull { doc ->
+            val packageName = doc.getString("packageName")?.takeIf { it.isNotBlank() } ?: doc.id
+            if (packageName.isBlank()) return@mapNotNull null
+            val status = doc.getString("status") ?: return@mapNotNull null
+            SnapshotApprovalRecord(
+                packageName = packageName,
+                status = status,
+                decidedBy = doc.getString("decidedBy"),
+                decidedAt = doc.getLong("decidedAt") ?: 0L
+            )
+        }
+        processSnapshotRecordsLocked(gen, records)
+    }
+
+    private fun processSnapshotRecordsLocked(
+        gen: Long,
+        records: List<SnapshotApprovalRecord>
     ) {
         if (gen != listenerGeneration.get()) return
         try {
@@ -291,12 +401,12 @@ internal class ApprovalCloudSyncBridge(
             }
 
             val pendingMap = approvalDao.getPendingApprovalsBlocking().associateBy { it.packageName }
-            for (doc in documents) {
+            for (record in records) {
                 if (gen != listenerGeneration.get()) return
-                val packageName = doc.getString("packageName") ?: doc.id
-                val status = doc.getString("status") ?: continue
-                val decidedBy = doc.getString("decidedBy")
-                val cloudDecidedAt = doc.getLong("decidedAt") ?: 0L
+                val packageName = record.packageName
+                val status = record.status
+                val decidedBy = record.decidedBy
+                val cloudDecidedAt = record.decidedAt
                 val local = pendingMap[packageName]
 
                 if (status == PendingApprovalEntity.STATUS_APPROVED) {
@@ -307,6 +417,15 @@ internal class ApprovalCloudSyncBridge(
                         (local.decidedAt ?: 0L) > cloudDecidedAt
                     if (isNewerPendingLocalSelfRejection) {
                         Log.i(TAG, "Skipping stale cloud APPROVED snapshot for $packageName (unsynced local SELF rejection is newer)")
+                        continue
+                    }
+
+                    if (!isPackageInstalledProvider(packageName)) {
+                        Log.i(TAG, "Skipping cloud APPROVED snapshot for uninstalled package $packageName; scheduling cloud cleanup")
+                        if (local != null && !local.isRejected) {
+                            approvalDao.deletePendingApprovalBlocking(packageName)
+                        }
+                        deleteApprovalFromCloudAsync(packageName)
                         continue
                     }
 
@@ -395,11 +514,24 @@ internal class ApprovalCloudSyncBridge(
         }
     }
 
-    private fun resolveUid(): String =
-        FirebaseAuth.getInstance().currentUser?.uid
-            ?: AccountabilityRepository.getInstance(appContext).getCachedUid()
+    private fun resolveUid(): String {
+        val authUid = try {
+            FirebaseAuth.getInstance().currentUser?.uid
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed resolving FirebaseAuth UID, falling back to cached UID", e)
+            null
+        }
+        return authUid ?: try {
+            AccountabilityRepository.getInstance(appContext).getCachedUid()
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed resolving cached accountability UID", e)
+            ""
+        }
+    }
 
     companion object {
         private const val TAG = "AntiPorn_ApprovalSync"
+        internal const val DELETE_QUEUE_PREFS = "approval_cloud_delete_queue"
+        internal const val KEY_PENDING_DELETES = "pending_deletes"
     }
 }

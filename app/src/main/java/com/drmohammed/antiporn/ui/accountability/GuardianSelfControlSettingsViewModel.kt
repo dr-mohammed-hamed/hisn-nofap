@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -55,8 +56,22 @@ class GuardianSelfControlSettingsViewModel(
     internal var coroutineScopeOverride: CoroutineScope? = null
 
     @VisibleForTesting
-    internal var pushPolicyAction: suspend (String, DevicePolicyBundle) -> Boolean = { wardId, bundle ->
-        policyRepository.pushPolicyToWard(wardId, bundle)
+    internal var pushPolicyAction: (suspend (String, DevicePolicyBundle) -> Boolean)? = null
+
+    @VisibleForTesting
+    internal var mergeAndPushPatchAction: suspend (
+        wardUid: String,
+        fallbackPolicy: DevicePolicyBundle,
+        transform: (DevicePolicyBundle) -> DevicePolicyBundle
+    ) -> DevicePolicyBundle? = { wardUid, fallbackPolicy, transform ->
+        val accountabilityRepo = AccountabilityRepository.getInstance(getApplication())
+        policyRepository.mergeAndPushRemotePolicyPatch(
+            wardUid = wardUid,
+            fallbackPolicy = fallbackPolicy,
+            guardianUidFallback = accountabilityRepo.getCachedUid(),
+            guardianNameFallback = accountabilityRepo.getMyDisplayName(),
+            transform = transform
+        )
     }
 
     @VisibleForTesting
@@ -135,15 +150,26 @@ class GuardianSelfControlSettingsViewModel(
             try {
                 pushMutex.withLock {
                     val basePolicy = _uiState.value.currentPolicy
-                    val updated = updater(basePolicy).copy(
-                        version = basePolicy.version + 1,
-                        updatedAt = nowProvider()
-                    )
-                    val success = withContext(NonCancellable) {
-                        pushPolicyAction(currentWardId, updated)
+                    val now = nowProvider()
+                    val customPush = pushPolicyAction
+                    val pushedPolicy = withContext(NonCancellable) {
+                        if (customPush != null) {
+                            val updated = updater(basePolicy).copy(
+                                version = basePolicy.version + 1,
+                                updatedAt = now
+                            )
+                            if (customPush(currentWardId, updated)) updated else null
+                        } else {
+                            mergeAndPushPatchAction(currentWardId, basePolicy) { latest ->
+                                updater(latest).copy(
+                                    version = latest.version + 1,
+                                    updatedAt = now
+                                )
+                            }
+                        }
                     }
-                    if (success) {
-                        _uiState.update { it.copy(currentPolicy = updated) }
+                    if (pushedPolicy != null) {
+                        _uiState.update { it.copy(currentPolicy = pushedPolicy) }
                         _events.send(GuardianSelfControlEvent.ShowToastRes(R.string.toast_guardian_permissions_saved))
                     } else {
                         _events.send(GuardianSelfControlEvent.RevertSwitchesToPolicy)
@@ -174,16 +200,27 @@ class GuardianSelfControlSettingsViewModel(
                 pushMutex.withLock {
                     val basePolicy = _uiState.value.currentPolicy
                     val now = nowProvider()
-                    val updated = basePolicy.copy(
-                        remoteSelfControlResetRequestedAt = now,
-                        version = basePolicy.version + 1,
-                        updatedAt = now
-                    )
-                    val success = withContext(NonCancellable) {
-                        pushPolicyAction(currentWardId, updated)
+                    val customPush = pushPolicyAction
+                    val pushedPolicy = withContext(NonCancellable) {
+                        if (customPush != null) {
+                            val updated = basePolicy.copy(
+                                remoteSelfControlResetRequestedAt = now,
+                                version = basePolicy.version + 1,
+                                updatedAt = now
+                            )
+                            if (customPush(currentWardId, updated)) updated else null
+                        } else {
+                            mergeAndPushPatchAction(currentWardId, basePolicy) { latest ->
+                                latest.copy(
+                                    remoteSelfControlResetRequestedAt = now,
+                                    version = latest.version + 1,
+                                    updatedAt = now
+                                )
+                            }
+                        }
                     }
-                    if (success) {
-                        _uiState.update { it.copy(currentPolicy = updated) }
+                    if (pushedPolicy != null) {
+                        _uiState.update { it.copy(currentPolicy = pushedPolicy) }
                         _events.send(GuardianSelfControlEvent.ShowToastRes(R.string.toast_reset_ward_qr_success))
                     } else {
                         _events.send(GuardianSelfControlEvent.ShowToastRes(R.string.toast_reset_ward_qr_failed))
