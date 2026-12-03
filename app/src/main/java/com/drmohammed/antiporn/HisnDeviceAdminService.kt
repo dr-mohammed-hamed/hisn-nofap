@@ -51,6 +51,10 @@ class HisnDeviceAdminService : DeviceAdminService() {
             host = ProtectionWatchdogRuntime.WatchdogHost.DEVICE_ADMIN_SERVICE
         )
         com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.syncForegroundPresentation()
+        val requiredVpnMode = com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.evaluateRequiredMode(appContext)
+        if (requiredVpnMode == com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY) {
+            com.drmohammed.antiporn.curfew.SilentVpnBindingController.bindIfNeeded(appContext)
+        }
 
         // 2. Seamless OTA Migration / Fallback cleanup:
         // If legacy DnsWatchdogService is running with an active notification, stop it immediately.
@@ -84,9 +88,17 @@ class HisnDeviceAdminService : DeviceAdminService() {
     override fun onDestroy() {
         Timber.tag(TAG).w("HisnDeviceAdminService destroyed / unbound by DPMS")
         isBound = false
-        com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.syncForegroundPresentation()
-
         val appContext = applicationContext ?: this
+        val requiredMode = com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.evaluateRequiredMode(appContext)
+        if (!com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress &&
+            requiredMode != com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE
+        ) {
+            // Promote synchronously to started FGS before releasing the silent keep-alive binding.
+            com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.start(appContext)
+        } else {
+            com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.syncForegroundPresentation()
+        }
+
         ProtectionWatchdogRuntime.detach(ProtectionWatchdogRuntime.WatchdogHost.DEVICE_ADMIN_SERVICE)
 
         BlackBoxRecorder.record(
@@ -96,6 +108,7 @@ class HisnDeviceAdminService : DeviceAdminService() {
             isSuccess = true
         )
 
+        com.drmohammed.antiporn.curfew.SilentVpnBindingController.unbind(appContext)
         super.onDestroy()
     }
 }

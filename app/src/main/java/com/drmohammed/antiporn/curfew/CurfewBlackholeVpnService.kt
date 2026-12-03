@@ -7,6 +7,7 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
+import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
@@ -151,6 +152,12 @@ class CurfewBlackholeVpnService : VpnService() {
     @Volatile
     private var compiledBlockedDomainsCache: Set<String> = emptySet()
 
+    inner class LocalBinder : Binder() {
+        fun getService(): CurfewBlackholeVpnService = this@CurfewBlackholeVpnService
+    }
+
+    private val localBinder = LocalBinder()
+
     internal fun createTunnelBuilder(): Builder = Builder()
 
     override fun onCreate() {
@@ -225,9 +232,16 @@ class CurfewBlackholeVpnService : VpnService() {
                 safeStartForegroundNotification()
                 if (isForegroundActive) {
                     demoteFromForegroundSilently(appContext)
+                    if (SilentVpnBindingController.isBound && lastStartId > 0) {
+                        stopSelfResult(lastStartId)
+                    }
                 }
             }
-            StartForegroundAction.SKIP_SILENT_BOUND -> Unit
+            StartForegroundAction.SKIP_SILENT_BOUND -> {
+                if (!SilentVpnBindingController.isBound && !SilentVpnBindingController.bindIfNeeded(appContext)) {
+                    safeStartForegroundNotification()
+                }
+            }
         }
 
         isServiceRevoked = false
@@ -239,6 +253,22 @@ class CurfewBlackholeVpnService : VpnService() {
 
     override fun onBind(intent: Intent?): IBinder? {
         val appContext = applicationContext ?: this
+        if (intent?.action == ACTION_BIND_SILENT_KEEPALIVE) {
+            if (shouldAbortForPostTeardown(appContext)) {
+                isServiceRevoked = true
+                commandChannel.trySend(VpnCommand.ForceTeardown)
+                return localBinder
+            }
+            isServiceRevoked = false
+            physicalNetworkMonitor?.register()
+            synchronized(CurfewVpnStateCoordinator.companionStateLock) {
+                CurfewVpnStateCoordinator.activeService = WeakReference(this)
+                CurfewVpnStateCoordinator.isStartPending = false
+            }
+            Timber.tag(TAG).i("Silent DeviceAdmin keep-alive bind received; ensuring tunnel")
+            commandChannel.trySend(VpnCommand.StartOrUpdate(forceRebuild = false))
+            return localBinder
+        }
         if (intent?.action == SERVICE_INTERFACE) {
             if (shouldAbortForPostTeardown(appContext)) {
                 isServiceRevoked = true
@@ -258,6 +288,35 @@ class CurfewBlackholeVpnService : VpnService() {
             commandChannel.trySend(VpnCommand.StartOrUpdate(forceRebuild = false))
         }
         return super.onBind(intent)
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        if (intent?.action == ACTION_BIND_SILENT_KEEPALIVE) {
+            return true
+        }
+        return super.onUnbind(intent)
+    }
+
+    override fun onRebind(intent: Intent?) {
+        if (intent?.action == ACTION_BIND_SILENT_KEEPALIVE) {
+            onBind(intent)
+            return
+        }
+        super.onRebind(intent)
+    }
+
+    internal fun onSilentBindingAttached() {
+        val appContext = applicationContext ?: this
+        if (currentMode == VpnMode.DNS_FILTERING_ONLY &&
+            CurfewVpnStateCoordinator.canRunDnsVpnSilently(appContext) &&
+            !isServiceDestroyed &&
+            !isServiceRevoked
+        ) {
+            demoteFromForegroundSilently(appContext)
+            if (lastStartId > 0) {
+                stopSelfResult(lastStartId)
+            }
+        }
     }
 
     private fun shouldAbortForPostTeardown(appContext: Context): Boolean {
@@ -328,6 +387,7 @@ class CurfewBlackholeVpnService : VpnService() {
             }
             if (targetMode == VpnMode.IDLE) {
                 stopVpnInternal(removeActiveRef = true)
+                SilentVpnBindingController.unbind(appContext)
                 stopServiceForStartId(lastStartId)
                 return@withLock
             }
@@ -433,6 +493,7 @@ class CurfewBlackholeVpnService : VpnService() {
                     CurfewVpnStateCoordinator.completeTunnelWaiters(false)
                     if (oldVpnInterface == null) {
                         stopVpnInternal(removeActiveRef = true)
+                        SilentVpnBindingController.unbind(appContext)
                         stopServiceForStartId(lastStartId)
                     }
                 }
@@ -536,7 +597,12 @@ class CurfewBlackholeVpnService : VpnService() {
             try {
                 val notification = ProtectionNotificationCoordinator.buildProtectionNotification(this)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                    try {
+                        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+                    } catch (se: SecurityException) {
+                        Timber.tag(TAG).w(se, "systemExempted FGS denied; falling back to specialUse")
+                        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                    }
                 } else {
                     startForeground(NOTIFICATION_ID, notification)
                 }
@@ -553,7 +619,6 @@ class CurfewBlackholeVpnService : VpnService() {
         }
     }
 
-    @Synchronized
     internal fun syncForegroundPresentation() {
         val appContext = applicationContext ?: this
         if (isServiceDestroyed || isServiceRevoked || ProtectionTransitionGuard.isTeardownInProgress) return
@@ -565,8 +630,13 @@ class CurfewBlackholeVpnService : VpnService() {
         }
     }
 
-    private fun demoteFromForegroundSilently(appContext: Context) {
+    @VisibleForTesting
+    internal fun demoteFromForegroundSilently(appContext: Context) {
         synchronized(foregroundLock) {
+            if (!SilentVpnBindingController.bindIfNeeded(appContext)) {
+                Timber.tag(TAG).w("Cannot demote VPN service to silent mode: silent binding failed; keeping foreground")
+                return
+            }
             try {
                 if (isForegroundActive) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -610,6 +680,7 @@ class CurfewBlackholeVpnService : VpnService() {
         }
         if (!shouldStop) return
         syncNotificationSafely(appContext)
+        SilentVpnBindingController.unbind(appContext)
         val stopTargetId = if (expectedStartId > 0) expectedStartId else lastStartId
         stopServiceForStartId(stopTargetId)
     }
@@ -679,6 +750,7 @@ class CurfewBlackholeVpnService : VpnService() {
                 tunnelMutex.unlock()
             }
         }
+        SilentVpnBindingController.unbind(appContext)
         stopServiceForStartId(lastStartId)
         super.onRevoke()
     }
@@ -824,6 +896,7 @@ class CurfewBlackholeVpnService : VpnService() {
         const val NOTIFICATION_ID = NotificationRegistry.FGS_CURFEW_VPN_ID
 
         const val ACTION_START = "com.drmohammed.antiporn.curfew.ACTION_START_VPN"
+        const val ACTION_BIND_SILENT_KEEPALIVE = "com.drmohammed.antiporn.curfew.ACTION_BIND_SILENT_KEEPALIVE"
         const val ACTION_STOP = "com.drmohammed.antiporn.curfew.ACTION_STOP_VPN"
         const val ACTION_FORCE_TEARDOWN = "com.drmohammed.antiporn.curfew.ACTION_FORCE_TEARDOWN"
         const val EXTRA_STARTED_AS_FGS = "extra_started_as_fgs"

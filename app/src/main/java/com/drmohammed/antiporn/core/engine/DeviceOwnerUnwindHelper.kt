@@ -250,6 +250,15 @@ internal object DeviceOwnerUnwindHelper {
                 )
                 method.invoke(dpm, admin, appContext.packageName, false)
             }
+            if (isDeviceOwner && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val currentProtected = dpm.getUserControlDisabledPackages(admin).orEmpty()
+                if (appContext.packageName in currentProtected) {
+                    dpm.setUserControlDisabledPackages(
+                        admin,
+                        currentProtected.filterNot { it == appContext.packageName }
+                    )
+                }
+            }
         }
     }
 

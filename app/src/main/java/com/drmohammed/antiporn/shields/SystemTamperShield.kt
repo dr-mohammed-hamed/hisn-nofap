@@ -110,6 +110,19 @@ object SystemTamperShield : ProtectionShield {
                     Log.w(TAG, "Could not setClearApplicationUserDataBlocked: ${e.message}")
                 }
 
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    try {
+                        val currentProtected = dpm.getUserControlDisabledPackages(admin).orEmpty()
+                        if (!currentProtected.contains(context.packageName)) {
+                            val updated = (currentProtected + context.packageName).distinct()
+                            dpm.setUserControlDisabledPackages(admin, updated)
+                            Log.i(TAG, "setUserControlDisabledPackages applied for ${context.packageName}")
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Could not apply setUserControlDisabledPackages: ${e.message}")
+                    }
+                }
+
                 // 4.2 Application data clearing & app control policy
                 val isClearAppDataAllowed = try {
                     PolicyRepository.getInstance(context.applicationContext).getCurrentPolicy().isClearAppDataAllowed

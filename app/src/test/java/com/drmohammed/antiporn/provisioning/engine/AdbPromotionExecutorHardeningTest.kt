@@ -1952,4 +1952,72 @@ class AdbPromotionExecutorHardeningTest {
         assertFalse(connectLost.shouldBroadcast)
         assertEquals(37111 to 41222, state.currentPorts())
     }
+
+    @Test
+    fun executeZeroAccountPromotionWithShell_grantsRunAnyInBackgroundAppop_andToleratesFailure() = runBlocking {
+        val executedCommands = mutableListOf<String>()
+        val result = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                executedCommands += cmd
+                when {
+                    cmd.startsWith("getprop ") -> shellOk("34")
+                    cmd.startsWith("settings get ") -> shellOk("1")
+                    cmd.contains("RUN_ANY_IN_BACKGROUND") -> shellFail("", "Unknown operation", 1)
+                    cmd.startsWith("dpm ") -> shellOk("Success: Device owner set to package com.drmohammed.antiporn")
+                    else -> shellOk("")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 34 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> PromotionResult.Success },
+            packageFreezeRunner = { _, _, _ -> PromotionResult.Success }
+        )
+
+        assertEquals(PromotionResult.Success, result)
+        assertTrue(
+            "Expected appops RUN_ANY_IN_BACKGROUND allow command to be executed",
+            executedCommands.contains("appops set ${context.packageName} RUN_ANY_IN_BACKGROUND allow")
+        )
+    }
+
+    @Test
+    fun executeZeroAccountPromotionWithShell_skipsRunAnyInBackgroundAppopBelowApi28() = runBlocking {
+        val executedCommands = mutableListOf<String>()
+        val result = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                executedCommands += cmd
+                when {
+                    cmd.startsWith("getprop ") -> shellOk("27")
+                    cmd.startsWith("settings ") -> shellFail("", "SecurityException: denied", 1)
+                    else -> shellOk("")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 27 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> PromotionResult.Success },
+            packageFreezeRunner = { _, _, _ -> PromotionResult.Success }
+        )
+
+        assertEquals(PromotionResult.Success, result)
+        assertFalse(
+            "Expected RUN_ANY_IN_BACKGROUND appop to be skipped below API 28",
+            executedCommands.any { it.contains("RUN_ANY_IN_BACKGROUND") }
+        )
+    }
 }

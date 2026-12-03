@@ -16,6 +16,7 @@ import com.drmohammed.antiporn.curfew.notification.ProtectionNotificationCoordin
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -156,8 +157,13 @@ internal object CurfewVpnStateCoordinator {
         val service = synchronized(companionStateLock) { activeService?.get() }
         if (service != null && !service.isServiceDestroyed) {
             presentationScope.launch {
-                if (!service.isServiceDestroyed) {
-                    service.syncForegroundPresentation()
+                try {
+                    if (!service.isServiceDestroyed) {
+                        service.syncForegroundPresentation()
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Timber.tag(TAG).w(e, "Failed syncing foreground presentation")
                 }
             }
         }
@@ -171,10 +177,10 @@ internal object CurfewVpnStateCoordinator {
         EffectiveRestrictionResolver.resolve(context).shouldCutInternet
 
     fun evaluateRequiredMode(context: Context, fallbackOnFailure: VpnMode = currentMode): VpnMode {
-        if (isBlackoutActive(context)) {
-            return VpnMode.CURFEW_BLACKHOLE
-        }
         val isDnsFilterRequired = try {
+            if (isBlackoutActive(context)) {
+                return VpnMode.CURFEW_BLACKHOLE
+            }
             if (CurfewVpnDnsBridge.hasUnclearableHostilePrivateDns(context)) {
                 false
             } else {
@@ -267,13 +273,27 @@ internal object CurfewVpnStateCoordinator {
                 putExtra(CurfewBlackholeVpnService.EXTRA_STARTED_AS_FGS, !canRunSilently)
             }
             if (canRunSilently) {
-                try {
-                    appContext.startService(intent)
-                } catch (e: IllegalStateException) {
-                    Timber.tag(TAG).w(e, "Silent startService rejected by OS/ROM; falling back to startForegroundService")
-                    intent.putExtra(CurfewBlackholeVpnService.EXTRA_STARTED_AS_FGS, true)
-                    intent.putExtra(CurfewBlackholeVpnService.EXTRA_FORCE_KEEP_FGS, true)
-                    ContextCompat.startForegroundService(appContext, intent)
+                val existingService = synchronized(companionStateLock) { activeService?.get() }
+                if (SilentVpnBindingController.isBound && existingService != null && !existingService.isServiceDestroyed) {
+                    val sent = existingService.commandChannel.trySend(VpnCommand.StartOrUpdate(forceRebuild = false)).isSuccess
+                    if (!sent) {
+                        Timber.tag(TAG).w("Active bound service rejected StartOrUpdate; falling back to startForegroundService")
+                        intent.putExtra(CurfewBlackholeVpnService.EXTRA_STARTED_AS_FGS, true)
+                        intent.putExtra(CurfewBlackholeVpnService.EXTRA_FORCE_KEEP_FGS, true)
+                        ContextCompat.startForegroundService(appContext, intent)
+                    }
+                } else {
+                    if (!SilentVpnBindingController.isBound && (existingService == null || existingService.isServiceDestroyed)) {
+                        // Clear any stale disconnected binding request before re-binding.
+                        SilentVpnBindingController.unbind(appContext)
+                    }
+                    val bound = SilentVpnBindingController.bindIfNeeded(appContext)
+                    if (!bound) {
+                        Timber.tag(TAG).w("Silent bindService returned false; falling back to startForegroundService")
+                        intent.putExtra(CurfewBlackholeVpnService.EXTRA_STARTED_AS_FGS, true)
+                        intent.putExtra(CurfewBlackholeVpnService.EXTRA_FORCE_KEEP_FGS, true)
+                        ContextCompat.startForegroundService(appContext, intent)
+                    }
                 }
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ContextCompat.startForegroundService(appContext, intent)
@@ -305,6 +325,7 @@ internal object CurfewVpnStateCoordinator {
             runningService.commandChannel.trySend(VpnCommand.ForceTeardown)
         }
         try {
+            SilentVpnBindingController.unbind(appContext)
             appContext.stopService(Intent(appContext, CurfewBlackholeVpnService::class.java))
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed stopService during forceStopForTeardown")
@@ -350,6 +371,7 @@ internal object CurfewVpnStateCoordinator {
         }
         completeTunnelWaiters(false)
         if (runningService == null || runningService.isServiceDestroyed) {
+            SilentVpnBindingController.unbind(appContext)
             try {
                 appContext.stopService(Intent(appContext, CurfewBlackholeVpnService::class.java))
             } catch (e: Exception) {
@@ -367,6 +389,7 @@ internal object CurfewVpnStateCoordinator {
             false
         }
         if (!sent) {
+            SilentVpnBindingController.unbind(appContext)
             Timber.tag(TAG).w("Failed enqueuing StopIfAllowed; falling back to stopService")
             synchronized(companionStateLock) {
                 if (activeService?.get() === runningService) {

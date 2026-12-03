@@ -149,8 +149,9 @@ internal object AdbPromotionExecutor {
             Timber.tag(TAG).w("Found ${blockingUsers.size} blocking secondary user(s); pausing promotion")
             return PromotionResult.SecondaryUsersBlocking(blockingUsers)
         }
+        val sdkVersion = sdkVersionProvider()
         grantPrivilegedAppOpsAndPermissions(
-            appContext, shellExecutor, canWriteSecureSettingsChecker, hasUsageStatsChecker, isXiaomi, isRealmeOrOppo
+            appContext, shellExecutor, canWriteSecureSettingsChecker, hasUsageStatsChecker, isXiaomi, isRealmeOrOppo, sdkVersion
         )?.let { return it }
         provisionPrivateDnsViaAdbWithShell(appContext, shellExecutor)
         val fastPath = tryFastPathZeroAccountPromotion(
@@ -159,7 +160,6 @@ internal object AdbPromotionExecutor {
         )
         fastPath.promotionResult?.let { return it }
 
-        val sdkVersion = sdkVersionProvider()
         Timber.tag(TAG).i("Executing zero-account promotion on Android SDK $sdkVersion for user $userId")
         if (sdkVersion >= 31) {
             return when (val outcome = executeSetupBypassPromotion(appContext, shellExecutor, adminComponent, userId, isXiaomi, isRealmeOrOppo)) {
@@ -269,7 +269,8 @@ internal object AdbPromotionExecutor {
         canWriteSecureSettingsChecker: (Context) -> Boolean,
         hasUsageStatsChecker: (Context) -> Boolean,
         isXiaomi: Boolean,
-        isRealmeOrOppo: Boolean
+        isRealmeOrOppo: Boolean,
+        sdkVersion: Int
     ): PromotionResult? {
         if (isXiaomi) {
             runShellStep("Read Xiaomi persist.security.adbinput") {
@@ -326,6 +327,12 @@ internal object AdbPromotionExecutor {
         runShellStep("Whitelist package in deviceidle") {
             val res = shellExecutor("dumpsys deviceidle whitelist +${appContext.packageName}")
             if (!res.isSuccess) Timber.tag(TAG).w("Whitelist package in deviceidle failed (exit=${res.exitCode}): ${sanitizeUserFacingError(res.combinedOutput(), 200)}")
+        }
+        if (sdkVersion >= Build.VERSION_CODES.P) {
+            runShellStep("Allow RUN_ANY_IN_BACKGROUND appop") {
+                val res = shellExecutor("appops set ${appContext.packageName} RUN_ANY_IN_BACKGROUND allow")
+                if (!res.isSuccess) Timber.tag(TAG).w("Allow RUN_ANY_IN_BACKGROUND failed (exit=${res.exitCode}): ${sanitizeUserFacingError(res.combinedOutput(), 200)}")
+            }
         }
         return null
     }
