@@ -65,8 +65,8 @@ android {
         applicationId = "com.drmohammed.antiporn"
         minSdk = 24
         targetSdk = 36
-        versionCode = 41
-        versionName = "1.99.3-beta.1"
+        versionCode = 42
+        versionName = "1.99.3-beta.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("ar", "en")

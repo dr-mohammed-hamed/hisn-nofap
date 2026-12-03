@@ -1,6 +1,5 @@
 package com.drmohammed.antiporn.provisioning.service
 
-import android.app.ActivityOptions
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -8,7 +7,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
 import com.drmohammed.antiporn.MainActivity
@@ -63,16 +61,6 @@ internal object AdbPairingNotificationFactory {
         manager.createNotificationChannel(criticalChannel)
     }
 
-    fun buildBalOptionsBundle(): Bundle? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
-        return ActivityOptions.makeBasic().apply {
-            @Suppress("DEPRECATION")
-            setPendingIntentBackgroundActivityStartMode(
-                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-            )
-        }.toBundle()
-    }
-
     fun buildGuideNotification(context: Context, isWirelessAdbOn: Boolean): Notification {
         val message = if (isWirelessAdbOn) {
             context.getString(R.string.provisioning_guide_notif_toggle_done)
@@ -99,13 +87,12 @@ internal object AdbPairingNotificationFactory {
             .build()
     }
 
-    fun buildSuccessNotification(context: Context, mainIntent: Intent, optionsBundle: Bundle?): Notification {
+    fun buildSuccessNotification(context: Context, mainIntent: Intent): Notification {
         val successPending = PendingIntent.getActivity(
             context,
             NotificationRegistry.REQUEST_CODE_PROVISIONING_SUCCESS,
             mainIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            optionsBundle
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
@@ -116,13 +103,12 @@ internal object AdbPairingNotificationFactory {
             .build()
     }
 
-    fun buildBlockingUsersNotification(context: Context, wizardIntent: Intent, optionsBundle: Bundle?): Notification {
+    fun buildBlockingUsersNotification(context: Context, wizardIntent: Intent): Notification {
         val wizardPending = PendingIntent.getActivity(
             context,
             NotificationRegistry.REQUEST_CODE_BLOCKING_USERS,
             wizardIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            optionsBundle
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val blockingTitle = context.getString(R.string.provisioning_blocking_users_notif_title)
         val blockingDesc = context.getString(R.string.provisioning_blocking_users_notif_desc)
@@ -142,15 +128,13 @@ internal object AdbPairingNotificationFactory {
     fun buildOemPermissionNotification(
         context: Context,
         wizardIntent: Intent,
-        optionsBundle: Bundle?,
         message: String
     ): Notification {
         val wizardPending = PendingIntent.getActivity(
             context,
             NotificationRegistry.REQUEST_CODE_OEM_PERMISSION,
             wizardIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            optionsBundle
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
@@ -168,15 +152,13 @@ internal object AdbPairingNotificationFactory {
     fun buildAccountsBlockingNotification(
         context: Context,
         wizardIntent: Intent,
-        optionsBundle: Bundle?,
         accountLabels: List<String>
     ): Notification {
         val wizardPending = PendingIntent.getActivity(
             context,
             NotificationRegistry.REQUEST_CODE_ACCOUNTS_BLOCKING,
             wizardIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            optionsBundle
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val summary = accountLabels
             .map { it.trim() }
@@ -201,15 +183,13 @@ internal object AdbPairingNotificationFactory {
     fun buildFreezeRecoveryNotification(
         context: Context,
         affectedCount: Int,
-        wizardIntent: Intent,
-        optionsBundle: Bundle?
+        wizardIntent: Intent
     ): Notification {
         val wizardPending = PendingIntent.getActivity(
             context,
             NotificationRegistry.REQUEST_CODE_FREEZE_RECOVERY,
             wizardIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            optionsBundle
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val recoveryDesc = context.getString(R.string.provisioning_recovery_notif_desc, affectedCount)
         return NotificationCompat.Builder(context, NotificationRegistry.CHANNEL_ID_CRITICAL_ALERTS)
@@ -227,8 +207,7 @@ internal object AdbPairingNotificationFactory {
     fun buildFailureNotification(
         context: Context,
         errorMessage: String,
-        targetIntent: Intent? = null,
-        optionsBundle: Bundle? = null
+        targetIntent: Intent? = null
     ): Notification {
         val wizardIntent = targetIntent ?: Intent(context, ProvisioningWizardActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -237,8 +216,7 @@ internal object AdbPairingNotificationFactory {
             context,
             NotificationRegistry.REQUEST_CODE_PROVISIONING_FAILURE,
             wizardIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            optionsBundle
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
             .setSmallIcon(R.drawable.ic_shield_device_owner)

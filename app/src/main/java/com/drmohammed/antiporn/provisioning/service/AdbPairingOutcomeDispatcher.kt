@@ -121,7 +121,7 @@ internal object AdbPairingOutcomeDispatcher {
         if (error is CancellationException) throw error
         Timber.tag(TAG).e(error, "Unexpected exception during pairing code submission")
         val fallback = dispatchCtx.context.getString(R.string.provisioning_error_unknown)
-        dispatchFailure(dispatchCtx, "${error.javaClass.simpleName}: ${error.message ?: fallback}")
+        dispatchFailure(dispatchCtx, fallback)
     }
 
     private fun dispatchSuccess(dispatchCtx: OutcomeDispatchContext) {
@@ -135,9 +135,8 @@ internal object AdbPairingOutcomeDispatcher {
         val mainIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        val optionsBundle = AdbPairingNotificationFactory.buildBalOptionsBundle()
         try {
-            context.startActivity(mainIntent, optionsBundle)
+            context.startActivity(mainIntent)
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Direct launch of MainActivity failed")
         }
@@ -145,7 +144,7 @@ internal object AdbPairingOutcomeDispatcher {
         sendResultBroadcast(context, success = true)
         notificationManager(context)?.notify(
             AdbPairingNotificationService.SUCCESS_NOTIFICATION_ID,
-            AdbPairingNotificationFactory.buildSuccessNotification(context, mainIntent, optionsBundle)
+            AdbPairingNotificationFactory.buildSuccessNotification(context, mainIntent)
         )
         dispatchCtx.onStopService()
     }
@@ -173,16 +172,15 @@ internal object AdbPairingOutcomeDispatcher {
             putExtra(ProvisioningWizardActivity.EXTRA_BLOCKING_USERS_JSON, usersJson)
             putExtra(ProvisioningWizardActivity.EXTRA_CONNECT_PORT, effectiveConnectPort)
         }
-        val optionsBundle = AdbPairingNotificationFactory.buildBalOptionsBundle()
         try {
-            context.startActivity(wizardIntent, optionsBundle)
+            context.startActivity(wizardIntent)
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Direct launch of ProvisioningWizardActivity for blocking users failed")
         }
 
         notificationManager(context)?.notify(
             AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
-            AdbPairingNotificationFactory.buildBlockingUsersNotification(context, wizardIntent, optionsBundle)
+            AdbPairingNotificationFactory.buildBlockingUsersNotification(context, wizardIntent)
         )
     }
 
@@ -213,16 +211,15 @@ internal object AdbPairingOutcomeDispatcher {
             putExtra(ProvisioningWizardActivity.EXTRA_OEM_PERMISSION_TYPE, oemType.name)
             putExtra(ProvisioningWizardActivity.EXTRA_CONNECT_PORT, effectiveConnectPort)
         }
-        val optionsBundle = AdbPairingNotificationFactory.buildBalOptionsBundle()
         try {
-            context.startActivity(wizardIntent, optionsBundle)
+            context.startActivity(wizardIntent)
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Direct launch of ProvisioningWizardActivity for OEM permission failed")
         }
 
         notificationManager(context)?.notify(
             AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
-            AdbPairingNotificationFactory.buildOemPermissionNotification(context, wizardIntent, optionsBundle, message)
+            AdbPairingNotificationFactory.buildOemPermissionNotification(context, wizardIntent, message)
         )
     }
 
@@ -257,9 +254,8 @@ internal object AdbPairingOutcomeDispatcher {
             putExtra(ProvisioningWizardActivity.EXTRA_BLOCKING_ACCOUNTS_JSON, accountsJson)
             putExtra(ProvisioningWizardActivity.EXTRA_CONNECT_PORT, effectiveConnectPort)
         }
-        val optionsBundle = AdbPairingNotificationFactory.buildBalOptionsBundle()
         try {
-            context.startActivity(wizardIntent, optionsBundle)
+            context.startActivity(wizardIntent)
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Direct launch of ProvisioningWizardActivity for blocking accounts failed")
         }
@@ -269,7 +265,6 @@ internal object AdbPairingOutcomeDispatcher {
             AdbPairingNotificationFactory.buildAccountsBlockingNotification(
                 context,
                 wizardIntent,
-                optionsBundle,
                 result.accountLabels
             )
         )
@@ -292,7 +287,7 @@ internal object AdbPairingOutcomeDispatcher {
             }
             notificationManager(context)?.notify(
                 NotificationRegistry.EVENT_FREEZE_RECOVERY_ID,
-                AdbPairingNotificationFactory.buildFreezeRecoveryNotification(context, stranded.size, recoveryIntent, optionsBundle)
+                AdbPairingNotificationFactory.buildFreezeRecoveryNotification(context, stranded.size, recoveryIntent)
             )
         }
     }
@@ -304,8 +299,15 @@ internal object AdbPairingOutcomeDispatcher {
         Timber.tag(TAG).e("Promotion failed: $message")
         sendResultBroadcast(context, success = false, errorMessage = message, connectPort = effectiveConnectPort)
 
-        val stranded = withContext(Dispatchers.IO) {
-            ProvisioningFreezeRecoveryStore.findStillDisabledTrackedPackages(context)
+        val appContext = context.applicationContext ?: context
+        val stranded = try {
+            withContext(Dispatchers.IO) {
+                ProvisioningFreezeRecoveryStore.findStillDisabledTrackedPackages(appContext)
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Timber.tag(TAG).w(e, "Failed checking stranded packages during failure dispatch")
+            emptyList()
         }
         if (stranded.isNotEmpty()) {
             val recoveryIntent = Intent(context, ProvisioningWizardActivity::class.java).apply {
@@ -313,20 +315,19 @@ internal object AdbPairingOutcomeDispatcher {
                 putExtra(ProvisioningWizardActivity.EXTRA_SHOW_RECOVERY_DIALOG, true)
                 putExtra(ProvisioningWizardActivity.EXTRA_CONNECT_PORT, effectiveConnectPort)
             }
-            val optionsBundle = AdbPairingNotificationFactory.buildBalOptionsBundle()
             try {
-                context.startActivity(recoveryIntent, optionsBundle)
+                context.startActivity(recoveryIntent)
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Direct launch of ProvisioningWizardActivity for freeze recovery failed")
             }
             val nm = notificationManager(context)
             nm?.notify(
                 AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
-                AdbPairingNotificationFactory.buildFailureNotification(context, message, recoveryIntent, optionsBundle)
+                AdbPairingNotificationFactory.buildFailureNotification(context, message, recoveryIntent)
             )
             nm?.notify(
                 NotificationRegistry.EVENT_FREEZE_RECOVERY_ID,
-                AdbPairingNotificationFactory.buildFreezeRecoveryNotification(context, stranded.size, recoveryIntent, optionsBundle)
+                AdbPairingNotificationFactory.buildFreezeRecoveryNotification(context, stranded.size, recoveryIntent)
             )
         } else {
             notificationManager(context)?.notify(

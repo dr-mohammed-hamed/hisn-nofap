@@ -16,7 +16,7 @@ import timber.log.Timber
  * Implements:
  * 1. Smart Input Sanitization (Arabic/Indic digits to English, non-digits stripped).
  * 2. ConnectPort race-condition safety (waits up to 5s if mDNS resolution is trailing).
- * 3. Auto-Return to MainActivity via BAL (Background Activity Launch) exemption.
+ * 3. Delegates submission to AdbPairingNotificationService with heads-up notification fallback.
  */
 class PairingCodeReceiver : BroadcastReceiver() {
 

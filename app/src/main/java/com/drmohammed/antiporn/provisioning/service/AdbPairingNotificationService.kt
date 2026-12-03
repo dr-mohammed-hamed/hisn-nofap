@@ -176,12 +176,10 @@ class AdbPairingNotificationService : Service() {
                 putExtra(ProvisioningWizardActivity.EXTRA_SHOW_RECOVERY_DIALOG, true)
                 if (connectPortSnapshot > 0) putExtra(ProvisioningWizardActivity.EXTRA_CONNECT_PORT, connectPortSnapshot)
             }
-            val optionsBundle = AdbPairingNotificationFactory.buildBalOptionsBundle()
             val notif = AdbPairingNotificationFactory.buildFreezeRecoveryNotification(
                 context = this,
                 affectedCount = stranded.size,
-                wizardIntent = recoveryIntent,
-                optionsBundle = optionsBundle
+                wizardIntent = recoveryIntent
             )
             (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
                 ?.notify(NotificationRegistry.EVENT_FREEZE_RECOVERY_ID, notif)
@@ -257,9 +255,9 @@ class AdbPairingNotificationService : Service() {
     }
 
     private inline fun postMdnsEventOnMain(crossinline block: () -> Unit) {
-        if (isServiceDestroyed) return
+        if (isServiceDestroyed || isStopping) return
         mainHandler.post {
-            if (isServiceDestroyed || activeInstance?.get() !== this) return@post
+            if (isServiceDestroyed || isStopping || activeInstance?.get() !== this) return@post
             block()
         }
     }

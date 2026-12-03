@@ -1,5 +1,7 @@
 package com.drmohammed.antiporn.provisioning
 
+import android.content.Context
+import android.content.ContextWrapper
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.provisioning.engine.AdbMdnsDiscovery
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
@@ -15,6 +17,7 @@ import java.net.ConnectException
 import java.net.ServerSocket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -241,6 +244,47 @@ class ProvisioningFlowUnitTest {
             AdbMdnsDiscovery.lastDiscoveredPairingHost = null
             AdbMdnsDiscovery.lastDiscoveredConnectHost = null
             AdbMdnsDiscovery.lastDiscoveredHost = null
+        }
+    }
+
+    @Test
+    fun testAdbMdnsDiscovery_safeCallbackExecutorAfterStopDiscovery_doesNotThrowOrRun() {
+        val dummyContext = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getSystemService(name: String): Any? = null
+        }
+        val discovery = AdbMdnsDiscovery(
+            context = dummyContext,
+            onPairingPortDiscovered = {},
+            onConnectPortDiscovered = {}
+        )
+        val liveExecutor = discovery.initProbeExecutorForTest()
+        val initialExecutor = discovery.createSafeCallbackExecutor(0L)
+
+        // Active epoch executes normally and swallows callback runtime exceptions
+        val ranLatch = CountDownLatch(1)
+        initialExecutor.execute {
+            ranLatch.countDown()
+            throw IllegalStateException("simulated callback failure")
+        }
+        assertTrue("Active epoch callback must run", ranLatch.await(2, TimeUnit.SECONDS))
+
+        // stopDiscovery shuts down live probeExecutor and increments epoch
+        discovery.stopDiscovery()
+        assertTrue("probeExecutor must be shut down after stopDiscovery()", liveExecutor.isShutdown)
+
+        val executedAfterStop = AtomicBoolean(false)
+        initialExecutor.execute { executedAfterStop.set(true) }
+        discovery.createSafeCallbackExecutor(1L).execute { executedAfterStop.set(true) }
+        assertFalse("Callback must not run after stopDiscovery()", executedAfterStop.get())
+
+        // Even after starting a new session (isStopped = false), stale epoch 0L remains blocked
+        val restartedExecutor = discovery.initProbeExecutorForTest()
+        try {
+            initialExecutor.execute { executedAfterStop.set(true) }
+            assertFalse("Stale epoch callback must not run after restart", executedAfterStop.get())
+        } finally {
+            restartedExecutor.shutdownNow()
         }
     }
 }

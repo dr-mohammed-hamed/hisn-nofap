@@ -220,8 +220,7 @@ class AntiPornApplication : Application(), Configuration.Provider {
             val notification = AdbPairingNotificationFactory.buildFreezeRecoveryNotification(
                 context = this,
                 affectedCount = stranded.size,
-                wizardIntent = wizardIntent,
-                optionsBundle = null
+                wizardIntent = wizardIntent
             )
             nm?.notify(NotificationRegistry.EVENT_FREEZE_RECOVERY_ID, notification)
         } catch (e: Exception) {
