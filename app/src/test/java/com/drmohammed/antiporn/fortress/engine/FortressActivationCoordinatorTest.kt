@@ -33,12 +33,14 @@ class FortressActivationCoordinatorTest {
         isDeviceOwner = true
         FortressActivationCoordinator.isDeviceOwnerOverride = { isDeviceOwner }
         FortressActivationCoordinator.afterMutationSyncOverride = { syncCount++ }
+        FortressActivationCoordinator.isCurfewActiveOverride = { false }
     }
 
     @After
     fun tearDown() {
         FortressActivationCoordinator.isDeviceOwnerOverride = null
         FortressActivationCoordinator.afterMutationSyncOverride = null
+        FortressActivationCoordinator.isCurfewActiveOverride = null
         TrustedTimeProvider.resetForTesting()
         FortressSessionController.resetForTesting()
     }
@@ -249,5 +251,39 @@ class FortressActivationCoordinatorTest {
         )
         assertTrue(switchResult is FortressActivationResult.AlreadyActiveOrStricter)
         assertEquals("block_a", FortressSessionController.getActiveSession(context)?.fortressId)
+    }
+
+    @Test
+    fun startAndActivateFortress_rejectedWhenNightCurfewIsActive() = runBlocking {
+        FortressActivationCoordinator.isCurfewActiveOverride = { true }
+        val policy = DevicePolicyBundle.defaultPolicy()
+        val emergency = policy.fortressesConfig.getEmergencyFortress()
+
+        val started = FortressActivationCoordinator.startFortress(context, emergency)
+        val activated = FortressActivationCoordinator.activateOrEscalateFortress(
+            context = context,
+            targetFortressId = emergency.id,
+            policy = policy
+        )
+
+        assertTrue(!started)
+        assertTrue(activated is FortressActivationResult.Failed)
+        assertEquals(0, syncCount)
+    }
+
+    @Test
+    fun extendActiveCurfew_rejectedWhenNotDeviceOwnerOrFortressActive() = runBlocking {
+        FortressActivationCoordinator.isDeviceOwnerOverride = { false }
+        FortressActivationCoordinator.isCurfewActiveOverride = { true }
+        assertTrue(!FortressActivationCoordinator.extendActiveCurfew(context))
+
+        FortressActivationCoordinator.isDeviceOwnerOverride = { true }
+        FortressActivationCoordinator.isCurfewActiveOverride = { false }
+        val policy = DevicePolicyBundle.defaultPolicy()
+        val emergency = policy.fortressesConfig.getEmergencyFortress()
+        assertTrue(FortressActivationCoordinator.startFortress(context, emergency))
+
+        FortressActivationCoordinator.isCurfewActiveOverride = { true }
+        assertTrue(!FortressActivationCoordinator.extendActiveCurfew(context))
     }
 }

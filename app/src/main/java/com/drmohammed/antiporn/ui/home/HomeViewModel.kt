@@ -8,6 +8,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.curfew.CurfewForegroundWatcher
 import com.drmohammed.antiporn.curfew.CurfewScheduler
@@ -20,6 +21,7 @@ import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.ui.ProtectionUiState
 import com.drmohammed.antiporn.ui.shields.ActiveShieldsEvaluator
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -57,6 +59,7 @@ class HomeViewModel(
     init {
         observePolicy()
         observeActiveFortressSession()
+        observeCurfewStateSignal()
         tickNap()
         refreshProtectionState(isEnforcing = false)
     }
@@ -86,17 +89,30 @@ class HomeViewModel(
         }
     }
 
+    private fun observeCurfewStateSignal() {
+        viewModelScope.launch {
+            var first = true
+            com.drmohammed.antiporn.curfew.CurfewEnforcer.curfewStateSignal.collect {
+                if (first) {
+                    first = false
+                } else {
+                    tickNap()
+                }
+            }
+        }
+    }
+
     private fun startNapTicker() {
         napTickerJob?.cancel()
-        napTickerJob = viewModelScope.launch {
+        napTickerJob = viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
-                tickNap()
-                val remaining = FortressSessionController.remainingMs(getApplication())
-                if (remaining <= 0L) {
-                    stopNapTicker()
+                val shouldTick = refreshSnapshotAndState()
+                if (!shouldTick) {
+                    withContext(Dispatchers.Main) { stopNapTicker() }
                     break
                 }
-                delay(1000L)
+                val intervalMs = if (_uiState.value.isNapActive) 1_000L else 15_000L
+                delay(intervalMs)
             }
         }
     }
@@ -107,43 +123,56 @@ class HomeViewModel(
     }
 
     /**
-     * Ticks fortress countdown and updates night curfew / usage status.
-     * Automatically engages or terminates the 1-second countdown job based on fortress activity.
+     * Ticks fortress & night curfew countdowns and updates usage status.
+     * Automatically engages or terminates the countdown job based on active modes.
      */
     fun tickNap() {
-        val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
-            val policy = policyRepository.getCurrentPolicy()
-            val snapshot = EffectiveRestrictionResolver.getActiveModesSnapshot(
-                context = app,
-                policy = policy
-            )
-            val activeSession = snapshot.activeFortress
-            val remaining = activeSession?.remainingMs ?: 0L
-            val isActive = activeSession != null && remaining > 0L
-            val isCurfew = isEnforcedCurfewActive(app)
-            val hasUsage = CurfewForegroundWatcher.hasUsageStatsPermission(app)
-
-            _uiState.update { current ->
-                current.copy(
-                    fortressesConfig = policy.fortressesConfig,
-                    activeFortress = activeSession,
-                    napRemainingMs = remaining,
-                    isNapActive = isActive,
-                    isCurfewActive = isCurfew,
-                    isCurfewWindowNow = snapshot.isNightCurfewWindowActiveNow,
-                    hasUsageAccess = hasUsage
-                )
-            }
-
+            val shouldTick = refreshSnapshotAndState()
             withContext(Dispatchers.Main) {
-                if (isActive && napTickerJob == null) {
+                if (shouldTick && napTickerJob == null) {
                     startNapTicker()
-                } else if (!isActive && napTickerJob != null) {
+                } else if (!shouldTick && napTickerJob != null) {
                     stopNapTicker()
                 }
             }
         }
+    }
+
+    private suspend fun refreshSnapshotAndState(): Boolean {
+        val app = getApplication<Application>()
+        val policy = policyRepository.getCurrentPolicy()
+        val snapshot = EffectiveRestrictionResolver.getActiveModesSnapshot(
+            context = app,
+            policy = policy
+        )
+        val activeSession = snapshot.activeFortress
+        val remaining = activeSession?.remainingMs ?: 0L
+        val isActive = activeSession != null && remaining > 0L
+        val isCurfew = isEnforcedCurfewActive(app)
+        val nowWallMs = TrustedTimeProvider.currentTimeMillis(app)
+        val curfewRemainingMs = if (isCurfew) {
+            val wallRem = (snapshot.nightCurfewWindowEndWallMs - nowWallMs).coerceAtLeast(0L)
+            val extRem = com.drmohammed.antiporn.curfew.CurfewExtensionStore.getRemainingMs(app, nowWallMs)
+            maxOf(wallRem, extRem)
+        } else {
+            0L
+        }
+        val hasUsage = CurfewForegroundWatcher.hasUsageStatsPermission(app)
+
+        _uiState.update { current ->
+            current.copy(
+                fortressesConfig = policy.fortressesConfig,
+                activeFortress = activeSession,
+                napRemainingMs = remaining,
+                isNapActive = isActive,
+                isCurfewActive = isCurfew,
+                isCurfewWindowNow = snapshot.isNightCurfewWindowActiveNow,
+                curfewRemainingMs = curfewRemainingMs,
+                hasUsageAccess = hasUsage
+            )
+        }
+        return isActive || isCurfew
     }
 
     /**
@@ -314,17 +343,39 @@ class HomeViewModel(
             onComplete = onComplete
         )
 
+    /**
+     * Extends the currently active Night Curfew window by 30 minutes.
+     */
+    fun extendActiveCurfew(onComplete: ((Boolean) -> Unit)? = null) =
+        runFortressMutation(
+            mutation = { app -> FortressActivationCoordinator.extendActiveCurfew(app) },
+            onComplete = onComplete
+        )
+
     private fun runFortressMutation(
         mutation: suspend (Application) -> Boolean,
         onComplete: ((Boolean) -> Unit)?
     ) {
         val app = getApplication<Application>()
         viewModelScope.launch(Dispatchers.IO) {
-            val success = mutation(app)
-            if (success) {
-                tickNap()
+            var success = false
+            val shouldTick = try {
+                success = mutation(app)
+                refreshSnapshotAndState()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Fortress/Curfew mutation or refresh failed")
+                false
             }
-            withContext(Dispatchers.Main) { onComplete?.invoke(success) }
+            withContext(Dispatchers.Main) {
+                if (shouldTick && napTickerJob == null) {
+                    startNapTicker()
+                } else if (!shouldTick && napTickerJob != null) {
+                    stopNapTicker()
+                }
+                onComplete?.invoke(success)
+            }
         }
     }
 

@@ -16,6 +16,7 @@ data class HomeUiState(
     val isNapActive: Boolean = false,
     val isCurfewActive: Boolean = false,
     val isCurfewWindowNow: Boolean = false,
+    val curfewRemainingMs: Long = 0L,
     val isApplying: Boolean = false,
     val hasUsageAccess: Boolean = true
 )

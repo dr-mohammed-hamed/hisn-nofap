@@ -214,6 +214,7 @@ object CurfewConfig {
             .remove(KEY_LAST_APPLIED_EFFECTIVE_SIGNATURE)
             .commit()
         CurfewWindowOverrideStore.clearOverride(context)
+        CurfewExtensionStore.clearExtension(context)
     }
 
     /**

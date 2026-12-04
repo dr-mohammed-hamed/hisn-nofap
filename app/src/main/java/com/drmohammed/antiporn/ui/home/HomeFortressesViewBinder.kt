@@ -19,7 +19,6 @@ import com.drmohammed.antiporn.fortress.model.ActiveFortressSession
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import java.util.Locale
 
 /**
  * Renders the Emergency Fortress hero controls and dynamic custom Fortresses list
@@ -29,7 +28,8 @@ internal class HomeFortressesViewBinder(
     private val contextProvider: () -> Context?,
     private val bindingProvider: () -> FragmentHomeBinding?,
     private val onStartFortress: (FortressProfile, (Boolean) -> Unit) -> Unit,
-    private val onExtendFortress: ((Boolean) -> Unit) -> Unit
+    private val onExtendFortress: ((Boolean) -> Unit) -> Unit,
+    private val onExtendCurfew: ((Boolean) -> Unit) -> Unit
 ) {
     private data class CustomRowViews(
         val profile: FortressProfile,
@@ -56,6 +56,9 @@ internal class HomeFortressesViewBinder(
         b.btnEmergencyFortressExtend.setOnClickListener {
             handleExtendClicked()
         }
+        b.btnNightCurfewExtend.setOnClickListener {
+            handleExtendCurfewClicked()
+        }
     }
 
     fun render(state: HomeUiState) {
@@ -68,7 +71,20 @@ internal class HomeFortressesViewBinder(
 
         val isEmergencyActive = active != null && (active.isEmergency || active.fortressId == emergency.id)
         val hasAnyActive = active != null
+        val isCurfewActive = state.isCurfewActive
         val hasCustomFortresses = customs.isNotEmpty()
+
+        b.layoutNightCurfewActive.isVisible = isCurfewActive
+        if (isCurfewActive) {
+            b.tvNightCurfewCountdown.isVisible = state.curfewRemainingMs > 0L
+            if (state.curfewRemainingMs > 0L) {
+                b.tvNightCurfewCountdown.text = ctx.getString(
+                    R.string.fortress_countdown_format,
+                    formatCountdown(ctx, state.curfewRemainingMs)
+                )
+            }
+            b.btnNightCurfewExtend.isEnabled = !isOperationPending
+        }
 
         if (appliedHeroHasCustomFortresses != hasCustomFortresses) {
             applyFortressButtonSizing(b.btnHeroEmergencyFortressStart, ctx, hasCustomFortresses)
@@ -82,8 +98,8 @@ internal class HomeFortressesViewBinder(
             } else {
                 ctx.getString(R.string.home_btn_start_emergency_fortress, emergencyName)
             }
-            isEnabled = !hasAnyActive && !isOperationPending
-            alpha = if (hasAnyActive && !isEmergencyActive) 0.55f else 1.0f
+            isEnabled = !hasAnyActive && !isCurfewActive && !isOperationPending
+            alpha = if ((hasAnyActive || isCurfewActive) && !isEmergencyActive) 0.55f else 1.0f
         }
 
         b.layoutEmergencyFortressActive.isVisible = isEmergencyActive
@@ -91,7 +107,7 @@ internal class HomeFortressesViewBinder(
             val session = active
             b.tvEmergencyFortressCountdown.text = ctx.getString(
                 R.string.fortress_countdown_format,
-                formatCountdown(session.remainingMs)
+                formatCountdown(ctx, session.remainingMs)
             )
             b.btnEmergencyFortressExtend.text = ctx.getString(
                 R.string.home_btn_extend_fortress_minutes,
@@ -104,7 +120,7 @@ internal class HomeFortressesViewBinder(
             rebuildCustomRows(ctx, b.layoutCustomFortressesContainer, customs)
         }
         b.layoutCustomFortressesContainer.isVisible = customs.isNotEmpty()
-        updateCustomRowsState(ctx, active)
+        updateCustomRowsState(ctx, active, isCurfewActive)
     }
 
     private fun rebuildCustomRows(
@@ -133,13 +149,17 @@ internal class HomeFortressesViewBinder(
         }
     }
 
-    private fun updateCustomRowsState(ctx: Context, active: ActiveFortressSession?) {
+    private fun updateCustomRowsState(
+        ctx: Context,
+        active: ActiveFortressSession?,
+        isCurfewActive: Boolean
+    ) {
         val hasAnyActive = active != null
         for ((id, row) in customRowMap) {
             val isThisActive = active != null && active.fortressId == id
             val displayName = row.profile.resolveDisplayName(ctx)
-            row.btnStart.isEnabled = !hasAnyActive && !isOperationPending
-            row.btnStart.alpha = if (hasAnyActive && !isThisActive) 0.55f else 1.0f
+            row.btnStart.isEnabled = !hasAnyActive && !isCurfewActive && !isOperationPending
+            row.btnStart.alpha = if ((hasAnyActive || isCurfewActive) && !isThisActive) 0.55f else 1.0f
             row.btnStart.text = if (isThisActive) {
                 ctx.getString(R.string.home_fortress_button_active_format, displayName)
             } else {
@@ -150,7 +170,7 @@ internal class HomeFortressesViewBinder(
                 val session = active
                 row.tvCountdown.text = ctx.getString(
                     R.string.fortress_countdown_format,
-                    formatCountdown(session.remainingMs)
+                    formatCountdown(ctx, session.remainingMs)
                 )
                 row.btnExtend.text = ctx.getString(
                     R.string.home_btn_extend_fortress_minutes,
@@ -169,7 +189,11 @@ internal class HomeFortressesViewBinder(
         val ctx = contextProvider() ?: return
         val act = ctx as? android.app.Activity
         if (act != null && (act.isFinishing || act.isDestroyed)) return
-        val appCtx = ctx.applicationContext
+        val appCtx = ctx.applicationContext ?: ctx
+        if (currentState.isCurfewActive) {
+            Toast.makeText(appCtx, R.string.toast_curfew_blocks_fortress, Toast.LENGTH_SHORT).show()
+            return
+        }
         if (FortressSessionController.isFortressActive(appCtx)) {
             Toast.makeText(appCtx, R.string.toast_fortress_another_active, Toast.LENGTH_SHORT).show()
             return
@@ -192,24 +216,27 @@ internal class HomeFortressesViewBinder(
                 render(currentState)
                 onStartFortress(profile) { success ->
                     isOperationPending = false
-                    if (success) {
-                        Toast.makeText(
-                            appCtx,
-                            appCtx.getString(R.string.toast_fortress_started, displayName, profile.durationMinutes),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    } else {
-                        val activeOther = FortressSessionController.getActiveSession(appCtx)?.let {
-                            it.fortressId != profile.id
-                        } == true
-                        val errorRes = when {
-                            activeOther -> R.string.toast_fortress_another_active
-                            !ProtectionEngine.isDeviceOwner(appCtx) -> R.string.status_no_device_owner_title
-                            else -> R.string.status_need_enforce_desc
+                    if (contextProvider() != null && bindingProvider() != null) {
+                        if (success) {
+                            Toast.makeText(
+                                appCtx,
+                                appCtx.getString(R.string.toast_fortress_started, displayName, profile.durationMinutes),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            val activeOther = FortressSessionController.getActiveSession(appCtx)?.let {
+                                it.fortressId != profile.id
+                            } == true
+                            val errorRes = when {
+                                currentState.isCurfewActive -> R.string.toast_curfew_blocks_fortress
+                                activeOther -> R.string.toast_fortress_another_active
+                                !ProtectionEngine.isDeviceOwner(appCtx) -> R.string.status_no_device_owner_title
+                                else -> R.string.status_need_enforce_desc
+                            }
+                            Toast.makeText(appCtx, errorRes, Toast.LENGTH_SHORT).show()
                         }
-                        Toast.makeText(appCtx, errorRes, Toast.LENGTH_SHORT).show()
+                        render(currentState)
                     }
-                    render(currentState)
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -223,24 +250,55 @@ internal class HomeFortressesViewBinder(
         lastTapMs = now
 
         val ctx = contextProvider() ?: return
-        val appCtx = ctx.applicationContext
+        val appCtx = ctx.applicationContext ?: ctx
         if (!FortressSessionController.isFortressActive(appCtx)) return
 
         isOperationPending = true
         render(currentState)
         onExtendFortress { success ->
             isOperationPending = false
-            if (success) {
-                Toast.makeText(appCtx, R.string.toast_fortress_extended, Toast.LENGTH_SHORT).show()
-            } else {
-                val errorRes = if (!ProtectionEngine.isDeviceOwner(appCtx)) {
-                    R.string.status_no_device_owner_title
+            if (contextProvider() != null && bindingProvider() != null) {
+                if (success) {
+                    Toast.makeText(appCtx, R.string.toast_fortress_extended, Toast.LENGTH_SHORT).show()
                 } else {
-                    R.string.status_need_enforce_desc
+                    val errorRes = if (!ProtectionEngine.isDeviceOwner(appCtx)) {
+                        R.string.status_no_device_owner_title
+                    } else {
+                        R.string.status_need_enforce_desc
+                    }
+                    Toast.makeText(appCtx, errorRes, Toast.LENGTH_SHORT).show()
                 }
-                Toast.makeText(appCtx, errorRes, Toast.LENGTH_SHORT).show()
+                render(currentState)
             }
-            render(currentState)
+        }
+    }
+
+    private fun handleExtendCurfewClicked() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastTapMs < 700L) return
+        lastTapMs = now
+
+        val ctx = contextProvider() ?: return
+        val appCtx = ctx.applicationContext ?: ctx
+        if (!currentState.isCurfewActive) return
+
+        isOperationPending = true
+        render(currentState)
+        onExtendCurfew { success ->
+            isOperationPending = false
+            if (contextProvider() != null && bindingProvider() != null) {
+                if (success) {
+                    Toast.makeText(appCtx, R.string.toast_curfew_extended, Toast.LENGTH_SHORT).show()
+                } else {
+                    val errorRes = if (!ProtectionEngine.isDeviceOwner(appCtx)) {
+                        R.string.status_no_device_owner_title
+                    } else {
+                        R.string.toast_curfew_extend_rejected
+                    }
+                    Toast.makeText(appCtx, errorRes, Toast.LENGTH_SHORT).show()
+                }
+                render(currentState)
+            }
         }
     }
 
@@ -289,16 +347,21 @@ internal class HomeFortressesViewBinder(
             }
         }
 
-        fun formatCountdown(remainingMs: Long): String {
-            val totalSec = (remainingMs / 1000L).coerceAtLeast(0L)
-            val hours = totalSec / 3600L
-            val mins = (totalSec % 3600L) / 60L
-            val secs = totalSec % 60L
-            return if (hours > 0L) {
-                String.format(Locale.US, "%02d:%02d:%02d", hours, mins, secs)
-            } else {
-                String.format(Locale.US, "%02d:%02d", mins, secs)
-            }
+        fun formatCountdown(ctx: Context, remainingMs: Long): String = formatCountdown(
+            remainingMs = remainingMs,
+            formatHoursMinutes = { hours, mins -> ctx.getString(R.string.countdown_hours_minutes_format, hours, mins) },
+            formatMinutesOnly = { mins -> ctx.getString(R.string.countdown_minutes_only_format, mins) }
+        )
+
+        internal fun formatCountdown(
+            remainingMs: Long,
+            formatHoursMinutes: (Long, Long) -> String,
+            formatMinutesOnly: (Long) -> String
+        ): String {
+            val totalMinutes = if (remainingMs <= 0L) 0L else (remainingMs + 59_999L) / 60_000L
+            val hours = totalMinutes / 60L
+            val mins = totalMinutes % 60L
+            return if (hours > 0L) formatHoursMinutes(hours, mins) else formatMinutesOnly(mins)
         }
     }
 }

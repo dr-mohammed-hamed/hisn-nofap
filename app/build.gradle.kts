@@ -65,8 +65,8 @@ android {
         applicationId = "com.drmohammed.antiporn"
         minSdk = 24
         targetSdk = 36
-        versionCode = 44
-        versionName = "1.99.4-beta.1"
+        versionCode = 45
+        versionName = "1.99.4-beta.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("ar", "en")
@@ -274,6 +274,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 apply(from = "filter_generator.gradle.kts")
+
 
 
 

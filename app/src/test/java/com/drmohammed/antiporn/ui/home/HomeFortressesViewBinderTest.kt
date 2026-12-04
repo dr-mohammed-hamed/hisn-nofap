@@ -26,4 +26,14 @@ class HomeFortressesViewBinderTest {
         assertEquals(R.dimen.hisn_fortress_multi_text_size, multiSpec.textSizeRes)
         assertNotEquals(soloSpec, multiSpec)
     }
+
+    @Test
+    fun `formatCountdown formats hours and minutes only without seconds`() {
+        val formatHm: (Long, Long) -> String = { h, m -> "$h س $m د" }
+        val formatM: (Long) -> String = { m -> "$m د" }
+
+        assertEquals("45 د", HomeFortressesViewBinder.formatCountdown(44 * 60_000L + 15_000L, formatHm, formatM))
+        assertEquals("1 س 30 د", HomeFortressesViewBinder.formatCountdown(90 * 60_000L, formatHm, formatM))
+        assertEquals("0 د", HomeFortressesViewBinder.formatCountdown(0L, formatHm, formatM))
+    }
 }

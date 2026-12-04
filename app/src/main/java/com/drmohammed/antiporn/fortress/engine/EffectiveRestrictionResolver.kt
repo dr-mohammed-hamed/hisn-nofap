@@ -6,6 +6,7 @@ import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
+import com.drmohammed.antiporn.curfew.CurfewExtensionStore
 import com.drmohammed.antiporn.curfew.CurfewScheduleExt
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.model.ActiveModesSnapshot
@@ -199,13 +200,19 @@ object EffectiveRestrictionResolver {
             weekendEndHour = resolvedPolicy.weekendCurfewEndHour,
             weekendEndMinute = resolvedPolicy.weekendCurfewEndMinute
         )
-        val isManualTest = resolvedPolicy.isCurfewEnabled && CurfewEnforcer.isManualTestActive(context)
-        val isWindowActiveNow = isScheduleWindow || isManualTest
-        val isSnoozed = CurfewEnforcer.isSnoozeActive(context)
         val nowWallMs = TrustedTimeProvider.currentTimeMillis(context)
+        val isManualTest = resolvedPolicy.isCurfewEnabled && CurfewEnforcer.isManualTestActive(context)
+        val isExtensionActive = resolvedPolicy.isCurfewEnabled && CurfewExtensionStore.isExtensionActive(context, nowWallMs)
+        val isWindowActiveNow = isScheduleWindow || isManualTest || isExtensionActive
+        val isSnoozed = CurfewEnforcer.isSnoozeActive(context)
         val isOverridden = CurfewWindowOverrideStore.isWindowOverridden(context, nowWallMs)
         val isNightCurfewActive = isWindowActiveNow && !isSnoozed && !isOverridden
-        val windowEndWallMs = if (isScheduleWindow) computeNextCurfewEndWallMs(resolvedCalendar, resolvedPolicy) else 0L
+        val scheduledEndWallMs = if (isScheduleWindow) computeNextCurfewEndWallMs(resolvedCalendar, resolvedPolicy) else 0L
+        val windowEndWallMs = if (isNightCurfewActive) {
+            CurfewExtensionStore.getEffectiveEndWallMs(context, scheduledEndWallMs)
+        } else {
+            scheduledEndWallMs
+        }
         val activeFortress = FortressSessionController.getActiveSession(context)
 
         return ActiveModesSnapshot(

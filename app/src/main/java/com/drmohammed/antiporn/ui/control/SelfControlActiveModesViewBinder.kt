@@ -123,7 +123,7 @@ internal class SelfControlActiveModesViewBinder(
                 ctx.getString(
                     R.string.self_control_active_fortress_row,
                     displayName,
-                    HomeFortressesViewBinder.formatCountdown(session.remainingMs)
+                    HomeFortressesViewBinder.formatCountdown(ctx, session.remainingMs)
                 )
             )
         }

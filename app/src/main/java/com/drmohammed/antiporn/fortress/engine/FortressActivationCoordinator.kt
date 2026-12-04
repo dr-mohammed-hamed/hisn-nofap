@@ -40,8 +40,15 @@ object FortressActivationCoordinator {
     @Volatile
     internal var afterMutationSyncOverride: ((Context) -> Unit)? = null
 
+    @VisibleForTesting
+    @Volatile
+    internal var isCurfewActiveOverride: ((Context) -> Boolean)? = null
+
     private fun checkDeviceOwner(context: Context): Boolean =
         isDeviceOwnerOverride?.invoke(context) ?: ProtectionEngine.isDeviceOwner(context)
+
+    private fun checkCurfewActive(context: Context): Boolean =
+        isCurfewActiveOverride?.invoke(context) ?: CurfewEnforcer.isEffectiveCurfewActive(context)
 
     private fun syncAfterMutation(context: Context) {
         afterMutationSyncOverride?.let {
@@ -54,12 +61,15 @@ object FortressActivationCoordinator {
     }
 
     /**
-     * Starts [profile] if Device Owner is active and no other Fortress is running.
+     * Starts [profile] if Device Owner is active, Night Curfew is not active, and no other Fortress is running.
      */
     suspend fun startFortress(context: Context, profile: FortressProfile): Boolean {
         val appContext = context.applicationContext ?: context
         return fortressMutationMutex.withLock {
-            if (!checkDeviceOwner(appContext) || FortressSessionController.isFortressActive(appContext)) {
+            if (!checkDeviceOwner(appContext) ||
+                checkCurfewActive(appContext) ||
+                FortressSessionController.isFortressActive(appContext)
+            ) {
                 return@withLock false
             }
             val endElapsed = FortressSessionController.startFortress(appContext, profile)
@@ -90,6 +100,23 @@ object FortressActivationCoordinator {
     }
 
     /**
+     * Extends the currently active Night Curfew window under [fortressMutationMutex]
+     * to serialize against Fortress activation/escalation.
+     */
+    suspend fun extendActiveCurfew(
+        context: Context,
+        minutes: Int = com.drmohammed.antiporn.curfew.CurfewExtensionStore.DEFAULT_EXTEND_MINUTES
+    ): Boolean {
+        val appContext = context.applicationContext ?: context
+        return fortressMutationMutex.withLock {
+            if (!checkDeviceOwner(appContext) || FortressSessionController.isFortressActive(appContext)) {
+                return@withLock false
+            }
+            CurfewEnforcer.extendActiveCurfew(appContext, minutes)
+        }
+    }
+
+    /**
      * Activates [targetFortressId] from [policy], or atomically escalates if an active Fortress
      * is strictly less strict than the target (`isEmergency > isInternetCutEnabled > fewer allowedPackages > longer remainingMs`).
      */
@@ -109,6 +136,9 @@ object FortressActivationCoordinator {
 
             val activeSession = FortressSessionController.getActiveSession(appContext)
             if (activeSession == null) {
+                if (checkCurfewActive(appContext)) {
+                    return@withLock FortressActivationResult.Failed
+                }
                 val endElapsed = FortressSessionController.startFortress(appContext, targetProfile)
                 if (endElapsed <= 0L) {
                     return@withLock FortressActivationResult.Failed

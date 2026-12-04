@@ -1916,6 +1916,7 @@
     <string name="home_night_curfew_active_title">الحظر الليلي (نشط)</string>
     <string name="home_btn_extend_curfew_30m">+30 د تمديد</string>
     <string name="toast_curfew_extended">تم تمديد الحظر الليلي 30 دقيقة إضافية</string>
+    <string name="toast_curfew_extend_rejected">تعذر تمديد الحظر الليلي أكثر من الحد الأقصى</string>
     <string name="countdown_hours_minutes_format">%1$d س %2$d د</string>
     <string name="countdown_minutes_only_format">%1$d د</string>
 

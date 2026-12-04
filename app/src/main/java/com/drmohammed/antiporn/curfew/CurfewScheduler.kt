@@ -195,6 +195,7 @@ object CurfewScheduler {
      * Schedules the next exact alarms for Curfew Start and Curfew End,
      * properly accounting for weekday vs weekend timings.
      */
+    @Synchronized
     fun scheduleNextAlarms(context: Context) {
         if (!CurfewConfig.isCurfewEnabled(context)) {
             Timber.tag(TAG).i("Night curfew is disabled in policy; cancelling curfew alarms and skipping scheduling")
@@ -210,18 +211,33 @@ object CurfewScheduler {
         val now = CurfewConfig.getCurfewCalendar(context)
         val nextStart = getNextCurfewStart(context, now)
         val nextEnd = getNextCurfewEnd(context, now)
+        val nowMs = TrustedTimeProvider.currentTimeMillis(context)
+        val extWall = CurfewExtensionStore.getExtendedUntilWallMs(context)
+        val effectiveEndWallMs = when {
+            nextEnd.timeInMillis <= nextStart.timeInMillis -> maxOf(nextEnd.timeInMillis, extWall)
+            extWall > 0L && extWall < nextStart.timeInMillis -> extWall
+            else -> nextEnd.timeInMillis
+        }
 
         val startPendingIntent = buildCurfewPendingIntent(context, REQUEST_CODE_START, CurfewAlarmReceiver.ACTION_CURFEW_START)
         val endPendingIntent = buildCurfewPendingIntent(context, REQUEST_CODE_END, CurfewAlarmReceiver.ACTION_CURFEW_END)
 
         try {
             val startElapsed = TrustedTimeProvider.computeElapsedTrigger(nextStart.timeInMillis, context)
-            val endElapsed = TrustedTimeProvider.computeElapsedTrigger(nextEnd.timeInMillis, context)
+            val extRemainingMs = if (effectiveEndWallMs == extWall && extWall > 0L) {
+                CurfewExtensionStore.getRemainingMs(context, nowMs)
+            } else {
+                0L
+            }
+            val endElapsed = if (extRemainingMs > 0L) {
+                TrustedTimeProvider.elapsedRealtimeProvider() + extRemainingMs
+            } else {
+                TrustedTimeProvider.computeElapsedTrigger(effectiveEndWallMs, context)
+            }
             setExactCompat(alarmManager, AlarmManager.ELAPSED_REALTIME_WAKEUP, startElapsed, startPendingIntent)
             setExactCompat(alarmManager, AlarmManager.ELAPSED_REALTIME_WAKEUP, endElapsed, endPendingIntent)
 
             // Pre-Curfew 15-Minute Warning Alarm (Strictly guarded against retroactive triggers)
-            val nowMs = TrustedTimeProvider.currentTimeMillis(context)
             val preWarningMs = nextStart.timeInMillis - 15 * 60 * 1000L
             val preWarningPendingIntent = buildCurfewPendingIntent(
                 context,

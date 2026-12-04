@@ -75,7 +75,7 @@ internal class GuardianActiveModesViewBinder(
                 } else {
                     state.wardActiveFortressId.orEmpty()
                 }
-            val countdown = HomeFortressesViewBinder.formatCountdown(remainingMs)
+            val countdown = HomeFortressesViewBinder.formatCountdown(activity, remainingMs)
             summaryParts.add(
                 activity.getString(
                     R.string.guardian_active_fortress_status,

@@ -124,7 +124,8 @@ class HomeFragment : Fragment() {
             contextProvider = { context },
             bindingProvider = { _binding },
             onStartFortress = { profile, onDone -> homeViewModel.startFortress(profile, onDone) },
-            onExtendFortress = { onDone -> homeViewModel.extendActiveFortress(onDone) }
+            onExtendFortress = { onDone -> homeViewModel.extendActiveFortress(onDone) },
+            onExtendCurfew = { onDone -> homeViewModel.extendActiveCurfew(onDone) }
         ).also { it.setupListeners() }
 
         setupFragmentResultListeners()

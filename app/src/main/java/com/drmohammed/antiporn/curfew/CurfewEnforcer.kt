@@ -17,6 +17,10 @@ import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -30,6 +34,12 @@ object CurfewEnforcer {
 
     private const val TAG = "AntiPorn_CurfewEnforcer"
     private val enforcerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val _curfewStateSignal = MutableStateFlow(0L)
+    val curfewStateSignal: StateFlow<Long> = _curfewStateSignal.asStateFlow()
+
+    private fun notifyStateChanged() {
+        _curfewStateSignal.update { it + 1L }
+    }
 
     fun isScheduleWindowActive(
         calendar: Calendar,
@@ -166,6 +176,7 @@ object CurfewEnforcer {
             .edit().putLong(CurfewConfig.KEY_CURFEW_SNOOZE_END_WALL, snoozeEnd).commit()
         CurfewScheduler.scheduleCurfewSnoozeAlarm(context, snoozeEnd)
         val released = enforce(context, false)
+        notifyStateChanged()
         Timber.tag(TAG).i("Curfew snoozed for $safeMinutes minutes until $snoozeEnd (released=$released)")
         return released
     }
@@ -175,7 +186,44 @@ object CurfewEnforcer {
         if (isSnoozeActive(context)) return false
         if (isManualTestActive(context)) return true
         if (CurfewWindowOverrideStore.isWindowOverridden(context)) return false
-        return isCurfewActive(context)
+        return isCurfewActive(context) || CurfewExtensionStore.isExtensionActive(context)
+    }
+
+    /**
+     * Extends the currently active Night Curfew window by [minutes] (default 30 min)
+     * without mutating the recurring daily schedule, and reschedules end alarms.
+     */
+    @Synchronized
+    fun extendActiveCurfew(
+        context: Context,
+        minutes: Int = CurfewExtensionStore.DEFAULT_EXTEND_MINUTES
+    ): Boolean {
+        val appContext = context.applicationContext ?: context
+        if (!SafeDpmGateway.isDeviceOwner(appContext) ||
+            !isEffectiveCurfewActive(appContext) ||
+            FortressSessionController.isFortressActive(appContext)
+        ) {
+            return false
+        }
+        val snapshot = EffectiveRestrictionResolver.getActiveModesSnapshot(appContext)
+        val nextStartMs = CurfewScheduler.getNextCurfewStart(appContext).timeInMillis
+        val maxEndMs = if (nextStartMs > 60_000L) nextStartMs - 60_000L else 0L
+        val extendedUntil = CurfewExtensionStore.extendCurfew(
+            context = appContext,
+            addMinutes = minutes,
+            baseEndWallMs = snapshot.nightCurfewWindowEndWallMs,
+            maxEndWallMs = maxEndMs
+        )
+        if (extendedUntil <= 0L) return false
+        CurfewScheduler.scheduleNextAlarms(appContext)
+        syncBlockState(appContext)
+        BlackBoxRecorder.recordCurfew(
+            appContext,
+            "CURFEW_EXTENDED",
+            isSuccess = true,
+            details = "Extended by $minutes min until $extendedUntil"
+        )
+        return true
     }
 
     /**
@@ -254,11 +302,14 @@ object CurfewEnforcer {
                 .edit().putBoolean(CurfewConfig.KEY_MANUAL_TEST_ACTIVE, false).commit()
         }
         clearSnooze(appContext)
+        CurfewExtensionStore.clearExtension(appContext)
         CurfewScheduler.cancelCurfewSnoozeAlarm(appContext)
         CurfewAppResolver.invalidateCache()
         if (syncAndNotify) {
             syncBlockState(appContext)
             runCatching { WardActiveModesTelemetrySyncer.syncAsync(appContext) }
+        } else {
+            notifyStateChanged()
         }
     }
 
@@ -307,7 +358,8 @@ object CurfewEnforcer {
         val nowWallMs = TrustedTimeProvider.currentTimeMillis(context)
         val fortressActive = FortressSessionController.isFortressActive(context)
         val isCurfewOverridden = CurfewWindowOverrideStore.isWindowOverridden(context, nowWallMs)
-        val isCurfewEffective = isCurfewActive(context, calendar, useFailSecureEnabled = true)
+        val isCurfewEffective = isCurfewActive(context, calendar, useFailSecureEnabled = true) ||
+            (CurfewConfig.isCurfewEnabledFailSecure(context) && CurfewExtensionStore.isExtensionActive(context))
         if (!activate && (fortressActive || (!isSnoozeActive(context) && !isCurfewOverridden && isCurfewEffective))) {
             Timber.tag(TAG).w("Security Alert: Block release rejected - night curfew window or active fortress still holds")
             BlackBoxRecorder.recordCurfew(
@@ -332,6 +384,7 @@ object CurfewEnforcer {
         val shouldBeActive = isEffectiveBlockActive(context)
         Timber.tag(TAG).d("Syncing curfew/block state: shouldBeActive=%b", shouldBeActive)
         val ok = enforce(context, shouldBeActive)
+        notifyStateChanged()
         if (!ProtectionTransitionGuard.isTeardownInProgress) {
             runCatching { WardActiveModesTelemetrySyncer.syncAsync(context) }
         }
@@ -359,6 +412,7 @@ object CurfewEnforcer {
         val shouldBeActive = isEffectiveBlockActive(context)
         Timber.tag(TAG).d("Syncing block state: shouldBeActive=%b", shouldBeActive)
         val ok = enforce(context, shouldBeActive)
+        notifyStateChanged()
         if (!ProtectionTransitionGuard.isTeardownInProgress) {
             runCatching { WardActiveModesTelemetrySyncer.syncAsync(context) }
         }

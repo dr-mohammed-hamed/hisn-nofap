@@ -1636,6 +1636,13 @@
     <string name="dialog_fortress_start_msg_custom_no_net">Non-allowed apps will be paused for %1$d minutes. Proceed?</string>
     <string name="toast_fortress_started">%1$s activated for %2$d minutes</string>
     <string name="toast_fortress_another_active">Another fortress is already active</string>
+    <string name="toast_curfew_blocks_fortress">Cannot start Fortress while Night Curfew is active</string>
+    <string name="home_night_curfew_active_title">Night Curfew (Active)</string>
+    <string name="home_btn_extend_curfew_30m">+30m Extend</string>
+    <string name="toast_curfew_extended">Night Curfew extended by 30 minutes</string>
+    <string name="toast_curfew_extend_rejected">Cannot extend Night Curfew further</string>
+    <string name="countdown_hours_minutes_format">%1$dh %2$dm</string>
+    <string name="countdown_minutes_only_format">%1$dm</string>
 
     <!-- Self-Control Fortresses & Active Modes -->
     <string name="hub_title_fortresses">Fortresses</string>

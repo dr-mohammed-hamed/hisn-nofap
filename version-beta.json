@@ -1,12 +1,12 @@
 ﻿{
-    "versionCode":  44,
-    "versionName":  "1.99.4-beta.1",
+    "versionCode":  45,
+    "versionName":  "1.99.4-beta.2",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-release.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.3-beta.2-b42.apk",
-    "fileSizeBytes":  30406210,
-    "sha256ApkHash":  "e24728f6910b3236c6577fe8f0b9c917392e4e626b6833992182d57f682d54ae",
+    "apkFileName":  "antiporn-beta-v1.99.4-beta.2-b45.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.4-beta.2-b45.apk",
+    "fileSizeBytes":  30418498,
+    "sha256ApkHash":  "af887526203c8d5d9069b985dc8c97ed2d900ab5e9733f39eccb08cfef035e54",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.4-beta.1 (كود البناء 44): دعم الترقية التلقائية من قناة البيتا إلى القناة المستقرة عند توفر إصدار مستقر أحدث.",
-    "releaseDate":  "2026-12-03"
+    "releaseNotes":  "إصدار تجريبي 1.99.4-beta.2 (كود البناء 45): إضافة ميزة تمديد حظر التجول، وتحسين تنسيق الحصون والشاشة الرئيسية، وإضافة خيار إظهار متجر Galaxy Store، وتحسين تشخيص التقارير واستقرار خدمة إمكانية الوصول.",
+    "releaseDate":  "2026-12-04"
 }
