@@ -516,6 +516,333 @@ class BankingCloakManagerTest {
         assertEquals(1, dummyContext.startedActivities.size)
     }
 
+    @Test
+    fun testLaunchSafely_telecomAppWithAccessibilityInactive_startsActivityAndRestoresOnForegroundExit() {
+        val prefs = InMemorySharedPreferences()
+        val telecomPkg = "com.TE.WEWallet"
+        val persistentContext = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add("com.te.wewallet")
+            installedPackages.add(telecomPkg)
+        }
+        var dnsMode = "hostname"
+        TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        TelecomZeroRatingSessionManager.deps = TelecomZeroRatingSessionManager.PlatformDeps(
+            sdkInt = { android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            isMainThread = { false },
+            wallTimeMs = { fakeWallMs },
+            isTeardownInProgress = { false },
+            isBlackoutActive = { false },
+            isDeviceOwner = { true },
+            canWriteSecureSettings = { true },
+            evaluateRequiredMode = { com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE },
+            getAlwaysOnVpnPackage = { persistentContext.packageName },
+            isAlwaysOnLockdown = { false },
+            isVpnConsentGranted = { true },
+            syncVpnPolicy = {},
+            waitForVpnReady = { _, _ -> true },
+            getEffectiveDnsHost = { "family.cloudflare-dns.com" },
+            setPrivateDnsOff = {
+                dnsMode = "off"
+                true
+            },
+            applyStandaloneDot = { _, _, _ ->
+                dnsMode = "hostname"
+                com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_NO_ERROR to false
+            },
+            forceReleaseVpnAndAwait = { _, _ -> true },
+            readGlobalDnsMode = { dnsMode }
+        )
+        BankingCloakManager.accessibilityActiveCheckOverride = { false }
+
+        try {
+            val launched = BankingCloakManager.launchSafely(
+                context = persistentContext,
+                targetPackage = telecomPkg,
+                settlingDelayMs = BankingCloakManager.DEFAULT_SETTLING_DELAY_MS
+            )
+
+            assertTrue(launched)
+            assertFalse(BankingCloakManager.isCloaked(persistentContext))
+            assertTrue(TelecomZeroRatingSessionManager.isSessionActive(persistentContext))
+            assertEquals("off", dnsMode)
+            assertEquals(1, persistentContext.startedActivities.size)
+
+            // Entering telecom app exits launch grace window and keeps session active
+            BankingCloakManager.onForegroundPackageChanged(persistentContext, telecomPkg)
+            assertTrue(TelecomZeroRatingSessionManager.isSessionActive(persistentContext))
+
+            // Leaving telecom app for Chrome must restore Private DNS even when A11y cloak was inactive
+            BankingCloakManager.onForegroundPackageChanged(persistentContext, "com.android.chrome")
+            assertFalse(TelecomZeroRatingSessionManager.isSessionActive(persistentContext))
+            assertEquals("hostname", dnsMode)
+        } finally {
+            TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        }
+    }
+
+    @Test
+    fun testLaunchSafely_telecomAppWithoutWriteSecureSettings_fallsBackToStandardBankingPath() {
+        val prefs = InMemorySharedPreferences()
+        val telecomPkg = "com.emeint.android.myservices"
+        val persistentContext = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(telecomPkg)
+        }
+        TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        TelecomZeroRatingSessionManager.deps = TelecomZeroRatingSessionManager.PlatformDeps(
+            sdkInt = { android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            isDeviceOwner = { true },
+            canWriteSecureSettings = { false }
+        )
+
+        try {
+            val launched = BankingCloakManager.launchSafely(
+                context = persistentContext,
+                targetPackage = telecomPkg,
+                settlingDelayMs = 0L
+            )
+
+            assertTrue("Expected fallback to standard banking path when WRITE_SECURE_SETTINGS is missing", launched)
+            assertTrue(BankingCloakManager.isCloaked(persistentContext))
+            assertFalse(TelecomZeroRatingSessionManager.isSessionActive(persistentContext))
+            assertEquals(1, persistentContext.startedActivities.size)
+            assertEquals(telecomPkg, persistentContext.startedActivities.first().`package`)
+        } finally {
+            TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        }
+    }
+
+    @Test
+    fun testLaunchSafely_rapidDoubleTapOnTelecomApp_doesNotDestroyActiveSession() {
+        val prefs = InMemorySharedPreferences()
+        val telecomPkg = "com.emeint.android.myservices"
+        val persistentContext = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(telecomPkg)
+        }
+        val firstBeginStarted = java.util.concurrent.CountDownLatch(1)
+        val allowFirstBeginFinish = java.util.concurrent.CountDownLatch(1)
+        val bothFinished = java.util.concurrent.CountDownLatch(2)
+        val beginCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val restoreCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+        TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        TelecomZeroRatingSessionManager.deps = TelecomZeroRatingSessionManager.PlatformDeps(
+            sdkInt = { android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            isDeviceOwner = { true },
+            canWriteSecureSettings = { true },
+            isBlackoutActive = { false }
+        )
+        BankingCloakManager.isMainThreadOverride = { true }
+        BankingCloakManager.beginTelecomSessionAction = { _, _, _ ->
+            val callIndex = beginCount.incrementAndGet()
+            if (callIndex == 1) {
+                firstBeginStarted.countDown()
+                allowFirstBeginFinish.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            }
+            bothFinished.countDown()
+            true
+        }
+        BankingCloakManager.restoreTelecomSessionAction = { _ ->
+            restoreCount.incrementAndGet()
+            true
+        }
+
+        try {
+            assertTrue(BankingCloakManager.launchSafely(persistentContext, telecomPkg, settlingDelayMs = 0L))
+            assertTrue(firstBeginStarted.await(2, java.util.concurrent.TimeUnit.SECONDS))
+
+            // Rapid second tap while first beginSessionBlocking is still in flight
+            assertTrue(BankingCloakManager.launchSafely(persistentContext, telecomPkg, settlingDelayMs = 0L))
+            allowFirstBeginFinish.countDown()
+
+            assertTrue(bothFinished.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            // Give the single-threaded IO scope a brief moment to settle any queued restore tasks
+            Thread.sleep(150)
+
+            assertEquals(2, beginCount.get())
+            assertEquals("Double tap must NOT invoke restoreSessionBlocking on superseded tap", 0, restoreCount.get())
+            assertTrue(persistentContext.startedActivities.isNotEmpty())
+        } finally {
+            TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        }
+    }
+
+    @Test
+    fun testLaunchSafely_normalBankWhileTelecomSessionActiveOnMainThread_waitsForRestoreBeforeLaunch() {
+        val prefs = InMemorySharedPreferences()
+        val telecomPkg = "com.emeint.android.myservices"
+        val instapayPkg = BankingCloakManager.INSTAPAY_PACKAGE
+        val persistentContext = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(telecomPkg)
+            installedPackages.add(instapayPkg)
+        }
+        prefs.edit().putString("session_state", TelecomZeroRatingSessionManager.SessionState.ACTIVE.name).commit()
+
+        val restoreCalled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val restoreDone = java.util.concurrent.CountDownLatch(1)
+
+        BankingCloakManager.isMainThreadOverride = { true }
+        BankingCloakManager.restoreTelecomSessionAction = { _ ->
+            restoreCalled.set(true)
+            restoreDone.countDown()
+            true
+        }
+
+        try {
+            assertTrue(BankingCloakManager.launchSafely(persistentContext, instapayPkg, settlingDelayMs = 0L))
+            assertTrue(restoreDone.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            // Wait briefly for synchronous fallback onResult to start activity
+            val deadline = System.currentTimeMillis() + 1_000L
+            while (persistentContext.startedActivities.isEmpty() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+            assertTrue(restoreCalled.get())
+            assertEquals(1, persistentContext.startedActivities.size)
+            assertEquals(instapayPkg, persistentContext.startedActivities.first().`package`)
+        } finally {
+            TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        }
+    }
+
+    @Test
+    fun testLaunchSafely_telecomAppPreFlightRejectedDuringBlackout_doesNotCloakOrStart() {
+        val prefs = InMemorySharedPreferences()
+        val telecomPkg = "com.emeint.android.myservices"
+        val persistentContext = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(telecomPkg)
+        }
+        TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        TelecomZeroRatingSessionManager.deps = TelecomZeroRatingSessionManager.PlatformDeps(
+            isBlackoutActive = { true }
+        )
+
+        try {
+            val launched = BankingCloakManager.launchSafely(
+                context = persistentContext,
+                targetPackage = telecomPkg,
+                settlingDelayMs = BankingCloakManager.DEFAULT_SETTLING_DELAY_MS
+            )
+
+            assertFalse(launched)
+            assertFalse(BankingCloakManager.isCloaked(persistentContext))
+            assertFalse(TelecomZeroRatingSessionManager.isSessionActive(persistentContext))
+            assertTrue(persistentContext.startedActivities.isEmpty())
+        } finally {
+            TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        }
+    }
+
+    @Test
+    fun testLaunchSafely_rapidTelecomThenNormalBankOnMainThread_awaitsInFlightBeginAndRestores() {
+        val prefs = InMemorySharedPreferences()
+        val telecomPkg = "com.emeint.android.myservices"
+        val instapayPkg = BankingCloakManager.INSTAPAY_PACKAGE
+        val persistentContext = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(telecomPkg)
+            installedPackages.add(instapayPkg)
+        }
+        TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        TelecomZeroRatingSessionManager.deps = TelecomZeroRatingSessionManager.PlatformDeps(
+            isDeviceOwner = { true },
+            canWriteSecureSettings = { true },
+            isBlackoutActive = { false }
+        )
+
+        val beginStarted = java.util.concurrent.CountDownLatch(1)
+        val allowBeginFinish = java.util.concurrent.CountDownLatch(1)
+        val restoreDone = java.util.concurrent.CountDownLatch(1)
+        val events = java.util.Collections.synchronizedList(mutableListOf<String>())
+
+        BankingCloakManager.isMainThreadOverride = { true }
+        BankingCloakManager.beginTelecomSessionAction = { _, _, _ ->
+            beginStarted.countDown()
+            allowBeginFinish.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            events.add("begin_done")
+            true
+        }
+        BankingCloakManager.restoreTelecomSessionAction = { _ ->
+            events.add("restore_done")
+            restoreDone.countDown()
+            true
+        }
+
+        try {
+            assertTrue(BankingCloakManager.launchSafely(persistentContext, telecomPkg, settlingDelayMs = 0L))
+            assertTrue(beginStarted.await(2, java.util.concurrent.TimeUnit.SECONDS))
+
+            // Launch normal bank while telecom beginSessionBlocking is still in flight (before ACTIVATING is persisted)
+            assertTrue(BankingCloakManager.launchSafely(persistentContext, instapayPkg, settlingDelayMs = 0L))
+            allowBeginFinish.countDown()
+
+            assertTrue(restoreDone.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            val deadline = System.currentTimeMillis() + 1_000L
+            while (persistentContext.startedActivities.isEmpty() && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+            assertTrue(events.size >= 2)
+            assertEquals("begin_done", events.first())
+            assertTrue(events.drop(1).all { it == "restore_done" })
+            assertEquals(1, persistentContext.startedActivities.size)
+            assertEquals(instapayPkg, persistentContext.startedActivities.first().`package`)
+        } finally {
+            TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        }
+    }
+
+    @Test
+    fun testLaunchUriWithCloakIfNeeded_whileTelecomSessionActive_restoresBeforeUriLaunch() {
+        val prefs = InMemorySharedPreferences()
+        val instapayPkg = BankingCloakManager.INSTAPAY_PACKAGE
+        val persistentContext = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(instapayPkg)
+        }
+        prefs.edit().putString("session_state", TelecomZeroRatingSessionManager.SessionState.ACTIVE.name).commit()
+
+        val restoreCalled = java.util.concurrent.atomic.AtomicBoolean(false)
+        BankingCloakManager.isMainThreadOverride = { false }
+        BankingCloakManager.restoreTelecomSessionAction = { _ ->
+            restoreCalled.set(true)
+            prefs.edit().putString("session_state", TelecomZeroRatingSessionManager.SessionState.IDLE.name).commit()
+            true
+        }
+
+        BankingCloakManager.viewUriIntentFactory = { u -> FakeIntent(Intent.ACTION_VIEW).apply { data = u } }
+        val httpsUri = TestUri(schemeValue = "https", hostValue = "instapay.eg")
+        try {
+            assertTrue(BankingCloakManager.launchUriWithCloakIfNeeded(persistentContext, httpsUri, instapayPkg, 0L))
+            assertTrue(restoreCalled.get())
+            assertEquals(1, persistentContext.startedActivities.size)
+        } finally {
+            TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        }
+    }
+
+    @Test
+    fun testLaunchSafely_telecomBeginFails_fallsBackAndStartsActivity() {
+        val prefs = InMemorySharedPreferences()
+        val telecomPkg = "com.emeint.android.myservices"
+        val persistentContext = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(telecomPkg)
+        }
+        TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        TelecomZeroRatingSessionManager.deps = TelecomZeroRatingSessionManager.PlatformDeps(
+            isDeviceOwner = { true },
+            canWriteSecureSettings = { true },
+            isBlackoutActive = { false }
+        )
+
+        BankingCloakManager.isMainThreadOverride = { false }
+        BankingCloakManager.accessibilityActiveCheckOverride = { false }
+        BankingCloakManager.beginTelecomSessionAction = { _, _, _ -> false }
+
+        try {
+            assertTrue(BankingCloakManager.launchSafely(persistentContext, telecomPkg, settlingDelayMs = 0L))
+            assertEquals(1, persistentContext.startedActivities.size)
+            assertEquals(telecomPkg, persistentContext.startedActivities.first().`package`)
+        } finally {
+            TelecomZeroRatingSessionManager.resetForTesting(persistentContext)
+        }
+    }
+
     // =========================================================================
     // Test Doubles & Mocks
     // =========================================================================

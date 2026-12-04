@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.UserManager
 import android.provider.Settings
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.network.DnsFilteringValidator
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
@@ -228,6 +229,56 @@ internal object PrivateDnsSettingsBridge {
         return executeWithDnsRestrictionUnlock(context, "writePrivateDnsAtomic") {
             writePrivateDnsPairOrdered(mode, specifier, putGlobal)
         }
+    }
+
+    /**
+     * يحوّل Private DNS إلى "off" مؤقتاً أثناء جلسة تطبيقات شركات الاتصالات (Zero-Rating):
+     * يفك قفل hostname من DPM إلى opportunistic أولاً (لأن DPM لا يدعم OFF مباشرة)،
+     * ثم يكتب private_dns_mode = "off" ذرياً في Settings.Global ويتحقق من القراءة.
+     */
+    fun setPrivateDnsOffForTelecomSession(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
+        if (!AccessibilitySelfActivator.canWriteSecureSettings(context)) {
+            directGlobalWriteDenied = true
+            Timber.tag(TAG).d("setPrivateDnsOffForTelecomSession: skipped, WRITE_SECURE_SETTINGS is denied")
+            return false
+        }
+
+        ProtectionTransitionGuard.markInternalDnsMutation()
+
+        if (SafeDpmGateway.isDeviceOwner(context) &&
+            readDpmPrivateDnsMode(context) == privateDnsModeProviderHostname()
+        ) {
+            val dpmRes = SafeDpmGateway.setGlobalPrivateDnsOpportunisticBlocking(
+                context = context,
+                tag = BlackBoxRecorder.TAG_SHIELD
+            )
+            if (isUnaffiliatedUsersException(dpmRes)) {
+                updatePrivateDnsBlockedByUnaffiliatedUsers(context, true)
+            } else if (dpmRes.isSuccess && dpmRes.getOrNull() == DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR) {
+                updatePrivateDnsBlockedByUnaffiliatedUsers(context, false)
+            } else {
+                Timber.tag(TAG).w("setPrivateDnsOffForTelecomSession aborted: DPM opportunistic unlock failed ($dpmRes)")
+                return false
+            }
+        }
+
+        ProtectionTransitionGuard.markInternalDnsMutation()
+        val written = try {
+            writePrivateDnsAtomic(context, "off", "")
+        } catch (e: SecurityException) {
+            directGlobalWriteDenied = true
+            Timber.tag(TAG).w(e, "setPrivateDnsOffForTelecomSession blocked by SecurityException")
+            false
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "setPrivateDnsOffForTelecomSession failed")
+            false
+        }
+
+        if (!written) return false
+        directGlobalWriteDenied = false
+        val observedMode = readGlobalSetting(context, "private_dns_mode")
+        return observedMode == "off"
     }
 
     fun writeGlobalSettingWithAtomicUnlock(context: Context, key: String, value: String): Boolean {

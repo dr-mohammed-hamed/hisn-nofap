@@ -123,11 +123,43 @@ object BankingAppRegistry {
         ALLOWED_BANKING_PACKAGES.map { it.lowercase() }.toSet()
 
     /**
+     * حزم تطبيقات شركات الاتصالات المصرية التي تعمل بنظام Zero-Rating
+     * وتحتاج إلى استثناء مؤقت من نفق الـ VPN المحلي وإيقاف Private DNS مؤقتاً عند نفاد الباقة.
+     */
+    val TELECOM_ZERO_RATING_PACKAGES: Set<String> = setOf(
+        "com.emeint.android.myservices", // Ana Vodafone
+        "com.te.mywe", // My WE
+        "com.TE.WEWallet", // WE Pay
+        "com.orange.eg.smarthub", // Orange Max it
+        "com.orange.eg", // My Orange
+        "com.its.android.myetisalat", // My Etisalat
+        "com.etisalat.flous" // e& money
+    )
+
+    private val TELECOM_ZERO_RATING_CANONICAL_MAP: Map<String, String> =
+        TELECOM_ZERO_RATING_PACKAGES.associateBy { it.lowercase() }
+
+    /**
      * التحقق مما إذا كانت الحزمة تنتمي للقائمة المرجعية المعتمدة.
      */
     fun isAllowed(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return false
         return packageName.trim().lowercase() in ALLOWED_PACKAGES_LOWERCASE
+    }
+
+    /**
+     * التحقق السريع مما إذا كانت الحزمة لتطبيق شركة اتصالات يدعم جلسات Zero-Rating المؤقتة.
+     */
+    fun isTelecomZeroRatingApp(packageName: String?): Boolean {
+        return resolveCanonicalTelecomPackage(packageName) != null
+    }
+
+    /**
+     * إرجاع الاسم المعياري الدقيق لحزمة شركة الاتصالات (بحالة الأحرف المطابقة لنظام أندرويد).
+     */
+    fun resolveCanonicalTelecomPackage(packageName: String?): String? {
+        if (packageName.isNullOrBlank()) return null
+        return TELECOM_ZERO_RATING_CANONICAL_MAP[packageName.trim().lowercase()]
     }
 
     /**

@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Looper
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
@@ -86,9 +87,19 @@ internal object CurfewVpnStateCoordinator {
         deferred?.complete(stopped)
     }
 
-    fun awaitTunnelReadyBlocking(expectedMode: VpnMode? = null, timeoutMs: Long = 1_500L): Boolean {
-        fun isModeSatisfiedLocked(): Boolean =
-            isRunning && (expectedMode == null || currentMode == expectedMode)
+    fun awaitTunnelReadyBlocking(
+        expectedMode: VpnMode? = null,
+        timeoutMs: Long = 1_500L,
+        expectedBypassPackages: Set<String>? = null
+    ): Boolean {
+        fun isModeSatisfiedLocked(): Boolean {
+            if (!isRunning || (expectedMode != null && currentMode != expectedMode)) return false
+            if (expectedBypassPackages != null) {
+                val svc = activeService?.get() ?: return false
+                if (svc.lastBypassedPackages != expectedBypassPackages) return false
+            }
+            return true
+        }
 
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return synchronized(companionStateLock) { isModeSatisfiedLocked() }
@@ -128,10 +139,14 @@ internal object CurfewVpnStateCoordinator {
         }
     }
 
-    fun isTunnelHealthy(expectedMode: VpnMode? = null): Boolean = synchronized(companionStateLock) {
+    fun isTunnelHealthy(
+        expectedMode: VpnMode? = null,
+        expectedBypassPackages: Set<String>? = null
+    ): Boolean = synchronized(companionStateLock) {
         val svc = activeService?.get() ?: return false
         if (!isRunning || svc.isServiceDestroyed || svc.isServiceRevoked) return false
         if (expectedMode != null && currentMode != expectedMode) return false
+        if (expectedBypassPackages != null && svc.lastBypassedPackages != expectedBypassPackages) return false
         currentMode != VpnMode.DNS_FILTERING_ONLY || svc.dnsWorkerJob?.isActive == true
     }
 
@@ -189,7 +204,8 @@ internal object CurfewVpnStateCoordinator {
                 (policy.isFullSystemFilteringEnabled && policy.browserFilterMode != DevicePolicyBundle.BROWSER_FILTER_OFF) ||
                     policy.isAdBlockingEnabled ||
                     DnsResilienceManager.isLocalVpnFallbackActive() ||
-                    CurfewVpnDnsBridge.isDoTLeakingAndUnaffiliatedBlocked(context)
+                    CurfewVpnDnsBridge.isDoTLeakingAndUnaffiliatedBlocked(context) ||
+                    TelecomZeroRatingSessionManager.isSessionActive(context)
             }
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed reading policy for VPN mode evaluation; preserving safe fallback=$fallbackOnFailure")
@@ -206,10 +222,15 @@ internal object CurfewVpnStateCoordinator {
         val appContext = context.applicationContext ?: context
         try {
             val targetMode = evaluateRequiredMode(appContext)
+            val activeTelecomBypass = TelecomZeroRatingSessionManager.getActiveBypassedPackage(appContext)
+            val expectedTelecomBypass = if (activeTelecomBypass != null) setOf(activeTelecomBypass) else emptySet()
             val runningService = synchronized(companionStateLock) {
                 val service = activeService?.get()
+                val bypassMismatch = targetMode == VpnMode.DNS_FILTERING_ONLY &&
+                    service != null &&
+                    service.lastBypassedPackages != expectedTelecomBypass
                 if (service != null && !service.isServiceDestroyed && targetMode != VpnMode.IDLE &&
-                    (!isRunning || currentMode != targetMode)
+                    (!isRunning || currentMode != targetMode || bypassMismatch)
                 ) {
                     prepareTunnelWaiter()
                 }

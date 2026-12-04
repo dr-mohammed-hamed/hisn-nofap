@@ -1,28 +1,32 @@
 package com.drmohammed.antiporn.banking
 
-import android.app.AlarmManager
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.annotation.VisibleForTesting
-import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
-import com.drmohammed.antiporn.core.locale.withAppLocale
+import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
+import com.drmohammed.antiporn.waqfa.engine.WaqfaForegroundWatcher
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
@@ -46,19 +50,31 @@ object BankingCloakManager {
     const val MIN_CLOAK_SETTLING_DELAY_MS = 350L // الحد الأدنى الفعلي لضمان اكتمال فصل الخدمة في أندرويد
     const val ACTION_RESTORE_BANKING_CLOAK = "com.drmohammed.antiporn.action.RESTORE_BANKING_CLOAK"
     const val ACTION_OPEN_A11Y_AFTER_BANKING = "com.drmohammed.antiporn.action.OPEN_A11Y_AFTER_BANKING"
-    private const val RESTORE_ALARM_REQUEST_CODE = 4001
-    private const val NOTIF_CLOAK_ACTIVE_REQUEST_CODE = 4002
-    private const val NOTIF_MANUAL_RESTORE_REQUEST_CODE = 4003
     private const val CLOAK_LAUNCH_GRACE_MS = 2_500L
-    private const val CLOAK_PREFS_NAME = "hisn_banking_cloak_prefs"
-    private const val KEY_ACTIVE_TARGET_PACKAGE = "active_target_package"
+    private const val TELECOM_RESTORE_RETRY_DELAY_MS = 15_000L
     private val fallbackMonoOriginNanos: Long = System.nanoTime()
+    private val pendingTelecomBeginCount = AtomicInteger(0)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val telecomIoScope = CoroutineScope(
+        SupervisorJob() +
+            Dispatchers.IO.limitedParallelism(1) +
+            CoroutineExceptionHandler { _, t ->
+                Timber.tag(TAG).e(t, "Uncaught exception in telecomIoScope")
+            }
+    )
 
     @Volatile
     private var cachedMainHandler: Handler? = null
 
     @Volatile
     private var cloakGeneration: Long = 0L
+
+    @Volatile
+    private var latestTelecomLaunchGeneration: Long = 0L
+
+    @Volatile
+    private var cancelledGeneration: Long = 0L
 
     @Volatile
     private var cloakGraceUntilElapsedMs: Long = 0L
@@ -80,6 +96,27 @@ object BankingCloakManager {
     @Volatile
     internal var viewUriIntentFactory: (Uri) -> Intent = { uri ->
         Intent(Intent.ACTION_VIEW, uri)
+    }
+
+    @VisibleForTesting
+    @Volatile
+    internal var isMainThreadOverride: (() -> Boolean)? = null
+
+    @VisibleForTesting
+    @Volatile
+    internal var beginTelecomSessionAction: (Context, String, Long) -> Boolean = { ctx, pkg, timeoutMs ->
+        TelecomZeroRatingSessionManager.beginSessionBlocking(ctx, pkg, timeoutMs)
+    }
+
+    @VisibleForTesting
+    @Volatile
+    internal var restoreTelecomSessionAction: (Context) -> Boolean = { ctx ->
+        TelecomZeroRatingSessionManager.restoreSessionBlocking(ctx)
+    }
+
+    private fun isRunningOnMainThread(): Boolean {
+        return isMainThreadOverride?.invoke()
+            ?: runCatching { Looper.myLooper() == Looper.getMainLooper() }.getOrDefault(false)
     }
 
     private fun getMainHandlerOrNull(): Handler? {
@@ -114,7 +151,10 @@ object BankingCloakManager {
     @Synchronized
     fun resetForTesting() {
         cloakGeneration++
+        latestTelecomLaunchGeneration = 0L
+        cancelledGeneration = cloakGeneration
         cloakGraceUntilElapsedMs = 0L
+        pendingTelecomBeginCount.set(0)
         cancelPendingLaunch()
         activeTargetPackage = INSTAPAY_PACKAGE
         disableCleanlyAction = { ctx, durationMs ->
@@ -122,6 +162,13 @@ object BankingCloakManager {
         }
         accessibilityActiveCheckOverride = null
         viewUriIntentFactory = { uri -> Intent(Intent.ACTION_VIEW, uri) }
+        isMainThreadOverride = null
+        beginTelecomSessionAction = { ctx, pkg, timeoutMs ->
+            TelecomZeroRatingSessionManager.beginSessionBlocking(ctx, pkg, timeoutMs)
+        }
+        restoreTelecomSessionAction = { ctx ->
+            TelecomZeroRatingSessionManager.restoreSessionBlocking(ctx)
+        }
     }
 
     /**
@@ -129,43 +176,8 @@ object BankingCloakManager {
      * تشمل واجهات النظام، وأذونات أندرويد، وكافة لوحات المفاتيح الآمنة لمصنعي الأجهزة الأصلية (OEMs):
      * ريلمي/أوبو (ColorOS)، شاومي (MIUI/HyperOS)، سامسونج (One UI)، وهواوي.
      */
-    val DEFAULT_IGNORED_PACKAGES: Set<String> = setOf(
-        // إطار أندرويد وواجهة النظام وإعدادات النظام لتأكيد الهوية والبصمة (ConfirmDeviceCredentialActivity)
-        "com.android.settings",
-        "com.android.systemui",
-        "android",
-        "com.android.permissioncontroller",
-        "com.google.android.permissioncontroller",
-        // ريلمي وأوبو وون بلس (Realme UI / ColorOS / OxygenOS)
-        "com.coloros.keyboard", // لوحة مفاتيح ريلمي/أوبو الآمنة لكلمات السر والـ PIN
-        "com.oppo.keyboard",
-        "com.oplus.keyboard",
-        "com.sohu.inputmethod.sogou.oem",
-        "com.coloros.safecenter",
-        "com.coloros.securitypermission",
-        "com.oplus.securitypermission",
-        "com.coloros.systemclone",
-        "com.heytap.speechassist",
-        // شاومي وريدمي وبوكو (MIUI / HyperOS)
-        "com.miui.securityadd", // لوحة إدخال الـ PIN المحمية في شاومي
-        "com.sohu.inputmethod.sogou.xiaomi",
-        "com.miui.securitycenter",
-        "com.lbe.security.miui",
-        // سامسونج (One UI)
-        "com.sec.android.inputmethod",
-        "com.samsung.android.honeyboard",
-        "com.samsung.android.biometrics.app.setting", // واجهة مطابقة وبصمة سامسونج
-        // فيفو وآيكو (Funtouch OS / OriginOS)
-        "com.vivo.fingerprint", // خدمات وواجهات البصمة في فيفو
-        "com.vivo.fingerprintui",
-        // هواوي وهونر (EMUI / MagicOS)
-        "com.huawei.secime",
-        "com.huawei.securitymgr",
-        "com.huawei.systemmanager",
-        // لوحات المفاتيح الشائعة
-        "com.google.android.inputmethod.latin",
-        "com.touchtype.swiftkey"
-    )
+    val DEFAULT_IGNORED_PACKAGES: Set<String>
+        get() = BankingLaunchHelper.DEFAULT_IGNORED_PACKAGES
 
     @Volatile
     var activeTargetPackage: String = INSTAPAY_PACKAGE
@@ -186,25 +198,8 @@ object BankingCloakManager {
     /**
      * يتحقق مما إذا كانت خيارات المطورين (Developer Options) أو تصحيح أخطاء USB مفعلة على الهاتف.
      */
-    fun isDeveloperOptionsEnabled(context: Context): Boolean {
-        return try {
-            val resolver = (context.applicationContext ?: context).contentResolver
-            val devEnabled = Settings.Global.getInt(
-                resolver,
-                Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
-                0
-            ) == 1
-            val adbEnabled = Settings.Global.getInt(
-                resolver,
-                Settings.Global.ADB_ENABLED,
-                0
-            ) == 1
-            devEnabled || adbEnabled
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Could not query Developer Options / ADB state")
-            false
-        }
-    }
+    fun isDeveloperOptionsEnabled(context: Context): Boolean =
+        BankingLaunchHelper.isDeveloperOptionsEnabled(context)
 
     /**
      * تشغيل آمن لتطبيق البنك المحدد مع تفعيل التخفي النظيف لخدمة الوصول وجدولة منبه استعادة الحماية.
@@ -246,9 +241,177 @@ object BankingCloakManager {
             Timber.tag(TAG).w(e, "Could not add flags to launchIntent")
         }
 
+        val canonicalTelecomPackage = BankingAppRegistry.resolveCanonicalTelecomPackage(targetPackage)
+        if (canonicalTelecomPackage == null) {
+            if (hasInFlightOrPersistedTelecomSession(appContext)) {
+                return restoreTelecomBeforeStandardLaunch(appContext, "banking launch") {
+                    launchStandardBankingPath(
+                        context = contextRefOrApp(context, appContext),
+                        appContext = appContext,
+                        launchIntent = launchIntent,
+                        targetPackage = targetPackage,
+                        settlingDelayMs = settlingDelayMs
+                    )
+                }
+            }
+            return launchStandardBankingPath(
+                context = context,
+                appContext = appContext,
+                launchIntent = launchIntent,
+                targetPackage = targetPackage,
+                settlingDelayMs = settlingDelayMs
+            )
+        }
+
+        // مسار تطبيقات شركات الاتصالات (Zero-Rating): فحص الشروط المسبقة قبل إخفاء خدمة الوصول أو حجز الإشعار
+        when (TelecomZeroRatingSessionManager.evaluatePreFlight(appContext)) {
+            TelecomZeroRatingSessionManager.PreFlightDecision.REJECT_BLACKHOLE -> {
+                Timber.tag(TAG).w("Telecom zero-rating pre-flight rejected due to active Curfew Blackhole for $canonicalTelecomPackage")
+                return false
+            }
+            TelecomZeroRatingSessionManager.PreFlightDecision.FALLBACK_STANDARD_BANKING,
+            TelecomZeroRatingSessionManager.PreFlightDecision.REJECT_TEARDOWN -> {
+                Timber.tag(TAG).i("Telecom zero-rating unavailable; falling back to standard banking path for $canonicalTelecomPackage")
+                return launchStandardBankingPath(
+                    context = context,
+                    appContext = appContext,
+                    launchIntent = launchIntent,
+                    targetPackage = canonicalTelecomPackage,
+                    settlingDelayMs = settlingDelayMs
+                )
+            }
+            TelecomZeroRatingSessionManager.PreFlightDecision.ALLOW_ZERO_RATING -> Unit
+        }
+
+        val needsA11yCloak = !OnDemandA11yController.isStandbyHealthy(appContext) &&
+            (isAccessibilityActive(appContext) || isCloaked(appContext))
+        if (needsA11yCloak) {
+            if (!engageCloakSession(appContext, canonicalTelecomPackage)) {
+                return false
+            }
+        } else {
+            OnDemandA11yController.cancelPendingStandby()
+            activeTargetPackage = canonicalTelecomPackage
+            persistActiveTargetPackage(appContext, canonicalTelecomPackage)
+            showCloakActiveNotification(appContext)
+            scheduleRestoreAlarm(appContext)
+        }
+
+        val effectiveTelecomDelayMs = if (needsA11yCloak) settlingDelayMs else 0L
+        val isMainThread = isRunningOnMainThread()
+        val contextRef = WeakReference(context)
+        if (!isMainThread) {
+            cloakGraceUntilElapsedMs = safeElapsedRealtime() + CLOAK_LAUNCH_GRACE_MS + 2_500L
+            val sessionOk = beginTelecomSessionAction(
+                appContext,
+                canonicalTelecomPackage,
+                CLOAK_TIMEOUT_MS
+            )
+            if (!sessionOk) {
+                return handleTelecomBeginFailure(
+                    context = context,
+                    appContext = appContext,
+                    launchIntent = launchIntent,
+                    canonicalTelecomPackage = canonicalTelecomPackage,
+                    needsA11yCloak = needsA11yCloak,
+                    settlingDelayMs = settlingDelayMs
+                )
+            }
+            notifyWaqfaWatcherSafely(appContext)
+            return dispatchActivityLaunch(
+                context = context,
+                appContext = appContext,
+                intent = launchIntent,
+                targetPackage = canonicalTelecomPackage,
+                settlingDelayMs = effectiveTelecomDelayMs
+            )
+        }
+
+        cancelPendingLaunch()
+        val generation = ++cloakGeneration
+        latestTelecomLaunchGeneration = generation
+        cloakGraceUntilElapsedMs = safeElapsedRealtime() + CLOAK_LAUNCH_GRACE_MS + 2_500L
+        pendingTelecomBeginCount.incrementAndGet()
+        telecomIoScope.launch {
+            val sessionOk = try {
+                beginTelecomSessionAction(
+                    appContext,
+                    canonicalTelecomPackage,
+                    CLOAK_TIMEOUT_MS
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Failed activating telecom zero-rating session for $canonicalTelecomPackage")
+                false
+            } finally {
+                pendingTelecomBeginCount.decrementAndGet()
+            }
+            val mainHandler = getMainHandlerOrNull()
+            val onResult = Runnable {
+                synchronized(this@BankingCloakManager) {
+                    if (cloakGeneration != generation) {
+                        val supersededByNewerTelecom = latestTelecomLaunchGeneration > generation &&
+                            latestTelecomLaunchGeneration > cancelledGeneration
+                        Timber.tag(TAG).d(
+                            "Skipping stale telecom launch after beginSessionBlocking (superseded=$supersededByNewerTelecom)"
+                        )
+                        if (sessionOk && !supersededByNewerTelecom) {
+                            telecomIoScope.launch {
+                                try {
+                                    restoreTelecomSessionAction(appContext)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Timber.tag(TAG).w(e, "Failed restoring stale telecom session")
+                                }
+                            }
+                        }
+                        return@synchronized
+                    }
+                    if (!sessionOk) {
+                        handleTelecomBeginFailure(
+                            context = contextRef.get() ?: appContext,
+                            appContext = appContext,
+                            launchIntent = launchIntent,
+                            canonicalTelecomPackage = canonicalTelecomPackage,
+                            needsA11yCloak = needsA11yCloak,
+                            settlingDelayMs = settlingDelayMs
+                        )
+                        return@synchronized
+                    }
+                    notifyWaqfaWatcherSafely(appContext)
+                    dispatchActivityLaunch(
+                        context = contextRef.get() ?: appContext,
+                        appContext = appContext,
+                        intent = launchIntent,
+                        targetPackage = canonicalTelecomPackage,
+                        settlingDelayMs = effectiveTelecomDelayMs
+                    )
+                }
+            }
+            if (mainHandler != null) {
+                mainHandler.post(onResult)
+            } else {
+                onResult.run()
+            }
+        }
+        return true
+    }
+
+    private fun launchStandardBankingPath(
+        context: Context,
+        appContext: Context,
+        launchIntent: Intent,
+        targetPackage: String,
+        settlingDelayMs: Long
+    ): Boolean {
         if (OnDemandA11yController.isStandbyHealthy(appContext) ||
             (!isAccessibilityActive(appContext) && !isCloaked(appContext))
         ) {
+            cloakGeneration++
+            cancelledGeneration = cloakGeneration
+            cancelPendingLaunch()
             OnDemandA11yController.cancelPendingStandby()
             Timber.tag(TAG).i("Accessibility is inactive or in OnDemand standby; launching banking app $targetPackage directly without cloaking")
             return startActivityDirect(context, launchIntent, appContext, targetPackage)
@@ -265,6 +428,35 @@ object BankingCloakManager {
             targetPackage = targetPackage,
             settlingDelayMs = settlingDelayMs
         )
+    }
+
+    private fun handleTelecomBeginFailure(
+        context: Context,
+        appContext: Context,
+        launchIntent: Intent,
+        canonicalTelecomPackage: String,
+        needsA11yCloak: Boolean,
+        settlingDelayMs: Long
+    ): Boolean {
+        if (TelecomZeroRatingSessionManager.evaluatePreFlight(appContext) ==
+            TelecomZeroRatingSessionManager.PreFlightDecision.REJECT_BLACKHOLE
+        ) {
+            rollbackTelecomLaunchFailure(appContext, needsA11yCloak)
+            return false
+        }
+        Timber.tag(TAG).w("beginSessionBlocking failed for $canonicalTelecomPackage; falling back to standard banking path")
+        return if (needsA11yCloak) {
+            dispatchActivityLaunch(
+                context = context,
+                appContext = appContext,
+                intent = launchIntent,
+                targetPackage = canonicalTelecomPackage,
+                settlingDelayMs = settlingDelayMs
+            )
+        } else {
+            rollbackTelecomLaunchFailure(appContext, didEngageA11yCloak = false)
+            startActivityDirect(context, launchIntent, appContext, canonicalTelecomPackage)
+        }
     }
 
     /**
@@ -295,6 +487,35 @@ object BankingCloakManager {
             Timber.tag(TAG).e(e, "Failed to construct ACTION_VIEW intent for URI")
             return false
         }
+
+        if (hasInFlightOrPersistedTelecomSession(appContext)) {
+            return restoreTelecomBeforeStandardLaunch(appContext, "banking URI launch") {
+                launchUriStandardPath(
+                    context = contextRefOrApp(context, appContext),
+                    appContext = appContext,
+                    viewIntent = viewIntent,
+                    targetPackage = targetPackage,
+                    settlingDelayMs = settlingDelayMs
+                )
+            }
+        }
+
+        return launchUriStandardPath(
+            context = context,
+            appContext = appContext,
+            viewIntent = viewIntent,
+            targetPackage = targetPackage,
+            settlingDelayMs = settlingDelayMs
+        )
+    }
+
+    private fun launchUriStandardPath(
+        context: Context,
+        appContext: Context,
+        viewIntent: Intent,
+        targetPackage: String,
+        settlingDelayMs: Long
+    ): Boolean {
 
         val isAllowedTarget = BankingAppRegistry.isAllowed(targetPackage)
         val isInstalled = isAllowedTarget && resolveLaunchIntent(appContext, targetPackage) != null
@@ -332,45 +553,77 @@ object BankingCloakManager {
         )
     }
 
-    private fun isValidHttpsUri(uri: Uri): Boolean {
-        val schemeOk = try {
-            uri.scheme.equals("https", ignoreCase = true)
+    private fun hasInFlightOrPersistedTelecomSession(appContext: Context): Boolean {
+        return pendingTelecomBeginCount.get() > 0 ||
+            TelecomZeroRatingSessionManager.hasPendingOrActiveSession(appContext)
+    }
+
+    private fun contextRefOrApp(context: Context, appContext: Context): Context {
+        return if (context is android.app.Activity && (context.isFinishing || context.isDestroyed)) appContext else context
+    }
+
+    private fun restoreTelecomBeforeStandardLaunch(
+        appContext: Context,
+        launchLabel: String,
+        onRestoredLaunch: () -> Boolean
+    ): Boolean {
+        val generation = ++cloakGeneration
+        cancelledGeneration = generation
+        cloakGraceUntilElapsedMs = safeElapsedRealtime() + CLOAK_LAUNCH_GRACE_MS + 2_500L
+        cancelPendingLaunch()
+        if (isRunningOnMainThread()) {
+            telecomIoScope.launch {
+                val restored = try {
+                    restoreTelecomSessionAction(appContext)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed restoring telecom session before $launchLabel")
+                    false
+                }
+                val mainHandler = getMainHandlerOrNull()
+                val onRestored = Runnable {
+                    synchronized(this@BankingCloakManager) {
+                        if (cloakGeneration != generation) {
+                            Timber.tag(TAG).d("Skipping stale $launchLabel after telecom restore")
+                            return@synchronized
+                        }
+                        if (!restored) {
+                            Timber.tag(TAG).e("Aborting $launchLabel because telecom session restore failed")
+                            scheduleRestoreAlarm(appContext, TELECOM_RESTORE_RETRY_DELAY_MS)
+                            return@synchronized
+                        }
+                        onRestoredLaunch()
+                    }
+                }
+                if (mainHandler != null) {
+                    mainHandler.post(onRestored)
+                } else {
+                    onRestored.run()
+                }
+            }
+            return true
+        }
+        val restored = try {
+            restoreTelecomSessionAction(appContext)
         } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Failed blocking telecom session restore before $launchLabel")
             false
         }
-        if (!schemeOk) return false
-
-        return try {
-            !uri.host.isNullOrBlank()
-        } catch (e: RuntimeException) {
-            // Allow minimal JVM test Uri doubles that only override getScheme()
-            e.message?.contains("not mocked", ignoreCase = true) == true ||
-                e.message?.contains("Stub", ignoreCase = true) == true
+        if (!restored) {
+            Timber.tag(TAG).e("Aborting $launchLabel because blocking telecom session restore failed")
+            scheduleRestoreAlarm(appContext, TELECOM_RESTORE_RETRY_DELAY_MS)
+            return false
         }
+        return onRestoredLaunch()
     }
 
-    private fun resolveLaunchIntent(appContext: Context, targetPackage: String): Intent? {
-        val pm = try {
-            appContext.packageManager
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Unable to access package manager")
-            null
-        }
-        return try {
-            pm?.getLaunchIntentForPackage(targetPackage)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Error querying launch intent for $targetPackage")
-            null
-        }
-    }
+    private fun isValidHttpsUri(uri: Uri): Boolean = BankingLaunchHelper.isValidHttpsUri(uri)
 
-    private fun dismissOverlaysSafely() {
-        try {
-            com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager.dismissAllOverlaysForBanking()
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed dismissing overlays for banking launch")
-        }
-    }
+    private fun resolveLaunchIntent(appContext: Context, targetPackage: String): Intent? =
+        BankingLaunchHelper.resolveLaunchIntent(appContext, targetPackage)
+
+    private fun dismissOverlaysSafely() = BankingLaunchHelper.dismissOverlaysSafely()
 
     private fun isAccessibilityActive(appContext: Context): Boolean {
         return accessibilityActiveCheckOverride?.invoke(appContext) ?: run {
@@ -398,11 +651,7 @@ object BankingCloakManager {
         val cloaked = disableCleanlyAction(appContext, CLOAK_TIMEOUT_MS)
         if (!cloaked) {
             Timber.tag(TAG).e("Banking cloak activation failed for target: $targetPackage; aborting launch")
-            cloakGeneration++
-            cloakGraceUntilElapsedMs = 0L
-            cancelPendingLaunch()
-            activeTargetPackage = INSTAPAY_PACKAGE
-            clearPersistedActiveTargetPackage(appContext)
+            resetCloakTrackingState(appContext)
             cancelRestoreAlarm(appContext)
             cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
             return false
@@ -438,10 +687,14 @@ object BankingCloakManager {
             if (handler != null) {
                 val runnable = Runnable {
                     synchronized(this@BankingCloakManager) {
-                        if (cloakGeneration != generation || !isCloaked(appContext)) {
+                        val stillValid = isCloaked(appContext) ||
+                            (BankingAppRegistry.isTelecomZeroRatingApp(targetPackage) &&
+                                TelecomZeroRatingSessionManager.isSessionActive(appContext))
+                        if (cloakGeneration != generation || !stillValid) {
                             Timber.tag(TAG).d(
                                 "Skipping stale delayed banking launch (gen=$generation, currentGen=$cloakGeneration)"
                             )
+                            pendingLaunchRunnable = null
                             return@synchronized
                         }
                         pendingLaunchRunnable = null
@@ -471,34 +724,49 @@ object BankingCloakManager {
         launchIntent: Intent,
         appContext: Context,
         targetPackage: String
-    ): Boolean {
-        val targetContext = if (context is android.app.Activity && (context.isFinishing || context.isDestroyed)) appContext else context
-        return try {
-            targetContext.startActivity(launchIntent)
-            Timber.tag(TAG).i("Successfully started banking activity directly (no cloak needed) for $targetPackage")
-            true
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to start banking activity directly for $targetPackage")
-            false
-        }
-    }
+    ): Boolean = BankingLaunchHelper.startActivityDirect(context, launchIntent, appContext, targetPackage)
 
     private fun startActivityInternal(
         context: Context,
         launchIntent: Intent,
         appContext: Context,
         targetPackage: String
-    ): Boolean {
-        val targetContext = if (context is android.app.Activity && (context.isFinishing || context.isDestroyed)) appContext else context
-        return try {
-            targetContext.startActivity(launchIntent)
-            Timber.tag(TAG).i("Successfully started banking activity for $targetPackage")
-            true
+    ): Boolean = BankingLaunchHelper.startActivityInternal(context, launchIntent, appContext, targetPackage) {
+        restoreProtection(appContext)
+    }
+
+    private fun resetCloakTrackingState(appContext: Context) {
+        cloakGeneration++
+        cancelledGeneration = cloakGeneration
+        cloakGraceUntilElapsedMs = 0L
+        cancelPendingLaunch()
+        activeTargetPackage = INSTAPAY_PACKAGE
+        clearPersistedActiveTargetPackage(appContext)
+    }
+
+    private fun notifyWaqfaWatcherSafely(appContext: Context) {
+        try {
+            WaqfaForegroundWatcher.getInstance(appContext).notifyConfigChanged()
         } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to start activity for $targetPackage; rolling back cloak immediately")
-            restoreProtection(appContext)
-            false
+            Timber.tag(TAG).d(e, "WaqfaForegroundWatcher unavailable while notifying config change")
         }
+    }
+
+    private fun rollbackTelecomLaunchFailure(appContext: Context, didEngageA11yCloak: Boolean) {
+        resetCloakTrackingState(appContext)
+        if (TelecomZeroRatingSessionManager.hasPendingOrActiveSession(appContext)) {
+            scheduleRestoreAlarm(appContext, TELECOM_RESTORE_RETRY_DELAY_MS)
+        } else {
+            cancelRestoreAlarm(appContext)
+        }
+        cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
+        if (didEngageA11yCloak) {
+            val result = AccessibilityPolicyCoordinator.reconcile(appContext, forceUncloak = true)
+            if (result is AccessibilityReconcileResult.NeedsManualActivation) {
+                showManualRestoreNotification(appContext)
+            }
+        }
+        Timber.tag(TAG).w("Telecom zero-rating session failed to activate; rolled back state")
     }
 
     /**
@@ -509,12 +777,18 @@ object BankingCloakManager {
         newForegroundPackage: String,
         targetPackage: String = resolveActiveTargetPackage(context)
     ) {
-        if (!isCloaked(context)) return
+        val telecomActive = TelecomZeroRatingSessionManager.isSessionActive(context)
+        if (!isCloaked(context) && !telecomActive) return
 
         // عند بقاء المستخدم متفاعلاً داخل تطبيق البنك، نخرج من مهلة الإقلاع ونجدد مؤقت الأمان الزمني لمنع المقاطعة
         if (newForegroundPackage == targetPackage) {
             cloakGraceUntilElapsedMs = 0L
-            AccessibilitySelfActivator.refreshCloakExpiry(context, CLOAK_TIMEOUT_MS)
+            if (isCloaked(context)) {
+                AccessibilitySelfActivator.refreshCloakExpiry(context, CLOAK_TIMEOUT_MS)
+            }
+            if (telecomActive) {
+                TelecomZeroRatingSessionManager.refreshExpiry(context, CLOAK_TIMEOUT_MS)
+            }
             scheduleRestoreAlarm(context, CLOAK_TIMEOUT_MS)
             return
         }
@@ -542,39 +816,93 @@ object BankingCloakManager {
      */
     @Synchronized
     fun clearForTeardown(context: Context) {
-        cloakGeneration++
-        cloakGraceUntilElapsedMs = 0L
-        cancelPendingLaunch()
         val appContext = context.applicationContext ?: context
+        resetCloakTrackingState(appContext)
         cancelRestoreAlarm(appContext)
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
         AccessibilitySelfActivator.clearCloakState(appContext)
-        activeTargetPackage = INSTAPAY_PACKAGE
-        clearPersistedActiveTargetPackage(appContext)
+        TelecomZeroRatingSessionManager.clearForTeardown(appContext)
         Timber.tag(TAG).i("Cleared BankingCloak state, alarms, and notifications during teardown")
+    }
+
+    /**
+     * استعادة حماية خدمة الوصول وجلسة الاتصالات المؤقتة وفق السياسة النشطة بشكل متزامن (Blocking على خيط IO).
+     * يُستدعى داخل goAsync() في المستقبلات لضمان اكتمال استعادة Private DNS وإيقاف الـ VPN قبل انتهاء الـ Broadcast.
+     */
+    fun restoreProtectionBlocking(context: Context) {
+        val appContext = context.applicationContext ?: context
+        if (ProtectionTransitionGuard.isTeardownInProgress) {
+            clearForTeardown(appContext)
+            return
+        }
+        val telecomRestored = if (TelecomZeroRatingSessionManager.hasPendingOrActiveSession(appContext)) {
+            try {
+                restoreTelecomSessionAction(appContext)
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Failed restoreSessionBlocking in restoreProtectionBlocking")
+                false
+            }
+        } else {
+            true
+        }
+        if (telecomRestored) {
+            restoreAccessibilityAndCleanup(appContext)
+        } else if (!ProtectionTransitionGuard.isTeardownInProgress) {
+            scheduleRestoreAlarm(appContext, TELECOM_RESTORE_RETRY_DELAY_MS)
+        }
     }
 
     /**
      * استعادة حماية خدمة الوصول وفق السياسة النشطة وإلغاء المنبه وإشعار التخفي فوراً.
      */
-    @Synchronized
     fun restoreProtection(context: Context) {
+        val appContext = context.applicationContext ?: context
         if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
-            clearForTeardown(context)
+            clearForTeardown(appContext)
             return
         }
-        cloakGeneration++
-        cloakGraceUntilElapsedMs = 0L
-        cancelPendingLaunch()
+        if (TelecomZeroRatingSessionManager.hasPendingOrActiveSession(appContext)) {
+            if (isRunningOnMainThread()) {
+                telecomIoScope.launch {
+                    val telecomRestored = try {
+                        restoreTelecomSessionAction(appContext)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Failed async restoreSessionBlocking in restoreProtection")
+                        false
+                    }
+                    if (telecomRestored) {
+                        restoreAccessibilityAndCleanup(appContext)
+                    } else if (!com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
+                        scheduleRestoreAlarm(appContext, 15_000L)
+                    }
+                }
+                return
+            }
+            val telecomRestored = try {
+                restoreTelecomSessionAction(appContext)
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Failed restoreSessionBlocking in restoreProtection")
+                false
+            }
+            if (!telecomRestored) {
+                scheduleRestoreAlarm(appContext, 15_000L)
+                return
+            }
+        }
+        restoreAccessibilityAndCleanup(appContext)
+    }
 
-        val appContext = context.applicationContext ?: context
+    @Synchronized
+    private fun restoreAccessibilityAndCleanup(appContext: Context) {
+        resetCloakTrackingState(appContext)
+
         cancelRestoreAlarm(appContext)
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
 
         val result = AccessibilityPolicyCoordinator.reconcile(appContext, forceUncloak = true)
-        activeTargetPackage = INSTAPAY_PACKAGE
-        clearPersistedActiveTargetPackage(appContext)
 
         if (result is AccessibilityReconcileResult.NeedsManualActivation) {
             showManualRestoreNotification(appContext)
@@ -591,17 +919,39 @@ object BankingCloakManager {
      */
     @Synchronized
     fun handleOpenAccessibilityAfterBanking(context: Context) {
-        cloakGeneration++
-        cloakGraceUntilElapsedMs = 0L
-        cancelPendingLaunch()
-
         val appContext = context.applicationContext ?: context
+        resetCloakTrackingState(appContext)
         cancelRestoreAlarm(appContext)
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
         AccessibilitySelfActivator.clearCloakState(appContext)
-        activeTargetPackage = INSTAPAY_PACKAGE
-        clearPersistedActiveTargetPackage(appContext)
+        if (TelecomZeroRatingSessionManager.hasPendingOrActiveSession(appContext)) {
+            if (isRunningOnMainThread()) {
+                telecomIoScope.launch {
+                    val restored = try {
+                        restoreTelecomSessionAction(appContext)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Failed async restoreSessionBlocking in handleOpenAccessibilityAfterBanking")
+                        false
+                    }
+                    if (!restored && !ProtectionTransitionGuard.isTeardownInProgress) {
+                        scheduleRestoreAlarm(appContext, TELECOM_RESTORE_RETRY_DELAY_MS)
+                    }
+                }
+            } else {
+                val restored = try {
+                    restoreTelecomSessionAction(appContext)
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "Failed restoreSessionBlocking in handleOpenAccessibilityAfterBanking")
+                    false
+                }
+                if (!restored && !ProtectionTransitionGuard.isTeardownInProgress) {
+                    scheduleRestoreAlarm(appContext, TELECOM_RESTORE_RETRY_DELAY_MS)
+                }
+            }
+        }
 
         try {
             val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
@@ -623,24 +973,7 @@ object BankingCloakManager {
      */
     fun scheduleRestoreAlarm(context: Context, timeoutMs: Long = CLOAK_TIMEOUT_MS) {
         val appContext = context.applicationContext ?: context
-        try {
-            val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val pendingIntent = createRestorePendingIntent(appContext) ?: return
-            val triggerAtMillis = safeElapsedRealtime() + timeoutMs
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (alarmManager.canScheduleExactAlarms()) {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAtMillis, pendingIntent)
-                } else {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAtMillis, pendingIntent)
-                }
-            } else {
-                alarmManager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAtMillis, pendingIntent)
-            }
-            Timber.tag(TAG).d("Scheduled restore alarm for +${timeoutMs}ms")
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to schedule restore alarm")
-        }
+        BankingCloakSupport.scheduleRestoreAlarm(appContext, safeElapsedRealtime() + timeoutMs, timeoutMs)
     }
 
     /**
@@ -648,166 +981,38 @@ object BankingCloakManager {
      */
     fun cancelRestoreAlarm(context: Context) {
         val appContext = context.applicationContext ?: context
-        try {
-            val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-            val pendingIntent = createRestorePendingIntent(appContext) ?: return
-            alarmManager.cancel(pendingIntent)
-            pendingIntent.cancel()
-            Timber.tag(TAG).d("Canceled restore alarm")
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to cancel restore alarm")
-        }
+        BankingCloakSupport.cancelRestoreAlarm(appContext)
     }
 
-    private fun showCloakActiveNotification(appContext: Context) {
-        try {
-            val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val canAutoRestore = AccessibilitySelfActivator.canWriteSecureSettings(appContext)
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            val pendingIntent = if (canAutoRestore) {
-                val tapIntent = Intent(appContext, BankingRestoreReceiver::class.java).apply {
-                    action = ACTION_RESTORE_BANKING_CLOAK
-                }
-                PendingIntent.getBroadcast(
-                    appContext,
-                    NOTIF_CLOAK_ACTIVE_REQUEST_CODE,
-                    tapIntent,
-                    flags
-                )
-            } else {
-                val tapIntent = Intent(appContext, SafeBankingLauncherActivity::class.java).apply {
-                    action = ACTION_OPEN_A11Y_AFTER_BANKING
-                    putExtra(BankingShortcutHelper.EXTRA_LAUNCH_TOKEN, BankingShortcutHelper.getOrCreateLaunchToken(appContext))
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                PendingIntent.getActivity(
-                    appContext,
-                    NOTIF_CLOAK_ACTIVE_REQUEST_CODE,
-                    tapIntent,
-                    flags
-                )
-            }
+    private fun showCloakActiveNotification(appContext: Context) =
+        BankingCloakSupport.showCloakActiveNotification(appContext)
 
-            val localizedCtx = appContext.withAppLocale()
-            val title = localizedCtx.getString(R.string.notif_banking_cloak_active_title)
-            val message = localizedCtx.getString(
-                if (canAutoRestore) R.string.notif_banking_cloak_active_auto_msg
-                else R.string.notif_banking_cloak_active_manual_msg
-            )
+    private fun showManualRestoreNotification(appContext: Context) =
+        BankingCloakSupport.showManualRestoreNotification(appContext)
 
-            val notification = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_INFO_QUIET)
-                .setSmallIcon(R.drawable.ic_shield_device_owner)
-                .setContentTitle(title)
-                .setContentText(message)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-                .setOngoing(true)
-                .setAutoCancel(false)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
-                .setSilent(true)
-                .setOnlyAlertOnce(true)
-                .setContentIntent(pendingIntent)
-                .build()
-
-            manager.notify(NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID, notification)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Could not show ongoing banking cloak notification")
-        }
-    }
-
-    private fun showManualRestoreNotification(appContext: Context) {
-        try {
-            val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            val pendingIntent = PendingIntent.getActivity(
-                appContext,
-                NOTIF_MANUAL_RESTORE_REQUEST_CODE,
-                settingsIntent,
-                flags
-            )
-
-            val localizedCtx = appContext.withAppLocale()
-            val title = localizedCtx.getString(R.string.notif_banking_manual_restore_title)
-            val message = localizedCtx.getString(R.string.notif_banking_manual_restore_msg)
-
-            val notification = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
-                .setSmallIcon(R.drawable.ic_shield_device_owner)
-                .setContentTitle(title)
-                .setContentText(message)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-                .setAutoCancel(true)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setContentIntent(pendingIntent)
-                .build()
-
-            manager.notify(NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID, notification)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Could not show manual restore banking notification")
-        }
-    }
-
-    private fun cancelNotification(appContext: Context, notificationId: Int) {
-        try {
-            val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            manager.cancel(notificationId)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Could not cancel notification $notificationId")
-        }
-    }
+    private fun cancelNotification(appContext: Context, notificationId: Int) =
+        BankingCloakSupport.cancelNotification(appContext, notificationId)
 
     private fun resolveActiveTargetPackage(context: Context): String {
         val inMemory = activeTargetPackage
         if (inMemory != INSTAPAY_PACKAGE) return inMemory
-        return try {
-            val appContext = context.applicationContext ?: context
-            val persisted = appContext.getSharedPreferences(CLOAK_PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_ACTIVE_TARGET_PACKAGE, null)
-            if (!persisted.isNullOrBlank()) {
-                activeTargetPackage = persisted
-                persisted
-            } else {
-                inMemory
-            }
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Could not read persisted active banking target package")
-            inMemory
+        val telecomActivePkg = TelecomZeroRatingSessionManager.getActiveBypassedPackage(context)
+        if (!telecomActivePkg.isNullOrBlank()) {
+            activeTargetPackage = telecomActivePkg
+            return telecomActivePkg
         }
+        val appContext = context.applicationContext ?: context
+        val persisted = BankingCloakSupport.readPersistedActiveTargetPackage(appContext)
+        if (persisted != null) {
+            activeTargetPackage = persisted
+            return persisted
+        }
+        return inMemory
     }
 
-    private fun persistActiveTargetPackage(appContext: Context, targetPackage: String) {
-        try {
-            appContext.getSharedPreferences(CLOAK_PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putString(KEY_ACTIVE_TARGET_PACKAGE, targetPackage)
-                .apply()
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Could not persist active banking target package")
-        }
-    }
+    private fun persistActiveTargetPackage(appContext: Context, targetPackage: String) =
+        BankingCloakSupport.persistActiveTargetPackage(appContext, targetPackage)
 
-    private fun clearPersistedActiveTargetPackage(appContext: Context) {
-        try {
-            appContext.getSharedPreferences(CLOAK_PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .remove(KEY_ACTIVE_TARGET_PACKAGE)
-                .apply()
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Could not clear persisted active banking target package")
-        }
-    }
-
-    private fun createRestorePendingIntent(context: Context): PendingIntent? {
-        return try {
-            val intent = Intent(context, BankingRestoreReceiver::class.java).apply {
-                action = ACTION_RESTORE_BANKING_CLOAK
-            }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            PendingIntent.getBroadcast(context, RESTORE_ALARM_REQUEST_CODE, intent, flags)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed to create PendingIntent for BankingRestoreReceiver")
-            null
-        }
-    }
+    private fun clearPersistedActiveTargetPackage(appContext: Context) =
+        BankingCloakSupport.clearPersistedActiveTargetPackage(appContext)
 }

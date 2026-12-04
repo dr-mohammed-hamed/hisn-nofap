@@ -202,6 +202,9 @@ internal object CurfewLifecycleSupport {
         isLockdown: Boolean
     ): Boolean {
         val targetPkg = CurfewVpnDnsBridge.resolveTargetAlwaysOnPackage(context, requiredMode)
+        if (targetPkg == null && com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.isSessionActive(context)) {
+            return false
+        }
         return when (requiredMode) {
             CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY ->
                 alwaysOnPkg != targetPkg || isLockdown

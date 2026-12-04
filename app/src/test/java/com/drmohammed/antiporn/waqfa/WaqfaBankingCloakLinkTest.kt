@@ -43,8 +43,41 @@ class WaqfaBankingCloakLinkTest {
     }
 
     private class DummyWatcherContext : ContextWrapper(null) {
+        private val prefs = object : android.content.SharedPreferences {
+            private val map = linkedMapOf<String, Any?>()
+            override fun getAll(): MutableMap<String, *> = map.toMutableMap()
+            override fun getString(key: String?, defValue: String?): String? = map[key] as? String ?: defValue
+            override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
+            override fun getInt(key: String?, defValue: Int): Int = (map[key] as? Int) ?: defValue
+            override fun getLong(key: String?, defValue: Long): Long = (map[key] as? Long) ?: defValue
+            override fun getFloat(key: String?, defValue: Float): Float = (map[key] as? Float) ?: defValue
+            override fun getBoolean(key: String?, defValue: Boolean): Boolean = (map[key] as? Boolean) ?: defValue
+            override fun contains(key: String?): Boolean = map.containsKey(key)
+            override fun registerOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+            override fun unregisterOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+            override fun edit(): android.content.SharedPreferences.Editor = object : android.content.SharedPreferences.Editor {
+                private val pending = linkedMapOf<String, Any?>()
+                private val removals = mutableSetOf<String>()
+                private var clearAll = false
+                override fun putString(key: String?, value: String?) = apply { if (key != null) pending[key] = value }
+                override fun putStringSet(key: String?, values: MutableSet<String>?) = this
+                override fun putInt(key: String?, value: Int) = apply { if (key != null) pending[key] = value }
+                override fun putLong(key: String?, value: Long) = apply { if (key != null) pending[key] = value }
+                override fun putFloat(key: String?, value: Float) = apply { if (key != null) pending[key] = value }
+                override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pending[key] = value }
+                override fun remove(key: String?) = apply { if (key != null) removals.add(key) }
+                override fun clear() = apply { clearAll = true }
+                override fun commit(): Boolean { apply(); return true }
+                override fun apply() {
+                    if (clearAll) map.clear()
+                    removals.forEach { map.remove(it) }
+                    pending.forEach { (k, v) -> if (v == null) map.remove(k) else map[k] = v }
+                }
+            }
+        }
         override fun getApplicationContext(): Context = this
         override fun getPackageName(): String = "com.drmohammed.antiporn"
+        override fun getSharedPreferences(name: String?, mode: Int): android.content.SharedPreferences = prefs
         override fun getSystemService(name: String): Any? = null
     }
 
@@ -211,5 +244,51 @@ class WaqfaBankingCloakLinkTest {
         assertTrue(watcher.isRunning)
         watcher.stop()
         assertFalse(watcher.isRunning)
+    }
+
+    @Test
+    fun `test checkRunnable and notifyConfigChanged stay active for telecom session when a11y cloak is off`() {
+        val disabledConfig = WaqfaConfig(isEnabled = false, targetPackages = emptySet())
+        val watcher = createWatcher(disabledConfig)
+        watcher.isRunning = true
+        watcher.isScreenOn = true
+        testBus.setAccessibilityActive(false)
+
+        com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.resetForTesting(dummyContext)
+        com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.deps =
+            com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.PlatformDeps(
+                sdkInt = { android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+                isMainThread = { false },
+                isTeardownInProgress = { false },
+                isBlackoutActive = { false },
+                isDeviceOwner = { true },
+                canWriteSecureSettings = { true },
+                evaluateRequiredMode = { com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE },
+                getAlwaysOnVpnPackage = { dummyContext.packageName },
+                isAlwaysOnLockdown = { false },
+                isVpnConsentGranted = { true },
+                syncVpnPolicy = {},
+                waitForVpnReady = { _, _ -> true },
+                getEffectiveDnsHost = { "family.cloudflare-dns.com" },
+                setPrivateDnsOff = { true }
+            )
+
+        try {
+            assertTrue(
+                com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.beginSessionBlocking(
+                    dummyContext,
+                    "com.emeint.android.myservices"
+                )
+            )
+            assertFalse(BankingCloakManager.isCloaked(dummyContext))
+
+            watcher.notifyConfigChanged()
+            assertEquals(1, testScheduler.postedRunnables.size)
+
+            watcher.checkRunnable.run()
+            assertEquals(1, testScheduler.delayedRunnables.size)
+        } finally {
+            com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.resetForTesting(dummyContext)
+        }
     }
 }

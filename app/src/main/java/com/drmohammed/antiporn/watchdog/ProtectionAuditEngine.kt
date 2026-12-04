@@ -83,6 +83,15 @@ internal object ProtectionAuditEngine {
             }
         }
 
+        if (com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.needsAuditRecovery(appContext)) {
+            Timber.tag(TAG).w("Expired or interrupted telecom zero-rating session detected in audit; restoring protection")
+            com.drmohammed.antiporn.banking.BankingCloakManager.restoreProtectionBlocking(appContext)
+            if (com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.needsAuditRecovery(appContext)) {
+                scheduleCheck(3500L)
+                return
+            }
+        }
+
         val desyncReasons = mutableListOf<String>()
         val isPendingOfflineDpmSync = CurfewConfig.isPendingDpmPrivateDnsSync(appContext) &&
             !PhysicalNetworkResolver.isDevicePhysicallyOffline(appContext)

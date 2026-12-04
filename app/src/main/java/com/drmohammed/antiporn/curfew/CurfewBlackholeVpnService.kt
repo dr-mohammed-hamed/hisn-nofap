@@ -135,7 +135,7 @@ class CurfewBlackholeVpnService : VpnService() {
     private var currentMode: VpnMode = VpnMode.IDLE
 
     @Volatile
-    private var lastBypassedPackages: Set<String>? = null
+    internal var lastBypassedPackages: Set<String>? = null
 
     @Volatile
     private var lastAppliedHasIpv6: Boolean? = null
@@ -400,7 +400,9 @@ class CurfewBlackholeVpnService : VpnService() {
                     }
                 } else if (dnsWorkerJob?.isActive == true) {
                     val currentHasIpv6 = PhysicalNetworkResolver.detectActivePhysicalLinkFamilies(appContext).hasIpv6
-                    if (lastAppliedHasIpv6 == currentHasIpv6) {
+                    val activeTelecomBypass = com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.getActiveBypassedPackage(appContext)
+                    val currentTelecomBypass: Set<String> = if (activeTelecomBypass != null) setOf(activeTelecomBypass) else emptySet()
+                    if (lastAppliedHasIpv6 == currentHasIpv6 && lastBypassedPackages == currentTelecomBypass) {
                         CurfewVpnStateCoordinator.completeTunnelWaiters(true)
                         return@withLock
                     }
@@ -782,9 +784,17 @@ class CurfewBlackholeVpnService : VpnService() {
                     return@launch
                 }
                 if (wasRevoked && isExternalVpnCoexistenceActive(appContext)) {
+                    if (com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.hasPendingOrActiveSession(appContext)) {
+                        Timber.tag(TAG).w("External VPN revoked active telecom zero-rating VPN; restoring protection")
+                        com.drmohammed.antiporn.banking.BankingCloakManager.restoreProtectionBlocking(appContext)
+                    }
                     Timber.tag(TAG).i("External VPN coexistence revoke detected; skipping fail-closed DoT pre-arm")
                     DnsResilienceManager.onExternalVpnCoexistenceRevoked(appContext)
                     return@launch
+                }
+                if (wasRevoked && com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.hasPendingOrActiveSession(appContext)) {
+                    Timber.tag(TAG).w("Telecom zero-rating VPN revoked unexpectedly; restoring protection fail-closed")
+                    com.drmohammed.antiporn.banking.BankingCloakManager.restoreProtectionBlocking(appContext)
                 }
                 if (CurfewVpnStateCoordinator.evaluateRequiredMode(appContext) != VpnMode.IDLE) {
                     if (wasRevoked || !CurfewVpnDnsBridge.isVpnConsentGranted(appContext)) {
@@ -920,11 +930,18 @@ class CurfewBlackholeVpnService : VpnService() {
         fun onNetworkChanged(reason: String = "external") =
             CurfewVpnStateCoordinator.onNetworkChanged(reason)
 
-        fun awaitTunnelReadyBlocking(expectedMode: VpnMode? = null, timeoutMs: Long = 1_500L): Boolean =
-            CurfewVpnStateCoordinator.awaitTunnelReadyBlocking(expectedMode, timeoutMs)
+        fun awaitTunnelReadyBlocking(
+            expectedMode: VpnMode? = null,
+            timeoutMs: Long = 1_500L,
+            expectedBypassPackages: Set<String>? = null
+        ): Boolean =
+            CurfewVpnStateCoordinator.awaitTunnelReadyBlocking(expectedMode, timeoutMs, expectedBypassPackages)
 
-        fun isTunnelHealthy(expectedMode: VpnMode? = null): Boolean =
-            CurfewVpnStateCoordinator.isTunnelHealthy(expectedMode)
+        fun isTunnelHealthy(
+            expectedMode: VpnMode? = null,
+            expectedBypassPackages: Set<String>? = null
+        ): Boolean =
+            CurfewVpnStateCoordinator.isTunnelHealthy(expectedMode, expectedBypassPackages)
 
         fun isServiceOrTunnelActive(): Boolean =
             CurfewVpnStateCoordinator.isServiceOrTunnelActive()

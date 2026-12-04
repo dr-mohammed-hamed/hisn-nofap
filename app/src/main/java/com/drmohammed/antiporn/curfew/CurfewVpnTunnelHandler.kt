@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
 import com.drmohammed.antiporn.core.network.dns.LinkIpFamilies
@@ -92,6 +93,18 @@ internal object CurfewVpnTunnelHandler {
                 }
             }
         } else {
+            val telecomBypassPkg = TelecomZeroRatingSessionManager.getActiveBypassedPackage(appContext)
+            if (telecomBypassPkg != null && telecomBypassPkg != service.packageName) {
+                try {
+                    builder.addDisallowedApplication(telecomBypassPkg)
+                    appliedBypassedPackages = setOf(telecomBypassPkg)
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed to bypass telecom package $telecomBypassPkg from DNS VPN")
+                    appliedBypassedPackages = emptySet()
+                }
+            } else {
+                appliedBypassedPackages = emptySet()
+            }
             syncAlwaysOnDnsMode(appContext, targetMode)
         }
 
@@ -228,6 +241,10 @@ internal object CurfewVpnTunnelHandler {
             val alwaysOnPkg = SafeDpmGateway.getAlwaysOnVpnPackageBlocking(appContext, recordSuccess = false).getOrNull()
             val isLockdown = SafeDpmGateway.isAlwaysOnVpnLockdownEnabledBlocking(appContext, recordSuccess = false).getOrNull() == true
             val targetAlwaysOnPkg = CurfewVpnDnsBridge.resolveTargetAlwaysOnPackage(appContext, targetMode)
+            if (TelecomZeroRatingSessionManager.shouldPreserveTemporaryAlwaysOn(appContext, targetAlwaysOnPkg)) {
+                Timber.tag(TAG).d("Preserving temporary Always-On VPN during active telecom zero-rating session")
+                return
+            }
             if (alwaysOnPkg != targetAlwaysOnPkg || isLockdown) {
                 val res = SafeDpmGateway.setAlwaysOnVpnPackageBlocking(
                     context = appContext,

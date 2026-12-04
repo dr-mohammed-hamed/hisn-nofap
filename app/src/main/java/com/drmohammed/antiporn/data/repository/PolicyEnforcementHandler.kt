@@ -166,7 +166,9 @@ internal class PolicyEnforcementHandler(
                         if (res.isSuccess) {
                             com.drmohammed.antiporn.curfew.AlwaysOnVpnPolicyBridge.updateCachedBypassedPackages(bypassed)
                         }
-                    } else if (targetAlwaysOnPkg == null) {
+                    } else if (targetAlwaysOnPkg == null &&
+                        !com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.isSessionActive(appContext)
+                    ) {
                         val currentAlwaysOn = SafeDpmGateway.getAlwaysOnVpnPackageBlocking(appContext, recordSuccess = false).getOrNull()
                         val isLockdown = SafeDpmGateway.isAlwaysOnVpnLockdownEnabledBlocking(appContext, recordSuccess = false).getOrNull() == true
                         if (currentAlwaysOn == appContext.packageName || isLockdown) {

@@ -60,15 +60,16 @@ class CurfewBootReceiver : BroadcastReceiver() {
                 }
                 Timber.tag(TAG).i("Processing system lifecycle broadcast: $action")
 
+                if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                    restoreBankingCloakAfterBoot(appContext)
+                }
+
                 CurfewEnforcer.syncBlockState(appContext)
                 CurfewScheduler.scheduleNextAlarms(appContext)
 
                 if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
                     if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
                         return@launch
-                    }
-                    if (action == Intent.ACTION_BOOT_COMPLETED) {
-                        restoreBankingCloakAfterBoot(appContext)
                     }
                     if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
                         com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
@@ -116,10 +117,11 @@ class CurfewBootReceiver : BroadcastReceiver() {
         private fun restoreBankingCloakAfterBoot(appContext: Context) {
             try {
                 if (AccessibilitySelfActivator.hasPendingCloakFlag(appContext) ||
-                    BankingCloakManager.isCloaked(appContext)
+                    BankingCloakManager.isCloaked(appContext) ||
+                    com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.hasPendingOrActiveSession(appContext)
                 ) {
-                    Timber.tag(TAG).i("Pending or active banking cloak detected on boot; restoring protection")
-                    BankingCloakManager.restoreProtection(appContext)
+                    Timber.tag(TAG).i("Pending or active banking/telecom cloak detected on boot/update; restoring protection")
+                    BankingCloakManager.restoreProtectionBlocking(appContext)
                 }
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Error restoring banking cloak after boot")

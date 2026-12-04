@@ -52,6 +52,13 @@ internal object AlwaysOnVpnPolicyBridge {
 
     @RequiresApi(Build.VERSION_CODES.Q)
     fun ensureOpportunisticDnsForLocalVpnInternal(context: Context): Boolean {
+        if (com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.isSessionActive(context) &&
+            PrivateDnsSettingsBridge.readGlobalSetting(context, "private_dns_mode") == "off"
+        ) {
+            PrivateDnsSettingsBridge.lockDnsAndNetworkRestrictions(context)
+            Timber.tag(TAG).d("Preserving Private DNS = off during active telecom zero-rating session")
+            return true
+        }
         var dpmOk = true
         val dpmMode = PrivateDnsSettingsBridge.readDpmPrivateDnsMode(context)
         if (dpmMode != DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC) {
@@ -256,7 +263,12 @@ internal object AlwaysOnVpnPolicyBridge {
             lastAppliedBypassedPackages = null
             if (requiredMode == CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY) {
                 val targetAlwaysOnPkg = AlwaysOnVpnConsentHelper.resolveTargetAlwaysOnPackage(context, requiredMode)
-                if (alwaysOnPkg != targetAlwaysOnPkg || isLockdown) {
+                val preserveTelecomAlwaysOn =
+                    com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.shouldPreserveTemporaryAlwaysOn(
+                        context,
+                        targetAlwaysOnPkg
+                    )
+                if (!preserveTelecomAlwaysOn && (alwaysOnPkg != targetAlwaysOnPkg || isLockdown)) {
                     val vpnRes = SafeDpmGateway.setAlwaysOnVpnPackageBlocking(context, targetAlwaysOnPkg, false)
                     if (!vpnRes.isSuccess) {
                         Timber.tag(TAG).e("Failed configuring Always-on VPN (target=$targetAlwaysOnPkg)")

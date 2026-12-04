@@ -68,8 +68,17 @@ internal object AlwaysOnVpnConsentHelper {
         expectedMode: CurfewBlackholeVpnService.VpnMode = CurfewBlackholeVpnService.evaluateRequiredMode(context)
     ): Boolean {
         if (!isVpnConsentGranted(context)) return false
-        val ready = if (CurfewBlackholeVpnService.isTunnelHealthy(expectedMode)) true
-        else CurfewBlackholeVpnService.awaitTunnelReadyBlocking(expectedMode = expectedMode)
-        return ready && isVpnConsentGranted(context) && CurfewBlackholeVpnService.isTunnelHealthy(expectedMode)
+        val activeBypass = com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.getActiveBypassedPackage(context)
+        val expectedBypass = if (expectedMode == CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY && activeBypass != null) {
+            setOf(activeBypass)
+        } else {
+            null
+        }
+        val ready = if (CurfewBlackholeVpnService.isTunnelHealthy(expectedMode, expectedBypass)) true
+        else CurfewBlackholeVpnService.awaitTunnelReadyBlocking(
+            expectedMode = expectedMode,
+            expectedBypassPackages = expectedBypass
+        )
+        return ready && isVpnConsentGranted(context) && CurfewBlackholeVpnService.isTunnelHealthy(expectedMode, expectedBypass)
     }
 }

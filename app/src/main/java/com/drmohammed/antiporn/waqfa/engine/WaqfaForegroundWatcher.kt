@@ -145,7 +145,7 @@ class WaqfaForegroundWatcher internal constructor(
             }
 
             val config = getConfig()
-            val isCloaked = BankingCloakManager.isCloaked(context)
+            val isCloaked = isCloakOrTelecomActive()
             val isOnDemand = OnDemandA11yController.isStandbyDormant(context)
             if ((!config.isEnabled || config.targetPackages.isEmpty()) && !isCloaked && !isOnDemand) {
                 Timber.tag(TAG).d("Waqfa is disabled or has no targets; pausing foreground watcher loop")
@@ -244,7 +244,7 @@ class WaqfaForegroundWatcher internal constructor(
             val sched = getOrCreateSchedulerLocked() ?: return
             sched.removeCallbacks(checkRunnable)
             val config = getConfig()
-            val isCloaked = BankingCloakManager.isCloaked(context)
+            val isCloaked = isCloakOrTelecomActive()
             val isOnDemand = OnDemandA11yController.isStandbyDormant(context)
             if ((config.isEnabled && config.targetPackages.isNotEmpty()) || isCloaked || isOnDemand) {
                 sched.post(checkRunnable)
@@ -266,12 +266,16 @@ class WaqfaForegroundWatcher internal constructor(
             }
         } else {
             dynamicScheduler?.removeCallbacks(checkRunnable)
-            if (BankingCloakManager.isCloaked(context)) {
+            if (isCloakOrTelecomActive()) {
                 Timber.tag(TAG).d("Screen turned off while banking cloak active; keeping cloak active until user navigates away")
             }
         }
         Timber.tag(TAG).d("WaqfaForegroundWatcher screen state: screenOn=$screenOn, a11yActive=${eventBus.isAccessibilityActive.value}")
     }
+
+    private fun isCloakOrTelecomActive(): Boolean =
+        BankingCloakManager.isCloaked(context) ||
+            com.drmohammed.antiporn.banking.TelecomZeroRatingSessionManager.isSessionActive(context)
 
     internal fun evaluateForegroundPackage(
         config: WaqfaConfig,
@@ -281,7 +285,7 @@ class WaqfaForegroundWatcher internal constructor(
             if (!isRunning || !isScreenOn || expectedGen != watcherGeneration) return
         }
         val usm = usageStatsManager ?: return
-        val isCloaked = BankingCloakManager.isCloaked(context)
+        val isCloaked = isCloakOrTelecomActive()
         val isOnDemand = OnDemandA11yController.isStandbyDormant(context)
         if ((!config.isEnabled || config.targetPackages.isEmpty()) && !isCloaked && !isOnDemand) {
             return
