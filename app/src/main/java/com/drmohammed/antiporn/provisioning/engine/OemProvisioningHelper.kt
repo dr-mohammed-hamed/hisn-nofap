@@ -78,7 +78,7 @@ object OemProvisioningHelper {
     }
 
     fun requiresPreActivationDangerAck(context: Context): Boolean =
-        isSamsung() || hasConflictingProfile(context)
+        isSamsung() || isXiaomi() || hasConflictingProfile(context)
 
     fun checkSamsungMultiUser(context: Context): Boolean =
         isSamsung() && hasConflictingProfile(context)
@@ -105,6 +105,11 @@ object OemProvisioningHelper {
             R.string.oem_samsung_multiuser_desc,
             showRecheckButton = true
         )
+        isXiaomi() && hasConflictingProfile(context) -> DangerDialogCopy(
+            R.string.oem_xiaomi_multiuser_title,
+            R.string.oem_xiaomi_multiuser_desc,
+            showRecheckButton = true
+        )
         hasConflictingProfile(context) -> DangerDialogCopy(
             R.string.dialog_danger_private_space_title,
             R.string.dialog_danger_private_space_desc,
@@ -113,6 +118,11 @@ object OemProvisioningHelper {
         isSamsung() -> DangerDialogCopy(
             R.string.dialog_danger_private_space_title,
             R.string.dialog_danger_samsung_preventive_desc,
+            showRecheckButton = false
+        )
+        isXiaomi() -> DangerDialogCopy(
+            R.string.dialog_danger_private_space_title,
+            R.string.dialog_danger_xiaomi_preventive_desc,
             showRecheckButton = false
         )
         else -> DangerDialogCopy(
@@ -164,10 +174,15 @@ object OemProvisioningHelper {
                         R.string.oem_samsung_multiuser_desc,
                         isCritical = true
                     )
+                    isXiaomi -> OemWarning(
+                        R.string.oem_xiaomi_multiuser_title,
+                        R.string.oem_xiaomi_multiuser_desc,
+                        isCritical = true
+                    )
                     isOnlyCloneProfile -> OemWarning(
                         R.string.oem_clone_profile_warning_title,
                         R.string.oem_clone_profile_warning_desc,
-                        isCritical = false
+                        isCritical = true
                     )
                     else -> OemWarning(
                         R.string.dialog_danger_private_space_title,
@@ -181,6 +196,14 @@ object OemProvisioningHelper {
                 OemWarning(
                     R.string.oem_samsung_preventive_title,
                     R.string.oem_samsung_preventive_desc,
+                    isCritical = true
+                )
+            )
+        } else if (isXiaomi) {
+            warnings.add(
+                OemWarning(
+                    R.string.oem_xiaomi_preventive_title,
+                    R.string.oem_xiaomi_preventive_desc,
                     isCritical = true
                 )
             )

@@ -233,6 +233,11 @@
     <string name="provisioning_guide_notif_toggle_done">Great! Now tap on \"Wireless Debugging\" text to enter its menu, then tap \"Pair device with pairing code\".</string>
     <string name="oem_xiaomi_title">Notice for Xiaomi, Redmi &amp; POCO Devices</string>
     <string name="oem_xiaomi_desc">Xiaomi devices require enabling both \"USB Debugging\" and \"USB Debugging (Security settings)\" inside Developer Options.</string>
+    <string name="oem_xiaomi_multiuser_title">Warning for Xiaomi: Dual Apps or Second Space Detected</string>
+    <string name="oem_xiaomi_multiuser_desc">Dual Apps or Second Space was detected on your device. Android forbids activating Device Owner while these profiles exist; completing setup will require permanently deleting them and erasing all cloned app chats and data (such as Dual WhatsApp)! Back up your chats and move important files outside before proceeding.</string>
+    <string name="oem_xiaomi_preventive_title">Preventive Warning for Xiaomi Devices (Dual Apps)</string>
+    <string name="oem_xiaomi_preventive_desc">If you use Xiaomi Dual Apps (such as Dual WhatsApp) or Second Space, activating Device Owner will require permanently deleting them and wiping all their chats and data! Make sure to back up your chats and files before proceeding.</string>
+    <string name="dialog_danger_xiaomi_preventive_desc">You are using a Xiaomi / Redmi / POCO device. If you use \"Dual Apps\" (such as Dual WhatsApp or Dual Telegram) or \"Second Space\", Android forbids activating Device Owner while they exist!\n\nTo complete setup, these Dual Apps will be permanently deleted and all chats and files inside them will be erased forever (your primary apps remain untouched).\n\nPlease exit now and back up any important Dual App chats before continuing.</string>
     <string name="oem_samsung_multiuser_title">Notice for Samsung: Secure Folder / Dual Messenger Active</string>
     <string name="oem_samsung_multiuser_desc">Secure Folder or Dual Messenger was detected. Activating Device Owner will permanently delete them and destroy all their data! You must back up/move your files outside and uninstall them before proceeding.</string>
     <string name="oem_samsung_preventive_title">Preventive Warning for Samsung Devices (Secure Folder)</string>
@@ -240,8 +245,8 @@
     <string name="dialog_danger_samsung_preventive_desc">You are using a Samsung device. On Samsung devices, \'Secure Folder\' may not appear in initial system checks, but activating Device Owner will cause Knox to permanently delete it and wipe all photos and documents inside it forever!\n\nIf you use Secure Folder, please exit now, back up/move your important files outside, and remove it before continuing.</string>
     <string name="oem_realme_oppo_title">Important Notice for Realme, OPPO &amp; OnePlus</string>
     <string name="oem_realme_oppo_desc">Enable \"Disable permission monitoring\" at the bottom of Developer Options and reboot before pairing to allow granting Private DNS control across cloned apps.</string>
-    <string name="oem_clone_profile_warning_title">Cloned App Profile Detected</string>
-    <string name="oem_clone_profile_warning_desc">Having a cloned app prevents Android from changing Private DNS via Device Owner alone. Your cloned app will NOT be deleted during setup, but full protection requires enabling \"Disable permission monitoring\" in Developer Options or removing the clone.</string>
+    <string name="oem_clone_profile_warning_title">Warning: Dual Apps / Cloned App Profile Detected</string>
+    <string name="oem_clone_profile_warning_desc">Android forbids activating Device Owner while Dual Apps or cloned app profiles exist. Completing setup will require permanently deleting the cloned profile and erasing all its chats and data (such as Dual WhatsApp)! Back up your chats and important files before proceeding.</string>
     <string name="dialog_enable_dev_desc_miui">1. We will open \"About Phone\".\n2. Tap 7 consecutive times rapidly on \"OS / MIUI Version\".\n3. Enter your screen lock PIN if prompted.\n4. When \"You are now a developer!\" appears, return to the app.</string>
     <!-- DNS Probing & Validation Strings -->
     <string name="dns_probe_progress_title">Verifying DNS Server&#8230;</string>
@@ -1444,7 +1449,7 @@
     <!-- Smart ADB Secondary-User Detection & Explicit-Consent Cleanup -->
     <string name="provisioning_blocking_dialog_title">Activation Paused to Protect Your Data</string>
     <string name="provisioning_blocking_dialog_intro">We detected secondary spaces or profiles on your device that block Android from activating full protection. Please review every item below before proceeding:</string>
-    <string name="provisioning_blocking_irreversible_warning">Irreversible warning: Deleting these spaces permanently erases their contents and data from the device and cannot be undone.</string>
+    <string name="provisioning_blocking_irreversible_warning">Irreversible warning: Deleting these spaces (including Dual Apps) permanently erases all their chats, files, and data (such as Dual WhatsApp) from the device and cannot be undone.</string>
     <string name="provisioning_blocking_consent_checkbox">I confirm I have reviewed the list above, backed up any important files or chats, and consent to delete only these spaces to complete activation.</string>
     <string name="provisioning_blocking_btn_open_settings">Open Settings to Back Up Data First</string>
     <string name="provisioning_blocking_btn_confirm_countdown">Wait %1$d seconds to confirm...</string>
@@ -1457,8 +1462,8 @@
 
     <string name="provisioning_blocking_cat_secure_folder_title">Secure Folder — ID %1$d</string>
     <string name="provisioning_blocking_cat_secure_folder_note">Deleting it removes only Secure Folder and its contents without touching files outside it.</string>
-    <string name="provisioning_blocking_cat_dual_app_title">Dual / Cloned App — ID %1$d</string>
-    <string name="provisioning_blocking_cat_dual_app_note">Deleting it removes only the cloned copy without touching your primary apps.</string>
+    <string name="provisioning_blocking_cat_dual_app_title">Dual Apps / Cloned App — ID %1$d</string>
+    <string name="provisioning_blocking_cat_dual_app_note">Warning: Deleting this permanently removes Dual Apps and erases all their chats and data (such as Dual WhatsApp), without touching your primary apps.</string>
     <string name="provisioning_blocking_cat_private_space_title">Private Space — ID %1$d</string>
     <string name="provisioning_blocking_cat_private_space_note">Deleting it removes only this Private Space and its contents without touching your main account.</string>
     <string name="provisioning_blocking_cat_work_profile_title">Work Profile — ID %1$d</string>

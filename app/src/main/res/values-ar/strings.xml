@@ -794,6 +794,11 @@
     <string name="provisioning_guide_notif_toggle_done">رائع! الآن اضغط على نص «تصحيح الأخطاء اللاسلكي» للدخول، ثم اضغط «إقران برمز».</string>
     <string name="oem_xiaomi_title">تنبيه لأجهزة شاومي وريدمي وبوكو</string>
     <string name="oem_xiaomi_desc">يشترط نظام شاومي تفعيل خياري: (تصحيح أخطاء USB) و(تصحيح أخطاء USB - إعدادات الأمان) داخل خيارات المطور للمتابعة.</string>
+    <string name="oem_xiaomi_multiuser_title">تحذير لشاومي: تم رصد التطبيقات المزدوجة (Dual Apps) أو الواجهة الثانية</string>
+    <string name="oem_xiaomi_multiuser_desc">تم رصد ميزة «التطبيقات المزدوجة (Dual Apps)» أو «الواجهة الثانية (Second Space)». نظام أندرويد يمنع تفعيل مالك الجهاز مع وجودها؛ لذا سيتطلب التفعيل حذفها بالكامل ومسح كافة محادثات وبيانات التطبيقات المنسوخة (مثل واتساب المنسوخ) نهائياً! يرجى عمل نسخة احتياطية لمحادثاتك ونقل ملفاتك الهامة قبل المتابعة.</string>
+    <string name="oem_xiaomi_preventive_title">تحذير وقائي لهواتف شاومي (التطبيقات المزدوجة Dual Apps)</string>
+    <string name="oem_xiaomi_preventive_desc">إذا كنت تستخدم ميزة «التطبيقات المزدوجة (Dual Apps)» مثل واتساب المنسوخ أو «الواجهة الثانية»، فإن تفعيل صلاحية مالك الجهاز سيتطلب حذفها بالكامل ومسح محادثاتها وبياناتها نهائياً! تأكد من أخذ نسخة احتياطية لمحادثاتك ونقل ملفاتك قبل المتابعة.</string>
+    <string name="dialog_danger_xiaomi_preventive_desc">جهازك من نوع شاومي / ريدمي / بوكو. إذا كنت تستخدم ميزة «التطبيقات المزدوجة (Dual Apps)» (مثل واتساب المنسوخ أو تيليجرام المنسوخ) أو «الواجهة الثانية (Second Space)»، فإن نظام أندرويد يمنع تفعيل صلاحية مالك الجهاز بوجودها!\n\nلإتمام التفعيل، سيتم حذف هذه التطبيقات المزدوجة ومسح جميع محادثاتها وملفاتها نهائياً وبلا رجعة (بينما تبقى تطبيقاتك الأساسية سليمة).\n\nيرجى الخروج الآن وأخذ نسخة احتياطية لمحادثاتك الهامة في التطبيقات المزدوجة قبل المتابعة.</string>
     <string name="oem_samsung_multiuser_title">تنبيه لسامسونج: وُجد مجلد آمن أو مستخدم إضافي</string>
     <string name="oem_samsung_multiuser_desc">تم رصد «المجلد الآمن» (Secure Folder) أو «المرسال المزدوج». تفعيل مالك الجهاز سيؤدي لحذفهما نهائياً ومسح بياناتهما فوراً! يجب نقل كافة ملفاتك وصورك للخارج وإلغاء تثبيتهما قبل المتابعة.</string>
     <string name="oem_samsung_preventive_title">تحذير وقائي لمستخدمي هواتف سامسونج (المجلد الآمن)</string>
@@ -801,8 +806,8 @@
     <string name="dialog_danger_samsung_preventive_desc">جهازك من نوع سامسونج. على هواتف سامسونج، قد لا يظهر «المجلد الآمن» في الفحص المبدئي، ولكن بمجرد تفعيل مالك الجهاز سيقوم نظام Knox بحذفه نهائياً ومسح كافة الصور والمستندات الموجودة بداخله بلا رجعة!\n\nإذا كنت تستخدم المجلد الآمن، يرجى الخروج الآن ونقل كافة ملفاتك الهامة لخارجه وإزالته قبل المتابعة.</string>
     <string name="oem_realme_oppo_title">تنبيه هام لأجهزة ريلمي وأوبو وون بلس (OPPO / Realme)</string>
     <string name="oem_realme_oppo_desc">يجب تفعيل خيار «تعطيل مراقبة الأذونات» (Disable permission monitoring) بأسفل خيارات المطور ثم إعادة تشغيل الهاتف قبل الاقتران، لمنح صلاحية ضبط Private DNS وحماية التطبيقات المنسوخة.</string>
-    <string name="oem_clone_profile_warning_title">تم اكتشاف تطبيق مستنسخ (App Cloner)</string>
-    <string name="oem_clone_profile_warning_desc">وجود تطبيق منسوخ يمنع أندرويد تلقائياً من تغيير Private DNS عبر صلاحية المالك وحدها. لن يتم حذف تطبيقك المنسوخ عند التفعيل، لكن لضمان الحماية الكاملة يجب تفعيل «تعطيل مراقبة الأذونات» في خيارات المطور أو إزالة النسخة المنسوخة.</string>
+    <string name="oem_clone_profile_warning_title">تحذير: تم اكتشاف تطبيقات مزدوجة / مستنسخة (Dual Apps)</string>
+    <string name="oem_clone_profile_warning_desc">نظام أندرويد يمنع تفعيل صلاحية مالك الجهاز بوجود تطبيقات مزدوجة أو مستنسخة (Dual Apps / App Cloner). إتمام التفعيل سيتطلب حذف النسخة المزدوجة ومسح كافة محادثاتها وبياناتها (مثل واتساب المنسوخ) نهائياً! يرجى أخذ نسخة احتياطية لمحادثاتك ونقل ملفاتك قبل المتابعة.</string>
     <string name="dialog_enable_dev_desc_miui">1. سنفتح لك شاشة "حول الهاتف" (About Phone).\n2. انقر 7 مرات متتالية وسريعة على "إصدار OS / MIUI".\n3. أدخل رمز قفل الشاشة عند طلبه.\n4. بعد ظهور رسالة "أنت الآن مطور"، عُد للتطبيق بنقرة رجوع.</string>
 
 
@@ -1720,7 +1725,7 @@
     <!-- Smart ADB Secondary-User Detection & Explicit-Consent Cleanup -->
     <string name="provisioning_blocking_dialog_title">تم إيقاف التفعيل مؤقتاً لحماية بياناتك</string>
     <string name="provisioning_blocking_dialog_intro">رصدنا مساحات أو حسابات فرعية على جهازك تمنع نظام أندرويد من تفعيل الحماية الكاملة. راجع العناصر التالية بعناية قبل اتخاذ أي إجراء:</string>
-    <string name="provisioning_blocking_irreversible_warning">تحذير نهائي: حذف هذه المساحات سيمحو محتوياتها وبياناتها من الجهاز نهائياً ولا يمكن التراجع عنه بعد التأكيد.</string>
+    <string name="provisioning_blocking_irreversible_warning">تحذير نهائي: حذف هذه المساحات (بما فيها التطبيقات المزدوجة Dual Apps) سيمحو جميع محادثاتها وملفاتها وبياناتها (مثل واتساب المنسوخ) من الجهاز نهائياً ولا يمكن التراجع عنه بعد التأكيد.</string>
     <string name="provisioning_blocking_consent_checkbox">أؤكد أنني راجعت القائمة أعلاه ونقلت أي ملفات أو محادثات مهمة أحتاجها، وأوافق على حذف هذه المساحات فقط لإتمام التفعيل.</string>
     <string name="provisioning_blocking_btn_open_settings">فتح الإعدادات لنقل بياناتي أولاً</string>
     <string name="provisioning_blocking_btn_confirm_countdown">انتظر %1$d ثوانٍ للتأكيد...</string>
@@ -1733,8 +1738,8 @@
 
     <string name="provisioning_blocking_cat_secure_folder_title">المجلد الآمن (Secure Folder) — رقم %1$d</string>
     <string name="provisioning_blocking_cat_secure_folder_note">حذفه يزيل المجلد الآمن ومحتوياته فقط ولا يمس ملفاتك خارج المجلد.</string>
-    <string name="provisioning_blocking_cat_dual_app_title">تطبيق مزدوج / مستنسخ — رقم %1$d</string>
-    <string name="provisioning_blocking_cat_dual_app_note">حذفه يزيل النسخة الثانية فقط ولا يمس تطبيقاتك الأساسية.</string>
+    <string name="provisioning_blocking_cat_dual_app_title">التطبيقات المزدوجة (Dual Apps / مستنسخ) — رقم %1$d</string>
+    <string name="provisioning_blocking_cat_dual_app_note">تحذير: حذفه يزيل التطبيقات المزدوجة (Dual Apps) بالكامل ويمسح جميع محادثاتها وبياناتها نهائياً (مثل واتساب المنسوخ)، ولا يمس تطبيقاتك الأساسية.</string>
     <string name="provisioning_blocking_cat_private_space_title">المساحة الخاصة (Private Space) — رقم %1$d</string>
     <string name="provisioning_blocking_cat_private_space_note">حذفه يزيل هذه المساحة الخاصة ومحتوياتها فقط ولا يمس حسابك الأساسي.</string>
     <string name="provisioning_blocking_cat_work_profile_title">ملف العمل (Work Profile) — رقم %1$d</string>
@@ -1907,6 +1912,12 @@
     <string name="dialog_fortress_start_msg_custom_no_net">سيتم تجميد التطبيقات غير المستثناة لمدة %1$d دقيقة. هل تريد المتابعة؟</string>
     <string name="toast_fortress_started">تم تفعيل %1$s لمدة %2$d دقيقة</string>
     <string name="toast_fortress_another_active">يوجد حصن آخر نشط حالياً</string>
+    <string name="toast_curfew_blocks_fortress">لا يمكن تشغيل الحصن أثناء نشاط الحظر الليلي</string>
+    <string name="home_night_curfew_active_title">الحظر الليلي (نشط)</string>
+    <string name="home_btn_extend_curfew_30m">+30 د تمديد</string>
+    <string name="toast_curfew_extended">تم تمديد الحظر الليلي 30 دقيقة إضافية</string>
+    <string name="countdown_hours_minutes_format">%1$d س %2$d د</string>
+    <string name="countdown_minutes_only_format">%1$d د</string>
 
     <!-- Self-Control Fortresses & Active Modes -->
     <string name="hub_title_fortresses">الحصون</string>
