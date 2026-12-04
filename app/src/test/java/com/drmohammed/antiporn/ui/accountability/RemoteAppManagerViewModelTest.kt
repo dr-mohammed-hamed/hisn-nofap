@@ -252,17 +252,24 @@ class RemoteAppManagerViewModelTest {
             InstalledAppDto("com.allowed", "Allowed"),
             InstalledAppDto("com.blocked", "Blocked"),
             InstalledAppDto("com.curfew.black", "CurfewBlack"),
-            InstalledAppDto("com.android.settings", "Settings")
+            InstalledAppDto("com.android.chrome", "Chrome"),
+            InstalledAppDto("com.android.settings", "Settings"),
+            InstalledAppDto("com.sec.android.app.samsungapps", "Galaxy Store"),
+            InstalledAppDto("com.android.vending", "Play Store")
         )
 
         val allowPolicy = DevicePolicyBundle.defaultPolicy().copy(
             curfewAppMode = FortressAppMode.ALLOW_LIST,
-            customCurfewWhitelistPackages = setOf("com.allowed")
+            customCurfewWhitelistPackages = setOf("com.allowed", "com.blocked", "com.sec.android.app.samsungapps"),
+            customBlacklistPackages = setOf("com.blocked")
         )
         val allowTargets = RemoteAppManagerDataLoader.resolveRemoteCurfewTargetPackages(apps, allowPolicy)
         assertTrue("com.blocked" in allowTargets)
+        assertTrue("com.android.chrome" in allowTargets)
+        assertTrue("com.sec.android.app.samsungapps" in allowTargets)
         assertFalse("com.allowed" in allowTargets)
         assertFalse("com.android.settings" in allowTargets)
+        assertFalse("com.android.vending" in allowTargets)
 
         val blockPolicy = DevicePolicyBundle.defaultPolicy().copy(
             curfewAppMode = FortressAppMode.BLOCK_LIST,
@@ -270,6 +277,7 @@ class RemoteAppManagerViewModelTest {
             customBlacklistPackages = setOf("com.blocked")
         )
         val blockTargets = RemoteAppManagerDataLoader.resolveRemoteCurfewTargetPackages(apps, blockPolicy)
+        assertFalse("com.android.chrome" in blockTargets)
         assertEquals(setOf("com.blocked", "com.curfew.black"), blockTargets)
     }
 

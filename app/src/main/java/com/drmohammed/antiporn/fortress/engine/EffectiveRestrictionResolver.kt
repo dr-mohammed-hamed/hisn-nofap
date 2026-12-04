@@ -2,7 +2,6 @@ package com.drmohammed.antiporn.fortress.engine
 
 import android.content.Context
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
-import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
@@ -114,8 +113,7 @@ object EffectiveRestrictionResolver {
                         bypassIntersection = bypassIntersection.intersect(cuttingLayers[i].vpnBypass)
                     }
                     bypassIntersection.filterNot { pkg ->
-                        resolvedPolicy.customBlacklistPackages.contains(pkg) ||
-                            AppPolicyRegistry.isRestrictedBrowser(pkg)
+                        resolvedPolicy.customBlacklistPackages.contains(pkg)
                     }.toSet() + context.packageName
                 }
             }
@@ -169,7 +167,7 @@ object EffectiveRestrictionResolver {
         return when (acc) {
             is EffectiveAppPolicy.AllowList -> EffectiveAppPolicy.AllowList(
                 acc.allowedApps.filterNot { pkg ->
-                    customBlacklist.contains(pkg) || AppPolicyRegistry.isRestrictedBrowser(pkg)
+                    customBlacklist.contains(pkg)
                 }.toSet()
             )
             is EffectiveAppPolicy.BlockList -> EffectiveAppPolicy.BlockList(

@@ -8,7 +8,6 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordina
 import com.drmohammed.antiporn.cloud.CloudSyncManager
 import com.drmohammed.antiporn.core.engine.DeviceOwnerTeardownManager
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
-import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.curfew.CurfewConfig
@@ -134,9 +133,7 @@ class PolicyRepository(
                     didAdopt to _currentPolicyFlow.value
                 }
                 effectivePolicyAfterReconcile = effectivePolicy
-                if (adopted && (needsSave || !hasCachedPolicy)) {
-                    saveFastPolicyCache(effectivePolicy, syncCommit = true)
-                }
+                // Fast cache write is handled serially inside persistPolicyBundle under policyPersistMutex.
                 if (adopted || effectivePolicy != initialPolicy) {
                     runCatching { AccessibilityModuleRegistry.notifyPolicyUpdated(effectivePolicy) }
                         .onFailure { Timber.tag(TAG).w(it, "Failed notifying accessibility modules after cold-start Room reconcile") }
@@ -249,12 +246,25 @@ class PolicyRepository(
                 return@withLock
             }
             saveFastPolicyCache(bundle, syncCommit = true)
-            try {
-                policyDao.saveDevicePolicyBlocking(DevicePolicyEntity.fromBundle(bundle))
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.tag(TAG).e(e, "Failed persisting device policy v%d to Room", bundle.version)
+            val entity = DevicePolicyEntity.fromBundle(bundle)
+            var lastError: Exception? = null
+            for (attempt in 0..2) {
+                if (seq < persistSequence.get()) {
+                    Timber.tag(TAG).d("Aborting superseded Room retry for policy v%d (seq=%d < %d)", bundle.version, seq, persistSequence.get())
+                    return@withLock
+                }
+                try {
+                    policyDao.saveDevicePolicyBlocking(entity)
+                    return@withLock
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    lastError = e
+                    if (attempt < 2) {
+                        kotlinx.coroutines.delay(150L * (attempt + 1))
+                    }
+                }
             }
+            Timber.tag(TAG).e(lastError, "Failed persisting device policy v%d to Room after retries", bundle.version)
         }
     }
 
@@ -489,14 +499,13 @@ class PolicyRepository(
     ): DevicePolicyBundle? = withContext(Dispatchers.IO) {
         try {
             initialPolicyReady.await()
-            val repoSupervised = try {
-                AccountabilityRepository.getInstance(appContext).isSupervised()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.tag(TAG).w(e, "Failed to query accountability supervision in mergeAndSaveSelfPolicyPatch")
-                false
-            }
             val acceptedPair = synchronized(policyStateLock) {
+                val repoSupervised = try {
+                    AccountabilityRepository.getInstance(appContext).isSupervised()
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed to query accountability supervision in mergeAndSaveSelfPolicyPatch")
+                    false
+                }
                 val current = _currentPolicyFlow.value
                 val bundle = transform(current)
                 val isSupervised = current.isSupervised || bundle.isSupervised || repoSupervised
@@ -732,8 +741,7 @@ class PolicyRepository(
                 if (current.customCurfewWhitelistPackages.contains(packageName)) {
                     alreadyWhitelisted = true
                     null
-                } else if (AppPolicyRegistry.isRestrictedBrowser(packageName) ||
-                    CurfewConfig.KNOWN_APP_STORES.contains(packageName) ||
+                } else if (CurfewConfig.KNOWN_APP_STORES.contains(packageName) ||
                     CurfewConfig.CURFEW_SEARCH_APPS.contains(packageName) ||
                     current.customBlacklistPackages.contains(packageName)
                 ) {

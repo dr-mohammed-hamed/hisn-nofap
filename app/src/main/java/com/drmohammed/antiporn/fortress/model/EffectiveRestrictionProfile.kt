@@ -68,10 +68,9 @@ data class EffectiveRestrictionProfile(
 ) {
     fun isPackageTargeted(
         pkg: String,
-        customBlacklist: Set<String>,
-        isRestrictedBrowser: Boolean
+        customBlacklist: Set<String> = emptySet()
     ): Boolean {
-        if (customBlacklist.contains(pkg) || isRestrictedBrowser) return true
+        if (customBlacklist.contains(pkg)) return true
         if (!isBlockActive) return false
         return when (appPolicy) {
             is EffectiveAppPolicy.AllowList -> !appPolicy.allowedApps.contains(pkg)

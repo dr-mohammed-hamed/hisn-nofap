@@ -11,6 +11,7 @@ import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
+import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.data.repository.AppInventoryManager
@@ -58,7 +59,8 @@ class RemoteAppManagerDataLoader(
 
     suspend fun loadLocalSnapshot(context: Context): LoadedAppManagerSnapshot {
         val policy = policyRepository.awaitInitialPolicy()
-        val sortedApps = appInventoryManager.getInstalledApps()
+        val sortedApps = runCatching { appInventoryManager.getInstalledApps() }
+            .getOrElse { emptyList() }
             .sortedWith(compareBy({ it.appName.lowercase() }, { it.packageName }))
         val leases = runCatching { AppFreezeLeaseManager.getActiveLeasesSnapshot(context) }
             .getOrElse { emptyMap() }
@@ -94,7 +96,7 @@ class RemoteAppManagerDataLoader(
         }.getOrElse { emptyMap() }.toMutableMap()
 
         val activeStore = AppTimerActiveSessionStore(context)
-        val active = activeStore.getActiveSession()
+        val active = runCatching { activeStore.getActiveSession() }.getOrNull()
         if (active != null && active.dayKey == todayKey) {
             val currentBoot = activeStore.resolveCurrentBootCount()
             val bootValid = active.bootCount == -1 || currentBoot == -1 || active.bootCount == currentBoot
@@ -121,7 +123,10 @@ class RemoteAppManagerDataLoader(
             return RemoteSnapshotResult.PolicyLoadFailed(message = null)
         }
 
-        val policy = DevicePolicyBundle.fromMap(policyData)
+        val policy = runCatching { DevicePolicyBundle.fromMap(policyData) }.getOrElse { error ->
+            Timber.tag(TAG).e(error, "Failed parsing remote policy for ward %s", wardId)
+            return RemoteSnapshotResult.PolicyLoadFailed(message = null)
+        }
         val inventoryDoc = fetchDocWithCacheFallback(firestore, "inventories", wardId)
         val sortedApps = parseAndSortInventory(inventoryDoc, policy)
         val todayKey = AppTimerDateBoundaryHelper.currentDateKey(context)
@@ -205,7 +210,9 @@ class RemoteAppManagerDataLoader(
             val systemCritical = AppPolicyRegistry.getSystemCriticalPackages()
             return rawApps.mapNotNull { raw ->
                 @Suppress("UNCHECKED_CAST")
-                (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }
+                (raw as? Map<String, Any?>)?.let { map ->
+                    runCatching { InstalledAppDto.fromMap(map) }.getOrNull()
+                }
             }
                 .filter { app ->
                     app.packageName.isNotBlank() &&
@@ -225,7 +232,15 @@ class RemoteAppManagerDataLoader(
                     val allowed = policy.customCurfewWhitelistPackages
                     apps.asSequence()
                         .map { it.packageName }
-                        .filter { pkg -> pkg !in immune && pkg !in allowed }
+                        .filter { pkg ->
+                            pkg != CurfewConfig.GOOGLE_PLAY_STORE_PACKAGE &&
+                                pkg != CurfewConfig.GOOGLE_SEARCH_PACKAGE && (
+                                pkg in policy.customBlacklistPackages ||
+                                    pkg in CurfewConfig.OEM_APP_STORES ||
+                                    pkg in CurfewConfig.CURFEW_SEARCH_APPS ||
+                                    (pkg !in immune && pkg !in allowed)
+                                )
+                        }
                         .toSet()
                 }
                 FortressAppMode.BLOCK_LIST -> {
@@ -234,8 +249,7 @@ class RemoteAppManagerDataLoader(
                         .filter { pkg ->
                             pkg !in immune && (
                                 pkg in policy.customCurfewBlacklistPackages ||
-                                    pkg in policy.customBlacklistPackages ||
-                                    AppPolicyRegistry.isRestrictedBrowser(pkg)
+                                    pkg in policy.customBlacklistPackages
                                 )
                         }
                         .toSet()

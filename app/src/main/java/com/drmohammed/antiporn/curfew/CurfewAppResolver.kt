@@ -46,10 +46,13 @@ object CurfewAppResolver {
     @VisibleForTesting
     internal var elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() }
 
-    @Synchronized
     fun invalidateCache() {
-        coreCriticalCache = null
-        essentialImmuneCache = null
+        synchronized(essentialCacheLock) {
+            essentialImmuneCache = null
+        }
+        synchronized(coreCriticalCacheLock) {
+            coreCriticalCache = null
+        }
     }
 
     fun isIslamicOrQuranApp(pm: PackageManager, appInfo: ApplicationInfo): Boolean {
@@ -160,8 +163,7 @@ object CurfewAppResolver {
                 (rawEssentials + installedAndLaunchable)
                     .filterNot { pkg ->
                         nonEssentialBlocked.contains(pkg) ||
-                            customBlacklist.contains(pkg) ||
-                            AppPolicyRegistry.isRestrictedBrowser(pkg)
+                            customBlacklist.contains(pkg)
                     }
                     .toSet()
             }
@@ -195,8 +197,7 @@ object CurfewAppResolver {
                     customBlacklist.contains(packageName)
                 } else {
                     policy.blockedApps.contains(packageName) ||
-                        customBlacklist.contains(packageName) ||
-                        AppPolicyRegistry.isRestrictedBrowser(packageName)
+                        customBlacklist.contains(packageName)
                 }
             }
         }
@@ -220,6 +221,7 @@ object CurfewAppResolver {
 
         val immune = mutableSetOf<String>()
         val pm = context.packageManager
+        var hadQueryFailure = false
 
         immune.addAll(CurfewConfig.SYSTEM_CRITICAL_PACKAGES)
         immune.add(context.packageName)
@@ -230,6 +232,7 @@ object CurfewAppResolver {
             pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
                 ?.activityInfo?.packageName?.let { immune.add(it) }
         } catch (e: Exception) {
+            hadQueryFailure = true
             Timber.tag(TAG).w(e, "Error resolving home launcher")
         }
 
@@ -238,6 +241,7 @@ object CurfewAppResolver {
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.inputMethodList?.forEach { immune.add(it.packageName) }
         } catch (e: Exception) {
+            hadQueryFailure = true
             Timber.tag(TAG).w(e, "Error resolving input methods")
         }
 
@@ -248,6 +252,7 @@ object CurfewAppResolver {
             pm.resolveActivity(Intent(Intent.ACTION_DIAL), PackageManager.MATCH_DEFAULT_ONLY)
                 ?.activityInfo?.packageName?.let { immune.add(it) }
         } catch (e: Exception) {
+            hadQueryFailure = true
             Timber.tag(TAG).w(e, "Error resolving dialer")
         }
 
@@ -255,6 +260,7 @@ object CurfewAppResolver {
         try {
             Telephony.Sms.getDefaultSmsPackage(context)?.let { immune.add(it) }
         } catch (e: Exception) {
+            hadQueryFailure = true
             Timber.tag(TAG).w(e, "Error resolving SMS package")
         }
 
@@ -268,6 +274,7 @@ object CurfewAppResolver {
                 }
             }
         } catch (e: Exception) {
+            hadQueryFailure = true
             Timber.tag(TAG).w(e, "Error resolving camera packages")
         }
 
@@ -278,6 +285,7 @@ object CurfewAppResolver {
                 immune.add(resolveInfo.activityInfo.packageName)
             }
         } catch (e: Exception) {
+            hadQueryFailure = true
             Timber.tag(TAG).w(e, "Error resolving contacts packages")
         }
 
@@ -287,11 +295,14 @@ object CurfewAppResolver {
             val clockResolve = resolveActivityCompat(pm, Intent(AlarmClock.ACTION_SHOW_ALARMS))
             clockResolve?.activityInfo?.packageName?.let { immune.add(it) }
         } catch (e: Exception) {
+            hadQueryFailure = true
             Timber.tag(TAG).w(e, "Error resolving clock packages")
         }
 
         val result = immune.toSet()
-        essentialImmuneCache = PackageCacheEntry(result, elapsedRealtimeProvider())
+        if (!hadQueryFailure) {
+            essentialImmuneCache = PackageCacheEntry(result, elapsedRealtimeProvider())
+        }
         return result
         }
     }
@@ -376,10 +387,8 @@ object CurfewAppResolver {
             is EffectiveAppPolicy.BlockList -> {
                 val rawEssentials = getOrComputeRawEssentialPackages(context, forceRefresh = false)
                 val customBlacklist = readCustomBlacklistSafely(context)
-                val installedRestrictedBrowsers = queryInstalledAndLaunchablePackages(context.packageManager)
-                    .filter { AppPolicyRegistry.isRestrictedBrowser(it) }
                 val nonEssentialBlocked = policy.blockedApps - rawEssentials
-                (nonEssentialBlocked + customBlacklist + installedRestrictedBrowsers)
+                (nonEssentialBlocked + customBlacklist)
                     .filterNot { it == CurfewConfig.GOOGLE_PLAY_STORE_PACKAGE }
                     .filterNot { it == CurfewConfig.GOOGLE_SEARCH_PACKAGE }
                     .toSet()
@@ -404,6 +413,7 @@ object CurfewAppResolver {
 
         val critical = mutableSetOf<String>()
         val pm = context.packageManager
+        var hadQueryFailure = false
         critical.add(context.packageName)
         critical.add("android")
         critical.add("com.android.systemui")
@@ -416,6 +426,7 @@ object CurfewAppResolver {
             pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)
                 ?.activityInfo?.packageName?.let { critical.add(it) }
         } catch (e: Exception) {
+            hadQueryFailure = true
             Timber.tag(TAG).w(e, "Error resolving home launcher for critical whitelist")
         }
 
@@ -423,6 +434,7 @@ object CurfewAppResolver {
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             imm?.inputMethodList?.forEach { critical.add(it.packageName) }
         } catch (e: Exception) {
+            hadQueryFailure = true
             Timber.tag(TAG).w(e, "Error resolving input methods for critical whitelist")
         }
 
@@ -432,17 +444,21 @@ object CurfewAppResolver {
             pm.resolveActivity(Intent(Intent.ACTION_DIAL), PackageManager.MATCH_DEFAULT_ONLY)
                 ?.activityInfo?.packageName?.let { critical.add(it) }
         } catch (e: Exception) {
+            hadQueryFailure = true
             Timber.tag(TAG).w(e, "Error resolving dialer for critical whitelist")
         }
 
         try {
             Telephony.Sms.getDefaultSmsPackage(context)?.let { critical.add(it) }
         } catch (e: Exception) {
+            hadQueryFailure = true
             Timber.tag(TAG).w(e, "Error resolving SMS for critical whitelist")
         }
 
         val result = critical.toSet()
-        coreCriticalCache = PackageCacheEntry(result, elapsedRealtimeProvider())
+        if (!hadQueryFailure) {
+            coreCriticalCache = PackageCacheEntry(result, elapsedRealtimeProvider())
+        }
         return result
         }
     }

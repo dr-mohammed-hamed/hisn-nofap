@@ -165,7 +165,7 @@ class EffectiveRestrictionResolverTest {
             durationMinutes = 60,
             isEmergency = false,
             isInternetCutEnabled = false,
-            allowedPackages = setOf("com.whatsapp", "com.xodo.pdf.reader", "com.android.chrome")
+            allowedPackages = setOf("com.whatsapp", "com.xodo.pdf.reader", "com.android.chrome", "com.blocked.app")
         )
         val policy = DevicePolicyBundle.defaultPolicy().copy(
             isCurfewEnabled = true,
@@ -174,8 +174,8 @@ class EffectiveRestrictionResolverTest {
             curfewEndHour = 7,
             curfewEndMinute = 0,
             isVpnBlackholeEnabled = true,
-            customCurfewWhitelistPackages = setOf("com.whatsapp", "com.islamicapp.moshafy", "com.android.chrome"),
-            curfewVpnBypassPackages = setOf("com.whatsapp", "com.android.chrome"),
+            customCurfewWhitelistPackages = setOf("com.whatsapp", "com.islamicapp.moshafy", "com.android.chrome", "com.blocked.app"),
+            curfewVpnBypassPackages = setOf("com.whatsapp", "com.android.chrome", "com.blocked.app"),
             customBlacklistPackages = setOf("com.blocked.app"),
             fortressesConfig = FortressesConfig.default().upsert(customFortress)
         )
@@ -190,8 +190,11 @@ class EffectiveRestrictionResolverTest {
         assertTrue(mergedCustom.isNightCurfewActive)
         assertNotNull(mergedCustom.activeFortress)
         assertTrue(mergedCustom.shouldCutInternet)
-        assertEquals(setOf("com.whatsapp"), mergedCustom.effectiveAllowedUserApps)
-        assertEquals(setOf("com.whatsapp", context.packageName), mergedCustom.effectiveVpnBypassPackages)
+        assertEquals(setOf("com.whatsapp", "com.android.chrome"), mergedCustom.effectiveAllowedUserApps)
+        assertEquals(
+            setOf("com.whatsapp", "com.android.chrome", context.packageName),
+            mergedCustom.effectiveVpnBypassPackages
+        )
 
         // Adding Emergency Fortress kills all allowed apps and restricts VPN bypass to self only
         FortressSessionController.clearForTeardown(context)
@@ -424,8 +427,8 @@ class EffectiveRestrictionResolverTest {
         assertFalse(curfewOnly.shouldCutInternet)
         assertFalse(curfewOnly.shouldRestrictAppStoresAndSearch)
         assertEquals(EffectiveAppPolicy.BlockList(blockedCurfewApps), curfewOnly.appPolicy)
-        assertTrue(curfewOnly.isPackageTargeted("com.google.android.youtube", emptySet(), isRestrictedBrowser = false))
-        assertFalse(curfewOnly.isPackageTargeted("com.whatsapp", emptySet(), isRestrictedBrowser = false))
+        assertTrue(curfewOnly.isPackageTargeted("com.google.android.youtube", emptySet()))
+        assertFalse(curfewOnly.isPackageTargeted("com.whatsapp", emptySet()))
 
         // 2. Single BLOCK_LIST Fortress during the day
         val dayCal = calendarAt(14, 0)
@@ -439,8 +442,8 @@ class EffectiveRestrictionResolverTest {
         assertFalse(fortressOnly.shouldCutInternet)
         assertFalse(fortressOnly.shouldRestrictAppStoresAndSearch)
         assertEquals(EffectiveAppPolicy.BlockList(blockedFortressApps), fortressOnly.appPolicy)
-        assertTrue(fortressOnly.isPackageTargeted("com.instagram.android", emptySet(), isRestrictedBrowser = false))
-        assertFalse(fortressOnly.isPackageTargeted("com.xodo.pdf.reader", emptySet(), isRestrictedBrowser = false))
+        assertTrue(fortressOnly.isPackageTargeted("com.instagram.android", emptySet()))
+        assertFalse(fortressOnly.isPackageTargeted("com.xodo.pdf.reader", emptySet()))
     }
 
     @Test
@@ -598,5 +601,124 @@ class EffectiveRestrictionResolverTest {
 
         assertNotEquals(sigAllow, sigBlock1)
         assertNotEquals(sigBlock1, sigBlock2)
+    }
+
+    @Test
+    fun resolve_explicitlyExemptedRestrictedBrowsers_areAllowedAndRespectCustomBlacklist() {
+        val dayCal = calendarAt(14, 0)
+        fakeWallMs = dayCal.timeInMillis
+        TrustedTimeProvider.setAnchorForTesting(fakeWallMs, fakeElapsedMs)
+
+        // 1. Emergency Fortress with Chrome explicitly allowed
+        val emergencyWithChrome = FortressProfile.defaultEmergency().copy(
+            allowedPackages = setOf("com.android.chrome")
+        )
+        val emergencyPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            fortressesConfig = FortressesConfig.default().upsert(emergencyWithChrome)
+        )
+        repository.updateLocalPolicyWithoutEnforcing(emergencyPolicy)
+        FortressSessionController.startFortress(context, emergencyWithChrome)
+
+        val emergencyProfile = EffectiveRestrictionResolver.resolve(context, dayCal, emergencyPolicy)
+        assertEquals(setOf("com.android.chrome"), emergencyProfile.effectiveAllowedUserApps)
+        assertEquals(setOf(context.packageName), emergencyProfile.effectiveVpnBypassPackages)
+        assertTrue(
+            CurfewAppResolver.resolveImmunePackages(context, emergencyProfile, forceRefresh = true)
+                .contains("com.android.chrome")
+        )
+        assertFalse(CurfewAppResolver.isPackageTargetedForSuspension(context, "com.android.chrome", emergencyProfile))
+
+        // 2. Custom Fortress (ALLOW_LIST) with Chrome and Brave allowed, Chrome in VPN bypass
+        FortressSessionController.clearForTeardown(context)
+        val customAllowFortress = FortressProfile(
+            id = "allow_browsers",
+            name = "Allow Browsers",
+            durationMinutes = 60,
+            isEmergency = false,
+            isInternetCutEnabled = true,
+            appMode = FortressAppMode.ALLOW_LIST,
+            allowedPackages = setOf("com.android.chrome", "com.brave.browser"),
+            vpnBypassPackages = setOf("com.android.chrome")
+        )
+        val customPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            fortressesConfig = FortressesConfig.default().upsert(customAllowFortress)
+        )
+        repository.updateLocalPolicyWithoutEnforcing(customPolicy)
+        FortressSessionController.startFortress(context, customAllowFortress)
+
+        val customProfile = EffectiveRestrictionResolver.resolve(context, dayCal, customPolicy)
+        assertEquals(setOf("com.android.chrome", "com.brave.browser"), customProfile.effectiveAllowedUserApps)
+        assertEquals(setOf("com.android.chrome", context.packageName), customProfile.effectiveVpnBypassPackages)
+
+        // 3. Adding Brave to customBlacklistPackages strips it from allowed & VPN bypass and targets it
+        val blacklistedPolicy = customPolicy.copy(
+            customBlacklistPackages = setOf("com.brave.browser")
+        )
+        repository.updateLocalPolicyWithoutEnforcing(blacklistedPolicy)
+        val blacklistedProfile = EffectiveRestrictionResolver.resolve(context, dayCal, blacklistedPolicy)
+        assertEquals(setOf("com.android.chrome"), blacklistedProfile.effectiveAllowedUserApps)
+        assertEquals(setOf("com.android.chrome", context.packageName), blacklistedProfile.effectiveVpnBypassPackages)
+        assertTrue(blacklistedProfile.isPackageTargeted("com.brave.browser", blacklistedPolicy.customBlacklistPackages))
+        assertFalse(blacklistedProfile.isPackageTargeted("com.android.chrome", blacklistedPolicy.customBlacklistPackages))
+    }
+
+    @Test
+    fun blockListMode_doesNotForceTargetRestrictedBrowsersUnlessExplicitlyBlocked() {
+        val nightCal = calendarAt(22, 0)
+        fakeWallMs = nightCal.timeInMillis
+        TrustedTimeProvider.setAnchorForTesting(fakeWallMs, fakeElapsedMs)
+
+        // 1. Night Curfew BLOCK_LIST without Chrome in blocked list
+        val curfewBlockPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            isCurfewEnabled = true,
+            curfewStartHour = 20,
+            curfewStartMinute = 0,
+            curfewEndHour = 7,
+            curfewEndMinute = 0,
+            curfewAppMode = FortressAppMode.BLOCK_LIST,
+            customCurfewBlacklistPackages = setOf("com.instagram.android")
+        )
+        repository.updateLocalPolicyWithoutEnforcing(curfewBlockPolicy)
+
+        val curfewProfile = EffectiveRestrictionResolver.resolve(context, nightCal, curfewBlockPolicy)
+        assertFalse(CurfewAppResolver.isPackageTargetedForSuspension(context, "com.android.chrome", curfewProfile))
+        assertTrue(CurfewAppResolver.isPackageTargetedForSuspension(context, "com.instagram.android", curfewProfile))
+
+        // 2. Custom Fortress BLOCK_LIST without Chrome in blockedPackages
+        val dayCal = calendarAt(14, 0)
+        fakeWallMs = dayCal.timeInMillis
+        TrustedTimeProvider.setAnchorForTesting(fakeWallMs, fakeElapsedMs)
+
+        val fortressWithoutChrome = FortressProfile(
+            id = "block_social",
+            name = "Block Social",
+            durationMinutes = 60,
+            isEmergency = false,
+            appMode = FortressAppMode.BLOCK_LIST,
+            blockedPackages = setOf("com.instagram.android")
+        )
+        val fortressPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            fortressesConfig = FortressesConfig.default().upsert(fortressWithoutChrome)
+        )
+        repository.updateLocalPolicyWithoutEnforcing(fortressPolicy)
+        FortressSessionController.startFortress(context, fortressWithoutChrome)
+
+        val fortressProfile = EffectiveRestrictionResolver.resolve(context, dayCal, fortressPolicy)
+        assertFalse(CurfewAppResolver.isPackageTargetedForSuspension(context, "com.android.chrome", fortressProfile))
+        assertTrue(CurfewAppResolver.isPackageTargetedForSuspension(context, "com.instagram.android", fortressProfile))
+
+        // 3. Adding Chrome to blockedPackages targets it
+        FortressSessionController.clearForTeardown(context)
+        val fortressWithChrome = fortressWithoutChrome.copy(
+            blockedPackages = setOf("com.instagram.android", "com.android.chrome")
+        )
+        val fortressWithChromePolicy = DevicePolicyBundle.defaultPolicy().copy(
+            fortressesConfig = FortressesConfig.default().upsert(fortressWithChrome)
+        )
+        repository.updateLocalPolicyWithoutEnforcing(fortressWithChromePolicy)
+        FortressSessionController.startFortress(context, fortressWithChrome)
+
+        val fortressWithChromeProfile = EffectiveRestrictionResolver.resolve(context, dayCal, fortressWithChromePolicy)
+        assertTrue(CurfewAppResolver.isPackageTargetedForSuspension(context, "com.android.chrome", fortressWithChromeProfile))
     }
 }
