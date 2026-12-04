@@ -231,6 +231,19 @@ interface SafeDpmPackageBridge : SafeDpmBaseGateway {
         dpm.setApplicationRestrictions(admin, packageName, restrictions)
     }
 
+    fun getApplicationRestrictionsBlocking(
+        context: Context,
+        packageName: String,
+        tag: String = BlackBoxRecorder.TAG_DPM
+    ): DpmExecutionResult<Bundle?> = executeBlocking(
+        context = context,
+        tag = tag,
+        actionName = "getApplicationRestrictionsBlocking",
+        metadata = "pkg=$packageName"
+    ) { dpm, admin ->
+        dpm.getApplicationRestrictions(admin, packageName)
+    }
+
     suspend fun setPackageSuspendedWithMessage(
         context: Context,
         packageName: String,

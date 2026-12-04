@@ -12,7 +12,9 @@ import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.DpmExecutionResult
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Helper for managing Galaxy Store visibility on Samsung Android 16 (One UI 8.5+ / Knox 3.13+)
@@ -28,6 +30,8 @@ object SamsungGalaxyStoreHelper {
     private const val ONE_UI_8_5_SEM_PLATFORM_INT = 170500
 
     private val reconcileLock = Any()
+    private val reconcileGeneration = AtomicLong(0L)
+    private val retryCounter = AtomicLong(0L)
 
     /**
      * Checks whether the current device is affected by Samsung's Knox 3.13+ / One UI 8.5+
@@ -117,7 +121,12 @@ object SamsungGalaxyStoreHelper {
         if (!SafeDpmGateway.isDeviceOwner(appContext)) return
         if (!isDeviceAffectedByKnoxGalaxyStoreLock(appContext)) return
 
+        val myGeneration = reconcileGeneration.incrementAndGet()
         synchronized(reconcileLock) {
+            if (reconcileGeneration.get() != myGeneration) {
+                Timber.tag(TAG).d("Skipping superseded KSP Galaxy Store reconcile (gen=$myGeneration)")
+                return
+            }
             if (!isKspInstalled(appContext)) {
                 Timber.tag(TAG).i("KSP ($KSP_PACKAGE) is not installed; skipping Galaxy Store policy push (show=$showGalaxyStore)")
                 BlackBoxRecorder.recordDpm(
@@ -133,8 +142,34 @@ object SamsungGalaxyStoreHelper {
             val startMs = SystemClock.elapsedRealtime()
             try {
                 val rm = appContext.getSystemService(Context.RESTRICTIONS_SERVICE) as? RestrictionsManager
-                val entries = rm?.getManifestRestrictions(KSP_PACKAGE).orEmpty()
-                val buildResult = buildKspRestrictionsBundle(entries, showGalaxyStore)
+                val entries = runCatching { rm?.getManifestRestrictions(KSP_PACKAGE) }
+                    .onFailure { Timber.tag(TAG).w(it, "Failed reading KSP manifest restrictions; using fallback schema") }
+                    .getOrNull()
+                    .orEmpty()
+
+                val initialBuild = buildKspRestrictionsBundle(entries, showGalaxyStore)
+                val existingBundle = SafeDpmGateway.getApplicationRestrictionsBlocking(appContext, KSP_PACKAGE)
+                    .getOrNull()
+                val profileKey = initialBuild.bundle.keySet().firstOrNull {
+                    it.contains("profile", ignoreCase = true)
+                } ?: "profileName"
+
+                val alreadyMatches = existingBundle != null &&
+                    bundlesMatchIgnoringKey(existingBundle, initialBuild.bundle, profileKey)
+                val needsRetryPush = alreadyMatches && showGalaxyStore && isGalaxyStoreLockedInLauncher(appContext)
+
+                if (alreadyMatches && !needsRetryPush) {
+                    Timber.tag(TAG).d("KSP Galaxy Store policy already matches desired state (show=$showGalaxyStore); skipping write")
+                    return
+                }
+
+                val buildResult = if (needsRetryPush) {
+                    val retrySuffix = "_r${retryCounter.incrementAndGet()}"
+                    Timber.tag(TAG).i("KSP bundle matches but Galaxy Store still locked; bumping profileName suffix=$retrySuffix")
+                    buildKspRestrictionsBundle(entries, showGalaxyStore, retrySuffix)
+                } else {
+                    initialBuild
+                }
 
                 val dpmResult = SafeDpmGateway.setApplicationRestrictionsBlocking(
                     appContext,
@@ -165,6 +200,7 @@ object SamsungGalaxyStoreHelper {
                     )
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 val latencyMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
                 Timber.tag(TAG).e(e, "Exception while reconciling KSP Galaxy Store policy")
                 BlackBoxRecorder.recordDpm(
@@ -185,200 +221,102 @@ object SamsungGalaxyStoreHelper {
         val selectedValue: String
     )
 
+    internal data class KspRestrictionNode(
+        val key: String,
+        val title: String = "",
+        val type: Int = RestrictionEntry.TYPE_STRING,
+        val choiceValues: List<String> = emptyList(),
+        val choiceEntries: List<String> = emptyList(),
+        val children: List<KspRestrictionNode> = emptyList()
+    )
+
+    internal data class KspPolicyMapResult(
+        val payload: Map<String, Any>,
+        val usedKeys: String,
+        val selectedValue: String
+    )
+
     @VisibleForTesting
     internal fun buildKspRestrictionsBundle(
         entries: List<RestrictionEntry>,
-        showGalaxyStore: Boolean
+        showGalaxyStore: Boolean,
+        profileNameSuffix: String = ""
     ): KspBundleBuildResult {
-        val rootBundle = Bundle()
-        val usedKeys = mutableListOf<String>()
-
-        // 1. Set profileName (with state-dependent suffix so KSP re-applies on toggle)
-        val profileEntry = findProfileNameEntry(entries)
-        val profileKey = profileEntry?.key?.takeIf { it.isNotBlank() } ?: "profileName"
-        val profileValue = if (showGalaxyStore) "Hisn_GalaxyStore_Show_v1" else "Hisn_GalaxyStore_Hide_v1"
-        rootBundle.putString(profileKey, profileValue)
-        usedKeys.add(profileKey)
-
-        // 2. Locate Show Galaxy Store entry and its parent bundle chain
-        val targetMatch = findGalaxyStoreEntryWithPath(entries, emptyList())
-        val targetKey = targetMatch?.targetEntry?.key?.takeIf { it.isNotBlank() }
-        if (targetMatch != null && targetKey != null) {
-            val (path, targetEntry, siblingEntries) = targetMatch
-            val selectedValue = resolveChoiceValue(targetEntry, showGalaxyStore)
-
-            val leafBundle = Bundle()
-            // Enable application management controls in the same bundle
-            val enableEntry = findEnableControlsEntry(siblingEntries, targetKey)
-            val enableKey = enableEntry?.key?.takeIf { it.isNotBlank() } ?: "enableAppManagement"
-            leafBundle.putBoolean(enableKey, true)
-            usedKeys.add("$enableKey=true")
-
-            if (targetEntry.type == RestrictionEntry.TYPE_BOOLEAN) {
-                leafBundle.putBoolean(targetKey, showGalaxyStore)
-            } else {
-                leafBundle.putString(targetKey, selectedValue)
-            }
-            usedKeys.add("${path.joinToString(".")}.$targetKey=$selectedValue")
-
-            // Wrap leafBundle inside ancestor bundles from innermost to outermost
-            var currentBundle = leafBundle
-            for (i in path.indices.reversed()) {
-                val wrapper = Bundle()
-                wrapper.putBundle(path[i], currentBundle)
-                currentBundle = wrapper
-            }
-            rootBundle.putAll(currentBundle)
-
-            return KspBundleBuildResult(
-                bundle = rootBundle,
-                usedKeys = usedKeys.joinToString(","),
-                selectedValue = selectedValue
-            )
-        }
-
-        // Fallback if manifest restrictions could not be parsed
-        val fallbackValue = if (showGalaxyStore) "Show" else "None"
-        val appManagementBundle = Bundle().apply {
-            putBoolean("enableAppManagement", true)
-            putString("showGalaxyStore", fallbackValue)
-        }
-        val doPoliciesBundle = Bundle().apply {
-            putBundle("appManagement", appManagementBundle)
-        }
-        rootBundle.putBundle("doPolicies", doPoliciesBundle)
-        usedKeys.add("fallback:doPolicies.appManagement.showGalaxyStore=$fallbackValue")
-
+        val nodes = entries.map { it.toKspNode() }
+        val mapResult = buildKspPolicyMap(nodes, showGalaxyStore, profileNameSuffix)
         return KspBundleBuildResult(
-            bundle = rootBundle,
-            usedKeys = usedKeys.joinToString(","),
-            selectedValue = fallbackValue
+            bundle = mapToBundle(mapResult.payload),
+            usedKeys = mapResult.usedKeys,
+            selectedValue = mapResult.selectedValue
         )
     }
 
-    private fun findProfileNameEntry(entries: List<RestrictionEntry>): RestrictionEntry? {
-        for (entry in entries) {
-            val key = entry.key.orEmpty()
-            val title = entry.title.orEmpty()
-            if (key.equals("profileName", ignoreCase = true) ||
-                key.equals("profile_name", ignoreCase = true) ||
-                (key.contains("profile", ignoreCase = true) && key.contains("name", ignoreCase = true)) ||
-                (title.contains("profile", ignoreCase = true) && title.contains("name", ignoreCase = true))
-            ) {
-                return entry
-            }
-        }
-        return null
-    }
-
-    private data class GalaxyStoreEntryMatch(
-        val bundlePath: List<String>,
-        val targetEntry: RestrictionEntry,
-        val siblingEntries: List<RestrictionEntry>
-    )
-
-    private fun findGalaxyStoreEntryWithPath(
-        entries: List<RestrictionEntry>,
-        currentPath: List<String>
-    ): GalaxyStoreEntryMatch? {
-        for (entry in entries) {
-            val key = entry.key.orEmpty()
-            val title = entry.title.orEmpty()
-            val isGalaxyStoreEntry = isGalaxyStoreKeyOrTitle(key) || isGalaxyStoreKeyOrTitle(title)
-            if (isGalaxyStoreEntry && entry.type != RestrictionEntry.TYPE_BUNDLE && entry.type != RestrictionEntry.TYPE_BUNDLE_ARRAY) {
-                return GalaxyStoreEntryMatch(
-                    bundlePath = currentPath,
-                    targetEntry = entry,
-                    siblingEntries = entries
-                )
-            }
-
-            val children = entry.restrictions?.toList().orEmpty()
-            if (children.isNotEmpty()) {
-                val nextPath = if (key.isNotBlank()) currentPath + key else currentPath
-                val match = findGalaxyStoreEntryWithPath(children, nextPath)
-                if (match != null) return match
-            }
-        }
-        return null
-    }
+    @VisibleForTesting
+    internal fun buildKspPolicyMap(
+        nodes: List<KspRestrictionNode>,
+        showGalaxyStore: Boolean,
+        profileNameSuffix: String = ""
+    ): KspPolicyMapResult = KspPolicySchemaMapper.buildKspPolicyMap(nodes, showGalaxyStore, profileNameSuffix)
 
     @VisibleForTesting
-    internal fun isGalaxyStoreKeyOrTitle(text: String): Boolean {
-        if (text.isBlank()) return false
-        val lower = text.lowercase()
-        return lower.contains("galaxystore") ||
-            lower.contains("galaxy store") ||
-            lower.contains("galaxy_store") ||
-            lower.contains("samsungapps")
-    }
-
-    private fun findEnableControlsEntry(
-        siblings: List<RestrictionEntry>,
-        targetKey: String?
-    ): RestrictionEntry? {
-        return siblings.firstOrNull { entry ->
-            entry.key != targetKey &&
-                entry.type == RestrictionEntry.TYPE_BOOLEAN &&
-                (
-                    entry.key?.contains("enable", ignoreCase = true) == true ||
-                        entry.title?.contains("enable", ignoreCase = true) == true
-                    )
-        } ?: siblings.firstOrNull { entry ->
-            entry.key != targetKey && entry.type == RestrictionEntry.TYPE_BOOLEAN
-        }
-    }
+    internal fun isGalaxyStoreKeyOrTitle(text: String): Boolean =
+        KspPolicySchemaMapper.isGalaxyStoreKeyOrTitle(text)
 
     @VisibleForTesting
-    internal fun resolveChoiceValue(entry: RestrictionEntry, showGalaxyStore: Boolean): String {
-        val values = entry.choiceValues?.filterNotNull().orEmpty()
-        val labels = entry.choiceEntries?.filterNotNull().orEmpty()
-        return resolveChoiceValues(values, labels, showGalaxyStore)
-    }
+    internal fun resolveEnableControlsKey(
+        siblings: List<KspRestrictionNode>,
+        excludedKey: String?,
+        parentBundleKey: String?
+    ): String = KspPolicySchemaMapper.resolveEnableControlsKey(siblings, excludedKey, parentBundleKey)
 
     @VisibleForTesting
     internal fun resolveChoiceValues(
         values: List<String>,
         labels: List<String>,
         showGalaxyStore: Boolean
-    ): String {
-        if (showGalaxyStore) {
-            for (i in values.indices) {
-                val v = values[i]
-                val l = labels.getOrNull(i).orEmpty()
-                if (v.equals("Show", ignoreCase = true) || l.equals("Show", ignoreCase = true)) {
-                    return v
-                }
+    ): String = KspPolicySchemaMapper.resolveChoiceValues(values, labels, showGalaxyStore)
+
+    private fun RestrictionEntry.toKspNode(): KspRestrictionNode = KspRestrictionNode(
+        key = key.orEmpty(),
+        title = title.orEmpty(),
+        type = type,
+        choiceValues = choiceValues?.filterNotNull().orEmpty(),
+        choiceEntries = choiceEntries?.filterNotNull().orEmpty(),
+        children = restrictions?.filterNotNull()?.map { it.toKspNode() }.orEmpty()
+    )
+
+    @Suppress("DEPRECATION")
+    private fun bundlesMatchIgnoringKey(
+        existing: Bundle,
+        desired: Bundle,
+        ignoredRootKey: String
+    ): Boolean {
+        val desiredKeys = desired.keySet().filter { it != ignoredRootKey }
+        for (key in desiredKeys) {
+            if (!existing.containsKey(key)) return false
+            val expectedVal = desired.get(key)
+            val actualVal = existing.get(key)
+            val matches = when {
+                expectedVal is Bundle && actualVal is Bundle -> bundlesMatchIgnoringKey(actualVal, expectedVal, "")
+                else -> expectedVal == actualVal
             }
-            for (i in values.indices) {
-                val v = values[i]
-                val l = labels.getOrNull(i).orEmpty()
-                if (v.contains("show", ignoreCase = true) || l.contains("show", ignoreCase = true)) {
-                    return v
-                }
-            }
-            return "Show"
-        } else {
-            val hideCandidates = listOf("none", "hide", "default", "do not", "disable")
-            for (candidate in hideCandidates) {
-                for (i in values.indices) {
-                    val v = values[i]
-                    val l = labels.getOrNull(i).orEmpty()
-                    if (v.equals(candidate, ignoreCase = true) || l.equals(candidate, ignoreCase = true)) {
-                        return v
-                    }
-                }
-            }
-            for (candidate in hideCandidates) {
-                for (i in values.indices) {
-                    val v = values[i]
-                    val l = labels.getOrNull(i).orEmpty()
-                    if (v.contains(candidate, ignoreCase = true) || l.contains(candidate, ignoreCase = true)) {
-                        return v
-                    }
-                }
-            }
-            return values.firstOrNull() ?: "None"
+            if (!matches) return false
         }
+        return true
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun mapToBundle(map: Map<String, Any>): Bundle {
+        val bundle = Bundle()
+        for ((k, v) in map) {
+            when (v) {
+                is Boolean -> bundle.putBoolean(k, v)
+                is String -> bundle.putString(k, v)
+                is Int -> bundle.putInt(k, v)
+                is Map<*, *> -> bundle.putBundle(k, mapToBundle(v as Map<String, Any>))
+                else -> Timber.tag(TAG).w("Unsupported KSP bundle value type for key=%s: %s", k, v::class.java.simpleName)
+            }
+        }
+        return bundle
     }
 }
