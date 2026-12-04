@@ -693,6 +693,17 @@ class CurfewBlackholeVpnService : VpnService() {
         SilentVpnBindingController.unbind(appContext)
         val stopTargetId = if (expectedStartId > 0) expectedStartId else lastStartId
         stopServiceForStartId(stopTargetId)
+        restoreKeepAliveWatchdogIfNeeded(appContext)
+    }
+
+    private fun restoreKeepAliveWatchdogIfNeeded(appContext: Context) {
+        if (ProtectionTransitionGuard.isTeardownInProgress) return
+        if (com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(appContext) &&
+            !com.drmohammed.antiporn.DnsWatchdogService.isRunning
+        ) {
+            Timber.tag(TAG).i("VPN returned to IDLE while Background Keep-Alive is enabled; restoring DnsWatchdogService FGS")
+            com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appContext)
+        }
     }
 
     private fun stopServiceForStartId(startId: Int) {
@@ -908,6 +919,7 @@ class CurfewBlackholeVpnService : VpnService() {
             if (shouldCompleteStopped || ownsActiveState) {
                 CurfewVpnStateCoordinator.completeTunnelStoppedWaiters(true)
             }
+            restoreKeepAliveWatchdogIfNeeded(appContext)
         }
     }
 

@@ -105,4 +105,45 @@ class WatchdogOrchestratorTest {
             )
         )
     }
+
+    @Test
+    fun testShouldRunKeepAliveWatchdogFgs_restoresWhenVpnTransitionsToIdleAndRespectsTeardown() {
+        val sdk = android.os.Build.VERSION_CODES.O
+        var currentMode = com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY
+
+        // While VPN is active, Keep-Alive FGS yields to VPN
+        assertFalse(
+            WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(
+                context = fakeCtx,
+                sdkInt = sdk,
+                isDeviceOwnerProvider = { true },
+                isKeepAliveEnabledProvider = { true },
+                requiredVpnModeProvider = { currentMode }
+            )
+        )
+
+        // When VPN transitions back to IDLE, Keep-Alive FGS must be restored
+        currentMode = com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE
+        assertTrue(
+            WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(
+                context = fakeCtx,
+                sdkInt = sdk,
+                isDeviceOwnerProvider = { true },
+                isKeepAliveEnabledProvider = { true },
+                requiredVpnModeProvider = { currentMode }
+            )
+        )
+
+        // During teardown, Keep-Alive FGS must NOT be restored even in IDLE
+        ProtectionTransitionGuard.isTeardownInProgress = true
+        assertFalse(
+            WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(
+                context = fakeCtx,
+                sdkInt = sdk,
+                isDeviceOwnerProvider = { true },
+                isKeepAliveEnabledProvider = { true },
+                requiredVpnModeProvider = { currentMode }
+            )
+        )
+    }
 }

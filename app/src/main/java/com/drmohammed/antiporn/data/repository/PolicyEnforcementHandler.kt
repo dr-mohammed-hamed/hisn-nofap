@@ -222,12 +222,19 @@ internal class PolicyEnforcementHandler(
                 val keepAliveChanged = bundle.isBackgroundKeepAliveEnabled != effectivePreviousPolicy.isBackgroundKeepAliveEnabled
                 if (keepAliveChanged) {
                     com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.syncForegroundPresentation()
-                    if (isDeviceOwner) {
-                        com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appContext)
+                    if (bundle.isBackgroundKeepAliveEnabled &&
+                        CurfewBlackholeVpnService.evaluateRequiredMode(appContext) != CurfewBlackholeVpnService.VpnMode.IDLE
+                    ) {
+                        CurfewBlackholeVpnService.start(appContext)
                     }
-                    if (bundle.isBackgroundKeepAliveEnabled && bundle.isSupervised) {
+                    val isRemoteGuardianChange = bundle.isSupervised &&
+                        bundle.lastSelfModifiedAt == effectivePreviousPolicy.lastSelfModifiedAt
+                    if (bundle.isBackgroundKeepAliveEnabled && isRemoteGuardianChange) {
                         com.drmohammed.antiporn.core.util.BatteryExemptionHelper.markPendingRemotePrompt(appContext)
                     }
+                }
+                if (isDeviceOwner && (keepAliveChanged || bundle.isBackgroundKeepAliveEnabled)) {
+                    com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appContext)
                 }
                 ProtectionNotificationCoordinator.syncProtectionNotification(appContext)
                 WardActiveModesTelemetrySyncer.syncAsync(appContext)
