@@ -329,6 +329,9 @@ class MainActivity : AppCompatActivity(),
                     .flushPendingCloudTeardownAckIfNeeded(this@MainActivity)
             }
         }
+        if (isDeviceOwner && !isFinishing && !isDestroyed) {
+            com.drmohammed.antiporn.core.util.BatteryExemptionHelper.consumePendingRemotePromptIfNeeded(this)
+        }
         AppInventoryManager.getInstance(this).syncInventoryToCloudAsync()
     }
 

@@ -361,6 +361,7 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.isClearAppDataAllowed != current.isClearAppDataAllowed ||
             cloudPolicy.isDualAppsAllowed != current.isDualAppsAllowed ||
             cloudPolicy.isGalaxyStoreVisible != current.isGalaxyStoreVisible ||
+            cloudPolicy.isBackgroundKeepAliveEnabled != current.isBackgroundKeepAliveEnabled ||
             cloudPolicy.timeZoneId != current.timeZoneId ||
             cloudPolicy.dnsHost != current.dnsHost ||
             cloudPolicy.browserFilterMode != current.browserFilterMode ||

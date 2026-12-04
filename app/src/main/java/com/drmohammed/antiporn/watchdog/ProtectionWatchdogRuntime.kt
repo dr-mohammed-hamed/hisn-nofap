@@ -235,7 +235,13 @@ object ProtectionWatchdogRuntime {
         a11yDriftWatcher.register(appContext, currentGen)
         systemReceivers.registerAll(appContext, scope, heartbeater, currentGen)
 
-        channel.trySend(Unit)
+        val shouldDefer = shouldDeferInitialAudit(appContext)
+        if (shouldDefer) {
+            Timber.tag(TAG).d("Deferring initial watchdog audit by 1500ms while Local VPN tunnel initializes")
+            scheduleDebouncedCheckLocked(1_500L)
+        } else {
+            channel.trySend(Unit)
+        }
         ApprovalRepository.getInstance(appContext).syncZeroTrustBaselineAndReconcileAsync()
         ZeroTrustForegroundWatcher.syncWatcherStateAsync(appContext)
         try {
@@ -243,6 +249,15 @@ object ProtectionWatchdogRuntime {
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Error starting WaqfaForegroundWatcher")
         }
+    }
+
+    internal fun shouldDeferInitialAudit(appContext: Context): Boolean = try {
+        val requiredVpn = com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.evaluateRequiredMode(appContext)
+        requiredVpn != com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE &&
+            !com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.isTunnelHealthy(requiredVpn)
+    } catch (e: Exception) {
+        Timber.tag(TAG).w(e, "Failed evaluating initial audit deferral; running immediately")
+        false
     }
 
     private fun stopRuntimeLocked() {

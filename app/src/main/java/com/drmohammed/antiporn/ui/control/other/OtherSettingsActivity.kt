@@ -59,6 +59,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private var isClearAppDataAllowed = true
     private var isDualAppsAllowed = true
     private var isGalaxyStoreVisible = false
+    private var isBackgroundKeepAliveEnabled = false
     private var selectedTimeZoneId = CurfewConfig.DEFAULT_TIMEZONE_ID
 
     private lateinit var toolbar: MaterialToolbar
@@ -77,6 +78,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var tvKspStatusBadge: TextView
     private lateinit var btnKspAction: MaterialButton
     private lateinit var tvKspRemoteNote: TextView
+    private lateinit var switchBackgroundKeepAlive: MaterialSwitch
     private lateinit var btnSaveOtherSettingsChanges: MaterialButton
 
     private var isSaving = false
@@ -197,6 +199,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         outState.putBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
         outState.putBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
         outState.putBoolean(STATE_GALAXY_STORE_VISIBLE, isGalaxyStoreVisible)
+        outState.putBoolean(STATE_BACKGROUND_KEEP_ALIVE, isBackgroundKeepAliveEnabled)
         outState.putString(STATE_TIMEZONE_ID, selectedTimeZoneId)
     }
 
@@ -205,6 +208,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         isClearAppDataAllowed = state.getBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
         isDualAppsAllowed = state.getBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
         isGalaxyStoreVisible = state.getBoolean(STATE_GALAXY_STORE_VISIBLE, isGalaxyStoreVisible)
+        isBackgroundKeepAliveEnabled = state.getBoolean(STATE_BACKGROUND_KEEP_ALIVE, isBackgroundKeepAliveEnabled)
         selectedTimeZoneId = state.getString(STATE_TIMEZONE_ID, selectedTimeZoneId).ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
         applyDraftToViews()
     }
@@ -282,6 +286,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         btnKspAction = findViewById(R.id.btnKspAction)
         tvKspRemoteNote = findViewById(R.id.tvKspRemoteNote)
         cardShowGalaxyStore.visibility = if (shouldShowGalaxyStoreToggle()) View.VISIBLE else View.GONE
+        switchBackgroundKeepAlive = findViewById<MaterialSwitch>(R.id.switchBackgroundKeepAlive).apply { isSaveEnabled = false }
         btnSaveOtherSettingsChanges = findViewById(R.id.btnSaveOtherSettingsChanges)
 
         val timezoneOptions = IslamicTimeZoneRegistry.getAllOptions()
@@ -307,6 +312,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         isClearAppDataAllowed = initialPolicy.isClearAppDataAllowed
         isDualAppsAllowed = initialPolicy.isDualAppsAllowed
         isGalaxyStoreVisible = initialPolicy.isGalaxyStoreVisible
+        isBackgroundKeepAliveEnabled = initialPolicy.isBackgroundKeepAliveEnabled
         selectedTimeZoneId = initialPolicy.timeZoneId.ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
         applyDraftToViews()
     }
@@ -317,6 +323,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchAllowAppsDataClearing.isChecked = isClearAppDataAllowed
         switchAllowDualApps.isChecked = isDualAppsAllowed
         switchShowGalaxyStore.isChecked = isGalaxyStoreVisible
+        switchBackgroundKeepAlive.isChecked = isBackgroundKeepAliveEnabled
         updateTimezoneViews()
         updateKspStatusViews()
         isProgrammaticUpdate = false
@@ -350,6 +357,15 @@ class OtherSettingsActivity : AppCompatActivity() {
                 updateKspStatusViews()
                 updateSaveButtonState()
             }
+        }
+
+        switchBackgroundKeepAlive.setOnCheckedChangeListener { _, isChecked ->
+            if (isProgrammaticUpdate) return@setOnCheckedChangeListener
+            isBackgroundKeepAliveEnabled = isChecked
+            if (isChecked && !isRemote) {
+                com.drmohammed.antiporn.core.util.BatteryExemptionHelper.requestExemptionIfNeeded(this)
+            }
+            updateSaveButtonState()
         }
 
         btnKspAction.setOnClickListener {
@@ -492,6 +508,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                 isClearAppDataAllowed != initialPolicy.isClearAppDataAllowed ||
                 isDualAppsAllowed != initialPolicy.isDualAppsAllowed ||
                 isGalaxyStoreVisible != initialPolicy.isGalaxyStoreVisible ||
+                isBackgroundKeepAliveEnabled != initialPolicy.isBackgroundKeepAliveEnabled ||
                 selectedTimeZoneId != initialPolicy.timeZoneId
     }
 
@@ -501,6 +518,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchAllowAppsDataClearing.isEnabled = switchesEnabled
         switchAllowDualApps.isEnabled = switchesEnabled
         switchShowGalaxyStore.isEnabled = switchesEnabled
+        switchBackgroundKeepAlive.isEnabled = switchesEnabled
         val dirty = hasUnsavedChanges()
         val canSave = dirty && switchesEnabled
         btnSaveOtherSettingsChanges.isEnabled = canSave
@@ -518,6 +536,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         val draftClearAppDataAllowed = isClearAppDataAllowed
         val draftDualAppsAllowed = isDualAppsAllowed
         val draftGalaxyStoreVisible = isGalaxyStoreVisible
+        val draftBackgroundKeepAlive = isBackgroundKeepAliveEnabled
         val draftTimeZoneId = selectedTimeZoneId
         val app = applicationContext
         val policyRepo = PolicyRepository.getInstance(app)
@@ -542,6 +561,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                                     isClearAppDataAllowed = draftClearAppDataAllowed,
                                     isDualAppsAllowed = draftDualAppsAllowed,
                                     isGalaxyStoreVisible = draftGalaxyStoreVisible,
+                                    isBackgroundKeepAliveEnabled = draftBackgroundKeepAlive,
                                     timeZoneId = draftTimeZoneId,
                                     version = latest.version + 1,
                                     updatedAt = TrustedTimeProvider.currentTimeMillis(app)
@@ -555,8 +575,11 @@ class OtherSettingsActivity : AppCompatActivity() {
                                 isClearAppDataAllowed = draftClearAppDataAllowed,
                                 isDualAppsAllowed = draftDualAppsAllowed,
                                 isGalaxyStoreVisible = draftGalaxyStoreVisible,
+                                isBackgroundKeepAliveEnabled = draftBackgroundKeepAlive,
                                 timeZoneId = draftTimeZoneId
                             )
+                        }?.also {
+                            com.drmohammed.antiporn.core.util.BatteryExemptionHelper.clearPendingRemotePrompt(app)
                         }
                     }
                 }
@@ -630,6 +653,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         private const val STATE_CLEAR_APP_DATA_ALLOWED = "state_clear_app_data_allowed"
         private const val STATE_DUAL_APPS_ALLOWED = "state_dual_apps_allowed"
         private const val STATE_GALAXY_STORE_VISIBLE = "state_galaxy_store_visible"
+        private const val STATE_BACKGROUND_KEEP_ALIVE = "state_background_keep_alive"
         private const val STATE_TIMEZONE_ID = "state_timezone_id"
     }
 }

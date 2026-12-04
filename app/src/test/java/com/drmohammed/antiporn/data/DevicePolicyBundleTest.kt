@@ -901,4 +901,19 @@ class DevicePolicyBundleTest {
         assertTrue(fromRawMap.wardNeedsGalaxyStoreKsp)
         assertTrue(fromRawMap.wardHasKnoxServicePlugin)
     }
+
+    @Test
+    fun testBackgroundKeepAlive_roundtripAndDefaults() {
+        assertFalse(DevicePolicyBundle.defaultPolicy().isBackgroundKeepAliveEnabled)
+        assertFalse(requireNotNull(DevicePolicyBundle.fromJsonOrNull("{}")).isBackgroundKeepAliveEnabled)
+        assertFalse(DevicePolicyBundle.fromMap(emptyMap()).isBackgroundKeepAliveEnabled)
+
+        val bundle = DevicePolicyBundle(isBackgroundKeepAliveEnabled = true)
+        val map = bundle.toMap()
+        assertEquals(true, map["isBackgroundKeepAliveEnabled"])
+        assertTrue(DevicePolicyBundle.fromMap(map).isBackgroundKeepAliveEnabled)
+
+        val fromJson = requireNotNull(DevicePolicyBundle.fromJsonOrNull(bundle.toJson()))
+        assertTrue(fromJson.isBackgroundKeepAliveEnabled)
+    }
 }

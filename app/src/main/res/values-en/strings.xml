@@ -1087,6 +1087,8 @@
     <string name="desc_allow_dual_apps">Enabled by default. Turning this off disables Xiaomi Dual Apps / Second Space to prevent bypassing website blocks via cloned browsers.</string>
     <string name="switch_show_galaxy_store">Show Galaxy Store</string>
     <string name="desc_show_galaxy_store">Re-enable Samsung Galaxy Store on One UI 8.5+ devices via Knox Service Plugin.</string>
+    <string name="switch_background_keep_alive">Keep App Running in Background</string>
+    <string name="desc_background_keep_alive">Recommended if you notice Hisn services stopping on their own in the background. Keeps a persistent silent notification to prevent OS background kills and requests battery optimization exemption.</string>
     <string name="dialog_galaxy_store_ksp_title">Important Note About Galaxy Store</string>
     <string name="dialog_galaxy_store_ksp_msg">Starting with Android 16 (One UI 8.5), Samsung automatically hides and blocks Galaxy Store on Device Owner managed devices. For this option to work and show the store again, you must download the free Knox Service Plugin app from Google Play on the Samsung phone.</string>
     <string name="btn_understand_and_enable">Got it / Enable</string>

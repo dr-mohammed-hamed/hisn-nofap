@@ -281,4 +281,16 @@ class ProtectionWatchdogRuntimeTest {
             )
         )
     }
+
+    @Test
+    fun testShouldDeferInitialAudit_doesNotThrowOnFakeContext() {
+        val fakeCtx = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun getSystemService(name: String): Any? = null
+        }
+
+        val deferred = ProtectionWatchdogRuntime.shouldDeferInitialAudit(fakeCtx)
+        assertFalse(deferred)
+    }
 }

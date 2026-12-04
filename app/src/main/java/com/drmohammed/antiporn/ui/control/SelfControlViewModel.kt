@@ -511,6 +511,11 @@ class SelfControlViewModel(
                     baseline.isGalaxyStoreVisible,
                     draft.isGalaxyStoreVisible
                 ),
+                isBackgroundKeepAliveEnabled = pick(
+                    latest.isBackgroundKeepAliveEnabled,
+                    baseline.isBackgroundKeepAliveEnabled,
+                    draft.isBackgroundKeepAliveEnabled
+                ),
                 timeZoneId = pick(latest.timeZoneId, baseline.timeZoneId, draft.timeZoneId),
                 waqfaConfig = pick(latest.waqfaConfig, baseline.waqfaConfig, draft.waqfaConfig),
                 pageShieldConfig = pick(latest.pageShieldConfig, baseline.pageShieldConfig, draft.pageShieldConfig),

@@ -59,6 +59,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             VpnConsentSource.FULL_SYSTEM -> {
                 viewModel.setFullSystemFiltering(granted)
                 if (granted) {
+                    requestBatteryExemptionForLocalVpnIfNeeded()
                     val updated = viewModel.uiState.value
                     if (updated.isWhitelistOnlyMode) {
                         showAlert(getString(R.string.dialog_whitelist_full_system_warning_title), getString(R.string.dialog_whitelist_full_system_warning_msg))
@@ -67,8 +68,14 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                     }
                 }
             }
-            VpnConsentSource.AD_BLOCKING -> viewModel.setAdBlocking(granted)
-            VpnConsentSource.LOCAL_VPN_FALLBACK -> viewModel.setLocalVpnFallbackEnabled(granted)
+            VpnConsentSource.AD_BLOCKING -> {
+                viewModel.setAdBlocking(granted)
+                if (granted) requestBatteryExemptionForLocalVpnIfNeeded()
+            }
+            VpnConsentSource.LOCAL_VPN_FALLBACK -> {
+                viewModel.setLocalVpnFallbackEnabled(granted)
+                if (granted) requestBatteryExemptionForLocalVpnIfNeeded()
+            }
             VpnConsentSource.EXTERNAL_VPN_ALLOW -> {
                 if (granted) {
                     viewModel.setBlockExternalVpn(false)
@@ -238,6 +245,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 return@setOnCheckedChangeListener
             }
             viewModel.setFullSystemFiltering(isChecked)
+            if (isChecked) requestBatteryExemptionForLocalVpnIfNeeded()
             if (isChecked && state.isWhitelistOnlyMode) {
                 showAlert(getString(R.string.dialog_whitelist_full_system_warning_title), getString(R.string.dialog_whitelist_full_system_warning_msg))
             } else if (isChecked && !state.isBlockExternalVpn) {
@@ -251,6 +259,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 return@setOnCheckedChangeListener
             }
             viewModel.setAdBlocking(isChecked)
+            if (isChecked) requestBatteryExemptionForLocalVpnIfNeeded()
         }
         switchLocalVpnFallback.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUiUpdate) return@setOnCheckedChangeListener
@@ -259,9 +268,16 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 return@setOnCheckedChangeListener
             }
             viewModel.setLocalVpnFallbackEnabled(isChecked)
+            if (isChecked) requestBatteryExemptionForLocalVpnIfNeeded()
         }
         btnResolveSecondaryProfile.setOnClickListener { if (!viewModel.uiState.value.isRemote) openSelectiveProfileResolutionFromWebFilter() }
         btnSaveWebFilterChanges.setOnClickListener { viewModel.saveChanges() }
+    }
+
+    private fun requestBatteryExemptionForLocalVpnIfNeeded() {
+        if (!viewModel.uiState.value.isRemote) {
+            com.drmohammed.antiporn.core.util.BatteryExemptionHelper.requestExemptionIfNeeded(this)
+        }
     }
 
     private fun resetSwitchUnchecked(sw: MaterialSwitch) {

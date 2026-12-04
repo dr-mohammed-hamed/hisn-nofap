@@ -11,6 +11,7 @@ import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.watchdog.ProtectionWatchdogRuntime
+import com.drmohammed.antiporn.watchdog.WatchdogOrchestrator
 import timber.log.Timber
 
 /**
@@ -53,12 +54,21 @@ class HisnDeviceAdminService : DeviceAdminService() {
         com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.syncForegroundPresentation()
         val requiredVpnMode = com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.evaluateRequiredMode(appContext)
         if (requiredVpnMode == com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY) {
-            com.drmohammed.antiporn.curfew.SilentVpnBindingController.bindIfNeeded(appContext)
+            if (com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.canRunDnsVpnSilently(appContext)) {
+                com.drmohammed.antiporn.curfew.SilentVpnBindingController.bindIfNeeded(appContext)
+            } else {
+                com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.start(appContext)
+            }
         }
 
         // 2. Seamless OTA Migration / Fallback cleanup:
-        // If legacy DnsWatchdogService is running with an active notification, stop it immediately.
-        if (DnsWatchdogService.isRunning) {
+        // If legacy DnsWatchdogService is running with an active notification, stop it immediately
+        // unless Background Keep-Alive FGS is required for idle VPN mode.
+        if (WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(appContext)) {
+            if (!DnsWatchdogService.isRunning) {
+                WatchdogOrchestrator.startKeepAliveFgs(appContext)
+            }
+        } else if (DnsWatchdogService.isRunning) {
             try {
                 Timber.tag(TAG).i("Stopping legacy DnsWatchdogService after successful DeviceAdminService binding.")
                 stopService(Intent(appContext, DnsWatchdogService::class.java))
@@ -100,6 +110,20 @@ class HisnDeviceAdminService : DeviceAdminService() {
         }
 
         ProtectionWatchdogRuntime.detach(ProtectionWatchdogRuntime.WatchdogHost.DEVICE_ADMIN_SERVICE)
+        if (!com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress &&
+            com.drmohammed.antiporn.telemetry.SafeDpmGateway.isDeviceOwner(appContext)
+        ) {
+            if (DnsWatchdogService.isRunning &&
+                com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(appContext)
+            ) {
+                ProtectionWatchdogRuntime.attach(
+                    context = appContext,
+                    host = ProtectionWatchdogRuntime.WatchdogHost.FGS_FALLBACK
+                )
+            } else {
+                com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appContext)
+            }
+        }
 
         BlackBoxRecorder.record(
             context = appContext,

@@ -53,6 +53,7 @@ data class DevicePolicyBundle(
     val isClearAppDataAllowed: Boolean = true,
     val isDualAppsAllowed: Boolean = true,
     val isGalaxyStoreVisible: Boolean = false,
+    val isBackgroundKeepAliveEnabled: Boolean = false,
     val timeZoneId: String = com.drmohammed.antiporn.curfew.CurfewConfig.getDefaultFallbackTimeZone(),
     val lastHeartbeat: Long = 0L,
     val breakoutStatus: String? = null,
@@ -174,6 +175,7 @@ data class DevicePolicyBundle(
             "isClearAppDataAllowed" to isClearAppDataAllowed,
             "isDualAppsAllowed" to isDualAppsAllowed,
             "isGalaxyStoreVisible" to isGalaxyStoreVisible,
+            "isBackgroundKeepAliveEnabled" to isBackgroundKeepAliveEnabled,
             "timeZoneId" to timeZoneId,
             "lastHeartbeat" to lastHeartbeat,
             "breakoutStatus" to breakoutStatus,
@@ -269,6 +271,7 @@ data class DevicePolicyBundle(
         json.put("isClearAppDataAllowed", isClearAppDataAllowed)
         json.put("isDualAppsAllowed", isDualAppsAllowed)
         json.put("isGalaxyStoreVisible", isGalaxyStoreVisible)
+        json.put("isBackgroundKeepAliveEnabled", isBackgroundKeepAliveEnabled)
         json.put("timeZoneId", timeZoneId)
         json.put("lastHeartbeat", lastHeartbeat)
         if (breakoutStatus != null) json.put("breakoutStatus", breakoutStatus)
@@ -367,6 +370,7 @@ data class DevicePolicyBundle(
             isClearAppDataAllowed = true,
             isDualAppsAllowed = true,
             isGalaxyStoreVisible = false,
+            isBackgroundKeepAliveEnabled = false,
             timeZoneId = com.drmohammed.antiporn.curfew.CurfewConfig.getDefaultFallbackTimeZone()
         )
 
@@ -442,6 +446,7 @@ data class DevicePolicyBundle(
             val isClearAppDataAllowed = (map["isClearAppDataAllowed"] as? Boolean) ?: true
             val isDualAppsAllowed = (map["isDualAppsAllowed"] as? Boolean) ?: true
             val isGalaxyStoreVisible = (map["isGalaxyStoreVisible"] as? Boolean) ?: false
+            val isBackgroundKeepAliveEnabled = (map["isBackgroundKeepAliveEnabled"] as? Boolean) ?: false
             val timeZoneId = (map["timeZoneId"] as? String)?.takeIf { it.isNotBlank() } ?: com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_TIMEZONE_ID
             val lastHeartbeat = (map["lastHeartbeat"] as? Number)?.toLong() ?: 0L
             val breakoutStatus = (map["breakoutStatus"] as? String)?.takeIf { it.isNotBlank() }
@@ -531,6 +536,7 @@ data class DevicePolicyBundle(
                 isClearAppDataAllowed = isClearAppDataAllowed,
                 isDualAppsAllowed = isDualAppsAllowed,
                 isGalaxyStoreVisible = isGalaxyStoreVisible,
+                isBackgroundKeepAliveEnabled = isBackgroundKeepAliveEnabled,
                 timeZoneId = timeZoneId, lastHeartbeat = lastHeartbeat,
                 breakoutStatus = breakoutStatus,
                 breakoutRequestedAt = breakoutRequestedAt, breakoutUnlockAt = breakoutUnlockAt,
@@ -640,6 +646,7 @@ data class DevicePolicyBundle(
                 val isClearAppDataAllowed = json.optBoolean("isClearAppDataAllowed", true)
                 val isDualAppsAllowed = json.optBoolean("isDualAppsAllowed", true)
                 val isGalaxyStoreVisible = json.optBoolean("isGalaxyStoreVisible", false)
+                val isBackgroundKeepAliveEnabled = json.optBoolean("isBackgroundKeepAliveEnabled", false)
                 val timeZoneId = json.optNonBlankStringOrNull("timeZoneId") ?: com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_TIMEZONE_ID
                 val lastHeartbeat = json.optLong("lastHeartbeat", 0L)
                 val breakoutStatus = json.optNonBlankStringOrNull("breakoutStatus")
@@ -746,6 +753,7 @@ data class DevicePolicyBundle(
                     isClearAppDataAllowed = isClearAppDataAllowed,
                     isDualAppsAllowed = isDualAppsAllowed,
                 isGalaxyStoreVisible = isGalaxyStoreVisible,
+                isBackgroundKeepAliveEnabled = isBackgroundKeepAliveEnabled,
                     timeZoneId = timeZoneId, lastHeartbeat = lastHeartbeat,
                     breakoutStatus = breakoutStatus,
                     breakoutRequestedAt = breakoutRequestedAt, breakoutUnlockAt = breakoutUnlockAt,

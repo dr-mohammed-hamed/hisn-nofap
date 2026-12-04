@@ -653,6 +653,7 @@ class PolicyRepository(
                 isClearAppDataAllowed = current.isClearAppDataAllowed,
                 isDualAppsAllowed = current.isDualAppsAllowed,
                 isGalaxyStoreVisible = current.isGalaxyStoreVisible,
+                isBackgroundKeepAliveEnabled = current.isBackgroundKeepAliveEnabled,
                 timeZoneId = current.timeZoneId
             )
         }

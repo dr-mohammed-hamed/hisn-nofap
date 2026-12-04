@@ -140,11 +140,25 @@ internal object CurfewVpnStateCoordinator {
     }
 
     @SuppressLint("NewApi") // Guarded by sdkInt < O at runtime while keeping sdkInt injectable for JVM unit tests
-    fun canRunDnsVpnSilently(context: Context, sdkInt: Int = Build.VERSION.SDK_INT): Boolean {
+    fun canRunDnsVpnSilently(
+        context: Context,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        isDeviceOwnerProvider: (Context) -> Boolean = { SafeDpmGateway.isDeviceOwner(it) },
+        isAdminBoundProvider: () -> Boolean = { isDeviceAdminServiceBoundApi26() },
+        isKeepAliveEnabledProvider: (Context) -> Boolean = { ctx ->
+            try {
+                PolicyRepository.getInstance(ctx).getCurrentPolicy().isBackgroundKeepAliveEnabled
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Failed reading isBackgroundKeepAliveEnabled; defaulting false")
+                false
+            }
+        }
+    ): Boolean {
         if (sdkInt < Build.VERSION_CODES.O) return false
         if (ProtectionTransitionGuard.isTeardownInProgress) return false
-        if (!SafeDpmGateway.isDeviceOwner(context)) return false
-        if (!isDeviceAdminServiceBoundApi26()) return false
+        if (!isDeviceOwnerProvider(context)) return false
+        if (!isAdminBoundProvider()) return false
+        if (isKeepAliveEnabledProvider(context)) return false
         return ProtectionNotificationCoordinator.resolveCurrentState(context) is
             ProtectionNotificationCoordinator.ProtectionState.DnsFilteringActive
     }

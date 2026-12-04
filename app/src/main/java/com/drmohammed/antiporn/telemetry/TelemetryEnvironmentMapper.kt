@@ -20,7 +20,8 @@ internal data class TelemetryEnvironmentInfo(
     val model: String,
     val device: String,
     val sdkInt: Int,
-    val androidVersion: String
+    val androidVersion: String,
+    val isIgnoringBatteryOptimizations: Boolean = false
 )
 
 /**
@@ -79,7 +80,8 @@ internal object TelemetryEnvironmentMapper {
             model = Build.MODEL,
             device = Build.DEVICE,
             sdkInt = Build.VERSION.SDK_INT,
-            androidVersion = Build.VERSION.RELEASE
+            androidVersion = Build.VERSION.RELEASE,
+            isIgnoringBatteryOptimizations = com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isIgnoringBatteryOptimizations(context)
         )
     }
 }

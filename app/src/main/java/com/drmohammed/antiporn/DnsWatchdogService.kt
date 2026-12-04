@@ -30,6 +30,7 @@ class DnsWatchdogService : Service() {
     companion object {
         private const val TAG = "AntiPorn_WatchdogService"
         const val ACTION_EMERGENCY_FALLBACK = "com.drmohammed.antiporn.ACTION_EMERGENCY_FALLBACK"
+        const val ACTION_KEEP_ALIVE_FGS = "com.drmohammed.antiporn.ACTION_KEEP_ALIVE_FGS"
 
         const val CHANNEL_ID = NotificationRegistry.CHANNEL_ID_WATCHDOG_FALLBACK
         const val NOTIFICATION_ID = NotificationRegistry.FGS_WATCHDOG_ID
@@ -70,18 +71,21 @@ class DnsWatchdogService : Service() {
         // If HisnDeviceAdminService bound while this service was being started by the system,
         // or if teardown is in progress, we MUST satisfy the FGS start contract before stopping
         // to prevent ForegroundServiceDidNotStartInTimeException.
-        if (HisnDeviceAdminService.isBound || ProtectionTransitionGuard.isTeardownInProgress) {
-            Timber.tag(TAG).i("DeviceAdminService is bound or teardown active; stopping safely with FGS contract.")
+        val allowKeepAlive = WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(appContext)
+        if (ProtectionTransitionGuard.isTeardownInProgress || (HisnDeviceAdminService.isBound && !allowKeepAlive)) {
+            Timber.tag(TAG).i("DeviceAdminService is bound (keepAlive=$allowKeepAlive) or teardown active; stopping safely with FGS contract.")
             stopSafelyWithFgsContract()
             return
         }
 
         // Start fallback foreground notification with lazy channel creation
         startForegroundFallbackNotification()
-        ProtectionWatchdogRuntime.attach(
-            context = appContext,
-            host = ProtectionWatchdogRuntime.WatchdogHost.FGS_FALLBACK
-        )
+        if (!HisnDeviceAdminService.isBound) {
+            ProtectionWatchdogRuntime.attach(
+                context = appContext,
+                host = ProtectionWatchdogRuntime.WatchdogHost.FGS_FALLBACK
+            )
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -91,15 +95,18 @@ class DnsWatchdogService : Service() {
         val appContext = applicationContext ?: this
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (HisnDeviceAdminService.isBound || ProtectionTransitionGuard.isTeardownInProgress) {
+            val allowKeepAlive = WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(appContext)
+            if (ProtectionTransitionGuard.isTeardownInProgress || (HisnDeviceAdminService.isBound && !allowKeepAlive)) {
                 stopSafelyWithFgsContract()
                 return START_NOT_STICKY
             }
             startForegroundFallbackNotification()
-            ProtectionWatchdogRuntime.attach(
-                context = appContext,
-                host = ProtectionWatchdogRuntime.WatchdogHost.FGS_FALLBACK
-            )
+            if (!HisnDeviceAdminService.isBound) {
+                ProtectionWatchdogRuntime.attach(
+                    context = appContext,
+                    host = ProtectionWatchdogRuntime.WatchdogHost.FGS_FALLBACK
+                )
+            }
         } else {
             ProtectionWatchdogRuntime.attach(
                 context = appContext,
@@ -111,6 +118,15 @@ class DnsWatchdogService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        val appContext = applicationContext ?: this
+        if (ProtectionTransitionGuard.isTeardownInProgress) return
+        Timber.tag(TAG).i("Task removed from Recents; re-verifying watchdog & keep-alive persistence")
+        WatchdogOrchestrator.ensureActive(appContext)
+        ProtectionWatchdogRuntime.scheduleCheck(500L)
+    }
 
     override fun onDestroy() {
         Timber.tag(TAG).w("DnsWatchdogService destroyed")
@@ -150,7 +166,11 @@ class DnsWatchdogService : Service() {
      */
     private fun startForegroundFallbackNotification() {
         try {
-            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: run {
+                Timber.tag(TAG).e("NotificationManager unavailable; stopping DnsWatchdogService")
+                stopSelf()
+                return
+            }
 
             val localized = withAppLocale()
             val channelTitle = localized.getString(R.string.watchdog_notification_title)

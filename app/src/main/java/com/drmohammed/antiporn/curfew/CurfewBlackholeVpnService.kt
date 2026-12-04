@@ -627,6 +627,16 @@ class CurfewBlackholeVpnService : VpnService() {
             demoteFromForegroundSilently(appContext)
         } else {
             safeStartForegroundNotification()
+            if (com.drmohammed.antiporn.DnsWatchdogService.isRunning &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                com.drmohammed.antiporn.HisnDeviceAdminService.isBound
+            ) {
+                runCatching {
+                    appContext.stopService(Intent(appContext, com.drmohammed.antiporn.DnsWatchdogService::class.java))
+                }.onFailure { e ->
+                    Timber.tag(TAG).w(e, "Failed stopping DnsWatchdogService after VPN foreground promotion")
+                }
+            }
         }
     }
 
@@ -841,6 +851,18 @@ class CurfewBlackholeVpnService : VpnService() {
                 val isHisnTun = lp?.linkAddresses?.any { it.address?.hostAddress == "10.255.255.1" } == true
                 !isHisnTun
             }
+        }
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        val appContext = applicationContext ?: this
+        if (isServiceDestroyed || isServiceRevoked || ProtectionTransitionGuard.isTeardownInProgress) return
+        val requiredMode = CurfewVpnStateCoordinator.evaluateRequiredMode(appContext, fallbackOnFailure = currentMode)
+        if (requiredMode != VpnMode.IDLE) {
+            Timber.tag(TAG).i("Task removed from Recents while VPN required ($requiredMode); ensuring tunnel persistence")
+            commandChannel.trySend(VpnCommand.StartOrUpdate(forceRebuild = false))
+            ProtectionWatchdogRuntime.scheduleCheck(500L)
         }
     }
 

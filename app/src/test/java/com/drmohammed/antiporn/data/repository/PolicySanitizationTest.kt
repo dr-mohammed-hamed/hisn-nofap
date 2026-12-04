@@ -157,6 +157,7 @@ class PolicySanitizationTest {
             isClearAppDataAllowed = true,
             isDualAppsAllowed = true,
             isGalaxyStoreVisible = false,
+            isBackgroundKeepAliveEnabled = false,
             timeZoneId = "Africa/Cairo"
         )
 
@@ -165,6 +166,7 @@ class PolicySanitizationTest {
             isClearAppDataAllowed = false,
             isDualAppsAllowed = false,
             isGalaxyStoreVisible = true,
+            isBackgroundKeepAliveEnabled = true,
             timeZoneId = "Asia/Riyadh"
         )
 
@@ -174,6 +176,7 @@ class PolicySanitizationTest {
         assertFalse(sanitized.isClearAppDataAllowed)
         assertFalse(sanitized.isDualAppsAllowed)
         assertTrue(sanitized.isGalaxyStoreVisible)
+        assertTrue(sanitized.isBackgroundKeepAliveEnabled)
         assertEquals("Asia/Riyadh", sanitized.timeZoneId)
     }
 
@@ -189,6 +192,7 @@ class PolicySanitizationTest {
             isClearAppDataAllowed = false,
             isDualAppsAllowed = false,
             isGalaxyStoreVisible = true,
+            isBackgroundKeepAliveEnabled = true,
             timeZoneId = "Asia/Riyadh"
         )
 
@@ -197,6 +201,7 @@ class PolicySanitizationTest {
             isClearAppDataAllowed = true,
             isDualAppsAllowed = true,
             isGalaxyStoreVisible = false,
+            isBackgroundKeepAliveEnabled = false,
             timeZoneId = "Africa/Cairo"
         )
 
@@ -206,6 +211,7 @@ class PolicySanitizationTest {
         assertFalse(sanitized.isClearAppDataAllowed)
         assertFalse(sanitized.isDualAppsAllowed)
         assertTrue(sanitized.isGalaxyStoreVisible)
+        assertTrue(sanitized.isBackgroundKeepAliveEnabled)
         assertEquals("Asia/Riyadh", sanitized.timeZoneId)
     }
 

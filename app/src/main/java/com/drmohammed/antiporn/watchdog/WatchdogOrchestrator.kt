@@ -90,7 +90,11 @@ object WatchdogOrchestrator {
                 context = appContext,
                 host = ProtectionWatchdogRuntime.WatchdogHost.DEVICE_ADMIN_SERVICE
             )
-            if (DnsWatchdogService.isRunning) {
+            if (shouldRunKeepAliveWatchdogFgs(appContext)) {
+                if (!DnsWatchdogService.isRunning) {
+                    startKeepAliveFgs(appContext)
+                }
+            } else if (DnsWatchdogService.isRunning) {
                 try {
                     appContext.stopService(Intent(appContext, DnsWatchdogService::class.java))
                 } catch (e: Exception) {
@@ -252,6 +256,42 @@ object WatchdogOrchestrator {
                 isSuccess = false,
                 errorDetails = e.message
             )
+        }
+    }
+
+    internal fun shouldRunKeepAliveWatchdogFgs(
+        context: Context,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        isDeviceOwnerProvider: (Context) -> Boolean = { SafeDpmGateway.isDeviceOwner(it) },
+        isKeepAliveEnabledProvider: (Context) -> Boolean = { ctx ->
+            try {
+                com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(ctx)
+                    .getCurrentPolicy().isBackgroundKeepAliveEnabled
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Failed reading isBackgroundKeepAliveEnabled")
+                false
+            }
+        },
+        requiredVpnModeProvider: (Context) -> com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode = { ctx ->
+            com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.evaluateRequiredMode(ctx)
+        }
+    ): Boolean {
+        if (sdkInt < Build.VERSION_CODES.O) return false
+        if (ProtectionTransitionGuard.isTeardownInProgress) return false
+        if (!isDeviceOwnerProvider(context)) return false
+        if (!isKeepAliveEnabledProvider(context)) return false
+        // Yield to CurfewBlackholeVpnService whenever VPN is required so only 1 notification is shown
+        return requiredVpnModeProvider(context) == com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE
+    }
+
+    internal fun startKeepAliveFgs(appContext: Context) {
+        try {
+            val intent = Intent(appContext, DnsWatchdogService::class.java).apply {
+                action = DnsWatchdogService.ACTION_KEEP_ALIVE_FGS
+            }
+            ContextCompat.startForegroundService(appContext, intent)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed starting DnsWatchdogService in keep-alive FGS mode")
         }
     }
 }

@@ -73,4 +73,36 @@ class WatchdogOrchestratorTest {
         assertFalse("stopAll must unconditionally halt watchdog runtime", ProtectionWatchdogRuntime.isRunning)
         assertEquals(ProtectionWatchdogRuntime.WatchdogHost.NONE, ProtectionWatchdogRuntime.activeHost)
     }
+
+    @Test
+    fun testShouldRunKeepAliveWatchdogFgs_respectsVpnIdleAndKeepAliveFlag() {
+        val sdk = android.os.Build.VERSION_CODES.O
+        assertTrue(
+            WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(
+                context = fakeCtx,
+                sdkInt = sdk,
+                isDeviceOwnerProvider = { true },
+                isKeepAliveEnabledProvider = { true },
+                requiredVpnModeProvider = { com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE }
+            )
+        )
+        assertFalse(
+            WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(
+                context = fakeCtx,
+                sdkInt = sdk,
+                isDeviceOwnerProvider = { true },
+                isKeepAliveEnabledProvider = { true },
+                requiredVpnModeProvider = { com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY }
+            )
+        )
+        assertFalse(
+            WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(
+                context = fakeCtx,
+                sdkInt = sdk,
+                isDeviceOwnerProvider = { true },
+                isKeepAliveEnabledProvider = { false },
+                requiredVpnModeProvider = { com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE }
+            )
+        )
+    }
 }

@@ -219,6 +219,16 @@ internal class PolicyEnforcementHandler(
                     AccessibilityModuleRegistry.notifyPolicyUpdated(bundle)
                 }
                 reconcileAccessibilityAndCapabilities(bundle)
+                val keepAliveChanged = bundle.isBackgroundKeepAliveEnabled != effectivePreviousPolicy.isBackgroundKeepAliveEnabled
+                if (keepAliveChanged) {
+                    com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.syncForegroundPresentation()
+                    if (isDeviceOwner) {
+                        com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appContext)
+                    }
+                    if (bundle.isBackgroundKeepAliveEnabled && bundle.isSupervised) {
+                        com.drmohammed.antiporn.core.util.BatteryExemptionHelper.markPendingRemotePrompt(appContext)
+                    }
+                }
                 ProtectionNotificationCoordinator.syncProtectionNotification(appContext)
                 WardActiveModesTelemetrySyncer.syncAsync(appContext)
 

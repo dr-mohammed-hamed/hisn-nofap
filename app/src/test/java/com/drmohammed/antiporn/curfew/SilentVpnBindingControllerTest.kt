@@ -133,4 +133,18 @@ class SilentVpnBindingControllerTest {
         assertTrue(SilentVpnBindingController.bindIfNeeded(ctx))
         assertEquals(4, ctx.bindCalls)
     }
+
+    @Test
+    fun canRunDnsVpnSilently_returnsFalseWhenKeepAliveEnabled() {
+        val ctx = FakeBindContext(bindResult = true)
+        assertFalse(
+            CurfewVpnStateCoordinator.canRunDnsVpnSilently(
+                context = ctx,
+                sdkInt = android.os.Build.VERSION_CODES.O,
+                isDeviceOwnerProvider = { true },
+                isAdminBoundProvider = { true },
+                isKeepAliveEnabledProvider = { true }
+            )
+        )
+    }
 }
