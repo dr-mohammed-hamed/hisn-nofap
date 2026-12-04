@@ -61,6 +61,23 @@
                     android:textColor="?attr/colorOutline"
                     android:textSize="11sp"
                     tools:text="com.egyptianbanks.instapay" />
+
+                <TextView
+                    android:id="@+id/tvZeroRatedBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:background="@drawable/bg_zero_rated_badge"
+                    android:backgroundTint="?attr/colorSecondaryContainer"
+                    android:fontFamily="@font/tajawal"
+                    android:paddingHorizontal="8dp"
+                    android:paddingVertical="2dp"
+                    android:text="@string/banking_zero_rated_badge"
+                    android:textColor="?attr/colorOnSecondaryContainer"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
             </LinearLayout>
         </LinearLayout>
 

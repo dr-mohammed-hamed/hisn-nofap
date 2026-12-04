@@ -265,11 +265,7 @@ internal object AlwaysOnVpnPolicyBridge {
                         Timber.tag(TAG).i("Always-on VPN configured to target=$targetAlwaysOnPkg (lockdown=false)")
                     }
                 }
-                if (!CurfewBlackholeVpnService.isServiceOrTunnelActive() ||
-                    CurfewBlackholeVpnService.currentMode != CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY
-                ) {
-                    CurfewBlackholeVpnService.syncPolicy(context)
-                }
+                CurfewBlackholeVpnService.syncPolicy(context)
                 if (!AlwaysOnVpnConsentHelper.waitForAndVerifyVpnReady(context, requiredMode)) {
                     allOk = false
                 } else if (!DnsShieldPolicyEvaluator.isLocalVpnDnsModeHealthy(context) && !ensureOpportunisticDnsForLocalVpn(context)) {

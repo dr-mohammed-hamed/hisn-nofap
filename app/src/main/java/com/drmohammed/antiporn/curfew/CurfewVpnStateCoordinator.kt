@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Looper
 import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.drmohammed.antiporn.banking.TelecomZeroRatedBypassManager
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
@@ -203,7 +204,8 @@ internal object CurfewVpnStateCoordinator {
                 (policy.isFullSystemFilteringEnabled && policy.browserFilterMode != DevicePolicyBundle.BROWSER_FILTER_OFF) ||
                     policy.isAdBlockingEnabled ||
                     DnsResilienceManager.isLocalVpnFallbackActive() ||
-                    CurfewVpnDnsBridge.isDoTLeakingAndUnaffiliatedBlocked(context)
+                    CurfewVpnDnsBridge.isDoTLeakingAndUnaffiliatedBlocked(context) ||
+                    TelecomZeroRatedBypassManager.isBypassActive(context)
             }
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed reading policy for VPN mode evaluation; preserving safe fallback=$fallbackOnFailure")

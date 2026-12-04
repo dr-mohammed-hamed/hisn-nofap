@@ -14,6 +14,7 @@ import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.banking.TelecomZeroRatedBypassManager
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
@@ -400,7 +401,8 @@ class CurfewBlackholeVpnService : VpnService() {
                     }
                 } else if (dnsWorkerJob?.isActive == true) {
                     val currentHasIpv6 = PhysicalNetworkResolver.detectActivePhysicalLinkFamilies(appContext).hasIpv6
-                    if (lastAppliedHasIpv6 == currentHasIpv6) {
+                    val expectedDnsBypass = TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(appContext)
+                    if (lastAppliedHasIpv6 == currentHasIpv6 && lastBypassedPackages == expectedDnsBypass) {
                         CurfewVpnStateCoordinator.completeTunnelWaiters(true)
                         return@withLock
                     }

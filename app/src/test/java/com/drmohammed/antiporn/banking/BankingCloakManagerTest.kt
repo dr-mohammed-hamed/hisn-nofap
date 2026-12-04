@@ -516,6 +516,125 @@ class BankingCloakManagerTest {
         assertEquals(1, dummyContext.startedActivities.size)
     }
 
+    @Test
+    fun testLaunchSafely_anaVodafone_withAccessibilityOn_activatesBothA11yAndZeroRatedBypass() {
+        val vodafonePkg = "com.emeint.android.myservices"
+        val prefs = InMemorySharedPreferences()
+        val ctx = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(vodafonePkg)
+        }
+        var a11yDisableCalls = 0
+        var reconcileCalls = 0
+        BankingCloakManager.accessibilityActiveCheckOverride = { true }
+        BankingCloakManager.disableCleanlyAction = { c, durationMs ->
+            a11yDisableCalls++
+            AccessibilitySelfActivator.disableCleanly(c, isTemporaryCloak = true, cloakDurationMs = durationMs)
+        }
+        TelecomZeroRatedBypassManager.vpnReconcileAction = { reconcileCalls++ }
+        TelecomZeroRatedBypassManager.wakeForegroundWatcherAction = { }
+        TelecomZeroRatedBypassManager.bootCountProvider = { 1 }
+
+        val launched = BankingCloakManager.launchSafely(ctx, vodafonePkg)
+
+        assertTrue(launched)
+        assertEquals(1, a11yDisableCalls)
+        assertTrue(AccessibilitySelfActivator.isCloaked(ctx))
+        assertTrue(TelecomZeroRatedBypassManager.isBypassActive(ctx))
+        assertEquals(vodafonePkg, TelecomZeroRatedBypassManager.getActiveBypassPackage(ctx))
+        assertTrue(BankingCloakManager.isCloaked(ctx))
+        assertEquals(1, reconcileCalls)
+
+        BankingCloakManager.restoreProtection(ctx)
+
+        assertFalse(AccessibilitySelfActivator.isCloaked(ctx))
+        assertFalse(TelecomZeroRatedBypassManager.isBypassActive(ctx))
+        assertFalse(BankingCloakManager.isCloaked(ctx))
+        assertEquals(2, reconcileCalls)
+    }
+
+    @Test
+    fun testLaunchSafely_anaVodafone_withAccessibilityOff_stillActivatesZeroRatedBypassOnly() {
+        val vodafonePkg = "com.emeint.android.myservices"
+        val prefs = InMemorySharedPreferences()
+        val ctx = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(vodafonePkg)
+        }
+        var a11yDisableCalls = 0
+        var reconcileCalls = 0
+        BankingCloakManager.accessibilityActiveCheckOverride = { false }
+        BankingCloakManager.disableCleanlyAction = { _, _ ->
+            a11yDisableCalls++
+            true
+        }
+        TelecomZeroRatedBypassManager.vpnReconcileAction = { reconcileCalls++ }
+        TelecomZeroRatedBypassManager.wakeForegroundWatcherAction = { }
+        TelecomZeroRatedBypassManager.bootCountProvider = { 1 }
+
+        val launched = BankingCloakManager.launchSafely(ctx, vodafonePkg)
+
+        assertTrue(launched)
+        assertEquals(0, a11yDisableCalls)
+        assertFalse(AccessibilitySelfActivator.isCloaked(ctx))
+        assertTrue(TelecomZeroRatedBypassManager.isBypassActive(ctx))
+        assertTrue(BankingCloakManager.isCloaked(ctx))
+        assertEquals(1, reconcileCalls)
+
+        // Advance past grace window and switch foreground to Chrome -> restores protection and clears bypass
+        fakeElapsedMs += 15_000L
+        BankingCloakManager.onForegroundPackageChanged(ctx, "com.android.chrome")
+
+        assertFalse(TelecomZeroRatedBypassManager.isBypassActive(ctx))
+        assertFalse(BankingCloakManager.isCloaked(ctx))
+        assertEquals(2, reconcileCalls)
+    }
+
+    @Test
+    fun testLaunchSafely_regularBank_neverActivatesZeroRatedBypass() {
+        val regularBanks = listOf("com.egyptianbanks.instapay", "com.cib.mobilebanking")
+        for (bankPkg in regularBanks) {
+            BankingCloakManager.resetForTesting()
+            val prefs = InMemorySharedPreferences()
+            val ctx = DummyBankingContext(sharedPrefs = prefs).apply {
+                installedPackages.add(bankPkg)
+            }
+            var reconcileCalls = 0
+            BankingCloakManager.accessibilityActiveCheckOverride = { true }
+            TelecomZeroRatedBypassManager.vpnReconcileAction = { reconcileCalls++ }
+            TelecomZeroRatedBypassManager.wakeForegroundWatcherAction = { }
+            TelecomZeroRatedBypassManager.bootCountProvider = { 1 }
+
+            val launched = BankingCloakManager.launchSafely(ctx, bankPkg)
+
+            assertTrue("Expected $bankPkg to launch", launched)
+            assertFalse("Regular bank $bankPkg must never activate zero-rated bypass", TelecomZeroRatedBypassManager.isBypassActive(ctx))
+            assertEquals(0, reconcileCalls)
+        }
+    }
+
+    @Test
+    fun testLaunchSafely_switchingFromAnaVodafoneToRegularBank_clearsZeroRatedBypass() {
+        val vodafonePkg = "com.emeint.android.myservices"
+        val instapayPkg = "com.egyptianbanks.instapay"
+        val prefs = InMemorySharedPreferences()
+        val ctx = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(vodafonePkg)
+            installedPackages.add(instapayPkg)
+        }
+        var reconcileCalls = 0
+        BankingCloakManager.accessibilityActiveCheckOverride = { true }
+        TelecomZeroRatedBypassManager.vpnReconcileAction = { reconcileCalls++ }
+        TelecomZeroRatedBypassManager.wakeForegroundWatcherAction = { }
+        TelecomZeroRatedBypassManager.bootCountProvider = { 1 }
+
+        assertTrue(BankingCloakManager.launchSafely(ctx, vodafonePkg))
+        assertTrue(TelecomZeroRatedBypassManager.isBypassActive(ctx))
+        assertEquals(1, reconcileCalls)
+
+        assertTrue(BankingCloakManager.launchSafely(ctx, instapayPkg))
+        assertFalse(TelecomZeroRatedBypassManager.isBypassActive(ctx))
+        assertEquals(2, reconcileCalls)
+    }
+
     // =========================================================================
     // Test Doubles & Mocks
     // =========================================================================

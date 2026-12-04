@@ -122,6 +122,7 @@ object BankingCloakManager {
         }
         accessibilityActiveCheckOverride = null
         viewUriIntentFactory = { uri -> Intent(Intent.ACTION_VIEW, uri) }
+        TelecomZeroRatedBypassManager.resetForTesting()
     }
 
     /**
@@ -174,7 +175,9 @@ object BankingCloakManager {
     val isCloaked: Boolean
         get() = AccessibilitySelfActivator.isTemporarilyCloaked
 
-    fun isCloaked(context: Context): Boolean = AccessibilitySelfActivator.isCloaked(context)
+    fun isCloaked(context: Context): Boolean =
+        AccessibilitySelfActivator.isCloaked(context) ||
+            TelecomZeroRatedBypassManager.isBypassActive(context)
 
     /**
      * يتحقق مما إذا كانت الحزمة تنتمي لقائمة الحزم المستثناة العابرة.
@@ -246,15 +249,17 @@ object BankingCloakManager {
             Timber.tag(TAG).w(e, "Could not add flags to launchIntent")
         }
 
-        if (OnDemandA11yController.isStandbyHealthy(appContext) ||
-            (!isAccessibilityActive(appContext) && !isCloaked(appContext))
-        ) {
+        val needsZeroRatedBypass = BankingAppRegistry.isZeroRatedTelecom(targetPackage)
+        val needsAccessibilityCloak = !OnDemandA11yController.isStandbyHealthy(appContext) &&
+            (isAccessibilityActive(appContext) || AccessibilitySelfActivator.isCloaked(appContext))
+
+        if (!needsAccessibilityCloak && !needsZeroRatedBypass) {
             OnDemandA11yController.cancelPendingStandby()
             Timber.tag(TAG).i("Accessibility is inactive or in OnDemand standby; launching banking app $targetPackage directly without cloaking")
             return startActivityDirect(context, launchIntent, appContext, targetPackage)
         }
 
-        if (!engageCloakSession(appContext, targetPackage)) {
+        if (!engageSmartCloakSession(appContext, targetPackage, needsAccessibilityCloak, needsZeroRatedBypass)) {
             return false
         }
 
@@ -299,8 +304,10 @@ object BankingCloakManager {
         val isAllowedTarget = BankingAppRegistry.isAllowed(targetPackage)
         val isInstalled = isAllowedTarget && resolveLaunchIntent(appContext, targetPackage) != null
         val a11yActive = isAccessibilityActive(appContext)
+        val needsZeroRatedBypass = isInstalled && BankingAppRegistry.isZeroRatedTelecom(targetPackage)
+        val needsA11yCloak = isInstalled && a11yActive && !AccessibilitySelfActivator.isCloaked(appContext)
 
-        if (!isInstalled || !a11yActive) {
+        if (!isInstalled || (!a11yActive && !needsZeroRatedBypass)) {
             Timber.tag(TAG).i(
                 "Launching URI directly without cloak (allowed=$isAllowedTarget, installed=$isInstalled, a11yActive=$a11yActive)"
             )
@@ -312,14 +319,24 @@ object BankingCloakManager {
             Timber.tag(TAG).d("Developer options or ADB enabled on device")
         }
 
-        if (!isCloaked(appContext)) {
-            if (!engageCloakSession(appContext, targetPackage)) {
+        val needsBypassActivation = needsZeroRatedBypass && !TelecomZeroRatedBypassManager.isBypassActive(appContext)
+        if (needsA11yCloak || needsBypassActivation) {
+            if (!engageSmartCloakSession(
+                    appContext = appContext,
+                    targetPackage = targetPackage,
+                    cloakAccessibility = needsA11yCloak,
+                    activateZeroRatedBypass = needsZeroRatedBypass
+                )
+            ) {
                 return false
             }
         } else {
+            if (!needsZeroRatedBypass) {
+                TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = true)
+            }
             activeTargetPackage = targetPackage
             persistActiveTargetPackage(appContext, targetPackage)
-            showCloakActiveNotification(appContext)
+            showCloakActiveNotification(appContext, isA11yCloaked = AccessibilitySelfActivator.isCloaked(appContext))
             scheduleRestoreAlarm(appContext)
         }
 
@@ -391,25 +408,50 @@ object BankingCloakManager {
     }
 
     private fun engageCloakSession(appContext: Context, targetPackage: String): Boolean {
+        return engageSmartCloakSession(
+            appContext = appContext,
+            targetPackage = targetPackage,
+            cloakAccessibility = true,
+            activateZeroRatedBypass = BankingAppRegistry.isZeroRatedTelecom(targetPackage)
+        )
+    }
+
+    private fun engageSmartCloakSession(
+        appContext: Context,
+        targetPackage: String,
+        cloakAccessibility: Boolean,
+        activateZeroRatedBypass: Boolean
+    ): Boolean {
         OnDemandA11yController.cancelPendingStandby()
         activeTargetPackage = targetPackage
         persistActiveTargetPackage(appContext, targetPackage)
 
-        val cloaked = disableCleanlyAction(appContext, CLOAK_TIMEOUT_MS)
-        if (!cloaked) {
-            Timber.tag(TAG).e("Banking cloak activation failed for target: $targetPackage; aborting launch")
-            cloakGeneration++
-            cloakGraceUntilElapsedMs = 0L
-            cancelPendingLaunch()
-            activeTargetPackage = INSTAPAY_PACKAGE
-            clearPersistedActiveTargetPackage(appContext)
-            cancelRestoreAlarm(appContext)
-            cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
-            return false
+        if (cloakAccessibility) {
+            val cloaked = disableCleanlyAction(appContext, CLOAK_TIMEOUT_MS)
+            if (!cloaked) {
+                Timber.tag(TAG).e("Banking cloak activation failed for target: $targetPackage; aborting launch")
+                cloakGeneration++
+                cloakGraceUntilElapsedMs = 0L
+                cancelPendingLaunch()
+                activeTargetPackage = INSTAPAY_PACKAGE
+                clearPersistedActiveTargetPackage(appContext)
+                cancelRestoreAlarm(appContext)
+                cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
+                return false
+            }
+            Timber.tag(TAG).i("Accessibility banking cloak activated for target: $targetPackage")
         }
-        Timber.tag(TAG).i("Banking cloak activated (result=$cloaked) for target: $targetPackage")
 
-        showCloakActiveNotification(appContext)
+        if (activateZeroRatedBypass) {
+            TelecomZeroRatedBypassManager.activate(appContext, targetPackage, CLOAK_TIMEOUT_MS)
+        } else {
+            TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = true)
+        }
+
+        showCloakActiveNotification(
+            appContext,
+            isA11yCloaked = cloakAccessibility || AccessibilitySelfActivator.isCloaked(appContext)
+        )
         scheduleRestoreAlarm(appContext)
         return true
     }
@@ -515,6 +557,7 @@ object BankingCloakManager {
         if (newForegroundPackage == targetPackage) {
             cloakGraceUntilElapsedMs = 0L
             AccessibilitySelfActivator.refreshCloakExpiry(context, CLOAK_TIMEOUT_MS)
+            TelecomZeroRatedBypassManager.refreshExpiry(context, CLOAK_TIMEOUT_MS)
             scheduleRestoreAlarm(context, CLOAK_TIMEOUT_MS)
             return
         }
@@ -550,6 +593,7 @@ object BankingCloakManager {
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
         AccessibilitySelfActivator.clearCloakState(appContext)
+        TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = false)
         activeTargetPackage = INSTAPAY_PACKAGE
         clearPersistedActiveTargetPackage(appContext)
         Timber.tag(TAG).i("Cleared BankingCloak state, alarms, and notifications during teardown")
@@ -573,6 +617,7 @@ object BankingCloakManager {
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
 
         val result = AccessibilityPolicyCoordinator.reconcile(appContext, forceUncloak = true)
+        TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = true)
         activeTargetPackage = INSTAPAY_PACKAGE
         clearPersistedActiveTargetPackage(appContext)
 
@@ -600,6 +645,7 @@ object BankingCloakManager {
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
         AccessibilitySelfActivator.clearCloakState(appContext)
+        TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = true)
         activeTargetPackage = INSTAPAY_PACKAGE
         clearPersistedActiveTargetPackage(appContext)
 
@@ -659,12 +705,15 @@ object BankingCloakManager {
         }
     }
 
-    private fun showCloakActiveNotification(appContext: Context) {
+    private fun showCloakActiveNotification(
+        appContext: Context,
+        isA11yCloaked: Boolean = AccessibilitySelfActivator.isCloaked(appContext)
+    ) {
         try {
             val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val canAutoRestore = AccessibilitySelfActivator.canWriteSecureSettings(appContext)
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            val pendingIntent = if (canAutoRestore) {
+            val pendingIntent = if (!isA11yCloaked || canAutoRestore) {
                 val tapIntent = Intent(appContext, BankingRestoreReceiver::class.java).apply {
                     action = ACTION_RESTORE_BANKING_CLOAK
                 }
@@ -689,10 +738,18 @@ object BankingCloakManager {
             }
 
             val localizedCtx = appContext.withAppLocale()
-            val title = localizedCtx.getString(R.string.notif_banking_cloak_active_title)
+            val title = localizedCtx.getString(
+                if (isA11yCloaked) R.string.notif_banking_cloak_active_title
+                else R.string.notif_zero_rated_bypass_active_title
+            )
             val message = localizedCtx.getString(
-                if (canAutoRestore) R.string.notif_banking_cloak_active_auto_msg
-                else R.string.notif_banking_cloak_active_manual_msg
+                if (!isA11yCloaked) {
+                    R.string.notif_zero_rated_bypass_active_msg
+                } else if (canAutoRestore) {
+                    R.string.notif_banking_cloak_active_auto_msg
+                } else {
+                    R.string.notif_banking_cloak_active_manual_msg
+                }
             )
 
             val notification = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_INFO_QUIET)

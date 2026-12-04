@@ -6,13 +6,19 @@ import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import timber.log.Timber
 
+enum class BankingAppCategory {
+    BANKING,
+    ZERO_RATED_TELECOM
+}
+
 /**
  * نموذج بيانات يمثل تطبيقاً بنكياً مثبتاً على جهاز المستخدم.
  */
 data class InstalledBankingApp(
     val packageName: String,
     val appName: String,
-    val icon: Drawable
+    val icon: Drawable,
+    val category: BankingAppCategory = BankingAppCategory.BANKING
 )
 
 /**
@@ -123,6 +129,32 @@ object BankingAppRegistry {
         ALLOWED_BANKING_PACKAGES.map { it.lowercase() }.toSet()
 
     /**
+     * Telecom operator packages eligible for temporary Local DNS VPN per-app bypass
+     * so they can open via carrier zero-rating without internet or balance.
+     * Extensible for other Egyptian/Arab telecom apps (e.g. My WE, My Orange, My Etisalat)
+     * once verified; currently scoped to Ana Vodafone only.
+     */
+    val ZERO_RATED_TELECOM_PACKAGES: Set<String> = setOf(
+        "com.emeint.android.myservices" // Ana Vodafone (Vodafone Cash)
+    )
+
+    private val ZERO_RATED_TELECOM_LOWERCASE: Set<String> =
+        ZERO_RATED_TELECOM_PACKAGES.map { it.lowercase() }.toSet()
+
+    fun isZeroRatedTelecom(packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        return packageName.trim().lowercase() in ZERO_RATED_TELECOM_LOWERCASE
+    }
+
+    fun getCategory(packageName: String?): BankingAppCategory {
+        return if (isZeroRatedTelecom(packageName)) {
+            BankingAppCategory.ZERO_RATED_TELECOM
+        } else {
+            BankingAppCategory.BANKING
+        }
+    }
+
+    /**
      * التحقق مما إذا كانت الحزمة تنتمي للقائمة المرجعية المعتمدة.
      */
     fun isAllowed(packageName: String?): Boolean {
@@ -149,7 +181,8 @@ object BankingAppRegistry {
                         InstalledBankingApp(
                             packageName = pkg,
                             appName = appName,
-                            icon = icon
+                            icon = icon,
+                            category = getCategory(pkg)
                         )
                     )
                 }

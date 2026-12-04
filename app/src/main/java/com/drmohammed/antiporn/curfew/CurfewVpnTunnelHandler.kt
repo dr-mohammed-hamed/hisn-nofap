@@ -6,6 +6,7 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.banking.TelecomZeroRatedBypassManager
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
 import com.drmohammed.antiporn.core.network.dns.LinkIpFamilies
@@ -93,6 +94,17 @@ internal object CurfewVpnTunnelHandler {
             }
         } else {
             syncAlwaysOnDnsMode(appContext, targetMode)
+            val zeroRatedBypassed = TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(appContext)
+            appliedBypassedPackages = zeroRatedBypassed
+            for (pkg in zeroRatedBypassed) {
+                if (pkg == service.packageName) continue
+                try {
+                    builder.addDisallowedApplication(pkg)
+                    Timber.tag(TAG).i("Temporarily excluding zero-rated telecom package from DNS tunnel: $pkg")
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed to exclude zero-rated package $pkg from DNS VPN")
+                }
+            }
         }
 
         return TunnelConfigResult(builder, appliedBypassedPackages, hasIpv6 = hasIpv6)

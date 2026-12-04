@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.banking
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -117,5 +118,32 @@ class BankingAppRegistryTest {
     fun testCaseInsensitiveAndTrimmingValidation() {
         assertTrue("Case insensitive check", BankingAppRegistry.isAllowed("COM.EGYPTIANBANKS.INSTAPAY"))
         assertTrue("Trimming check", BankingAppRegistry.isAllowed("  com.egyptianbanks.instapay  "))
+    }
+
+    @Test
+    fun testZeroRatedTelecomIdentifiesAnaVodafoneOnly() {
+        assertTrue(BankingAppRegistry.isZeroRatedTelecom("com.emeint.android.myservices"))
+        assertTrue(BankingAppRegistry.isZeroRatedTelecom("  COM.EMEINT.ANDROID.MYSERVICES  "))
+        assertEquals(
+            BankingAppCategory.ZERO_RATED_TELECOM,
+            BankingAppRegistry.getCategory("com.emeint.android.myservices")
+        )
+    }
+
+    @Test
+    fun testNonTelecomAndOtherWalletsRemainBankingCategory() {
+        val nonZeroRated = listOf(
+            "com.egyptianbanks.instapay",
+            "com.cib.mobilebanking",
+            "com.te.mywe",
+            "com.orange.eg",
+            "com.android.chrome",
+            null,
+            ""
+        )
+        for (pkg in nonZeroRated) {
+            assertFalse("Expected non-zero-rated for $pkg", BankingAppRegistry.isZeroRatedTelecom(pkg))
+            assertEquals(BankingAppCategory.BANKING, BankingAppRegistry.getCategory(pkg))
+        }
     }
 }

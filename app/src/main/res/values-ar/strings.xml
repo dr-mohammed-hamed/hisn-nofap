@@ -2173,4 +2173,7 @@
     <string name="settings_language_title">لغة التطبيق</string>
     <string name="settings_language_dialog_title">اختر لغة التطبيق</string>
     <string name="settings_language_system">لغة النظام (تلقائي)</string>
+    <string name="banking_zero_rated_badge">يعمل بدون رصيد</string>
+    <string name="notif_zero_rated_bypass_active_title">الوضع المؤقت للتطبيق نشط</string>
+    <string name="notif_zero_rated_bypass_active_msg">تم استثناء التطبيق مؤقتاً من فلترة الشبكة ليعمل بدون رصيد. اضغط هنا لإلغاء الاستثناء فوراً عند الانتهاء.</string>
 </resources>

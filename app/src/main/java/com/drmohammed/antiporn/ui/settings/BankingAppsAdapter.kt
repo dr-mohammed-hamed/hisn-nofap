@@ -1,10 +1,12 @@
 package com.drmohammed.antiporn.ui.settings
 
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.drmohammed.antiporn.banking.BankingAppCategory
 import com.drmohammed.antiporn.banking.InstalledBankingApp
 import com.drmohammed.antiporn.databinding.ItemBankingAppBinding
 
@@ -39,6 +41,8 @@ class BankingAppsAdapter(
             binding.ivBankingAppIcon.setImageDrawable(app.icon)
             binding.tvBankingAppName.text = app.appName
             binding.tvBankingPackage.text = app.packageName
+            binding.tvZeroRatedBadge.visibility =
+                if (app.category == BankingAppCategory.ZERO_RATED_TELECOM) View.VISIBLE else View.GONE
 
             binding.btnSafeLaunch.setOnClickListener {
                 onLaunchClick(app)
@@ -56,7 +60,9 @@ class BankingAppsAdapter(
         }
 
         override fun areContentsTheSame(oldItem: InstalledBankingApp, newItem: InstalledBankingApp): Boolean {
-            return oldItem.packageName == newItem.packageName && oldItem.appName == newItem.appName
+            return oldItem.packageName == newItem.packageName &&
+                oldItem.appName == newItem.appName &&
+                oldItem.category == newItem.category
         }
     }
 }

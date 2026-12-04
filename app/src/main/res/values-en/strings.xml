@@ -1886,4 +1886,7 @@
     <string name="settings_language_title">App Language</string>
     <string name="settings_language_dialog_title">Choose App Language</string>
     <string name="settings_language_system">System Default</string>
+    <string name="banking_zero_rated_badge">Works without balance</string>
+    <string name="notif_zero_rated_bypass_active_title">Temporary App Bypass Active</string>
+    <string name="notif_zero_rated_bypass_active_msg">This app is temporarily excluded from DNS filtering to work without balance. Tap here to restore full protection when finished.</string>
 </resources>
