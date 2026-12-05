@@ -10,14 +10,18 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
-import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason
-import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.databinding.BottomSheetAccessibilityOnboardingBinding
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
@@ -28,6 +32,8 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
 
     private var _binding: BottomSheetAccessibilityOnboardingBinding? = null
     private val binding get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
+    private var resumeCheckJob: Job? = null
+    private var activationJob: Job? = null
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -50,7 +56,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
         binding.tvOnboardingReason.text = resolveReasonText(reason, isFromGuardian)
 
         binding.btnOpenAccessibilitySettings.setOnClickListener {
-            openAccessibilitySettings()
+            handleOpenAccessibilitySettingsClick()
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -69,11 +75,23 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
 
     override fun onResume() {
         super.onResume()
+        if (activationJob?.isActive == true) return
         val ctx = context ?: return
-        val isNowActive = HisnAccessibilityService.instance != null ||
-            AccessibilitySelfActivator.isServiceEnabledInSettings(ctx)
-        if (isNowActive && isAdded) {
-            dismissAllowingStateLoss()
+        val appCtx = ctx.applicationContext ?: ctx
+        resumeCheckJob?.cancel()
+        resumeCheckJob = viewLifecycleOwner.lifecycleScope.launch {
+            val isNowProtected = try {
+                withContext(Dispatchers.IO) {
+                    AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(appCtx)
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Timber.tag(TAG).w(e, "Failed checking accessibility protection status on resume")
+                false
+            }
+            if (isNowProtected && isAdded && _binding != null) {
+                dismissAllowingStateLoss()
+            }
         }
     }
 
@@ -89,6 +107,49 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
             REASON_WORD_SHIELD -> getString(R.string.a11y_onboarding_reason_word_shield)
             REASON_CUSTOM_SHIELD -> getString(R.string.a11y_onboarding_reason_custom_shield)
             else -> getString(R.string.a11y_onboarding_reason_general)
+        }
+    }
+
+    private fun handleOpenAccessibilitySettingsClick() {
+        if (activationJob?.isActive == true) return
+        val ctx = context ?: return
+        val appCtx = ctx.applicationContext ?: ctx
+        resumeCheckJob?.cancel()
+        binding.btnOpenAccessibilitySettings.isEnabled = false
+        activationJob = viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                val outcome = withContext(Dispatchers.IO) {
+                    AccessibilityActivationGate.ensureActivatedOrRequireManual(
+                        context = appCtx,
+                        allowDirectEnableWhenPolicyNotRequired = true,
+                        source = "onboarding_sheet"
+                    )
+                }
+                if (!isAdded || _binding == null) return@launch
+                when (outcome) {
+                    AccessibilityActivationOutcome.ENABLED_SILENTLY -> {
+                        Toast.makeText(
+                            appCtx,
+                            R.string.a11y_onboarding_enabled_success_toast,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        dismissAllowingStateLoss()
+                    }
+                    AccessibilityActivationOutcome.ALREADY_PROTECTED,
+                    AccessibilityActivationOutcome.NOT_REQUIRED,
+                    AccessibilityActivationOutcome.CLOAKED -> {
+                        dismissAllowingStateLoss()
+                    }
+                    AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION -> {
+                        openAccessibilitySettings()
+                    }
+                }
+            } finally {
+                activationJob = null
+                if (isAdded && _binding != null) {
+                    binding.btnOpenAccessibilitySettings.isEnabled = true
+                }
+            }
         }
     }
 
@@ -121,6 +182,10 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        resumeCheckJob?.cancel()
+        resumeCheckJob = null
+        activationJob?.cancel()
+        activationJob = null
         super.onDestroyView()
         _binding = null
     }

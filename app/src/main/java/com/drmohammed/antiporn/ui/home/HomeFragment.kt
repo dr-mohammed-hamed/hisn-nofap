@@ -17,11 +17,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
-import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
-import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
-import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
 import com.drmohammed.antiporn.curfew.CurfewForegroundWatcher
@@ -37,6 +36,7 @@ import com.drmohammed.antiporn.ui.guide.AppGuideActivity
 import com.drmohammed.antiporn.ui.notification.NotificationCenterActivity
 import com.drmohammed.antiporn.ui.shields.ActiveShieldsBottomSheet
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
@@ -71,6 +71,8 @@ class HomeFragment : Fragment() {
     private var lastGuideClickTime = 0L
     private var lastProvisioningClickTime = 0L
     private var wasStopped = false
+    private var a11yBannerJob: Job? = null
+    private var a11yClickJob: Job? = null
 
     private val vpnConsentLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -283,17 +285,65 @@ class HomeFragment : Fragment() {
         }
 
         binding.btnCompleteA11ySetup.setOnClickListener {
+            if (a11yClickJob?.isActive == true) return@setOnClickListener
             val ctx = context ?: return@setOnClickListener
             if (!isAdded) return@setOnClickListener
-            val policy = runCatching { PolicyRepository.getInstance(ctx).getCurrentPolicy() }.getOrNull()
-            val reasons = policy?.let { AccessibilityPolicyCoordinator.getRequiredReasons(it) } ?: emptySet()
-            val isSupervised = policy?.isSupervised == true
-            val reason = AccessibilityOnboardingBottomSheet.reasonFromSet(reasons, isFromGuardian = isSupervised)
-            AccessibilityOnboardingBottomSheet.showIfNotShowing(
-                fragmentManager = parentFragmentManager,
-                reason = reason,
-                isFromGuardian = isSupervised
-            )
+            val appCtx = ctx.applicationContext ?: ctx
+            a11yBannerJob?.cancel()
+            binding.btnCompleteA11ySetup.isEnabled = false
+            a11yClickJob = viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    val (outcome, policy) = withContext(Dispatchers.IO) {
+                        val currentPolicy = try {
+                            PolicyRepository.getInstance(appCtx).getCurrentPolicy()
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).w(e, "Failed reading current policy on A11y banner click")
+                            null
+                        }
+                        val result = AccessibilityActivationGate.ensureActivatedOrRequireManual(
+                            context = appCtx,
+                            policy = currentPolicy,
+                            allowDirectEnableWhenPolicyNotRequired = false,
+                            source = "home_banner_click"
+                        )
+                        result to currentPolicy
+                    }
+                    if (!isAdded || _binding == null) return@launch
+                    when (outcome) {
+                        AccessibilityActivationOutcome.ENABLED_SILENTLY -> {
+                            binding.cardA11yRequired.visibility = View.GONE
+                            Toast.makeText(
+                                appCtx,
+                                R.string.a11y_onboarding_enabled_success_toast,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        AccessibilityActivationOutcome.ALREADY_PROTECTED,
+                        AccessibilityActivationOutcome.NOT_REQUIRED,
+                        AccessibilityActivationOutcome.CLOAKED -> {
+                            binding.cardA11yRequired.visibility = View.GONE
+                        }
+                        AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION -> {
+                            val reasons = policy?.let { AccessibilityPolicyCoordinator.getRequiredReasons(it) } ?: emptySet()
+                            val isSupervised = policy?.isSupervised == true
+                            val reason = AccessibilityOnboardingBottomSheet.reasonFromSet(
+                                reasons,
+                                isFromGuardian = isSupervised
+                            )
+                            AccessibilityOnboardingBottomSheet.showIfNotShowing(
+                                fragmentManager = parentFragmentManager,
+                                reason = reason,
+                                isFromGuardian = isSupervised
+                            )
+                        }
+                    }
+                } finally {
+                    a11yClickJob = null
+                    if (isAdded && _binding != null) {
+                        binding.btnCompleteA11ySetup.isEnabled = true
+                    }
+                }
+            }
         }
     }
 
@@ -361,26 +411,41 @@ class HomeFragment : Fragment() {
     }
 
     private fun checkAccessibilityBanner() {
+        if (a11yClickJob?.isActive == true) return
         val ctx = context ?: return
-        val b = _binding ?: return
-        val policy = runCatching { PolicyRepository.getInstance(ctx).getCurrentPolicy() }.getOrNull() ?: run {
-            b.cardA11yRequired.visibility = View.GONE
-            return
-        }
-        val isA11yActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(ctx)
-        val isA11yRequired = AccessibilityPolicyCoordinator.isAccessibilityRequired(policy)
-        val isCloaked = BankingCloakManager.isCloaked(ctx)
-
-        if (isA11yRequired && !isA11yActive && !isCloaked) {
-            b.tvA11yRequiredTitle.setText(
-                if (policy.isSupervised) R.string.home_a11y_required_title_guardian else R.string.home_a11y_required_title
-            )
-            b.tvA11yRequiredDesc.setText(
-                if (policy.isSupervised) R.string.home_a11y_required_desc_guardian else R.string.home_a11y_required_desc
-            )
-            b.cardA11yRequired.visibility = View.VISIBLE
-        } else {
-            b.cardA11yRequired.visibility = View.GONE
+        val appCtx = ctx.applicationContext ?: ctx
+        if (_binding == null) return
+        a11yBannerJob?.cancel()
+        a11yBannerJob = viewLifecycleOwner.lifecycleScope.launch {
+            val (outcome, isSupervised) = withContext(Dispatchers.IO) {
+                val policy = try {
+                    PolicyRepository.getInstance(appCtx).getCurrentPolicy()
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed reading current policy for A11y banner check")
+                    null
+                } ?: return@withContext AccessibilityActivationOutcome.NOT_REQUIRED to false
+                val result = AccessibilityActivationGate.ensureActivatedOrRequireManual(
+                    context = appCtx,
+                    policy = policy,
+                    allowDirectEnableWhenPolicyNotRequired = false,
+                    source = "home_banner_check",
+                    recordFallbackTelemetry = false
+                )
+                result to policy.isSupervised
+            }
+            val b = _binding ?: return@launch
+            if (!isAdded) return@launch
+            if (outcome == AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION) {
+                b.tvA11yRequiredTitle.setText(
+                    if (isSupervised) R.string.home_a11y_required_title_guardian else R.string.home_a11y_required_title
+                )
+                b.tvA11yRequiredDesc.setText(
+                    if (isSupervised) R.string.home_a11y_required_desc_guardian else R.string.home_a11y_required_desc
+                )
+                b.cardA11yRequired.visibility = View.VISIBLE
+            } else {
+                b.cardA11yRequired.visibility = View.GONE
+            }
         }
     }
 
@@ -407,6 +472,10 @@ class HomeFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        a11yBannerJob?.cancel()
+        a11yBannerJob = null
+        a11yClickJob?.cancel()
+        a11yClickJob = null
         protectionRenderer?.cancel()
         protectionRenderer = null
         fortressesViewBinder?.dismiss()

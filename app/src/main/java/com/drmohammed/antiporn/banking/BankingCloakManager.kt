@@ -18,11 +18,17 @@ import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import java.lang.ref.WeakReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
@@ -53,6 +59,7 @@ object BankingCloakManager {
     private const val CLOAK_PREFS_NAME = "hisn_banking_cloak_prefs"
     private const val KEY_ACTIVE_TARGET_PACKAGE = "active_target_package"
     private val fallbackMonoOriginNanos: Long = System.nanoTime()
+    private val cloakIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     private var cachedMainHandler: Handler? = null
@@ -632,35 +639,43 @@ object BankingCloakManager {
 
     /**
      * يُستدعى عند نقر المستخدم على إشعار الوضع البنكي في أجهزة QR OOBE (بدون WRITE_SECURE_SETTINGS)
-     * لمسح حالة التخفي وفتح إعدادات إمكانية الوصول مباشرة.
+     * لمسح حالة التخفي ومحاولة التفعيل الصامت على خيط IO قبل فتح إعدادات إمكانية الوصول.
      */
-    @Synchronized
     fun handleOpenAccessibilityAfterBanking(context: Context) {
-        cloakGeneration++
-        cloakGraceUntilElapsedMs = 0L
-        cancelPendingLaunch()
-
         val appContext = context.applicationContext ?: context
-        cancelRestoreAlarm(appContext)
-        cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
-        cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
-        AccessibilitySelfActivator.clearCloakState(appContext)
-        TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = true)
-        activeTargetPackage = INSTAPAY_PACKAGE
-        clearPersistedActiveTargetPackage(appContext)
+        synchronized(this) {
+            cloakGeneration++
+            cloakGraceUntilElapsedMs = 0L
+            cancelPendingLaunch()
+            cancelRestoreAlarm(appContext)
+            cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
+            cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
+            AccessibilitySelfActivator.clearCloakState(appContext)
+            TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = true)
+            activeTargetPackage = INSTAPAY_PACKAGE
+            clearPersistedActiveTargetPackage(appContext)
+        }
 
-        try {
-            val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            val launchContext = if (context is android.app.Activity && !context.isFinishing && !context.isDestroyed) {
-                context
-            } else {
-                settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                appContext
+        cloakIoScope.launch {
+            val outcome = AccessibilityActivationGate.ensureActivatedOrRequireManual(
+                context = appContext,
+                allowDirectEnableWhenPolicyNotRequired = false,
+                source = "banking_notif_restore"
+            )
+            if (outcome != AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION) {
+                Timber.tag(TAG).i("Accessibility restored without manual settings after banking session (outcome=$outcome)")
+                return@launch
             }
-            launchContext.startActivity(settingsIntent)
-            Timber.tag(TAG).i("Opened Android Accessibility Settings after banking session")
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed opening Android Accessibility Settings after banking session")
+
+            try {
+                val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                appContext.startActivity(settingsIntent)
+                Timber.tag(TAG).i("Opened Android Accessibility Settings after banking session")
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed opening Android Accessibility Settings after banking session")
+            }
         }
     }
 

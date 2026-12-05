@@ -20,6 +20,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationUiHelper
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
@@ -48,6 +49,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
     private var isBindingUi = false
     private var awaitingA11yReturn = false
     private var lastFortressIds: List<String> = emptyList()
+    private val a11yActivationUiHelper = AccessibilityActivationUiHelper()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -156,10 +158,12 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             if (state.isAccessibilityActive) {
                 Toast.makeText(this, R.string.word_shield_engine_status_active_toast, Toast.LENGTH_SHORT).show()
             } else {
-                awaitingA11yReturn = true
-                AccessibilityOnboardingBottomSheet.showIfNotShowing(
-                    fragmentManager = supportFragmentManager,
-                    reason = AccessibilityOnboardingBottomSheet.REASON_WORD_SHIELD
+                a11yActivationUiHelper.requestActivationOrShowSheet(
+                    activity = this,
+                    reason = AccessibilityOnboardingBottomSheet.REASON_WORD_SHIELD,
+                    source = "word_shield_engine_card",
+                    onRefreshStatus = { viewModel.refreshEngineStatus() },
+                    onSheetShown = { awaitingA11yReturn = true }
                 )
             }
         }

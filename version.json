@@ -1,12 +1,12 @@
 {
-  "versionCode": 43,
-  "versionName": "1.99.3",
+  "versionCode": 46,
+  "versionName": "1.99.4",
   "minSupportedVersion": 1,
   "apkFileName": "antiporn-release.apk",
   "downloadUrl": "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release.apk",
-  "fileSizeBytes": 30406210,
-  "sha256ApkHash": "ac16e21ae805d2ba052144333a60cfb01f93e8124a091e65c6a2d34b5dba02f0",
+  "fileSizeBytes": 30439034,
+  "sha256ApkHash": "cfeaa91a8f45f5ab55ff669be9a7347d0092b78812265dd555d994b58b85e527",
   "sha256CertificateChecksum": "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-  "releaseNotes": "إصدار 1.99.3 (كود البناء 43): إضافة عارض الدليل التفاعلي داخل التطبيق، ودعم تبديل اللغة الفوري وتوطين إشعارات الخلفية، وقناة تحديثات Beta التجريبية ورفع التقارير التشخيصية، وتعزيز ثبات VPN وحماية التلاعب ومزامنة السياسات السحابية وتحسينات واجهة الوقف.",
-  "releaseDate": "2026-12-03"
+  "releaseNotes": "إصدار 1.99.4 (كود البناء 46): تفعيل صامت فوري لخدمة إمكانية الوصول دون مقاطعة المستخدم وتنظيف الإشعارات القديمة تلقائياً، وإضافة وضع إبقاء الخلفية نشطة وتجاوز الـ VPN المؤقت لتطبيقات الاتصالات، وتحسين استثناءات المتصفحات وحماية سياسات Galaxy Store.",
+  "releaseDate": "2026-12-04"
 }

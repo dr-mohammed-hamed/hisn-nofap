@@ -334,6 +334,8 @@ internal class ApprovalCloudSyncBridge(
             approvalsListener = firestore.collection("policies")
                 .document(wardUid)
                 .collection("approvals")
+                .orderBy("requestedAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(200)
                 .addSnapshotListener { snapshots, error ->
                     if (error != null) {
                         Log.w(TAG, "Error listening for approval updates: ${error.message}")

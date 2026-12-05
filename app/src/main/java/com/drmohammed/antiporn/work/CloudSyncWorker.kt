@@ -65,8 +65,10 @@ class CloudSyncWorker(
 
             if (isStopped) return@withContext Result.retry()
 
-            // 3. Reconcile supervision status if desync occurred
-            accountabilityRepository.checkAndSelfHealSupervisionStatus()
+            // 3. Reconcile supervision status only if partner sync failed (syncPartnersFromCloud already runs it on success)
+            if (partnerRes.isFailure) {
+                accountabilityRepository.checkAndSelfHealSupervisionStatus()
+            }
 
             // 4. Reconcile Guardian Supervision listeners for active wards
             try {

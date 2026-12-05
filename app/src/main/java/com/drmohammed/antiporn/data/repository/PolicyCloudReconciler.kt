@@ -1,0 +1,228 @@
+package com.drmohammed.antiporn.data.repository
+
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
+import com.drmohammed.antiporn.fortress.model.FortressesConfig
+import timber.log.Timber
+
+/**
+ * Pure policy reconciliation helpers extracted from [PolicyCloudSyncBridge]
+ * to keep file size well below the project ceiling.
+ */
+internal object PolicyCloudReconciler {
+    private const val TAG = "AntiPorn_PolicyRepo"
+
+    internal fun reconcileTransitionRules(
+        current: DevicePolicyBundle,
+        cloudPolicy: DevicePolicyBundle,
+        isTransitionToSupervised: Boolean,
+        cloudFieldPresence: PolicyCloudSyncBridge.CloudFieldPresence = PolicyCloudSyncBridge.CloudFieldPresence()
+    ): DevicePolicyBundle {
+        if (!isTransitionToSupervised) return cloudPolicy
+        val preserveBlocked = cloudPolicy.customBlockedUrls.isEmpty() && current.customBlockedUrls.isNotEmpty()
+        val preserveAllowed = cloudPolicy.customAllowedUrls.isEmpty() && current.customAllowedUrls.isNotEmpty()
+        val preserveCurfewWhitelist = !cloudFieldPresence.hasCurfewWhitelist &&
+            current.customCurfewWhitelistPackages.isNotEmpty()
+        val preserveCurfewVpnBypass = !cloudFieldPresence.hasCurfewVpnBypass &&
+            current.curfewVpnBypassPackages.isNotEmpty()
+        val preserveCurfewAppMode = !cloudFieldPresence.hasCurfewAppMode &&
+            current.curfewAppMode != cloudPolicy.curfewAppMode
+        val preserveCurfewBlacklist = !cloudFieldPresence.hasCurfewBlacklist &&
+            current.customCurfewBlacklistPackages.isNotEmpty()
+        val preserveFortresses = !cloudFieldPresence.hasFortressesConfig &&
+            current.fortressesConfig.getCustomFortresses().isNotEmpty()
+        val preserveCurfewSchedule = !cloudFieldPresence.hasCurfewSchedule && current.isCurfewEnabled
+        val preserveAppTimer = !cloudFieldPresence.hasAppTimerConfig &&
+            current.appTimerConfig.dailyLimitsMinutes.isNotEmpty()
+
+        if (!preserveBlocked &&
+            !preserveAllowed &&
+            !preserveCurfewWhitelist &&
+            !preserveCurfewVpnBypass &&
+            !preserveCurfewAppMode &&
+            !preserveCurfewBlacklist &&
+            !preserveFortresses &&
+            !preserveCurfewSchedule &&
+            !preserveAppTimer
+        ) {
+            return cloudPolicy
+        }
+
+        val restoredBlocked = if (preserveBlocked) current.customBlockedUrls else cloudPolicy.customBlockedUrls
+        val restoredAllowed = if (preserveAllowed) current.customAllowedUrls else cloudPolicy.customAllowedUrls
+        val restoredFilterMode = if (cloudPolicy.browserFilterMode == DevicePolicyBundle.BROWSER_FILTER_OFF && current.browserFilterMode != DevicePolicyBundle.BROWSER_FILTER_OFF) {
+            current.browserFilterMode
+        } else if (cloudPolicy.browserFilterMode == DevicePolicyBundle.BROWSER_FILTER_OFF && (restoredBlocked.isNotEmpty() || restoredAllowed.isNotEmpty())) {
+            DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST
+        } else {
+            cloudPolicy.browserFilterMode
+        }
+        val restoredWhitelist = if (!cloudFieldPresence.hasCurfewWhitelist) {
+            current.customCurfewWhitelistPackages
+        } else {
+            cloudPolicy.customCurfewWhitelistPackages
+        }
+        val restoredVpnBypass = if (!cloudFieldPresence.hasCurfewVpnBypass) {
+            current.curfewVpnBypassPackages
+        } else {
+            cloudPolicy.curfewVpnBypassPackages
+        }
+        val restoredCurfewAppMode = if (!cloudFieldPresence.hasCurfewAppMode) {
+            current.curfewAppMode
+        } else {
+            cloudPolicy.curfewAppMode
+        }
+        val restoredCurfewBlacklist = if (!cloudFieldPresence.hasCurfewBlacklist) {
+            current.customCurfewBlacklistPackages
+        } else {
+            cloudPolicy.customCurfewBlacklistPackages
+        }
+        val restoredFortresses = if (preserveFortresses) {
+            current.fortressesConfig.normalized()
+        } else {
+            cloudPolicy.fortressesConfig
+        }
+        Timber.tag(TAG).i(
+            "[PairingSync] Reconciled initial supervised policy: preserving %d blocked URLs, %d allowed URLs (mode=%d), curfewWl=%b, vpnBypass=%b, curfewMode=%b, curfewBl=%b, fortresses=%b, curfewSchedule=%b",
+            restoredBlocked.size,
+            restoredAllowed.size,
+            restoredFilterMode,
+            preserveCurfewWhitelist,
+            preserveCurfewVpnBypass,
+            preserveCurfewAppMode,
+            preserveCurfewBlacklist,
+            preserveFortresses,
+            preserveCurfewSchedule
+        )
+        return cloudPolicy.copy(
+            customBlockedUrls = restoredBlocked,
+            customAllowedUrls = restoredAllowed,
+            browserFilterMode = restoredFilterMode,
+            customCurfewWhitelistPackages = restoredWhitelist,
+            curfewVpnBypassPackages = restoredVpnBypass,
+            curfewAppMode = restoredCurfewAppMode,
+            customCurfewBlacklistPackages = restoredCurfewBlacklist,
+            fortressesConfig = restoredFortresses,
+            isCurfewEnabled = if (preserveCurfewSchedule) current.isCurfewEnabled else cloudPolicy.isCurfewEnabled,
+            curfewStartHour = if (preserveCurfewSchedule) current.curfewStartHour else cloudPolicy.curfewStartHour,
+            curfewStartMinute = if (preserveCurfewSchedule) current.curfewStartMinute else cloudPolicy.curfewStartMinute,
+            curfewEndHour = if (preserveCurfewSchedule) current.curfewEndHour else cloudPolicy.curfewEndHour,
+            curfewEndMinute = if (preserveCurfewSchedule) current.curfewEndMinute else cloudPolicy.curfewEndMinute,
+            isWeekendCurfewEnabled = if (preserveCurfewSchedule) current.isWeekendCurfewEnabled else cloudPolicy.isWeekendCurfewEnabled,
+            weekendCurfewStartHour = if (preserveCurfewSchedule) current.weekendCurfewStartHour else cloudPolicy.weekendCurfewStartHour,
+            weekendCurfewStartMinute = if (preserveCurfewSchedule) current.weekendCurfewStartMinute else cloudPolicy.weekendCurfewStartMinute,
+            weekendCurfewEndHour = if (preserveCurfewSchedule) current.weekendCurfewEndHour else cloudPolicy.weekendCurfewEndHour,
+            weekendCurfewEndMinute = if (preserveCurfewSchedule) current.weekendCurfewEndMinute else cloudPolicy.weekendCurfewEndMinute,
+            isVpnBlackholeEnabled = if (preserveCurfewSchedule) current.isVpnBlackholeEnabled else cloudPolicy.isVpnBlackholeEnabled,
+            appTimerConfig = if (preserveAppTimer) current.appTimerConfig else cloudPolicy.appTimerConfig
+        )
+    }
+
+    internal fun preserveWardSelfEditableFieldsOnEqualVersion(
+        current: DevicePolicyBundle,
+        effectiveCloudPolicy: DevicePolicyBundle,
+        candidateCloudVersion: Long,
+        isFromGuardian: Boolean,
+        migratedExemptPackages: Set<String> = emptySet()
+    ): PolicyCloudSyncBridge.EqualVersionPreservationResult {
+        val isNotReset = effectiveCloudPolicy.remoteSelfControlResetRequestedAt == current.remoteSelfControlResetRequestedAt
+        val shouldPreserveWardCustomFortresses = isFromGuardian &&
+            isNotReset &&
+            current.isSelfControlAllowed &&
+            current.selfControlFortressesAllowed &&
+            candidateCloudVersion <= current.version &&
+            effectiveCloudPolicy.fortressesConfig.getCustomFortresses().isEmpty() &&
+            current.fortressesConfig.getCustomFortresses().isNotEmpty()
+
+        val shouldPreserveWardCurfewLists = isFromGuardian &&
+            isNotReset &&
+            current.isSelfControlAllowed &&
+            current.selfControlCurfewAllowed &&
+            candidateCloudVersion <= current.version &&
+            (current.customCurfewWhitelistPackages != effectiveCloudPolicy.customCurfewWhitelistPackages ||
+                current.curfewVpnBypassPackages != effectiveCloudPolicy.curfewVpnBypassPackages ||
+                current.curfewAppMode != effectiveCloudPolicy.curfewAppMode ||
+                current.customCurfewBlacklistPackages != effectiveCloudPolicy.customCurfewBlacklistPackages)
+
+        val preservedMigratedExempt = if (isFromGuardian &&
+            isNotReset &&
+            candidateCloudVersion <= current.version &&
+            migratedExemptPackages.isNotEmpty()
+        ) {
+            migratedExemptPackages.filterTo(linkedSetOf()) { pkg ->
+                pkg in current.customCurfewWhitelistPackages &&
+                    AppPolicyRegistry.isExemptFromCurfew(pkg) &&
+                    pkg !in effectiveCloudPolicy.customBlacklistPackages
+            }
+        } else {
+            emptySet()
+        }
+
+        var updatedPolicy = effectiveCloudPolicy
+        if (shouldPreserveWardCustomFortresses) {
+            updatedPolicy = updatedPolicy.copy(
+                fortressesConfig = FortressesConfig(
+                    profiles = listOf(effectiveCloudPolicy.fortressesConfig.getEmergencyFortress()) +
+                        current.fortressesConfig.getCustomFortresses()
+                ).normalized()
+            )
+        }
+
+        var actuallyPreservedCurfewLists = false
+        if (shouldPreserveWardCurfewLists) {
+            val preservedWhitelist = current.customCurfewWhitelistPackages - effectiveCloudPolicy.customBlacklistPackages
+            val preservedVpnBypass = current.curfewVpnBypassPackages - effectiveCloudPolicy.customBlacklistPackages
+            val preservedAppMode = current.curfewAppMode
+            val preservedBlacklist = current.customCurfewBlacklistPackages
+            if (preservedWhitelist != updatedPolicy.customCurfewWhitelistPackages ||
+                preservedVpnBypass != updatedPolicy.curfewVpnBypassPackages ||
+                preservedAppMode != updatedPolicy.curfewAppMode ||
+                preservedBlacklist != updatedPolicy.customCurfewBlacklistPackages
+            ) {
+                updatedPolicy = updatedPolicy.copy(
+                    customCurfewWhitelistPackages = preservedWhitelist,
+                    curfewVpnBypassPackages = preservedVpnBypass,
+                    curfewAppMode = preservedAppMode,
+                    customCurfewBlacklistPackages = preservedBlacklist
+                )
+                actuallyPreservedCurfewLists = true
+            }
+        } else if (preservedMigratedExempt.isNotEmpty()) {
+            val mergedWhitelist = updatedPolicy.customCurfewWhitelistPackages + preservedMigratedExempt
+            if (mergedWhitelist != updatedPolicy.customCurfewWhitelistPackages) {
+                updatedPolicy = updatedPolicy.copy(customCurfewWhitelistPackages = mergedWhitelist)
+                actuallyPreservedCurfewLists = true
+            }
+        }
+
+        val preservedTimersConfig = AppTimerPolicySanitizer.preserveWardTimersOnEqualVersion(
+            current = current,
+            effectiveCloudPolicy = updatedPolicy,
+            candidateCloudVersion = candidateCloudVersion,
+            isFromGuardian = isFromGuardian
+        )
+        var preservedTimers = false
+        if (preservedTimersConfig != null) {
+            updatedPolicy = updatedPolicy.copy(appTimerConfig = preservedTimersConfig)
+            preservedTimers = true
+        }
+
+        val shouldPreserveLockNewInstalls = isFromGuardian &&
+            isNotReset &&
+            candidateCloudVersion <= current.version &&
+            current.lockNewInstallsUntilApproved &&
+            !updatedPolicy.lockNewInstallsUntilApproved &&
+            ((current.isSelfControlAllowed && current.selfControlNewAppsAllowed) ||
+                (current.lastSelfModifiedAt != null && current.lastSelfModifiedAt >= updatedPolicy.updatedAt))
+        if (shouldPreserveLockNewInstalls) {
+            updatedPolicy = updatedPolicy.copy(lockNewInstallsUntilApproved = true)
+        }
+
+        return PolicyCloudSyncBridge.EqualVersionPreservationResult(
+            policy = updatedPolicy,
+            preservedCustomFortresses = shouldPreserveWardCustomFortresses,
+            preservedCurfewLists = actuallyPreservedCurfewLists,
+            preservedAppTimers = preservedTimers
+        )
+    }
+}

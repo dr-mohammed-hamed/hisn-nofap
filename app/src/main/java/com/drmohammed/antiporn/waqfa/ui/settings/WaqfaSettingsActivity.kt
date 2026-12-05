@@ -18,6 +18,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationUiHelper
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.databinding.ActivityWaqfaSettingsBinding
@@ -45,6 +46,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
     private var lastRenderedDurationsSignature: String = ""
     private var awaitingA11yReturn = false
     private var awaitingUsageReturn = false
+    private val a11yActivationUiHelper = AccessibilityActivationUiHelper()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -188,10 +190,12 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 }
                 WaqfaEngineType.DORMANT -> {
                     if (state.config.useInstantAccessibilityMode || state.isAutoUpgradedByOtherFeature) {
-                        awaitingA11yReturn = true
-                        AccessibilityOnboardingBottomSheet.showIfNotShowing(
-                            fragmentManager = supportFragmentManager,
-                            reason = AccessibilityOnboardingBottomSheet.REASON_WAQFA_INSTANT
+                        a11yActivationUiHelper.requestActivationOrShowSheet(
+                            activity = this,
+                            reason = AccessibilityOnboardingBottomSheet.REASON_WAQFA_INSTANT,
+                            source = "waqfa_engine_card",
+                            onRefreshStatus = { viewModel.refreshEngineStatus() },
+                            onSheetShown = { awaitingA11yReturn = true }
                         )
                     } else {
                         awaitingUsageReturn = true

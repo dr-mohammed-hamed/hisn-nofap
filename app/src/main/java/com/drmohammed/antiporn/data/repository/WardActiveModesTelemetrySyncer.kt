@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.data.repository
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.cloud.CloudSyncManager
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
@@ -24,8 +25,48 @@ import timber.log.Timber
 object WardActiveModesTelemetrySyncer {
 
     private const val TAG = "AntiPorn_WardModesSync"
+    internal const val COOLDOWN_MS = 5L * 60L * 1000L
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
+
+    internal data class ActiveModesFingerprint(
+        val uid: String,
+        val activeFortressId: String?,
+        val activeFortressName: String?,
+        val activeFortressIsEmergency: Boolean,
+        val activeFortressEndsAtWall: Long,
+        val isNightCurfewActive: Boolean
+    )
+
+    @Volatile
+    private var lastSyncedFingerprint: ActiveModesFingerprint? = null
+
+    @Volatile
+    private var lastSyncedElapsedMs: Long = 0L
+
+    @VisibleForTesting
+    internal fun shouldSkipSync(
+        current: ActiveModesFingerprint,
+        nowElapsedMs: Long,
+        cooldownMs: Long = COOLDOWN_MS
+    ): Boolean {
+        val previous = lastSyncedFingerprint ?: return false
+        val previousElapsed = lastSyncedElapsedMs
+        if (previousElapsed <= 0L || nowElapsedMs < previousElapsed) return false
+        return previous == current && (nowElapsedMs - previousElapsed) < cooldownMs
+    }
+
+    @VisibleForTesting
+    internal fun recordSyncedForTesting(fingerprint: ActiveModesFingerprint, nowElapsedMs: Long) {
+        lastSyncedFingerprint = fingerprint
+        lastSyncedElapsedMs = nowElapsedMs
+    }
+
+    @VisibleForTesting
+    internal fun resetForTesting() {
+        lastSyncedFingerprint = null
+        lastSyncedElapsedMs = 0L
+    }
 
     fun syncAsync(context: Context) {
         val appContext = context.applicationContext ?: context
@@ -39,6 +80,8 @@ object WardActiveModesTelemetrySyncer {
         try {
             val accRepo = AccountabilityRepository.getInstance(appContext)
             if (!accRepo.isSupervised() || !CloudSyncManager.isCloudSyncEnabled(appContext)) {
+                lastSyncedFingerprint = null
+                lastSyncedElapsedMs = 0L
                 return@withLock Result.success(Unit)
             }
             val uid = accRepo.getOrCreateCurrentUid()
@@ -59,13 +102,31 @@ object WardActiveModesTelemetrySyncer {
 
             val snapshot = EffectiveRestrictionResolver.getActiveModesSnapshot(appContext)
             val activeFortress = snapshot.activeFortress
+            val activeFortressName = activeFortress?.resolveDisplayName(appContext)
+            val activeFortressIsEmergency = activeFortress?.isEmergency ?: false
+            val activeFortressEndsAtWall = activeFortress?.endWallMs ?: 0L
+
+            val fingerprint = ActiveModesFingerprint(
+                uid = uid,
+                activeFortressId = activeFortress?.fortressId,
+                activeFortressName = activeFortressName,
+                activeFortressIsEmergency = activeFortressIsEmergency,
+                activeFortressEndsAtWall = activeFortressEndsAtWall,
+                isNightCurfewActive = snapshot.isNightCurfewActive
+            )
+            val nowElapsed = safeElapsedRealtimeMs()
+            if (shouldSkipSync(fingerprint, nowElapsed)) {
+                Timber.tag(TAG).d("Skipping redundant ward active modes telemetry sync (unchanged within cooldown)")
+                return@withLock Result.success(Unit)
+            }
+
             val now = TrustedTimeProvider.currentTimeMillis(appContext)
 
             val payload = mapOf<String, Any?>(
                 "wardActiveFortressId" to activeFortress?.fortressId,
-                "wardActiveFortressName" to activeFortress?.resolveDisplayName(appContext),
-                "wardActiveFortressIsEmergency" to (activeFortress?.isEmergency ?: false),
-                "wardActiveFortressEndsAtWall" to (activeFortress?.endWallMs ?: 0L),
+                "wardActiveFortressName" to activeFortressName,
+                "wardActiveFortressIsEmergency" to activeFortressIsEmergency,
+                "wardActiveFortressEndsAtWall" to activeFortressEndsAtWall,
                 "wardIsCurfewActiveNow" to snapshot.isNightCurfewActive,
                 "wardActiveModesUpdatedAt" to now
             )
@@ -83,6 +144,9 @@ object WardActiveModesTelemetrySyncer {
                 }
                 throw e
             }
+
+            lastSyncedFingerprint = fingerprint
+            lastSyncedElapsedMs = nowElapsed
 
             Timber.tag(TAG).d(
                 "Ward active modes telemetry synced (fortress=%s, curfew=%b)",

@@ -133,7 +133,10 @@ class AccountabilityIdentityMigrator(
             val candidateWardUids = linkedSetOf<String>()
             try {
                 val partnersSnapshot = firestore.collection("users").document(oldUid)
-                    .collection("partners").get().await()
+                    .collection("partners")
+                    .limit(50)
+                    .get()
+                    .await()
 
                 for (doc in partnersSnapshot.documents) {
                     val data = doc.data ?: continue

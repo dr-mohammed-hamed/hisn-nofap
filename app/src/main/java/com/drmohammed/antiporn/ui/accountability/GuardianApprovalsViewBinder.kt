@@ -283,6 +283,7 @@ class GuardianApprovalsViewBinder(
                 val snapshot = firestore.collection("policies").document(wardId)
                     .collection("approvals")
                     .whereEqualTo("status", "PENDING")
+                    .limit(50)
                     .get()
                     .await()
 
@@ -321,6 +322,7 @@ class GuardianApprovalsViewBinder(
             approvalsListener = firestore.collection("policies").document(wardId)
                 .collection("approvals")
                 .whereEqualTo("status", "PENDING")
+                .limit(50)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
                         Log.w(TAG, "Error in pending approvals listener for ward $wardId", error)
@@ -341,6 +343,8 @@ class GuardianApprovalsViewBinder(
             Log.e(TAG, "Failed to attach pending approvals listener for ward $wardId", e)
         }
     }
+
+    fun isListening(): Boolean = approvalsListener != null
 
     fun stopListening() {
         approvalsListener?.remove()

@@ -16,6 +16,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationUiHelper
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.databinding.ActivityPageShieldSettingsBinding
@@ -40,6 +41,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
     private lateinit var appsAdapter: PageShieldAppsAdapter
     private var isBindingUi = false
     private var awaitingA11yReturn = false
+    private val a11yActivationUiHelper = AccessibilityActivationUiHelper()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -156,10 +158,12 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             if (state.isAccessibilityActive) {
                 Toast.makeText(this, R.string.page_shield_engine_status_active_toast, Toast.LENGTH_SHORT).show()
             } else {
-                awaitingA11yReturn = true
-                AccessibilityOnboardingBottomSheet.showIfNotShowing(
-                    fragmentManager = supportFragmentManager,
-                    reason = AccessibilityOnboardingBottomSheet.REASON_PAGE_SHIELD
+                a11yActivationUiHelper.requestActivationOrShowSheet(
+                    activity = this,
+                    reason = AccessibilityOnboardingBottomSheet.REASON_PAGE_SHIELD,
+                    source = "page_shield_engine_card",
+                    onRefreshStatus = { viewModel.refreshEngineStatus() },
+                    onSheetShown = { awaitingA11yReturn = true }
                 )
             }
         }

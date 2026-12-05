@@ -172,6 +172,9 @@ internal class AccessibilityDriftWatcher(
         isServiceEnabledInSettings: (Context) -> Boolean = { AccessibilitySelfActivator.isServiceEnabledInSettings(it) },
         canWriteSecureSettings: (Context) -> Boolean = { AccessibilitySelfActivator.canWriteSecureSettings(it) },
         enableSilently: (Context) -> Boolean = { AccessibilitySelfActivator.enableSilently(it) },
+        cancelStaleNotifications: (Context) -> Unit = {
+            AccessibilityPolicyCoordinator.cancelStaleManualActivationNotifications(it)
+        },
         recordA11y: (Context, String, Boolean, String?) -> Unit = { ctx, action, ok, details ->
             BlackBoxRecorder.recordA11y(ctx, action = action, isSuccess = ok, details = details)
         }
@@ -231,6 +234,7 @@ internal class AccessibilityDriftWatcher(
             failureTimestamps.clear()
             isInBackoff = false
             backoffUntilMs = -1L
+            cancelStaleNotifications(safeContext)
             Timber.tag(TAG).i("Accessibility drift fast-healed silently (uri=$uri)")
             return true
         }

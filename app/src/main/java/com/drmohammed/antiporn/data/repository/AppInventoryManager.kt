@@ -7,19 +7,24 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.AdminReceiver
 import com.drmohammed.antiporn.AntiPornApplication
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.security.MessageDigest
 
 /**
  * Singleton repository responsible for scanning installed applications,
@@ -32,7 +37,10 @@ class AppInventoryManager internal constructor(
 ) {
 
     private val appContext = context.applicationContext
+    private val syncMutex = Mutex()
     @Volatile private var lastSyncElapsedRealtime: Long = 0L
+    @Volatile private var lastSyncedUid: String? = null
+    @Volatile private var lastSyncedContentHash: String? = null
 
     /**
      * Scans installed applications on the device, filtering out core system applications,
@@ -178,42 +186,66 @@ class AppInventoryManager internal constructor(
 
     /**
      * Uploads the full installed applications inventory to Firestore under `/inventories/{wardUid}`.
-     * Enforces a 15-minute throttle between calls unless [force] is true.
+     * Enforces a 15-minute throttle and SHA-256 content-hash deduplication unless [force] is true.
+     * When [force] is true, both the throttle and content hash are bypassed so explicit guardian
+     * refresh requests always push a fresh snapshot to Firestore.
      */
     suspend fun syncInventoryToCloud(force: Boolean = false) = withContext(Dispatchers.IO) {
-        try {
-            if (!com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(appContext) ||
-                !AccountabilityRepository.getInstance(appContext).isSupervised()) {
-                Timber.tag(TAG).d("Skipping inventory sync: device is not an active supervised ward or cloud sync is disabled")
-                return@withContext
+        syncMutex.withLock {
+            try {
+                if (!com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(appContext) ||
+                    !AccountabilityRepository.getInstance(appContext).isSupervised()) {
+                    lastSyncedUid = null
+                    lastSyncedContentHash = null
+                    lastSyncElapsedRealtime = 0L
+                    Timber.tag(TAG).d("Skipping inventory sync: device is not an active supervised ward or cloud sync is disabled")
+                    return@withLock
+                }
+
+                val now = System.currentTimeMillis()
+                val elapsedNow = SystemClock.elapsedRealtime()
+                if (!force && lastSyncElapsedRealtime > 0L && elapsedNow >= lastSyncElapsedRealtime &&
+                    (elapsedNow - lastSyncElapsedRealtime < MIN_SYNC_INTERVAL_MS)) {
+                    Timber.tag(TAG).d("Skipping inventory sync: throttled (last sync ${(elapsedNow - lastSyncElapsedRealtime) / 1000}s ago)")
+                    return@withLock
+                }
+
+                val uid = AccountabilityRepository.getInstance(appContext).getCachedUid()
+                if (uid.isBlank()) {
+                    Timber.tag(TAG).w("Cannot sync inventory: Cached ward UID is blank")
+                    return@withLock
+                }
+
+                val apps = getInstalledApps(appContext)
+                val contentHash = computeInventoryContentHash(uid, apps)
+                if (shouldSkipInventoryUpload(
+                        uid = uid,
+                        contentHash = contentHash,
+                        lastUid = lastSyncedUid,
+                        lastHash = lastSyncedContentHash,
+                        force = force
+                    )
+                ) {
+                    Timber.tag(TAG).d("Skipping inventory sync: content unchanged (${apps.size} apps)")
+                    return@withLock
+                }
+
+                val data = mapOf(
+                    "wardUid" to uid,
+                    "updatedAt" to now,
+                    "apps" to apps.map { it.toMap() }
+                )
+
+                val firestore = FirebaseFirestore.getInstance()
+                firestore.collection("inventories").document(uid).set(data).await()
+                lastSyncElapsedRealtime = elapsedNow
+                lastSyncedUid = uid
+                lastSyncedContentHash = contentHash
+                Timber.tag(TAG).i("Successfully synced ${apps.size} installed apps to cloud inventory for ward $uid")
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Error syncing app inventory to Firestore")
             }
-
-            val now = System.currentTimeMillis()
-            val elapsedNow = SystemClock.elapsedRealtime()
-            if (!force && (elapsedNow - lastSyncElapsedRealtime < MIN_SYNC_INTERVAL_MS)) {
-                Timber.tag(TAG).d("Skipping inventory sync: throttled (last sync ${(elapsedNow - lastSyncElapsedRealtime) / 1000}s ago)")
-                return@withContext
-            }
-
-            val uid = AccountabilityRepository.getInstance(appContext).getCachedUid()
-            if (uid.isBlank()) {
-                Timber.tag(TAG).w("Cannot sync inventory: Cached ward UID is blank")
-                return@withContext
-            }
-
-            val apps = getInstalledApps(appContext)
-            val data = mapOf(
-                "wardUid" to uid,
-                "updatedAt" to now,
-                "apps" to apps.map { it.toMap() }
-            )
-
-            val firestore = FirebaseFirestore.getInstance()
-            firestore.collection("inventories").document(uid).set(data).await()
-            lastSyncElapsedRealtime = elapsedNow
-            Timber.tag(TAG).i("Successfully synced ${apps.size} installed apps to cloud inventory for ward $uid")
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Error syncing app inventory to Firestore")
         }
     }
 
@@ -263,6 +295,43 @@ class AppInventoryManager internal constructor(
         @androidx.annotation.VisibleForTesting
         fun setInstance(manager: AppInventoryManager?) {
             instance = manager
+        }
+
+        @VisibleForTesting
+        internal fun shouldSkipInventoryUpload(
+            uid: String,
+            contentHash: String,
+            lastUid: String?,
+            lastHash: String?,
+            force: Boolean
+        ): Boolean {
+            if (force) return false
+            if (lastUid == null || lastHash == null) return false
+            return lastUid == uid && lastHash == contentHash
+        }
+
+        @VisibleForTesting
+        internal fun computeInventoryContentHash(uid: String, apps: List<InstalledAppDto>): String {
+            val sb = StringBuilder(apps.size * 96 + 32)
+            sb.append(uid).append('|')
+            apps.sortedBy { it.packageName }.forEach { app ->
+                sb.append(app.packageName).append('|')
+                    .append(app.appName).append('|')
+                    .append(app.isSystem).append('|')
+                    .append(app.isSuspended).append('|')
+                    .append(app.isCurfewWhitelisted).append('|')
+                    .append(app.isCurfewVpnBypassed).append('|')
+                    .append(app.isProtected).append('|')
+                    .append(app.isAiScanTarget).append('|')
+                    .append(app.activeFreezeOwners.sorted().joinToString(",")).append('|')
+                    .append(app.freezeUntilEpochMs ?: 0L).append('|')
+                    .append(app.dailyUsedSecondsToday).append('|')
+                    .append(app.dailyUsageDayKey ?: "").append('|')
+                    .append(app.isBrowser).append('\n')
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(sb.toString().toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }
         }
     }
 }

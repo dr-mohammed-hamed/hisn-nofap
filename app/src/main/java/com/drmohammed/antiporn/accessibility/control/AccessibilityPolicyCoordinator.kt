@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.accessibility.control
 
+import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import androidx.annotation.VisibleForTesting
@@ -7,6 +8,7 @@ import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import timber.log.Timber
 
@@ -259,6 +261,22 @@ object AccessibilityPolicyCoordinator {
             notifyCapabilitiesChanged(appContext, recordTamper = true)
         } else {
             notifyCapabilitiesChanged(appContext, recordTamper = false)
+        }
+    }
+
+    /**
+     * يلغي إشعارات التفعيل اليدوي القديمة لخدمة الوصول فور عودة الخدمة أو تفعيلها بصمت.
+     */
+    fun cancelStaleManualActivationNotifications(context: Context) {
+        val appContext = context.applicationContext ?: context
+        try {
+            val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return
+            manager.cancel(NotificationRegistry.EVENT_REMOTE_A11Y_REQUIRED_ID)
+            manager.cancel(NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
+            manager.cancel(NotificationRegistry.EVENT_APP_TIMER_PAUSED_ID)
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Could not cancel stale accessibility notifications")
         }
     }
 

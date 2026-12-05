@@ -49,6 +49,18 @@ internal class PolicyCloudSyncBridge(
     private var lastSyncedCloudVersion: Long = 0L
 
     @Volatile
+    private var lastSyncedPolicyUid: String? = null
+
+    @Volatile
+    private var lastSyncedPolicyHash: String? = null
+
+    @Volatile
+    private var lastAutoResyncKey: String? = null
+
+    @Volatile
+    private var lastAutoResyncElapsedMs: Long = 0L
+
+    @Volatile
     private var lastUnchangedLoggedSignature: String? = null
 
     fun startFirestoreSync() {
@@ -62,18 +74,29 @@ internal class PolicyCloudSyncBridge(
             if (user == null) {
                 auth.signInAnonymously()
                     .addOnSuccessListener { result ->
+                        if (!isCloudSyncEnabledProvider()) {
+                            Timber.tag(TAG).i("Cloud sync disabled before anonymous auth completed; skipping listener attachment")
+                            return@addOnSuccessListener
+                        }
                         result.user?.uid?.let { uid ->
                             AccountabilityRepository.getInstance(appContext).persistUid(uid)
                             AntiPornFirebaseMessagingService.syncPersistedToken(appContext, uid)
                             attachPolicyListener(uid)
                             ApprovalRepository.getInstance(appContext).startApprovalsSync(uid)
                             repositoryScope.launch {
-                                AccountabilityRepository.getInstance(appContext).syncPartnersFromCloud()
-                                AccountabilityRepository.getInstance(appContext).checkAndSelfHealSupervisionStatus()
+                                val repo = AccountabilityRepository.getInstance(appContext)
+                                val partnerRes = repo.syncPartnersFromCloud()
+                                if (partnerRes.isFailure) {
+                                    repo.checkAndSelfHealSupervisionStatus()
+                                }
                             }
                         }
                     }
                     .addOnFailureListener { e ->
+                        if (!isCloudSyncEnabledProvider()) {
+                            Timber.tag(TAG).i("Cloud sync disabled before anonymous auth fallback; skipping listener attachment")
+                            return@addOnFailureListener
+                        }
                         Timber.tag(TAG).w("Failed anonymous auth for policy sync, falling back to persistent device UID: ${e.message}")
                         val fallbackUid = AccountabilityRepository.getInstance(appContext).getCachedUid()
                         attachPolicyListener(fallbackUid)
@@ -88,8 +111,11 @@ internal class PolicyCloudSyncBridge(
                 attachPolicyListener(user.uid)
                 ApprovalRepository.getInstance(appContext).startApprovalsSync(user.uid)
                 repositoryScope.launch {
-                    AccountabilityRepository.getInstance(appContext).syncPartnersFromCloud()
-                    AccountabilityRepository.getInstance(appContext).checkAndSelfHealSupervisionStatus()
+                    val repo = AccountabilityRepository.getInstance(appContext)
+                    val partnerRes = repo.syncPartnersFromCloud()
+                    if (partnerRes.isFailure) {
+                        repo.checkAndSelfHealSupervisionStatus()
+                    }
                 }
             }
         } catch (e: Exception) {
@@ -103,6 +129,11 @@ internal class PolicyCloudSyncBridge(
             firestoreListener?.remove()
             firestoreListener = null
             lastUnchangedLoggedSignature = null
+            lastSyncedCloudVersion = 0L
+            lastSyncedPolicyUid = null
+            lastSyncedPolicyHash = null
+            lastAutoResyncKey = null
+            lastAutoResyncElapsedMs = 0L
             ApprovalRepository.getInstance(appContext).stopApprovalsSync()
             Timber.tag(TAG).i("Successfully stopped Firestore policy and approval sync listeners")
         } catch (e: Exception) {
@@ -111,6 +142,10 @@ internal class PolicyCloudSyncBridge(
     }
 
     private fun attachPolicyListener(uid: String) {
+        if (!isCloudSyncEnabledProvider()) {
+            Timber.tag(TAG).i("Cloud sync is disabled; aborting attachPolicyListener")
+            return
+        }
         val gen = listenerGeneration.incrementAndGet()
         firestoreListener?.remove()
         repositoryScope.launch {
@@ -225,7 +260,19 @@ internal class PolicyCloudSyncBridge(
                         current.appTimerConfig != candidateCloudPolicy.appTimerConfig))
             if (isUnchanged) {
                 if (preservedOfflineLocalFallback || hasLocalAheadSelfControlEdits) {
-                    syncPolicyToCloudAsync(uid, current)
+                    val resyncKey = "$uid:${current.version}:${current.updatedAt}:$preservedOfflineLocalFallback:$hasLocalAheadSelfControlEdits"
+                    val nowElapsed = safeElapsedRealtimeMs()
+                    val shouldThrottleResync = PolicyPayloadHashGuard.shouldThrottleAutoResync(
+                        resyncKey = resyncKey,
+                        lastKey = lastAutoResyncKey,
+                        lastElapsedMs = lastAutoResyncElapsedMs,
+                        nowElapsedMs = nowElapsed
+                    )
+                    if (!shouldThrottleResync) {
+                        syncPolicyToCloudAsync(uid, current, autoResyncKey = resyncKey)
+                    } else {
+                        Timber.tag(TAG).d("Throttled repeated local-ahead policy resync for $maskedUid")
+                    }
                 }
                 val sig = "${candidateCloudPolicy.version}:${candidateCloudPolicy.updatedAt}:${candidateCloudPolicy.hashCode()}:${current.version}"
                 if (lastUnchangedLoggedSignature == sig) {
@@ -234,6 +281,8 @@ internal class PolicyCloudSyncBridge(
                 lastUnchangedLoggedSignature = sig
             } else {
                 lastUnchangedLoggedSignature = null
+                lastAutoResyncKey = null
+                lastAutoResyncElapsedMs = 0L
             }
 
             BlackBoxRecorder.recordCloudSync(
@@ -624,27 +673,70 @@ internal class PolicyCloudSyncBridge(
         }
     }
 
-    fun syncPolicyToCloudAsync(uid: String, bundle: DevicePolicyBundle): kotlinx.coroutines.Job? {
+    fun syncPolicyToCloudAsync(
+        uid: String,
+        bundle: DevicePolicyBundle,
+        autoResyncKey: String? = null
+    ): kotlinx.coroutines.Job? {
         if (uid.isBlank()) return null
         if (!isCloudSyncEnabledProvider()) {
             Timber.tag(TAG).d("Cloud sync is disabled; skipping syncPolicyToCloudAsync (offline mode)")
             return null
         }
+        val syncGen = listenerGeneration.get()
         val maskedUid = AiTelemetryReporter.maskIdentifier(uid)
+        val payloadMap = bundle.toMap()
+        val payloadHash = computePolicyPayloadHash(uid, payloadMap)
         return repositoryScope.launch {
             firestoreSyncMutex.withLock {
                 try {
+                    if (!isCloudSyncEnabledProvider() || listenerGeneration.get() != syncGen) {
+                        Timber.tag(TAG).d("Skipping policy cloud sync: sync stopped or disabled before write ($maskedUid)")
+                        return@withLock
+                    }
+                    if (lastSyncedPolicyUid != null && lastSyncedPolicyUid != uid) {
+                        lastSyncedCloudVersion = 0L
+                        lastSyncedPolicyHash = null
+                    }
+                    if (shouldSkipPolicyUpload(
+                            uid = uid,
+                            version = bundle.version,
+                            payloadHash = payloadHash,
+                            lastUid = lastSyncedPolicyUid,
+                            lastVersion = lastSyncedCloudVersion,
+                            lastHash = lastSyncedPolicyHash
+                        )
+                    ) {
+                        if (autoResyncKey != null) {
+                            lastAutoResyncKey = autoResyncKey
+                            lastAutoResyncElapsedMs = safeElapsedRealtimeMs()
+                        }
+                        Timber.tag(TAG).d("Skipping redundant cloud sync for identical policy v${bundle.version} ($maskedUid)")
+                        return@withLock
+                    }
                     if (bundle.version >= lastSyncedCloudVersion) {
                         FirebaseFirestore.getInstance().collection("policies").document(uid)
-                            .set(bundle.toMap(), SetOptions.merge())
+                            .set(payloadMap, SetOptions.merge())
                             .await()
-                        lastSyncedCloudVersion = bundle.version
+                        if (isCloudSyncEnabledProvider() && listenerGeneration.get() == syncGen) {
+                            lastSyncedCloudVersion = bundle.version
+                            lastSyncedPolicyUid = uid
+                            lastSyncedPolicyHash = payloadHash
+                            if (autoResyncKey != null) {
+                                lastAutoResyncKey = autoResyncKey
+                                lastAutoResyncElapsedMs = safeElapsedRealtimeMs()
+                            }
+                        }
                         Timber.tag(TAG).i("Successfully synced policy v${bundle.version} to cloud ($maskedUid)")
                     } else {
                         Timber.tag(TAG).d("Skipping cloud sync for stale policy v${bundle.version} (already at v$lastSyncedCloudVersion)")
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
+                    if (autoResyncKey != null && lastAutoResyncKey == autoResyncKey) {
+                        lastAutoResyncKey = null
+                        lastAutoResyncElapsedMs = 0L
+                    }
                     Timber.tag(TAG).w("Policy cloud sync deferred (offline or error): ${e.message}")
                 }
             }
@@ -672,111 +764,38 @@ internal class PolicyCloudSyncBridge(
         private const val TAG = "AntiPorn_PolicyRepo"
 
         @androidx.annotation.VisibleForTesting
+        internal fun shouldSkipPolicyUpload(
+            uid: String,
+            version: Long,
+            payloadHash: String,
+            lastUid: String?,
+            lastVersion: Long,
+            lastHash: String?
+        ): Boolean = PolicyPayloadHashGuard.shouldSkipPolicyUpload(
+            uid = uid,
+            version = version,
+            payloadHash = payloadHash,
+            lastUid = lastUid,
+            lastVersion = lastVersion,
+            lastHash = lastHash
+        )
+
+        @androidx.annotation.VisibleForTesting
+        internal fun computePolicyPayloadHash(uid: String, payload: Map<String, Any?>): String =
+            PolicyPayloadHashGuard.computePolicyPayloadHash(uid, payload)
+
+        @androidx.annotation.VisibleForTesting
         internal fun reconcileTransitionRules(
             current: DevicePolicyBundle,
             cloudPolicy: DevicePolicyBundle,
             isTransitionToSupervised: Boolean,
             cloudFieldPresence: CloudFieldPresence = CloudFieldPresence()
-        ): DevicePolicyBundle {
-            if (!isTransitionToSupervised) return cloudPolicy
-            val preserveBlocked = cloudPolicy.customBlockedUrls.isEmpty() && current.customBlockedUrls.isNotEmpty()
-            val preserveAllowed = cloudPolicy.customAllowedUrls.isEmpty() && current.customAllowedUrls.isNotEmpty()
-            val preserveCurfewWhitelist = !cloudFieldPresence.hasCurfewWhitelist &&
-                current.customCurfewWhitelistPackages.isNotEmpty()
-            val preserveCurfewVpnBypass = !cloudFieldPresence.hasCurfewVpnBypass &&
-                current.curfewVpnBypassPackages.isNotEmpty()
-            val preserveCurfewAppMode = !cloudFieldPresence.hasCurfewAppMode &&
-                current.curfewAppMode != cloudPolicy.curfewAppMode
-            val preserveCurfewBlacklist = !cloudFieldPresence.hasCurfewBlacklist &&
-                current.customCurfewBlacklistPackages.isNotEmpty()
-            val preserveFortresses = !cloudFieldPresence.hasFortressesConfig &&
-                current.fortressesConfig.getCustomFortresses().isNotEmpty()
-            val preserveCurfewSchedule = !cloudFieldPresence.hasCurfewSchedule && current.isCurfewEnabled
-            val preserveAppTimer = !cloudFieldPresence.hasAppTimerConfig &&
-                current.appTimerConfig.dailyLimitsMinutes.isNotEmpty()
-
-            if (!preserveBlocked &&
-                !preserveAllowed &&
-                !preserveCurfewWhitelist &&
-                !preserveCurfewVpnBypass &&
-                !preserveCurfewAppMode &&
-                !preserveCurfewBlacklist &&
-                !preserveFortresses &&
-                !preserveCurfewSchedule &&
-                !preserveAppTimer
-            ) {
-                return cloudPolicy
-            }
-
-            val restoredBlocked = if (preserveBlocked) current.customBlockedUrls else cloudPolicy.customBlockedUrls
-            val restoredAllowed = if (preserveAllowed) current.customAllowedUrls else cloudPolicy.customAllowedUrls
-            val restoredFilterMode = if (cloudPolicy.browserFilterMode == DevicePolicyBundle.BROWSER_FILTER_OFF && current.browserFilterMode != DevicePolicyBundle.BROWSER_FILTER_OFF) {
-                current.browserFilterMode
-            } else if (cloudPolicy.browserFilterMode == DevicePolicyBundle.BROWSER_FILTER_OFF && (restoredBlocked.isNotEmpty() || restoredAllowed.isNotEmpty())) {
-                DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST
-            } else {
-                cloudPolicy.browserFilterMode
-            }
-            val restoredWhitelist = if (!cloudFieldPresence.hasCurfewWhitelist) {
-                current.customCurfewWhitelistPackages
-            } else {
-                cloudPolicy.customCurfewWhitelistPackages
-            }
-            val restoredVpnBypass = if (!cloudFieldPresence.hasCurfewVpnBypass) {
-                current.curfewVpnBypassPackages
-            } else {
-                cloudPolicy.curfewVpnBypassPackages
-            }
-            val restoredCurfewAppMode = if (!cloudFieldPresence.hasCurfewAppMode) {
-                current.curfewAppMode
-            } else {
-                cloudPolicy.curfewAppMode
-            }
-            val restoredCurfewBlacklist = if (!cloudFieldPresence.hasCurfewBlacklist) {
-                current.customCurfewBlacklistPackages
-            } else {
-                cloudPolicy.customCurfewBlacklistPackages
-            }
-            val restoredFortresses = if (preserveFortresses) {
-                current.fortressesConfig.normalized()
-            } else {
-                cloudPolicy.fortressesConfig
-            }
-            Timber.tag(TAG).i(
-                "[PairingSync] Reconciled initial supervised policy: preserving %d blocked URLs, %d allowed URLs (mode=%d), curfewWl=%b, vpnBypass=%b, curfewMode=%b, curfewBl=%b, fortresses=%b, curfewSchedule=%b",
-                restoredBlocked.size,
-                restoredAllowed.size,
-                restoredFilterMode,
-                preserveCurfewWhitelist,
-                preserveCurfewVpnBypass,
-                preserveCurfewAppMode,
-                preserveCurfewBlacklist,
-                preserveFortresses,
-                preserveCurfewSchedule
-            )
-            return cloudPolicy.copy(
-                customBlockedUrls = restoredBlocked,
-                customAllowedUrls = restoredAllowed,
-                browserFilterMode = restoredFilterMode,
-                customCurfewWhitelistPackages = restoredWhitelist,
-                curfewVpnBypassPackages = restoredVpnBypass,
-                curfewAppMode = restoredCurfewAppMode,
-                customCurfewBlacklistPackages = restoredCurfewBlacklist,
-                fortressesConfig = restoredFortresses,
-                isCurfewEnabled = if (preserveCurfewSchedule) current.isCurfewEnabled else cloudPolicy.isCurfewEnabled,
-                curfewStartHour = if (preserveCurfewSchedule) current.curfewStartHour else cloudPolicy.curfewStartHour,
-                curfewStartMinute = if (preserveCurfewSchedule) current.curfewStartMinute else cloudPolicy.curfewStartMinute,
-                curfewEndHour = if (preserveCurfewSchedule) current.curfewEndHour else cloudPolicy.curfewEndHour,
-                curfewEndMinute = if (preserveCurfewSchedule) current.curfewEndMinute else cloudPolicy.curfewEndMinute,
-                isWeekendCurfewEnabled = if (preserveCurfewSchedule) current.isWeekendCurfewEnabled else cloudPolicy.isWeekendCurfewEnabled,
-                weekendCurfewStartHour = if (preserveCurfewSchedule) current.weekendCurfewStartHour else cloudPolicy.weekendCurfewStartHour,
-                weekendCurfewStartMinute = if (preserveCurfewSchedule) current.weekendCurfewStartMinute else cloudPolicy.weekendCurfewStartMinute,
-                weekendCurfewEndHour = if (preserveCurfewSchedule) current.weekendCurfewEndHour else cloudPolicy.weekendCurfewEndHour,
-                weekendCurfewEndMinute = if (preserveCurfewSchedule) current.weekendCurfewEndMinute else cloudPolicy.weekendCurfewEndMinute,
-                isVpnBlackholeEnabled = if (preserveCurfewSchedule) current.isVpnBlackholeEnabled else cloudPolicy.isVpnBlackholeEnabled,
-                appTimerConfig = if (preserveAppTimer) current.appTimerConfig else cloudPolicy.appTimerConfig
-            )
-        }
+        ): DevicePolicyBundle = PolicyCloudReconciler.reconcileTransitionRules(
+            current = current,
+            cloudPolicy = cloudPolicy,
+            isTransitionToSupervised = isTransitionToSupervised,
+            cloudFieldPresence = cloudFieldPresence
+        )
 
         @androidx.annotation.VisibleForTesting
         internal fun preserveWardSelfEditableFieldsOnEqualVersion(
@@ -785,106 +804,12 @@ internal class PolicyCloudSyncBridge(
             candidateCloudVersion: Long,
             isFromGuardian: Boolean,
             migratedExemptPackages: Set<String> = emptySet()
-        ): EqualVersionPreservationResult {
-            val isNotReset = effectiveCloudPolicy.remoteSelfControlResetRequestedAt == current.remoteSelfControlResetRequestedAt
-            val shouldPreserveWardCustomFortresses = isFromGuardian &&
-                isNotReset &&
-                current.isSelfControlAllowed &&
-                current.selfControlFortressesAllowed &&
-                candidateCloudVersion <= current.version &&
-                effectiveCloudPolicy.fortressesConfig.getCustomFortresses().isEmpty() &&
-                current.fortressesConfig.getCustomFortresses().isNotEmpty()
-
-            val shouldPreserveWardCurfewLists = isFromGuardian &&
-                isNotReset &&
-                current.isSelfControlAllowed &&
-                current.selfControlCurfewAllowed &&
-                candidateCloudVersion <= current.version &&
-                (current.customCurfewWhitelistPackages != effectiveCloudPolicy.customCurfewWhitelistPackages ||
-                    current.curfewVpnBypassPackages != effectiveCloudPolicy.curfewVpnBypassPackages ||
-                    current.curfewAppMode != effectiveCloudPolicy.curfewAppMode ||
-                    current.customCurfewBlacklistPackages != effectiveCloudPolicy.customCurfewBlacklistPackages)
-
-            val preservedMigratedExempt = if (isFromGuardian &&
-                isNotReset &&
-                candidateCloudVersion <= current.version &&
-                migratedExemptPackages.isNotEmpty()
-            ) {
-                migratedExemptPackages.filterTo(linkedSetOf()) { pkg ->
-                    pkg in current.customCurfewWhitelistPackages &&
-                        AppPolicyRegistry.isExemptFromCurfew(pkg) &&
-                        pkg !in effectiveCloudPolicy.customBlacklistPackages
-                }
-            } else {
-                emptySet()
-            }
-
-            var updatedPolicy = effectiveCloudPolicy
-            if (shouldPreserveWardCustomFortresses) {
-                updatedPolicy = updatedPolicy.copy(
-                    fortressesConfig = FortressesConfig(
-                        profiles = listOf(effectiveCloudPolicy.fortressesConfig.getEmergencyFortress()) +
-                            current.fortressesConfig.getCustomFortresses()
-                    ).normalized()
-                )
-            }
-
-            var actuallyPreservedCurfewLists = false
-            if (shouldPreserveWardCurfewLists) {
-                val preservedWhitelist = current.customCurfewWhitelistPackages - effectiveCloudPolicy.customBlacklistPackages
-                val preservedVpnBypass = current.curfewVpnBypassPackages - effectiveCloudPolicy.customBlacklistPackages
-                val preservedAppMode = current.curfewAppMode
-                val preservedBlacklist = current.customCurfewBlacklistPackages
-                if (preservedWhitelist != updatedPolicy.customCurfewWhitelistPackages ||
-                    preservedVpnBypass != updatedPolicy.curfewVpnBypassPackages ||
-                    preservedAppMode != updatedPolicy.curfewAppMode ||
-                    preservedBlacklist != updatedPolicy.customCurfewBlacklistPackages
-                ) {
-                    updatedPolicy = updatedPolicy.copy(
-                        customCurfewWhitelistPackages = preservedWhitelist,
-                        curfewVpnBypassPackages = preservedVpnBypass,
-                        curfewAppMode = preservedAppMode,
-                        customCurfewBlacklistPackages = preservedBlacklist
-                    )
-                    actuallyPreservedCurfewLists = true
-                }
-            } else if (preservedMigratedExempt.isNotEmpty()) {
-                val mergedWhitelist = updatedPolicy.customCurfewWhitelistPackages + preservedMigratedExempt
-                if (mergedWhitelist != updatedPolicy.customCurfewWhitelistPackages) {
-                    updatedPolicy = updatedPolicy.copy(customCurfewWhitelistPackages = mergedWhitelist)
-                    actuallyPreservedCurfewLists = true
-                }
-            }
-
-            val preservedTimersConfig = AppTimerPolicySanitizer.preserveWardTimersOnEqualVersion(
-                current = current,
-                effectiveCloudPolicy = updatedPolicy,
-                candidateCloudVersion = candidateCloudVersion,
-                isFromGuardian = isFromGuardian
-            )
-            var preservedTimers = false
-            if (preservedTimersConfig != null) {
-                updatedPolicy = updatedPolicy.copy(appTimerConfig = preservedTimersConfig)
-                preservedTimers = true
-            }
-
-            val shouldPreserveLockNewInstalls = isFromGuardian &&
-                isNotReset &&
-                candidateCloudVersion <= current.version &&
-                current.lockNewInstallsUntilApproved &&
-                !updatedPolicy.lockNewInstallsUntilApproved &&
-                ((current.isSelfControlAllowed && current.selfControlNewAppsAllowed) ||
-                    (current.lastSelfModifiedAt != null && current.lastSelfModifiedAt >= updatedPolicy.updatedAt))
-            if (shouldPreserveLockNewInstalls) {
-                updatedPolicy = updatedPolicy.copy(lockNewInstallsUntilApproved = true)
-            }
-
-            return EqualVersionPreservationResult(
-                policy = updatedPolicy,
-                preservedCustomFortresses = shouldPreserveWardCustomFortresses,
-                preservedCurfewLists = actuallyPreservedCurfewLists,
-                preservedAppTimers = preservedTimers
-            )
-        }
+        ): EqualVersionPreservationResult = PolicyCloudReconciler.preserveWardSelfEditableFieldsOnEqualVersion(
+            current = current,
+            effectiveCloudPolicy = effectiveCloudPolicy,
+            candidateCloudVersion = candidateCloudVersion,
+            isFromGuardian = isFromGuardian,
+            migratedExemptPackages = migratedExemptPackages
+        )
     }
 }

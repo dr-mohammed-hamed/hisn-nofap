@@ -1,7 +1,9 @@
 package com.drmohammed.antiporn.data.repository
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
@@ -18,6 +20,52 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 private const val TAG = "AntiPorn_AccBreakout"
+internal const val CAPABILITIES_SYNC_COOLDOWN_MS = 10L * 60L * 1000L
+
+internal data class WardCapabilitiesFingerprint(
+    val uid: String,
+    val fieldsWithoutTimestamp: Map<String, Any>
+)
+
+internal object WardCapabilitiesSyncGuard {
+    private data class SyncedCapabilitiesState(
+        val fingerprint: WardCapabilitiesFingerprint,
+        val elapsedMs: Long
+    )
+
+    @Volatile
+    private var lastSyncedState: SyncedCapabilitiesState? = null
+
+    @VisibleForTesting
+    internal fun extractFingerprint(uid: String, payload: Map<String, Any>): WardCapabilitiesFingerprint {
+        val stable = payload.filterKeys {
+            it != "wardCapabilitiesUpdatedAt" && it != "lastHeartbeat"
+        }
+        return WardCapabilitiesFingerprint(uid = uid, fieldsWithoutTimestamp = stable)
+    }
+
+    @VisibleForTesting
+    internal fun shouldSkipSync(
+        current: WardCapabilitiesFingerprint,
+        recordTamper: Boolean,
+        nowElapsedMs: Long,
+        cooldownMs: Long = CAPABILITIES_SYNC_COOLDOWN_MS
+    ): Boolean {
+        if (recordTamper) return false
+        val previous = lastSyncedState ?: return false
+        if (previous.elapsedMs <= 0L || nowElapsedMs < previous.elapsedMs) return false
+        return previous.fingerprint == current && (nowElapsedMs - previous.elapsedMs) < cooldownMs
+    }
+
+    internal fun recordSynced(fingerprint: WardCapabilitiesFingerprint, nowElapsedMs: Long) {
+        lastSyncedState = SyncedCapabilitiesState(fingerprint = fingerprint, elapsedMs = nowElapsedMs)
+    }
+
+    @VisibleForTesting
+    internal fun reset() {
+        lastSyncedState = null
+    }
+}
 
 /**
  * Collects the ward device's current runtime capability telemetry fields for Firestore sync.
@@ -55,21 +103,31 @@ internal fun collectWardCapabilityFields(
  * Lightweight operation invoked periodically or on app foreground.
  */
 internal suspend fun AccountabilityRepository.updateHeartbeatInternal(): Result<Unit> = withContext(Dispatchers.IO) {
-    if (!isSupervised() || !com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(appContext)) {
-        Log.d(TAG, "Skipping heartbeat: device is not an active supervised ward or cloud sync is disabled")
-        return@withContext Result.success(Unit)
-    }
     capabilitiesSyncMutex.withLock {
+        if (!isSupervised() || !com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(appContext)) {
+            WardCapabilitiesSyncGuard.reset()
+            Log.d(TAG, "Skipping heartbeat: device is not an active supervised ward or cloud sync is disabled")
+            return@withLock Result.success(Unit)
+        }
         try {
             val myUid = getOrCreateCurrentUid()
             val now = TrustedTimeProvider.currentTimeMillis(appContext)
-            val payload = HashMap<String, Any>(8).apply {
+            val capabilityFields = collectWardCapabilityFields(appContext, now, recordTamper = false)
+            val payload = HashMap<String, Any>(capabilityFields.size + 1).apply {
                 put("lastHeartbeat", now)
-                putAll(collectWardCapabilityFields(appContext, now, recordTamper = false))
+                putAll(capabilityFields)
             }
             firestore.collection("policies").document(myUid)
                 .set(payload, SetOptions.merge())
                 .await()
+            if (isSupervised() && com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(appContext)) {
+                WardCapabilitiesSyncGuard.recordSynced(
+                    WardCapabilitiesSyncGuard.extractFingerprint(myUid, capabilityFields),
+                    safeElapsedRealtimeMs()
+                )
+            } else {
+                WardCapabilitiesSyncGuard.reset()
+            }
             Log.d(TAG, "Heartbeat and ward capabilities updated successfully at $now")
             Result.success(Unit)
         } catch (e: Exception) {
@@ -83,11 +141,17 @@ internal suspend fun AccountabilityRepository.updateHeartbeatInternal(): Result<
 /**
  * Syncs the ward device's capability flags (Accessibility, Usage Stats, WRITE_SECURE_SETTINGS)
  * and optional tamper timestamp to Firestore /policies/{myUid} using merge semantics.
+ * Deduplicates identical payloads within [CAPABILITIES_SYNC_COOLDOWN_MS] unless [recordTamper] is true.
  */
 internal suspend fun AccountabilityRepository.syncWardCapabilitiesInternal(
     recordTamper: Boolean = false
 ): Result<Unit> = withContext(Dispatchers.IO) {
     capabilitiesSyncMutex.withLock {
+        if (!isSupervised() || !com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(appContext)) {
+            WardCapabilitiesSyncGuard.reset()
+            Log.d(TAG, "Skipping ward capabilities sync: device is not an active supervised ward or cloud sync is disabled")
+            return@withLock Result.success(Unit)
+        }
         try {
             val myUid = getOrCreateCurrentUid()
             if (myUid.startsWith("dev_") && auth.currentUser == null) {
@@ -96,9 +160,20 @@ internal suspend fun AccountabilityRepository.syncWardCapabilitiesInternal(
             }
             val now = TrustedTimeProvider.currentTimeMillis(appContext)
             val payload = collectWardCapabilityFields(appContext, now, recordTamper = recordTamper)
+            val fingerprint = WardCapabilitiesSyncGuard.extractFingerprint(myUid, payload)
+            val nowElapsed = safeElapsedRealtimeMs()
+            if (WardCapabilitiesSyncGuard.shouldSkipSync(fingerprint, recordTamper, nowElapsed)) {
+                Log.d(TAG, "Skipping redundant ward capabilities sync (unchanged within cooldown)")
+                return@withLock Result.success(Unit)
+            }
             firestore.collection("policies").document(myUid)
                 .set(payload, SetOptions.merge())
                 .await()
+            if (isSupervised() && com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(appContext)) {
+                WardCapabilitiesSyncGuard.recordSynced(fingerprint, nowElapsed)
+            } else {
+                WardCapabilitiesSyncGuard.reset()
+            }
             Log.d(TAG, "Ward capabilities synced successfully at $now (recordTamper=$recordTamper)")
             Result.success(Unit)
         } catch (e: Exception) {

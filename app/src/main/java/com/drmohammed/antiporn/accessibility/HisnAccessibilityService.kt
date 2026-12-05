@@ -16,6 +16,7 @@ import com.drmohammed.antiporn.accessibility.core.AccessibilityCoreBootstrap
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
 import com.drmohammed.antiporn.accessibility.core.StandaloneVisionAiDelegate
 import com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
@@ -76,7 +77,10 @@ class HisnAccessibilityService : AccessibilityService() {
         val policy = policyRepo?.getCurrentPolicy() ?: DevicePolicyBundle.defaultPolicy()
         val isInitialPolicyLoaded = policyRepo?.isInitialPolicyLoaded == true
 
-        if (isInitialPolicyLoaded && !AccessibilityPolicyCoordinator.isAccessibilityRequired(policy)) {
+        if (isInitialPolicyLoaded &&
+            !AccessibilityPolicyCoordinator.isAccessibilityRequired(policy) &&
+            !AccessibilityActivationGate.isWithinDirectEnableGraceWindow()
+        ) {
             Timber.tag(TAG).i("HisnAccessibilityService connected but not required by policy; disabling self cleanly")
             AccessibilitySelfActivator.markIntentionalDisable()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -116,11 +120,13 @@ class HisnAccessibilityService : AccessibilityService() {
         syncStandaloneAiState(policy.isScreenAiEnabledGlobally)
 
         // مزامنة قدرات الجهاز بعد اتصال الخدمة
-        AccessibilityPolicyCoordinator.notifyCapabilitiesChanged(applicationContext, recordTamper = false)
+        val safeAppContext = applicationContext ?: this
+        AccessibilityPolicyCoordinator.notifyCapabilitiesChanged(safeAppContext, recordTamper = false)
+        AccessibilityPolicyCoordinator.cancelStaleManualActivationNotifications(safeAppContext)
 
         Timber.tag(TAG).i("HisnAccessibilityService connected to Android Framework (Instant 0ms Engine Active)")
         com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordA11y(
-            context = applicationContext,
+            context = safeAppContext,
             action = "SERVICE_CONNECTED",
             isSuccess = true,
             details = "Instant 0ms Engine Active"

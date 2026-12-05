@@ -138,12 +138,14 @@ open class AccountabilityViewModel(
 
     private fun observeCloudSyncFlow() {
         viewModelScope.launch(mainDispatcher) {
+            var lastObservedEnabled: Boolean? = null
             com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabledFlow.collect { enabled ->
                 _uiState.update { it.copy(isCloudSyncEnabled = enabled) }
-                if (enabled) {
+                if (enabled && lastObservedEnabled == false) {
                     loadPartners()
                     loadPendingApprovals()
                 }
+                lastObservedEnabled = enabled
             }
         }
     }
@@ -466,6 +468,7 @@ open class AccountabilityViewModel(
                             val snap = firestore.collection("policies").document(wardId)
                                 .collection("approvals")
                                 .whereEqualTo("status", "PENDING")
+                                .limit(50)
                                 .get()
                                 .await()
                             snap.size()

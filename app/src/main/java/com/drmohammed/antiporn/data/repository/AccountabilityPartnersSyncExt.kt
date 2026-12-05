@@ -100,7 +100,7 @@ internal suspend fun AccountabilityRepository.syncPartnersFromCloudInternal(): R
 
             val tombstonedWards = getTombstonedTeardownWards()
             val partnersColl = firestore.collection("users").document(myUid).collection("partners")
-            val cloudPartnersSnapshot = partnersColl.get().await()
+            val cloudPartnersSnapshot = partnersColl.limit(50).get().await()
             val cloudPartnerKeys = mutableSetOf<Pair<String, String>>()
             val writtenCanonicalDocIds = mutableSetOf<String>()
 
@@ -268,6 +268,7 @@ internal suspend fun AccountabilityRepository.syncPartnersFromCloudInternal(): R
             try {
                 val supervisedWardsQuery = firestore.collection("policies")
                     .whereEqualTo("guardianUid", myUid)
+                    .limit(50)
                     .get()
                     .await()
                 for (wardDoc in supervisedWardsQuery.documents) {

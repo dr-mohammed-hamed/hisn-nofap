@@ -264,4 +264,65 @@ class AccessibilityDriftWatcherTest {
         assertTrue(invokeEvaluate(watcher, enableResult = true, onEnable = { enableCalls++ }))
         assertEquals(2, enableCalls)
     }
+
+    @Test
+    fun evaluateAndHeal_returnsTrueCleanly_whenNotificationManagerIsNull() {
+        val nullNotificationContext: Context = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun getSystemService(name: String): Any? = null
+        }
+        val watcher = AccessibilityDriftWatcher(isActiveGeneration = { true }, clockMs = { 10_000L })
+
+        val healed = watcher.evaluateAndHeal(
+            appContext = nullNotificationContext,
+            isTeardownInProgress = { false },
+            isIntentionalDisableActive = { false },
+            isCloaked = { false },
+            isAccessibilityRequired = { true },
+            isServiceEnabledInSettings = { false },
+            canWriteSecureSettings = { true },
+            enableSilently = { true },
+            recordA11y = { _, _, _, _ -> }
+        )
+
+        assertTrue(healed)
+    }
+
+    @Test
+    fun evaluateAndHeal_cancelsStaleNotifications_onlyWhenHealSucceeds() {
+        val watcher = AccessibilityDriftWatcher(isActiveGeneration = { true }, clockMs = { 10_000L })
+        var cancelCalls = 0
+
+        val failedHeal = watcher.evaluateAndHeal(
+            appContext = dummyContext,
+            isTeardownInProgress = { false },
+            isIntentionalDisableActive = { false },
+            isCloaked = { false },
+            isAccessibilityRequired = { true },
+            isServiceEnabledInSettings = { false },
+            canWriteSecureSettings = { true },
+            enableSilently = { false },
+            cancelStaleNotifications = { cancelCalls++ },
+            recordA11y = { _, _, _, _ -> }
+        )
+        assertFalse(failedHeal)
+        assertEquals(0, cancelCalls)
+
+        val watcher2 = AccessibilityDriftWatcher(isActiveGeneration = { true }, clockMs = { 20_000L })
+        val succeededHeal = watcher2.evaluateAndHeal(
+            appContext = dummyContext,
+            isTeardownInProgress = { false },
+            isIntentionalDisableActive = { false },
+            isCloaked = { false },
+            isAccessibilityRequired = { true },
+            isServiceEnabledInSettings = { false },
+            canWriteSecureSettings = { true },
+            enableSilently = { true },
+            cancelStaleNotifications = { cancelCalls++ },
+            recordA11y = { _, _, _, _ -> }
+        )
+        assertTrue(succeededHeal)
+        assertEquals(1, cancelCalls)
+    }
 }

@@ -163,7 +163,13 @@ open class AccountabilityRepository(
             val secret = bytes.joinToString("") { "%02x".format(it) }
             val expiresAt = TrustedTimeProvider.currentTimeMillis(appContext) + 5 * 60 * 1000L
             firestore.collection("uid_migration_tokens").document(oldUid)
-                .set(mapOf("secret" to secret, "expiresAt" to expiresAt))
+                .set(
+                    mapOf(
+                        "secret" to secret,
+                        "expiresAt" to expiresAt,
+                        "ttlExpireAt" to com.google.firebase.Timestamp(java.util.Date(expiresAt))
+                    )
+                )
                 .await()
             prefs.edit()
                 .putString(KEY_PENDING_MIGRATION_OLD_UID, oldUid)
@@ -288,7 +294,8 @@ open class AccountabilityRepository(
                         "used" to false,
                         "policyVersion" to currentLocalPolicy.version,
                         "createdAt" to now,
-                        "expiresAt" to expiresAt
+                        "expiresAt" to expiresAt,
+                        "ttlExpireAt" to com.google.firebase.Timestamp(java.util.Date(expiresAt))
                     )
 
                     firestore.collection("pairings").document(currentCode).set(pairingDoc).await()

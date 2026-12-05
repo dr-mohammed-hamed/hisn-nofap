@@ -130,6 +130,11 @@ object CloudSyncManager {
                 } catch (_: Throwable) {
                     // JVM test fallback
                 }
+                try {
+                    com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator.getInstance(appCtx).stopSupervising()
+                } catch (t: Throwable) {
+                    safeLog(Log.WARN, "Could not stop GuardianSupervisionCoordinator: ${t.message}")
+                }
             }
         } catch (t: Throwable) {
             safeLog(Log.WARN, "Error updating isCloudSyncEnabled in SharedPreferences: ${t.message}")
@@ -224,7 +229,12 @@ object CloudSyncManager {
                     }
 
                     // (b) Check if user is a guardian for any ward
-                    val partnersSnapshot = firestore.collection("users").document(uid).collection("partners").get().await()
+                    val partnersSnapshot = firestore.collection("users")
+                        .document(uid)
+                        .collection("partners")
+                        .limit(1)
+                        .get()
+                        .await()
                     val hasCloudPartners = !partnersSnapshot.isEmpty
                     if (hasCloudPartners) {
                         safeLog(Log.INFO, "Migration: Verified guardian/partner relationships in cloud for UID $uid. Confirming isCloudSyncEnabled=true.")

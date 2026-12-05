@@ -189,6 +189,8 @@ class GuardianSupervisionCoordinator(
             val firestore = firestoreProvider()
             val registration = firestore.collection("policies").document(wardUid)
                 .collection("approvals")
+                .orderBy("requestedAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                .limit(200)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
                         Log.w(TAG, "Error in approvals snapshot listener for ward $maskedUid: ${error.message}")

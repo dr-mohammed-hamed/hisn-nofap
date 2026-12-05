@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -114,23 +115,42 @@ class AntiPornFirebaseMessagingService : FirebaseMessagingService() {
     }
 
     private suspend fun uploadFcmToken(token: String) {
-        try {
-            val uid = FirebaseAuth.getInstance().currentUser?.uid
-                ?: AccountabilityRepository.getInstance(applicationContext).getCachedUid()
-            FirebaseFirestore.getInstance().collection("users").document(uid)
-                .set(
-                    mapOf("fcmToken" to token, "tokenUpdatedAt" to System.currentTimeMillis()),
-                    SetOptions.merge()
-                ).await()
-            Log.i(TAG, "Updated FCM token in Firestore for UID $uid")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error updating FCM token in Firestore", e)
+        tokenUploadMutex.withLock {
+            try {
+                if (!com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(applicationContext)) {
+                    Log.d(TAG, "Cloud sync is disabled; skipping FCM token upload (token persisted locally)")
+                    return@withLock
+                }
+                val uid = FirebaseAuth.getInstance().currentUser?.uid
+                if (uid.isNullOrBlank()) {
+                    Log.d(TAG, "No authenticated Firebase user; deferring FCM token upload until sign-in")
+                    return@withLock
+                }
+                val maskedUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(uid)
+                val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val currentPairKey = "$uid:$token"
+                if (prefs.getString(KEY_LAST_SYNCED_TOKEN_UID, null) == currentPairKey) {
+                    Log.d(TAG, "FCM token already synced for UID $maskedUid; skipping redundant write")
+                    return@withLock
+                }
+                FirebaseFirestore.getInstance().collection("users").document(uid)
+                    .set(
+                        mapOf("fcmToken" to token, "tokenUpdatedAt" to System.currentTimeMillis()),
+                        SetOptions.merge()
+                    ).await()
+                prefs.edit().putString(KEY_LAST_SYNCED_TOKEN_UID, currentPairKey).apply()
+                Log.i(TAG, "Updated FCM token in Firestore for UID $maskedUid")
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.e(TAG, "Error updating FCM token in Firestore", e)
+            }
         }
     }
 
     companion object {
         private const val TAG = "AntiPorn_FCM"
         private val fcmScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        private val tokenUploadMutex = kotlinx.coroutines.sync.Mutex()
         const val PREFS_NAME = "antiporn_fcm_prefs"
         const val KEY_FCM_TOKEN = "key_fcm_token"
         const val KEY_LAST_SYNCED_TOKEN_UID = "key_last_synced_token_uid"
@@ -153,6 +173,10 @@ class AntiPornFirebaseMessagingService : FirebaseMessagingService() {
         fun syncPersistedToken(context: Context, uid: String) {
             val token = getPersistedToken(context) ?: return
             val appContext = context.applicationContext
+            if (!com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(appContext)) {
+                return
+            }
+            val maskedUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(uid)
             val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val currentPairKey = "$uid:$token"
             if (prefs.getString(KEY_LAST_SYNCED_TOKEN_UID, null) == currentPairKey) {
@@ -160,16 +184,25 @@ class AntiPornFirebaseMessagingService : FirebaseMessagingService() {
                 return
             }
             fcmScope.launch {
-                try {
-                    FirebaseFirestore.getInstance().collection("users").document(uid)
-                        .set(
-                            mapOf("fcmToken" to token, "tokenUpdatedAt" to System.currentTimeMillis()),
-                            SetOptions.merge()
-                        ).await()
-                    prefs.edit().putString(KEY_LAST_SYNCED_TOKEN_UID, currentPairKey).apply()
-                    Log.i(TAG, "Uploaded persisted FCM token to Firestore for UID $uid")
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error uploading persisted FCM token to Firestore", e)
+                tokenUploadMutex.withLock {
+                    try {
+                        if (!com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(appContext)) {
+                            return@withLock
+                        }
+                        if (prefs.getString(KEY_LAST_SYNCED_TOKEN_UID, null) == currentPairKey) {
+                            return@withLock
+                        }
+                        FirebaseFirestore.getInstance().collection("users").document(uid)
+                            .set(
+                                mapOf("fcmToken" to token, "tokenUpdatedAt" to System.currentTimeMillis()),
+                                SetOptions.merge()
+                            ).await()
+                        prefs.edit().putString(KEY_LAST_SYNCED_TOKEN_UID, currentPairKey).apply()
+                        Log.i(TAG, "Uploaded persisted FCM token to Firestore for UID $maskedUid")
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        Log.e(TAG, "Error uploading persisted FCM token to Firestore", e)
+                    }
                 }
             }
         }

@@ -157,8 +157,7 @@ class GuardianControlActivity : AppCompatActivity() {
             activity = this,
             layoutLiveSyncBadge = layoutLiveSyncBadge,
             ivLiveSyncIcon = ivLiveSyncIcon,
-            tvLiveSyncText = tvLiveSyncText,
-            wardIdProvider = { viewModel.uiState.value.wardId }
+            tvLiveSyncText = tvLiveSyncText
         )
 
         cardOfflineBanner = findViewById(R.id.cardOfflineBanner)
@@ -194,7 +193,11 @@ class GuardianControlActivity : AppCompatActivity() {
             layoutPendingApps = layoutPendingApps,
             tvNoPendingApps = tvNoPendingApps,
             wardIdProvider = { viewModel.uiState.value.wardId },
-            onReloadRequested = { approvalsViewBinder.loadPendingApprovals() }
+            onReloadRequested = {
+                if (!approvalsViewBinder.isListening()) {
+                    approvalsViewBinder.loadPendingApprovals()
+                }
+            }
         )
 
         policyTilesViewBinder = GuardianPolicyTilesViewBinder(

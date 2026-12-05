@@ -125,6 +125,8 @@ class GuardianApprovalsHubViewModel(
     private val firestoreListeners = mutableListOf<ListenerRegistration>()
     private val approvalsLock = Any()
     private var isInitialized = false
+    @Volatile
+    private var isCleared = false
     private var loadWardsJob: Job? = null
 
     fun initialize(targetWardId: String?, targetPackage: String?, forceReset: Boolean = false) {
@@ -222,6 +224,7 @@ class GuardianApprovalsHubViewModel(
 
     private fun attachFirestoreListeners(wards: List<PartnerEntity>) {
         detachFirestoreListeners()
+        if (isCleared) return
         val firestore = FirebaseFirestore.getInstance()
         val app = getApplication<Application>()
         val remainingWards = java.util.Collections.synchronizedSet(wards.map { it.id }.toMutableSet())
@@ -233,12 +236,16 @@ class GuardianApprovalsHubViewModel(
         }
 
         for (ward in wards) {
+            if (isCleared) break
             val wardId = ward.id
             val wardDisplayName = ward.displayName
             try {
                 val listener = firestore.collection("policies").document(wardId)
                     .collection("approvals")
+                    .orderBy("requestedAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                    .limit(200)
                     .addSnapshotListener { snapshot, error ->
+                        if (isCleared) return@addSnapshotListener
                         if (error != null) {
                             Timber.tag(TAG).w(error, "Error in approvals listener for ward %s", wardId)
                             markWardResponded(wardId)
@@ -251,6 +258,7 @@ class GuardianApprovalsHubViewModel(
 
                         workScope.launch(defaultDispatcher) {
                             try {
+                                if (isCleared) return@launch
                                 val currentState = _uiState.value
                                 val itemsForWard = mutableListOf<WardApprovalModel>()
                                 for (doc in snapshot.documents) {
@@ -292,7 +300,11 @@ class GuardianApprovalsHubViewModel(
                         }
                     }
                 synchronized(firestoreListeners) {
-                    firestoreListeners.add(listener)
+                    if (isCleared) {
+                        listener.remove()
+                    } else {
+                        firestoreListeners.add(listener)
+                    }
                 }
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Failed attaching approvals listener for %s", wardId)
@@ -391,7 +403,11 @@ class GuardianApprovalsHubViewModel(
     @VisibleForTesting
     internal fun addListenerForTesting(registration: ListenerRegistration) {
         synchronized(firestoreListeners) {
-            firestoreListeners.add(registration)
+            if (isCleared) {
+                registration.remove()
+            } else {
+                firestoreListeners.add(registration)
+            }
         }
     }
 
@@ -405,6 +421,7 @@ class GuardianApprovalsHubViewModel(
     }
 
     public override fun onCleared() {
+        isCleared = true
         loadWardsJob?.cancel()
         loadWardsJob = null
         detachFirestoreListeners()
