@@ -60,6 +60,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private var isDualAppsAllowed = true
     private var isGalaxyStoreVisible = false
     private var isBackgroundKeepAliveEnabled = false
+    private var isTetheringBlocked = false
     private var selectedTimeZoneId = CurfewConfig.DEFAULT_TIMEZONE_ID
 
     private lateinit var toolbar: MaterialToolbar
@@ -79,11 +80,13 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var btnKspAction: MaterialButton
     private lateinit var tvKspRemoteNote: TextView
     private lateinit var switchBackgroundKeepAlive: MaterialSwitch
+    private lateinit var switchBlockTethering: MaterialSwitch
     private lateinit var tvBackgroundKeepAliveOemHint: TextView
     private lateinit var btnSaveOtherSettingsChanges: MaterialButton
 
     private var isSaving = false
     private var kspExplanationDialog: AlertDialog? = null
+    private var tetheringConfirmDialog: AlertDialog? = null
     private var isDangerZoneBusy = false
     private var isProgrammaticUpdate = false
     private var lastAutoDetectClickTime = 0L
@@ -202,6 +205,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         outState.putBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
         outState.putBoolean(STATE_GALAXY_STORE_VISIBLE, isGalaxyStoreVisible)
         outState.putBoolean(STATE_BACKGROUND_KEEP_ALIVE, isBackgroundKeepAliveEnabled)
+        outState.putBoolean(STATE_TETHERING_BLOCKED, isTetheringBlocked)
         outState.putString(STATE_TIMEZONE_ID, selectedTimeZoneId)
     }
 
@@ -211,6 +215,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         isDualAppsAllowed = state.getBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
         isGalaxyStoreVisible = state.getBoolean(STATE_GALAXY_STORE_VISIBLE, isGalaxyStoreVisible)
         isBackgroundKeepAliveEnabled = state.getBoolean(STATE_BACKGROUND_KEEP_ALIVE, isBackgroundKeepAliveEnabled)
+        isTetheringBlocked = state.getBoolean(STATE_TETHERING_BLOCKED, isTetheringBlocked)
         selectedTimeZoneId = state.getString(STATE_TIMEZONE_ID, selectedTimeZoneId).ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
         applyDraftToViews()
     }
@@ -278,6 +283,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         btnAutoDetectTimezone = findViewById(R.id.btnAutoDetectTimezone)
         btnResetToMakkah = findViewById(R.id.btnResetToMakkah)
         switchAllowAppsDataClearing = findViewById<MaterialSwitch>(R.id.switchAllowAppsDataClearing).apply { isSaveEnabled = false }
+        switchBlockTethering = findViewById<MaterialSwitch>(R.id.switchBlockTethering).apply { isSaveEnabled = false }
         cardAllowDualApps = findViewById(R.id.cardAllowDualApps)
         switchAllowDualApps = findViewById<MaterialSwitch>(R.id.switchAllowDualApps).apply { isSaveEnabled = false }
         cardAllowDualApps.visibility = if (shouldShowDualAppsToggle()) View.VISIBLE else View.GONE
@@ -323,6 +329,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         isDualAppsAllowed = initialPolicy.isDualAppsAllowed
         isGalaxyStoreVisible = initialPolicy.isGalaxyStoreVisible
         isBackgroundKeepAliveEnabled = initialPolicy.isBackgroundKeepAliveEnabled
+        isTetheringBlocked = initialPolicy.isTetheringBlocked
         selectedTimeZoneId = initialPolicy.timeZoneId.ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
         applyDraftToViews()
     }
@@ -334,6 +341,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchAllowDualApps.isChecked = isDualAppsAllowed
         switchShowGalaxyStore.isChecked = isGalaxyStoreVisible
         switchBackgroundKeepAlive.isChecked = isBackgroundKeepAliveEnabled
+        switchBlockTethering.isChecked = isTetheringBlocked
         updateBackgroundKeepAliveOemHint()
         updateTimezoneViews()
         updateKspStatusViews()
@@ -351,6 +359,16 @@ class OtherSettingsActivity : AppCompatActivity() {
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
             isClearAppDataAllowed = isChecked
             updateSaveButtonState()
+        }
+
+        switchBlockTethering.setOnCheckedChangeListener { _, isChecked ->
+            if (isProgrammaticUpdate) return@setOnCheckedChangeListener
+            if (isChecked && !isTetheringBlocked) {
+                showBlockTetheringConfirmDialog()
+            } else {
+                isTetheringBlocked = isChecked
+                updateSaveButtonState()
+            }
         }
 
         switchAllowDualApps.setOnCheckedChangeListener { _, isChecked ->
@@ -472,6 +490,34 @@ class OtherSettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showBlockTetheringConfirmDialog() {
+        if (isFinishing || isDestroyed || tetheringConfirmDialog?.isShowing == true) return
+        val revertSwitch = {
+            isProgrammaticUpdate = true
+            switchBlockTethering.isChecked = false
+            isProgrammaticUpdate = false
+            isTetheringBlocked = false
+            updateSaveButtonState()
+        }
+        tetheringConfirmDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.dialog_block_tethering_confirm_title)
+            .setMessage(R.string.dialog_block_tethering_confirm_msg)
+            .setPositiveButton(R.string.btn_confirm_block_tethering) { _, _ ->
+                isProgrammaticUpdate = true
+                switchBlockTethering.isChecked = true
+                isProgrammaticUpdate = false
+                isTetheringBlocked = true
+                updateSaveButtonState()
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                revertSwitch()
+            }
+            .setOnCancelListener {
+                revertSwitch()
+            }
+            .show()
+    }
+
     private fun updateKspStatusViews() {
         if (!isGalaxyStoreVisible) {
             layoutKspStatusSection.visibility = View.GONE
@@ -525,6 +571,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                 isDualAppsAllowed != initialPolicy.isDualAppsAllowed ||
                 isGalaxyStoreVisible != initialPolicy.isGalaxyStoreVisible ||
                 isBackgroundKeepAliveEnabled != initialPolicy.isBackgroundKeepAliveEnabled ||
+                isTetheringBlocked != initialPolicy.isTetheringBlocked ||
                 selectedTimeZoneId != initialPolicy.timeZoneId
     }
 
@@ -535,6 +582,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchAllowDualApps.isEnabled = switchesEnabled
         switchShowGalaxyStore.isEnabled = switchesEnabled
         switchBackgroundKeepAlive.isEnabled = switchesEnabled
+        switchBlockTethering.isEnabled = switchesEnabled
         val dirty = hasUnsavedChanges()
         val canSave = dirty && switchesEnabled
         btnSaveOtherSettingsChanges.isEnabled = canSave
@@ -553,6 +601,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         val draftDualAppsAllowed = isDualAppsAllowed
         val draftGalaxyStoreVisible = isGalaxyStoreVisible
         val draftBackgroundKeepAlive = isBackgroundKeepAliveEnabled
+        val draftTetheringBlocked = isTetheringBlocked
         val draftTimeZoneId = selectedTimeZoneId
         val app = applicationContext
         val policyRepo = PolicyRepository.getInstance(app)
@@ -578,6 +627,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                                     isDualAppsAllowed = draftDualAppsAllowed,
                                     isGalaxyStoreVisible = draftGalaxyStoreVisible,
                                     isBackgroundKeepAliveEnabled = draftBackgroundKeepAlive,
+                                    isTetheringBlocked = draftTetheringBlocked,
                                     timeZoneId = draftTimeZoneId,
                                     version = latest.version + 1,
                                     updatedAt = TrustedTimeProvider.currentTimeMillis(app)
@@ -592,6 +642,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                                 isDualAppsAllowed = draftDualAppsAllowed,
                                 isGalaxyStoreVisible = draftGalaxyStoreVisible,
                                 isBackgroundKeepAliveEnabled = draftBackgroundKeepAlive,
+                                isTetheringBlocked = draftTetheringBlocked,
                                 timeZoneId = draftTimeZoneId
                             )
                         }?.also {
@@ -661,6 +712,8 @@ class OtherSettingsActivity : AppCompatActivity() {
     override fun onDestroy() {
         kspExplanationDialog?.dismiss()
         kspExplanationDialog = null
+        tetheringConfirmDialog?.dismiss()
+        tetheringConfirmDialog = null
         teardownUiHelper.dismiss()
         super.onDestroy()
     }
@@ -683,6 +736,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         private const val STATE_DUAL_APPS_ALLOWED = "state_dual_apps_allowed"
         private const val STATE_GALAXY_STORE_VISIBLE = "state_galaxy_store_visible"
         private const val STATE_BACKGROUND_KEEP_ALIVE = "state_background_keep_alive"
+        private const val STATE_TETHERING_BLOCKED = "state_tethering_blocked"
         private const val STATE_TIMEZONE_ID = "state_timezone_id"
     }
 }

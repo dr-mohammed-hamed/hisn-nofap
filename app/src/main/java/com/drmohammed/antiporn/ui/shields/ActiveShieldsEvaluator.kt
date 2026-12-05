@@ -215,6 +215,24 @@ object ActiveShieldsEvaluator {
             )
         }
 
+        // 10. Hotspot & Internet Tethering Block Shield (درع حظر نقطة الاتصال)
+        val isTetheringRestricted = if (policy?.isTetheringBlocked == true) {
+            com.drmohammed.antiporn.shields.TetheringRestrictionHelper.isActivelyRestricted(appContext)
+        } else {
+            false
+        }
+        if (shouldIncludeTetheringShield(policy, isTetheringRestricted)) {
+            activeList.add(
+                ActiveShieldInfo(
+                    id = "tethering_block",
+                    title = context.getString(R.string.shield_active_tethering_title),
+                    description = context.getString(R.string.shield_active_tethering_desc),
+                    iconRes = R.drawable.ic_wifi_tethering,
+                    badgeText = badgeText
+                )
+            )
+        }
+
         return activeList
     }
 
@@ -234,6 +252,11 @@ object ActiveShieldsEvaluator {
         policy: DevicePolicyBundle?,
         isA11yActive: Boolean
     ): Boolean = policy?.wordShieldConfig?.isEffectivelyActive() == true && isA11yActive
+
+    internal fun shouldIncludeTetheringShield(
+        policy: DevicePolicyBundle?,
+        isTetheringRestricted: Boolean
+    ): Boolean = (policy?.isTetheringBlocked == true) && isTetheringRestricted
 
     /**
      * Determines whether the given host is an exact known adult-filtering DNS preset.

@@ -166,6 +166,20 @@ object SystemTamperShield : ProtectionShield {
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed reconciling Xiaomi Dual Apps policy: ${e.message}", e)
                 }
+
+                // 4.4 Hotspot & Internet Tethering restriction policy (skip until initial policy is loaded to avoid cold-start clear)
+                try {
+                    val policyRepo = PolicyRepository.getInstance(context.applicationContext)
+                    if (policyRepo.isInitialPolicyLoaded) {
+                        TetheringRestrictionHelper.applyBlocking(
+                            dpm,
+                            admin,
+                            policyRepo.getCurrentPolicy().isTetheringBlocked
+                        )
+                    }
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed to query isTetheringBlocked policy")
+                }
             }
 
             // 5. Block Date & Time tampering (Requires DO and isDateTimeLocked policy enabled by supervisor)
@@ -360,6 +374,12 @@ object SystemTamperShield : ProtectionShield {
                 Log.w(TAG, "Failed to query isDualAppsAllowed policy during evaluation: ${e.message}", e)
                 true
             }
+            val isTetheringBlocked = try {
+                PolicyRepository.getInstance(context.applicationContext).getCurrentPolicy().isTetheringBlocked
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed to query isTetheringBlocked policy during evaluation")
+                false
+            }
             val isAppsControlBlocked = restrictions?.getBoolean(UserManager.DISALLOW_APPS_CONTROL, false) ?: false
 
             val isDo = dpm.isDeviceOwnerApp(context.packageName)
@@ -386,8 +406,13 @@ object SystemTamperShield : ProtectionShield {
             }
 
             val isAppsControlCompliant = if (isClearAppDataAllowed) !isAppsControlBlocked else isAppsControlBlocked
+            val isTetheringCompliant = if (isDo) {
+                TetheringRestrictionHelper.isCompliant(restrictions, isTetheringBlocked)
+            } else {
+                true
+            }
             val isFullyProtected = if (isDo) {
-                val baseProtected = isSafeBootBlocked && isFactoryResetBlocked && isAddUserBlocked && isAddManagedProfileBlocked && isAddCloneProfileBlocked && isAddPrivateProfileBlocked && isUninstallBlocked && isClearDataBlocked && isAppsControlCompliant && isDualAppsCompliant
+                val baseProtected = isSafeBootBlocked && isFactoryResetBlocked && isAddUserBlocked && isAddManagedProfileBlocked && isAddCloneProfileBlocked && isAddPrivateProfileBlocked && isUninstallBlocked && isClearDataBlocked && isAppsControlCompliant && isDualAppsCompliant && isTetheringCompliant
                 if (isDateTimeLocked) {
                     baseProtected && isDateTimeBlocked && isTargetTz
                 } else {

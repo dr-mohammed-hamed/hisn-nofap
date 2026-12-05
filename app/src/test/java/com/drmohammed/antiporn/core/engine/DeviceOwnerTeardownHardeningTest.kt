@@ -138,6 +138,7 @@ class DeviceOwnerTeardownHardeningTest {
         val lockedPolicy = DevicePolicyBundle.defaultPolicy().copy(
             isCurfewEnabled = true,
             isDateTimeLocked = true,
+            isTetheringBlocked = true,
             isSupervised = true,
             guardianUid = "g1",
             guardianName = "Abu",
@@ -153,6 +154,7 @@ class DeviceOwnerTeardownHardeningTest {
 
         assertFalse(cleaned.isCurfewEnabled)
         assertFalse(cleaned.isDateTimeLocked)
+        assertFalse(cleaned.isTetheringBlocked)
         assertFalse(cleaned.isSupervised)
         assertNull(cleaned.guardianUid)
         assertNull(cleaned.guardianName)

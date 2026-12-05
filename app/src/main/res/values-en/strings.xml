@@ -427,6 +427,8 @@
     <string name="shield_active_freeze_desc">Instant freezing and restriction of any new install until supervisor approval.</string>
     <string name="shield_active_vpn_title">VPN Restriction Shield</string>
     <string name="shield_active_vpn_desc">Prevents establishing or configuring bypass VPN connections.</string>
+    <string name="shield_active_tethering_title">Hotspot &amp; Tethering Block Shield</string>
+    <string name="shield_active_tethering_desc">Mobile Hotspot and internet tethering via Wi-Fi, USB, or Bluetooth are completely blocked by Device Owner.</string>
 
     <!-- Dedicated Nap Card -->
     <string name="card_nap_title">Temporary Nap Mode</string>
@@ -1090,6 +1092,11 @@
     <string name="switch_background_keep_alive">Keep App Running in Background</string>
     <string name="desc_background_keep_alive">Recommended if you notice Hisn services stopping on their own in the background. Keeps a persistent silent notification to prevent OS background kills and requests battery optimization exemption.</string>
     <string name="desc_background_keep_alive_oem_hint">OEM note (Xiaomi/MIUI &amp; similar): if the system still stops Hisn in the background, enable Autostart and set the app battery saver mode to "No restrictions".</string>
+    <string name="switch_block_tethering">Block Hotspot &amp; Internet Sharing</string>
+    <string name="desc_block_tethering">Completely disables Mobile Hotspot and sharing internet to other devices via Wi-Fi, USB, or Bluetooth using Device Owner.</string>
+    <string name="dialog_block_tethering_confirm_title">Disable Hotspot &amp; Tethering?</string>
+    <string name="dialog_block_tethering_confirm_msg">Enabling this option will completely disable Mobile Hotspot and prevent sharing internet with other devices via Wi-Fi, USB, or Bluetooth until you turn it off.\n\nDo you want to continue?</string>
+    <string name="btn_confirm_block_tethering">Yes, Disable Hotspot</string>
     <string name="dialog_galaxy_store_ksp_title">Important Note About Galaxy Store</string>
     <string name="dialog_galaxy_store_ksp_msg">Starting with Android 16 (One UI 8.5), Samsung automatically hides and blocks Galaxy Store on Device Owner managed devices. For this option to work and show the store again, you must download the free Knox Service Plugin app from Google Play on the Samsung phone.</string>
     <string name="btn_understand_and_enable">Got it / Enable</string>

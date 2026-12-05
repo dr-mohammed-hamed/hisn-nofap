@@ -555,6 +555,10 @@ internal class PolicyEnforcementHandler(
             appContext,
             bundle.isGalaxyStoreVisible
         )
+        com.drmohammed.antiporn.shields.TetheringRestrictionHelper.reconcileAsync(
+            appContext,
+            bundle.isTetheringBlocked
+        )
     }
 
     private suspend fun queryApprovalsSafely(

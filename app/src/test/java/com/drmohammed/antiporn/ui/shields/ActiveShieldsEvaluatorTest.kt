@@ -61,4 +61,15 @@ class ActiveShieldsEvaluatorTest {
             ActiveShieldsEvaluator.shouldIncludeCurfewShield(enabledPolicy, pendingStatus)
         )
     }
+
+    @Test
+    fun testShouldIncludeTetheringShield_respectsPolicyAndRestrictionState() {
+        val defaultPolicy = DevicePolicyBundle.defaultPolicy()
+        val enabledPolicy = defaultPolicy.copy(isTetheringBlocked = true)
+
+        assertFalse(ActiveShieldsEvaluator.shouldIncludeTetheringShield(null, isTetheringRestricted = true))
+        assertFalse(ActiveShieldsEvaluator.shouldIncludeTetheringShield(defaultPolicy, isTetheringRestricted = true))
+        assertFalse(ActiveShieldsEvaluator.shouldIncludeTetheringShield(enabledPolicy, isTetheringRestricted = false))
+        assertTrue(ActiveShieldsEvaluator.shouldIncludeTetheringShield(enabledPolicy, isTetheringRestricted = true))
+    }
 }

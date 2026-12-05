@@ -296,7 +296,8 @@ internal object DeviceOwnerUnwindHelper {
             UserManager.DISALLOW_UNINSTALL_APPS,
             UserManager.DISALLOW_MODIFY_ACCOUNTS,
             UserManager.DISALLOW_NETWORK_RESET,
-            UserManager.DISALLOW_CONFIG_VPN
+            UserManager.DISALLOW_CONFIG_VPN,
+            UserManager.DISALLOW_CONFIG_TETHERING
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             @Suppress("DEPRECATION")
@@ -308,6 +309,9 @@ internal object DeviceOwnerUnwindHelper {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             staticFallback.add(UserManager.DISALLOW_CONFIG_PRIVATE_DNS)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            staticFallback.add(UserManager.DISALLOW_WIFI_TETHERING)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             staticFallback.add(SystemTamperShield.DISALLOW_ADD_CLONE_PROFILE)

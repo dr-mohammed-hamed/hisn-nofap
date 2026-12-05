@@ -268,6 +268,7 @@ service cloud.firestore {
               request.resource.data.get('isDualAppsAllowed', true) == resource.data.get('isDualAppsAllowed', true) &&
               request.resource.data.get('isGalaxyStoreVisible', false) == resource.data.get('isGalaxyStoreVisible', false) &&
               request.resource.data.get('isBackgroundKeepAliveEnabled', false) == resource.data.get('isBackgroundKeepAliveEnabled', false) &&
+              request.resource.data.get('isTetheringBlocked', false) == resource.data.get('isTetheringBlocked', false) &&
               request.resource.data.get('isInstantInternetKillEnabled', false) == false
             )
           ) &&

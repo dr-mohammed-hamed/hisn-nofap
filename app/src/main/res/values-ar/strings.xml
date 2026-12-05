@@ -970,6 +970,8 @@
     <string name="shield_active_freeze_desc">تجميد وحظر فوري لأي تطبيق يتم تثبيته حتى مراجعته والموافقة عليه.</string>
     <string name="shield_active_vpn_title">درع حظر شبكات الـ VPN</string>
     <string name="shield_active_vpn_desc">منع إنشاء أو تهيئة أي اتصال VPN لتجاوز منظومة الحظر المفروضة.</string>
+    <string name="shield_active_tethering_title">درع منع نقطة الاتصال ومشاركة الإنترنت</string>
+    <string name="shield_active_tethering_desc">ممنوع تشغيل نقطة الاتصال (Hotspot) أو مشاركة الإنترنت عبر Wi-Fi أو USB أو البلوتوث نهائياً بصلاحية مالك الجهاز.</string>
 
     <!-- Dedicated Nap Card -->
     <string name="card_nap_title">وضع القيلولة المؤقت</string>
@@ -1429,6 +1431,11 @@
     <string name="switch_background_keep_alive">استمرار التطبيق في الخلفية</string>
     <string name="desc_background_keep_alive">يُفضّل تفعيله إذا لاحظت أن خدمات تطبيق حصن تتوقف بمفردها في الخلفية. يُظهر إشعاراً صامتاً مستمراً لمنع النظام من إيقاف الحماية ويطلب استثناء تحسين البطارية.</string>
     <string name="desc_background_keep_alive_oem_hint">ملاحظة لأجهزة شاومي وغيرها: إذا استمر النظام بإيقاف التطبيق، يُنصح بتفعيل «التشغيل التلقائي» وضبط موفر البطارية للتطبيق على «بلا قيود».</string>
+    <string name="switch_block_tethering">منع نقطة الاتصال ومشاركة الإنترنت</string>
+    <string name="desc_block_tethering">إيقاف ومنع تشغيل نقطة الاتصال (Hotspot) ومشاركة الإنترنت للأجهزة الأخرى عبر Wi-Fi أو USB أو البلوتوث بالكامل بصلاحية مالك الجهاز.</string>
+    <string name="dialog_block_tethering_confirm_title">تأكيد منع نقطة الاتصال</string>
+    <string name="dialog_block_tethering_confirm_msg">سيؤدي تفعيل هذا الخيار إلى إيقاف وظيفة نقطة الاتصال (Hotspot) ومنع مشاركة الإنترنت مع أي جهاز آخر عبر Wi-Fi أو USB أو البلوتوث بشكل كامل حتى تقوم بإلغائه لاحقاً.\n\nهل تريد المتابعة؟</string>
+    <string name="btn_confirm_block_tethering">نعم، منع المشاركة</string>
     <string name="dialog_galaxy_store_ksp_title">توضيح مهم حول Galaxy Store</string>
     <string name="dialog_galaxy_store_ksp_msg">بدءاً من Android 16 (One UI 8.5)، تقوم سامسونج تلقائياً بإخفاء وحجب متجر Galaxy Store على الأجهزة المُدارة بوضع Device Owner. لكي يعمل هذا الخيار ويظهر المتجر مجدداً، يجب تنزيل تطبيق Knox Service Plugin المجاني من متجر Google Play على هاتف سامسونج.</string>
     <string name="btn_understand_and_enable">فهمت / تفعيل</string>

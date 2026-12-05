@@ -916,4 +916,19 @@ class DevicePolicyBundleTest {
         val fromJson = requireNotNull(DevicePolicyBundle.fromJsonOrNull(bundle.toJson()))
         assertTrue(fromJson.isBackgroundKeepAliveEnabled)
     }
+
+    @Test
+    fun testTetheringBlocked_roundtripAndDefaults() {
+        assertFalse(DevicePolicyBundle.defaultPolicy().isTetheringBlocked)
+        assertFalse(requireNotNull(DevicePolicyBundle.fromJsonOrNull("{}")).isTetheringBlocked)
+        assertFalse(DevicePolicyBundle.fromMap(emptyMap()).isTetheringBlocked)
+
+        val bundle = DevicePolicyBundle(isTetheringBlocked = true)
+        val map = bundle.toMap()
+        assertEquals(true, map["isTetheringBlocked"])
+        assertTrue(DevicePolicyBundle.fromMap(map).isTetheringBlocked)
+
+        val fromJson = requireNotNull(DevicePolicyBundle.fromJsonOrNull(bundle.toJson()))
+        assertTrue(fromJson.isTetheringBlocked)
+    }
 }

@@ -516,6 +516,11 @@ class SelfControlViewModel(
                     baseline.isBackgroundKeepAliveEnabled,
                     draft.isBackgroundKeepAliveEnabled
                 ),
+                isTetheringBlocked = pick(
+                    latest.isTetheringBlocked,
+                    baseline.isTetheringBlocked,
+                    draft.isTetheringBlocked
+                ),
                 timeZoneId = pick(latest.timeZoneId, baseline.timeZoneId, draft.timeZoneId),
                 waqfaConfig = pick(latest.waqfaConfig, baseline.waqfaConfig, draft.waqfaConfig),
                 pageShieldConfig = pick(latest.pageShieldConfig, baseline.pageShieldConfig, draft.pageShieldConfig),
