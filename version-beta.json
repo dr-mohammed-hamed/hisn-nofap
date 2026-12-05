@@ -1,12 +1,12 @@
 ﻿{
-    "versionCode":  47,
-    "versionName":  "1.99.5-beta.1",
+    "versionCode":  48,
+    "versionName":  "1.99.5-beta.2",
     "minSupportedVersion":  1,
     "apkFileName":  "antiporn-beta-v1.99.5-beta.1-b47.apk",
     "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.5-beta.1-b47.apk",
-    "fileSizeBytes":  30451322,
-    "sha256ApkHash":  "b94ba46dfeea716e1143e56ccb76eb61d9318eccbc151788c11f7e4a07e0785b",
+    "fileSizeBytes":  30455418,
+    "sha256ApkHash":  "3d14894038ecbf51fd8cab875d8be0167bd52db411188935f8fe78c11906e7b9",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.5-beta.1 (كود البناء 47): تحسين استقرار خدمة الخلفية (Keep-Alive FGS) وتسليم الحظر، وتحسين قياس الإشعارات.",
+    "releaseNotes":  "Guard Recents exclusion sync against remote Guardian policy saves",
     "releaseDate":  "2026-12-05"
 }
