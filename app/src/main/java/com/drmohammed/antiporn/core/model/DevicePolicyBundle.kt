@@ -38,7 +38,7 @@ data class DevicePolicyBundle(
     val isYouTubeRestrictedModeEnabled: Boolean = false,
     val isAdBlockingEnabled: Boolean = false,
     val isLocalVpnFallbackEnabled: Boolean = false,
-    val isTelegramWebBlocked: Boolean = true,
+    val isTelegramWebBlocked: Boolean = false,
     val isBlockExternalVpnEnabled: Boolean = true,
     val guardianUid: String? = null,
     val guardianName: String? = null,
@@ -359,7 +359,7 @@ data class DevicePolicyBundle(
             isYouTubeRestrictedModeEnabled = false,
             isAdBlockingEnabled = false,
             isLocalVpnFallbackEnabled = false,
-            isTelegramWebBlocked = true,
+            isTelegramWebBlocked = false,
             isBlockExternalVpnEnabled = true,
             lockNewInstallsUntilApproved = false,
             guardianUid = null,
@@ -430,7 +430,7 @@ data class DevicePolicyBundle(
             val ytRestricted = (map["isYouTubeRestrictedModeEnabled"] as? Boolean) ?: false
             val adBlocking = (map["isAdBlockingEnabled"] as? Boolean) ?: false
             val localVpnFallback = (map["isLocalVpnFallbackEnabled"] as? Boolean) ?: false
-            val tgBlocked = (map["isTelegramWebBlocked"] as? Boolean) ?: true
+            val tgBlocked = (map["isTelegramWebBlocked"] as? Boolean) ?: false
             val blockExternalVpn = (map["isBlockExternalVpnEnabled"] as? Boolean) ?: true
 
             val gUid = (map["guardianUid"] as? String)?.takeIf { it.isNotBlank() }
@@ -631,7 +631,7 @@ data class DevicePolicyBundle(
                 val ytRestricted = json.optBoolean("isYouTubeRestrictedModeEnabled", false)
                 val adBlocking = json.optBoolean("isAdBlockingEnabled", false)
                 val localVpnFallback = json.optBoolean("isLocalVpnFallbackEnabled", false)
-                val tgBlocked = json.optBoolean("isTelegramWebBlocked", true)
+                val tgBlocked = json.optBoolean("isTelegramWebBlocked", false)
                 val blockExternalVpn = json.optBoolean("isBlockExternalVpnEnabled", true)
                 val gUid = json.optNonBlankStringOrNull("guardianUid")
                 val gName = json.optNonBlankStringOrNull("guardianName")

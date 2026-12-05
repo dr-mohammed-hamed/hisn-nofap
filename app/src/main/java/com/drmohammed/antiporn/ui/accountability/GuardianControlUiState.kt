@@ -31,7 +31,7 @@ data class GuardianControlUiState(
     val lockNewInstallsUntilApproved: Boolean = false,
     val isDateTimeLocked: Boolean = false,
     val isYouTubeRestrictedModeEnabled: Boolean = false,
-    val isTelegramWebBlocked: Boolean = true,
+    val isTelegramWebBlocked: Boolean = false,
     val isScreenAiEnabledGlobally: Boolean = false,
     val dnsHost: String = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST,
     val version: Long = 0L,

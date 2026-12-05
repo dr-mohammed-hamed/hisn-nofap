@@ -37,7 +37,7 @@ data class WebFilterUiState(
     val dnsHost: String = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST,
     val isBlockExternalVpn: Boolean = true,
     val isIncognitoBlocked: Boolean = true,
-    val isTelegramWebBlocked: Boolean = true,
+    val isTelegramWebBlocked: Boolean = false,
     val isYouTubeRestricted: Boolean = false,
     val isWhitelistOnlyMode: Boolean = false,
     val blockedUrls: Set<String> = emptySet(),
