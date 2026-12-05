@@ -2152,6 +2152,11 @@
     <string name="guide_slide_content_desc">شريحة الدليل %1$d من %2$d</string>
     <string name="guide_slide_load_error">تعذر تحميل هذه الشريحة</string>
     <string name="guide_retry">إعادة المحاولة</string>
+    <string name="guide_finish">إنهاء</string>
+    <string name="guide_jump_to_slide_title">الانتقال إلى شريحة</string>
+    <string name="guide_slide_item_label">شريحة %1$d</string>
+    <string name="guide_counter_content_desc">الشريحة %1$d من %2$d — اضغط لاختيار شريحة</string>
+    <string name="guide_gesture_hint">اسحب للتنقل • انقر مرتين للتكبير • انقر مرة لملء الشاشة</string>
 
     <!-- Beta OTA Channel & Direct Developer Telemetry Upload -->
     <string name="ota_beta_channel_title">النسخ التجريبية (Beta)</string>

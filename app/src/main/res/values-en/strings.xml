@@ -1865,6 +1865,11 @@
     <string name="guide_slide_content_desc">Guide slide %1$d of %2$d</string>
     <string name="guide_slide_load_error">Unable to load this slide</string>
     <string name="guide_retry">Retry</string>
+    <string name="guide_finish">Done</string>
+    <string name="guide_jump_to_slide_title">Jump to slide</string>
+    <string name="guide_slide_item_label">Slide %1$d</string>
+    <string name="guide_counter_content_desc">Slide %1$d of %2$d — tap to choose a slide</string>
+    <string name="guide_gesture_hint">Swipe to navigate • Double-tap to zoom • Tap for fullscreen</string>
 
     <!-- Beta OTA Channel & Direct Developer Telemetry Upload -->
     <string name="ota_beta_channel_title">Beta Program</string>
