@@ -664,4 +664,34 @@ class TelemetryAndGatewayTest {
         assertEquals("Timed out", ex.message)
         assertEquals(cause, ex.cause)
     }
+
+    @Test
+    fun telemetryEnvironmentInfo_defaultsPreserveBackwardCompatibilityAndStoreNotificationFields() {
+        val defaults = TelemetryEnvironmentInfo(
+            batteryPercent = 80,
+            availableMemoryMb = 1024L,
+            totalMemoryMb = 4096L,
+            isDeviceOwner = true,
+            isAdminActive = true,
+            appVersionName = "1.99.4",
+            appVersionCode = 46L,
+            manufacturer = "Xiaomi",
+            model = "M2101K7BG",
+            device = "sweet",
+            sdkInt = 33,
+            androidVersion = "13"
+        )
+        assertFalse(defaults.areNotificationsEnabled)
+        assertFalse(defaults.isPostNotificationsGranted)
+        assertEquals("UNKNOWN", defaults.watchdogFallbackChannelStatus)
+
+        val explicit = defaults.copy(
+            areNotificationsEnabled = true,
+            isPostNotificationsGranted = true,
+            watchdogFallbackChannelStatus = "ACTIVE(importance=2)"
+        )
+        assertTrue(explicit.areNotificationsEnabled)
+        assertTrue(explicit.isPostNotificationsGranted)
+        assertEquals("ACTIVE(importance=2)", explicit.watchdogFallbackChannelStatus)
+    }
 }

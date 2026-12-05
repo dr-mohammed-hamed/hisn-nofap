@@ -238,7 +238,7 @@
             android:name=".DnsWatchdogService"
             android:exported="false"
             android:stopWithTask="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="systemExempted|specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Enforce enterprise DNS security and prevent private DNS tampering on Device Owner managed hardware" />

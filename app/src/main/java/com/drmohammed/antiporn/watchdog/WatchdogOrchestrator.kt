@@ -42,6 +42,8 @@ object WatchdogOrchestrator {
 
     private val isCheckingFallback = AtomicBoolean(false)
     private val lastNudgeTimestamp = AtomicLong(0L)
+    @Volatile
+    private var fallbackCheckJob: kotlinx.coroutines.Job? = null
 
     private val orchestratorJob = SupervisorJob()
     private val orchestratorScope = CoroutineScope(orchestratorJob + Dispatchers.Default)
@@ -111,7 +113,7 @@ object WatchdogOrchestrator {
             return
         }
 
-        orchestratorScope.launch {
+        fallbackCheckJob = orchestratorScope.launch {
             try {
                 // Phase A: Grace period polling (10s, 500ms intervals)
                 val graceDeadline = SystemClock.elapsedRealtime() + GRACE_PERIOD_MS
@@ -164,7 +166,10 @@ object WatchdogOrchestrator {
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Error during watchdog fallback verification sequence")
             } finally {
-                isCheckingFallback.set(false)
+                if (fallbackCheckJob === coroutineContext[kotlinx.coroutines.Job]) {
+                    fallbackCheckJob = null
+                    isCheckingFallback.set(false)
+                }
             }
         }
     }
@@ -179,6 +184,8 @@ object WatchdogOrchestrator {
         Timber.tag(TAG).w("Halting all watchdog operations and services")
 
         ProtectionWatchdogRuntime.forceStop()
+        fallbackCheckJob?.cancel()
+        fallbackCheckJob = null
         isCheckingFallback.set(false)
 
         try {
@@ -290,8 +297,22 @@ object WatchdogOrchestrator {
                 action = DnsWatchdogService.ACTION_KEEP_ALIVE_FGS
             }
             ContextCompat.startForegroundService(appContext, intent)
+            BlackBoxRecorder.record(
+                context = appContext,
+                tag = BlackBoxRecorder.TAG_SHIELD,
+                actionName = "WATCHDOG_KEEP_ALIVE_FGS_STARTED",
+                isSuccess = true,
+                metadata = "sdkInt=${Build.VERSION.SDK_INT}"
+            )
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed starting DnsWatchdogService in keep-alive FGS mode")
+            BlackBoxRecorder.record(
+                context = appContext,
+                tag = BlackBoxRecorder.TAG_SHIELD,
+                actionName = "WATCHDOG_KEEP_ALIVE_FGS_START_FAILED",
+                isSuccess = false,
+                errorDetails = "${e.javaClass.simpleName}: ${e.message}"
+            )
         }
     }
 }

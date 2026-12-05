@@ -21,6 +21,19 @@ object BatteryExemptionHelper {
     private const val PREFS_NAME = "hisn_battery_exemption_prefs"
     private const val KEY_PENDING_REMOTE_PROMPT = "pending_remote_battery_prompt"
 
+    private val AGGRESSIVE_OEM_MANUFACTURERS = setOf(
+        "xiaomi", "redmi", "poco",
+        "huawei", "honor",
+        "oppo", "realme", "oneplus",
+        "vivo", "iqoo",
+        "tecno", "infinix", "itel"
+    )
+
+    fun isAggressiveOemRom(manufacturer: String = Build.MANUFACTURER): Boolean {
+        val normalized = manufacturer.trim().lowercase(java.util.Locale.ROOT)
+        return AGGRESSIVE_OEM_MANUFACTURERS.any { normalized.contains(it) }
+    }
+
     @VisibleForTesting
     internal var isIgnoringOverride: ((Context) -> Boolean)? = null
 

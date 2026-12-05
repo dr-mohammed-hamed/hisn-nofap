@@ -422,6 +422,18 @@
                         android:text="@string/desc_background_keep_alive"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
+
+                    <TextView
+                        android:id="@+id/tvBackgroundKeepAliveOemHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:fontFamily="@font/tajawal"
+                        android:lineSpacingExtra="2dp"
+                        android:text="@string/desc_background_keep_alive_oem_hint"
+                        android:textColor="@color/status_orange"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

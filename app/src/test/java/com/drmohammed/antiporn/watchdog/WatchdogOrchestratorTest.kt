@@ -146,4 +146,26 @@ class WatchdogOrchestratorTest {
             )
         )
     }
+
+    @Test
+    fun testStartKeepAliveFgs_handlesExceptionWithoutCrashing() {
+        var appCtxQueries = 0
+        val throwingCtx = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context {
+                appCtxQueries++
+                return this
+            }
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun getSystemService(name: String): Any? = null
+            override fun startService(service: android.content.Intent?): android.content.ComponentName? {
+                throw RuntimeException("Simulated FGS start failure")
+            }
+            override fun startForegroundService(service: android.content.Intent?): android.content.ComponentName? {
+                throw RuntimeException("Simulated FGS start failure")
+            }
+        }
+        WatchdogOrchestrator.startKeepAliveFgs(throwingCtx)
+        assertTrue("Expected BlackBoxRecorder in catch block to query applicationContext", appCtxQueries > 0)
+        assertFalse(com.drmohammed.antiporn.DnsWatchdogService.isRunning)
+    }
 }

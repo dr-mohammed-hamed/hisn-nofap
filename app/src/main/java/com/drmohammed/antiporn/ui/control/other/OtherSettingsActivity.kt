@@ -79,6 +79,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var btnKspAction: MaterialButton
     private lateinit var tvKspRemoteNote: TextView
     private lateinit var switchBackgroundKeepAlive: MaterialSwitch
+    private lateinit var tvBackgroundKeepAliveOemHint: TextView
     private lateinit var btnSaveOtherSettingsChanges: MaterialButton
 
     private var isSaving = false
@@ -86,6 +87,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private var isDangerZoneBusy = false
     private var isProgrammaticUpdate = false
     private var lastAutoDetectClickTime = 0L
+    private var lastBatteryExemptionPromptTime = 0L
     private var hasPendingResultOk = false
     private var pendingResultPolicyJson: String? = null
     private var dangerZoneBinding: GuardianRemoteTeardownUiHelper.OtherSettingsDangerZoneBinding? = null
@@ -287,10 +289,18 @@ class OtherSettingsActivity : AppCompatActivity() {
         tvKspRemoteNote = findViewById(R.id.tvKspRemoteNote)
         cardShowGalaxyStore.visibility = if (shouldShowGalaxyStoreToggle()) View.VISIBLE else View.GONE
         switchBackgroundKeepAlive = findViewById<MaterialSwitch>(R.id.switchBackgroundKeepAlive).apply { isSaveEnabled = false }
+        tvBackgroundKeepAliveOemHint = findViewById(R.id.tvBackgroundKeepAliveOemHint)
         btnSaveOtherSettingsChanges = findViewById(R.id.btnSaveOtherSettingsChanges)
 
         val timezoneOptions = IslamicTimeZoneRegistry.getAllOptions()
         actvTimezonePicker.setAdapter(ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, timezoneOptions))
+    }
+
+    private fun updateBackgroundKeepAliveOemHint() {
+        val showHint = isBackgroundKeepAliveEnabled &&
+            !isRemote &&
+            com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isAggressiveOemRom()
+        tvBackgroundKeepAliveOemHint.visibility = if (showHint) View.VISIBLE else View.GONE
     }
 
     private fun shouldShowDualAppsToggle(): Boolean {
@@ -324,6 +334,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchAllowDualApps.isChecked = isDualAppsAllowed
         switchShowGalaxyStore.isChecked = isGalaxyStoreVisible
         switchBackgroundKeepAlive.isChecked = isBackgroundKeepAliveEnabled
+        updateBackgroundKeepAliveOemHint()
         updateTimezoneViews()
         updateKspStatusViews()
         isProgrammaticUpdate = false
@@ -363,8 +374,13 @@ class OtherSettingsActivity : AppCompatActivity() {
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
             isBackgroundKeepAliveEnabled = isChecked
             if (isChecked && !isRemote) {
-                com.drmohammed.antiporn.core.util.BatteryExemptionHelper.requestExemptionIfNeeded(this)
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastBatteryExemptionPromptTime > 800L) {
+                    lastBatteryExemptionPromptTime = now
+                    com.drmohammed.antiporn.core.util.BatteryExemptionHelper.requestExemptionIfNeeded(this)
+                }
             }
+            updateBackgroundKeepAliveOemHint()
             updateSaveButtonState()
         }
 

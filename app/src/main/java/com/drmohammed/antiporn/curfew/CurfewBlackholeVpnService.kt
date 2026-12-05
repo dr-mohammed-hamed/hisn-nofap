@@ -677,15 +677,18 @@ class CurfewBlackholeVpnService : VpnService() {
     }
 
     private suspend fun stopVpnAndSelf(appContext: Context, expectedStartId: Int = -1) {
-        if (expectedStartId > 0 && lastStartId > expectedStartId) {
+        if ((expectedStartId > 0 && lastStartId > expectedStartId) || CurfewVpnStateCoordinator.isStartPending) {
             Timber.tag(TAG).i("Skipping superseded stopVpnAndSelf(expected=$expectedStartId, latest=$lastStartId)")
             return
         }
         val shouldStop: Boolean = tunnelMutex.withLock {
-            if (expectedStartId > 0 && lastStartId > expectedStartId) {
+            if ((expectedStartId > 0 && lastStartId > expectedStartId) || CurfewVpnStateCoordinator.isStartPending) {
                 Timber.tag(TAG).i("Skipping stopVpnInternal inside lock due to newer startId=$lastStartId")
                 false
             } else {
+                // Restore Keep-Alive FGS BEFORE stopVpnInternal() calls stopForeground() so the process
+                // remains foreground-eligible during the handoff on Android 12/13+ OEM ROMs.
+                restoreKeepAliveWatchdogIfNeeded(appContext)
                 stopVpnInternal(removeActiveRef = true)
                 true
             }
@@ -695,7 +698,6 @@ class CurfewBlackholeVpnService : VpnService() {
         SilentVpnBindingController.unbind(appContext)
         val stopTargetId = if (expectedStartId > 0) expectedStartId else lastStartId
         stopServiceForStartId(stopTargetId)
-        restoreKeepAliveWatchdogIfNeeded(appContext)
     }
 
     private fun restoreKeepAliveWatchdogIfNeeded(appContext: Context) {

@@ -158,4 +158,16 @@ class BatteryExemptionHelperTest {
             }
         }
     }
+
+    @Test
+    fun isAggressiveOemRom_identifiesXiaomiAndExcludesStockOems() {
+        assertTrue(BatteryExemptionHelper.isAggressiveOemRom("Xiaomi"))
+        assertTrue(BatteryExemptionHelper.isAggressiveOemRom("Redmi"))
+        assertTrue(BatteryExemptionHelper.isAggressiveOemRom("POCO"))
+        assertTrue(BatteryExemptionHelper.isAggressiveOemRom("HUAWEI"))
+        assertTrue(BatteryExemptionHelper.isAggressiveOemRom("realme"))
+        assertFalse(BatteryExemptionHelper.isAggressiveOemRom("Google"))
+        assertFalse(BatteryExemptionHelper.isAggressiveOemRom("samsung"))
+        assertFalse(BatteryExemptionHelper.isAggressiveOemRom(""))
+    }
 }

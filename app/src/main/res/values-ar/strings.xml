@@ -1428,6 +1428,7 @@
     <string name="desc_show_galaxy_store">إعادة إظهار متجر سامسونج على أجهزة One UI 8.5+ عبر Knox Service Plugin.</string>
     <string name="switch_background_keep_alive">استمرار التطبيق في الخلفية</string>
     <string name="desc_background_keep_alive">يُفضّل تفعيله إذا لاحظت أن خدمات تطبيق حصن تتوقف بمفردها في الخلفية. يُظهر إشعاراً صامتاً مستمراً لمنع النظام من إيقاف الحماية ويطلب استثناء تحسين البطارية.</string>
+    <string name="desc_background_keep_alive_oem_hint">ملاحظة لأجهزة شاومي وغيرها: إذا استمر النظام بإيقاف التطبيق، يُنصح بتفعيل «التشغيل التلقائي» وضبط موفر البطارية للتطبيق على «بلا قيود».</string>
     <string name="dialog_galaxy_store_ksp_title">توضيح مهم حول Galaxy Store</string>
     <string name="dialog_galaxy_store_ksp_msg">بدءاً من Android 16 (One UI 8.5)، تقوم سامسونج تلقائياً بإخفاء وحجب متجر Galaxy Store على الأجهزة المُدارة بوضع Device Owner. لكي يعمل هذا الخيار ويظهر المتجر مجدداً، يجب تنزيل تطبيق Knox Service Plugin المجاني من متجر Google Play على هاتف سامسونج.</string>
     <string name="btn_understand_and_enable">فهمت / تفعيل</string>

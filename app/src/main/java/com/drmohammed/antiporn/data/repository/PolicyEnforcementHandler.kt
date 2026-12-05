@@ -221,16 +221,35 @@ internal class PolicyEnforcementHandler(
                 reconcileAccessibilityAndCapabilities(bundle)
                 val keepAliveChanged = bundle.isBackgroundKeepAliveEnabled != effectivePreviousPolicy.isBackgroundKeepAliveEnabled
                 if (keepAliveChanged) {
-                    com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.syncForegroundPresentation()
                     if (bundle.isBackgroundKeepAliveEnabled &&
                         CurfewBlackholeVpnService.evaluateRequiredMode(appContext) != CurfewBlackholeVpnService.VpnMode.IDLE
                     ) {
+                        com.drmohammed.antiporn.curfew.SilentVpnBindingController.unbind(appContext)
                         CurfewBlackholeVpnService.start(appContext)
+                    } else {
+                        com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.syncForegroundPresentation()
                     }
                     val isRemoteGuardianChange = bundle.isSupervised &&
                         bundle.lastSelfModifiedAt == effectivePreviousPolicy.lastSelfModifiedAt
                     if (bundle.isBackgroundKeepAliveEnabled && isRemoteGuardianChange) {
                         com.drmohammed.antiporn.core.util.BatteryExemptionHelper.markPendingRemotePrompt(appContext)
+                    }
+                }
+                if (isDeviceOwner && bundle.isBackgroundKeepAliveEnabled &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ) {
+                    val notifGranted = androidx.core.content.ContextCompat.checkSelfPermission(
+                        appContext,
+                        android.Manifest.permission.POST_NOTIFICATIONS
+                    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (!notifGranted) {
+                        SafeDpmGateway.setPermissionGrantState(
+                            context = appContext,
+                            packageName = appContext.packageName,
+                            permission = android.Manifest.permission.POST_NOTIFICATIONS,
+                            grantState = android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
+                            tag = BlackBoxRecorder.TAG_SHIELD
+                        )
                     }
                 }
                 if (isDeviceOwner && (keepAliveChanged || bundle.isBackgroundKeepAliveEnabled)) {

@@ -7,6 +7,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.pm.PackageInfoCompat
+import timber.log.Timber
 
 internal data class TelemetryEnvironmentInfo(
     val batteryPercent: Int,
@@ -21,7 +22,10 @@ internal data class TelemetryEnvironmentInfo(
     val device: String,
     val sdkInt: Int,
     val androidVersion: String,
-    val isIgnoringBatteryOptimizations: Boolean = false
+    val isIgnoringBatteryOptimizations: Boolean = false,
+    val areNotificationsEnabled: Boolean = false,
+    val isPostNotificationsGranted: Boolean = false,
+    val watchdogFallbackChannelStatus: String = "UNKNOWN"
 )
 
 /**
@@ -68,6 +72,44 @@ internal object TelemetryEnvironmentMapper {
             Log.w(TAG, "Error querying app version info", e)
         }
 
+        val areNotifsEnabled = try {
+            androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Error querying areNotificationsEnabled")
+            false
+        }
+
+        val postNotifGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                androidx.core.content.ContextCompat.checkSelfPermission(
+                    context,
+                    android.Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Error querying POST_NOTIFICATIONS permission")
+                false
+            }
+        } else {
+            true
+        }
+
+        val fallbackChannelStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            try {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+                val ch = nm?.getNotificationChannel(com.drmohammed.antiporn.notification.registry.NotificationRegistry.CHANNEL_ID_WATCHDOG_FALLBACK)
+                when {
+                    ch == null -> "NOT_CREATED"
+                    ch.importance == android.app.NotificationManager.IMPORTANCE_NONE -> "BLOCKED(IMPORTANCE_NONE)"
+                    else -> "ACTIVE(importance=${ch.importance})"
+                }
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Error querying watchdog fallback notification channel")
+                "ERROR"
+            }
+        } else {
+            "N/A(API<26)"
+        }
+
         return TelemetryEnvironmentInfo(
             batteryPercent = batteryLevel,
             availableMemoryMb = availMemMb,
@@ -81,7 +123,10 @@ internal object TelemetryEnvironmentMapper {
             device = Build.DEVICE,
             sdkInt = Build.VERSION.SDK_INT,
             androidVersion = Build.VERSION.RELEASE,
-            isIgnoringBatteryOptimizations = com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isIgnoringBatteryOptimizations(context)
+            isIgnoringBatteryOptimizations = com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isIgnoringBatteryOptimizations(context),
+            areNotificationsEnabled = areNotifsEnabled,
+            isPostNotificationsGranted = postNotifGranted,
+            watchdogFallbackChannelStatus = fallbackChannelStatus
         )
     }
 }

@@ -147,4 +147,18 @@ class SilentVpnBindingControllerTest {
             )
         )
     }
+
+    @Test
+    fun unbind_afterOnServiceConnected_clearsBoundStateAndCallsUnbindService() {
+        val ctx = FakeBindContext(bindResult = true)
+        assertTrue(SilentVpnBindingController.bindIfNeeded(ctx))
+        val conn = ctx.lastConnection ?: throw AssertionError("Expected ServiceConnection")
+        conn.onServiceConnected(null, null)
+        assertTrue(SilentVpnBindingController.isBound)
+
+        SilentVpnBindingController.unbind(ctx)
+
+        assertFalse(SilentVpnBindingController.isBound)
+        assertEquals(1, ctx.unbindCalls)
+    }
 }

@@ -2,6 +2,7 @@ package com.drmohammed.antiporn
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -12,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
+import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.watchdog.ProtectionWatchdogRuntime
 import com.drmohammed.antiporn.watchdog.WatchdogOrchestrator
 import timber.log.Timber
@@ -79,8 +81,8 @@ class DnsWatchdogService : Service() {
         }
 
         // Start fallback foreground notification with lazy channel creation
-        startForegroundFallbackNotification()
-        if (!HisnDeviceAdminService.isBound) {
+        val promoted = startForegroundFallbackNotification()
+        if (promoted && !HisnDeviceAdminService.isBound) {
             ProtectionWatchdogRuntime.attach(
                 context = appContext,
                 host = ProtectionWatchdogRuntime.WatchdogHost.FGS_FALLBACK
@@ -100,7 +102,10 @@ class DnsWatchdogService : Service() {
                 stopSafelyWithFgsContract()
                 return START_NOT_STICKY
             }
-            startForegroundFallbackNotification()
+            val promoted = startForegroundFallbackNotification()
+            if (!promoted) {
+                return START_NOT_STICKY
+            }
             if (!HisnDeviceAdminService.isBound) {
                 ProtectionWatchdogRuntime.attach(
                     context = appContext,
@@ -164,12 +169,14 @@ class DnsWatchdogService : Service() {
      * Lazily creates the fallback notification channel with [NotificationManager.IMPORTANCE_LOW]
      * and displays the fallback ongoing notification.
      */
-    private fun startForegroundFallbackNotification() {
+    private fun startForegroundFallbackNotification(): Boolean {
+        val appContext = applicationContext ?: this
         try {
             val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: run {
                 Timber.tag(TAG).e("NotificationManager unavailable; stopping DnsWatchdogService")
+                isRunning = false
                 stopSelf()
-                return
+                return false
             }
 
             val localized = withAppLocale()
@@ -177,7 +184,6 @@ class DnsWatchdogService : Service() {
             val channelDesc = localized.getString(R.string.watchdog_notification_desc)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                // Lazily create fallback channel with IMPORTANCE_LOW to prevent secondary OS alerts
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     channelTitle,
@@ -189,23 +195,49 @@ class DnsWatchdogService : Service() {
                 notificationManager.createNotificationChannel(channel)
             }
 
+            val openAppIntent = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val piFlags = PendingIntent.FLAG_UPDATE_CURRENT or
+                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            val contentPendingIntent = PendingIntent.getActivity(this, NOTIFICATION_ID, openAppIntent, piFlags)
+
             val notification = NotificationCompat.Builder(this, CHANNEL_ID)
                 .setContentTitle(channelTitle)
+                .setContentText(channelDesc)
+                .setContentIntent(contentPendingIntent)
                 .setSmallIcon(R.drawable.ic_shield_dns)
                 .setOngoing(true)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
+                .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
                 .build()
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                try {
+                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
+                } catch (se: SecurityException) {
+                    Timber.tag(TAG).w(se, "systemExempted FGS denied for DnsWatchdogService; falling back to specialUse")
+                    startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                }
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            return true
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed promoting DnsWatchdogService to foreground")
+            BlackBoxRecorder.record(
+                context = appContext,
+                tag = BlackBoxRecorder.TAG_SHIELD,
+                actionName = "WATCHDOG_KEEP_ALIVE_FGS_PROMOTE_FAILED",
+                isSuccess = false,
+                errorDetails = "${e.javaClass.simpleName}: ${e.message}"
+            )
+            isRunning = false
             stopSelf()
+            return false
         }
     }
 }

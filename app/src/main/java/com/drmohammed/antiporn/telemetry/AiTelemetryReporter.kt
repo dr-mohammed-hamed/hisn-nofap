@@ -443,6 +443,10 @@ object AiTelemetryReporter {
             "$totalProfilesCount"
         }
         sb.appendLine("| **Active Watchdog Host** | `${watchdogHost} (Running=${watchdogRunning}, Bound=${isDeviceAdminBound})` |")
+        val keepAliveFgsRunning = com.drmohammed.antiporn.DnsWatchdogService.isRunning
+        val keepAliveFgsShouldRun = com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(appContext)
+        sb.appendLine("| **Keep-Alive Watchdog FGS** | `Running=$keepAliveFgsRunning, ShouldRun=$keepAliveFgsShouldRun` |")
+        sb.appendLine("| **Notifications & Watchdog Channel** | `appEnabled=${env.areNotificationsEnabled}, postPerm=${env.isPostNotificationsGranted}, channel=${sanitizeMarkdownCell(env.watchdogFallbackChannelStatus)}` |")
         sb.appendLine("| **User Profiles Count** | `${sanitizeMarkdownCell("$profilesCountDisplay ($profilesStatusLabel)")}` |")
         sb.appendLine("| **WRITE_SECURE_SETTINGS** | `${if (canWriteSecure) "[GRANTED]" else "[DENIED]"}` |")
         sb.appendLine("| **DNS Blocked by Unaffiliated Users** | `${if (isDnsBlockedUnaffiliated) "[YES]" else "[NO]"}` |")
