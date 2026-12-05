@@ -447,6 +447,10 @@ object AiTelemetryReporter {
         val keepAliveFgsShouldRun = com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.shouldRunKeepAliveWatchdogFgs(appContext)
         sb.appendLine("| **Keep-Alive Watchdog FGS** | `Running=$keepAliveFgsRunning, ShouldRun=$keepAliveFgsShouldRun` |")
         sb.appendLine("| **Notifications & Watchdog Channel** | `appEnabled=${env.areNotificationsEnabled}, postPerm=${env.isPostNotificationsGranted}, channel=${sanitizeMarkdownCell(env.watchdogFallbackChannelStatus)}` |")
+        val vpnFgsActive = com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.activeService?.get()?.isForegroundActive == true
+        sb.appendLine("| **VPN FGS & Channel** | `isForegroundActive=$vpnFgsActive, channel=${sanitizeMarkdownCell(env.vpnProtectionChannelStatus)}` |")
+        val exitSummary = env.recentProcessExitReasons.ifEmpty { listOf("NONE") }.joinToString(" ; ")
+        sb.appendLine("| **Recent OS Process Exit Reasons** | `${sanitizeMarkdownCell(redactSensitiveIdentifiers(exitSummary))}` |")
         sb.appendLine("| **User Profiles Count** | `${sanitizeMarkdownCell("$profilesCountDisplay ($profilesStatusLabel)")}` |")
         sb.appendLine("| **WRITE_SECURE_SETTINGS** | `${if (canWriteSecure) "[GRANTED]" else "[DENIED]"}` |")
         sb.appendLine("| **DNS Blocked by Unaffiliated Users** | `${if (isDnsBlockedUnaffiliated) "[YES]" else "[NO]"}` |")

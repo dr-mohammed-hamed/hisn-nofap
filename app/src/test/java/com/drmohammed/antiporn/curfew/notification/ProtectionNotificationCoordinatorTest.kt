@@ -43,7 +43,7 @@ class ProtectionNotificationCoordinatorTest {
 
     @Test
     fun testConstantsAndIdsConsistency() {
-        assertEquals("antiporn_curfew_vpn", ProtectionNotificationCoordinator.CHANNEL_ID_PROTECTION)
+        assertEquals("antiporn_curfew_vpn_v2", ProtectionNotificationCoordinator.CHANNEL_ID_PROTECTION)
         assertEquals("antiporn_protection_events", ProtectionNotificationCoordinator.CHANNEL_ID_EVENTS)
         assertEquals(2001, ProtectionNotificationCoordinator.NOTIFICATION_ID_PROTECTION)
         assertEquals(2002, ProtectionNotificationCoordinator.NOTIFICATION_ID_EVENTS)

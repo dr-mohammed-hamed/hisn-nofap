@@ -324,7 +324,7 @@ class CurfewTest {
 
     @Test
     fun testCurfewBlackholeVpnConstants() {
-        assertEquals("antiporn_curfew_vpn", CurfewBlackholeVpnService.CHANNEL_ID)
+        assertEquals("antiporn_curfew_vpn_v2", CurfewBlackholeVpnService.CHANNEL_ID)
         assertEquals(2001, CurfewBlackholeVpnService.NOTIFICATION_ID)
         assertEquals("com.drmohammed.antiporn.curfew.ACTION_START_VPN", CurfewBlackholeVpnService.ACTION_START)
         assertEquals("com.drmohammed.antiporn.curfew.ACTION_STOP_VPN", CurfewBlackholeVpnService.ACTION_STOP)

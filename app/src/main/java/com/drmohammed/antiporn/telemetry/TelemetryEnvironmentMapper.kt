@@ -25,7 +25,9 @@ internal data class TelemetryEnvironmentInfo(
     val isIgnoringBatteryOptimizations: Boolean = false,
     val areNotificationsEnabled: Boolean = false,
     val isPostNotificationsGranted: Boolean = false,
-    val watchdogFallbackChannelStatus: String = "UNKNOWN"
+    val watchdogFallbackChannelStatus: String = "UNKNOWN",
+    val vpnProtectionChannelStatus: String = "UNKNOWN",
+    val recentProcessExitReasons: List<String> = emptyList()
 )
 
 /**
@@ -35,6 +37,42 @@ internal data class TelemetryEnvironmentInfo(
 internal object TelemetryEnvironmentMapper {
 
     private const val TAG = "AntiPorn_AiReporter"
+
+    private fun queryChannelStatus(context: Context, channelId: String): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return "N/A(API<26)"
+        return try {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
+            val ch = nm?.getNotificationChannel(channelId)
+            when {
+                ch == null -> "NOT_CREATED"
+                ch.importance == android.app.NotificationManager.IMPORTANCE_NONE -> "BLOCKED(IMPORTANCE_NONE)"
+                else -> "ACTIVE(importance=${ch.importance})"
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Error querying notification channel $channelId")
+            "ERROR"
+        }
+    }
+
+    internal fun formatExitReasonLabel(reasonCode: Int): String = when (reasonCode) {
+        1 -> "EXIT_SELF"
+        2 -> "SIGNALED"
+        3 -> "LOW_MEMORY"
+        4 -> "CRASH"
+        5 -> "CRASH_NATIVE"
+        6 -> "ANR"
+        7 -> "INITIALIZATION_FAILURE"
+        8 -> "PERMISSION_CHANGE"
+        9 -> "EXCESSIVE_RESOURCE_USAGE"
+        10 -> "USER_REQUESTED"
+        11 -> "USER_STOPPED"
+        12 -> "DEPENDENCY_DIED"
+        13 -> "OTHER"
+        14 -> "FREEZER"
+        15 -> "PACKAGE_STATE_CHANGE"
+        16 -> "PACKAGE_UPDATED"
+        else -> "UNKNOWN($reasonCode)"
+    }
 
     fun collect(context: Context): TelemetryEnvironmentInfo {
         val batteryLevel = try {
@@ -93,21 +131,32 @@ internal object TelemetryEnvironmentMapper {
             true
         }
 
-        val fallbackChannelStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val fallbackChannelStatus = queryChannelStatus(
+            context,
+            com.drmohammed.antiporn.notification.registry.NotificationRegistry.CHANNEL_ID_WATCHDOG_FALLBACK
+        )
+        val vpnChannelStatus = queryChannelStatus(
+            context,
+            com.drmohammed.antiporn.notification.registry.NotificationRegistry.CHANNEL_ID_PROTECTION_VPN
+        )
+
+        val recentExitReasons = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
-                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager
-                val ch = nm?.getNotificationChannel(com.drmohammed.antiporn.notification.registry.NotificationRegistry.CHANNEL_ID_WATCHDOG_FALLBACK)
-                when {
-                    ch == null -> "NOT_CREATED"
-                    ch.importance == android.app.NotificationManager.IMPORTANCE_NONE -> "BLOCKED(IMPORTANCE_NONE)"
-                    else -> "ACTIVE(importance=${ch.importance})"
+                val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val exits = am?.getHistoricalProcessExitReasons(context.packageName, 0, 5).orEmpty()
+                exits.mapNotNull { info ->
+                    if (info == null) return@mapNotNull null
+                    val label = formatExitReasonLabel(info.reason)
+                    val pssMb = info.pss / 1024L
+                    val desc = info.description?.replace("\n", " ")?.take(80) ?: "-"
+                    "$label(imp=${info.importance},pss=${pssMb}MB,desc=$desc)"
                 }
             } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Error querying watchdog fallback notification channel")
-                "ERROR"
+                Timber.tag(TAG).w(e, "Error querying historical process exit reasons")
+                listOf("ERROR")
             }
         } else {
-            "N/A(API<26)"
+            listOf("N/A(API<30)")
         }
 
         return TelemetryEnvironmentInfo(
@@ -126,7 +175,9 @@ internal object TelemetryEnvironmentMapper {
             isIgnoringBatteryOptimizations = com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isIgnoringBatteryOptimizations(context),
             areNotificationsEnabled = areNotifsEnabled,
             isPostNotificationsGranted = postNotifGranted,
-            watchdogFallbackChannelStatus = fallbackChannelStatus
+            watchdogFallbackChannelStatus = fallbackChannelStatus,
+            vpnProtectionChannelStatus = vpnChannelStatus,
+            recentProcessExitReasons = recentExitReasons
         )
     }
 }

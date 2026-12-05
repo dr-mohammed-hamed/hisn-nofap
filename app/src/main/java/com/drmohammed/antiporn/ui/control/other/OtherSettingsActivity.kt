@@ -605,6 +605,17 @@ class OtherSettingsActivity : AppCompatActivity() {
                     isSaving = false
                     dangerZoneBinding?.refresh?.invoke()
                     if (finalSavedPolicy != null) {
+                        val isOwner = withContext(Dispatchers.IO) {
+                            com.drmohammed.antiporn.core.engine.ProtectionEngine.isDeviceOwner(this@OtherSettingsActivity)
+                        }
+                        val excludeFromRecents = com.drmohammed.antiporn.core.util.RecentsExclusionController
+                            .shouldExcludeFromRecents(
+                                isDeviceOwner = isOwner,
+                                isTeardownInProgress = com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress,
+                                isBackgroundKeepAliveEnabled = finalSavedPolicy.isBackgroundKeepAliveEnabled
+                            )
+                        com.drmohammed.antiporn.core.util.RecentsExclusionController
+                            .syncTaskExclusion(this@OtherSettingsActivity, excludeFromRecents)
                         val successRes = if (isRemote) R.string.toast_guardian_policy_saved else R.string.toast_self_policy_saved
                         Toast.makeText(applicationContext, successRes, Toast.LENGTH_SHORT).show()
                         setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_UPDATED_POLICY_JSON, finalSavedPolicy.toJson()))

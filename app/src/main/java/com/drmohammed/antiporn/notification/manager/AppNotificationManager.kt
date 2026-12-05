@@ -38,9 +38,24 @@ class AppNotificationManager(
 ) {
 
     private val appContext = context.applicationContext
+    private val channelsInitialized = java.util.concurrent.atomic.AtomicBoolean(false)
 
     init {
         createNotificationChannels()
+    }
+
+    /**
+     * Fast-path channel check for hot foreground service notification builders.
+     */
+    fun ensureChannelsCreated() {
+        if (channelsInitialized.compareAndSet(false, true)) {
+            createNotificationChannels()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            if (manager.getNotificationChannel(NotificationRegistry.CHANNEL_ID_PROTECTION_VPN) == null) {
+                createNotificationChannels()
+            }
+        }
     }
 
     /**
@@ -69,14 +84,27 @@ class AppNotificationManager(
         // Note: Watchdog Fallback Channel is created LAZILY in DnsWatchdogService strictly
         // if emergency fallback triggers, avoiding persistent notification channel leakage.
 
-        // 1. Curfew / VPN Ongoing Channel (LOW)
+        // 1. Curfew / VPN Ongoing Channel (DEFAULT importance, strictly silent so MIUI shows status icon)
         val channelVpn = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_PROTECTION_VPN,
             localizedCtx.getString(R.string.protection_vpn_channel_name),
-            NotificationManager.IMPORTANCE_LOW
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = localizedCtx.getString(R.string.protection_vpn_channel_desc)
+            setSound(null, null)
+            enableVibration(false)
+            enableLights(false)
             setShowBadge(false)
+        }
+        runCatching {
+            manager.deleteNotificationChannel(NotificationRegistry.LEGACY_CHANNEL_ID_PROTECTION_VPN)
+        }.onFailure { e ->
+            Log.w(TAG, "Failed deleting legacy protection VPN channel", e)
+        }
+        runCatching {
+            manager.deleteNotificationChannel(NotificationRegistry.LEGACY_CHANNEL_ID_WATCHDOG_FALLBACK)
+        }.onFailure { e ->
+            Log.w(TAG, "Failed deleting legacy watchdog fallback channel", e)
         }
 
         // 3. Modesty AI Screen Channel (LOW)
@@ -156,6 +184,7 @@ class AppNotificationManager(
         manager.createNotificationChannels(
             listOf(channelVpn, channelAi, channelOta, channelEvents, channelPairing, channelCritical, channelWaqfa, channelInfoQuiet)
         )
+        channelsInitialized.set(true)
         Log.i(TAG, "All 8 NotificationChannels created/verified centrally via NotificationRegistry")
     }
 

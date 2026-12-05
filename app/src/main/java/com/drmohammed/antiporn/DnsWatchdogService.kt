@@ -102,7 +102,7 @@ class DnsWatchdogService : Service() {
                 stopSafelyWithFgsContract()
                 return START_NOT_STICKY
             }
-            val promoted = startForegroundFallbackNotification()
+            val promoted = if (isForegroundPromoted) true else startForegroundFallbackNotification()
             if (!promoted) {
                 return START_NOT_STICKY
             }
@@ -133,9 +133,12 @@ class DnsWatchdogService : Service() {
         ProtectionWatchdogRuntime.scheduleCheck(500L)
     }
 
+    private var isForegroundPromoted = false
+
     override fun onDestroy() {
         Timber.tag(TAG).w("DnsWatchdogService destroyed")
         isRunning = false
+        isForegroundPromoted = false
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
             ProtectionWatchdogRuntime.detach(ProtectionWatchdogRuntime.WatchdogHost.LEGACY_BG_SERVICE)
@@ -151,12 +154,15 @@ class DnsWatchdogService : Service() {
      * cleanly when primary [HisnDeviceAdminService] is active.
      */
     private fun stopSafelyWithFgsContract() {
-        try {
-            startForegroundFallbackNotification()
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed startForeground fallback before stopping")
+        if (!isForegroundPromoted) {
+            try {
+                startForegroundFallbackNotification()
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed startForeground fallback before stopping")
+            }
         }
         isRunning = false
+        isForegroundPromoted = false
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (e: Exception) {
@@ -166,8 +172,8 @@ class DnsWatchdogService : Service() {
     }
 
     /**
-     * Lazily creates the fallback notification channel with [NotificationManager.IMPORTANCE_LOW]
-     * and displays the fallback ongoing notification.
+     * Lazily creates the fallback notification channel with [NotificationManager.IMPORTANCE_DEFAULT]
+     * (silent) and displays the fallback ongoing notification.
      */
     private fun startForegroundFallbackNotification(): Boolean {
         val appContext = applicationContext ?: this
@@ -187,12 +193,20 @@ class DnsWatchdogService : Service() {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
                     channelTitle,
-                    NotificationManager.IMPORTANCE_LOW
+                    NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
                     description = channelDesc
+                    setSound(null, null)
+                    enableVibration(false)
+                    enableLights(false)
                     setShowBadge(false)
                 }
                 notificationManager.createNotificationChannel(channel)
+                runCatching {
+                    notificationManager.deleteNotificationChannel(NotificationRegistry.LEGACY_CHANNEL_ID_WATCHDOG_FALLBACK)
+                }.onFailure { e ->
+                    Timber.tag(TAG).w(e, "Failed deleting legacy watchdog fallback channel")
+                }
             }
 
             val openAppIntent = Intent(this, MainActivity::class.java).apply {
@@ -209,7 +223,7 @@ class DnsWatchdogService : Service() {
                 .setSmallIcon(R.drawable.ic_shield_dns)
                 .setOngoing(true)
                 .setCategory(NotificationCompat.CATEGORY_SERVICE)
-                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .setSilent(true)
                 .setOnlyAlertOnce(true)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
@@ -225,17 +239,21 @@ class DnsWatchdogService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+            isForegroundPromoted = true
             return true
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed promoting DnsWatchdogService to foreground")
-            BlackBoxRecorder.record(
-                context = appContext,
-                tag = BlackBoxRecorder.TAG_SHIELD,
-                actionName = "WATCHDOG_KEEP_ALIVE_FGS_PROMOTE_FAILED",
-                isSuccess = false,
-                errorDetails = "${e.javaClass.simpleName}: ${e.message}"
-            )
+            runCatching {
+                BlackBoxRecorder.record(
+                    context = appContext,
+                    tag = BlackBoxRecorder.TAG_SHIELD,
+                    actionName = "WATCHDOG_KEEP_ALIVE_FGS_PROMOTE_FAILED",
+                    isSuccess = false,
+                    errorDetails = "${e.javaClass.simpleName}: ${e.message}"
+                )
+            }.onFailure { Timber.tag(TAG).d(it, "BlackBox WATCHDOG_KEEP_ALIVE_FGS_PROMOTE_FAILED record skipped") }
             isRunning = false
+            isForegroundPromoted = false
             stopSelf()
             return false
         }

@@ -684,14 +684,32 @@ class TelemetryAndGatewayTest {
         assertFalse(defaults.areNotificationsEnabled)
         assertFalse(defaults.isPostNotificationsGranted)
         assertEquals("UNKNOWN", defaults.watchdogFallbackChannelStatus)
+        assertEquals("UNKNOWN", defaults.vpnProtectionChannelStatus)
+        assertTrue(defaults.recentProcessExitReasons.isEmpty())
 
         val explicit = defaults.copy(
             areNotificationsEnabled = true,
             isPostNotificationsGranted = true,
-            watchdogFallbackChannelStatus = "ACTIVE(importance=2)"
+            watchdogFallbackChannelStatus = "ACTIVE(importance=3)"
         )
         assertTrue(explicit.areNotificationsEnabled)
         assertTrue(explicit.isPostNotificationsGranted)
-        assertEquals("ACTIVE(importance=2)", explicit.watchdogFallbackChannelStatus)
+        assertEquals("ACTIVE(importance=3)", explicit.watchdogFallbackChannelStatus)
+    }
+
+    @Test
+    fun telemetryEnvironmentMapper_formatExitReasonLabel_mapsKnownAndroidExitCodes() {
+        assertEquals("USER_REQUESTED", TelemetryEnvironmentMapper.formatExitReasonLabel(10))
+        assertEquals("LOW_MEMORY", TelemetryEnvironmentMapper.formatExitReasonLabel(3))
+        assertEquals("ANR", TelemetryEnvironmentMapper.formatExitReasonLabel(6))
+        assertEquals("OTHER", TelemetryEnvironmentMapper.formatExitReasonLabel(13))
+        assertEquals("UNKNOWN(99)", TelemetryEnvironmentMapper.formatExitReasonLabel(99))
+    }
+
+    @Test
+    fun aiTelemetryReporter_redactSensitiveIdentifiers_masksEmailsInExitSummary() {
+        val raw = "CRASH(imp=100,pss=42MB,desc=user@example.com failed)"
+        val redacted = AiTelemetryReporter.redactSensitiveIdentifiers(raw)
+        assertFalse(redacted.contains("user@example.com"))
     }
 }

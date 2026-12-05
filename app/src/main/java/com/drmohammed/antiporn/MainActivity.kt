@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity(),
     private val mainViewModel: MainViewModel by viewModel()
 
     private var splashController: SplashAnimationController? = null
+    private var resumeSyncJob: kotlinx.coroutines.Job? = null
     private val uiHandler = Handler(Looper.getMainLooper())
     private var lastAiToggleMs = 0L
     private var hasShownOtaPrompt = false
@@ -195,6 +196,7 @@ class MainActivity : AppCompatActivity(),
         setupNavigation(savedInstanceState)
         handleIntentNavigation(intent)
         setupOtaTracking()
+        observePolicyForRecentsExclusion()
 
         splashController = SplashAnimationController(this).apply {
             showIfColdBoot()
@@ -309,8 +311,28 @@ class MainActivity : AppCompatActivity(),
         if (isDeviceOwner) {
             CurfewScheduler.scheduleNextAlarms(this)
             CurfewEnforcer.syncBlockStateAsync(this)
-            lifecycleScope.launch(Dispatchers.IO) {
+            resumeSyncJob?.cancel()
+            resumeSyncJob = lifecycleScope.launch(Dispatchers.IO) {
                 PolicyRepository.getInstance(this@MainActivity).retryPendingGuardianTeardownIfNeeded()
+                val stillDeviceOwner = ProtectionEngine.isDeviceOwner(this@MainActivity)
+                val excludeFromRecents = com.drmohammed.antiporn.core.util.RecentsExclusionController
+                    .shouldExcludeFromRecents(
+                        isDeviceOwner = stillDeviceOwner,
+                        isTeardownInProgress = com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress,
+                        isBackgroundKeepAliveEnabled = PolicyRepository.getInstance(this@MainActivity)
+                            .getCurrentPolicy().isBackgroundKeepAliveEnabled
+                    )
+                withContext(Dispatchers.Main) {
+                    if (!isFinishing && !isDestroyed) {
+                        com.drmohammed.antiporn.core.util.RecentsExclusionController
+                            .syncTaskExclusion(this@MainActivity, excludeFromRecents)
+                    }
+                }
+                if (!stillDeviceOwner) {
+                    com.drmohammed.antiporn.core.engine.DeviceOwnerTeardownManager
+                        .flushPendingCloudTeardownAckIfNeeded(this@MainActivity)
+                    return@launch
+                }
                 if (!ProtectionEngine.isSystemFullyProtected(this@MainActivity)) {
                     withContext(Dispatchers.Main) {
                         if (!isFinishing && !isDestroyed) {
@@ -324,6 +346,7 @@ class MainActivity : AppCompatActivity(),
             com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(this).syncZeroTrustBaselineAndReconcileAsync()
             com.drmohammed.antiporn.core.engine.SystemAppsHealingManager.healPreInstalledStoresAsync(this)
         } else {
+            com.drmohammed.antiporn.core.util.RecentsExclusionController.syncTaskExclusion(this, false)
             lifecycleScope.launch(Dispatchers.IO) {
                 com.drmohammed.antiporn.core.engine.DeviceOwnerTeardownManager
                     .flushPendingCloudTeardownAckIfNeeded(this@MainActivity)
@@ -335,8 +358,34 @@ class MainActivity : AppCompatActivity(),
         AppInventoryManager.getInstance(this).syncInventoryToCloudAsync()
     }
 
+    private fun observePolicyForRecentsExclusion() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                PolicyRepository.getInstance(applicationContext).currentPolicyFlow.collect { policy ->
+                    if (!isFinishing && !isDestroyed) {
+                        val isOwner = withContext(Dispatchers.IO) {
+                            ProtectionEngine.isDeviceOwner(this@MainActivity)
+                        }
+                        val exclude = com.drmohammed.antiporn.core.util.RecentsExclusionController
+                            .shouldExcludeFromRecents(
+                                isDeviceOwner = isOwner,
+                                isTeardownInProgress = com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress,
+                                isBackgroundKeepAliveEnabled = policy.isBackgroundKeepAliveEnabled
+                            )
+                        if (!isFinishing && !isDestroyed) {
+                            com.drmohammed.antiporn.core.util.RecentsExclusionController
+                                .syncTaskExclusion(this@MainActivity, exclude)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     override fun onPause() {
         super.onPause()
+        resumeSyncJob?.cancel()
+        resumeSyncJob = null
         splashController?.cancel()
         splashController = null
     }

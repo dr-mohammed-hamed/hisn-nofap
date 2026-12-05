@@ -1,12 +1,12 @@
 ﻿{
-    "versionCode":  45,
-    "versionName":  "1.99.4-beta.2",
+    "versionCode":  47,
+    "versionName":  "1.99.5-beta.1",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.4-beta.2-b45.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.4-beta.2-b45.apk",
-    "fileSizeBytes":  30418498,
-    "sha256ApkHash":  "af887526203c8d5d9069b985dc8c97ed2d900ab5e9733f39eccb08cfef035e54",
+    "apkFileName":  "antiporn-beta-v1.99.5-beta.1-b47.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.5-beta.1-b47.apk",
+    "fileSizeBytes":  30451322,
+    "sha256ApkHash":  "b94ba46dfeea716e1143e56ccb76eb61d9318eccbc151788c11f7e4a07e0785b",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.4-beta.2 (كود البناء 45): إضافة ميزة تمديد حظر التجول، وتحسين تنسيق الحصون والشاشة الرئيسية، وإضافة خيار إظهار متجر Galaxy Store، وتحسين تشخيص التقارير واستقرار خدمة إمكانية الوصول.",
-    "releaseDate":  "2026-12-04"
+    "releaseNotes":  "إصدار تجريبي 1.99.5-beta.1 (كود البناء 47): تحسين استقرار خدمة الخلفية (Keep-Alive FGS) وتسليم الحظر، وتحسين قياس الإشعارات.",
+    "releaseDate":  "2026-12-05"
 }

@@ -16,11 +16,17 @@ object NotificationRegistry {
     /** Legacy persistent background watchdog channel (deleted upon HisnDeviceAdminService binding). */
     const val CHANNEL_ID_WATCHDOG = "antiporn_watchdog"
 
-    /** Emergency fallback watchdog channel (LOW priority, created lazily only if FGS fallback triggers). */
-    const val CHANNEL_ID_WATCHDOG_FALLBACK = "antiporn_watchdog_fallback"
+    /** Legacy IMPORTANCE_LOW watchdog fallback channel (deleted on v2 migration). */
+    const val LEGACY_CHANNEL_ID_WATCHDOG_FALLBACK = "antiporn_watchdog_fallback"
 
-    /** Low-priority persistent protection and curfew VPN channel. */
-    const val CHANNEL_ID_PROTECTION_VPN = "antiporn_curfew_vpn"
+    /** Legacy IMPORTANCE_LOW protection VPN channel (deleted on v2 migration). */
+    const val LEGACY_CHANNEL_ID_PROTECTION_VPN = "antiporn_curfew_vpn"
+
+    /** Silent-but-visible (IMPORTANCE_DEFAULT, no sound/vibration) watchdog keep-alive/fallback channel. */
+    const val CHANNEL_ID_WATCHDOG_FALLBACK = "antiporn_watchdog_fallback_v2"
+
+    /** Silent-but-visible (IMPORTANCE_DEFAULT, no sound/vibration) persistent protection and curfew VPN channel. */
+    const val CHANNEL_ID_PROTECTION_VPN = "antiporn_curfew_vpn_v2"
 
     /** Low-priority persistent Modesty AI media projection channel. */
     const val CHANNEL_ID_AI = "antiporn_ai_channel"

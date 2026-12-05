@@ -595,76 +595,35 @@ class CurfewBlackholeVpnService : VpnService() {
     }
 
     private fun safeStartForegroundNotification() {
-        synchronized(foregroundLock) {
-            try {
-                val notification = ProtectionNotificationCoordinator.buildProtectionNotification(this)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    try {
-                        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
-                    } catch (se: SecurityException) {
-                        Timber.tag(TAG).w(se, "systemExempted FGS denied; falling back to specialUse")
-                        startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-                    }
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
-                }
-                isForegroundActive = true
-            } catch (e: Exception) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                    e is android.app.ForegroundServiceStartNotAllowedException
-                ) {
-                    Timber.tag(TAG).w(e, "FGS promotion rejected by OS background restrictions")
-                } else {
-                    Timber.tag(TAG).e(e, "Failed promoting CurfewBlackholeVpnService to foreground")
-                }
-            }
-        }
+        CurfewVpnForegroundHandler.safeStartForegroundNotification(
+            service = this,
+            foregroundLock = foregroundLock,
+            currentMode = currentMode,
+            onForegroundStateChanged = { isForegroundActive = it }
+        )
     }
 
     internal fun syncForegroundPresentation() {
-        val appContext = applicationContext ?: this
-        if (isServiceDestroyed || isServiceRevoked || ProtectionTransitionGuard.isTeardownInProgress) return
-        if (currentMode == VpnMode.IDLE) return
-        if (currentMode == VpnMode.DNS_FILTERING_ONLY && CurfewVpnStateCoordinator.canRunDnsVpnSilently(appContext)) {
-            demoteFromForegroundSilently(appContext)
-        } else {
-            safeStartForegroundNotification()
-            if (com.drmohammed.antiporn.DnsWatchdogService.isRunning &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                com.drmohammed.antiporn.HisnDeviceAdminService.isBound
-            ) {
-                runCatching {
-                    appContext.stopService(Intent(appContext, com.drmohammed.antiporn.DnsWatchdogService::class.java))
-                }.onFailure { e ->
-                    Timber.tag(TAG).w(e, "Failed stopping DnsWatchdogService after VPN foreground promotion")
-                }
-            }
-        }
+        CurfewVpnForegroundHandler.syncForegroundPresentation(
+            service = this,
+            foregroundLock = foregroundLock,
+            isServiceDestroyed = isServiceDestroyed,
+            isServiceRevoked = isServiceRevoked,
+            currentMode = currentMode,
+            isForegroundActive = { isForegroundActive },
+            onForegroundStateChanged = { isForegroundActive = it }
+        )
     }
 
     @VisibleForTesting
     internal fun demoteFromForegroundSilently(appContext: Context) {
-        synchronized(foregroundLock) {
-            if (!SilentVpnBindingController.bindIfNeeded(appContext)) {
-                Timber.tag(TAG).w("Cannot demote VPN service to silent mode: silent binding failed; keeping foreground")
-                return
-            }
-            try {
-                if (isForegroundActive) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        stopForeground(STOP_FOREGROUND_REMOVE)
-                    } else {
-                        @Suppress("DEPRECATION")
-                        stopForeground(true)
-                    }
-                    isForegroundActive = false
-                }
-                val nm = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                nm?.cancel(NOTIFICATION_ID)
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Failed demoting VPN service to silent bound mode")
-            }
-        }
+        CurfewVpnForegroundHandler.demoteFromForegroundSilently(
+            service = this,
+            appContext = appContext,
+            foregroundLock = foregroundLock,
+            isForegroundActive = { isForegroundActive },
+            onForegroundStateChanged = { isForegroundActive = it }
+        )
     }
 
     private fun syncNotificationSafely(appContext: Context) {

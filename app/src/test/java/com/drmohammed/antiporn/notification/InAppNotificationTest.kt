@@ -113,8 +113,10 @@ class InAppNotificationTest {
     @Test
     fun testNotificationRegistry_channelIdsAreDefined() {
         assertEquals("antiporn_watchdog", NotificationRegistry.CHANNEL_ID_WATCHDOG)
-        assertEquals("antiporn_watchdog_fallback", NotificationRegistry.CHANNEL_ID_WATCHDOG_FALLBACK)
-        assertEquals("antiporn_curfew_vpn", NotificationRegistry.CHANNEL_ID_PROTECTION_VPN)
+        assertEquals("antiporn_watchdog_fallback_v2", NotificationRegistry.CHANNEL_ID_WATCHDOG_FALLBACK)
+        assertEquals("antiporn_curfew_vpn_v2", NotificationRegistry.CHANNEL_ID_PROTECTION_VPN)
+        assertNotEquals(NotificationRegistry.LEGACY_CHANNEL_ID_WATCHDOG_FALLBACK, NotificationRegistry.CHANNEL_ID_WATCHDOG_FALLBACK)
+        assertNotEquals(NotificationRegistry.LEGACY_CHANNEL_ID_PROTECTION_VPN, NotificationRegistry.CHANNEL_ID_PROTECTION_VPN)
         assertEquals("antiporn_ai_channel", NotificationRegistry.CHANNEL_ID_AI)
         assertEquals("antiporn_protection_events", NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
         assertEquals("antiporn_critical_alerts", NotificationRegistry.CHANNEL_ID_CRITICAL_ALERTS)

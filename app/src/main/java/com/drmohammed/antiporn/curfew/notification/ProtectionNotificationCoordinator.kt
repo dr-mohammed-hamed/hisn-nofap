@@ -55,7 +55,7 @@ object ProtectionNotificationCoordinator {
         NotificationManagerCompat.from(context).areNotificationsEnabled()
 
     fun ensureChannels(context: Context) {
-        AppNotificationManager.getInstance(context).createNotificationChannels()
+        AppNotificationManager.getInstance(context).ensureChannelsCreated()
     }
 
     fun getActiveCurfewEndHourAndMinute(context: Context): Pair<Int, Int> {
@@ -147,9 +147,10 @@ object ProtectionNotificationCoordinator {
         val builder = NotificationCompat.Builder(context, CHANNEL_ID_PROTECTION)
             .setContentIntent(contentPendingIntent)
             .setOngoing(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setOnlyAlertOnce(true)
             .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
 
         when (state) {
             is ProtectionState.FortressActive -> {
