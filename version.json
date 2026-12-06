@@ -1,12 +1,12 @@
 {
-  "versionCode": 46,
-  "versionName": "1.99.4",
-  "minSupportedVersion": 1,
-  "apkFileName": "antiporn-release.apk",
-  "downloadUrl": "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release.apk",
-  "fileSizeBytes": 30439034,
-  "sha256ApkHash": "cfeaa91a8f45f5ab55ff669be9a7347d0092b78812265dd555d994b58b85e527",
-  "sha256CertificateChecksum": "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-  "releaseNotes": "إصدار 1.99.4 (كود البناء 46): تفعيل صامت فوري لخدمة إمكانية الوصول دون مقاطعة المستخدم وتنظيف الإشعارات القديمة تلقائياً، وإضافة وضع إبقاء الخلفية نشطة وتجاوز الـ VPN المؤقت لتطبيقات الاتصالات، وتحسين استثناءات المتصفحات وحماية سياسات Galaxy Store.",
-  "releaseDate": "2026-12-04"
+    "versionCode":  50,
+    "versionName":  "1.99.5",
+    "minSupportedVersion":  1,
+    "apkFileName":  "antiporn-release-v1.99.5.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release-v1.99.5.apk",
+    "fileSizeBytes":  30467706,
+    "sha256ApkHash":  "47874bf9754e9e292fafaa6cd855adc26aa93caecfbe6c4f64bca4269eae15e7",
+    "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
+    "releaseNotes":  "إصدار 1.99.5 (كود البناء 50): تعزيز موثوقية التحديثات الهوائية (OTA) ومزامنة الحالة، وإضافة تقييد نقطة الاتصال والربط (Hotspot) في وضع مالك الجهاز، وتقوية استقرار خدمة الخلفية النشطة ومزامنة الإخفاء من التطبيقات الحديثة، وتحسين سياسات وتشخيصات متجر Galaxy Store على أجهزة سامسونج.",
+    "releaseDate":  "2026-12-06"
 }

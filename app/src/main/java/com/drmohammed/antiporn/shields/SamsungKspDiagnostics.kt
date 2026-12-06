@@ -180,12 +180,15 @@ object SamsungKspDiagnostics {
         return extractBundleDiagnosticsFromMap(bundleToMap(bundle))
     }
 
+    private const val MAX_RECURSION_DEPTH = 16
+
     @Suppress("DEPRECATION")
-    private fun bundleToMap(bundle: Bundle): Map<String, Any?> {
+    private fun bundleToMap(bundle: Bundle, depth: Int = 0): Map<String, Any?> {
+        if (depth > MAX_RECURSION_DEPTH) return emptyMap()
         val result = LinkedHashMap<String, Any?>()
         for (key in bundle.keySet()) {
             val value = bundle.get(key)
-            result[key] = if (value is Bundle) bundleToMap(value) else value
+            result[key] = if (value is Bundle) bundleToMap(value, depth + 1) else value
         }
         return result
     }
@@ -205,8 +208,11 @@ object SamsungKspDiagnostics {
         val primaryShow = doAppMgmt?.get("doAppMgmtShowGalaxyStoreApp")?.toString()
         val showValue = primaryShow ?: findShowGalaxyStoreValueRecursive(root) ?: "NONE"
 
-        val debugMode = (root["debugMode"] as? Boolean)
-            ?: (root["debug_mode"] as? Boolean)
+        val rootVerbose = asBooleanLenient(root["verboseMode"]) ?: asBooleanLenient(root["verbose_mode"])
+        val rootDebug = asBooleanLenient(root["debugMode"]) ?: asBooleanLenient(root["debug_mode"])
+        val debugMode = listOfNotNull(rootVerbose, rootDebug)
+            .takeIf { it.isNotEmpty() }
+            ?.any { it }
             ?: findDebugModeRecursive(root)
 
         return KspBundleDiagnostics(
@@ -216,11 +222,12 @@ object SamsungKspDiagnostics {
         )
     }
 
-    private fun findShowGalaxyStoreValueRecursive(map: Map<*, *>): String? {
+    private fun findShowGalaxyStoreValueRecursive(map: Map<*, *>, depth: Int = 0): String? {
+        if (depth > MAX_RECURSION_DEPTH) return null
         for ((k, v) in map) {
             val key = k as? String ?: continue
             if (v is Map<*, *>) {
-                val nested = findShowGalaxyStoreValueRecursive(v)
+                val nested = findShowGalaxyStoreValueRecursive(v, depth + 1)
                 if (nested != null) return nested
             } else if (v != null && KspPolicySchemaMapper.isGalaxyStoreKeyOrTitle(key)) {
                 return v.toString()
@@ -229,21 +236,43 @@ object SamsungKspDiagnostics {
         return null
     }
 
-    private fun findDebugModeRecursive(map: Map<*, *>): Boolean? {
+    private fun findDebugModeRecursive(map: Map<*, *>, depth: Int = 0): Boolean? {
+        if (depth > MAX_RECURSION_DEPTH) return null
+        var found: Boolean? = null
         for ((k, v) in map) {
             val key = k as? String ?: continue
-            if (v is Map<*, *>) {
-                val nested = findDebugModeRecursive(v)
-                if (nested != null) return nested
-            } else if (v is Boolean && (
-                key.equals("debugMode", ignoreCase = true) ||
-                    key.equals("debug_mode", ignoreCase = true) ||
-                    (key.contains("debug", ignoreCase = true) && key.contains("mode", ignoreCase = true))
-                )
-            ) {
-                return v
+            val candidate = if (v is Map<*, *>) {
+                findDebugModeRecursive(v, depth + 1)
+            } else if (isDebugModeKey(key)) {
+                asBooleanLenient(v)
+            } else {
+                null
+            }
+            if (candidate == true) return true
+            if (candidate != null && found == null) {
+                found = candidate
             }
         }
-        return null
+        return found
+    }
+
+    private fun isDebugModeKey(key: String): Boolean {
+        return key.equals("verboseMode", ignoreCase = true) ||
+            key.equals("verbose_mode", ignoreCase = true) ||
+            key.equals("debugMode", ignoreCase = true) ||
+            key.equals("debug_mode", ignoreCase = true) ||
+            (key.contains("debug", ignoreCase = true) && key.contains("mode", ignoreCase = true))
+    }
+
+    private fun asBooleanLenient(value: Any?): Boolean? {
+        return when (value) {
+            is Boolean -> value
+            is String -> when {
+                value.equals("true", ignoreCase = true) -> true
+                value.equals("false", ignoreCase = true) -> false
+                else -> null
+            }
+            else -> null
+        }
     }
 }

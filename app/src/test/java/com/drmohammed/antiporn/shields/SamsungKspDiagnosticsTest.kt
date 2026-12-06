@@ -121,4 +121,82 @@ class SamsungKspDiagnosticsTest {
         assertEquals("true", fallback.showValue)
         assertEquals(false, fallback.debugMode)
     }
+
+    @Test
+    fun extractBundleDiagnosticsFromMap_extractsVerboseMode() {
+        val diag = SamsungKspDiagnostics.extractBundleDiagnosticsFromMap(
+            mapOf(
+                "profileName" to "Hisn_GalaxyStore_Show_v2_dbg_123_1",
+                "verboseMode" to true,
+                "doPolicies" to mapOf(
+                    "doAppMgmt" to mapOf(
+                        "doAppMgmtShowGalaxyStoreApp" to "SHOW"
+                    )
+                )
+            )
+        )
+        assertEquals("Hisn_GalaxyStore_Show_v2_dbg_123_1", diag.profileName)
+        assertEquals("SHOW", diag.showValue)
+        assertEquals(true, diag.debugMode)
+    }
+
+    @Test
+    fun extractBundleDiagnosticsFromMap_doesNotLetFalseShadowTrue() {
+        val rootDiag = SamsungKspDiagnostics.extractBundleDiagnosticsFromMap(
+            mapOf(
+                "profileName" to "Hisn_Test",
+                "verboseMode" to false,
+                "debugMode" to true
+            )
+        )
+        assertEquals(true, rootDiag.debugMode)
+
+        val nestedDiag = SamsungKspDiagnostics.extractBundleDiagnosticsFromMap(
+            mapOf(
+                "profileName" to "Hisn_Nested",
+                "doPolicies" to mapOf(
+                    "verboseMode" to false,
+                    "debugMode" to "true"
+                )
+            )
+        )
+        assertEquals(true, nestedDiag.debugMode)
+    }
+
+    @Test
+    fun extractBundleDiagnosticsFromMap_handlesSnakeCaseVerboseModeAndEmptyMap() {
+        val snakeDiag = SamsungKspDiagnostics.extractBundleDiagnosticsFromMap(
+            mapOf("verbose_mode" to true)
+        )
+        assertEquals(true, snakeDiag.debugMode)
+
+        val emptyDiag = SamsungKspDiagnostics.extractBundleDiagnosticsFromMap(emptyMap())
+        assertEquals("NONE", emptyDiag.profileName)
+        assertEquals("NONE", emptyDiag.showValue)
+        assertEquals(null, emptyDiag.debugMode)
+    }
+
+    @Test
+    fun formatKspStatusLine_defaultsNullStoredDebugModeToFalseWhenKspInstalled() {
+        val status = SamsungKspDiagnosticSnapshot(
+            isSamsung = true,
+            affectedByKnoxLock = true,
+            semPlatformInt = 150500,
+            policyShowGalaxyStore = true,
+            kspInstalled = true,
+            kspVersion = "1.5.0",
+            kspStopped = false,
+            kspBatteryExempt = true,
+            kspStoredProfile = "Hisn_Profile",
+            kspStoredShowValue = "SHOW",
+            kspStoredDebugMode = null,
+            storePresent = true,
+            storeInstalledForUser0 = true,
+            storeHidden = false,
+            storeEnabledSetting = 0,
+            storeLaunchable = true
+        )
+        val line = status.formatKspStatusLine()
+        assertTrue(line.contains("debug=false"))
+    }
 }

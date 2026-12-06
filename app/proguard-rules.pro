@@ -5,6 +5,7 @@
 -keep class com.drmohammed.antiporn.curfew.CurfewBootReceiver { *; }
 -keep class com.drmohammed.antiporn.DnsWatchdogService { *; }
 -keep class com.drmohammed.antiporn.HisnDeviceAdminService { *; }
+-keep class com.drmohammed.antiporn.shields.KspFeedbackService { *; }
 
 # Keep AppPolicyRegistry and models
 -keep class com.drmohammed.antiporn.core.policy.** { *; }

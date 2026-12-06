@@ -77,8 +77,8 @@ android {
         applicationId = "com.drmohammed.antiporn"
         minSdk = 24
         targetSdk = 36
-        versionCode = 49
-        versionName = "1.99.5-beta.3"
+        versionCode = 50
+        versionName = "1.99.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("ar", "en")
@@ -263,6 +263,9 @@ dependencies {
     // AndroidX WorkManager
     implementation(libs.androidx.work.runtime.ktx)
     testImplementation(libs.androidx.work.testing)
+
+    // Android Enterprise Feedback Channel (captures Knox Service Plugin policy error codes)
+    implementation(libs.androidx.enterprise.feedback)
 
     implementation(libs.timber)
 

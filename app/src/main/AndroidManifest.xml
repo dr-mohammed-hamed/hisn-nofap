@@ -432,6 +432,17 @@
                 android:name="autoStoreLocales"
                 android:value="true" />
         </service>
+
+        <!-- Android Enterprise Feedback Channel listener for Samsung Knox Service Plugin (KSP) error codes.
+             KeyedAppStatesService authenticates senders via Message.sendingUid / PackageManager.getNameForUid(). -->
+        <service
+            android:name=".shields.KspFeedbackService"
+            android:exported="true"
+            tools:ignore="ExportedService">
+            <intent-filter>
+                <action android:name="androidx.enterprise.feedback.action.APP_STATES" />
+            </intent-filter>
+        </service>
     </application>
 
 </manifest>
