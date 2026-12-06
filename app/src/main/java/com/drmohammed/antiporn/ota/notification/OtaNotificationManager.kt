@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.locale.withAppLocale
+import com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.formatVersionLtr
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
@@ -81,7 +82,7 @@ object OtaNotificationManager {
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_system_update)
-                .setContentTitle(localizedCtx.getString(R.string.ota_notification_title, info.versionName))
+                .setContentTitle(localizedCtx.getString(R.string.ota_notification_title, formatVersionLtr(info.versionName)))
                 .setContentText(progressText)
                 .setProgress(100, currentProgress, isIndeterminate)
                 .setOngoing(true)
@@ -107,13 +108,15 @@ object OtaNotificationManager {
 
         try {
             ensureChannel(context)
+            val localizedCtx = context.withAppLocale()
+            val safeVersion = formatVersionLtr(info.versionName)
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_system_update)
-                .setContentTitle(context.getString(R.string.ota_notification_title, info.versionName))
-                .setContentText(context.getString(R.string.ota_notification_installing, info.versionName))
+                .setContentTitle(localizedCtx.getString(R.string.ota_notification_title, safeVersion))
+                .setContentText(localizedCtx.getString(R.string.ota_notification_installing, safeVersion))
                 .setProgress(0, 0, true)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
@@ -138,13 +141,15 @@ object OtaNotificationManager {
 
         try {
             ensureChannel(context)
+            val localizedCtx = context.withAppLocale()
+            val safeVersion = formatVersionLtr(versionName)
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
 
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_system_update)
-                .setContentTitle(context.getString(R.string.card_ota_title))
-                .setContentText(context.getString(R.string.ota_notification_success, versionName))
+                .setContentTitle(localizedCtx.getString(R.string.card_ota_title))
+                .setContentText(localizedCtx.getString(R.string.ota_notification_success, safeVersion))
                 .setOngoing(false)
                 .setAutoCancel(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -175,7 +180,7 @@ object OtaNotificationManager {
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             AppNotificationManager.getInstance(context)
             val pendingIntent = PendingIntent.getActivity(context, requestCode, actionIntent, flags)
-            val versionLabel = versionName?.takeIf { it.isNotBlank() }
+            val versionLabel = versionName?.takeIf { it.isNotBlank() }?.let { formatVersionLtr(it) }
             val title = if (isFallbackAfterFailure) {
                 localizedCtx.getString(R.string.ota_notification_manual_fallback_title)
             } else {

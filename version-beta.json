@@ -1,12 +1,12 @@
-﻿{
-    "versionCode":  49,
-    "versionName":  "1.99.5-beta.3",
+{
+    "versionCode":  51,
+    "versionName":  "1.99.6-beta.1",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.5-beta.3-b49.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.5-beta.3-b49.apk",
-    "fileSizeBytes":  30459514,
-    "sha256ApkHash":  "056a9d6183099f5920c302290a7a29456086b5cf299ab6a6e97835943d727a0d",
+    "apkFileName":  "antiporn-beta-v1.99.6-beta.1-b51.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.6-beta.1-b51.apk",
+    "fileSizeBytes":  30471904,
+    "sha256ApkHash":  "0008e6ba532f28721455a043da64c66e34148e6d0ef0ce01fa3fcfdb0cffebd7",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "Add Device Owner hotspot and tethering restriction policy; disable Telegram Web block by default on fresh installs",
-    "releaseDate":  "2026-12-05"
+    "releaseNotes":  "إصدار تجريبي 1.99.6-beta.1 (كود البناء 51): إضافة مستقبل تشخيصات Knox Service Plugin عبر قناة Android Enterprise Feedback وتحسين فحص verboseMode في تشخيصات سامسونج.",
+    "releaseDate":  "2026-12-06"
 }

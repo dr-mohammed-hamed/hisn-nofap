@@ -7,6 +7,7 @@ import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
 import com.drmohammed.antiporn.data.local.db.dao.InAppNotificationDao
 import com.drmohammed.antiporn.data.local.db.entity.InAppNotificationEntity
 import com.drmohammed.antiporn.notification.model.InAppNotification
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +36,7 @@ class NotificationRepository(
     val unreadCountFlow: StateFlow<Int> = _unreadCountFlow.asStateFlow()
 
     private val refreshMutex = Mutex()
+    private val writeMutex = Mutex()
 
     init {
         repositoryScope.launch {
@@ -65,6 +67,8 @@ class NotificationRepository(
                 val unread = notificationDao.getUnreadCount()
                 _notificationsFlow.value = list
                 _unreadCountFlow.value = unread
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.e(TAG, "Error refreshing notifications flow", e)
             }
@@ -86,36 +90,68 @@ class NotificationRepository(
      */
     suspend fun saveNotification(notification: InAppNotification, cooldownMs: Long = 0L): Long =
         withContext(Dispatchers.IO) {
-            try {
-                val sanitizedDedupKey = notification.dedupKey?.trim()?.ifEmpty { null }
-                if (sanitizedDedupKey != null) {
-                    val existing = notificationDao.getByDedupKey(sanitizedDedupKey)
-                    if (existing != null) {
-                        val elapsedSinceLast = notification.timestamp - existing.timestamp
-                        if (cooldownMs > 0 && (elapsedSinceLast in 0 until cooldownMs || elapsedSinceLast < 0)) {
-                            Log.d(
-                                TAG,
-                                "Notification for $sanitizedDedupKey ignored due to active cooldown (${elapsedSinceLast}ms < ${cooldownMs}ms)"
+            writeMutex.withLock {
+                try {
+                    val sanitizedDedupKey = notification.dedupKey?.trim()?.ifEmpty { null }
+                    if (sanitizedDedupKey != null) {
+                        val existing = notificationDao.getByDedupKey(sanitizedDedupKey)
+                        if (existing != null) {
+                            val elapsedSinceLast = notification.timestamp - existing.timestamp
+                            if (cooldownMs > 0 && (elapsedSinceLast in 0 until cooldownMs || elapsedSinceLast < 0)) {
+                                Log.d(
+                                    TAG,
+                                    "Notification for $sanitizedDedupKey ignored due to active cooldown (${elapsedSinceLast}ms < ${cooldownMs}ms)"
+                                )
+                                return@withContext -1L
+                            }
+                            val updatedEntity = InAppNotificationEntity.fromDomain(
+                                notification.copy(id = existing.id, isRead = false)
                             )
-                            return@withContext -1L
+                            val id = notificationDao.insertOrReplace(updatedEntity)
+                            refreshInternal()
+                            return@withContext if (id > 0L) existing.id else id
                         }
-                        val updatedEntity = InAppNotificationEntity.fromDomain(
-                            notification.copy(id = existing.id, isRead = false)
-                        )
-                        val id = notificationDao.insertOrReplace(updatedEntity)
-                        refreshInternal()
-                        return@withContext if (id > 0L) existing.id else id
                     }
+                    val entity = InAppNotificationEntity.fromDomain(notification.copy(id = 0L, isRead = false))
+                    val id = notificationDao.insertOrReplace(entity)
+                    if (id > 0L) {
+                        refreshInternal()
+                    }
+                    id
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error saving in-app notification", e)
+                    -1L
                 }
-                val entity = InAppNotificationEntity.fromDomain(notification.copy(id = 0L, isRead = false))
-                val id = notificationDao.insertOrReplace(entity)
-                if (id > 0L) {
-                    refreshInternal()
+            }
+        }
+
+    /**
+     * Deletes existing in-app notifications matching any of the provided [dedupKeys].
+     * Uses existing DAO lookups to avoid schema or DAO interface changes.
+     */
+    suspend fun deleteByDedupKeys(dedupKeys: Collection<String>): Int =
+        withContext(Dispatchers.IO) {
+            if (dedupKeys.isEmpty()) return@withContext 0
+            writeMutex.withLock {
+                var deletedTotal = 0
+                try {
+                    for (rawKey in dedupKeys) {
+                        val key = rawKey.trim()
+                        if (key.isEmpty()) continue
+                        val existing = notificationDao.getByDedupKey(key) ?: continue
+                        deletedTotal += notificationDao.deleteById(existing.id)
+                    }
+                    if (deletedTotal > 0) {
+                        refreshInternal()
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error deleting notifications by dedupKeys", e)
                 }
-                id
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving in-app notification", e)
-                -1L
+                deletedTotal
             }
         }
 
@@ -153,6 +189,8 @@ class NotificationRepository(
                 refreshInternal()
             }
             rows > 0
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.e(TAG, "Error marking notification $id as read", e)
             false
@@ -169,6 +207,8 @@ class NotificationRepository(
                 refreshInternal()
             }
             count
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.e(TAG, "Error marking all notifications as read", e)
             0
@@ -185,6 +225,8 @@ class NotificationRepository(
                 refreshInternal()
             }
             rows > 0
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.e(TAG, "Error deleting notification $id", e)
             false
@@ -199,6 +241,8 @@ class NotificationRepository(
             val count = notificationDao.clearAll()
             refreshInternal()
             count
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.e(TAG, "Error clearing all notifications", e)
             0
@@ -221,6 +265,8 @@ class NotificationRepository(
                     refreshInternal()
                 }
                 pruned
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.e(TAG, "Error pruning old notifications", e)
                 0

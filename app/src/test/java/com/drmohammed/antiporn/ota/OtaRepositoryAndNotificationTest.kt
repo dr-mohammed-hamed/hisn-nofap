@@ -217,4 +217,116 @@ class OtaRepositoryAndNotificationTest {
         assertTrue(result.isSuccess)
         assertTrue(otaRepo.updateState.value is OtaUpdateState.PendingUserAction)
     }
+
+    @Test
+    fun testNotificationRepository_deleteByDedupKeys_removesMatchingEntriesOnly() {
+        val fakeDao = object : com.drmohammed.antiporn.data.local.db.dao.InAppNotificationDao {
+            private val items = mutableListOf<com.drmohammed.antiporn.data.local.db.entity.InAppNotificationEntity>()
+            private var nextId = 1L
+
+            override suspend fun insertOrReplace(
+                notification: com.drmohammed.antiporn.data.local.db.entity.InAppNotificationEntity
+            ): Long {
+                val id = if (notification.id > 0L) notification.id else nextId++
+                items.removeAll { it.id == id }
+                items.add(notification.copy(id = id))
+                return id
+            }
+
+            override suspend fun getAllNotifications(limit: Int) = items.take(limit)
+
+            override fun observeAllNotifications(limit: Int) =
+                kotlinx.coroutines.flow.flowOf(items.take(limit))
+
+            override suspend fun getUnreadCount() = items.count { !it.isRead }
+
+            override fun observeUnreadCount() =
+                kotlinx.coroutines.flow.flowOf(items.count { !it.isRead })
+
+            override suspend fun getByDedupKey(dedupKey: String) =
+                items.firstOrNull { it.dedupKey == dedupKey }
+
+            override fun getByDedupKeyBlocking(dedupKey: String) =
+                items.firstOrNull { it.dedupKey == dedupKey }
+
+            override suspend fun markAsRead(id: Long) = 0
+
+            override suspend fun markAllAsRead() = 0
+
+            override suspend fun deleteById(id: Long): Int {
+                val removed = items.removeAll { it.id == id }
+                return if (removed) 1 else 0
+            }
+
+            override suspend fun clearAll(): Int {
+                val count = items.size
+                items.clear()
+                return count
+            }
+
+            override suspend fun getTotalCount() = items.size
+
+            override suspend fun deleteOlderThan(olderThanMs: Long) = 0
+
+            override suspend fun deleteOldest(count: Int) = 0
+        }
+
+        val repo = com.drmohammed.antiporn.notification.repository.NotificationRepository(
+            notificationDao = fakeDao,
+            repositoryScope = kotlinx.coroutines.CoroutineScope(
+                kotlinx.coroutines.Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob()
+            )
+        )
+
+        kotlinx.coroutines.runBlocking {
+            fakeDao.insertOrReplace(
+                com.drmohammed.antiporn.data.local.db.entity.InAppNotificationEntity(
+                    dedupKey = "ota_download_failed_51",
+                    category = "ota",
+                    title = "Failed",
+                    message = "Timeout",
+                    timestamp = 1000L
+                )
+            )
+            fakeDao.insertOrReplace(
+                com.drmohammed.antiporn.data.local.db.entity.InAppNotificationEntity(
+                    dedupKey = "ota_success_1.99.6-beta.1",
+                    category = "ota",
+                    title = "Success",
+                    message = "Updated",
+                    timestamp = 2000L
+                )
+            )
+
+            val deleted = repo.deleteByDedupKeys(
+                listOf("ota_download_failed_51", "ota_install_failed_51", " ")
+            )
+
+            assertEquals(1, deleted)
+            assertFalse(repo.hasNotificationWithDedupKey("ota_download_failed_51"))
+            assertTrue(repo.hasNotificationWithDedupKey("ota_success_1.99.6-beta.1"))
+        }
+    }
+
+    @Test
+    fun testShouldPostDownloadFailureToNotificationCenter() {
+        assertFalse(
+            OtaRepository.shouldPostDownloadFailureToNotificationCenter(
+                showNotification = false,
+                error = java.net.SocketTimeoutException("timeout")
+            )
+        )
+        assertTrue(
+            OtaRepository.shouldPostDownloadFailureToNotificationCenter(
+                showNotification = true,
+                error = java.net.SocketTimeoutException("timeout")
+            )
+        )
+        assertTrue(
+            OtaRepository.shouldPostDownloadFailureToNotificationCenter(
+                showNotification = false,
+                error = IllegalStateException("corrupt")
+            )
+        )
+    }
 }

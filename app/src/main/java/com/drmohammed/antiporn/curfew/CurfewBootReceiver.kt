@@ -71,6 +71,16 @@ class CurfewBootReceiver : BroadcastReceiver() {
                         restoreBankingCloakAfterBoot(appContext)
                     }
                     if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                        runCatching {
+                            com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker
+                                .markInstallCompletedIfNeeded(
+                                    context = appContext,
+                                    source = com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.SOURCE_MY_PACKAGE_REPLACED
+                                )
+                        }.onFailure { e ->
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            Timber.tag(TAG).w(e, "Failed reconciling pending OTA completion on MY_PACKAGE_REPLACED")
+                        }
                         com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
                             .clearStandbyState(appContext)
                         com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator

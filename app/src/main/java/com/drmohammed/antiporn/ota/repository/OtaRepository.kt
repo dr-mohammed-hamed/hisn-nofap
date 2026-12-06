@@ -8,6 +8,7 @@ import android.util.Log
 import com.drmohammed.antiporn.R
 import androidx.core.content.pm.PackageInfoCompat
 import com.drmohammed.antiporn.ota.channel.OtaChannelManager
+import com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker
 import com.drmohammed.antiporn.ota.installer.OtaPackageInstaller
 import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
@@ -45,6 +46,7 @@ import java.io.File
 class OtaRepository(private val appContext: Context) {
 
     private val repositoryScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val checkMutex = Mutex()
     private val downloadMutex = Mutex()
 
     private val _updateState = MutableStateFlow<OtaUpdateState>(OtaUpdateState.Idle)
@@ -123,69 +125,76 @@ class OtaRepository(private val appContext: Context) {
 
     /** Checks remote server for available updates against the local application version. */
     suspend fun checkForUpdates(context: Context): Result<OtaVersionInfo?> = withContext(Dispatchers.IO) {
-        val currentState = _updateState.value
-        if (downloadMutex.isLocked ||
-            currentState is OtaUpdateState.Checking ||
-            currentState is OtaUpdateState.Downloading ||
-            currentState is OtaUpdateState.Verifying ||
-            currentState is OtaUpdateState.Installing ||
-            currentState is OtaUpdateState.PendingUserAction
-        ) {
+        if (!checkMutex.tryLock()) {
             return@withContext Result.success(null)
         }
-        _updateState.value = OtaUpdateState.Checking
         try {
-            val isBeta = OtaChannelManager.isBetaEnabled(context)
-            val remoteResult = if (isBeta) {
-                coroutineScope {
-                    val stableDeferred = async {
-                        OtaRemoteSource.fetchLatestVersion(OtaRemoteSource.DEFAULT_VERSION_URL)
+            val currentState = _updateState.value
+            if (downloadMutex.isLocked ||
+                currentState is OtaUpdateState.Checking ||
+                currentState is OtaUpdateState.Downloading ||
+                currentState is OtaUpdateState.Verifying ||
+                currentState is OtaUpdateState.Installing ||
+                currentState is OtaUpdateState.PendingUserAction
+            ) {
+                return@withContext Result.success(null)
+            }
+            _updateState.value = OtaUpdateState.Checking
+            try {
+                val isBeta = OtaChannelManager.isBetaEnabled(context)
+                val remoteResult = if (isBeta) {
+                    coroutineScope {
+                        val stableDeferred = async {
+                            OtaRemoteSource.fetchLatestVersion(OtaRemoteSource.DEFAULT_VERSION_URL)
+                        }
+                        val betaDeferred = async {
+                            OtaRemoteSource.fetchLatestVersion(OtaRemoteSource.BETA_VERSION_URL)
+                        }
+                        selectLatestVersion(
+                            stableResult = stableDeferred.await(),
+                            betaResult = betaDeferred.await()
+                        )
                     }
-                    val betaDeferred = async {
-                        OtaRemoteSource.fetchLatestVersion(OtaRemoteSource.BETA_VERSION_URL)
-                    }
-                    selectLatestVersion(
-                        stableResult = stableDeferred.await(),
-                        betaResult = betaDeferred.await()
-                    )
+                } else {
+                    OtaRemoteSource.fetchLatestVersion(OtaRemoteSource.DEFAULT_VERSION_URL)
                 }
-            } else {
-                OtaRemoteSource.fetchLatestVersion(OtaRemoteSource.DEFAULT_VERSION_URL)
-            }
-            val info = remoteResult.getOrThrow()
+                val info = remoteResult.getOrThrow()
 
-            val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(context.packageName, 0)
-            }
+                val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.packageManager.getPackageInfo(context.packageName, 0)
+                }
 
-            val currentVersionCode = PackageInfoCompat.getLongVersionCode(packageInfo)
-            val currentVersionName = packageInfo.versionName ?: "1.0"
+                val currentVersionCode = PackageInfoCompat.getLongVersionCode(packageInfo)
+                val currentVersionName = packageInfo.versionName ?: "1.0"
 
-            if (info.isNewerThan(currentVersionCode)) {
-                Log.i(TAG, "New OTA version found: ${info.versionName} (code: ${info.versionCode}) > current: $currentVersionCode")
-                logOtaEvent(context, "OTA_CHECK_AVAILABLE", true, metadata = "local=$currentVersionCode, remote=${info.versionCode}, beta=$isBeta")
-                _updateState.value = OtaUpdateState.UpdateAvailable(info)
-                Result.success(info)
-            } else {
-                Log.i(TAG, "App is up to date: local code $currentVersionCode, remote code ${info.versionCode}")
-                logOtaEvent(context, "OTA_CHECK_UP_TO_DATE", true, metadata = "local=$currentVersionCode, remote=${info.versionCode}")
-                _updateState.value = OtaUpdateState.NoUpdateAvailable(currentVersionCode, currentVersionName)
-                Result.success(null)
+                if (info.isNewerThan(currentVersionCode)) {
+                    Log.i(TAG, "New OTA version found: ${info.versionName} (code: ${info.versionCode}) > current: $currentVersionCode")
+                    logOtaEvent(context, "OTA_CHECK_AVAILABLE", true, metadata = "local=$currentVersionCode, remote=${info.versionCode}, beta=$isBeta")
+                    _updateState.value = OtaUpdateState.UpdateAvailable(info)
+                    Result.success(info)
+                } else {
+                    Log.i(TAG, "App is up to date: local code $currentVersionCode, remote code ${info.versionCode}")
+                    logOtaEvent(context, "OTA_CHECK_UP_TO_DATE", true, metadata = "local=$currentVersionCode, remote=${info.versionCode}")
+                    _updateState.value = OtaUpdateState.NoUpdateAvailable(currentVersionCode, currentVersionName)
+                    Result.success(null)
+                }
+            } catch (ce: CancellationException) {
+                _updateState.value = OtaUpdateState.Idle
+                throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to check for OTA updates", e)
+                logOtaEvent(context, "OTA_CHECK_FAILED", false, errorDetails = e.message)
+                _updateState.value = OtaUpdateState.Error(
+                    appContext.getString(R.string.ota_error_check_failed, e.message ?: ""),
+                    e
+                )
+                Result.failure(e)
             }
-        } catch (ce: CancellationException) {
-            _updateState.value = OtaUpdateState.Idle
-            throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to check for OTA updates", e)
-            logOtaEvent(context, "OTA_CHECK_FAILED", false, errorDetails = e.message)
-            _updateState.value = OtaUpdateState.Error(
-                appContext.getString(R.string.ota_error_check_failed, e.message ?: ""),
-                e
-            )
-            Result.failure(e)
+        } finally {
+            checkMutex.unlock()
         }
     }
 
@@ -195,6 +204,10 @@ class OtaRepository(private val appContext: Context) {
         info: OtaVersionInfo,
         showNotification: Boolean = true
     ): Result<Unit> = withContext(Dispatchers.IO) {
+        if (_updateState.value is OtaUpdateState.Installing || stagedInstallVersionCode != null) {
+            Log.w(TAG, "OTA installation session already in progress. Ignoring duplicate trigger.")
+            return@withContext Result.success(Unit)
+        }
         if (!downloadMutex.tryLock()) {
             Log.w(TAG, "OTA download/installation is already in progress. Ignoring duplicate trigger.")
             return@withContext Result.success(Unit)
@@ -202,6 +215,7 @@ class OtaRepository(private val appContext: Context) {
 
         lastTargetVersionName = info.versionName
         activeDownloadVersionCode = info.versionCode
+        var pendingInstallRecorded = false
 
         try {
             // Proactively purge obsolete APKs and transient files before starting download to prevent ENOSPC
@@ -255,6 +269,14 @@ class OtaRepository(private val appContext: Context) {
             }
 
             Log.i(TAG, "Integrity verified. Initiating package installation session...")
+            OtaInstallCompletionTracker.recordPendingInstall(
+                context = context,
+                targetVersionCode = info.versionCode,
+                targetVersionName = info.versionName,
+                apkPath = downloadedFile.absolutePath,
+                showResultNotifications = showNotification
+            )
+            pendingInstallRecorded = true
             val installResult = OtaPackageInstaller.installApk(context, downloadedFile, showNotification, info.versionName)
             if (installResult.isSuccess) {
                 stagedInstallVersionCode = info.versionCode
@@ -264,6 +286,7 @@ class OtaRepository(private val appContext: Context) {
                 startInstallTimeoutJob(showNotification)
                 Result.success(Unit)
             } else {
+                OtaInstallCompletionTracker.clearPendingInstall(context)
                 val installEx = installResult.exceptionOrNull() ?: Exception("Package installation session failed")
                 Log.e(TAG, "PackageInstaller installation failed to commit", installEx)
                 logOtaEvent(context, "OTA_SESSION_COMMIT_FAILED", false, errorDetails = installEx.message, metadata = "targetCode=${info.versionCode}")
@@ -277,19 +300,29 @@ class OtaRepository(private val appContext: Context) {
                 postOtaFailureNotification(
                     context = context,
                     title = context.getString(R.string.notif_ota_repo_fail_title),
-                    message = context.getString(R.string.notif_ota_repo_fail_msg, info.versionName, installEx.message ?: ""),
+                    message = context.getString(
+                        R.string.notif_ota_repo_fail_msg,
+                        OtaInstallCompletionTracker.formatVersionLtr(info.versionName),
+                        installEx.message ?: ""
+                    ),
                     dedupKey = "ota_install_failed_${info.versionCode}",
                     showNotification = showNotification
                 )
                 Result.failure(installEx)
             }
         } catch (ce: CancellationException) {
+            if (pendingInstallRecorded && stagedInstallVersionCode == null) {
+                OtaInstallCompletionTracker.clearPendingInstall(context)
+            }
             if (showNotification) {
                 OtaNotificationManager.cancelNotification(context)
             }
             _updateState.value = OtaUpdateState.Idle
             throw ce
         } catch (e: Exception) {
+            if (pendingInstallRecorded && stagedInstallVersionCode == null) {
+                OtaInstallCompletionTracker.clearPendingInstall(context)
+            }
             Log.e(TAG, "Unexpected error during OTA download and install", e)
             logOtaEvent(context, "OTA_DOWNLOAD_FAILED", false, errorDetails = e.message, metadata = "targetCode=${info.versionCode}")
             _updateState.value = OtaUpdateState.Error(
@@ -299,13 +332,18 @@ class OtaRepository(private val appContext: Context) {
             if (showNotification) {
                 OtaNotificationManager.cancelNotification(context)
             }
-            postOtaFailureNotification(
-                context = context,
-                title = context.getString(R.string.notif_ota_repo_download_fail_title),
-                message = context.getString(R.string.notif_ota_repo_download_fail_msg, info.versionName),
-                dedupKey = "ota_download_failed_${info.versionCode}",
-                showNotification = showNotification
-            )
+            if (shouldPostDownloadFailureToNotificationCenter(showNotification, e)) {
+                postOtaFailureNotification(
+                    context = context,
+                    title = context.getString(R.string.notif_ota_repo_download_fail_title),
+                    message = context.getString(
+                        R.string.notif_ota_repo_download_fail_msg,
+                        OtaInstallCompletionTracker.formatVersionLtr(info.versionName)
+                    ),
+                    dedupKey = "ota_download_failed_${info.versionCode}",
+                    showNotification = showNotification
+                )
+            }
             Result.failure(e)
         } finally {
             activeDownloadVersionCode = null
@@ -409,6 +447,14 @@ class OtaRepository(private val appContext: Context) {
                 stable != null -> Result.success(stable)
                 else -> betaResult
             }
+        }
+
+        internal fun shouldPostDownloadFailureToNotificationCenter(
+            showNotification: Boolean,
+            error: Throwable
+        ): Boolean {
+            if (showNotification) return true
+            return error !is java.io.IOException
         }
 
         /** Returns thread-safe singleton instance of [OtaRepository]. */

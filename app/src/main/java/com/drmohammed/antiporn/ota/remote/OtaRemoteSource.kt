@@ -1,12 +1,13 @@
 package com.drmohammed.antiporn.ota.remote
 
-import android.util.Log
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -38,7 +39,9 @@ object OtaRemoteSource {
 
     private const val CONNECT_TIMEOUT_MS = 15_000 // 15 seconds
     private const val READ_TIMEOUT_MS = 15_000    // 15 seconds
-    private const val DOWNLOAD_READ_TIMEOUT_MS = 30_000 // 30 seconds for binary streaming
+    private const val DOWNLOAD_READ_TIMEOUT_MS = 60_000 // 60 seconds for slow cellular streaming
+    private const val MAX_DOWNLOAD_ATTEMPTS = 3
+    private val RETRY_BACKOFF_MS = longArrayOf(2_000L, 5_000L)
     private const val BUFFER_SIZE = 64 * 1024     // 64 KB chunk size
     private const val PROGRESS_DEBOUNCE_INTERVAL_MS = 100L // Min interval between progress updates
 
@@ -66,7 +69,7 @@ object OtaRemoteSource {
                 val responseCode = connection.responseCode
                 if (responseCode != HttpURLConnection.HTTP_OK) {
                     val errorMsg = "HTTP $responseCode: ${connection.responseMessage}"
-                    Log.e(TAG, "Version fetch failed: $errorMsg")
+                    Timber.tag(TAG).e("Version fetch failed: $errorMsg")
                     return@withContext Result.failure(IOException("Failed to fetch version metadata ($errorMsg)"))
                 }
 
@@ -80,16 +83,35 @@ object OtaRemoteSource {
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
-                Log.e(TAG, "Error fetching version info from $url", t)
+                Timber.tag(TAG).e(t, "Error fetching version info from $url")
                 Result.failure(t)
             } finally {
                 try {
                     connection?.disconnect()
                 } catch (ignored: Exception) {
-                    Log.w(TAG, "Error disconnecting HTTP connection: ${ignored.message}")
+                    Timber.tag(TAG).w("Error disconnecting HTTP connection: ${ignored.message}")
                 }
             }
         }
+
+    internal fun parseTotalBytesFromContentRange(contentRangeHeader: String?): Long {
+        if (contentRangeHeader.isNullOrBlank()) return -1L
+        val slashIndex = contentRangeHeader.lastIndexOf('/')
+        if (slashIndex == -1 || slashIndex == contentRangeHeader.lastIndex) return -1L
+        val totalPart = contentRangeHeader.substring(slashIndex + 1).trim()
+        if (totalPart == "*") return -1L
+        return totalPart.toLongOrNull()?.takeIf { it > 0L } ?: -1L
+    }
+
+    internal fun isRetryableDownloadFailure(error: Throwable): Boolean {
+        if (error is CancellationException) return false
+        val msg = error.message.orEmpty()
+        if (msg.contains("Insecure HTTP", ignoreCase = true)) return false
+        if (msg.contains("HTTP 4", ignoreCase = true) && !msg.contains("HTTP 416") && !msg.contains("HTTP 429")) {
+            return false
+        }
+        return error is IOException
+    }
 
     /**
      * Downloads an APK binary from [downloadUrl] to [destinationFile].
@@ -114,149 +136,209 @@ object OtaRemoteSource {
             parentDir.mkdirs()
         }
 
-        val tempFile = File(parentDir, "${destinationFile.name}.tmp")
-        if (tempFile.exists()) {
-            tempFile.delete()
-        }
-
         if (!downloadUrl.startsWith("https://", ignoreCase = true)) {
             return@withContext Result.failure(
                 IOException("Insecure HTTP APK download URL rejected: $downloadUrl")
             )
         }
 
-        var connection: HttpURLConnection? = null
-        try {
-            var currentUrl = downloadUrl
-            var redirectCount = 0
-            val maxRedirects = 5
+        val tempFile = File(parentDir, "${destinationFile.name}.tmp")
+        if (tempFile.exists()) {
+            tempFile.delete()
+        }
 
-            // Follow HTTP/HTTPS redirects safely if required
-            while (redirectCount < maxRedirects) {
-                currentCoroutineContext().ensureActive()
-
-                val uri = URI.create(currentUrl)
-                val conn = (uri.toURL().openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = CONNECT_TIMEOUT_MS
-                    readTimeout = DOWNLOAD_READ_TIMEOUT_MS
-                    instanceFollowRedirects = true
-                    setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
-                    setRequestProperty("User-Agent", "AntiPorn-OTA-Client")
-                }
-
-                val code = conn.responseCode
-                if (code == HttpURLConnection.HTTP_MOVED_PERM ||
-                    code == HttpURLConnection.HTTP_MOVED_TEMP ||
-                    code == HttpURLConnection.HTTP_SEE_OTHER ||
-                    code == 307 || code == 308
-                ) {
-                    val redirectLocation = conn.getHeaderField("Location")
-                    conn.disconnect()
-                    if (redirectLocation != null) {
-                        if (!redirectLocation.startsWith("https://", ignoreCase = true)) {
-                            return@withContext Result.failure(
-                                IOException("Insecure HTTP redirect rejected: $redirectLocation")
-                            )
-                        }
-                        currentUrl = redirectLocation
-                        redirectCount++
-                        continue
-                    }
-                }
-
-                connection = conn
-                break
-            }
-
-            val finalConn = connection ?: return@withContext Result.failure(
-                IOException("Failed to establish connection to $downloadUrl")
-            )
-
-            val responseCode = finalConn.responseCode
-            if (responseCode != HttpURLConnection.HTTP_OK) {
-                val errorMsg = "HTTP $responseCode: ${finalConn.responseMessage}"
-                Log.e(TAG, "Download failed: $errorMsg")
-                if (tempFile.exists()) tempFile.delete()
-                return@withContext Result.failure(IOException("APK download failed ($errorMsg)"))
-            }
-
-            val totalBytes = finalConn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
-
-            var downloadedBytes = 0L
-            var lastProgressTime = 0L
-            var lastReportedPercent = -1
-
-            // Notify initial 0% state
-            onProgress(0L, totalBytes, 0)
-
-            finalConn.inputStream.use { input ->
-                FileOutputStream(tempFile).use { output ->
-                    val buffer = ByteArray(BUFFER_SIZE)
-                    var bytesRead: Int
-
-                    while (input.read(buffer).also { bytesRead = it } != -1) {
-                        currentCoroutineContext().ensureActive()
-
-                        output.write(buffer, 0, bytesRead)
-                        downloadedBytes += bytesRead
-
-                        val percent = if (totalBytes > 0L) {
-                            ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
-                        } else {
-                            -1
-                        }
-
-                        val now = System.currentTimeMillis()
-                        val shouldReport = (percent != lastReportedPercent) &&
-                            (percent == 100 || (now - lastProgressTime >= PROGRESS_DEBOUNCE_INTERVAL_MS))
-
-                        if (shouldReport) {
-                            lastReportedPercent = percent
-                            lastProgressTime = now
-                            onProgress(downloadedBytes, totalBytes, percent)
-                        }
-                    }
-                    output.flush()
-                }
-            }
-
-            // Ensure final 100% progress callback
-            if (lastReportedPercent != 100 && totalBytes > 0L) {
-                onProgress(downloadedBytes, totalBytes, 100)
-            }
-
-            // Atomic rename to destination
-            if (destinationFile.exists()) {
-                destinationFile.delete()
-            }
-
-            val renameSuccess = tempFile.renameTo(destinationFile)
-            if (!renameSuccess) {
-                // Fallback copy if renameTo fails across file systems
-                tempFile.copyTo(destinationFile, overwrite = true)
-                tempFile.delete()
-            }
-
-            Log.i(TAG, "Downloaded APK successfully saved to ${destinationFile.absolutePath} ($downloadedBytes bytes)")
-            Result.success(destinationFile)
-        } catch (ce: CancellationException) {
-            if (tempFile.exists()) {
-                tempFile.delete()
-            }
-            throw ce
-        } catch (t: Throwable) {
-            Log.e(TAG, "Error downloading APK from $downloadUrl", t)
-            if (tempFile.exists()) {
-                tempFile.delete()
-            }
-            Result.failure(t)
-        } finally {
+        for (attempt in 1..MAX_DOWNLOAD_ATTEMPTS) {
+            currentCoroutineContext().ensureActive()
+            var connection: HttpURLConnection? = null
             try {
-                connection?.disconnect()
-            } catch (ignored: Exception) {
-                Log.w(TAG, "Error disconnecting HTTP connection: ${ignored.message}")
+                val existingBytes = if (tempFile.exists() && tempFile.length() > 0L) tempFile.length() else 0L
+                var currentUrl = downloadUrl
+                var redirectCount = 0
+                val maxRedirects = 5
+
+                // Follow HTTP/HTTPS redirects safely if required
+                while (redirectCount < maxRedirects) {
+                    currentCoroutineContext().ensureActive()
+
+                    val uri = URI.create(currentUrl)
+                    val conn = (uri.toURL().openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = CONNECT_TIMEOUT_MS
+                        readTimeout = DOWNLOAD_READ_TIMEOUT_MS
+                        instanceFollowRedirects = true
+                        setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
+                        setRequestProperty("User-Agent", "AntiPorn-OTA-Client")
+                        if (existingBytes > 0L) {
+                            setRequestProperty("Range", "bytes=$existingBytes-")
+                        }
+                    }
+
+                    val code = conn.responseCode
+                    if (code == HttpURLConnection.HTTP_MOVED_PERM ||
+                        code == HttpURLConnection.HTTP_MOVED_TEMP ||
+                        code == HttpURLConnection.HTTP_SEE_OTHER ||
+                        code == 307 || code == 308
+                    ) {
+                        val redirectLocation = conn.getHeaderField("Location")
+                        conn.disconnect()
+                        if (redirectLocation != null) {
+                            if (!redirectLocation.startsWith("https://", ignoreCase = true)) {
+                                if (tempFile.exists()) tempFile.delete()
+                                return@withContext Result.failure(
+                                    IOException("Insecure HTTP redirect rejected: $redirectLocation")
+                                )
+                            }
+                            currentUrl = redirectLocation
+                            redirectCount++
+                            continue
+                        }
+                    }
+
+                    connection = conn
+                    break
+                }
+
+                val finalConn = connection
+                    ?: throw IOException("Failed to establish connection to $downloadUrl")
+
+                val responseCode = finalConn.responseCode
+                val appendMode: Boolean
+                var downloadedBytes: Long
+                val totalBytes: Long
+
+                when (responseCode) {
+                    HttpURLConnection.HTTP_PARTIAL -> {
+                        appendMode = true
+                        downloadedBytes = existingBytes
+                        totalBytes = parseTotalBytesFromContentRange(finalConn.getHeaderField("Content-Range"))
+                            .takeIf { it > 0L }
+                            ?: (finalConn.getHeaderField("Content-Length")?.toLongOrNull()?.let { existingBytes + it } ?: -1L)
+                        Timber.tag(TAG).i(
+                            "Resuming APK download at %d / %d bytes (attempt %d/%d)",
+                            downloadedBytes,
+                            totalBytes,
+                            attempt,
+                            MAX_DOWNLOAD_ATTEMPTS
+                        )
+                    }
+                    HttpURLConnection.HTTP_OK -> {
+                        appendMode = false
+                        downloadedBytes = 0L
+                        totalBytes = finalConn.getHeaderField("Content-Length")?.toLongOrNull() ?: -1L
+                    }
+                    416 -> {
+                        if (tempFile.exists()) tempFile.delete()
+                        throw IOException("HTTP 416: Range Not Satisfiable")
+                    }
+                    else -> {
+                        throw IOException("APK download failed (HTTP $responseCode: ${finalConn.responseMessage})")
+                    }
+                }
+
+                var lastProgressTime = 0L
+                var lastReportedPercent = if (totalBytes > 0L && downloadedBytes > 0L) {
+                    ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
+                } else {
+                    0
+                }
+
+                onProgress(downloadedBytes, totalBytes, lastReportedPercent)
+
+                finalConn.inputStream.use { input ->
+                    FileOutputStream(tempFile, appendMode).use { output ->
+                        val buffer = ByteArray(BUFFER_SIZE)
+                        var bytesRead: Int
+
+                        while (input.read(buffer).also { bytesRead = it } != -1) {
+                            currentCoroutineContext().ensureActive()
+
+                            output.write(buffer, 0, bytesRead)
+                            downloadedBytes += bytesRead
+
+                            val percent = if (totalBytes > 0L) {
+                                ((downloadedBytes * 100) / totalBytes).toInt().coerceIn(0, 100)
+                            } else {
+                                -1
+                            }
+
+                            val now = System.currentTimeMillis()
+                            val shouldReport = (percent != lastReportedPercent) &&
+                                (percent == 100 || (now - lastProgressTime >= PROGRESS_DEBOUNCE_INTERVAL_MS))
+
+                            if (shouldReport) {
+                                lastReportedPercent = percent
+                                lastProgressTime = now
+                                onProgress(downloadedBytes, totalBytes, percent)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                if (totalBytes > 0L && downloadedBytes < totalBytes) {
+                    throw IOException("Incomplete APK download: received $downloadedBytes of $totalBytes bytes")
+                }
+
+                // Ensure final 100% progress callback
+                if (lastReportedPercent != 100 && totalBytes > 0L) {
+                    onProgress(downloadedBytes, totalBytes, 100)
+                }
+
+                // Atomic rename to destination
+                if (destinationFile.exists()) {
+                    destinationFile.delete()
+                }
+
+                val renameSuccess = tempFile.renameTo(destinationFile)
+                if (!renameSuccess) {
+                    // Fallback copy if renameTo fails across file systems
+                    tempFile.copyTo(destinationFile, overwrite = true)
+                    tempFile.delete()
+                }
+
+                Timber.tag(TAG).i(
+                    "Downloaded APK successfully saved to %s (%d bytes)",
+                    destinationFile.absolutePath,
+                    downloadedBytes
+                )
+                return@withContext Result.success(destinationFile)
+            } catch (ce: CancellationException) {
+                if (tempFile.exists()) {
+                    tempFile.delete()
+                }
+                throw ce
+            } catch (t: Throwable) {
+                val willRetry = attempt < MAX_DOWNLOAD_ATTEMPTS && isRetryableDownloadFailure(t)
+                if (willRetry) {
+                    val backoffMs = RETRY_BACKOFF_MS[(attempt - 1).coerceAtMost(RETRY_BACKOFF_MS.lastIndex)]
+                    Timber.tag(TAG).w(
+                        t,
+                        "APK download attempt %d/%d failed; retrying in %dms (partialBytes=%d)",
+                        attempt,
+                        MAX_DOWNLOAD_ATTEMPTS,
+                        backoffMs,
+                        if (tempFile.exists()) tempFile.length() else 0L
+                    )
+                    delay(backoffMs)
+                } else {
+                    Timber.tag(TAG).e(t, "Error downloading APK from $downloadUrl")
+                    if (tempFile.exists()) {
+                        tempFile.delete()
+                    }
+                    return@withContext Result.failure(t)
+                }
+            } finally {
+                try {
+                    connection?.disconnect()
+                } catch (ignored: Exception) {
+                    Timber.tag(TAG).w("Error disconnecting HTTP connection: ${ignored.message}")
+                }
             }
         }
+
+        if (tempFile.exists()) {
+            tempFile.delete()
+        }
+        Result.failure(IOException("APK download failed after $MAX_DOWNLOAD_ATTEMPTS attempts"))
     }
 }

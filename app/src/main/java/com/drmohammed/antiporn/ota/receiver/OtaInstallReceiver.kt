@@ -7,6 +7,7 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker
 import com.drmohammed.antiporn.ota.installer.OtaInteractiveFallbackHelper
 import com.drmohammed.antiporn.ota.installer.OtaPackageInstaller
 import com.drmohammed.antiporn.ota.notification.OtaNotificationManager
@@ -15,6 +16,10 @@ import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.io.File
 
 /**
@@ -79,43 +84,26 @@ class OtaInstallReceiver : BroadcastReceiver() {
         when (status) {
             PackageInstaller.STATUS_SUCCESS -> {
                 Log.i(TAG, "OTA Self-update installed successfully")
-                OtaNotificationManager.cancelNotification(context)
-                OtaNotificationManager.cancelActionRequiredNotification(context)
-                OtaInteractiveFallbackHelper.deleteStagedApkQuietly(apkPath)
-                val installedVersion = try {
-                    context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed reading installed version name; defaulting to 1.0", e)
-                    "1.0"
+                val appContext = context.applicationContext
+                val pendingResult = goAsync()
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        OtaInstallCompletionTracker.markInstallCompletedIfNeeded(
+                            context = appContext,
+                            source = OtaInstallCompletionTracker.SOURCE_INSTALL_RECEIVER,
+                            apkPathOverride = apkPath,
+                            showSystemNotificationOverride = shouldShowResultNotifications
+                        )
+                        statusListener?.onInstallSuccess()
+                        notifyInternalResult(appContext, status, message)
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error handling STATUS_SUCCESS in OtaInstallReceiver", e)
+                    } finally {
+                        pendingResult.finish()
+                    }
                 }
-                runCatching {
-                    BlackBoxRecorder.recordOta(
-                        context = context,
-                        actionName = "INSTALL_SUCCESS",
-                        isSuccess = true,
-                        metadata = "version=$installedVersion"
-                    )
-                }.onFailure { Log.w(TAG, "Failed recording OTA blackbox event", it) }
-                if (shouldShowResultNotifications) {
-                    OtaNotificationManager.showSuccessNotification(context, installedVersion)
-                }
-                try {
-                    AppNotificationManager.getInstance(context).postEventNotification(
-                        category = NotificationCategory.OTA,
-                        title = context.getString(R.string.notif_ota_success_title),
-                        message = context.getString(R.string.notif_ota_success_msg, installedVersion),
-                        dedupKey = "ota_success_$installedVersion",
-                        cooldownMs = 24 * 60 * 60 * 1000L,
-                        actionType = NotificationActionType.NONE,
-                        channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-                        postSystemNotification = false,
-                        importance = 1
-                    )
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error recording OTA success notification", e)
-                }
-                statusListener?.onInstallSuccess()
-                notifyInternalResult(context, status, message)
             }
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 Log.i(TAG, "User confirmation required (fallback mode)")
@@ -206,6 +194,7 @@ class OtaInstallReceiver : BroadcastReceiver() {
                     )
                     statusListener?.onManualInstallFallbackAvailable(fallbackIntent, versionName, status, cleanMessage)
                 } else {
+                    OtaInstallCompletionTracker.clearPendingInstall(context)
                     OtaInteractiveFallbackHelper.deleteStagedApkQuietly(apkPath)
                     statusListener?.onInstallFailure(status, cleanMessage)
                 }

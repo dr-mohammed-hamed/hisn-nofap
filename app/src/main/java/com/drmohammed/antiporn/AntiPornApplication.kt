@@ -163,6 +163,17 @@ class AntiPornApplication : Application(), Configuration.Provider {
         // Prune diagnostic events, in-app notifications, and obsolete OTA APKs in background (non-blocking)
         applicationScope.launch {
             try {
+                runCatching {
+                    com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker
+                        .markInstallCompletedIfNeeded(
+                            context = this@AntiPornApplication,
+                            source = com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.SOURCE_APP_STARTUP
+                        )
+                }.onFailure { e ->
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    Timber.w(e, "Failed reconciling pending OTA completion on application launch")
+                }
+
                 // Purge obsolete OTA update APKs and temp downloads from cacheDir
                 try {
                     val purgedCount = OtaRepository.getInstance(this@AntiPornApplication).purgeOtaCache(this@AntiPornApplication)

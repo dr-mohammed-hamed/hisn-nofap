@@ -21,6 +21,7 @@ import com.drmohammed.antiporn.notification.model.NotificationCategory
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.notification.repository.NotificationRepository
 import com.drmohammed.antiporn.ui.notification.NotificationCenterActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -206,43 +207,77 @@ class AppNotificationManager(
         importance: Int = 1
     ) {
         managerScope.launch {
-            try {
-                val timestamp = TrustedTimeProvider.currentTimeMillis(appContext)
-                val notification = InAppNotification(
-                    dedupKey = dedupKey,
-                    category = category,
+            postEventNotificationAndAwait(
+                category = category,
+                title = title,
+                message = message,
+                dedupKey = dedupKey,
+                cooldownMs = cooldownMs,
+                actionType = actionType,
+                actionPayload = actionPayload,
+                systemNotificationId = systemNotificationId,
+                channelId = channelId,
+                postSystemNotification = postSystemNotification,
+                importance = importance
+            )
+        }
+    }
+
+    /**
+     * Suspend variant of [postEventNotification] that awaits persistent Room DB write
+     * before returning (used by BroadcastReceivers and critical lifecycle paths).
+     */
+    suspend fun postEventNotificationAndAwait(
+        category: NotificationCategory,
+        title: String,
+        message: String,
+        dedupKey: String? = null,
+        cooldownMs: Long = 0L,
+        actionType: NotificationActionType = NotificationActionType.NONE,
+        actionPayload: String? = null,
+        systemNotificationId: Int? = null,
+        channelId: String = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
+        postSystemNotification: Boolean = true,
+        importance: Int = 1
+    ) {
+        try {
+            val timestamp = TrustedTimeProvider.currentTimeMillis(appContext)
+            val notification = InAppNotification(
+                dedupKey = dedupKey,
+                category = category,
+                title = title,
+                message = message,
+                timestamp = timestamp,
+                isRead = false,
+                actionType = actionType,
+                actionPayload = actionPayload,
+                importance = importance
+            )
+
+            // 1. Save to local database with cooldown guard
+            val rowId = repository.saveNotification(notification, cooldownMs)
+            if (rowId <= 0L && cooldownMs > 0L) {
+                Log.d(TAG, "Notification throttled by cooldown (dedupKey: $dedupKey)")
+                return
+            }
+
+            // 2. Dispatch system notification if requested and permitted
+            if (postSystemNotification && canPostNotification()) {
+                val notifId = systemNotificationId ?: (dedupKey?.hashCode() ?: rowId.toInt())
+                displaySystemNotification(
+                    id = notifId,
+                    channelId = channelId,
                     title = title,
                     message = message,
-                    timestamp = timestamp,
-                    isRead = false,
+                    category = category,
                     actionType = actionType,
-                    actionPayload = actionPayload,
-                    importance = importance
+                    actionPayload = actionPayload
                 )
-
-                // 1. Save to local database with cooldown guard
-                val rowId = repository.saveNotification(notification, cooldownMs)
-                if (rowId <= 0L && cooldownMs > 0L) {
-                    Log.d(TAG, "Notification throttled by cooldown (dedupKey: $dedupKey)")
-                    return@launch
-                }
-
-                // 2. Dispatch system notification if requested and permitted
-                if (postSystemNotification && canPostNotification()) {
-                    val notifId = systemNotificationId ?: (dedupKey?.hashCode() ?: rowId.toInt())
-                    displaySystemNotification(
-                        id = notifId,
-                        channelId = channelId,
-                        title = title,
-                        message = message,
-                        category = category,
-                        actionType = actionType,
-                        actionPayload = actionPayload
-                    )
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error posting event notification [$title]", e)
             }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.e(TAG, "Error posting event notification [$title]", e)
         }
     }
 
@@ -328,6 +363,31 @@ class AppNotificationManager(
      */
     fun hasNotificationWithDedupKey(dedupKey: String): Boolean {
         return repository.hasNotificationWithDedupKey(dedupKey)
+    }
+
+    /**
+     * Asynchronously removes obsolete in-app notifications matching [dedupKeys]
+     * (e.g., clearing prior OTA download/install failure banners once an update succeeds).
+     */
+    fun dismissNotificationsByDedupKeys(dedupKeys: Collection<String>) {
+        if (dedupKeys.isEmpty()) return
+        managerScope.launch {
+            dismissNotificationsByDedupKeysAndAwait(dedupKeys)
+        }
+    }
+
+    /**
+     * Suspend variant of [dismissNotificationsByDedupKeys] that awaits DB deletion.
+     */
+    suspend fun dismissNotificationsByDedupKeysAndAwait(dedupKeys: Collection<String>) {
+        if (dedupKeys.isEmpty()) return
+        try {
+            repository.deleteByDedupKeys(dedupKeys)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "Error dismissing notifications by dedupKeys", e)
+        }
     }
 
     companion object {
