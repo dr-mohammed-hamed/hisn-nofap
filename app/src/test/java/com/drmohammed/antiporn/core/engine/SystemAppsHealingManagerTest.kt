@@ -109,12 +109,68 @@ class SystemAppsHealingManagerTest {
         )
     }
 
+    @Test
+    fun testShouldSkipKnoxLockedGalaxyStoreHeal_requiresInstalledForUser0() {
+        val pkg = "com.sec.android.app.samsungapps"
+
+        val notInstalledPm = FakeStorePackageManager(
+            pkg = pkg,
+            enabled = true,
+            installed = false,
+            hasLauncher = false
+        )
+        assertFalse(
+            "Must NOT skip enableSystemApp when FLAG_INSTALLED is absent",
+            SystemAppsHealingManager.shouldSkipKnoxLockedGalaxyStoreHeal(notInstalledPm, pkg, isHidden = false)
+        )
+
+        val installedPm = FakeStorePackageManager(
+            pkg = pkg,
+            enabled = true,
+            installed = true,
+            hasLauncher = false
+        )
+        assertTrue(
+            "Should skip enableSystemApp when FLAG_INSTALLED is set and not hidden",
+            SystemAppsHealingManager.shouldSkipKnoxLockedGalaxyStoreHeal(installedPm, pkg, isHidden = false)
+        )
+        assertFalse(
+            "Must NOT skip enableSystemApp when hidden",
+            SystemAppsHealingManager.shouldSkipKnoxLockedGalaxyStoreHeal(installedPm, pkg, isHidden = true)
+        )
+
+        val explicitlyEnabledPm = FakeStorePackageManager(
+            pkg = pkg,
+            enabled = true,
+            installed = true,
+            hasLauncher = false,
+            enabledSetting = PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        )
+        assertTrue(
+            "Should skip enableSystemApp when COMPONENT_ENABLED_STATE_ENABLED and FLAG_INSTALLED",
+            SystemAppsHealingManager.shouldSkipKnoxLockedGalaxyStoreHeal(explicitlyEnabledPm, pkg, isHidden = false)
+        )
+
+        val disabledPm = FakeStorePackageManager(
+            pkg = pkg,
+            enabled = false,
+            installed = true,
+            hasLauncher = false,
+            enabledSetting = PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        )
+        assertFalse(
+            "Must NOT skip enableSystemApp when COMPONENT_ENABLED_STATE_DISABLED",
+            SystemAppsHealingManager.shouldSkipKnoxLockedGalaxyStoreHeal(disabledPm, pkg, isHidden = false)
+        )
+    }
+
     @Suppress("OVERRIDE_DEPRECATION")
     private class FakeStorePackageManager(
         private val pkg: String,
         private val enabled: Boolean,
         private val installed: Boolean,
-        private val hasLauncher: Boolean
+        private val hasLauncher: Boolean,
+        private val enabledSetting: Int = COMPONENT_ENABLED_STATE_DEFAULT
     ) : PackageManager() {
         override fun getLaunchIntentForPackage(packageName: String): Intent? =
             if (packageName == pkg && hasLauncher) Intent() else null
@@ -128,7 +184,7 @@ class SystemAppsHealingManagerTest {
             }
         }
 
-        override fun getApplicationEnabledSetting(packageName: String): Int = COMPONENT_ENABLED_STATE_DEFAULT
+        override fun getApplicationEnabledSetting(packageName: String): Int = enabledSetting
         override fun getPackageInfo(packageName: String, flags: Int): PackageInfo = throw NameNotFoundException(packageName)
         override fun getPackageInfo(packageName: String, flags: PackageInfoFlags): PackageInfo = throw NameNotFoundException(packageName)
         override fun getPackageInfo(versionedPackage: VersionedPackage, flags: Int): PackageInfo = throw NameNotFoundException(versionedPackage.packageName)

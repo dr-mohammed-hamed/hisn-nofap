@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.core.engine
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
@@ -161,10 +162,7 @@ object SystemAppsHealingManager {
                     com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper.isDeviceAffectedByKnoxGalaxyStoreLock(context)
                 ) {
                     val isHidden = SafeDpmGateway.isApplicationHiddenBlocking(context, pkg).getOrNull() == true
-                    val enabledState = runCatching { pm.getApplicationEnabledSetting(pkg) }
-                        .onFailure { Timber.tag(TAG).w(it, "Failed checking enabled state for $pkg") }
-                        .getOrNull()
-                    if (!isHidden && enabledState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
+                    if (shouldSkipKnoxLockedGalaxyStoreHeal(pm, pkg, isHidden)) {
                         continue
                     }
                 }
@@ -234,5 +232,35 @@ object SystemAppsHealingManager {
         } catch (t: Throwable) {
             Timber.tag(TAG).e(t, "Unexpected error during stores self-healing")
         }
+    }
+
+    @VisibleForTesting
+    internal fun shouldSkipKnoxLockedGalaxyStoreHeal(
+        pm: PackageManager,
+        pkg: String,
+        isHidden: Boolean
+    ): Boolean {
+        if (isHidden) return false
+        val enabledState = runCatching { pm.getApplicationEnabledSetting(pkg) }
+            .onFailure { Timber.tag(TAG).w(it, "Failed checking enabled state for $pkg") }
+            .getOrNull()
+        if (enabledState != PackageManager.COMPONENT_ENABLED_STATE_DEFAULT &&
+            enabledState != PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        ) return false
+        val isInstalledForUser0 = try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(pkg, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(pkg, 0)
+            }
+            info != null && (info.flags and ApplicationInfo.FLAG_INSTALLED) != 0
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed checking FLAG_INSTALLED for $pkg")
+            false
+        }
+        return isInstalledForUser0
     }
 }

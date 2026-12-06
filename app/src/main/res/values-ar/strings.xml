@@ -2198,4 +2198,7 @@
     <string name="banking_zero_rated_badge">يعمل بدون رصيد</string>
     <string name="notif_zero_rated_bypass_active_title">الوضع المؤقت للتطبيق نشط</string>
     <string name="notif_zero_rated_bypass_active_msg">تم استثناء التطبيق مؤقتاً من فلترة الشبكة ليعمل بدون رصيد. اضغط هنا لإلغاء الاستثناء فوراً عند الانتهاء.</string>
+    <string name="btn_diagnose_ksp">تشخيص KSP وإظهار نافذة النتائج</string>
+    <string name="toast_ksp_debug_pushed">تم تفعيل وضع التشخيص لـ Knox Service Plugin. افتح تطبيقه واضغط Apply latest policies ثم صوّر شاشة النتائج.</string>
+    <string name="toast_ksp_debug_push_failed">تعذر إرسال سياسة التشخيص إلى Knox Service Plugin. تأكد من صلاحية مالك الجهاز وحالة النظام.</string>
 </resources>

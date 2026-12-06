@@ -411,6 +411,19 @@
                             android:textSize="13sp"
                             app:cornerRadius="10dp" />
 
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnKspDiagnose"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:fontFamily="@font/tajawal"
+                            android:minHeight="48dp"
+                            android:text="@string/btn_diagnose_ksp"
+                            android:textSize="13sp"
+                            android:visibility="gone"
+                            app:cornerRadius="10dp" />
+
                         <TextView
                             android:id="@+id/tvKspRemoteNote"
                             android:layout_width="match_parent"

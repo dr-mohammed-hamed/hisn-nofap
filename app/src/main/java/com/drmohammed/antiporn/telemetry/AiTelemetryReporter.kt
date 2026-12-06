@@ -461,6 +461,16 @@ object AiTelemetryReporter {
         sb.appendLine("| **User Profiles Count** | `${sanitizeMarkdownCell("$profilesCountDisplay ($profilesStatusLabel)")}` |")
         sb.appendLine("| **WRITE_SECURE_SETTINGS** | `${if (canWriteSecure) "[GRANTED]" else "[DENIED]"}` |")
         sb.appendLine("| **DNS Blocked by Unaffiliated Users** | `${if (isDnsBlockedUnaffiliated) "[YES]" else "[NO]"}` |")
+        if (com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper.isSamsung() ||
+            currentPolicy?.isGalaxyStoreVisible == true
+        ) {
+            val kspDiag = com.drmohammed.antiporn.shields.SamsungKspDiagnostics.capture(
+                appContext,
+                policyShowGalaxyStore = currentPolicy?.isGalaxyStoreVisible == true
+            )
+            sb.appendLine("| **Samsung KSP Status** | `${sanitizeMarkdownCell(kspDiag.formatKspStatusLine())}` |")
+            sb.appendLine("| **Samsung Galaxy Store State** | `${sanitizeMarkdownCell(kspDiag.formatGalaxyStoreLine())}` |")
+        }
         sb.appendLine("| **Total Logged Events in Black Box** | `${if (totalEventsCount >= 0) totalEventsCount else "READ_ERROR"}` |")
         sb.appendLine()
 

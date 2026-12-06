@@ -24,7 +24,8 @@ internal object KspPolicySchemaMapper {
     internal fun buildKspPolicyMap(
         nodes: List<KspRestrictionNode>,
         showGalaxyStore: Boolean,
-        profileNameSuffix: String = ""
+        profileNameSuffix: String = "",
+        enableDebugMode: Boolean = false
     ): KspPolicyMapResult {
         val rootMap = LinkedHashMap<String, Any>()
         val usedKeys = mutableListOf<String>()
@@ -36,6 +37,34 @@ internal object KspPolicySchemaMapper {
         val profileValue = "$baseProfileValue$profileNameSuffix"
         rootMap[profileKey] = profileValue
         usedKeys.add("$profileKey=$profileValue")
+
+        if (enableDebugMode) {
+            val debugMatch = findDebugModeNodeWithPath(nodes, emptyList())
+            val debugKey = debugMatch?.targetNode?.key?.takeIf { it.isNotBlank() } ?: "debugMode"
+            if (debugMatch != null && debugMatch.pathSteps.isNotEmpty()) {
+                val leafParentKey = debugMatch.pathSteps.lastOrNull()?.bundleKey
+                val debugLeafMap = LinkedHashMap<String, Any>()
+                val debugEnableKey = resolveEnableControlsKey(
+                    siblings = debugMatch.siblingNodes,
+                    excludedKey = debugKey,
+                    parentBundleKey = leafParentKey
+                )
+                debugLeafMap[debugEnableKey] = true
+                debugLeafMap[debugKey] = true
+                wrapAncestorBundles(
+                    rootMap = rootMap,
+                    pathSteps = debugMatch.pathSteps,
+                    leafMap = debugLeafMap,
+                    leafEnableKey = debugEnableKey,
+                    targetKey = debugKey,
+                    selectedValue = "true",
+                    usedKeys = usedKeys
+                )
+            } else {
+                rootMap[debugKey] = true
+                usedKeys.add("$debugKey=true")
+            }
+        }
 
         // Locate Show Galaxy Store node and its full ancestor bundle chain
         val targetMatch = findGalaxyStoreNodeWithPath(nodes, emptyList())
@@ -129,7 +158,7 @@ internal object KspPolicySchemaMapper {
                 ancestorKeyLogs.add("$fullPathPrefix.$leafEnableKey=true")
                 ancestorKeyLogs.add("$fullPathPrefix.$targetKey=$selectedValue")
                 if (i == 0) {
-                    rootMap[step.bundleKey] = currentBundleMap
+                    mergeBundleMaps(rootMap, step.bundleKey, currentBundleMap)
                 }
                 continue
             }
@@ -150,7 +179,7 @@ internal object KspPolicySchemaMapper {
             currentChildKey = step.bundleKey
 
             if (i == 0) {
-                rootMap[step.bundleKey] = currentBundleMap
+                mergeBundleMaps(rootMap, step.bundleKey, currentBundleMap)
             }
         }
         usedKeys.addAll(ancestorKeyLogs)
@@ -172,34 +201,118 @@ internal object KspPolicySchemaMapper {
         }
     }
 
-    private fun findGalaxyStoreNodeWithPath(
+    @Suppress("UNCHECKED_CAST")
+    private fun mergeBundleMaps(
+        target: MutableMap<String, Any>,
+        key: String,
+        incoming: Map<String, Any>
+    ) {
+        val existing = target[key] as? MutableMap<String, Any>
+        if (existing == null) {
+            target[key] = LinkedHashMap(incoming)
+            return
+        }
+        for ((k, v) in incoming) {
+            if (v is Map<*, *> && existing[k] is MutableMap<*, *>) {
+                mergeBundleMaps(existing, k, v as Map<String, Any>)
+            } else {
+                existing[k] = v
+            }
+        }
+    }
+
+    private fun findDebugModeNodeWithPath(
         nodes: List<KspRestrictionNode>,
         currentPath: List<BundlePathStep>
     ): GalaxyStoreNodeMatch? {
+        val matches = mutableListOf<GalaxyStoreNodeMatch>()
+        collectDebugModeNodes(nodes, currentPath, matches)
+        if (matches.isEmpty()) return null
+        return matches.firstOrNull { match ->
+            match.pathSteps.none { step -> PO_OR_WP_PREFIX_REGEX.containsMatchIn(step.bundleKey) }
+        } ?: matches.first()
+    }
+
+    private fun collectDebugModeNodes(
+        nodes: List<KspRestrictionNode>,
+        currentPath: List<BundlePathStep>,
+        out: MutableList<GalaxyStoreNodeMatch>
+    ) {
         for (node in nodes) {
-            val isGalaxyStoreNode = isGalaxyStoreKeyOrTitle(node.key) || isGalaxyStoreKeyOrTitle(node.title)
-            if (isGalaxyStoreNode &&
-                node.type != RestrictionEntry.TYPE_BUNDLE &&
-                node.type != RestrictionEntry.TYPE_BUNDLE_ARRAY
-            ) {
-                return GalaxyStoreNodeMatch(
-                    pathSteps = currentPath,
-                    targetNode = node,
-                    siblingNodes = nodes
+            val isDebugNode = node.type == RestrictionEntry.TYPE_BOOLEAN && isDebugModeKeyOrTitle(node.key, node.title)
+            if (isDebugNode) {
+                out.add(
+                    GalaxyStoreNodeMatch(
+                        pathSteps = currentPath,
+                        targetNode = node,
+                        siblingNodes = nodes
+                    )
                 )
             }
-
             if (node.children.isNotEmpty()) {
                 val nextPath = if (node.key.isNotBlank()) {
                     currentPath + BundlePathStep(bundleKey = node.key, siblings = node.children)
                 } else {
                     currentPath
                 }
-                val match = findGalaxyStoreNodeWithPath(node.children, nextPath)
-                if (match != null) return match
+                collectDebugModeNodes(node.children, nextPath, out)
             }
         }
-        return null
+    }
+
+    private fun isDebugModeKeyOrTitle(key: String, title: String): Boolean {
+        return key.equals("debugMode", ignoreCase = true) ||
+            key.equals("debug_mode", ignoreCase = true) ||
+            (key.contains("debug", ignoreCase = true) && key.contains("mode", ignoreCase = true)) ||
+            (title.contains("debug", ignoreCase = true) && title.contains("mode", ignoreCase = true))
+    }
+
+    private val PO_OR_WP_PREFIX_REGEX = Regex("^(?:wp|po|WP|PO)(?:[A-Z_]|$)")
+
+    private fun findGalaxyStoreNodeWithPath(
+        nodes: List<KspRestrictionNode>,
+        currentPath: List<BundlePathStep>
+    ): GalaxyStoreNodeMatch? {
+        val matches = mutableListOf<GalaxyStoreNodeMatch>()
+        collectGalaxyStoreNodes(nodes, currentPath, matches)
+        if (matches.isEmpty()) return null
+        return matches.firstOrNull { match ->
+            match.pathSteps.any { step ->
+                step.bundleKey.startsWith("do", ignoreCase = true)
+            } && match.pathSteps.none { step ->
+                PO_OR_WP_PREFIX_REGEX.containsMatchIn(step.bundleKey)
+            }
+        } ?: matches.first()
+    }
+
+    private fun collectGalaxyStoreNodes(
+        nodes: List<KspRestrictionNode>,
+        currentPath: List<BundlePathStep>,
+        out: MutableList<GalaxyStoreNodeMatch>
+    ) {
+        for (node in nodes) {
+            val isGalaxyStoreNode = isGalaxyStoreKeyOrTitle(node.key) || isGalaxyStoreKeyOrTitle(node.title)
+            if (isGalaxyStoreNode &&
+                node.type != RestrictionEntry.TYPE_BUNDLE &&
+                node.type != RestrictionEntry.TYPE_BUNDLE_ARRAY
+            ) {
+                out.add(
+                    GalaxyStoreNodeMatch(
+                        pathSteps = currentPath,
+                        targetNode = node,
+                        siblingNodes = nodes
+                    )
+                )
+            }
+            if (node.children.isNotEmpty()) {
+                val nextPath = if (node.key.isNotBlank()) {
+                    currentPath + BundlePathStep(bundleKey = node.key, siblings = node.children)
+                } else {
+                    currentPath
+                }
+                collectGalaxyStoreNodes(node.children, nextPath, out)
+            }
+        }
     }
 
     internal fun isGalaxyStoreKeyOrTitle(text: String): Boolean {

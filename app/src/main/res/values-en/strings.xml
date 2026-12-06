@@ -1911,4 +1911,7 @@
     <string name="banking_zero_rated_badge">Works without balance</string>
     <string name="notif_zero_rated_bypass_active_title">Temporary App Bypass Active</string>
     <string name="notif_zero_rated_bypass_active_msg">This app is temporarily excluded from DNS filtering to work without balance. Tap here to restore full protection when finished.</string>
+    <string name="btn_diagnose_ksp">Diagnose KSP (Show Results Window)</string>
+    <string name="toast_ksp_debug_pushed">KSP debug mode enabled. Open Knox Service Plugin, tap Apply latest policies, and capture Configuration results.</string>
+    <string name="toast_ksp_debug_push_failed">Failed to push diagnostic policy to Knox Service Plugin. Verify Device Owner status.</string>
 </resources>

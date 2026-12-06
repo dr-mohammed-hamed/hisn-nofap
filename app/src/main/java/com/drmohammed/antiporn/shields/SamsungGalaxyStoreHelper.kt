@@ -14,6 +14,7 @@ import com.drmohammed.antiporn.telemetry.DpmExecutionResult
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import kotlinx.coroutines.CancellationException
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -32,6 +33,7 @@ object SamsungGalaxyStoreHelper {
     private val reconcileLock = Any()
     private val reconcileGeneration = AtomicLong(0L)
     private val retryCounter = AtomicLong(0L)
+    private val pendingDebugPush = AtomicBoolean(false)
 
     /**
      * Checks whether the current device is affected by Samsung's Knox 3.13+ / One UI 8.5+
@@ -116,16 +118,30 @@ object SamsungGalaxyStoreHelper {
     /**
      * Reconciles the Galaxy Store visibility policy via KSP Managed Configurations.
      */
-    fun reconcilePolicy(context: Context, showGalaxyStore: Boolean) {
-        val appContext = context.applicationContext
-        if (!SafeDpmGateway.isDeviceOwner(appContext)) return
-        if (!isDeviceAffectedByKnoxGalaxyStoreLock(appContext)) return
+    fun reconcilePolicy(
+        context: Context,
+        showGalaxyStore: Boolean,
+        forceDebugMode: Boolean = false
+    ) {
+        reconcilePolicyInternal(context, showGalaxyStore, forceDebugMode)
+    }
 
+    private fun reconcilePolicyInternal(
+        context: Context,
+        showGalaxyStore: Boolean,
+        forceDebugMode: Boolean
+    ): Boolean {
+        val appContext = context.applicationContext ?: context
+        if (!SafeDpmGateway.isDeviceOwner(appContext)) return false
+        if (!isDeviceAffectedByKnoxGalaxyStoreLock(appContext)) return false
+
+        if (forceDebugMode) pendingDebugPush.set(true)
         val myGeneration = reconcileGeneration.incrementAndGet()
         synchronized(reconcileLock) {
-            if (reconcileGeneration.get() != myGeneration) {
+            val effectiveDebugMode = forceDebugMode || pendingDebugPush.getAndSet(false)
+            if (!effectiveDebugMode && reconcileGeneration.get() != myGeneration) {
                 Timber.tag(TAG).d("Skipping superseded KSP Galaxy Store reconcile (gen=$myGeneration)")
-                return
+                return false
             }
             if (!isKspInstalled(appContext)) {
                 Timber.tag(TAG).i("KSP ($KSP_PACKAGE) is not installed; skipping Galaxy Store policy push (show=$showGalaxyStore)")
@@ -136,7 +152,7 @@ object SamsungGalaxyStoreHelper {
                     isSuccess = true,
                     details = "reason=ksp_not_installed, showGalaxyStore=$showGalaxyStore"
                 )
-                return
+                return false
             }
 
             val startMs = SystemClock.elapsedRealtime()
@@ -157,18 +173,32 @@ object SamsungGalaxyStoreHelper {
                 val alreadyMatches = existingBundle != null &&
                     bundlesMatchIgnoringKey(existingBundle, initialBuild.bundle, profileKey)
                 val needsRetryPush = alreadyMatches && showGalaxyStore && isGalaxyStoreLockedInLauncher(appContext)
+                val shouldSkip = !effectiveDebugMode && alreadyMatches && !needsRetryPush
 
-                if (alreadyMatches && !needsRetryPush) {
+                if (shouldSkip) {
                     Timber.tag(TAG).d("KSP Galaxy Store policy already matches desired state (show=$showGalaxyStore); skipping write")
-                    return
+                    return true
                 }
 
-                val buildResult = if (needsRetryPush) {
-                    val retrySuffix = "_r${retryCounter.incrementAndGet()}"
-                    Timber.tag(TAG).i("KSP bundle matches but Galaxy Store still locked; bumping profileName suffix=$retrySuffix")
-                    buildKspRestrictionsBundle(entries, showGalaxyStore, retrySuffix)
+                val existingProfileName = existingBundle?.getString(profileKey).orEmpty()
+                val nextSeq = retryCounter.incrementAndGet()
+                val monotonicTail = SystemClock.elapsedRealtime() % 100000L
+                val freshSuffix = if (effectiveDebugMode) "_dbg_${monotonicTail}_$nextSeq" else "_${monotonicTail}_$nextSeq"
+                val candidateBuild = buildKspRestrictionsBundle(
+                    entries = entries,
+                    showGalaxyStore = showGalaxyStore,
+                    profileNameSuffix = freshSuffix,
+                    enableDebugMode = effectiveDebugMode
+                )
+                val buildResult = if (candidateBuild.bundle.getString(profileKey) == existingProfileName) {
+                    buildKspRestrictionsBundle(
+                        entries = entries,
+                        showGalaxyStore = showGalaxyStore,
+                        profileNameSuffix = "${freshSuffix}b",
+                        enableDebugMode = effectiveDebugMode
+                    )
                 } else {
-                    initialBuild
+                    candidateBuild
                 }
 
                 val dpmResult = SafeDpmGateway.setApplicationRestrictionsBlocking(
@@ -179,14 +209,25 @@ object SamsungGalaxyStoreHelper {
                 val latencyMs = (SystemClock.elapsedRealtime() - startMs).coerceAtLeast(0L)
 
                 if (dpmResult.isSuccess) {
-                    Timber.tag(TAG).i("Applied KSP Galaxy Store policy: show=$showGalaxyStore, keys=${buildResult.usedKeys}")
+                    val kspStopped = isPackageStopped(appContext, KSP_PACKAGE)
+                    val storeLaunchable = runCatching {
+                        appContext.packageManager?.getLaunchIntentForPackage(GALAXY_STORE_PACKAGE) != null
+                    }.onFailure { Timber.tag(TAG).w(it, "Failed checking Galaxy Store launch intent") }
+                        .getOrDefault(false)
+                    val actionName = if (effectiveDebugMode) {
+                        "KSP_GALAXY_STORE_DIAGNOSTIC_PUSH"
+                    } else {
+                        "KSP_GALAXY_STORE_POLICY_APPLIED"
+                    }
+                    Timber.tag(TAG).i("Applied KSP Galaxy Store policy: show=$showGalaxyStore, debug=$effectiveDebugMode, keys=${buildResult.usedKeys}")
                     BlackBoxRecorder.recordDpm(
                         context = appContext,
-                        action = "KSP_GALAXY_STORE_POLICY_APPLIED",
+                        action = actionName,
                         latencyMs = latencyMs,
                         isSuccess = true,
-                        details = "pkg=$KSP_PACKAGE, show=$showGalaxyStore, keys=${buildResult.usedKeys}, value=${buildResult.selectedValue}"
+                        details = "pkg=$KSP_PACKAGE, show=$showGalaxyStore, debug=$effectiveDebugMode, kspStopped=$kspStopped, storeLaunchable=$storeLaunchable, keys=${buildResult.usedKeys}, value=${buildResult.selectedValue}"
                     )
+                    return true
                 } else {
                     val errMsg = (dpmResult as? DpmExecutionResult.Failure)?.message ?: "unknown error"
                     Timber.tag(TAG).w("Failed applying KSP Galaxy Store policy: $errMsg")
@@ -198,6 +239,7 @@ object SamsungGalaxyStoreHelper {
                         details = "pkg=$KSP_PACKAGE, show=$showGalaxyStore, keys=${buildResult.usedKeys}",
                         error = errMsg
                     )
+                    return false
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -211,7 +253,35 @@ object SamsungGalaxyStoreHelper {
                     details = "pkg=$KSP_PACKAGE, show=$showGalaxyStore",
                     error = e.message ?: e::class.java.simpleName
                 )
+                return false
             }
+        }
+    }
+
+    /**
+     * Triggers an explicit diagnostic push with KSP debugMode=true and a fresh profileName.
+     */
+    fun triggerDiagnosticPush(context: Context, showGalaxyStore: Boolean): Boolean {
+        val appContext = context.applicationContext ?: context
+        val pushed = reconcilePolicyInternal(appContext, showGalaxyStore, forceDebugMode = true)
+        return pushed && isKspInstalled(appContext)
+    }
+
+    internal fun isPackageStopped(context: Context, packageName: String): Boolean {
+        val pm = context.packageManager ?: return false
+        return try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(packageName, 0)
+            }
+            info != null && (info.flags and android.content.pm.ApplicationInfo.FLAG_STOPPED) != 0
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed checking stopped state for $packageName")
+            false
         }
     }
 
@@ -240,10 +310,11 @@ object SamsungGalaxyStoreHelper {
     internal fun buildKspRestrictionsBundle(
         entries: List<RestrictionEntry>,
         showGalaxyStore: Boolean,
-        profileNameSuffix: String = ""
+        profileNameSuffix: String = "",
+        enableDebugMode: Boolean = false
     ): KspBundleBuildResult {
         val nodes = entries.map { it.toKspNode() }
-        val mapResult = buildKspPolicyMap(nodes, showGalaxyStore, profileNameSuffix)
+        val mapResult = buildKspPolicyMap(nodes, showGalaxyStore, profileNameSuffix, enableDebugMode)
         return KspBundleBuildResult(
             bundle = mapToBundle(mapResult.payload),
             usedKeys = mapResult.usedKeys,
@@ -255,8 +326,9 @@ object SamsungGalaxyStoreHelper {
     internal fun buildKspPolicyMap(
         nodes: List<KspRestrictionNode>,
         showGalaxyStore: Boolean,
-        profileNameSuffix: String = ""
-    ): KspPolicyMapResult = KspPolicySchemaMapper.buildKspPolicyMap(nodes, showGalaxyStore, profileNameSuffix)
+        profileNameSuffix: String = "",
+        enableDebugMode: Boolean = false
+    ): KspPolicyMapResult = KspPolicySchemaMapper.buildKspPolicyMap(nodes, showGalaxyStore, profileNameSuffix, enableDebugMode)
 
     @VisibleForTesting
     internal fun isGalaxyStoreKeyOrTitle(text: String): Boolean =
@@ -291,9 +363,10 @@ object SamsungGalaxyStoreHelper {
         desired: Bundle,
         ignoredRootKey: String
     ): Boolean {
-        val desiredKeys = desired.keySet().filter { it != ignoredRootKey }
+        val existingKeys = existing.keySet().filter { it != ignoredRootKey }.toSet()
+        val desiredKeys = desired.keySet().filter { it != ignoredRootKey }.toSet()
+        if (existingKeys != desiredKeys) return false
         for (key in desiredKeys) {
-            if (!existing.containsKey(key)) return false
             val expectedVal = desired.get(key)
             val actualVal = existing.get(key)
             val matches = when {

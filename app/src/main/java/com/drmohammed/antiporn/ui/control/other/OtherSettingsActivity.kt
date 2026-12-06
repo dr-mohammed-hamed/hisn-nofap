@@ -78,6 +78,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var layoutKspStatusSection: View
     private lateinit var tvKspStatusBadge: TextView
     private lateinit var btnKspAction: MaterialButton
+    private lateinit var btnKspDiagnose: MaterialButton
     private lateinit var tvKspRemoteNote: TextView
     private lateinit var switchBackgroundKeepAlive: MaterialSwitch
     private lateinit var switchBlockTethering: MaterialSwitch
@@ -292,6 +293,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         layoutKspStatusSection = findViewById(R.id.layoutKspStatusSection)
         tvKspStatusBadge = findViewById(R.id.tvKspStatusBadge)
         btnKspAction = findViewById(R.id.btnKspAction)
+        btnKspDiagnose = findViewById(R.id.btnKspDiagnose)
         tvKspRemoteNote = findViewById(R.id.tvKspRemoteNote)
         cardShowGalaxyStore.visibility = if (shouldShowGalaxyStoreToggle()) View.VISIBLE else View.GONE
         switchBackgroundKeepAlive = findViewById<MaterialSwitch>(R.id.switchBackgroundKeepAlive).apply { isSaveEnabled = false }
@@ -427,6 +429,39 @@ class OtherSettingsActivity : AppCompatActivity() {
             }
         }
 
+        btnKspDiagnose.setOnClickListener {
+            btnKspDiagnose.isEnabled = false
+            val app = applicationContext
+            lifecycleScope.launch(Dispatchers.IO) {
+                var pushed = false
+                try {
+                    pushed = SamsungGalaxyStoreHelper.triggerDiagnosticPush(
+                        context = app,
+                        showGalaxyStore = true
+                    )
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    Timber.tag(TAG).e(e, "Diagnostic KSP push failed")
+                } finally {
+                    withContext(Dispatchers.Main + NonCancellable) {
+                        if (!isFinishing && !isDestroyed) {
+                            btnKspDiagnose.isEnabled = true
+                        }
+                    }
+                }
+                val kspInstalled = SamsungGalaxyStoreHelper.isKspInstalled(app)
+                withContext(Dispatchers.Main) {
+                    if (isFinishing || isDestroyed) return@withContext
+                    val msgRes = when {
+                        pushed -> R.string.toast_ksp_debug_pushed
+                        !kspInstalled -> R.string.ksp_status_not_installed
+                        else -> R.string.toast_ksp_debug_push_failed
+                    }
+                    Toast.makeText(app, msgRes, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
         actvTimezonePicker.setOnItemClickListener { parent, _, position, _ ->
             val option = parent.getItemAtPosition(position) as? IslamicTimeZoneRegistry.TimeZoneOption
             if (option != null && option.id != selectedTimeZoneId) {
@@ -540,6 +575,15 @@ class OtherSettingsActivity : AppCompatActivity() {
             tvKspStatusBadge.compoundDrawablePadding = (6 * resources.displayMetrics.density).toInt()
             btnKspAction.visibility = View.GONE
             tvKspRemoteNote.visibility = View.GONE
+            val storeLaunchable = runCatching {
+                packageManager?.getLaunchIntentForPackage(SamsungGalaxyStoreHelper.GALAXY_STORE_PACKAGE) != null
+            }.onFailure { Timber.tag(TAG).w(it, "Failed checking Galaxy Store launch intent") }
+                .getOrDefault(false)
+            btnKspDiagnose.visibility = if (!isRemote && initialPolicy.isGalaxyStoreVisible && !storeLaunchable) {
+                View.VISIBLE
+            } else {
+                View.GONE
+            }
         } else {
             tvKspStatusBadge.text = if (isRemote) {
                 getString(R.string.ksp_status_ward_not_installed)
@@ -549,6 +593,7 @@ class OtherSettingsActivity : AppCompatActivity() {
             tvKspStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.status_orange))
             tvKspStatusBadge.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
             btnKspAction.visibility = View.VISIBLE
+            btnKspDiagnose.visibility = View.GONE
             btnKspAction.text = if (isRemote) {
                 getString(R.string.btn_share_ksp_link)
             } else {

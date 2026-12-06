@@ -268,4 +268,136 @@ class SamsungGalaxyStoreHelperTest {
             SamsungGalaxyStoreHelper.resolveEnableControlsKey(siblings.take(1), excludedKey = "target", parentBundleKey = "doAppMgmt")
         )
     }
+
+    @Test
+    @Suppress("UNCHECKED_CAST")
+    fun buildKspPolicyMap_prefersDoPoliciesOverWorkProfilePolicies() {
+        val manifest = listOf(
+            SamsungGalaxyStoreHelper.KspRestrictionNode(
+                key = "wpPolicies",
+                title = "Work Profile policies",
+                type = RestrictionEntry.TYPE_BUNDLE,
+                children = listOf(
+                    SamsungGalaxyStoreHelper.KspRestrictionNode(
+                        key = "wpAppMgmt",
+                        title = "Work Profile app management",
+                        type = RestrictionEntry.TYPE_BUNDLE,
+                        children = listOf(
+                            SamsungGalaxyStoreHelper.KspRestrictionNode(
+                                key = "wpAppMgmtShowGalaxyStoreApp",
+                                title = "Show Galaxy Store application",
+                                type = RestrictionEntry.TYPE_CHOICE,
+                                choiceValues = listOf("NONE", "SHOW"),
+                                choiceEntries = listOf("None", "Show")
+                            )
+                        )
+                    )
+                )
+            ),
+            SamsungGalaxyStoreHelper.KspRestrictionNode(
+                key = "doPolicies",
+                title = "Device-wide policies",
+                type = RestrictionEntry.TYPE_BUNDLE,
+                children = listOf(
+                    SamsungGalaxyStoreHelper.KspRestrictionNode(
+                        key = "doAppMgmt",
+                        title = "Device Owner app management",
+                        type = RestrictionEntry.TYPE_BUNDLE,
+                        children = listOf(
+                            SamsungGalaxyStoreHelper.KspRestrictionNode(
+                                key = "doAppMgmtShowGalaxyStoreApp",
+                                title = "Show Galaxy Store application",
+                                type = RestrictionEntry.TYPE_CHOICE,
+                                choiceValues = listOf("NONE", "SHOW"),
+                                choiceEntries = listOf("None", "Show")
+                            )
+                        )
+                    )
+                )
+            )
+        )
+
+        val result = SamsungGalaxyStoreHelper.buildKspPolicyMap(manifest, showGalaxyStore = true)
+        assertFalse(result.payload.containsKey("wpPolicies"))
+        val doPolicies = result.payload["doPolicies"] as? Map<String, Any>
+        assertNotNull("doPolicies must be selected over wpPolicies", doPolicies)
+        val doAppMgmt = doPolicies?.get("doAppMgmt") as? Map<String, Any>
+        assertEquals("SHOW", doAppMgmt?.get("doAppMgmtShowGalaxyStoreApp"))
+    }
+
+    @Test
+    fun buildKspPolicyMap_setsDebugModeWhenRequested() {
+        val disabledResult = SamsungGalaxyStoreHelper.buildKspPolicyMap(
+            emptyList(),
+            showGalaxyStore = true,
+            enableDebugMode = false
+        )
+        assertFalse(disabledResult.payload.containsKey("debugMode"))
+
+        val enabledResult = SamsungGalaxyStoreHelper.buildKspPolicyMap(
+            emptyList(),
+            showGalaxyStore = true,
+            enableDebugMode = true
+        )
+        assertEquals(true, enabledResult.payload["debugMode"])
+        assertTrue(enabledResult.usedKeys.contains("debugMode=true"))
+    }
+
+    @Test
+    fun buildKspPolicyMap_profileNameWithDebugSuffixStaysUnder50Chars() {
+        val result = SamsungGalaxyStoreHelper.buildKspPolicyMap(
+            emptyList(),
+            showGalaxyStore = true,
+            profileNameSuffix = "_dbg_99999_99",
+            enableDebugMode = true
+        )
+        val profileName = result.payload["profileName"] as? String
+        assertNotNull(profileName)
+        assertTrue((profileName?.length ?: 0) < 50)
+    }
+
+    @Test
+    @Suppress("UNCHECKED_CAST")
+    fun buildKspPolicyMap_resolvesNestedDebugModeNodeAndAllowsPoliciesBundleName() {
+        val manifest = listOf(
+            SamsungGalaxyStoreHelper.KspRestrictionNode(
+                key = "doPolicies",
+                title = "Device-wide policies",
+                type = RestrictionEntry.TYPE_BUNDLE,
+                children = listOf(
+                    SamsungGalaxyStoreHelper.KspRestrictionNode(
+                        key = "policies",
+                        title = "App management policies",
+                        type = RestrictionEntry.TYPE_BUNDLE,
+                        children = listOf(
+                            SamsungGalaxyStoreHelper.KspRestrictionNode(
+                                key = "doAppMgmtShowGalaxyStoreApp",
+                                title = "Show Galaxy Store application",
+                                type = RestrictionEntry.TYPE_CHOICE,
+                                choiceValues = listOf("NONE", "SHOW"),
+                                choiceEntries = listOf("None", "Show")
+                            ),
+                            SamsungGalaxyStoreHelper.KspRestrictionNode(
+                                key = "debug_mode",
+                                title = "Debug Mode",
+                                type = RestrictionEntry.TYPE_BOOLEAN
+                            )
+                        )
+                    )
+                )
+            )
+        )
+
+        val result = SamsungGalaxyStoreHelper.buildKspPolicyMap(
+            manifest,
+            showGalaxyStore = true,
+            enableDebugMode = true
+        )
+        assertFalse(result.payload.containsKey("debugMode"))
+        val doPolicies = result.payload["doPolicies"] as? Map<String, Any>
+        val policies = doPolicies?.get("policies") as? Map<String, Any>
+        assertNotNull("Bundle named 'policies' must not be excluded by po* filter", policies)
+        assertEquals("SHOW", policies?.get("doAppMgmtShowGalaxyStoreApp"))
+        assertEquals(true, policies?.get("debug_mode"))
+    }
 }
