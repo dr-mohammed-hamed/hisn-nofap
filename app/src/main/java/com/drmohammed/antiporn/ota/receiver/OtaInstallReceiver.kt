@@ -7,12 +7,15 @@ import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.ota.installer.OtaInteractiveFallbackHelper
 import com.drmohammed.antiporn.ota.installer.OtaPackageInstaller
 import com.drmohammed.antiporn.ota.notification.OtaNotificationManager
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
+import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
+import java.io.File
 
 /**
  * BroadcastReceiver listening for PackageInstaller session status callbacks.
@@ -38,6 +41,17 @@ class OtaInstallReceiver : BroadcastReceiver() {
             fun onInstallSuccess()
             fun onPendingUserAction()
             fun onInstallFailure(status: Int, message: String?)
+            fun onPendingUserAction(confirmIntent: Intent?, versionName: String?) {
+                onPendingUserAction()
+            }
+            fun onManualInstallFallbackAvailable(
+                fallbackIntent: Intent,
+                versionName: String?,
+                status: Int,
+                message: String?
+            ) {
+                onInstallFailure(status, message)
+            }
         }
 
         @Volatile
@@ -53,6 +67,10 @@ class OtaInstallReceiver : BroadcastReceiver() {
 
         val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
         val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+        val apkPath = intent.getStringExtra(OtaPackageInstaller.EXTRA_APK_PATH)
+        val versionName = intent.getStringExtra(OtaPackageInstaller.EXTRA_VERSION_NAME)
+        val legacyStatus = intent.getIntExtra("android.content.pm.extra.LEGACY_STATUS", Int.MIN_VALUE)
+        val cleanMessage = message?.trim()?.takeIf { it.isNotBlank() }
         val shouldShowResultNotifications = intent.getBooleanExtra(
             OtaPackageInstaller.EXTRA_SHOW_RESULT_NOTIFICATIONS,
             false
@@ -62,12 +80,22 @@ class OtaInstallReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_SUCCESS -> {
                 Log.i(TAG, "OTA Self-update installed successfully")
                 OtaNotificationManager.cancelNotification(context)
+                OtaNotificationManager.cancelActionRequiredNotification(context)
+                OtaInteractiveFallbackHelper.deleteStagedApkQuietly(apkPath)
                 val installedVersion = try {
                     context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0"
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed reading installed version name; defaulting to 1.0", e)
                     "1.0"
                 }
+                runCatching {
+                    BlackBoxRecorder.recordOta(
+                        context = context,
+                        actionName = "INSTALL_SUCCESS",
+                        isSuccess = true,
+                        metadata = "version=$installedVersion"
+                    )
+                }.onFailure { Log.w(TAG, "Failed recording OTA blackbox event", it) }
                 if (shouldShowResultNotifications) {
                     OtaNotificationManager.showSuccessNotification(context, installedVersion)
                 }
@@ -91,7 +119,14 @@ class OtaInstallReceiver : BroadcastReceiver() {
             }
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 Log.i(TAG, "User confirmation required (fallback mode)")
-                statusListener?.onPendingUserAction()
+                runCatching {
+                    BlackBoxRecorder.recordOta(
+                        context = context,
+                        actionName = "INSTALL_PENDING_USER_ACTION",
+                        isSuccess = true,
+                        metadata = "version=${versionName.orEmpty()}"
+                    )
+                }.onFailure { Log.w(TAG, "Failed recording OTA blackbox event", it) }
 
                 val confirmIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
@@ -102,20 +137,46 @@ class OtaInstallReceiver : BroadcastReceiver() {
 
                 if (confirmIntent != null) {
                     confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(confirmIntent)
+                    OtaNotificationManager.showActionRequiredNotification(
+                        context = context,
+                        actionIntent = confirmIntent,
+                        requestCode = NotificationRegistry.REQUEST_CODE_OTA_USER_ACTION,
+                        versionName = versionName,
+                        isFallbackAfterFailure = false
+                    )
+                    statusListener?.onPendingUserAction(confirmIntent, versionName)
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        runCatching { context.startActivity(confirmIntent) }
+                            .onFailure { Log.w(TAG, "Failed launching confirmation intent: ${it.message}") }
+                    }
                 } else {
                     Log.e(TAG, "STATUS_PENDING_USER_ACTION received but Intent.EXTRA_INTENT is null")
+                    statusListener?.onPendingUserAction()
                 }
                 notifyInternalResult(context, status, message)
             }
             else -> {
-                Log.e(TAG, "OTA installation failed with status $status: $message")
+                Log.e(TAG, "OTA installation failed with status $status (legacy=$legacyStatus): $cleanMessage")
                 OtaNotificationManager.cancelNotification(context)
+                runCatching {
+                    BlackBoxRecorder.recordOta(
+                        context = context,
+                        actionName = "INSTALL_FAILURE",
+                        isSuccess = false,
+                        errorDetails = cleanMessage ?: "status=$status",
+                        metadata = "status=$status, legacyStatus=$legacyStatus, version=${versionName.orEmpty()}"
+                    )
+                }.onFailure { Log.w(TAG, "Failed recording OTA blackbox event", it) }
+                val failureBody = if (cleanMessage != null) {
+                    context.getString(R.string.notif_ota_fail_msg_with_reason, status, cleanMessage.take(140))
+                } else {
+                    context.getString(R.string.notif_ota_fail_msg, status)
+                }
                 try {
                     AppNotificationManager.getInstance(context).postEventNotification(
                         category = NotificationCategory.OTA,
                         title = context.getString(R.string.notif_ota_fail_title),
-                        message = context.getString(R.string.notif_ota_fail_msg, status),
+                        message = failureBody,
                         dedupKey = "ota_install_status_fail_$status",
                         cooldownMs = 60 * 60 * 1000L,
                         actionType = NotificationActionType.NONE,
@@ -127,7 +188,27 @@ class OtaInstallReceiver : BroadcastReceiver() {
                 } catch (e: Exception) {
                     Log.e(TAG, "Error posting OTA failure notification", e)
                 }
-                statusListener?.onInstallFailure(status, message)
+                val fallbackIntent = if (
+                    OtaInteractiveFallbackHelper.shouldOfferInteractiveFallback(status) &&
+                    !apkPath.isNullOrBlank()
+                ) {
+                    OtaInteractiveFallbackHelper.buildInteractiveInstallIntent(context, File(apkPath))
+                } else {
+                    null
+                }
+                if (fallbackIntent != null) {
+                    OtaNotificationManager.showActionRequiredNotification(
+                        context = context,
+                        actionIntent = fallbackIntent,
+                        requestCode = NotificationRegistry.REQUEST_CODE_OTA_MANUAL_FALLBACK,
+                        versionName = versionName,
+                        isFallbackAfterFailure = true
+                    )
+                    statusListener?.onManualInstallFallbackAvailable(fallbackIntent, versionName, status, cleanMessage)
+                } else {
+                    OtaInteractiveFallbackHelper.deleteStagedApkQuietly(apkPath)
+                    statusListener?.onInstallFailure(status, cleanMessage)
+                }
                 notifyInternalResult(context, status, message)
             }
         }

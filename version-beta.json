@@ -1,12 +1,12 @@
 ﻿{
-    "versionCode":  48,
-    "versionName":  "1.99.5-beta.2",
+    "versionCode":  49,
+    "versionName":  "1.99.5-beta.3",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.5-beta.1-b47.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.5-beta.1-b47.apk",
-    "fileSizeBytes":  30455418,
-    "sha256ApkHash":  "3d14894038ecbf51fd8cab875d8be0167bd52db411188935f8fe78c11906e7b9",
+    "apkFileName":  "antiporn-beta-v1.99.5-beta.3-b49.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.5-beta.3-b49.apk",
+    "fileSizeBytes":  30459514,
+    "sha256ApkHash":  "056a9d6183099f5920c302290a7a29456086b5cf299ab6a6e97835943d727a0d",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "Guard Recents exclusion sync against remote Guardian policy saves",
+    "releaseNotes":  "Add Device Owner hotspot and tethering restriction policy; disable Telegram Web block by default on fresh installs",
     "releaseDate":  "2026-12-05"
 }

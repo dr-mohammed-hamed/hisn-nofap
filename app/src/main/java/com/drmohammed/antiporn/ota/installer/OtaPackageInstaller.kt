@@ -23,6 +23,8 @@ object OtaPackageInstaller {
     private const val TAG = "AntiPorn_OtaInstaller"
     const val ACTION_OTA_INSTALL_STATUS = "com.drmohammed.antiporn.ACTION_OTA_INSTALL_STATUS"
     const val EXTRA_SHOW_RESULT_NOTIFICATIONS = "extra_show_result_notifications"
+    const val EXTRA_APK_PATH = "extra_ota_apk_path"
+    const val EXTRA_VERSION_NAME = "extra_ota_version_name"
     private const val BUFFER_SIZE = 64 * 1024 // 64KB buffer
 
     /**
@@ -36,7 +38,8 @@ object OtaPackageInstaller {
     fun installApk(
         context: Context,
         apkFile: File,
-        showResultNotifications: Boolean = true
+        showResultNotifications: Boolean = true,
+        versionName: String? = null
     ): Result<Int> {
         if (!apkFile.exists() || apkFile.length() <= 0L) {
             val error = FileNotFoundException("APK file does not exist or is empty: ${apkFile.absolutePath}")
@@ -77,6 +80,10 @@ object OtaPackageInstaller {
             val intent = Intent(context, OtaInstallReceiver::class.java).apply {
                 action = ACTION_OTA_INSTALL_STATUS
                 putExtra(EXTRA_SHOW_RESULT_NOTIFICATIONS, showResultNotifications)
+                putExtra(EXTRA_APK_PATH, apkFile.absolutePath)
+                if (!versionName.isNullOrBlank()) {
+                    putExtra(EXTRA_VERSION_NAME, versionName)
+                }
             }
 
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or (
@@ -93,16 +100,6 @@ object OtaPackageInstaller {
             session.commit(pendingIntent.intentSender)
             isCommitted = true
             session.close()
-
-            // PackageInstaller has staged the package internally; safely reclaim cache space
-            try {
-                if (apkFile.exists()) {
-                    val deleted = apkFile.delete()
-                    Log.d(TAG, "Post-commit APK cleanup: ${apkFile.name}, deleted=$deleted")
-                }
-            } catch (cleanupEx: Exception) {
-                Log.w(TAG, "Non-critical: Failed to delete staged APK file: ${apkFile.absolutePath}", cleanupEx)
-            }
 
             Log.i(TAG, "OTA PackageInstaller session $sessionId committed successfully for ${context.packageName}")
             Result.success(sessionId)

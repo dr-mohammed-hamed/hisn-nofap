@@ -15,6 +15,18 @@ val localProps = Properties().apply {
 val otaBaseUrl = localProps.getProperty("ota.base.url")
     ?: providers.environmentVariable("OTA_BASE_URL").orNull
     ?: "https://example-releases.r2.dev"
+
+gradle.taskGraph.whenReady {
+    val isReleaseBuild = allTasks.any {
+        it.name.contains("Release", ignoreCase = true) &&
+            (it.name.startsWith("assemble") || it.name.startsWith("bundle"))
+    }
+    if (isReleaseBuild && otaBaseUrl == "https://example-releases.r2.dev") {
+        throw GradleException(
+            "Release build blocked: ota.base.url (local.properties) or OTA_BASE_URL env var must be set to your real R2 URL."
+        )
+    }
+}
 val telemetryUploadUrl = localProps.getProperty("telemetry.upload.url")
     ?: providers.environmentVariable("TELEMETRY_UPLOAD_URL").orNull
     ?: ""
@@ -65,8 +77,8 @@ android {
         applicationId = "com.drmohammed.antiporn"
         minSdk = 24
         targetSdk = 36
-        versionCode = 48
-        versionName = "1.99.5-beta.2"
+        versionCode = 49
+        versionName = "1.99.5-beta.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("ar", "en")
@@ -274,6 +286,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 apply(from = "filter_generator.gradle.kts")
+
 
 
 

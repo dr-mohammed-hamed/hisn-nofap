@@ -712,4 +712,10 @@ class TelemetryAndGatewayTest {
         val redacted = AiTelemetryReporter.redactSensitiveIdentifiers(raw)
         assertFalse(redacted.contains("user@example.com"))
     }
+
+    @Test
+    fun testBlackBoxRecorder_otaTagConstants() {
+        assertEquals("OTA", BlackBoxRecorder.TAG_OTA)
+        assertEquals("OTA_WORKER", BlackBoxRecorder.TAG_OTA_WORKER_LEGACY)
+    }
 }

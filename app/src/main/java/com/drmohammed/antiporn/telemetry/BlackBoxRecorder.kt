@@ -47,6 +47,8 @@ object BlackBoxRecorder {
     const val TAG_NETWORK = "NETWORK"
     const val TAG_PAGE_SHIELD = "PAGE_SHIELD"
     const val TAG_WORD_SHIELD = "WORD_SHIELD"
+    const val TAG_OTA = "OTA"
+    const val TAG_OTA_WORKER_LEGACY = "OTA_WORKER"
 
     private const val HEALTH_PREFS_NAME = "antiporn_blackbox_health_prefs"
     private const val KEY_LAST_HEALTHY_SHIELD_CHECK_MS = "last_healthy_shield_check_ms"
@@ -284,6 +286,25 @@ object BlackBoxRecorder {
         executionTimeMs: Long = 0L
     ) {
         record(context, TAG_NETWORK, action, isSuccess, executionTimeMs, error, details)
+    }
+
+    fun recordOta(
+        context: Context,
+        actionName: String,
+        isSuccess: Boolean = true,
+        executionTimeMs: Long = 0L,
+        errorDetails: String? = null,
+        metadata: String? = null
+    ) {
+        record(
+            context = context,
+            tag = TAG_OTA,
+            actionName = actionName,
+            isSuccess = isSuccess,
+            executionTimeMs = executionTimeMs,
+            errorDetails = errorDetails,
+            metadata = metadata
+        )
     }
 
     /**

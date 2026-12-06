@@ -93,6 +93,8 @@ class MainActivity : AppCompatActivity(),
     private val uiHandler = Handler(Looper.getMainLooper())
     private var lastAiToggleMs = 0L
     private var hasShownOtaPrompt = false
+    private var hasLaunchedPendingOtaAction = false
+    private var lastLaunchedActionIntent: Intent? = null
 
     private val backPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -135,6 +137,7 @@ class MainActivity : AppCompatActivity(),
             outState.putInt(KEY_SELECTED_TAB, navBar.selectedItemId)
         }
         outState.putBoolean(KEY_HAS_SHOWN_OTA_PROMPT, hasShownOtaPrompt)
+        outState.putBoolean(KEY_HAS_LAUNCHED_PENDING_OTA_ACTION, hasLaunchedPendingOtaAction)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -142,6 +145,7 @@ class MainActivity : AppCompatActivity(),
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         hasShownOtaPrompt = savedInstanceState?.getBoolean(KEY_HAS_SHOWN_OTA_PROMPT, false) ?: false
+        hasLaunchedPendingOtaAction = savedInstanceState?.getBoolean(KEY_HAS_LAUNCHED_PENDING_OTA_ACTION, false) ?: false
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -547,6 +551,10 @@ class MainActivity : AppCompatActivity(),
             is OtaUpdateState.UpdateAvailable -> {
                 showOtaUpdateDialog(currentState.info, otaRepo)
             }
+            is OtaUpdateState.PendingUserAction -> {
+                runCatching { startActivity(currentState.actionIntent) }
+                    .onFailure { Timber.tag(TAG).w(it, "Failed launching OTA confirmation intent") }
+            }
             is OtaUpdateState.Downloading, is OtaUpdateState.Verifying, is OtaUpdateState.Installing, is OtaUpdateState.Checking -> {
                 // In progress
             }
@@ -601,9 +609,17 @@ class MainActivity : AppCompatActivity(),
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 otaRepo.updateState.collect { state ->
                     if (!isFinishing && !isDestroyed) {
+                        if (state !is OtaUpdateState.PendingUserAction) {
+                            hasLaunchedPendingOtaAction = false
+                        }
                         if (state is OtaUpdateState.UpdateAvailable && !hasShownOtaPrompt && !supportFragmentManager.isStateSaved) {
                             hasShownOtaPrompt = true
                             showOtaUpdateDialog(state.info, otaRepo)
+                        } else if (state is OtaUpdateState.PendingUserAction && !state.isFallbackAfterFailure && !hasLaunchedPendingOtaAction && lastLaunchedActionIntent !== state.actionIntent) {
+                            hasLaunchedPendingOtaAction = true
+                            lastLaunchedActionIntent = state.actionIntent
+                            runCatching { startActivity(state.actionIntent) }
+                                .onFailure { Timber.tag(TAG).w(it, "Failed auto-launching OTA confirmation intent") }
                         }
                     }
                 }
@@ -657,6 +673,7 @@ class MainActivity : AppCompatActivity(),
         private const val TAG = "AntiPorn_MainActivity"
         private const val KEY_SELECTED_TAB = "key_selected_tab"
         private const val KEY_HAS_SHOWN_OTA_PROMPT = "key_has_shown_ota_prompt"
+        private const val KEY_HAS_LAUNCHED_PENDING_OTA_ACTION = "key_has_launched_pending_ota_action"
         private const val REQ_OTA_UPDATE_CONFIRM = "req_ota_update_confirm"
         private const val TAG_OTA_UPDATE_CONFIRM = "tag_ota_update_confirm"
         private const val KEY_OTA_INFO_JSON = "key_ota_info_json"

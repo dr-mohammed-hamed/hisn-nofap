@@ -246,6 +246,12 @@ object AiTelemetryReporter {
         val (timeEvents, timeReadError) = queryEventsSafely("time") {
             diagDao.getDiagnosticEventsBlocking(20, BlackBoxRecorder.TAG_TIME).map { it.toDto() }
         }
+        val (otaEvents, otaReadError) = queryEventsSafely("ota") {
+            (diagDao.getDiagnosticEventsBlocking(25, BlackBoxRecorder.TAG_OTA) +
+                diagDao.getDiagnosticEventsBlocking(15, BlackBoxRecorder.TAG_OTA_WORKER_LEGACY))
+                .map { it.toDto() }
+                .sortedByDescending { it.timestamp }
+        }
 
         val totalEventsCount = try {
             diagDao.getEventsCountBlocking()
@@ -580,10 +586,20 @@ object AiTelemetryReporter {
             readError = timeReadError,
             events = timeEvents.take(20)
         )
+        val otaChannel = runCatching {
+            com.drmohammed.antiporn.ota.channel.OtaChannelManager.getChannel(appContext).wireName
+        }.getOrDefault("unknown")
+        appendEventSection(
+            sb = sb,
+            title = "## 11. Over-The-Air (OTA) Update Telemetry (سجل التحديثات الهوائية - Channel: $otaChannel)",
+            emptyMessage = "[INFO] *No OTA update events recorded yet.*",
+            readError = otaReadError,
+            events = otaEvents.take(25)
+        )
 
-        // 11. AI Prompt & Diagnosis Guidance
+        // 12. AI Prompt & Diagnosis Guidance
         sb.appendLine("---")
-        sb.appendLine("## 11. AI Diagnosis Instructions (تعليمات التحليل للذكاء الاصطناعي)")
+        sb.appendLine("## 12. AI Diagnosis Instructions (تعليمات التحليل للذكاء الاصطناعي)")
         sb.appendLine(
             """
 Please analyze the telemetry and black-box log above and provide an actionable diagnosis:

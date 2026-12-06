@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.ota.repository
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -18,19 +19,21 @@ import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.ota.receiver.OtaInstallReceiver
 import com.drmohammed.antiporn.ota.remote.OtaRemoteSource
 import com.drmohammed.antiporn.ota.security.OtaIntegrityVerifier
+import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
-import timber.log.Timber
 import java.io.File
 
 /**
@@ -53,18 +56,62 @@ class OtaRepository(private val appContext: Context) {
     @Volatile
     private var activeDownloadVersionCode: Long? = null
 
+    @Volatile
+    private var stagedInstallVersionCode: Long? = null
+
+    @Volatile
+    private var installTimeoutJob: Job? = null
+
     init {
-        // Register receiver status callback for completed or failed installations
         OtaInstallReceiver.statusListener = object : OtaInstallReceiver.Companion.InstallStatusListener {
             override fun onInstallSuccess() {
+                installTimeoutJob?.cancel()
+                stagedInstallVersionCode = null
                 Log.i(TAG, "OTA self-update installed successfully via receiver")
             }
 
             override fun onPendingUserAction() {
+                installTimeoutJob?.cancel()
+                stagedInstallVersionCode = null
                 Log.i(TAG, "OTA update requires user confirmation prompt")
+                OtaNotificationManager.cancelNotification(appContext)
+                _updateState.value = OtaUpdateState.Error(
+                    appContext.getString(
+                        R.string.ota_error_install_failed,
+                        appContext.getString(R.string.ota_install_missing_intent_reason)
+                    )
+                )
+            }
+
+            override fun onPendingUserAction(confirmIntent: Intent?, versionName: String?) {
+                installTimeoutJob?.cancel()
+                if (confirmIntent != null) {
+                    _updateState.value = OtaUpdateState.PendingUserAction(
+                        actionIntent = confirmIntent,
+                        versionName = versionName ?: lastTargetVersionName,
+                        isFallbackAfterFailure = false
+                    )
+                }
+            }
+
+            override fun onManualInstallFallbackAvailable(
+                fallbackIntent: Intent,
+                versionName: String?,
+                status: Int,
+                message: String?
+            ) {
+                installTimeoutJob?.cancel()
+                OtaNotificationManager.cancelNotification(appContext)
+                _updateState.value = OtaUpdateState.PendingUserAction(
+                    actionIntent = fallbackIntent,
+                    versionName = versionName ?: lastTargetVersionName,
+                    isFallbackAfterFailure = true
+                )
             }
 
             override fun onInstallFailure(status: Int, message: String?) {
+                installTimeoutJob?.cancel()
+                stagedInstallVersionCode = null
                 Log.e(TAG, "OTA installation failed with status $status: $message")
                 OtaNotificationManager.cancelNotification(appContext)
                 _updateState.value = OtaUpdateState.Error(
@@ -74,14 +121,18 @@ class OtaRepository(private val appContext: Context) {
         }
     }
 
-    /**
-     * Checks remote server for available updates against the local application version.
-     *
-     * @param context Calling context to query PackageManager.
-     * @return [Result] containing [OtaVersionInfo] if a newer version is available,
-     *         null if already on the latest version, or failure exception.
-     */
+    /** Checks remote server for available updates against the local application version. */
     suspend fun checkForUpdates(context: Context): Result<OtaVersionInfo?> = withContext(Dispatchers.IO) {
+        val currentState = _updateState.value
+        if (downloadMutex.isLocked ||
+            currentState is OtaUpdateState.Checking ||
+            currentState is OtaUpdateState.Downloading ||
+            currentState is OtaUpdateState.Verifying ||
+            currentState is OtaUpdateState.Installing ||
+            currentState is OtaUpdateState.PendingUserAction
+        ) {
+            return@withContext Result.success(null)
+        }
         _updateState.value = OtaUpdateState.Checking
         try {
             val isBeta = OtaChannelManager.isBetaEnabled(context)
@@ -115,10 +166,12 @@ class OtaRepository(private val appContext: Context) {
 
             if (info.isNewerThan(currentVersionCode)) {
                 Log.i(TAG, "New OTA version found: ${info.versionName} (code: ${info.versionCode}) > current: $currentVersionCode")
+                logOtaEvent(context, "OTA_CHECK_AVAILABLE", true, metadata = "local=$currentVersionCode, remote=${info.versionCode}, beta=$isBeta")
                 _updateState.value = OtaUpdateState.UpdateAvailable(info)
                 Result.success(info)
             } else {
                 Log.i(TAG, "App is up to date: local code $currentVersionCode, remote code ${info.versionCode}")
+                logOtaEvent(context, "OTA_CHECK_UP_TO_DATE", true, metadata = "local=$currentVersionCode, remote=${info.versionCode}")
                 _updateState.value = OtaUpdateState.NoUpdateAvailable(currentVersionCode, currentVersionName)
                 Result.success(null)
             }
@@ -127,6 +180,7 @@ class OtaRepository(private val appContext: Context) {
             throw ce
         } catch (e: Exception) {
             Log.e(TAG, "Failed to check for OTA updates", e)
+            logOtaEvent(context, "OTA_CHECK_FAILED", false, errorDetails = e.message)
             _updateState.value = OtaUpdateState.Error(
                 appContext.getString(R.string.ota_error_check_failed, e.message ?: ""),
                 e
@@ -135,15 +189,7 @@ class OtaRepository(private val appContext: Context) {
         }
     }
 
-    /**
-     * Downloads, verifies, and installs the specified OTA update package.
-     * Guaranteed thread-safe; concurrent triggers are dropped to avoid redundant I/O.
-     *
-     * @param context Calling context.
-     * @param info Target version metadata.
-     * @param showNotification Whether to display progress & status notifications in system tray.
-     * @return [Result] indicating success or failure.
-     */
+    /** Downloads, verifies, and installs the specified OTA update package. */
     suspend fun downloadAndInstall(
         context: Context,
         info: OtaVersionInfo,
@@ -209,13 +255,18 @@ class OtaRepository(private val appContext: Context) {
             }
 
             Log.i(TAG, "Integrity verified. Initiating package installation session...")
-            val installResult = OtaPackageInstaller.installApk(context, downloadedFile, showNotification)
+            val installResult = OtaPackageInstaller.installApk(context, downloadedFile, showNotification, info.versionName)
             if (installResult.isSuccess) {
-                Log.i(TAG, "PackageInstaller session successfully committed (sessionId=${installResult.getOrNull()})")
+                stagedInstallVersionCode = info.versionCode
+                val sessionId = installResult.getOrNull()
+                Log.i(TAG, "PackageInstaller session successfully committed (sessionId=$sessionId)")
+                logOtaEvent(context, "OTA_SESSION_COMMITTED", true, metadata = "sessionId=$sessionId, targetCode=${info.versionCode}")
+                startInstallTimeoutJob(showNotification)
                 Result.success(Unit)
             } else {
                 val installEx = installResult.exceptionOrNull() ?: Exception("Package installation session failed")
                 Log.e(TAG, "PackageInstaller installation failed to commit", installEx)
+                logOtaEvent(context, "OTA_SESSION_COMMIT_FAILED", false, errorDetails = installEx.message, metadata = "targetCode=${info.versionCode}")
                 _updateState.value = OtaUpdateState.Error(
                     appContext.getString(R.string.ota_error_install_failed, installEx.message ?: ""),
                     installEx
@@ -223,22 +274,13 @@ class OtaRepository(private val appContext: Context) {
                 if (showNotification) {
                     OtaNotificationManager.cancelNotification(context)
                 }
-                try {
-                    AppNotificationManager.getInstance(context).postEventNotification(
-                        category = NotificationCategory.OTA,
-                        title = context.getString(R.string.notif_ota_repo_fail_title),
-                        message = context.getString(R.string.notif_ota_repo_fail_msg, info.versionName, installEx.message ?: ""),
-                        dedupKey = "ota_install_failed_${info.versionCode}",
-                        cooldownMs = 60 * 60 * 1000L,
-                        actionType = NotificationActionType.NONE,
-                        systemNotificationId = NotificationRegistry.EVENT_OTA_FAILED_ID,
-                        channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-                        postSystemNotification = showNotification,
-                        importance = 2
-                    )
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error posting OTA failure notification", e)
-                }
+                postOtaFailureNotification(
+                    context = context,
+                    title = context.getString(R.string.notif_ota_repo_fail_title),
+                    message = context.getString(R.string.notif_ota_repo_fail_msg, info.versionName, installEx.message ?: ""),
+                    dedupKey = "ota_install_failed_${info.versionCode}",
+                    showNotification = showNotification
+                )
                 Result.failure(installEx)
             }
         } catch (ce: CancellationException) {
@@ -249,6 +291,7 @@ class OtaRepository(private val appContext: Context) {
             throw ce
         } catch (e: Exception) {
             Log.e(TAG, "Unexpected error during OTA download and install", e)
+            logOtaEvent(context, "OTA_DOWNLOAD_FAILED", false, errorDetails = e.message, metadata = "targetCode=${info.versionCode}")
             _updateState.value = OtaUpdateState.Error(
                 appContext.getString(R.string.ota_error_unexpected, e.message ?: ""),
                 e
@@ -256,22 +299,13 @@ class OtaRepository(private val appContext: Context) {
             if (showNotification) {
                 OtaNotificationManager.cancelNotification(context)
             }
-            try {
-                AppNotificationManager.getInstance(context).postEventNotification(
-                    category = NotificationCategory.OTA,
-                    title = context.getString(R.string.notif_ota_repo_download_fail_title),
-                    message = context.getString(R.string.notif_ota_repo_download_fail_msg, info.versionName),
-                    dedupKey = "ota_download_failed_${info.versionCode}",
-                    cooldownMs = 60 * 60 * 1000L,
-                    actionType = NotificationActionType.NONE,
-                    systemNotificationId = NotificationRegistry.EVENT_OTA_FAILED_ID,
-                    channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-                    postSystemNotification = showNotification,
-                    importance = 2
-                )
-            } catch (ex: Exception) {
-                Log.e(TAG, "Error posting OTA failure notification", ex)
-            }
+            postOtaFailureNotification(
+                context = context,
+                title = context.getString(R.string.notif_ota_repo_download_fail_title),
+                message = context.getString(R.string.notif_ota_repo_download_fail_msg, info.versionName),
+                dedupKey = "ota_download_failed_${info.versionCode}",
+                showNotification = showNotification
+            )
             Result.failure(e)
         } finally {
             activeDownloadVersionCode = null
@@ -279,10 +313,7 @@ class OtaRepository(private val appContext: Context) {
         }
     }
 
-    /**
-     * Autonomous update workflow designed for scheduled or background triggers (Watchdog and FCM).
-     * Automatically queries latest version metadata and executes silent download & install if newer.
-     */
+    /** Autonomous update workflow for scheduled or background triggers (Watchdog and FCM). */
     suspend fun checkForUpdatesAndAutoInstall(context: Context): Result<Unit> {
         Log.i(TAG, "Autonomous background OTA check initiated")
         val checkResult = checkForUpdates(context)
@@ -304,10 +335,7 @@ class OtaRepository(private val appContext: Context) {
         }
     }
 
-    /**
-     * Non-blocking trigger executing autonomous OTA check & download on the repository singleton scope.
-     * Prevents short-lived service termination from killing background downloads.
-     */
+    /** Non-blocking trigger executing autonomous OTA check & download on the repository scope. */
     fun checkForUpdatesAndAutoInstallAsync(context: Context) {
         repositoryScope.launch {
             try {
@@ -318,80 +346,73 @@ class OtaRepository(private val appContext: Context) {
         }
     }
 
-    /**
-     * Purges Over-The-Air (OTA) APK binaries and transient download artifacts (.tmp)
-     * from the internal cache directory to prevent storage bloat and ENOSPC failures.
-     *
-     * @param context Application context.
-     * @param excludeVersionCode Optional versionCode to preserve if an update is actively downloading or being installed.
-     * @return Number of deleted files.
-     */
+    /** Purges OTA APK binaries and transient .tmp artifacts from the internal cache directory. */
     fun purgeOtaCache(context: Context, excludeVersionCode: Long? = null): Int {
-        var deletedCount = 0
+        return OtaCachePurger.purge(context, excludeVersionCode ?: activeDownloadVersionCode ?: stagedInstallVersionCode)
+    }
+
+    private fun postOtaFailureNotification(context: Context, title: String, message: String, dedupKey: String, showNotification: Boolean) {
         try {
-            val otaCacheDir = File(context.cacheDir, "ota")
-            if (!otaCacheDir.exists() || !otaCacheDir.isDirectory) {
-                return 0
-            }
-            val targetExcludeCode = excludeVersionCode ?: activeDownloadVersionCode
-            val files = otaCacheDir.listFiles() ?: return 0
-            for (file in files) {
-                if (file.isFile && (file.extension.equals("apk", ignoreCase = true) || file.extension.equals("tmp", ignoreCase = true))) {
-                    if (targetExcludeCode != null && file.name.startsWith("antiporn_update_${targetExcludeCode}.apk", ignoreCase = true)) {
-                        continue
-                    }
-                    if (file.delete()) {
-                        deletedCount++
-                        Timber.tag(TAG).d("Purged OTA cache file: %s", file.name)
-                    } else {
-                        Timber.tag(TAG).w("Failed to delete OTA cache file: %s", file.name)
-                    }
-                }
-            }
-            if (deletedCount > 0) {
-                Timber.tag(TAG).i("OTA cache purge completed: removed %d obsolete package(s)", deletedCount)
-            }
+            AppNotificationManager.getInstance(context).postEventNotification(
+                category = NotificationCategory.OTA,
+                title = title,
+                message = message,
+                dedupKey = dedupKey,
+                cooldownMs = 60 * 60 * 1000L,
+                actionType = NotificationActionType.NONE,
+                systemNotificationId = NotificationRegistry.EVENT_OTA_FAILED_ID,
+                channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
+                postSystemNotification = showNotification,
+                importance = 2
+            )
         } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Error during OTA cache purge")
+            Log.e(TAG, "Error posting OTA failure notification", e)
         }
-        return deletedCount
+    }
+
+    private fun startInstallTimeoutJob(showNotification: Boolean) {
+        installTimeoutJob?.cancel()
+        installTimeoutJob = repositoryScope.launch {
+            delay(INSTALL_SESSION_TIMEOUT_MS)
+            if (_updateState.value is OtaUpdateState.Installing) {
+                stagedInstallVersionCode = null
+                if (showNotification) OtaNotificationManager.cancelNotification(appContext)
+                _updateState.value = OtaUpdateState.Error(
+                    appContext.getString(
+                        R.string.ota_error_install_failed,
+                        appContext.getString(R.string.ota_install_timeout_reason)
+                    )
+                )
+            }
+        }
+    }
+
+    private fun logOtaEvent(context: Context, action: String, isSuccess: Boolean, errorDetails: String? = null, metadata: String? = null) {
+        runCatching { BlackBoxRecorder.recordOta(context, action, isSuccess, errorDetails = errorDetails, metadata = metadata) }
+            .onFailure { Log.w(TAG, "Failed recording OTA blackbox event", it) }
     }
 
     companion object {
         private const val TAG = "AntiPorn_OtaRepo"
+        private const val INSTALL_SESSION_TIMEOUT_MS = 3 * 60 * 1000L
 
         @Volatile
         private var instance: OtaRepository? = null
 
-        /**
-         * Selects the newest available version across Stable and Beta metadata responses.
-         * Prefers Stable on equal version codes, and falls back to whichever channel succeeded
-         * if the other request fails.
-         */
-        internal fun selectLatestVersion(
-            stableResult: Result<OtaVersionInfo>,
-            betaResult: Result<OtaVersionInfo>
-        ): Result<OtaVersionInfo> {
+        /** Selects newest version across Stable/Beta, preferring Stable on equal codes. */
+        internal fun selectLatestVersion(stableResult: Result<OtaVersionInfo>, betaResult: Result<OtaVersionInfo>): Result<OtaVersionInfo> {
             val stable = stableResult.getOrNull()
             val beta = betaResult.getOrNull()
             return when {
-                stable != null && beta != null -> {
-                    if (beta.versionCode > stable.versionCode) Result.success(beta)
-                    else Result.success(stable)
-                }
+                stable != null && beta != null -> if (beta.versionCode > stable.versionCode) Result.success(beta) else Result.success(stable)
                 beta != null -> Result.success(beta)
                 stable != null -> Result.success(stable)
                 else -> betaResult
             }
         }
 
-        /**
-         * Returns thread-safe singleton instance of [OtaRepository].
-         */
-        fun getInstance(context: Context): OtaRepository {
-            return instance ?: synchronized(this) {
-                instance ?: OtaRepository(context.applicationContext).also { instance = it }
-            }
-        }
+        /** Returns thread-safe singleton instance of [OtaRepository]. */
+        fun getInstance(context: Context): OtaRepository =
+            instance ?: synchronized(this) { instance ?: OtaRepository(context.applicationContext).also { instance = it } }
     }
 }

@@ -258,6 +258,9 @@ class SettingsFragment : Fragment() {
             is OtaUpdateState.Installing -> OtaDisplaySpec(
                 getString(R.string.ota_status_installing_short), true, true, 0, false, R.string.ota_installing
             )
+            is OtaUpdateState.PendingUserAction -> OtaDisplaySpec(
+                getString(R.string.ota_status_action_required_short), false, false, 0, true, R.string.btn_complete_install
+            )
             is OtaUpdateState.Error -> OtaDisplaySpec(
                 getString(R.string.ota_status_error_short), false, false, 0, true, R.string.btn_check_update_short
             )

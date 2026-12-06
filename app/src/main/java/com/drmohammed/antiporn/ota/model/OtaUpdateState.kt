@@ -71,6 +71,16 @@ sealed class OtaUpdateState {
     data object Installing : OtaUpdateState()
 
     /**
+     * Installation requires user confirmation (STATUS_PENDING_USER_ACTION) or interactive fallback
+     * after an OEM silent-install rejection.
+     */
+    data class PendingUserAction(
+        val actionIntent: android.content.Intent,
+        val versionName: String? = null,
+        val isFallbackAfterFailure: Boolean = false
+    ) : OtaUpdateState()
+
+    /**
      * An error occurred during checking, downloading, or verifying update.
      *
      * @property message Descriptive error message.

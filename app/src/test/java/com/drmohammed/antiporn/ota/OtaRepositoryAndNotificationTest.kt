@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.ota
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
 import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
 import com.drmohammed.antiporn.ota.notification.OtaNotificationManager
@@ -58,6 +59,12 @@ class OtaRepositoryAndNotificationTest {
 
         val installing = OtaUpdateState.Installing
         assertEquals(OtaUpdateState.Installing, installing)
+
+        val pendingIntent = Intent("com.example.TEST_ACTION")
+        val pendingUserAction = OtaUpdateState.PendingUserAction(pendingIntent, "1.99.4", true)
+        assertEquals(pendingIntent, pendingUserAction.actionIntent)
+        assertEquals("1.99.4", pendingUserAction.versionName)
+        assertTrue(pendingUserAction.isFallbackAfterFailure)
 
         val error = OtaUpdateState.Error("Failed", IllegalStateException("Disk full"))
         assertEquals("Failed", error.message)
@@ -192,5 +199,22 @@ class OtaRepositoryAndNotificationTest {
         assertEquals(43L, OtaRepository.selectLatestVersion(Result.success(stable), err).getOrThrow().versionCode)
         assertEquals(44L, OtaRepository.selectLatestVersion(err, Result.success(beta)).getOrThrow().versionCode)
         assertTrue(OtaRepository.selectLatestVersion(err, err).isFailure)
+    }
+
+    @Test
+    fun testCheckForUpdates_doesNotClobberPendingUserAction() {
+        val fakeContext = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+        }
+        val otaRepo = OtaRepository(fakeContext)
+        com.drmohammed.antiporn.ota.receiver.OtaInstallReceiver.statusListener?.onPendingUserAction(
+            Intent("com.example.CONFIRM"),
+            "1.99.5"
+        )
+        assertTrue(otaRepo.updateState.value is OtaUpdateState.PendingUserAction)
+
+        val result = kotlinx.coroutines.runBlocking { otaRepo.checkForUpdates(fakeContext) }
+        assertTrue(result.isSuccess)
+        assertTrue(otaRepo.updateState.value is OtaUpdateState.PendingUserAction)
     }
 }

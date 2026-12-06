@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
+import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
@@ -74,6 +75,7 @@ object OtaIntegrityVerifier {
             // Check a: File exists and is not empty
             if (!apkFile.exists() || apkFile.length() <= 0L) {
                 Log.e(TAG, "Integrity check failed: APK file does not exist or is empty (${apkFile.absolutePath})")
+                recordVerifyFailure(context, "FILE_MISSING_OR_EMPTY", info.versionCode)
                 return false
             }
 
@@ -83,12 +85,14 @@ object OtaIntegrityVerifier {
                     TAG,
                     "Integrity check failed: Size mismatch. Expected ${info.fileSizeBytes} bytes, but found ${apkFile.length()} bytes"
                 )
+                recordVerifyFailure(context, "SIZE_MISMATCH", info.versionCode)
                 return false
             }
 
             // Check c: Binary SHA-256 checksum match is strictly mandatory
             if (info.sha256ApkHash.isNullOrBlank()) {
                 Log.e(TAG, "Integrity check failed: Missing mandatory sha256ApkHash in OTA version info")
+                recordVerifyFailure(context, "MISSING_SHA256", info.versionCode)
                 return false
             }
             val computedHash = computeSha256(apkFile)
@@ -97,6 +101,7 @@ object OtaIntegrityVerifier {
                     TAG,
                     "Integrity check failed: SHA-256 mismatch. Expected ${info.sha256ApkHash}, computed $computedHash"
                 )
+                recordVerifyFailure(context, "SHA256_MISMATCH", info.versionCode)
                 return false
             }
 
@@ -117,6 +122,7 @@ object OtaIntegrityVerifier {
 
             if (packageInfo == null) {
                 Log.e(TAG, "Integrity check failed: Package archive info is null. APK is corrupted or invalid.")
+                recordVerifyFailure(context, "INVALID_ARCHIVE", info.versionCode)
                 return false
             }
 
@@ -126,6 +132,7 @@ object OtaIntegrityVerifier {
                     TAG,
                     "Integrity check failed: Package name mismatch. Expected '${context.packageName}', got '$archivePackageName'"
                 )
+                recordVerifyFailure(context, "PACKAGE_MISMATCH", info.versionCode)
                 return false
             }
 
@@ -133,7 +140,20 @@ object OtaIntegrityVerifier {
             true
         } catch (t: Throwable) {
             Log.e(TAG, "Unexpected exception during APK integrity verification", t)
+            recordVerifyFailure(context, "EXCEPTION", info.versionCode)
             false
         }
+    }
+
+    private fun recordVerifyFailure(context: Context, reason: String, targetVersionCode: Long) {
+        runCatching {
+            BlackBoxRecorder.recordOta(
+                context = context,
+                actionName = "VERIFY_FAILED",
+                isSuccess = false,
+                errorDetails = reason,
+                metadata = "targetCode=$targetVersionCode"
+            )
+        }.onFailure { Log.w(TAG, "Failed recording OTA blackbox event", it) }
     }
 }

@@ -141,10 +141,12 @@ if (Test-Path $VersionFile) {
     
     $tempVersionFile = Join-Path $env:TEMP "version_upload.json"
     $vObj = Get-Content $VersionFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $vObj.apkFileName = $versionedApkName
     if (-not [string]::IsNullOrWhiteSpace($r2BaseUrl)) {
         $vObj.downloadUrl = "$($r2BaseUrl.TrimEnd('/'))/$versionedApkName"
     }
     $jsonContent = $vObj | ConvertTo-Json -Depth 4
+    [System.IO.File]::WriteAllText($VersionFile, $jsonContent, [System.Text.UTF8Encoding]::new($false))
     [System.IO.File]::WriteAllText($tempVersionFile, $jsonContent, [System.Text.UTF8Encoding]::new($false))
 
     Write-Host "[4/4] Uploading $VersionFile to $BucketName/$remoteVersionFile..." -ForegroundColor Green

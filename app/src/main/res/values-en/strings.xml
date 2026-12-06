@@ -914,6 +914,15 @@
     <string name="notif_ota_success_msg">Hisn has been successfully updated to version %1$s with all protection measures intact.</string>
     <string name="notif_ota_fail_title">Automatic update failed</string>
     <string name="notif_ota_fail_msg">Failed to install the update package (error code: %1$d).</string>
+    <string name="notif_ota_fail_msg_with_reason">Failed to install the update package (error code: %1$d — %2$s).</string>
+    <string name="ota_notification_confirm_title">Confirm update installation</string>
+    <string name="ota_notification_confirm_body">Tap to finish installing Hisn update %1$s.</string>
+    <string name="ota_notification_manual_fallback_title">Update ready to install</string>
+    <string name="ota_notification_manual_fallback_body">Silent install was blocked by the system; tap to install Hisn update %1$s.</string>
+    <string name="ota_status_action_required_short">Confirmation needed</string>
+    <string name="btn_complete_install">Complete install</string>
+    <string name="ota_install_timeout_reason">installation timed out</string>
+    <string name="ota_install_missing_intent_reason">missing confirmation intent</string>
     <string name="notif_ota_repo_fail_title">Unable to complete automatic update</string>
     <string name="notif_ota_repo_fail_msg">Failed to install update (%1$s): %2$s</string>
     <string name="notif_ota_repo_download_fail_title">Unable to download automatic update</string>

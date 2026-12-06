@@ -1,8 +1,12 @@
 package com.drmohammed.antiporn.ota
 
+import android.content.Intent
+import android.content.pm.PackageInstaller
+import com.drmohammed.antiporn.ota.installer.OtaInteractiveFallbackHelper
 import com.drmohammed.antiporn.ota.installer.OtaPackageInstaller
 import com.drmohammed.antiporn.ota.receiver.OtaInstallReceiver
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -95,5 +99,59 @@ class OtaInstallerTest {
         assertEquals("Install failed: certificate mismatch", failureMsg)
 
         OtaInstallReceiver.statusListener = null
+    }
+
+    @Test
+    fun testOtaInteractiveFallbackHelper_shouldOfferFallbackOnlyForRecoverableFailures() {
+        assertTrue(OtaInteractiveFallbackHelper.shouldOfferInteractiveFallback(PackageInstaller.STATUS_FAILURE))
+        assertTrue(OtaInteractiveFallbackHelper.shouldOfferInteractiveFallback(PackageInstaller.STATUS_FAILURE_BLOCKED))
+        assertTrue(OtaInteractiveFallbackHelper.shouldOfferInteractiveFallback(PackageInstaller.STATUS_FAILURE_ABORTED))
+        assertFalse(OtaInteractiveFallbackHelper.shouldOfferInteractiveFallback(PackageInstaller.STATUS_FAILURE_CONFLICT))
+        assertFalse(OtaInteractiveFallbackHelper.shouldOfferInteractiveFallback(PackageInstaller.STATUS_FAILURE_STORAGE))
+        assertFalse(OtaInteractiveFallbackHelper.shouldOfferInteractiveFallback(PackageInstaller.STATUS_SUCCESS))
+    }
+
+    @Test
+    fun testOtaInteractiveFallbackHelper_deleteStagedApkQuietly_deletesFile() {
+        val stagedFile = tempFolder.newFile("antiporn_update_99.apk")
+        stagedFile.writeText("fake_apk_bytes")
+        assertTrue(stagedFile.exists())
+
+        OtaInteractiveFallbackHelper.deleteStagedApkQuietly(stagedFile.absolutePath)
+        assertFalse(stagedFile.exists())
+    }
+
+    @Test
+    fun testOtaPackageInstaller_newExtraConstants() {
+        assertEquals("extra_ota_apk_path", OtaPackageInstaller.EXTRA_APK_PATH)
+        assertEquals("extra_ota_version_name", OtaPackageInstaller.EXTRA_VERSION_NAME)
+    }
+
+    @Test
+    fun testOtaInstallReceiver_defaultListenerMethodsDelegateToLegacyCallbacks() {
+        var userActionCalled = false
+        var failureCalled = false
+        var failureStatus = -1
+        var failureMsg: String? = null
+
+        val legacyListener = object : OtaInstallReceiver.Companion.InstallStatusListener {
+            override fun onInstallSuccess() {}
+            override fun onPendingUserAction() {
+                userActionCalled = true
+            }
+            override fun onInstallFailure(status: Int, message: String?) {
+                failureCalled = true
+                failureStatus = status
+                failureMsg = message
+            }
+        }
+
+        legacyListener.onPendingUserAction(null, "1.99.4")
+        assertTrue(userActionCalled)
+
+        legacyListener.onManualInstallFallbackAvailable(Intent(), "1.99.4", 1, "blocked")
+        assertTrue(failureCalled)
+        assertEquals(1, failureStatus)
+        assertEquals("blocked", failureMsg)
     }
 }

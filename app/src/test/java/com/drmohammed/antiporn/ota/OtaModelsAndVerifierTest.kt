@@ -116,10 +116,11 @@ class OtaModelsAndVerifierTest {
             OtaUpdateState.Verifying,
             OtaUpdateState.ReadyToInstall(file, info),
             OtaUpdateState.Installing,
+            OtaUpdateState.PendingUserAction(android.content.Intent("test.ACTION"), "1.0", false),
             OtaUpdateState.Error("Network failure", RuntimeException("Timeout"))
         )
 
-        assertEquals(9, states.size)
+        assertEquals(10, states.size)
         assertTrue(states[0] is OtaUpdateState.Idle)
         assertTrue(states[4] is OtaUpdateState.Downloading)
         assertEquals(50, (states[4] as OtaUpdateState.Downloading).progressPercent)

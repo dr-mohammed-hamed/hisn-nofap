@@ -1233,6 +1233,15 @@
     <string name="notif_ota_success_msg">تم تحديث تطبيق «حِصْن» إلى الإصدار %1$s بنجاح وتطبيق كافة تدابير الحماية.</string>
     <string name="notif_ota_fail_title">تعذر تثبيت التحديث التلقائي</string>
     <string name="notif_ota_fail_msg">فشل تثبيت حزمة التحديث (رمز الخطأ: %1$d).</string>
+    <string name="notif_ota_fail_msg_with_reason">فشل تثبيت حزمة التحديث (رمز الخطأ: %1$d — %2$s).</string>
+    <string name="ota_notification_confirm_title">مطلوب تأكيد تثبيت التحديث</string>
+    <string name="ota_notification_confirm_body">اضغط لإكمال تثبيت تحديث الحصن %1$s.</string>
+    <string name="ota_notification_manual_fallback_title">التحديث جاهز للتثبيت اليدوي</string>
+    <string name="ota_notification_manual_fallback_body">تعذر التثبيت الصامت على هذا الجهاز؛ اضغط لإكمال تثبيت تحديث الحصن %1$s.</string>
+    <string name="ota_status_action_required_short">مطلوب تأكيد التثبيت</string>
+    <string name="btn_complete_install">إكمال التثبيت</string>
+    <string name="ota_install_timeout_reason">انتهت مهلة التثبيت</string>
+    <string name="ota_install_missing_intent_reason">تعذر فتح نافذة تأكيد التثبيت</string>
     <string name="notif_ota_repo_fail_title">تعذر إكمال التحديث التلقائي</string>
     <string name="notif_ota_repo_fail_msg">فشل تثبيت التحديث (%1$s): %2$s</string>
     <string name="notif_ota_repo_download_fail_title">تعذر تنزيل التحديث التلقائي</string>

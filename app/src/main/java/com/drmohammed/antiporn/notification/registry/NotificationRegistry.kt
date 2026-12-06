@@ -117,6 +117,9 @@ object NotificationRegistry {
     /** OTA update completion or failure notification ID. */
     const val EVENT_OTA_FAILED_ID = 4002
 
+    /** Interactive tap-to-install notification when silent OTA requires user confirmation or OEM fallback. */
+    const val EVENT_OTA_ACTION_REQUIRED_ID = 4003
+
     /** Ongoing live Waqfa session countdown notification ID. */
     const val NOTIF_WAQFA_ONGOING_ID = 6001
 
@@ -181,5 +184,7 @@ object NotificationRegistry {
     const val REQUEST_CODE_FREEZE_RECOVERY = 9907
     const val REQUEST_CODE_ACCOUNTS_BLOCKING = 9908
     const val REQUEST_CODE_DNS_FALLBACK_CONSENT = 9909
+    const val REQUEST_CODE_OTA_USER_ACTION = 9910
+    const val REQUEST_CODE_OTA_MANUAL_FALLBACK = 9911
 
 }

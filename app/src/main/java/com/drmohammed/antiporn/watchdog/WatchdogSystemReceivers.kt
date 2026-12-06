@@ -44,6 +44,7 @@ internal class WatchdogSystemReceivers(
         private const val HEARTBEAT_INTERVAL_MS = 15 * 60_000L
         private const val CLOUD_HEARTBEAT_INTERVAL_MS = 24 * 3600 * 1000L
         private const val OTA_UPDATE_CHECK_INTERVAL_MS = 12 * 3600 * 1000L
+        private const val OTA_FAILURE_RETRY_INTERVAL_MS = 2 * 3600 * 1000L
     }
 
     private val networkWatchdog = NetworkWatchdog()
@@ -57,6 +58,8 @@ internal class WatchdogSystemReceivers(
     private val needsApprovalResync = AtomicBoolean(false)
     private val lastCloudHeartbeatElapsed = AtomicLong(0L)
     private val lastOtaCheckElapsed = AtomicLong(0L)
+    private val lastOtaCheckSucceeded = AtomicBoolean(true)
+    private val otaCheckInFlight = AtomicBoolean(false)
 
     fun registerAll(
         appContext: Context,
@@ -292,15 +295,28 @@ internal class WatchdogSystemReceivers(
                 }
 
                 val lastOta = lastOtaCheckElapsed.get()
-                if (nowRealtime - lastOta >= OTA_UPDATE_CHECK_INTERVAL_MS || lastOta == 0L) {
+                val requiredOtaInterval = if (lastOtaCheckSucceeded.get()) {
+                    OTA_UPDATE_CHECK_INTERVAL_MS
+                } else {
+                    OTA_FAILURE_RETRY_INTERVAL_MS
+                }
+                if ((nowRealtime - lastOta >= requiredOtaInterval || lastOta == 0L) &&
+                    otaCheckInFlight.compareAndSet(false, true)
+                ) {
                     scope.launch {
                         try {
-                            OtaRepository.getInstance(appContext).checkForUpdatesAndAutoInstall(appContext)
+                            val otaResult = OtaRepository.getInstance(appContext)
+                                .checkForUpdatesAndAutoInstall(appContext)
+                            lastOtaCheckSucceeded.set(otaResult.isSuccess)
                             lastOtaCheckElapsed.set(SystemClock.elapsedRealtime())
                         } catch (e: CancellationException) {
                             throw e
                         } catch (e: Exception) {
+                            lastOtaCheckSucceeded.set(false)
+                            lastOtaCheckElapsed.set(SystemClock.elapsedRealtime())
                             Timber.tag(TAG).w(e, "Watchdog periodic OTA update error")
+                        } finally {
+                            otaCheckInFlight.set(false)
                         }
                     }
                 }

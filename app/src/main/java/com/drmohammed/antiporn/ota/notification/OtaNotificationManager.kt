@@ -2,7 +2,9 @@ package com.drmohammed.antiporn.ota.notification
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -11,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
+import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 
 /**
@@ -151,6 +154,59 @@ object OtaNotificationManager {
             Log.w(TAG, "SecurityException while posting success notification: ${e.message}")
         } catch (e: Exception) {
             Log.e(TAG, "Error posting success notification", e)
+        }
+    }
+
+    fun showActionRequiredNotification(
+        context: Context,
+        actionIntent: Intent,
+        requestCode: Int,
+        versionName: String?,
+        isFallbackAfterFailure: Boolean
+    ) {
+        if (!canPostNotification(context)) {
+            Log.d(TAG, "POST_NOTIFICATIONS permission not granted, skipping OTA action notification")
+            return
+        }
+        try {
+            val localizedCtx = context.withAppLocale()
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            AppNotificationManager.getInstance(context)
+            val pendingIntent = PendingIntent.getActivity(context, requestCode, actionIntent, flags)
+            val versionLabel = versionName?.takeIf { it.isNotBlank() }
+            val title = if (isFallbackAfterFailure) {
+                localizedCtx.getString(R.string.ota_notification_manual_fallback_title)
+            } else {
+                localizedCtx.getString(R.string.ota_notification_confirm_title)
+            }
+            val rawBody = if (isFallbackAfterFailure) {
+                localizedCtx.getString(R.string.ota_notification_manual_fallback_body, versionLabel ?: "")
+            } else {
+                localizedCtx.getString(R.string.ota_notification_confirm_body, versionLabel ?: "")
+            }
+            val body = if (versionLabel == null) rawBody.replace(" .", ".") else rawBody
+            val builder = NotificationCompat.Builder(context, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
+                .setSmallIcon(R.drawable.ic_system_update)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setContentIntent(pendingIntent)
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+            notificationManager.notify(NotificationRegistry.EVENT_OTA_ACTION_REQUIRED_ID, builder.build())
+        } catch (e: Exception) {
+            Log.e(TAG, "Error posting OTA action-required notification", e)
+        }
+    }
+
+    fun cancelActionRequiredNotification(context: Context) {
+        try {
+            val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            notificationManager?.cancel(NotificationRegistry.EVENT_OTA_ACTION_REQUIRED_ID)
+        } catch (e: Exception) {
+            Log.w(TAG, "Error cancelling OTA action notification: ${e.message}")
         }
     }
 

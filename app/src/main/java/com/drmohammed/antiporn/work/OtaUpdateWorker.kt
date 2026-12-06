@@ -44,7 +44,7 @@ class OtaUpdateWorker(
                 Timber.w(error, "OTA auto-install failed after ${duration}ms (attempt $runAttemptCount)")
                 BlackBoxRecorder.record(
                     context = applicationContext,
-                    tag = "OTA_WORKER",
+                    tag = BlackBoxRecorder.TAG_OTA,
                     actionName = "PERIODIC_CHECK_FAILURE",
                     isSuccess = false,
                     executionTimeMs = duration,
