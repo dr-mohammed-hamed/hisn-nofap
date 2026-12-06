@@ -265,6 +265,9 @@ object ProtectionNotificationCoordinator {
             onCancel(NOTIFICATION_ID_PROTECTION)
             return
         }
+        if (state is ProtectionState.DnsFilteringActive) {
+            CurfewVpnStateCoordinator.syncForegroundPresentation()
+        }
         onPost(NOTIFICATION_ID_PROTECTION, state)
     }
 

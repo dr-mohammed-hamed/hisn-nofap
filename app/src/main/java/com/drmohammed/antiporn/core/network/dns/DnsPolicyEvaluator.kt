@@ -26,6 +26,7 @@ object DnsPolicyEvaluator {
         object BlockCustom : PolicyAction()
         object BlockDohBypass : PolicyAction()
         object SynthesizeYouTubeRestricted : PolicyAction()
+        object SynthesizeGoogleSafeSearch : PolicyAction()
     }
 
     val TELEGRAM_WEB_DOMAINS: Set<String> = setOf(
@@ -182,9 +183,12 @@ object DnsPolicyEvaluator {
             return PolicyAction.BlockDohBypass
         }
 
-        // Tier 6: YouTube Restricted Mode VIP Synthesis
+        // Tier 6: YouTube Restricted Mode & Google SafeSearch VIP Synthesis
         if (policy.isYouTubeRestrictedModeEnabled && isYouTubeRestrictedDomain(qName)) {
             return PolicyAction.SynthesizeYouTubeRestricted
+        }
+        if (isGoogleSafeSearchDomain(qName)) {
+            return PolicyAction.SynthesizeGoogleSafeSearch
         }
 
         return PolicyAction.Pass
@@ -216,6 +220,9 @@ object DnsPolicyEvaluator {
         return false
     }
 
+    private val GOOGLE_SAFESEARCH_DOMAIN_REGEX =
+        Regex("""^((www|images|encrypted|ipv6)\.)?google\.(com|cat|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$""")
+
     private fun isYouTubeRestrictedDomain(qName: String): Boolean {
         if (YOUTUBE_DOMAINS.contains(qName)) return true
         for (target in YOUTUBE_DOMAINS) {
@@ -224,6 +231,10 @@ object DnsPolicyEvaluator {
             }
         }
         return false
+    }
+
+    internal fun isGoogleSafeSearchDomain(qName: String): Boolean {
+        return GOOGLE_SAFESEARCH_DOMAIN_REGEX.matches(qName)
     }
 
     private fun isCaptivePortalOrExempt(qName: String): Boolean {

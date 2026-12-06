@@ -64,17 +64,21 @@ data class WebFilterUiState(
             }
         }
 
+    val needsLocalVpnForAdBlocking: Boolean
+        get() = com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
+            .requiresLocalVpnForAdBlocking(isAdBlocking, dnsHost)
+
     val isLocalVpnNeeded: Boolean
-        get() = isFullSystemFiltering || isAdBlocking
+        get() = isFullSystemFiltering || needsLocalVpnForAdBlocking
 
     val engineMode: EngineMode
         get() = if (isLocalVpnNeeded) EngineMode.LOCAL_VPN else EngineMode.LIGHT_PRIVATE_DNS
 
     val localVpnReason: LocalVpnReason?
         get() = when {
-            isFullSystemFiltering && isAdBlocking -> LocalVpnReason.BOTH
+            isFullSystemFiltering && needsLocalVpnForAdBlocking -> LocalVpnReason.BOTH
             isFullSystemFiltering -> LocalVpnReason.FULL_SYSTEM_FILTER
-            isAdBlocking -> LocalVpnReason.AD_BLOCKING
+            needsLocalVpnForAdBlocking -> LocalVpnReason.AD_BLOCKING
             else -> null
         }
 

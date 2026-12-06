@@ -21,15 +21,18 @@ object DnsPacketParser {
     private const val FLAGS_NXDOMAIN: Short = 0x8183.toShort()
     private const val FLAGS_NOERROR: Short = 0x8180.toShort()
 
-    val YOUTUBE_RESTRICTED_VIP_IPV4: ByteArray = byteArrayOf(
+    // Google's official SafeSearch & YouTube Restricted Mode strict VIPs
+    val SAFE_SEARCH_VIP_IPV4: ByteArray = byteArrayOf(
         216.toByte(), 239.toByte(), 38.toByte(), 120.toByte() // 216.239.38.120
     )
 
-    // Google's official restrict.youtube.com strict IPv6 VIP (2001:4860:4802:32::78)
-    val YOUTUBE_RESTRICTED_VIP_IPV6: ByteArray = byteArrayOf(
+    val SAFE_SEARCH_VIP_IPV6: ByteArray = byteArrayOf(
         0x20, 0x01, 0x48, 0x60, 0x48, 0x02, 0x00, 0x32,
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x78
     )
+
+    val YOUTUBE_RESTRICTED_VIP_IPV4: ByteArray get() = SAFE_SEARCH_VIP_IPV4
+    val YOUTUBE_RESTRICTED_VIP_IPV6: ByteArray get() = SAFE_SEARCH_VIP_IPV6
 
     data class ParsedDnsQuery(
         val srcIp: ByteArray,
@@ -311,7 +314,7 @@ object DnsPacketParser {
             buffer.putShort(1.toShort()) // CLASS: IN (1)
             buffer.putInt(300) // TTL: 300 seconds
             buffer.putShort(4.toShort()) // RDLENGTH: 4
-            buffer.put(YOUTUBE_RESTRICTED_VIP_IPV4) // 216.239.38.120
+            buffer.put(SAFE_SEARCH_VIP_IPV4) // 216.239.38.120
         } else if (isTypeAaaa) {
             buffer.put(0xC0.toByte())
             buffer.put(0x0C.toByte()) // Compression pointer to QNAME at offset 12
@@ -319,7 +322,7 @@ object DnsPacketParser {
             buffer.putShort(1.toShort()) // CLASS: IN (1)
             buffer.putInt(300) // TTL: 300 seconds
             buffer.putShort(16.toShort()) // RDLENGTH: 16
-            buffer.put(YOUTUBE_RESTRICTED_VIP_IPV6) // 2001:4860:4802:32::78
+            buffer.put(SAFE_SEARCH_VIP_IPV6) // 2001:4860:4802:32::78
         }
 
         if (isIpv6) {

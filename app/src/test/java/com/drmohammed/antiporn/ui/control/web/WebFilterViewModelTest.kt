@@ -219,6 +219,45 @@ class WebFilterViewModelTest {
         }
     }
 
+    @Test
+    fun `requiresLocalVpnForAdBlocking skips native ad-blocking presets and keeps local VPN for Cloudflare Family`() {
+        assertFalse(
+            com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.requiresLocalVpnForAdBlocking(
+                isAdBlockingEnabled = true,
+                dnsHost = DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST
+            )
+        )
+        assertTrue(
+            com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.requiresLocalVpnForAdBlocking(
+                isAdBlockingEnabled = true,
+                dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST
+            )
+        )
+        assertFalse(
+            com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.requiresLocalVpnForAdBlocking(
+                isAdBlockingEnabled = false,
+                dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST
+            )
+        )
+    }
+
+    @Test
+    fun `WebFilterUiState reports LIGHT_PRIVATE_DNS when ad blocking uses native preset`() {
+        val nativeState = WebFilterUiState(
+            isAdBlocking = true,
+            isFullSystemFiltering = false,
+            dnsHost = DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST
+        )
+        assertFalse(nativeState.isLocalVpnNeeded)
+        assertEquals(EngineMode.LIGHT_PRIVATE_DNS, nativeState.engineMode)
+        assertEquals(null, nativeState.localVpnReason)
+
+        val cloudflareState = nativeState.copy(dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST)
+        assertTrue(cloudflareState.isLocalVpnNeeded)
+        assertEquals(EngineMode.LOCAL_VPN, cloudflareState.engineMode)
+        assertEquals(LocalVpnReason.AD_BLOCKING, cloudflareState.localVpnReason)
+    }
+
     private class MapSavedStateAccessor : WebFilterViewModel.SavedStateAccessor {
         private val map = mutableMapOf<String, Any?>()
         override fun getString(key: String, defaultValue: String): String = (map[key] as? String) ?: defaultValue

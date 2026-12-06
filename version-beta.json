@@ -1,12 +1,12 @@
 {
-    "versionCode":  51,
-    "versionName":  "1.99.6-beta.1",
+    "versionCode":  52,
+    "versionName":  "1.99.6-beta.2",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.6-beta.1-b51.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.6-beta.1-b51.apk",
-    "fileSizeBytes":  30471904,
-    "sha256ApkHash":  "0008e6ba532f28721455a043da64c66e34148e6d0ef0ce01fa3fcfdb0cffebd7",
+    "apkFileName":  "antiporn-beta-v1.99.6-beta.2-b52.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.6-beta.2-b52.apk",
+    "fileSizeBytes":  30480096,
+    "sha256ApkHash":  "8cb86a62a9477068f2666efe3edbae6cd99fd34180ff27659baaddfce9859e9c",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.6-beta.1 (كود البناء 51): إضافة مستقبل تشخيصات Knox Service Plugin عبر قناة Android Enterprise Feedback وتحسين فحص verboseMode في تشخيصات سامسونج.",
+    "releaseNotes":  "إصدار تجريبي 1.99.6-beta.2 (كود البناء 52): حارس مرونة خدمة VPN (VpnProcessResilienceGuard)، تخطي النفق المحلي مع موفري حجب الإعلانات الأصليين (AdGuard/ControlD)، وفرض Google SafeSearch VIP.",
     "releaseDate":  "2026-12-06"
 }

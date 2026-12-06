@@ -160,7 +160,8 @@ class DnsTunnelWorker(
                             val nxResponse = DnsPacketParser.buildNxDomainResponse(parsedQuery)
                             writeToTun(outStream, nxResponse)
                         }
-                        is DnsPolicyEvaluator.PolicyAction.SynthesizeYouTubeRestricted -> {
+                        is DnsPolicyEvaluator.PolicyAction.SynthesizeYouTubeRestricted,
+                        is DnsPolicyEvaluator.PolicyAction.SynthesizeGoogleSafeSearch -> {
                             val vipResponse = DnsPacketParser.buildSafeSearchVipResponse(parsedQuery)
                             writeToTun(outStream, vipResponse)
                         }

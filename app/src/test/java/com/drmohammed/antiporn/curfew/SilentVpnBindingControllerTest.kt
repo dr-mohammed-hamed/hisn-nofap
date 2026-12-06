@@ -149,6 +149,21 @@ class SilentVpnBindingControllerTest {
     }
 
     @Test
+    fun canRunDnsVpnSilently_returnsFalseWhenProcessResilienceGuardRequiresForcedFgs() {
+        val ctx = FakeBindContext(bindResult = true)
+        assertFalse(
+            CurfewVpnStateCoordinator.canRunDnsVpnSilently(
+                context = ctx,
+                sdkInt = android.os.Build.VERSION_CODES.O,
+                isDeviceOwnerProvider = { true },
+                isAdminBoundProvider = { true },
+                isKeepAliveEnabledProvider = { false },
+                requiresForcedFgsProvider = { true }
+            )
+        )
+    }
+
+    @Test
     fun unbind_afterOnServiceConnected_clearsBoundStateAndCallsUnbindService() {
         val ctx = FakeBindContext(bindResult = true)
         assertTrue(SilentVpnBindingController.bindIfNeeded(ctx))

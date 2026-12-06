@@ -29,6 +29,23 @@ class DnsFilteringValidatorTest {
     }
 
     @Test
+    fun isNativeAdBlockingPreset_returnsTrueForControlDAndAdGuardFamilyPresets() {
+        assertTrue(DnsFilteringValidator.isNativeAdBlockingPreset("  NO-ADS-PORN.FREEDNS.CONTROLD.COM. "))
+        assertTrue(DnsFilteringValidator.isNativeAdBlockingPreset(DevicePolicyBundle.CONTROLD_FAMILY_DNS_HOST))
+        assertTrue(DnsFilteringValidator.isNativeAdBlockingPreset(DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST))
+        assertTrue(DnsFilteringValidator.isNativeAdBlockingPreset(DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST))
+        assertTrue(DnsFilteringValidator.isNativeAdBlockingPreset("  DNS-FAMILY.ADGUARD.COM "))
+    }
+
+    @Test
+    fun isNativeAdBlockingPreset_returnsFalseForCloudflareCleanBrowsingAndCustomHosts() {
+        assertFalse(DnsFilteringValidator.isNativeAdBlockingPreset(DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST))
+        assertFalse(DnsFilteringValidator.isNativeAdBlockingPreset("family.cloudflare-dns.com"))
+        assertFalse(DnsFilteringValidator.isNativeAdBlockingPreset("family-filter-dns.cleanbrowsing.org"))
+        assertFalse(DnsFilteringValidator.isNativeAdBlockingPreset("custom.example.com"))
+    }
+
+    @Test
     fun testBuildQuery_packetStructure() {
         val domain = "google.com"
         val txId = 0x1234

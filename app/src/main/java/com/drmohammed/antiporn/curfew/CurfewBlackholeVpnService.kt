@@ -538,7 +538,8 @@ class CurfewBlackholeVpnService : VpnService() {
             val shouldClearResponseCache = lastCachePolicySignature != null && lastCachePolicySignature != newSig
             activePolicy = policy
             compiledBlockedDomainsCache = DnsPacketParser.compileEffectiveBlockedDomains(policy.customBlockedUrls)
-            dnsForwarder?.setCustomDnsHost(policy.dnsHost)
+            val effectiveDnsHost = com.drmohammed.antiporn.shields.DnsShield.getEffectiveDnsHost(appContext)
+            dnsForwarder?.setCustomDnsHost(effectiveDnsHost)
             if (shouldClearResponseCache) {
                 dnsForwarder?.clearResponseCache()
             }

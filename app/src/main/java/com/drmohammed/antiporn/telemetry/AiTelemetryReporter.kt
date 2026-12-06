@@ -323,6 +323,16 @@ object AiTelemetryReporter {
             sb.appendLine("| **Ad Blocking Active** | `${if (currentPolicy.isAdBlockingEnabled) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **Local DNS VPN Fallback Enabled** | `${if (currentPolicy.isLocalVpnFallbackEnabled) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **Background Keep-Alive (Persistent FGS)** | `${if (currentPolicy.isBackgroundKeepAliveEnabled) "[YES]" else "[NO]"}` |")
+            val resilienceGuard = com.drmohammed.antiporn.curfew.VpnProcessResilienceGuard.evaluate(appContext)
+            val adBlockRuntimeMode = when {
+                !currentPolicy.isAdBlockingEnabled -> "OFF"
+                com.drmohammed.antiporn.core.network.DnsFilteringValidator.isNativeAdBlockingPreset(
+                    com.drmohammed.antiporn.shields.DnsShield.getEffectiveDnsHost(appContext)
+                ) -> "NATIVE_UPSTREAM_DOT"
+                else -> "LOCAL_VPN_FILTER"
+            }
+            sb.appendLine("| **Ad Blocking Runtime Engine** | `$adBlockRuntimeMode` |")
+            sb.appendLine("| **VPN Process Resilience Guard** | `reason=${resilienceGuard.reason.name}, forcedFgs=${resilienceGuard.requiresForcedFgs}` |")
             sb.appendLine("| **Hotspot & Tethering Blocked (DO)** | `${if (currentPolicy.isTetheringBlocked) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **Browser Filter Mode** | `${currentPolicy.browserFilterMode}` |")
             sb.appendLine("| **Active DNS Host (Policy)** | `${sanitizeMarkdownCell(TelemetryRedactor.redactDnsHost(currentPolicy.dnsHost))}` |")

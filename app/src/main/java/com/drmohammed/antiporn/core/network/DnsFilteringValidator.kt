@@ -63,6 +63,18 @@ object DnsFilteringValidator {
                lower == "dns-family.adguard.com"
     }
 
+    /**
+     * Returns true if the upstream DoT hostname natively blocks ads and trackers server-side,
+     * making a local VPN tunnel redundant when ad blocking is the sole reason for local filtering.
+     */
+    fun isNativeAdBlockingPreset(host: String): Boolean {
+        val lower = host.trim().lowercase().trimEnd('.')
+        return lower == DevicePolicyBundle.CONTROLD_FAMILY_DNS_HOST.lowercase() ||
+            lower == DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST.lowercase() ||
+            lower == DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST.lowercase() ||
+            lower == "dns-family.adguard.com"
+    }
+
     @androidx.annotation.VisibleForTesting
     internal fun resolveTargetAddress(cleanHost: String, network: android.net.Network?): java.net.InetAddress {
         val systemAddrs = runCatching {

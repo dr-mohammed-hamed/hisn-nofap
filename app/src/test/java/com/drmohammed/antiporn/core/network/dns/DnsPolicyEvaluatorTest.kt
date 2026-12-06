@@ -369,4 +369,75 @@ class DnsPolicyEvaluatorTest {
             DnsPolicyEvaluator.evaluate(mockQuery("other.dns.nextdns.io"), policy, emptySet())
         )
     }
+
+    @Test
+    fun testTier6GoogleSafeSearchVipSynthesizedForApexWwwAndRegionalDomains() {
+        val policy = DevicePolicyBundle.defaultPolicy()
+        val searchDomains = listOf(
+            "google.com",
+            "www.google.com",
+            "images.google.com",
+            "images.google.co.uk",
+            "encrypted.google.com",
+            "ipv6.google.com",
+            "google.cat",
+            "google.com.eg",
+            "www.google.com.eg",
+            "google.co.uk",
+            "www.google.ae",
+            "www.google.com.sa"
+        )
+        for (domain in searchDomains) {
+            val action = DnsPolicyEvaluator.evaluate(mockQuery(domain), policy, emptySet())
+            assertEquals(
+                "Expected SynthesizeGoogleSafeSearch for $domain",
+                DnsPolicyEvaluator.PolicyAction.SynthesizeGoogleSafeSearch,
+                action
+            )
+        }
+    }
+
+    @Test
+    fun testTier6GoogleSafeSearchDoesNotAffectGoogleServiceSubdomains() {
+        val policy = DevicePolicyBundle.defaultPolicy()
+        val passSubdomains = listOf(
+            "accounts.google.com",
+            "mail.google.com",
+            "play.google.com",
+            "drive.google.com",
+            "docs.google.com",
+            "mtalk.google.com",
+            "clients3.google.com",
+            "android.clients.google.com"
+        )
+        for (domain in passSubdomains) {
+            val action = DnsPolicyEvaluator.evaluate(mockQuery(domain), policy, emptySet())
+            assertEquals(
+                "Expected Pass for service subdomain $domain",
+                DnsPolicyEvaluator.PolicyAction.Pass,
+                action
+            )
+        }
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.BlockDohBypass,
+            DnsPolicyEvaluator.evaluate(mockQuery("dns.google.com"), policy, emptySet())
+        )
+    }
+
+    @Test
+    fun testTier3WhitelistOnlyAllowingGoogleStillEnforcesTier6SafeSearchVip() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY,
+            isFullSystemFilteringEnabled = true,
+            customAllowedUrls = setOf("www.google.com")
+        )
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.SynthesizeGoogleSafeSearch,
+            DnsPolicyEvaluator.evaluate(mockQuery("www.google.com"), policy, emptySet())
+        )
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.BlockCustom,
+            DnsPolicyEvaluator.evaluate(mockQuery("google.co.uk"), policy, emptySet())
+        )
+    }
 }

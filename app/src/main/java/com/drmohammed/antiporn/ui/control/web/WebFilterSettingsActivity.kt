@@ -211,7 +211,10 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             val state = viewModel.uiState.value
             if (!isChecked) {
                 val needsLocalVpnConsentCheck = !state.isRemote &&
-                    (state.isFullSystemFiltering || state.isAdBlocking || state.isLocalVpnFallbackEnabled)
+                    (state.isFullSystemFiltering ||
+                        com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
+                            .requiresLocalVpnForAdBlocking(state.isAdBlocking, state.dnsHost) ||
+                        state.isLocalVpnFallbackEnabled)
                 if (needsLocalVpnConsentCheck && !ensureVpnConsentOrPrompt(VpnConsentSource.EXTERNAL_VPN_ALLOW)) {
                     isProgrammaticUiUpdate = true
                     switchBlockExternalVpn.isChecked = true
@@ -254,12 +257,15 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         }
         switchBlockAds.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUiUpdate) return@setOnCheckedChangeListener
-            if (isChecked && !viewModel.uiState.value.isRemote && !ensureVpnConsentOrPrompt(VpnConsentSource.AD_BLOCKING)) {
+            val state = viewModel.uiState.value
+            val needsLocalVpn = com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
+                .requiresLocalVpnForAdBlocking(isChecked, state.dnsHost)
+            if (needsLocalVpn && !state.isRemote && !ensureVpnConsentOrPrompt(VpnConsentSource.AD_BLOCKING)) {
                 resetSwitchUnchecked(switchBlockAds)
                 return@setOnCheckedChangeListener
             }
             viewModel.setAdBlocking(isChecked)
-            if (isChecked) requestBatteryExemptionForLocalVpnIfNeeded()
+            if (needsLocalVpn) requestBatteryExemptionForLocalVpnIfNeeded()
         }
         switchLocalVpnFallback.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUiUpdate) return@setOnCheckedChangeListener

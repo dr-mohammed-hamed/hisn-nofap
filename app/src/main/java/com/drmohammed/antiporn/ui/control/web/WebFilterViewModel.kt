@@ -296,7 +296,8 @@ class WebFilterViewModel(
                 if (!state.isRemote) {
                     val wantsLocalVpnFiltering =
                         (state.isFullSystemFiltering && filterMode != DevicePolicyBundle.BROWSER_FILTER_OFF) ||
-                            state.isAdBlocking
+                            com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
+                                .requiresLocalVpnForAdBlocking(state.isAdBlocking, dnsToSave)
                     val capability = evaluateCapability(
                         appCtx,
                         state.initialPolicy.dnsHost,

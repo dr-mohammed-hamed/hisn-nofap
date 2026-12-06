@@ -153,6 +153,9 @@ internal object CurfewVpnStateCoordinator {
                 Timber.tag(TAG).d(e, "Failed reading isBackgroundKeepAliveEnabled; defaulting false")
                 false
             }
+        },
+        requiresForcedFgsProvider: (Context) -> Boolean = { ctx ->
+            VpnProcessResilienceGuard.requiresForcedFgs(ctx)
         }
     ): Boolean {
         if (sdkInt < Build.VERSION_CODES.O) return false
@@ -160,6 +163,7 @@ internal object CurfewVpnStateCoordinator {
         if (!isDeviceOwnerProvider(context)) return false
         if (!isAdminBoundProvider()) return false
         if (isKeepAliveEnabledProvider(context)) return false
+        if (requiresForcedFgsProvider(context)) return false
         return ProtectionNotificationCoordinator.resolveCurrentState(context) is
             ProtectionNotificationCoordinator.ProtectionState.DnsFilteringActive
     }
@@ -191,6 +195,11 @@ internal object CurfewVpnStateCoordinator {
     fun isBlackoutActive(context: Context): Boolean =
         EffectiveRestrictionResolver.resolve(context).shouldCutInternet
 
+    internal fun requiresLocalVpnForAdBlocking(isAdBlockingEnabled: Boolean, dnsHost: String): Boolean {
+        if (!isAdBlockingEnabled) return false
+        return !com.drmohammed.antiporn.core.network.DnsFilteringValidator.isNativeAdBlockingPreset(dnsHost)
+    }
+
     fun evaluateRequiredMode(context: Context, fallbackOnFailure: VpnMode = currentMode): VpnMode {
         val isDnsFilterRequired = try {
             if (isBlackoutActive(context)) {
@@ -201,8 +210,9 @@ internal object CurfewVpnStateCoordinator {
             } else {
                 DnsResilienceManager.ensureHydrated(context)
                 val policy = PolicyRepository.getInstance(context).getCurrentPolicy()
+                val effectiveDnsHost = com.drmohammed.antiporn.shields.DnsShield.getEffectiveDnsHost(context)
                 (policy.isFullSystemFilteringEnabled && policy.browserFilterMode != DevicePolicyBundle.BROWSER_FILTER_OFF) ||
-                    policy.isAdBlockingEnabled ||
+                    requiresLocalVpnForAdBlocking(policy.isAdBlockingEnabled, effectiveDnsHost) ||
                     DnsResilienceManager.isLocalVpnFallbackActive() ||
                     CurfewVpnDnsBridge.isDoTLeakingAndUnaffiliatedBlocked(context) ||
                     TelecomZeroRatedBypassManager.isBypassActive(context)
