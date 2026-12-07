@@ -11,6 +11,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
+import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
 import com.drmohammed.antiporn.ai.service.AiInferenceCoordinator
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import timber.log.Timber
@@ -27,6 +28,10 @@ internal class StandaloneVisionAiDelegate(
 ) {
 
     private val aiEngineLock = Any()
+    private val reusableBitmapLock = Any()
+    private var reusableScaledBitmap: Bitmap? = null
+    private var reusableScaledCanvas: Canvas? = null
+    private val reusableScalePaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     @Volatile
     private var standaloneCoordinator: AiInferenceCoordinator? = null
@@ -101,7 +106,7 @@ internal class StandaloneVisionAiDelegate(
                                     val wrapped = Bitmap.wrapHardwareBuffer(hwBuffer, colorSpace)
                                     if (wrapped != null) {
                                         try {
-                                            convertHardwareBitmapToScaledSoftware(wrapped, maxDim = 924)
+                                            convertUsingReusableTarget(wrapped, maxDim = 924)
                                         } finally {
                                             try {
                                                 wrapped.recycle()
@@ -170,11 +175,20 @@ internal class StandaloneVisionAiDelegate(
         if (standaloneCoordinator != null) return
         val appContext = service.applicationContext ?: return
         try {
-            val coordinator = AiInferenceCoordinator(
+            lateinit var coordinator: AiInferenceCoordinator
+            coordinator = AiInferenceCoordinator(
                 context = appContext,
                 onDetectionUpdated = { label, confidence ->
-                    HisnAccessibilityService.standaloneLastDetection =
-                        ScreenAiProjectionService.Companion.LastDetection(label, confidence)
+                    if (standaloneCoordinator === coordinator) {
+                        HisnAccessibilityService.standaloneLastDetection =
+                            ScreenAiProjectionService.Companion.LastDetection(label, confidence)
+                    }
+                },
+                onMetricsUpdated = { snapshot ->
+                    if (standaloneCoordinator === coordinator) {
+                        HisnAccessibilityService.standaloneFps = snapshot.effectiveFps
+                        HisnAccessibilityService.standaloneMetricsSnapshot = snapshot
+                    }
                 },
                 isKltEnabled = false
             )
@@ -234,6 +248,58 @@ internal class StandaloneVisionAiDelegate(
         } catch (e: Exception) {
             Timber.tag(TAG).w("Error stopping standalone Vision Guard: ${e.message}")
         }
+        HisnAccessibilityService.standaloneFps = 0f
+        HisnAccessibilityService.standaloneMetricsSnapshot = VisionAiMetricsSnapshot()
+        synchronized(reusableBitmapLock) {
+            try {
+                reusableScaledBitmap?.let {
+                    if (!it.isRecycled) it.recycle()
+                }
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Ignored error recycling reusable scaled bitmap")
+            } finally {
+                reusableScaledBitmap = null
+                reusableScaledCanvas = null
+            }
+        }
+    }
+
+    private fun convertUsingReusableTarget(
+        hardwareBitmap: Bitmap,
+        maxDim: Int = 924
+    ): Bitmap? {
+        val softwareCopy = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+        return try {
+            val origW = softwareCopy.width
+            val origH = softwareCopy.height
+            val (targetW, targetH) = computeScaledDimensions(origW, origH, maxDim)
+            if (targetW <= 0 || targetH <= 0) {
+                return null
+            }
+            synchronized(reusableBitmapLock) {
+                var target = reusableScaledBitmap
+                var canvas = reusableScaledCanvas
+                if (target == null || target.isRecycled || target.width != targetW || target.height != targetH || canvas == null) {
+                    try {
+                        target?.let { if (!it.isRecycled) it.recycle() }
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Ignored error recycling previous reusable bitmap")
+                    }
+                    target = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                    canvas = Canvas(target)
+                    reusableScaledBitmap = target
+                    reusableScaledCanvas = canvas
+                }
+                canvas.drawBitmap(softwareCopy, null, Rect(0, 0, targetW, targetH), reusableScalePaint)
+                target.copy(Bitmap.Config.ARGB_8888, false)
+            }
+        } finally {
+            try {
+                softwareCopy.recycle()
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Ignored error recycling temporary software bitmap")
+            }
+        }
     }
 
     companion object {
@@ -246,40 +312,6 @@ internal class StandaloneVisionAiDelegate(
             val targetW = (origW * scale).toInt().coerceAtLeast(1)
             val targetH = (origH * scale).toInt().coerceAtLeast(1)
             return Pair(targetW, targetH)
-        }
-
-        internal fun convertHardwareBitmapToScaledSoftware(
-            hardwareBitmap: Bitmap,
-            maxDim: Int = 924
-        ): Bitmap? {
-            val softwareCopy = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
-            val origW = softwareCopy.width
-            val origH = softwareCopy.height
-            val (targetW, targetH) = computeScaledDimensions(origW, origH, maxDim)
-            if (targetW <= 0 || targetH <= 0) {
-                try {
-                    softwareCopy.recycle()
-                } catch (e: Exception) {
-                    Timber.tag(TAG).d(e, "Ignored error recycling invalid software bitmap")
-                }
-                return null
-            }
-            if (targetW == origW && targetH == origH) {
-                return softwareCopy
-            }
-            return try {
-                val scaled = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(scaled)
-                val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-                canvas.drawBitmap(softwareCopy, null, Rect(0, 0, targetW, targetH), paint)
-                scaled
-            } finally {
-                try {
-                    softwareCopy.recycle()
-                } catch (e: Exception) {
-                    Timber.tag(TAG).d(e, "Ignored error recycling temporary software bitmap")
-                }
-            }
         }
     }
 }

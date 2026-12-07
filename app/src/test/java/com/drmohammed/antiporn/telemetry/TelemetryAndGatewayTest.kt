@@ -172,6 +172,7 @@ class TelemetryAndGatewayTest {
         assertEquals("GATE", BlackBoxRecorder.TAG_GATE)
         assertEquals("CRASH", BlackBoxRecorder.TAG_CRASH)
         assertEquals("NETWORK", BlackBoxRecorder.TAG_NETWORK)
+        assertEquals("VISION_AI", BlackBoxRecorder.TAG_VISION_AI)
         assertEquals("ALL", BlackBoxRecorder.CATEGORY_ALL)
     }
 
@@ -721,5 +722,31 @@ class TelemetryAndGatewayTest {
     fun testBlackBoxRecorder_otaTagConstants() {
         assertEquals("OTA", BlackBoxRecorder.TAG_OTA)
         assertEquals("OTA_WORKER", BlackBoxRecorder.TAG_OTA_WORKER_LEGACY)
+    }
+
+    @Test
+    fun testAiTelemetryReporter_formatVisionAiSnapshotSection_rendersSanitizedTable() {
+        val snapshot = com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot(
+            mode = "STANDALONE_A11Y",
+            delegateName = "GPU",
+            avgCaptureMs = 35L,
+            avgInferenceMs = 78L,
+            effectiveFps = 2.45f,
+            currentAdaptiveIntervalMs = 380L,
+            error3Count = 2,
+            bitmapFailCount = 1,
+            totalProcessedFrames = 42L,
+            initError = "Bad|Pipe`Tick\nLine"
+        )
+        val section = AiTelemetryReporter.formatVisionAiSnapshotSection(snapshot)
+        assertTrue(section.contains("## 11.5 Vision AI Engine Snapshot"))
+        assertTrue(section.contains("`STANDALONE_A11Y`"))
+        assertTrue(section.contains("`GPU`"))
+        assertTrue(section.contains("`35 ms` / `78 ms`"))
+        assertTrue(section.contains("`2.45 fps` (`42` frames)"))
+        assertTrue(section.contains("`380 ms`"))
+        assertTrue(section.contains("`2` / `1`"))
+        assertFalse(section.contains("Bad|Pipe"))
+        assertTrue(section.contains("Bad/Pipe'Tick Line"))
     }
 }

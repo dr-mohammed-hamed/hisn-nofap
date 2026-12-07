@@ -315,4 +315,28 @@ class AiInferenceCoordinatorTest {
         assertTrue("Overlay must be marked active when boxes are present", overlay.hasActiveRegions)
         assertEquals("Standalone mode must schedule clearRunnable as a safety net", 1, scheduler.delayedTasks.size)
     }
+
+    @Test
+    fun testStop_resetsModeToIdleAndEmitsMetricsSnapshot() {
+        var emittedMode: String? = null
+        val coordinator = AiInferenceCoordinator(
+            context = stubContext,
+            onMetricsUpdated = { emittedMode = it.mode }
+        )
+        coordinator.metricsTracker.setMode("STANDALONE_A11Y")
+        assertEquals("STANDALONE_A11Y", coordinator.getMetricsSnapshot().mode)
+
+        coordinator.stop()
+
+        assertEquals("IDLE", coordinator.getMetricsSnapshot().mode)
+        assertEquals("IDLE", emittedMode)
+    }
+
+    @Test
+    fun testShouldDismissOverlayOnScroll_onlyInStandaloneWithActiveRegions() {
+        assertTrue(AiInferenceCoordinator.shouldDismissOverlayOnScroll(isKltEnabled = false, hasActiveRegions = true))
+        assertFalse(AiInferenceCoordinator.shouldDismissOverlayOnScroll(isKltEnabled = false, hasActiveRegions = false))
+        assertFalse(AiInferenceCoordinator.shouldDismissOverlayOnScroll(isKltEnabled = true, hasActiveRegions = true))
+        assertFalse(AiInferenceCoordinator.shouldDismissOverlayOnScroll(isKltEnabled = true, hasActiveRegions = false))
+    }
 }

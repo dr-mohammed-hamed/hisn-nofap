@@ -49,6 +49,7 @@ object BlackBoxRecorder {
     const val TAG_WORD_SHIELD = "WORD_SHIELD"
     const val TAG_OTA = "OTA"
     const val TAG_OTA_WORKER_LEGACY = "OTA_WORKER"
+    const val TAG_VISION_AI = "VISION_AI"
 
     private const val HEALTH_PREFS_NAME = "antiporn_blackbox_health_prefs"
     private const val KEY_LAST_HEALTHY_SHIELD_CHECK_MS = "last_healthy_shield_check_ms"

@@ -1,12 +1,12 @@
 {
-    "versionCode":  55,
-    "versionName":  "1.99.6-beta.5",
+    "versionCode":  56,
+    "versionName":  "1.99.6-beta.6",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.6-beta.5-b55.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.6-beta.5-b55.apk",
-    "fileSizeBytes":  30488288,
-    "sha256ApkHash":  "bf32a8fa2a03c59b7fab38f46cc828fed6716bcf0a278b6f78197a15b501af53",
+    "apkFileName":  "antiporn-beta-v1.99.6-beta.6-b56.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.6-beta.6-b56.apk",
+    "fileSizeBytes":  36603961,
+    "sha256ApkHash":  "99d9080b329fd49b0c0ac8e2988e1198dcaad78b1f86c3e714eec622e6009a65",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.6-beta.5 (كود البناء 55): تصحيح وإضافة المعرفات الرسمية الموثّقة لتطبيقات شبكات الاتصالات والمحافظ (أورنج كاش / Orange Max it، My WE، WE Pay، My etisalat، etisalat money، Ana Vodafone) وعشرات البنوك المصرية والعربية، وتوسيع استثناء التشغيل بدون إنترنت (Zero-Rated) ليشمل تطبيقات ومحافظ الشبكات الأربع.",
+    "releaseNotes":  "إصدار تجريبي 1.99.6-beta.6 (كود البناء 56): تفعيل مسرّع الرسوميات LiteRT GPU Delegate مع الرجوع التلقائي إلى XNNPACK، وإضافة قياسات أداء محرك غض البصر (FPS وزمن الالتقاط والاستدلال) في التقارير والإعدادات، واستثناء حوارات التحقق عبر Google Play Services أثناء وضع المحافظ والشبكات، مع تحسينات استقرار وتفادي تعارضات الذاكرة.",
     "releaseDate":  "2026-12-07"
 }

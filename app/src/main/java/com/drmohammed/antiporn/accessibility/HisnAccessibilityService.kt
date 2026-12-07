@@ -370,6 +370,15 @@ class HisnAccessibilityService : AccessibilityService() {
             com.drmohammed.antiporn.ai.service.ScreenAiProjectionService.Companion.LastDetection()
             internal set
 
+        @Volatile
+        var standaloneFps: Float = 0f
+            internal set
+
+        @Volatile
+        var standaloneMetricsSnapshot: com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot =
+            com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot()
+            internal set
+
         private val _isStandaloneAiActiveFlow = MutableStateFlow(false)
         val isStandaloneAiActiveFlow: StateFlow<Boolean> = _isStandaloneAiActiveFlow.asStateFlow()
 

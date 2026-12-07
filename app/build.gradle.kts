@@ -77,8 +77,8 @@ android {
         applicationId = "com.drmohammed.antiporn"
         minSdk = 24
         targetSdk = 36
-        versionCode = 55
-        versionName = "1.99.6-beta.5"
+        versionCode = 56
+        versionName = "1.99.6-beta.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resourceConfigurations += listOf("ar", "en")
@@ -227,6 +227,8 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
     implementation(libs.tensorflow.lite)
+    implementation(libs.litert.gpu)
+    implementation(libs.litert.gpu.api)
     // implementation(libs.onnxruntime.android) // Archived in features_archive/nudenet/ (reduces APK by ~37MB)
 
     // Firebase BoM & Cloud Infrastructure
@@ -289,6 +291,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach 
 }
 
 apply(from = "filter_generator.gradle.kts")
+
 
 
 

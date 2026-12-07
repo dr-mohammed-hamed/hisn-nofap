@@ -144,6 +144,7 @@ object BankingCloakManager {
         "android",
         "com.android.permissioncontroller",
         "com.google.android.permissioncontroller",
+        "com.google.android.gms", // Google Play Services (SMS User Consent OTP dialog, Autofill, Passkeys)
         // ريلمي وأوبو وون بلس (Realme UI / ColorOS / OxygenOS)
         "com.coloros.keyboard", // لوحة مفاتيح ريلمي/أوبو الآمنة لكلمات السر والـ PIN
         "com.oppo.keyboard",

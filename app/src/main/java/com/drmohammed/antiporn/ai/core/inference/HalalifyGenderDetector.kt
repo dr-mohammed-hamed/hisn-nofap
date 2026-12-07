@@ -9,6 +9,8 @@ import android.graphics.RectF
 import timber.log.Timber
 import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
 import org.tensorflow.lite.Interpreter
+import org.tensorflow.lite.gpu.CompatibilityList
+import org.tensorflow.lite.gpu.GpuDelegate
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -49,7 +51,12 @@ class HalalifyGenderDetector(
     }
 
     private var interpreter: Interpreter? = null
+    private var gpuDelegate: GpuDelegate? = null
     private val inferenceLock = Any()
+
+    @Volatile
+    var activeDelegateName: String = "UNINITIALIZED"
+        private set
 
     @Volatile
     var lastMaxRawFemaleConfidence: Float = 0f
@@ -141,12 +148,43 @@ class HalalifyGenderDetector(
                     try { assetFd.close() } catch (e: Exception) { safeLogW("Error closing assetFd: ${e.message}") }
                 }
 
-                val options = Interpreter.Options().apply {
-                    setNumThreads(numThreads)
-                    setUseNNAPI(false)
-                    setUseXNNPACK(true)
+                var createdGpuDelegate: GpuDelegate? = null
+                val interp = try {
+                    val compatList = CompatibilityList()
+                    if (compatList.isDelegateSupportedOnThisDevice) {
+                        val delegateOptions = compatList.bestOptionsForThisDevice
+                        val delegate = GpuDelegate(delegateOptions)
+                        createdGpuDelegate = delegate
+                        val gpuOptions = Interpreter.Options().apply {
+                            addDelegate(delegate)
+                        }
+                        val gpuInterpreter = Interpreter(modelBuffer, gpuOptions)
+                        this.gpuDelegate = delegate
+                        this.activeDelegateName = "GPU"
+                        safeLogI("Halalify v2 initialized with LiteRT GPU Delegate")
+                        gpuInterpreter
+                    } else {
+                        null
+                    }
+                } catch (gpuError: Throwable) {
+                    safeLogW("GPU Delegate unavailable, falling back to XNNPACK: ${gpuError.message}")
+                    try {
+                        createdGpuDelegate?.close()
+                    } catch (cleanupErr: Throwable) {
+                        safeLogW("Error closing failed GPU delegate: ${cleanupErr.message}")
+                    }
+                    this.gpuDelegate = null
+                    null
+                } ?: run {
+                    val cpuOptions = Interpreter.Options().apply {
+                        setNumThreads(numThreads)
+                        setUseNNAPI(false)
+                        setUseXNNPACK(true)
+                    }
+                    this.activeDelegateName = "XNNPACK"
+                    safeLogI("Halalify v2 initialized with XNNPACK ($numThreads threads)")
+                    Interpreter(modelBuffer, cpuOptions)
                 }
-                val interp = Interpreter(modelBuffer, options)
                 this.interpreter = interp
                 safeLogI("Halalify v2 model initialized successfully from $modelAssetPath")
                 true
@@ -442,6 +480,14 @@ class HalalifyGenderDetector(
                 safeLogE("Error closing TFLite interpreter", e)
             } finally {
                 interpreter = null
+            }
+            try {
+                gpuDelegate?.close()
+            } catch (e: Throwable) {
+                safeLogW("Error closing GPU delegate: ${e.message}")
+            } finally {
+                gpuDelegate = null
+                activeDelegateName = "UNINITIALIZED"
             }
             try {
                 letterboxedBitmap?.let {

@@ -29,4 +29,11 @@ class StandaloneVisionAiDelegateTest {
         assertEquals(Pair(924, 415), StandaloneVisionAiDelegate.computeScaledDimensions(2400, 1080, 924))
         assertEquals(Pair(924, 924), StandaloneVisionAiDelegate.computeScaledDimensions(924, 924, 924))
     }
+
+    @Test
+    fun testComputeScaledDimensions_custom416And924Boundaries() {
+        assertEquals(Pair(187, 416), StandaloneVisionAiDelegate.computeScaledDimensions(1080, 2400, 416))
+        assertEquals(Pair(416, 416), StandaloneVisionAiDelegate.computeScaledDimensions(416, 416, 416))
+        assertEquals(Pair(924, 519), StandaloneVisionAiDelegate.computeScaledDimensions(1920, 1080, 924))
+    }
 }

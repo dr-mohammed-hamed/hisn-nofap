@@ -197,7 +197,11 @@ class SettingsViewModel(
         val policy = policyRepository.getCurrentPolicy()
         val isAiLocked = policy.isSupervised && !policy.isSelfControlAllowed
         val initError = ScreenAiProjectionService.initError.ifBlank { HisnAccessibilityService.standaloneAiInitError }
-        val fps = if (ScreenAiProjectionService.isRunning) ScreenAiProjectionService.currentFps else 0f
+        val fps = if (ScreenAiProjectionService.isRunning) {
+            ScreenAiProjectionService.currentFps
+        } else {
+            HisnAccessibilityService.standaloneFps
+        }
         val lastDetection = if (ScreenAiProjectionService.isRunning) {
             ScreenAiProjectionService.lastDetection
         } else {

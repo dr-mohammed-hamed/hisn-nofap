@@ -628,6 +628,12 @@ object AiTelemetryReporter {
             events = otaEvents.take(25)
         )
 
+        val visionSnapshot = com.drmohammed.antiporn.ai.service.AiInferenceCoordinator.activeInstance
+            ?.getMetricsSnapshot()
+            ?: com.drmohammed.antiporn.accessibility.HisnAccessibilityService.standaloneMetricsSnapshot
+        sb.appendLine("---")
+        sb.append(formatVisionAiSnapshotSection(visionSnapshot))
+
         // 12. AI Prompt & Diagnosis Guidance
         sb.appendLine("---")
         sb.appendLine("## 12. AI Diagnosis Instructions (تعليمات التحليل للذكاء الاصطناعي)")
@@ -646,6 +652,10 @@ Please analyze the telemetry and black-box log above and provide an actionable d
 
         return sb.toString()
     }
+
+    internal fun formatVisionAiSnapshotSection(
+        snapshot: com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
+    ): String = VisionAiSnapshotMapper.formatMarkdownSection(snapshot, ::sanitizeMarkdownCell)
 
     private inline fun queryEventsSafely(
         categoryName: String,

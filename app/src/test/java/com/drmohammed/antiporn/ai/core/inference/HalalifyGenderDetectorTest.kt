@@ -329,4 +329,11 @@ class HalalifyGenderDetectorTest {
         detector.close()
         assertFalse(detector.isInitialized)
     }
+
+    @Test
+    fun testActiveDelegateName_defaultsToUninitializedAndResetsOnClose() {
+        assertEquals("UNINITIALIZED", detector.activeDelegateName)
+        detector.close()
+        assertEquals("UNINITIALIZED", detector.activeDelegateName)
+    }
 }

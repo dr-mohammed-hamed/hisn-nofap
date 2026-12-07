@@ -211,6 +211,9 @@ class BankingCloakManagerTest {
 
         BankingCloakManager.onForegroundPackageChanged(dummyContext, "com.google.android.inputmethod.latin")
         assertTrue(AccessibilitySelfActivator.isTemporarilyCloaked)
+
+        BankingCloakManager.onForegroundPackageChanged(dummyContext, "com.google.android.gms")
+        assertTrue(AccessibilitySelfActivator.isTemporarilyCloaked)
     }
 
     @Test
@@ -583,6 +586,53 @@ class BankingCloakManagerTest {
         fakeElapsedMs += 15_000L
         BankingCloakManager.onForegroundPackageChanged(ctx, "com.android.chrome")
 
+        assertFalse(TelecomZeroRatedBypassManager.isBypassActive(ctx))
+        assertFalse(BankingCloakManager.isCloaked(ctx))
+        assertEquals(2, reconcileCalls)
+    }
+
+    @Test
+    fun testLaunchSafely_orangeMaxIt_gmsOtpConsentDialogDoesNotCancelZeroRatedBypass() {
+        val orangePkg = "com.orange.mobinilandme"
+        val prefs = InMemorySharedPreferences()
+        val ctx = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(orangePkg)
+        }
+        var reconcileCalls = 0
+        BankingCloakManager.accessibilityActiveCheckOverride = { true }
+        BankingCloakManager.disableCleanlyAction = { _, _ -> true }
+        TelecomZeroRatedBypassManager.vpnReconcileAction = { reconcileCalls++ }
+        TelecomZeroRatedBypassManager.wakeForegroundWatcherAction = { }
+        TelecomZeroRatedBypassManager.bootCountProvider = { 1 }
+
+        val launched = BankingCloakManager.launchSafely(ctx, orangePkg)
+
+        assertTrue(launched)
+        assertTrue(TelecomZeroRatedBypassManager.isBypassActive(ctx))
+        assertTrue(BankingCloakManager.isCloaked(ctx))
+        assertEquals(setOf(orangePkg), TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(ctx))
+        assertEquals(1, reconcileCalls)
+
+        // Advance past launch grace window and simulate Google SMS User Consent OTP prompt
+        fakeElapsedMs += 15_000L
+        BankingCloakManager.onForegroundPackageChanged(ctx, "com.google.android.gms")
+
+        assertTrue("GMS OTP dialog must not cancel zero-rated bypass", TelecomZeroRatedBypassManager.isBypassActive(ctx))
+        assertTrue("GMS OTP dialog must not cancel banking cloak", BankingCloakManager.isCloaked(ctx))
+        assertEquals(
+            "Only the launched telecom package may be excluded from DNS VPN",
+            setOf(orangePkg),
+            TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(ctx)
+        )
+        assertEquals(1, reconcileCalls)
+
+        // Returning to Orange Max it keeps session active
+        BankingCloakManager.onForegroundPackageChanged(ctx, orangePkg)
+        assertTrue(TelecomZeroRatedBypassManager.isBypassActive(ctx))
+        assertTrue(BankingCloakManager.isCloaked(ctx))
+
+        // Switching to a browser must still revoke both cloak and zero-rated bypass immediately
+        BankingCloakManager.onForegroundPackageChanged(ctx, "com.android.chrome")
         assertFalse(TelecomZeroRatedBypassManager.isBypassActive(ctx))
         assertFalse(BankingCloakManager.isCloaked(ctx))
         assertEquals(2, reconcileCalls)

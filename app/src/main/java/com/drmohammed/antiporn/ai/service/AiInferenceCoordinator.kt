@@ -13,12 +13,16 @@ import android.os.SystemClock
 import android.util.Log
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.accessibility.core.StandaloneVisionAiDelegate
 import com.drmohammed.antiporn.ai.core.inference.HalalifyGenderDetector
 import com.drmohammed.antiporn.ai.core.pipeline.ContextualGatingWatcher
+import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
+import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsTracker
 import com.drmohammed.antiporn.ai.core.tracking.KltMathHelper
 import com.drmohammed.antiporn.ai.core.tracking.KltOpticalFlowTracker
 import com.drmohammed.antiporn.ai.core.tracking.TrackedModestyBox
 import com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager
+import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -28,10 +32,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class AiInferenceCoordinator(
     private val context: Context,
-    private val mainHandler: Handler = Handler(Looper.getMainLooper()),
+    private val mainHandler: Handler? = null,
     private val onDetectionUpdated: (label: String, confidence: Float) -> Unit = { _, _ -> },
+    private val onMetricsUpdated: (VisionAiMetricsSnapshot) -> Unit = {},
     private val isKltEnabled: Boolean = true
 ) {
+    private val resolvedMainHandler: Handler by lazy { mainHandler ?: Handler(Looper.getMainLooper()) }
+    val metricsTracker = VisionAiMetricsTracker()
+
+    fun getMetricsSnapshot(): VisionAiMetricsSnapshot = metricsTracker.snapshot()
     private var inferenceThread: HandlerThread? = null
     private var inferenceHandler: Handler? = null
 
@@ -52,7 +61,17 @@ class AiInferenceCoordinator(
     private var lastAnchorCheckTimeMs: Long = 0L
     private var lastA11yScreenshotAttemptMs: Long = 0L
     private var lastA11yFailureTimeMs: Long = 0L
-    private var a11yStageIndex: Int = 0
+
+    private val bitmapPool = InferenceBitmapPool()
+    private val cleanBitmapHandler by lazy {
+        CleanBitmapInferenceHandler(
+            context = context,
+            metricsTracker = metricsTracker,
+            onMetricsUpdated = onMetricsUpdated,
+            notifyDetectionUpdated = ::notifyDetectionUpdated,
+            renderOverlayAfterAnchor = ::renderOverlayAfterAnchor
+        )
+    }
 
     private val a11yCaptureRunnable = Runnable { triggerAdaptiveA11yCapture() }
     private val postScrollSettleRunnable = Runnable { executePostScrollSettleSweep() }
@@ -73,10 +92,6 @@ class AiInferenceCoordinator(
         }
     }
 
-    private var inferenceBitmap: Bitmap? = null
-    private var scratchPixels: IntArray? = null
-    private var scratchRowBytes: ByteArray? = null
-
     @Volatile
     private var sceneGenerationId: Long = 0L
 
@@ -87,8 +102,6 @@ class AiInferenceCoordinator(
     private var accumulatedScrollDy: Float = 0f
 
     private var tileStepIndex: Int = 0
-    private var tileBitmap: Bitmap? = null
-    private var scratchTilePixels: IntArray? = null
 
     private var lastDiagnosticLogMs: Long = 0L
     private var lastHalalifyIdleLogMs: Long = 0L
@@ -156,20 +169,47 @@ class AiInferenceCoordinator(
         handler.post {
             try {
                 halalifyDetector = HalalifyGenderDetector(context)
+                metricsTracker.setMode(if (isKltEnabled) "MEDIA_PROJECTION" else "STANDALONE_A11Y")
+                metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
                 val halalifyOk = halalifyDetector.isInitialized
+                metricsTracker.setDelegateName(halalifyDetector.activeDelegateName)
                 if (!halalifyOk) {
                     initError = context.getString(R.string.ai_shield_error_init_failed)
+                    metricsTracker.setInitError(initError)
+                    if (metricsTracker.shouldEmitCriticalEvent("INIT_FAILED", SystemClock.elapsedRealtime())) {
+                        BlackBoxRecorder.record(
+                            context,
+                            BlackBoxRecorder.TAG_VISION_AI,
+                            "INIT_FAILED",
+                            isSuccess = false,
+                            errorDetails = initError
+                        )
+                    }
+                    onMetricsUpdated(metricsTracker.snapshot())
                     Timber.tag(TAG).e("AI initialization failed: %s", initError)
-                    mainHandler.post { onInitialized(false) }
+                    resolvedMainHandler.post { onInitialized(false) }
                 } else {
                     initError = ""
+                    metricsTracker.setInitError("")
+                    onMetricsUpdated(metricsTracker.snapshot())
                     Timber.tag(TAG).i("Halalify ready")
-                    mainHandler.post { onInitialized(true) }
+                    resolvedMainHandler.post { onInitialized(true) }
                 }
             } catch (e: Throwable) {
                 initError = context.getString(R.string.ai_shield_error_init_exception, e.message ?: "")
+                metricsTracker.setInitError(initError)
+                if (metricsTracker.shouldEmitCriticalEvent("INIT_FAILED", SystemClock.elapsedRealtime())) {
+                    BlackBoxRecorder.record(
+                        context,
+                        BlackBoxRecorder.TAG_VISION_AI,
+                        "INIT_FAILED",
+                        isSuccess = false,
+                        errorDetails = initError
+                    )
+                }
+                onMetricsUpdated(metricsTracker.snapshot())
                 Timber.tag(TAG).e(e, "Failed to initialize detector")
-                mainHandler.post { onInitialized(false) }
+                resolvedMainHandler.post { onInitialized(false) }
             }
         }
     }
@@ -238,7 +278,7 @@ class AiInferenceCoordinator(
             accumulatedScrollDy += kltTracker.lastGlobalDeltaY
 
             if (trackedBoxes.isNotEmpty()) {
-                val (screenWidth, screenHeight) = getPhysicalScreenSize()
+                val (screenWidth, screenHeight) = InferenceBitmapPool.getPhysicalScreenSize(context)
                 val paddedBoxes = kltTracker.getPaddedBoxes()
                 val overlayNeedsRedraw = !blurOverlayManager.hasActiveRegions || hasBoxesChangedSignificantly(paddedBoxes, screenWidth, screenHeight)
                 if (overlayNeedsRedraw) {
@@ -289,116 +329,13 @@ class AiInferenceCoordinator(
             ?: detections.maxByOrNull { it.confidence }
         val label = if (topFemale != null) "female" else "clean"
         val maxConfidence = topFemale?.confidence ?: 0f
-        mainHandler.post {
+        resolvedMainHandler.post {
             try {
                 onDetectionUpdated(label, maxConfidence)
             } catch (e: Exception) {
                 Log.d(TAG, "Non-critical error in onDetectionUpdated: ${e.message}")
             }
         }
-    }
-
-    private fun runHalalifyOnCleanBitmap(
-        cleanBitmap: Bitmap,
-        windowBounds: Rect,
-        captureGen: Long,
-        captureTimestamp: Long,
-        startScrollX: Float,
-        startScrollY: Float,
-        frameWidth: Int,
-        frameHeight: Int
-    ) {
-        if (!isRunning || captureGen != sceneGenerationId) return
-        if (!::halalifyDetector.isInitialized || !halalifyDetector.isInitialized) {
-            Log.w(TAG, "Halalify detector not ready, skipping clean bitmap inference")
-            return
-        }
-        val startHalalify = SystemClock.elapsedRealtime()
-
-        val cleanAspect = cleanBitmap.height.toFloat() / cleanBitmap.width.toFloat().coerceAtLeast(1f)
-        val shouldTileClean = cleanAspect >= 1.4f
-        val a11yStage = if (shouldTileClean) (a11yStageIndex++ % 3) else 0
-
-        val (inputToDetect, cropOffsetY, cropH) = when (a11yStage) {
-            1 -> {
-                val h = (cleanBitmap.height * 0.60f).toInt().coerceAtLeast(1)
-                Triple(Bitmap.createBitmap(cleanBitmap, 0, 0, cleanBitmap.width, h), 0, h)
-            }
-            2 -> {
-                val h = (cleanBitmap.height * 0.60f).toInt().coerceAtLeast(1)
-                val topY = (cleanBitmap.height - h).coerceAtLeast(0)
-                Triple(Bitmap.createBitmap(cleanBitmap, 0, topY, cleanBitmap.width, h), topY, h)
-            }
-            else -> {
-                Triple(cleanBitmap, 0, cleanBitmap.height)
-            }
-        }
-
-        val detections = try {
-            halalifyDetector.detect(inputToDetect)
-        } finally {
-            if (inputToDetect !== cleanBitmap) {
-                try { inputToDetect.recycle() } catch (_: Exception) {}
-            }
-        }
-        notifyDetectionUpdated(detections)
-        val halalifyLatency = SystemClock.elapsedRealtime() - startHalalify
-        val femaleDetections = detections.filter { it.isFemale }
-
-        if (captureGen != sceneGenerationId) return
-
-        val dtX = accumulatedScrollDx - startScrollX
-        val dtY = accumulatedScrollDy - startScrollY
-
-        val (physicalW, physicalH) = getPhysicalScreenSize()
-        val scaleX = frameWidth.toFloat() / physicalW.toFloat().coerceAtLeast(1f)
-        val scaleY = frameHeight.toFloat() / physicalH.toFloat().coerceAtLeast(1f)
-
-        val scaledWinLeft = windowBounds.left * scaleX
-        val scaledWinTop = windowBounds.top * scaleY
-        val scaledWinWidth = (windowBounds.right - windowBounds.left) * scaleX
-        val scaledWinHeight = (windowBounds.bottom - windowBounds.top) * scaleY
-
-        val mappedFullBoxes = femaleDetections.map { det ->
-            val boxLeftNorm = det.boundingBox.left
-            val boxRightNorm = det.boundingBox.right
-            val boxTopNorm = (cropOffsetY + det.boundingBox.top * cropH) / cleanBitmap.height.toFloat()
-            val boxBottomNorm = (cropOffsetY + det.boundingBox.bottom * cropH) / cleanBitmap.height.toFloat()
-
-            val pxL = scaledWinLeft + (boxLeftNorm * scaledWinWidth) + dtX
-            val pxT = scaledWinTop + (boxTopNorm * scaledWinHeight) + dtY
-            val pxR = scaledWinLeft + (boxRightNorm * scaledWinWidth) + dtX
-            val pxB = scaledWinTop + (boxBottomNorm * scaledWinHeight) + dtY
-
-            val normL = (pxL / frameWidth).coerceIn(0f, 1f)
-            val normT = (pxT / frameHeight).coerceIn(0f, 1f)
-            val normR = (pxR / frameWidth).coerceIn(normL + 0.001f, 1f)
-            val normB = (pxB / frameHeight).coerceIn(normT + 0.001f, 1f)
-            TrackedModestyBox.createRectF(normL, normT, normR, normB)
-        }
-
-        val mergedBoxes = KltMathHelper.mergeBoxesSpatially(mappedFullBoxes, 40f / frameHeight)
-
-        val winNormL = (scaledWinLeft / frameWidth).coerceIn(0f, 1f)
-        val winNormR = ((scaledWinLeft + scaledWinWidth) / frameWidth).coerceIn(winNormL + 0.001f, 1f)
-        val tileWinTop = scaledWinTop + (cropOffsetY.toFloat() / cleanBitmap.height.toFloat()) * scaledWinHeight
-        val tileWinBottom = scaledWinTop + ((cropOffsetY + cropH).toFloat() / cleanBitmap.height.toFloat()) * scaledWinHeight
-        val winNormT = (tileWinTop / frameHeight).coerceIn(0f, 1f)
-        val winNormB = (tileWinBottom / frameHeight).coerceIn(winNormT + 0.001f, 1f)
-        val tileNormRect = TrackedModestyBox.createRectF(winNormL, winNormT, winNormR, winNormB)
-
-        if (::kltTracker.isInitialized) {
-            kltTracker.updateAnchorsCrossTile(
-                detections = mergedBoxes,
-                tileNormRect = tileNormRect,
-                frameWidth = frameWidth,
-                frameHeight = frameHeight,
-                timestampMs = captureTimestamp,
-                isCleanSource = true
-            )
-        }
-
-        renderOverlayAfterAnchor(halalifyLatency)
     }
 
     private fun dispatchMediaProjectionAnchor(
@@ -412,7 +349,7 @@ class AiInferenceCoordinator(
 
         if (stageIdx == 0) {
             // Stage 0: FullFrame Letterboxed
-            val fullBitmapInstance = copyFrameToInferenceBitmap(image)
+            val fullBitmapInstance = bitmapPool.copyFrameToInferenceBitmap(image)
             if (fullBitmapInstance != null) {
                 val captureTimestamp = now
                 val captureGen = sceneGenerationId
@@ -430,6 +367,9 @@ class AiInferenceCoordinator(
                         val detections = halalifyDetector.detect(fullBitmapInstance)
                         notifyDetectionUpdated(detections)
                         val halalifyLatency = SystemClock.elapsedRealtime() - startHalalify
+                        metricsTracker.recordInferenceCompleted(halalifyLatency, SystemClock.elapsedRealtime())
+                        metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
+                        onMetricsUpdated(metricsTracker.snapshot())
                         val femaleDetections = detections.filter { it.isFemale }
 
                         if (captureGen != sceneGenerationId) return@post
@@ -501,7 +441,7 @@ class AiInferenceCoordinator(
                 }
             }
 
-            val tileBitmapInstance = copyTileToBitmap(image, tileOffsetX, tileOffsetY, tileW, tileH)
+            val tileBitmapInstance = bitmapPool.copyTileToBitmap(image, tileOffsetX, tileOffsetY, tileW, tileH)
             if (tileBitmapInstance != null) {
                 val captureTimestamp = now
                 val captureGen = sceneGenerationId
@@ -519,6 +459,9 @@ class AiInferenceCoordinator(
                         val detections = halalifyDetector.detect(tileBitmapInstance)
                         notifyDetectionUpdated(detections)
                         val halalifyLatency = SystemClock.elapsedRealtime() - startHalalify
+                        metricsTracker.recordInferenceCompleted(halalifyLatency, SystemClock.elapsedRealtime())
+                        metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
+                        onMetricsUpdated(metricsTracker.snapshot())
                         val femaleDetections = detections.filter { it.isFemale }
 
                         if (captureGen != sceneGenerationId) return@post
@@ -576,7 +519,7 @@ class AiInferenceCoordinator(
     private fun renderOverlayAfterAnchor(halalifyLatency: Long) {
         if (::kltTracker.isInitialized && kltTracker.hasActiveTracks()) {
             val paddedBoxes = kltTracker.getPaddedBoxes()
-            val (screenWidth, screenHeight) = getPhysicalScreenSize()
+            val (screenWidth, screenHeight) = InferenceBitmapPool.getPhysicalScreenSize(context)
             val overlayNeedsRedraw = !blurOverlayManager.hasActiveRegions || hasBoxesChangedSignificantly(paddedBoxes, screenWidth, screenHeight)
             if (overlayNeedsRedraw) {
                 blurOverlayManager.updateRegionsMapped(
@@ -690,6 +633,11 @@ class AiInferenceCoordinator(
      */
     fun onViewScrolled() {
         if (!isRunning || !contextualWatcher.isTargetAppForeground) return
+        if (::blurOverlayManager.isInitialized &&
+            shouldDismissOverlayOnScroll(isKltEnabled, blurOverlayManager.hasActiveRegions)
+        ) {
+            blurOverlayManager.dismissFast()
+        }
         inferenceHandler?.removeCallbacks(postScrollSettleRunnable)
         inferenceHandler?.postDelayed(postScrollSettleRunnable, POST_SCROLL_SETTLE_DELAY_MS)
     }
@@ -709,132 +657,64 @@ class AiInferenceCoordinator(
                 val startScrollX = accumulatedScrollDx
                 val startScrollY = accumulatedScrollDy
 
-                a11y.captureCleanWindowBitmap { cleanBitmap, windowBounds, _ ->
-                    try {
-                        if (cleanBitmap != null && isRunning && captureGen == sceneGenerationId) {
-                            val (physW, physH) = getPhysicalScreenSize()
-                            runHalalifySweepOnCleanBitmap(
-                                cleanBitmap = cleanBitmap,
-                                windowBounds = windowBounds,
-                                captureGen = captureGen,
-                                captureTimestamp = captureTimestamp,
-                                startScrollX = startScrollX,
-                                startScrollY = startScrollY,
-                                frameWidth = physW,
-                                frameHeight = physH
-                            )
+                a11y.captureCleanWindowBitmap { cleanBitmap, windowBounds, errorCode ->
+                    val captureDoneMs = SystemClock.elapsedRealtime()
+                    metricsTracker.recordCaptureDuration(captureDoneMs - captureTimestamp)
+                    if (cleanBitmap == null) {
+                        if (errorCode == 3) {
+                            metricsTracker.recordError3()
+                        } else if (errorCode == StandaloneVisionAiDelegate.ERROR_BITMAP_CONVERSION_FAILED) {
+                            metricsTracker.recordBitmapConversionFailure()
                         }
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error in post-scroll settle sweep", e)
-                    } finally {
-                        try { cleanBitmap?.recycle() } catch (_: Exception) {}
                         isCaptureInFlight.set(false)
-                        lastAnchorCheckTimeMs = SystemClock.elapsedRealtime()
+                        lastAnchorCheckTimeMs = captureDoneMs
+                        return@captureCleanWindowBitmap
+                    }
+                    val handler = inferenceHandler
+                    if (handler == null || !isRunning || captureGen != sceneGenerationId) {
+                        try { cleanBitmap.recycle() } catch (_: Exception) {}
+                        isCaptureInFlight.set(false)
+                        return@captureCleanWindowBitmap
+                    }
+                    val posted = handler.post {
+                        try {
+                            if (isRunning && captureGen == sceneGenerationId) {
+                                val (physW, physH) = InferenceBitmapPool.getPhysicalScreenSize(context)
+                                cleanBitmapHandler.runFullSweep(
+                                    cleanBitmap = cleanBitmap,
+                                    windowBounds = windowBounds,
+                                    captureGen = captureGen,
+                                    captureTimestamp = captureTimestamp,
+                                    dtX = accumulatedScrollDx - startScrollX,
+                                    dtY = accumulatedScrollDy - startScrollY,
+                                    frameWidth = physW,
+                                    frameHeight = physH,
+                                    adaptiveIntervalMs = adaptiveIntervalMs,
+                                    isActive = { isRunning },
+                                    isCurrentGen = { it == sceneGenerationId },
+                                    detector = if (::halalifyDetector.isInitialized) halalifyDetector else null,
+                                    kltTracker = if (::kltTracker.isInitialized) kltTracker else null
+                                )
+                                if (isKltEnabled && ::blurOverlayManager.isInitialized) {
+                                    blurOverlayManager.retainActiveRegions()
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).e(e, "Error in dispatched post-scroll settle sweep")
+                        } finally {
+                            try { cleanBitmap.recycle() } catch (_: Exception) {}
+                            isCaptureInFlight.set(false)
+                            lastAnchorCheckTimeMs = SystemClock.elapsedRealtime()
+                        }
+                    }
+                    if (!posted) {
+                        try { cleanBitmap.recycle() } catch (_: Exception) {}
+                        isCaptureInFlight.set(false)
                     }
                 }
             }
         } else {
             onStaticScreen()
-        }
-    }
-
-    private fun runHalalifySweepOnCleanBitmap(
-        cleanBitmap: Bitmap,
-        windowBounds: Rect,
-        captureGen: Long,
-        captureTimestamp: Long,
-        startScrollX: Float,
-        startScrollY: Float,
-        frameWidth: Int,
-        frameHeight: Int
-    ) {
-        if (!isRunning || captureGen != sceneGenerationId) return
-        if (!::halalifyDetector.isInitialized || !halalifyDetector.isInitialized) return
-
-        val cleanAspect = cleanBitmap.height.toFloat() / cleanBitmap.width.toFloat().coerceAtLeast(1f)
-        val shouldTileClean = cleanAspect >= 1.4f
-
-        val stagesToSweep = if (shouldTileClean) listOf(0, 1, 2) else listOf(0)
-        val allFemaleDetections = mutableListOf<com.drmohammed.antiporn.ai.core.model.HalalifyDetection>()
-
-        val (physicalW, physicalH) = getPhysicalScreenSize()
-        val scaleX = frameWidth.toFloat() / physicalW.toFloat().coerceAtLeast(1f)
-        val scaleY = frameHeight.toFloat() / physicalH.toFloat().coerceAtLeast(1f)
-
-        val scaledWinLeft = windowBounds.left * scaleX
-        val scaledWinTop = windowBounds.top * scaleY
-        val scaledWinWidth = (windowBounds.right - windowBounds.left) * scaleX
-        val scaledWinHeight = (windowBounds.bottom - windowBounds.top) * scaleY
-
-        val dtX = accumulatedScrollDx - startScrollX
-        val dtY = accumulatedScrollDy - startScrollY
-
-        val allMappedBoxes = mutableListOf<RectF>()
-
-        for (stage in stagesToSweep) {
-            val (inputToDetect, cropOffsetY, cropH) = when (stage) {
-                1 -> {
-                    val h = (cleanBitmap.height * 0.60f).toInt().coerceAtLeast(1)
-                    Triple(Bitmap.createBitmap(cleanBitmap, 0, 0, cleanBitmap.width, h), 0, h)
-                }
-                2 -> {
-                    val h = (cleanBitmap.height * 0.60f).toInt().coerceAtLeast(1)
-                    val topY = (cleanBitmap.height - h).coerceAtLeast(0)
-                    Triple(Bitmap.createBitmap(cleanBitmap, 0, topY, cleanBitmap.width, h), topY, h)
-                }
-                else -> {
-                    Triple(cleanBitmap, 0, cleanBitmap.height)
-                }
-            }
-
-            try {
-                val detections = halalifyDetector.detect(inputToDetect)
-                allFemaleDetections.addAll(detections.filter { it.isFemale })
-
-                val boxes = detections.filter { it.isFemale }.map { det ->
-                    val boxLeftNorm = det.boundingBox.left
-                    val boxRightNorm = det.boundingBox.right
-                    val boxTopNorm = (cropOffsetY + det.boundingBox.top * cropH) / cleanBitmap.height.toFloat()
-                    val boxBottomNorm = (cropOffsetY + det.boundingBox.bottom * cropH) / cleanBitmap.height.toFloat()
-
-                    val pxL = scaledWinLeft + (boxLeftNorm * scaledWinWidth) + dtX
-                    val pxT = scaledWinTop + (boxTopNorm * scaledWinHeight) + dtY
-                    val pxR = scaledWinLeft + (boxRightNorm * scaledWinWidth) + dtX
-                    val pxB = scaledWinTop + (boxBottomNorm * scaledWinHeight) + dtY
-
-                    val normL = (pxL / frameWidth).coerceIn(0f, 1f)
-                    val normT = (pxT / frameHeight).coerceIn(0f, 1f)
-                    val normR = (pxR / frameWidth).coerceIn(normL + 0.001f, 1f)
-                    val normB = (pxB / frameHeight).coerceIn(normT + 0.001f, 1f)
-                    TrackedModestyBox.createRectF(normL, normT, normR, normB)
-                }
-                allMappedBoxes.addAll(boxes)
-            } finally {
-                if (inputToDetect !== cleanBitmap) {
-                    try { inputToDetect.recycle() } catch (_: Exception) {}
-                }
-            }
-        }
-
-        notifyDetectionUpdated(allFemaleDetections)
-
-        val mergedBoxes = KltMathHelper.mergeBoxesSpatially(allMappedBoxes, 40f / frameHeight)
-        val tileNormRect = TrackedModestyBox.createRectF(0f, 0f, 1f, 1f)
-
-        if (::kltTracker.isInitialized) {
-            kltTracker.updateAnchorsCrossTile(
-                detections = mergedBoxes,
-                tileNormRect = tileNormRect,
-                frameWidth = frameWidth,
-                frameHeight = frameHeight,
-                timestampMs = captureTimestamp,
-                isCleanSource = true
-            )
-        }
-
-        renderOverlayAfterAnchor(0L)
-        if (isKltEnabled) {
-            blurOverlayManager.retainActiveRegions()
         }
     }
 
@@ -867,45 +747,88 @@ class AiInferenceCoordinator(
         val startScrollY = accumulatedScrollDy
 
         a11y.captureCleanWindowBitmap { cleanBitmap, windowBounds, errorCode ->
-            try {
-                if (cleanBitmap != null) {
-                    adaptiveIntervalMs = computeNextAdaptiveIntervalMs(adaptiveIntervalMs, succeeded = true, errorCode = 0)
+            val captureDoneMs = SystemClock.elapsedRealtime()
+            metricsTracker.recordCaptureDuration(captureDoneMs - captureTimestamp)
+            if (cleanBitmap == null) {
+                if (errorCode == 3) {
+                    metricsTracker.recordError3()
+                    adaptiveIntervalMs = computeNextAdaptiveIntervalMs(adaptiveIntervalMs, succeeded = false, errorCode = errorCode)
+                    metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
+                    if (adaptiveIntervalMs >= MAX_CONSTRAINED_ADAPTIVE_INTERVAL_MS &&
+                        metricsTracker.shouldEmitCriticalEvent("A11Y_RATE_LIMIT_MAX", captureDoneMs)
+                    ) {
+                        BlackBoxRecorder.record(
+                            context,
+                            BlackBoxRecorder.TAG_VISION_AI,
+                            "A11Y_RATE_LIMIT_MAX",
+                            isSuccess = false,
+                            metadata = "intervalMs=$adaptiveIntervalMs"
+                        )
+                    }
+                    Timber.tag(TAG).d("A11y capture constrained (error 3), adaptive interval increased to %dms", adaptiveIntervalMs)
+                } else {
+                    if (errorCode == StandaloneVisionAiDelegate.ERROR_BITMAP_CONVERSION_FAILED) {
+                        metricsTracker.recordBitmapConversionFailure()
+                    }
+                    Timber.tag(TAG).d("A11y capture null (code %d), ignoring silently", errorCode)
+                }
+                isCaptureInFlight.set(false)
+                lastAnchorCheckTimeMs = captureDoneMs
+                if (isRunning && contextualWatcher.isTargetAppForeground) {
+                    scheduleNextA11yCapture(adaptiveIntervalMs)
+                }
+                return@captureCleanWindowBitmap
+            }
 
+            adaptiveIntervalMs = computeNextAdaptiveIntervalMs(adaptiveIntervalMs, succeeded = true, errorCode = 0)
+            metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
+
+            val handler = inferenceHandler
+            if (handler == null || !isRunning || captureGen != sceneGenerationId) {
+                try { cleanBitmap.recycle() } catch (_: Exception) {}
+                isCaptureInFlight.set(false)
+                lastAnchorCheckTimeMs = captureDoneMs
+                if (isRunning && contextualWatcher.isTargetAppForeground) {
+                    scheduleNextA11yCapture(adaptiveIntervalMs)
+                }
+                return@captureCleanWindowBitmap
+            }
+
+            val posted = handler.post {
+                try {
                     if (isRunning && captureGen == sceneGenerationId) {
-                        val (physW, physH) = getPhysicalScreenSize()
-                        runHalalifyOnCleanBitmap(
+                        val (physW, physH) = InferenceBitmapPool.getPhysicalScreenSize(context)
+                        cleanBitmapHandler.runSingleStage(
                             cleanBitmap = cleanBitmap,
                             windowBounds = windowBounds,
                             captureGen = captureGen,
                             captureTimestamp = captureTimestamp,
-                            startScrollX = startScrollX,
-                            startScrollY = startScrollY,
+                            dtX = accumulatedScrollDx - startScrollX,
+                            dtY = accumulatedScrollDy - startScrollY,
                             frameWidth = physW,
-                            frameHeight = physH
+                            frameHeight = physH,
+                            adaptiveIntervalMs = adaptiveIntervalMs,
+                            isActive = { isRunning },
+                            isCurrentGen = { it == sceneGenerationId },
+                            detector = if (::halalifyDetector.isInitialized) halalifyDetector else null,
+                            kltTracker = if (::kltTracker.isInitialized) kltTracker else null
                         )
                     }
-                } else {
-                    if (errorCode == 3) {
-                        adaptiveIntervalMs = computeNextAdaptiveIntervalMs(adaptiveIntervalMs, succeeded = false, errorCode = errorCode)
-                        Timber.tag(TAG).d("A11y capture constrained (error 3), adaptive interval increased to %dms", adaptiveIntervalMs)
-                    } else {
-                        // تجاهل أخطاء FLAG_SECURE بصمت تام دون السقوط إلى MediaProjection
-                        Timber.tag(TAG).d("A11y capture null (code %d), ignoring silently", errorCode)
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "Error in dispatched A11y inference")
+                } finally {
+                    try { cleanBitmap.recycle() } catch (_: Exception) {}
+                    isCaptureInFlight.set(false)
+                    lastAnchorCheckTimeMs = SystemClock.elapsedRealtime()
+                    if (isRunning && contextualWatcher.isTargetAppForeground) {
+                        scheduleNextA11yCapture(adaptiveIntervalMs)
                     }
                 }
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Error in adaptive A11y capture")
-            } finally {
-                try {
-                    cleanBitmap?.recycle()
-                } catch (e: Exception) {
-                    Timber.tag(TAG).d(e, "Ignored error recycling clean capture bitmap")
-                }
+            }
+            if (!posted) {
+                try { cleanBitmap.recycle() } catch (_: Exception) {}
                 isCaptureInFlight.set(false)
-                lastAnchorCheckTimeMs = SystemClock.elapsedRealtime()
-                if (isRunning && contextualWatcher.isTargetAppForeground) {
-                    scheduleNextA11yCapture(adaptiveIntervalMs)
-                }
+                lastAnchorCheckTimeMs = captureDoneMs
             }
         }
     }
@@ -935,127 +858,14 @@ class AiInferenceCoordinator(
         }
     }
 
-    private fun copyTileToBitmap(
-        image: Image,
-        offsetX: Int,
-        offsetY: Int,
-        tileWidth: Int,
-        tileHeight: Int
-    ): Bitmap? {
-        val plane = image.planes.firstOrNull() ?: return null
-        val buffer = plane.buffer
-        val pixelStride = plane.pixelStride
-        val rowStride = plane.rowStride
-
-        var bitmap = tileBitmap
-        if (bitmap == null || bitmap.isRecycled || bitmap.width != tileWidth || bitmap.height != tileHeight) {
-            try { bitmap?.recycle() } catch (e: Exception) { Log.d(TAG, "Non-critical: ${e.message}") }
-            bitmap = Bitmap.createBitmap(tileWidth, tileHeight, Bitmap.Config.ARGB_8888)
-            tileBitmap = bitmap
-        }
-
-        val requiredPixelCount = tileWidth * tileHeight
-        var pixels = scratchTilePixels
-        if (pixels == null || pixels.size != requiredPixelCount) {
-            pixels = IntArray(requiredPixelCount)
-            scratchTilePixels = pixels
-        }
-
-        val requiredRowBytes = tileWidth * pixelStride
-        var rowBytes = scratchRowBytes
-        if (rowBytes == null || rowBytes.size < requiredRowBytes) {
-            rowBytes = ByteArray(requiredRowBytes.coerceAtLeast(rowStride))
-            scratchRowBytes = rowBytes
-        }
-
-        val savedPos = buffer.position()
-        try {
-            for (ty in 0 until tileHeight) {
-                val fullY = offsetY + ty
-                val startPos = fullY * rowStride + offsetX * pixelStride
-                buffer.position(startPos)
-                buffer.get(rowBytes, 0, requiredRowBytes)
-                val outRowOffset = ty * tileWidth
-                for (tx in 0 until tileWidth) {
-                    val px = tx * pixelStride
-                    val r = rowBytes[px].toInt() and 0xFF
-                    val g = rowBytes[px + 1].toInt() and 0xFF
-                    val b = rowBytes[px + 2].toInt() and 0xFF
-                    val a = if (pixelStride >= 4) (rowBytes[px + 3].toInt() and 0xFF) else 0xFF
-                    pixels[outRowOffset + tx] = (a shl 24) or (r shl 16) or (g shl 8) or b
-                }
-            }
-            bitmap.setPixels(pixels, 0, tileWidth, 0, 0, tileWidth, tileHeight)
-            return bitmap
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to copy tile to inference bitmap", e)
-            return null
-        } finally {
-            try { buffer.position(savedPos) } catch (e: Exception) { Log.d(TAG, "Non-critical: ${e.message}") }
-        }
-    }
-
-    private fun copyFrameToInferenceBitmap(image: Image): Bitmap? {
-        val plane = image.planes.firstOrNull() ?: return null
-        val buffer = plane.buffer
-        val width = image.width
-        val height = image.height
-        val pixelStride = plane.pixelStride
-        val rowStride = plane.rowStride
-
-        val requiredPixelCount = width * height
-        val requiredRowBytes = width * pixelStride
-
-        var pixels = scratchPixels
-        if (pixels == null || pixels.size != requiredPixelCount) {
-            pixels = IntArray(requiredPixelCount)
-            scratchPixels = pixels
-        }
-
-        var rowBytes = scratchRowBytes
-        if (rowBytes == null || rowBytes.size < requiredRowBytes) {
-            rowBytes = ByteArray(requiredRowBytes)
-            scratchRowBytes = rowBytes
-        }
-
-        var bitmap = inferenceBitmap
-        if (bitmap == null || bitmap.isRecycled || bitmap.width != width || bitmap.height != height) {
-            try { bitmap?.recycle() } catch (e: Exception) { Log.d(TAG, "Non-critical: ${e.message}") }
-            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-            inferenceBitmap = bitmap
-        }
-
-        val savedPos = buffer.position()
-        try {
-            for (y in 0 until height) {
-                buffer.position(y * rowStride)
-                buffer.get(rowBytes, 0, requiredRowBytes)
-                val rowOffset = y * width
-                for (x in 0 until width) {
-                    val px = x * pixelStride
-                    val r = rowBytes[px].toInt() and 0xFF
-                    val g = rowBytes[px + 1].toInt() and 0xFF
-                    val b = rowBytes[px + 2].toInt() and 0xFF
-                    val a = if (pixelStride >= 4) (rowBytes[px + 3].toInt() and 0xFF) else 0xFF
-                    pixels[rowOffset + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
-                }
-            }
-            bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
-            return bitmap
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to copy frame to inference bitmap", e)
-            return null
-        } finally {
-            try { buffer.position(savedPos) } catch (e: Exception) { Log.d(TAG, "Non-critical: ${e.message}") }
-        }
-    }
-
     fun stop() {
         isRunning = false
         if (activeInstance === this) {
             activeInstance = null
         }
         isHalalifyInferring.set(false)
+        metricsTracker.setMode("IDLE")
+        onMetricsUpdated(metricsTracker.snapshot())
 
         val handler = inferenceHandler
         handler?.removeCallbacks(a11yCaptureRunnable)
@@ -1087,40 +897,12 @@ class AiInferenceCoordinator(
             handler.removeCallbacksAndMessages(null)
             handler.post {
                 try { if (::halalifyDetector.isInitialized) halalifyDetector.close() } catch (e: Exception) { Log.e(TAG, "Error closing halalify", e) }
-                try { inferenceBitmap?.recycle() } catch (e: Exception) { Log.d(TAG, "Non-critical: ${e.message}") }
-                try { tileBitmap?.recycle() } catch (e: Exception) { Log.d(TAG, "Non-critical: ${e.message}") }
-                inferenceBitmap = null
-                tileBitmap = null
-                scratchPixels = null
-                scratchTilePixels = null
-                scratchRowBytes = null
+                bitmapPool.recycleAll()
                 try { worker.quitSafely() } catch (e: Exception) { Log.d(TAG, "Non-critical: ${e.message}") }
             }
         } else {
             try { if (::halalifyDetector.isInitialized) halalifyDetector.close() } catch (e: Exception) { Log.e(TAG, "Error closing halalify", e) }
-            try { inferenceBitmap?.recycle() } catch (e: Exception) { Log.d(TAG, "Non-critical: ${e.message}") }
-            try { tileBitmap?.recycle() } catch (e: Exception) { Log.d(TAG, "Non-critical: ${e.message}") }
-            inferenceBitmap = null
-            tileBitmap = null
-            scratchPixels = null
-            scratchTilePixels = null
-            scratchRowBytes = null
-        }
-    }
-
-    private fun getPhysicalScreenSize(): Pair<Int, Int> {
-        val wm = context.getSystemService(Context.WINDOW_SERVICE) as? android.view.WindowManager
-        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && wm != null) {
-            val bounds = wm.currentWindowMetrics.bounds
-            Pair(bounds.width().coerceAtLeast(1), bounds.height().coerceAtLeast(1))
-        } else if (wm != null) {
-            val dm = android.util.DisplayMetrics()
-            @Suppress("DEPRECATION")
-            wm.defaultDisplay?.getRealMetrics(dm)
-            Pair(dm.widthPixels.coerceAtLeast(1), dm.heightPixels.coerceAtLeast(1))
-        } else {
-            val dm = context.resources.displayMetrics
-            Pair(dm.widthPixels.coerceAtLeast(1), dm.heightPixels.coerceAtLeast(1))
+            bitmapPool.recycleAll()
         }
     }
 
@@ -1161,6 +943,10 @@ class AiInferenceCoordinator(
         @Volatile
         var activeInstance: AiInferenceCoordinator? = null
             private set
+
+        internal fun shouldDismissOverlayOnScroll(isKltEnabled: Boolean, hasActiveRegions: Boolean): Boolean {
+            return !isKltEnabled && hasActiveRegions
+        }
 
         internal fun shouldUseCleanA11yCapture(
             sdkInt: Int,
