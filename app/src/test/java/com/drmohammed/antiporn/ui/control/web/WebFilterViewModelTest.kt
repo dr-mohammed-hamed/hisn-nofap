@@ -100,6 +100,37 @@ class WebFilterViewModelTest {
     }
 
     @Test
+    fun `setWhitelistOnlyMode with promptIfEmpty emits OpenAllowedRulesForStudyMode when allowedUrls is empty`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope)
+            vm.initialize(false, "", DevicePolicyBundle.defaultPolicy())
+            vm.setWhitelistOnlyMode(true, promptIfEmpty = true)
+
+            val event = vm.events.first()
+            assertTrue(event is WebFilterUiEvent.OpenAllowedRulesForStudyMode)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `toggleAdvancedExpanded flips isAdvancedExpanded state`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope)
+            vm.initialize(false, "", DevicePolicyBundle.defaultPolicy())
+            assertFalse(vm.uiState.value.isAdvancedExpanded)
+            vm.toggleAdvancedExpanded()
+            assertTrue(vm.uiState.value.isAdvancedExpanded)
+            vm.toggleAdvancedExpanded()
+            assertFalse(vm.uiState.value.isAdvancedExpanded)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `saveChanges emits InvalidDnsHostFormat for malformed custom host`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {

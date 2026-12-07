@@ -54,6 +54,9 @@ class WaqfaForegroundWatcher internal constructor(
     private var lastUsageQueryMonoMs = 0L
 
     @Volatile
+    internal var lastPollMonoMs = 0L
+
+    @Volatile
     private var isInitialQueryAfterWake: Boolean = true
 
     @Volatile
@@ -136,6 +139,7 @@ class WaqfaForegroundWatcher internal constructor(
             synchronized(this@WaqfaForegroundWatcher) {
                 if (!isRunning || !isScreenOn) return
                 runGen = watcherGeneration
+                lastPollMonoMs = monotonicNowMs()
             }
 
             // قانون الصفر بولينج: إذا كانت خدمة الوصول نشطة، يتوقف الفحص الدوري تماماً
@@ -170,6 +174,7 @@ class WaqfaForegroundWatcher internal constructor(
         watcherGeneration++
         isRunning = true
         isInitialQueryAfterWake = true
+        lastPollMonoMs = monotonicNowMs()
         extendFastPollWindow()
 
         stateCollectorJob?.cancel()
@@ -227,6 +232,7 @@ class WaqfaForegroundWatcher internal constructor(
         watcherScope = null
         lastForegroundPackage = ""
         lastUsageQueryMonoMs = 0L
+        lastPollMonoMs = 0L
         isInitialQueryAfterWake = true
         fastPollUntilMs = 0L
         handlerThread?.quitSafely()
@@ -252,12 +258,51 @@ class WaqfaForegroundWatcher internal constructor(
         }
     }
 
+    fun isPollLoopHealthy(maxStaleMs: Long = DEFAULT_MAX_POLL_STALE_MS): Boolean {
+        if (!isRunning) return false
+        if (!isScreenOn) return true
+        if (eventBus.isAccessibilityActive.value) return true
+        val last = lastPollMonoMs
+        if (last == 0L) return false
+        return (monotonicNowMs() - last) in 0L..maxStaleMs
+    }
+
+    @Synchronized
+    fun ensureRunningAndSyncScreenState() {
+        if (!isRunning) {
+            start()
+            return
+        }
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm != null) {
+            val interactive = pm.isInteractive
+            if (interactive != isScreenOn) {
+                onScreenStateChanged(interactive)
+                return
+            }
+        }
+        if (isScreenOn && !eventBus.isAccessibilityActive.value && !isPollLoopHealthy()) {
+            Timber.tag(TAG).w("WaqfaForegroundWatcher poll loop stale; restarting")
+            watcherGeneration++
+            extendFastPollWindow()
+            val sched = getOrCreateSchedulerLocked()
+            if (sched != null) {
+                sched.removeCallbacks(checkRunnable)
+                sched.post(checkRunnable)
+                lastPollMonoMs = monotonicNowMs()
+            } else {
+                lastPollMonoMs = 0L
+            }
+        }
+    }
+
     @Synchronized
     fun onScreenStateChanged(screenOn: Boolean) {
         isScreenOn = screenOn
         if (screenOn) {
             watcherGeneration++
             isInitialQueryAfterWake = true
+            lastPollMonoMs = monotonicNowMs()
             extendFastPollWindow()
             if (isRunning && !eventBus.isAccessibilityActive.value) {
                 val sched = getOrCreateSchedulerLocked()
@@ -290,10 +335,12 @@ class WaqfaForegroundWatcher internal constructor(
         val delayMs = if (isOnDemand) computeOnDemandPollDelayMs() else checkIntervalMs
         val nowWall = System.currentTimeMillis()
         val nowMono = monotonicNowMs()
+        lastPollMonoMs = nowMono
+        val minLookbackMs = if (isOnDemand || isCloaked) MIN_ONDEMAND_LOOKBACK_MS else delayMs * 3L
         val lookbackMs = if (lastUsageQueryMonoMs == 0L) {
-            delayMs * 3L
+            maxOf(delayMs * 3L, minLookbackMs)
         } else {
-            maxOf(delayMs * 3L, (nowMono - lastUsageQueryMonoMs).coerceAtLeast(0L)).coerceAtMost(30_000L)
+            maxOf(delayMs * 3L, minLookbackMs, (nowMono - lastUsageQueryMonoMs).coerceAtLeast(0L)).coerceAtMost(30_000L)
         }
         lastUsageQueryMonoMs = nowMono
 
@@ -376,6 +423,8 @@ class WaqfaForegroundWatcher internal constructor(
         internal const val ON_DEMAND_LAUNCHER_IDLE_POLL_INTERVAL_MS = 500L
         internal const val ON_DEMAND_STEADY_POLL_INTERVAL_MS = 850L
         internal const val ON_DEMAND_FAST_WINDOW_MS = 5_000L
+        internal const val MIN_ONDEMAND_LOOKBACK_MS = 5_000L
+        internal const val DEFAULT_MAX_POLL_STALE_MS = 12_000L
         internal const val INITIAL_WAKE_LOOKBACK_MS = 5L * 60_000L
 
         @Volatile

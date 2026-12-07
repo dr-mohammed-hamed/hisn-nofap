@@ -39,6 +39,7 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordina
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.util.BatteryExemptionHelper
 import com.drmohammed.antiporn.notification.router.NotificationActionRouter
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
@@ -63,6 +64,7 @@ import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.settings.SettingsFragment
 import com.drmohammed.antiporn.ui.splash.SplashAnimationController
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.navigation.NavigationBarView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -90,10 +92,13 @@ class MainActivity : AppCompatActivity(),
 
     private var splashController: SplashAnimationController? = null
     private var resumeSyncJob: kotlinx.coroutines.Job? = null
+    private var colorOsGuidanceJob: kotlinx.coroutines.Job? = null
+    private var colorOsGuidanceDialog: androidx.appcompat.app.AlertDialog? = null
     private val uiHandler = Handler(Looper.getMainLooper())
     private var lastAiToggleMs = 0L
     private var hasShownOtaPrompt = false
     private var hasLaunchedPendingOtaAction = false
+    private var hasShownColorOsGuidance = false
     private var lastLaunchedActionIntent: Intent? = null
 
     private val backPressedCallback = object : OnBackPressedCallback(false) {
@@ -138,6 +143,7 @@ class MainActivity : AppCompatActivity(),
         }
         outState.putBoolean(KEY_HAS_SHOWN_OTA_PROMPT, hasShownOtaPrompt)
         outState.putBoolean(KEY_HAS_LAUNCHED_PENDING_OTA_ACTION, hasLaunchedPendingOtaAction)
+        outState.putBoolean(KEY_HAS_SHOWN_COLOROS_GUIDANCE, hasShownColorOsGuidance)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -146,6 +152,7 @@ class MainActivity : AppCompatActivity(),
         super.onCreate(savedInstanceState)
         hasShownOtaPrompt = savedInstanceState?.getBoolean(KEY_HAS_SHOWN_OTA_PROMPT, false) ?: false
         hasLaunchedPendingOtaAction = savedInstanceState?.getBoolean(KEY_HAS_LAUNCHED_PENDING_OTA_ACTION, false) ?: false
+        hasShownColorOsGuidance = savedInstanceState?.getBoolean(KEY_HAS_SHOWN_COLOROS_GUIDANCE, false) ?: false
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -357,7 +364,8 @@ class MainActivity : AppCompatActivity(),
             }
         }
         if (isDeviceOwner && !isFinishing && !isDestroyed) {
-            com.drmohammed.antiporn.core.util.BatteryExemptionHelper.consumePendingRemotePromptIfNeeded(this)
+            BatteryExemptionHelper.consumePendingRemotePromptIfNeeded(this)
+            checkAndShowColorOsOStopGuidanceIfNeeded()
         }
         AppInventoryManager.getInstance(this).syncInventoryToCloudAsync()
     }
@@ -390,11 +398,17 @@ class MainActivity : AppCompatActivity(),
         super.onPause()
         resumeSyncJob?.cancel()
         resumeSyncJob = null
+        colorOsGuidanceJob?.cancel()
+        colorOsGuidanceJob = null
         splashController?.cancel()
         splashController = null
     }
 
     override fun onDestroy() {
+        colorOsGuidanceDialog?.dismiss()
+        colorOsGuidanceDialog = null
+        colorOsGuidanceJob?.cancel()
+        colorOsGuidanceJob = null
         splashController?.cancel()
         splashController = null
         super.onDestroy()
@@ -651,6 +665,52 @@ class MainActivity : AppCompatActivity(),
         }
     }
 
+    private fun checkAndShowColorOsOStopGuidanceIfNeeded() {
+        if (hasShownColorOsGuidance || colorOsGuidanceDialog?.isShowing == true) return
+        colorOsGuidanceJob?.cancel()
+        colorOsGuidanceJob = lifecycleScope.launch(Dispatchers.IO) {
+            val shouldShow = BatteryExemptionHelper.shouldShowColorOsOStopGuidance(this@MainActivity)
+            if (!shouldShow) return@launch
+            val isBatteryExempt = BatteryExemptionHelper.isIgnoringBatteryOptimizations(this@MainActivity)
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed || hasShownColorOsGuidance || colorOsGuidanceDialog?.isShowing == true) {
+                    return@withContext
+                }
+                showColorOsOStopGuidanceDialog(isBatteryExempt)
+            }
+        }
+    }
+
+    private fun showColorOsOStopGuidanceDialog(isBatteryExempt: Boolean) {
+        if (isFinishing || isDestroyed) return
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.coloros_ostop_dialog_title)
+            .setMessage(R.string.coloros_ostop_dialog_message)
+            .setPositiveButton(R.string.coloros_ostop_btn_dismiss) { dialog, _ ->
+                hasShownColorOsGuidance = true
+                BatteryExemptionHelper.markColorOsOStopGuidanceDismissed(this)
+                dialog.dismiss()
+            }
+        if (!isBatteryExempt) {
+            builder.setNegativeButton(R.string.coloros_ostop_btn_exempt_battery) { dialog, _ ->
+                hasShownColorOsGuidance = true
+                BatteryExemptionHelper.requestExemptionIfNeeded(this)
+                dialog.dismiss()
+            }
+        }
+        colorOsGuidanceDialog = builder.create().also { dialog ->
+            dialog.setOnCancelListener {
+                hasShownColorOsGuidance = true
+            }
+            dialog.setOnDismissListener {
+                if (colorOsGuidanceDialog === dialog) {
+                    colorOsGuidanceDialog = null
+                }
+            }
+            dialog.show()
+        }
+    }
+
     private fun triggerEnforcement(showToast: Boolean) {
         ProtectionEngine.applyAllAsync(this) { results ->
             if (!isFinishing && !isDestroyed) {
@@ -674,6 +734,7 @@ class MainActivity : AppCompatActivity(),
         private const val KEY_SELECTED_TAB = "key_selected_tab"
         private const val KEY_HAS_SHOWN_OTA_PROMPT = "key_has_shown_ota_prompt"
         private const val KEY_HAS_LAUNCHED_PENDING_OTA_ACTION = "key_has_launched_pending_ota_action"
+        private const val KEY_HAS_SHOWN_COLOROS_GUIDANCE = "key_has_shown_coloros_guidance"
         private const val REQ_OTA_UPDATE_CONFIRM = "req_ota_update_confirm"
         private const val TAG_OTA_UPDATE_CONFIRM = "tag_ota_update_confirm"
         private const val KEY_OTA_INFO_JSON = "key_ota_info_json"

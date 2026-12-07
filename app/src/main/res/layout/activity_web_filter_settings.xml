@@ -32,7 +32,7 @@
             android:paddingTop="8dp"
             android:paddingBottom="24dp">
 
-            <!-- 1. Smart Engine Status Banner -->
+            <!-- 1. Top Protection Status Banner -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardEngineStatus"
                 android:layout_width="match_parent"
@@ -89,7 +89,7 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- 2. Card 1: Network & DNS -->
+            <!-- 2. Card 1: Websites & Browsing -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -109,86 +109,51 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginBottom="10dp"
                         android:fontFamily="@font/tajawal"
-                        android:text="@string/web_card_network_title"
+                        android:text="@string/web_card_content_title"
                         android:textColor="?attr/colorOnSurface"
                         android:textSize="15sp"
                         android:textStyle="bold" />
 
-                    <!-- DNS Summary Row -->
-                    <LinearLayout
-                        android:id="@+id/layoutDnsSummaryRow"
+                    <!-- Website Mode Selector -->
+                    <com.google.android.material.button.MaterialButtonToggleGroup
+                        android:id="@+id/toggleGroupSiteMode"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="?attr/selectableItemBackground"
-                        android:clickable="true"
-                        android:focusable="true"
-                        android:gravity="center_vertical"
-                        android:minHeight="48dp"
-                        android:orientation="horizontal"
-                        android:paddingVertical="4dp">
-
-                        <LinearLayout
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="12dp"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
-                                android:text="@string/web_dns_active_label"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
-
-                            <TextView
-                                android:id="@+id/tvDnsActiveSummary"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:fontFamily="@font/tajawal"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="14sp"
-                                android:textStyle="bold"
-                                tools:text="@string/web_dns_summary_cloudflare" />
-
-                            <TextView
-                                android:id="@+id/tvDnsActiveHost"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:fontFamily="monospace"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textDirection="ltr"
-                                android:textSize="12sp"
-                                tools:text="family.cloudflare-dns.com" />
-                        </LinearLayout>
+                        app:selectionRequired="true"
+                        app:singleSelection="true">
 
                         <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnChangeDns"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="wrap_content"
+                            android:id="@+id/btnModeBlocklist"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_weight="1"
                             android:fontFamily="@font/tajawal"
                             android:minHeight="48dp"
-                            android:text="@string/web_dns_btn_change"
-                            android:textSize="13sp"
-                            app:cornerRadius="12dp" />
-                    </LinearLayout>
+                            android:paddingVertical="4dp"
+                            android:text="@string/web_sites_mode_blocklist"
+                            android:textSize="12sp" />
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="10dp"
-                        android:background="?attr/colorOutlineVariant" />
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnModeWhitelist"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/tajawal"
+                            android:minHeight="48dp"
+                            android:paddingVertical="4dp"
+                            android:text="@string/web_sites_mode_whitelist"
+                            android:textSize="12sp" />
+                    </com.google.android.material.button.MaterialButtonToggleGroup>
 
-                    <!-- Switch: Block External VPN -->
+                    <!-- Website Summary + Scope Badge + Manage Button -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
                         android:gravity="center_vertical"
                         android:minHeight="48dp"
                         android:orientation="horizontal">
@@ -198,61 +163,75 @@
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="12dp"
                             android:layout_weight="1"
-                            android:orientation="vertical">
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
 
                             <TextView
-                                android:layout_width="match_parent"
+                                android:id="@+id/tvWebsitesSummary"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:fontFamily="@font/tajawal"
-                                android:labelFor="@id/switchBlockExternalVpn"
-                                android:text="@string/switch_block_external_vpn"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="14sp" />
-
-                            <TextView
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="2dp"
-                                android:fontFamily="@font/tajawal"
-                                android:text="@string/switch_block_external_vpn_desc"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
+                                android:textSize="13sp"
+                                tools:text="0 مواقع محظورة" />
+
+                            <com.google.android.material.card.MaterialCardView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                                app:cardCornerRadius="8dp"
+                                app:cardElevation="0dp"
+                                app:strokeWidth="0dp">
+
+                                <TextView
+                                    android:id="@+id/tvWebsiteRulesScopeBadge"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:fontFamily="@font/tajawal"
+                                    android:paddingHorizontal="8dp"
+                                    android:paddingVertical="2dp"
+                                    android:text="@string/web_scope_badge_browsers"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="10sp"
+                                    android:textStyle="bold" />
+                            </com.google.android.material.card.MaterialCardView>
                         </LinearLayout>
 
-                        <com.google.android.material.materialswitch.MaterialSwitch
-                            android:id="@+id/switchBlockExternalVpn"
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnManageWebsites"
+                            style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/tajawal"
+                            android:minHeight="48dp"
+                            android:text="@string/web_sites_btn_manage"
+                            android:textSize="13sp"
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_edit"
+                            app:iconSize="16dp" />
                     </LinearLayout>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
 
-            <!-- 3. Card 2: Browsing & Content Rules -->
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
+                    <!-- Contextual Upsell Hint for Full System Filtering -->
                     <TextView
+                        android:id="@+id/tvWebsiteRulesFullFilterHint"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="8dp"
+                        android:layout_marginTop="6dp"
+                        android:background="?attr/colorSurfaceContainerHigh"
                         android:fontFamily="@font/tajawal"
-                        android:text="@string/web_card_content_title"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:padding="10dp"
+                        android:text="@string/web_sites_full_filter_upsell_hint"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="12sp"
+                        android:visibility="gone"
+                        tools:visibility="visible" />
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginVertical="10dp"
+                        android:background="?attr/colorOutlineVariant" />
 
                     <!-- Switch 1: Block Incognito -->
                     <LinearLayout
@@ -481,162 +460,10 @@
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
-                        android:layout_marginVertical="10dp"
+                        android:layout_marginVertical="6dp"
                         android:background="?attr/colorOutlineVariant" />
 
-                    <!-- Website Rules Gateway -->
-                    <com.google.android.material.button.MaterialButtonToggleGroup
-                        android:id="@+id/toggleGroupSiteMode"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        app:selectionRequired="true"
-                        app:singleSelection="true">
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnModeBlocklist"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
-                            android:minHeight="48dp"
-                            android:paddingVertical="4dp"
-                            android:text="@string/web_sites_mode_blocklist"
-                            android:textSize="12sp" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnModeWhitelist"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
-                            android:minHeight="48dp"
-                            android:paddingVertical="4dp"
-                            android:text="@string/web_sites_mode_whitelist"
-                            android:textSize="12sp" />
-                    </com.google.android.material.button.MaterialButtonToggleGroup>
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:gravity="center_vertical"
-                        android:minHeight="48dp"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:id="@+id/tvWebsitesSummary"
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="12dp"
-                            android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp"
-                            tools:text="0 محظور • 0 مسموح" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnManageWebsites"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
-                            android:minHeight="48dp"
-                            android:text="@string/web_sites_btn_manage"
-                            android:textSize="13sp"
-                            app:cornerRadius="12dp"
-                            app:icon="@drawable/ic_edit"
-                            app:iconSize="16dp" />
-                    </LinearLayout>
-
-                    <!-- Calm Inline Warning: Whitelist + Full System -->
-                    <com.google.android.material.card.MaterialCardView
-                        android:id="@+id/layoutWhitelistWarning"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:visibility="gone"
-                        app:cardBackgroundColor="@color/status_orange_bg"
-                        app:cardCornerRadius="12dp"
-                        app:cardElevation="0dp"
-                        app:strokeColor="@color/status_orange"
-                        app:strokeWidth="1dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="12dp">
-
-                            <LinearLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <ImageView
-                                    android:layout_width="20dp"
-                                    android:layout_height="20dp"
-                                    android:contentDescription="@null"
-                                    android:src="@drawable/ic_warning_amber" />
-
-                                <TextView
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    android:layout_weight="1"
-                                    android:fontFamily="@font/tajawal"
-                                    android:text="@string/web_whitelist_inline_warning"
-                                    android:textColor="?attr/colorOnSurface"
-                                    android:textSize="12sp" />
-                            </LinearLayout>
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnDisableFullSystemFromWarning"
-                                style="@style/Widget.Material3.Button.TextButton"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_gravity="end"
-                                android:layout_marginTop="4dp"
-                                android:fontFamily="@font/tajawal"
-                                android:minHeight="48dp"
-                                android:text="@string/web_whitelist_btn_disable_full"
-                                android:textSize="12sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
-                    </com.google.android.material.card.MaterialCardView>
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
-
-            <!-- 4. Card 3: Extend Protection Beyond Browsers -->
-            <com.google.android.material.card.MaterialCardView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="vertical"
-                    android:padding="16dp">
-
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginBottom="8dp"
-                        android:fontFamily="@font/tajawal"
-                        android:text="@string/web_card_vpn_expand_title"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
-
-                    <!-- Switch 1: Full System Filtering -->
+                    <!-- Switch 4: Full System Filtering (Moved to bottom of Card 1) -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -706,13 +533,93 @@
                             android:layout_height="wrap_content" />
                     </LinearLayout>
 
-                    <View
+                    <!-- Calm Inline Warning: Whitelist + Full System -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/layoutWhitelistWarning"
                         android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="6dp"
-                        android:background="?attr/colorOutlineVariant" />
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:visibility="gone"
+                        app:cardBackgroundColor="@color/status_orange_bg"
+                        app:cardCornerRadius="12dp"
+                        app:cardElevation="0dp"
+                        app:strokeColor="@color/status_orange"
+                        app:strokeWidth="1dp">
 
-                    <!-- Switch 2: Block Ads & Trackers -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="12dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <ImageView
+                                    android:layout_width="20dp"
+                                    android:layout_height="20dp"
+                                    android:contentDescription="@null"
+                                    android:src="@drawable/ic_warning_amber" />
+
+                                <TextView
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginStart="8dp"
+                                    android:layout_weight="1"
+                                    android:fontFamily="@font/tajawal"
+                                    android:text="@string/web_whitelist_inline_warning"
+                                    android:textColor="?attr/colorOnSurface"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnDisableFullSystemFromWarning"
+                                style="@style/Widget.Material3.Button.TextButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="end"
+                                android:layout_marginTop="4dp"
+                                android:fontFamily="@font/tajawal"
+                                android:minHeight="48dp"
+                                android:text="@string/web_whitelist_btn_disable_full"
+                                android:textSize="12sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 3. Card 2: Network & Ads -->
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                app:cardBackgroundColor="?attr/colorSurfaceContainer"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/colorOutlineVariant"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:fontFamily="@font/tajawal"
+                        android:text="@string/web_card_network_title"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+
+                    <!-- Switch: Block Ads & Trackers -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -754,6 +661,7 @@
                                     app:strokeWidth="0dp">
 
                                     <TextView
+                                        android:id="@+id/tvBlockAdsBadge"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
                                         android:fontFamily="@font/tajawal"
@@ -782,7 +690,7 @@
                             android:layout_height="wrap_content" />
                     </LinearLayout>
 
-                    <!-- Smart DNS AdBlock Hint -->
+                    <!-- Smart DNS AdBlock Hint (shown only for custom DNS) -->
                     <TextView
                         android:id="@+id/tvAdsDnsHint"
                         android:layout_width="match_parent"
@@ -794,23 +702,21 @@
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp"
                         android:visibility="gone"
-                        tools:text="@string/web_ads_dns_confirmed_hint"
-                        tools:visibility="visible" />
+                        tools:text="@string/web_ads_dns_custom_hint" />
 
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
-                        android:layout_marginVertical="6dp"
+                        android:layout_marginVertical="10dp"
                         android:background="?attr/colorOutlineVariant" />
 
-                    <!-- Switch 3: Local DNS VPN Fallback -->
+                    <!-- Switch: Block External VPN -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_vertical"
                         android:minHeight="48dp"
-                        android:orientation="horizontal"
-                        android:paddingVertical="6dp">
+                        android:orientation="horizontal">
 
                         <LinearLayout
                             android:layout_width="0dp"
@@ -819,116 +725,304 @@
                             android:layout_weight="1"
                             android:orientation="vertical">
 
-                            <LinearLayout
+                            <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
-
-                                <TextView
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:fontFamily="@font/tajawal"
-                                    android:labelFor="@id/switchLocalVpnFallback"
-                                    android:text="@string/switch_local_vpn_fallback_title"
-                                    android:textColor="?attr/colorOnSurface"
-                                    android:textSize="14sp" />
-
-                                <com.google.android.material.card.MaterialCardView
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    app:cardBackgroundColor="?attr/colorSecondaryContainer"
-                                    app:cardCornerRadius="8dp"
-                                    app:cardElevation="0dp"
-                                    app:strokeWidth="0dp">
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:fontFamily="@font/tajawal"
-                                        android:paddingHorizontal="8dp"
-                                        android:paddingVertical="2dp"
-                                        android:text="@string/web_badge_local_vpn"
-                                        android:textColor="?attr/colorOnSecondaryContainer"
-                                        android:textSize="10sp"
-                                        android:textStyle="bold" />
-                                </com.google.android.material.card.MaterialCardView>
-                            </LinearLayout>
+                                android:fontFamily="@font/tajawal"
+                                android:labelFor="@id/switchBlockExternalVpn"
+                                android:text="@string/switch_block_external_vpn"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="14sp" />
 
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:fontFamily="@font/tajawal"
-                                android:text="@string/switch_local_vpn_fallback_desc"
+                                android:text="@string/switch_block_external_vpn_desc"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textSize="12sp" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
-                            android:id="@+id/switchLocalVpnFallback"
+                            android:id="@+id/switchBlockExternalVpn"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content" />
                     </LinearLayout>
 
-                    <!-- Inline Unaffiliated / Secondary Profile Warning -->
-                    <com.google.android.material.card.MaterialCardView
-                        android:id="@+id/layoutUnaffiliatedWarning"
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginVertical="10dp"
+                        android:background="?attr/colorOutlineVariant" />
+
+                    <!-- DNS Summary Row -->
+                    <LinearLayout
+                        android:id="@+id/layoutDnsSummaryRow"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:visibility="gone"
-                        app:cardBackgroundColor="@color/status_orange_bg"
-                        app:cardCornerRadius="12dp"
-                        app:cardElevation="0dp"
-                        app:strokeColor="@color/status_orange"
-                        app:strokeWidth="1dp">
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="48dp"
+                        android:orientation="horizontal"
+                        android:paddingVertical="4dp">
 
+                        <LinearLayout
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="12dp"
+                            android:layout_weight="1"
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="@font/tajawal"
+                                android:text="@string/web_dns_active_label"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/tvDnsActiveSummary"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:fontFamily="@font/tajawal"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="14sp"
+                                android:textStyle="bold"
+                                tools:text="@string/web_dns_summary_cloudflare" />
+
+                            <TextView
+                                android:id="@+id/tvDnsActiveSpeed"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:fontFamily="@font/tajawal"
+                                android:textColor="@color/status_green"
+                                android:textSize="12sp"
+                                tools:text="السرعة: الأسرع (موصى به)" />
+
+                            <TextView
+                                android:id="@+id/tvDnsActiveHost"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:fontFamily="monospace"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textDirection="ltr"
+                                android:textSize="12sp"
+                                tools:text="family.cloudflare-dns.com" />
+                        </LinearLayout>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnChangeDns"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:fontFamily="@font/tajawal"
+                            android:minHeight="48dp"
+                            android:text="@string/web_dns_btn_change"
+                            android:textSize="13sp"
+                            app:cornerRadius="12dp" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Inline Unaffiliated / Secondary Profile Warning (hidden unless detected) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/layoutUnaffiliatedWarning"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/status_orange_bg"
+                app:cardCornerRadius="14dp"
+                app:cardElevation="0dp"
+                app:strokeColor="@color/status_orange"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <ImageView
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_warning_amber" />
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/tajawal"
+                            android:text="@string/web_unaffiliated_inline_warning"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnResolveSecondaryProfile"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="end"
+                        android:layout_marginTop="4dp"
+                        android:fontFamily="@font/tajawal"
+                        android:minHeight="48dp"
+                        android:text="@string/btn_resolve_secondary_profile_now"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- 4. Collapsible Advanced Section -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/layoutAdvancedSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="12dp"
+                app:cardBackgroundColor="?attr/colorSurfaceContainer"
+                app:cardCornerRadius="18dp"
+                app:cardElevation="0dp"
+                app:strokeColor="?attr/colorOutlineVariant"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:id="@+id/headerAdvancedSettings"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="?attr/selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minHeight="52dp"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="12dp">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:fontFamily="@font/tajawal"
+                            android:text="@string/web_advanced_section_title"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <ImageView
+                            android:id="@+id/ivAdvancedArrow"
+                            android:layout_width="24dp"
+                            android:layout_height="24dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_expand_more"
+                            app:tint="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+
+                    <LinearLayout
+                        android:id="@+id/containerAdvancedContent"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingHorizontal="16dp"
+                        android:paddingBottom="16dp"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginBottom="10dp"
+                            android:background="?attr/colorOutlineVariant" />
+
+                        <!-- Switch: Local DNS VPN Fallback -->
                         <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical"
-                            android:padding="12dp">
+                            android:gravity="center_vertical"
+                            android:minHeight="48dp"
+                            android:orientation="horizontal"
+                            android:paddingVertical="4dp">
 
                             <LinearLayout
-                                android:layout_width="match_parent"
+                                android:layout_width="0dp"
                                 android:layout_height="wrap_content"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
+                                android:layout_marginEnd="12dp"
+                                android:layout_weight="1"
+                                android:orientation="vertical">
 
-                                <ImageView
-                                    android:layout_width="20dp"
-                                    android:layout_height="20dp"
-                                    android:contentDescription="@null"
-                                    android:src="@drawable/ic_warning_amber" />
+                                <LinearLayout
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:gravity="center_vertical"
+                                    android:orientation="horizontal">
+
+                                    <TextView
+                                        android:layout_width="0dp"
+                                        android:layout_height="wrap_content"
+                                        android:layout_weight="1"
+                                        android:fontFamily="@font/tajawal"
+                                        android:labelFor="@id/switchLocalVpnFallback"
+                                        android:text="@string/switch_local_vpn_fallback_title"
+                                        android:textColor="?attr/colorOnSurface"
+                                        android:textSize="14sp" />
+
+                                    <com.google.android.material.card.MaterialCardView
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:layout_marginStart="8dp"
+                                        app:cardBackgroundColor="?attr/colorSecondaryContainer"
+                                        app:cardCornerRadius="8dp"
+                                        app:cardElevation="0dp"
+                                        app:strokeWidth="0dp">
+
+                                        <TextView
+                                            android:layout_width="wrap_content"
+                                            android:layout_height="wrap_content"
+                                            android:fontFamily="@font/tajawal"
+                                            android:paddingHorizontal="8dp"
+                                            android:paddingVertical="2dp"
+                                            android:text="@string/web_badge_local_vpn"
+                                            android:textColor="?attr/colorOnSecondaryContainer"
+                                            android:textSize="10sp"
+                                            android:textStyle="bold" />
+                                    </com.google.android.material.card.MaterialCardView>
+                                </LinearLayout>
 
                                 <TextView
-                                    android:layout_width="0dp"
+                                    android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    android:layout_weight="1"
+                                    android:layout_marginTop="2dp"
                                     android:fontFamily="@font/tajawal"
-                                    android:text="@string/web_unaffiliated_inline_warning"
-                                    android:textColor="?attr/colorOnSurface"
+                                    android:text="@string/switch_local_vpn_fallback_desc"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
                                     android:textSize="12sp" />
                             </LinearLayout>
 
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnResolveSecondaryProfile"
-                                style="@style/Widget.Material3.Button.TextButton"
+                            <com.google.android.material.materialswitch.MaterialSwitch
+                                android:id="@+id/switchLocalVpnFallback"
                                 android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_gravity="end"
-                                android:layout_marginTop="4dp"
-                                android:fontFamily="@font/tajawal"
-                                android:minHeight="48dp"
-                                android:text="@string/btn_resolve_secondary_profile_now"
-                                android:textSize="12sp"
-                                android:textStyle="bold" />
+                                android:layout_height="wrap_content" />
                         </LinearLayout>
-                    </com.google.android.material.card.MaterialCardView>
+                    </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -984,12 +1078,27 @@
         app:strokeWidth="1dp">
 
         <LinearLayout
+            android:id="@+id/layoutSaveBar"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingHorizontal="16dp"
-            android:paddingTop="12dp"
+            android:paddingTop="10dp"
             android:paddingBottom="14dp">
+
+            <TextView
+                android:id="@+id/tvUnsavedChangesHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="6dp"
+                android:fontFamily="@font/tajawal"
+                android:gravity="center"
+                android:text="@string/web_unsaved_changes_hint"
+                android:textColor="@color/status_orange"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone"
+                tools:visibility="visible" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSaveWebFilterChanges"
@@ -998,7 +1107,7 @@
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/tajawal"
                 android:minHeight="52dp"
-                android:text="@string/btn_save_changes"
+                android:text="@string/web_filter_btn_save_apply"
                 android:textSize="15sp"
                 android:textStyle="bold"
                 app:cornerRadius="14dp" />

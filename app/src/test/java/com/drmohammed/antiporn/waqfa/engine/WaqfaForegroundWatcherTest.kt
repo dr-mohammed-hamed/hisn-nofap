@@ -114,4 +114,35 @@ class WaqfaForegroundWatcherTest {
         assertTrue(watcher.isScreenOn)
         assertEquals(1, testScheduler.postedRunnables.size)
     }
+
+    @Test
+    fun isPollLoopHealthy_reflectsRunningScreenAndStaleness_andEnsureRunningRecovers() {
+        val watcher = createWatcher()
+        assertFalse(watcher.isPollLoopHealthy())
+
+        watcher.start()
+        watcher.onScreenStateChanged(false)
+        assertTrue(watcher.isPollLoopHealthy())
+
+        watcher.onScreenStateChanged(true)
+        assertTrue(watcher.isPollLoopHealthy())
+
+        // Simulate a stalled poll loop
+        watcher.lastPollMonoMs = 1L
+        assertFalse(watcher.isPollLoopHealthy(maxStaleMs = 12_000L))
+
+        testScheduler.postedRunnables.clear()
+        watcher.ensureRunningAndSyncScreenState()
+        assertTrue(watcher.isPollLoopHealthy(maxStaleMs = 12_000L))
+        assertEquals(1, testScheduler.postedRunnables.size)
+    }
+
+    @Test
+    fun ensureRunningAndSyncScreenState_startsStoppedWatcher() {
+        val watcher = createWatcher()
+        assertFalse(watcher.isRunning)
+
+        watcher.ensureRunningAndSyncScreenState()
+        assertTrue(watcher.isRunning)
+    }
 }

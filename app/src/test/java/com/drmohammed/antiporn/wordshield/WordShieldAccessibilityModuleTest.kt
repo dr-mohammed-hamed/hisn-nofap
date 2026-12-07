@@ -31,6 +31,7 @@ class WordShieldAccessibilityModuleTest {
     private var fakeUrlBarText: String? = null
     private var scheduledDelayMs: Long? = null
     private var scheduledRunnable: Runnable? = null
+    private var scheduledCount: Int = 0
     private val triggeredPackages = mutableListOf<String>()
 
     @Before
@@ -81,6 +82,7 @@ class WordShieldAccessibilityModuleTest {
             trailingScheduler = { delayMs, runnable ->
                 scheduledDelayMs = delayMs
                 scheduledRunnable = runnable
+                scheduledCount++
             }
         ).apply {
             onPolicyUpdated(
@@ -322,6 +324,65 @@ class WordShieldAccessibilityModuleTest {
             alreadyBlockedByHigherPriority = false
         )
         assertEquals(ModuleDispatchResult.ACTION_TAKEN, result)
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun onEvent_rapidContinuousContentChanges_usesBoundedTrailingThrottleWithoutStarvation() {
+        val service = dummyService()
+        val module = createModule(serviceProvider = { service })
+        val event = allocateDummyEvent()
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeEditableFocus = true
+
+        // t=1_000L: first event consumes throttle slot
+        fakeExtractedText = "x"
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+        assertEquals(0, scheduledCount)
+
+        // t=1_050L: throttled -> schedules trailing check once
+        fakeClockMs = 1_050L
+        fakeExtractedText = "xn"
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+        assertEquals(1, scheduledCount)
+        assertEquals(180L, scheduledDelayMs)
+        val firstRunnable = scheduledRunnable
+
+        // t=1_100L & t=1_140L: rapid continuous typing within throttle window must NOT cancel/reschedule
+        fakeClockMs = 1_100L
+        fakeExtractedText = "xnx"
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+        fakeClockMs = 1_140L
+        fakeExtractedText = "xnxx"
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+        assertEquals(1, scheduledCount)
+
+        // Original timer fires at +180ms and catches the completed blocked word
+        fakeClockMs = 1_230L
+        firstRunnable?.run()
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun schedulePostWakeSafetyScan_catchesBlockedWordAfterPostWakeDelay() {
+        val service = dummyService()
+        val module = createModule(serviceProvider = { service })
+
+        // Immediately on wake-up, Omnibox is still empty/benign
+        fakeEditableFocus = false
+        fakeDeepBrowser = true
+        fakeUrlBarText = "https://google.com"
+        module.schedulePostWakeSafetyScan(service, "com.android.chrome")
+
+        assertTrue(triggeredPackages.isEmpty())
+        assertEquals(350L, scheduledDelayMs)
+        assertEquals(1, scheduledCount)
+
+        // User finishes typing/submitting blocked word during the 350ms binder connect window
+        fakeUrlBarText = "https://xnxx.com"
+        fakeClockMs = 1_350L
+        scheduledRunnable?.run()
+
         assertEquals(listOf("com.android.chrome"), triggeredPackages)
     }
 }

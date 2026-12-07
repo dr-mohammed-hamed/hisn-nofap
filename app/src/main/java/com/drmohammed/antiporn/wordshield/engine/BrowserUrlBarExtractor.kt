@@ -15,11 +15,18 @@ import java.nio.charset.StandardCharsets
  */
 object BrowserUrlBarExtractor {
 
-    private val URL_BAR_VIEW_ID_SUFFIXES = listOf(
+    @VisibleForTesting
+    internal val URL_BAR_VIEW_ID_SUFFIXES = listOf(
         "url_bar",
+        "search_box_text",
         "mozac_browser_toolbar_url_view",
         "location_bar_edit_text",
-        "omnibox_text_input"
+        "omnibox_text_input",
+        "omniboxTextInput",
+        "url_field",
+        "search_url_input",
+        "url_input",
+        "address_bar_edit"
     )
 
     fun extractUrlBarText(service: AccessibilityService, packageName: String): String? {

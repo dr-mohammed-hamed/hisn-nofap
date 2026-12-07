@@ -41,6 +41,8 @@ internal data class OnDemandDeps(
     var disable: ((Context) -> Boolean)? = null,
     var enable: ((Context) -> Boolean)? = null,
     var wakeWatcher: ((Context) -> Unit)? = null,
+    var watcherHealthy: ((Context) -> Boolean)? = null,
+    var ensureWatcherAlive: ((Context) -> Unit)? = null,
     var recorder: ((Context, String, Boolean, String?) -> Unit)? = null
 )
 
@@ -58,8 +60,7 @@ object OnDemandA11yController {
     @Volatile private var standbyDormantMem = false
     @Volatile private var bootCountMem = -1
     @Volatile private var lastObservedForegroundPkg: String? = null
-    @Volatile private var lastWakeTriggerPackage: String? = null
-    @Volatile private var lastWakeTriggerAtMs: Long = 0L
+    private val lastWakeTrigger = java.util.concurrent.atomic.AtomicReference<Pair<String, Long>?>(null)
     @Volatile private var standbyGeneration = 0L
     @Volatile private var pendingToken: Any? = null
     @Volatile private var cachedBootCount = -1
@@ -157,12 +158,38 @@ object OnDemandA11yController {
             clearStandbyState(c)
             return false
         }
+        deps.watcherHealthy?.let { return it(c) }
         return try {
-            WaqfaForegroundWatcher.getInstance(c).isRunning
+            val watcher = WaqfaForegroundWatcher.getInstance(c)
+            watcher.isRunning && watcher.isPollLoopHealthy()
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed checking OnDemand waker state")
             false
         }
+    }
+
+    /**
+     * Ensures the standby UsageStats waker is running and healthy without enabling Accessibility.
+     * Returns true if standby remains healthy, false if standby could not be maintained.
+     */
+    fun ensureStandbyWatcherAlive(context: Context): Boolean {
+        val c = app(context)
+        if (!isStandbyDormant(c)) return false
+        if (!isEligibleForOnDemand(c, policy(c))) {
+            clearStandbyState(c)
+            return false
+        }
+        try {
+            val override = deps.ensureWatcherAlive
+            if (override != null) {
+                override(c)
+            } else {
+                WaqfaForegroundWatcher.getInstance(c).ensureRunningAndSyncScreenState()
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed ensuring OnDemand standby watcher alive")
+        }
+        return isStandbyHealthy(c)
     }
 
     fun pruneStaleStandbyOnBoot(context: Context) {
@@ -220,10 +247,8 @@ object OnDemandA11yController {
     }
 
     fun consumeLastWakeTriggerPackage(): String? {
-        val pkg = lastWakeTriggerPackage ?: return null
-        val age = monotonicNowMs() - lastWakeTriggerAtMs
-        lastWakeTriggerPackage = null
-        lastWakeTriggerAtMs = 0L
+        val (pkg, atMs) = lastWakeTrigger.getAndSet(null) ?: return null
+        val age = monotonicNowMs() - atMs
         return if (age in 0L..WAKE_TRIGGER_TTL_MS) pkg else null
     }
 
@@ -334,6 +359,12 @@ object OnDemandA11yController {
             clearStandbyState(c)
             return
         }
+        val superseded = synchronized(standbyLock) { expectedGen != standbyGeneration }
+        if (superseded) {
+            clearStandbyState(c)
+            enable(c)
+            return
+        }
         wake(c)
         record(c, "ON_DEMAND_STANDBY_ENTER", true, "pkg=$fg")
     }
@@ -349,8 +380,7 @@ object OnDemandA11yController {
         if (!isStandbyDormant(c)) return
         val bundle = policy(c)
         if (!requiresAccessibilityForPackage(c, bundle, packageName)) return
-        lastWakeTriggerPackage = packageName
-        lastWakeTriggerAtMs = monotonicNowMs()
+        lastWakeTrigger.set(packageName to monotonicNowMs())
         val enabled = enable(c)
         if (!enabled) {
             // Keep the latch so a later usage event retries instead of stranding protection.
@@ -368,8 +398,7 @@ object OnDemandA11yController {
             standbyDormantMem = false
             bootCountMem = -1
             lastObservedForegroundPkg = null
-            lastWakeTriggerPackage = null
-            lastWakeTriggerAtMs = 0L
+            lastWakeTrigger.set(null)
             standbyGeneration++
             cachedBootCount = -1
             bootCountCheckedAtMs = 0L

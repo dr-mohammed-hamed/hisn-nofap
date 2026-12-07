@@ -32,6 +32,7 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
     private val blockedUrls = linkedSetOf<String>()
     private val allowedUrls = linkedSetOf<String>()
     private var isAllowedTab: Boolean = false
+    private var isWhitelistMode: Boolean = false
     private var searchQuery: String = ""
 
     private lateinit var adapter: WebsiteRulesAdapter
@@ -90,20 +91,32 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         if (savedInstanceState != null) {
             blockedUrls.addAll(savedInstanceState.getStringArrayList(STATE_BLOCKED_URLS).orEmpty())
             allowedUrls.addAll(savedInstanceState.getStringArrayList(STATE_ALLOWED_URLS).orEmpty())
-            isAllowedTab = savedInstanceState.getBoolean(STATE_IS_ALLOWED_TAB, false)
+            isWhitelistMode = savedInstanceState.getBoolean(STATE_IS_WHITELIST_MODE, false)
+            isAllowedTab = if (isWhitelistMode) {
+                savedInstanceState.getBoolean(STATE_IS_ALLOWED_TAB, false)
+            } else {
+                false
+            }
             searchQuery = savedInstanceState.getString(STATE_SEARCH_QUERY).orEmpty()
         } else {
             blockedUrls.addAll(arguments?.getStringArrayList(ARG_BLOCKED_URLS).orEmpty())
             allowedUrls.addAll(arguments?.getStringArrayList(ARG_ALLOWED_URLS).orEmpty())
-            isAllowedTab = arguments?.getBoolean(ARG_INITIAL_TAB_ALLOWED, false) ?: false
+            isWhitelistMode = arguments?.getBoolean(ARG_IS_WHITELIST_MODE, false) ?: false
+            isAllowedTab = if (isWhitelistMode) {
+                arguments?.getBoolean(ARG_INITIAL_TAB_ALLOWED, false) ?: false
+            } else {
+                false
+            }
             searchQuery = ""
         }
+        binding.btnTabAllowed.isVisible = isWhitelistMode
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putStringArrayList(STATE_BLOCKED_URLS, ArrayList(blockedUrls))
         outState.putStringArrayList(STATE_ALLOWED_URLS, ArrayList(allowedUrls))
+        outState.putBoolean(STATE_IS_WHITELIST_MODE, isWhitelistMode)
         outState.putBoolean(STATE_IS_ALLOWED_TAB, isAllowedTab)
         outState.putString(STATE_SEARCH_QUERY, searchQuery)
     }
@@ -124,6 +137,19 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
             showAddWebsiteDialog()
         }
 
+        binding.chipQuickXTwitter?.setOnClickListener {
+            addPresetDomains(listOf("x.com", "twitter.com"))
+        }
+        binding.chipQuickReddit?.setOnClickListener {
+            addPresetDomains(listOf("reddit.com"))
+        }
+        binding.chipQuickInstagram?.setOnClickListener {
+            addPresetDomains(listOf("instagram.com"))
+        }
+        binding.chipQuickFacebook?.setOnClickListener {
+            addPresetDomains(listOf("facebook.com", "m.facebook.com"))
+        }
+
         binding.btnDoneWebsites.setOnClickListener {
             parentFragmentManager.setFragmentResult(
                 REQUEST_KEY,
@@ -139,7 +165,20 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
     private fun refreshUi() {
         binding.btnTabBlocked.text = getString(R.string.tab_blocked_websites, blockedUrls.size)
         binding.btnTabAllowed.text = getString(R.string.tab_allowed_websites, allowedUrls.size)
+        binding.layoutQuickAddPresets?.isVisible = !isAllowedTab
+        binding.chipQuickXTwitter?.isEnabled = !listOf("x.com", "twitter.com").all { blockedUrls.contains(it) }
+        binding.chipQuickReddit?.isEnabled = !blockedUrls.contains("reddit.com")
+        binding.chipQuickInstagram?.isEnabled = !blockedUrls.contains("instagram.com")
+        binding.chipQuickFacebook?.isEnabled = !listOf("facebook.com", "m.facebook.com").all { blockedUrls.contains(it) }
         refreshList()
+    }
+
+    private fun addPresetDomains(domains: List<String>) {
+        val sanitized = domains.mapNotNull { BrowserUrlSanitizer.sanitize(it) }
+        if (sanitized.isEmpty()) return
+        blockedUrls.addAll(sanitized)
+        allowedUrls.removeAll(sanitized.toSet())
+        refreshUi()
     }
 
     private fun refreshList() {
@@ -234,22 +273,26 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_BLOCKED_URLS = "arg_blocked_urls"
         private const val ARG_ALLOWED_URLS = "arg_allowed_urls"
         private const val ARG_INITIAL_TAB_ALLOWED = "arg_initial_tab_allowed"
+        private const val ARG_IS_WHITELIST_MODE = "arg_is_whitelist_mode"
 
         private const val STATE_BLOCKED_URLS = "state_blocked_urls"
         private const val STATE_ALLOWED_URLS = "state_allowed_urls"
         private const val STATE_IS_ALLOWED_TAB = "state_is_allowed_tab"
+        private const val STATE_IS_WHITELIST_MODE = "state_is_whitelist_mode"
         private const val STATE_SEARCH_QUERY = "state_search_query"
 
         fun newInstance(
             blockedUrls: Set<String>,
             allowedUrls: Set<String>,
-            initialTabIsAllowed: Boolean = false
+            initialTabIsAllowed: Boolean = false,
+            isWhitelistMode: Boolean = initialTabIsAllowed
         ): WebsiteRulesBottomSheet {
             return WebsiteRulesBottomSheet().apply {
                 arguments = Bundle().apply {
                     putStringArrayList(ARG_BLOCKED_URLS, ArrayList(blockedUrls))
                     putStringArrayList(ARG_ALLOWED_URLS, ArrayList(allowedUrls))
                     putBoolean(ARG_INITIAL_TAB_ALLOWED, initialTabIsAllowed)
+                    putBoolean(ARG_IS_WHITELIST_MODE, isWhitelistMode)
                 }
             }
         }

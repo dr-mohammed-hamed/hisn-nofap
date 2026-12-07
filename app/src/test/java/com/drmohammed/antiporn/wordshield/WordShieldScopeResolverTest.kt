@@ -210,4 +210,16 @@ class WordShieldScopeResolverTest {
         assertEquals(listOf(YOUTUBE, "com.uninstalled.legacy.excluded"), updated.excludedPackages)
         assertFalse("com.reddit.frontpage" in updated.excludedPackages)
     }
+
+    @Test
+    fun knownBrowserPackages_includesHeyTapColorOsAndOppoBrowsers() {
+        val expected = listOf("com.heytap.browser", "com.coloros.browser", "com.oppo.browser")
+        expected.forEach { pkg ->
+            assertTrue("Expected $pkg in KNOWN_BROWSER_PACKAGES", pkg in WordShieldScopeResolver.KNOWN_BROWSER_PACKAGES)
+        }
+        val detected = WordShieldScopeResolver.detectBrowsersFromInventory(
+            expected.map { InstalledAppDto(packageName = it, appName = it, isBrowser = false) }
+        )
+        assertEquals(expected.toSet(), detected)
+    }
 }

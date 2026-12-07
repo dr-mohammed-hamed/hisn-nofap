@@ -22,6 +22,7 @@ import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
+import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +50,11 @@ class AdbPairingNotificationService : Service() {
     @Volatile
     private var isStopping = false
     @Volatile
+    private var hasForegroundStartFailed = false
+    @Volatile
     private var lastKnownConnectPortBeforeDestroy = 0
+    @Volatile
+    private var lastLoggedMdnsPorts: Pair<Int, Int>? = null
     private var mdnsDiscovery: AdbMdnsDiscovery? = null
     private var adbWifiObserver: ContentObserver? = null
 
@@ -57,28 +62,58 @@ class AdbPairingNotificationService : Service() {
         super.onCreate()
         isServiceDestroyed = false
         isStopping = false
+        hasForegroundStartFailed = false
         lastKnownConnectPortBeforeDestroy = 0
         activeInstance = WeakReference(this)
         AdbPairingNotificationFactory.createNotificationChannels(this)
         registerAdbWifiObserver()
         try {
-            val initialNotification = AdbPairingNotificationFactory.buildGuideNotification(this, isWirelessAdbEnabled())
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(NOTIFICATION_ID, initialNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-            } else {
-                startForeground(NOTIFICATION_ID, initialNotification)
-            }
+            val wirelessAdb = isWirelessAdbEnabled()
+            promoteToForeground(wirelessAdb)
+            BlackBoxRecorder.recordPairing(
+                context = this,
+                action = "PAIRING_SVC_STARTED",
+                isSuccess = true,
+                details = "sdk=${Build.VERSION.SDK_INT}, wirelessAdb=$wirelessAdb"
+            )
         } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed to promote service to foreground in onCreate")
+            Timber.tag(TAG).e(e, "Failed to promote service to foreground in onCreate; stopping self")
+            BlackBoxRecorder.recordPairing(
+                context = this,
+                action = "PAIRING_SVC_FGS_FAIL",
+                isSuccess = false,
+                error = "${e.javaClass.simpleName}: ${e.message?.take(120) ?: "unknown"}",
+                details = "sdk=${Build.VERSION.SDK_INT}"
+            )
+            hasForegroundStartFailed = true
+            stopSelf()
+            return
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_STOP_SERVICE -> {
-                stopForegroundAndSelf()
+        if (hasForegroundStartFailed) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+        val action = intent?.action
+        if (action == ACTION_STOP_SERVICE) {
+            stopForegroundAndSelf()
+            return START_NOT_STICKY
+        }
+        if (isStopping) {
+            try {
+                promoteToForeground(isWirelessAdbEnabled())
+                isStopping = false
+                if (adbWifiObserver == null) registerAdbWifiObserver()
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Failed to re-promote service to foreground in onStartCommand; stopping self")
+                hasForegroundStartFailed = true
+                stopSelf(startId)
                 return START_NOT_STICKY
             }
+        }
+        when (action) {
             ACTION_REFRESH_ACK_STATE -> {
                 promptState.refreshPromptPorts(DeviceOwnerPromoter.isPromotionActive)?.let { (pairPort, connPort) ->
                     AdbPairingOutcomeDispatcher.notifyPairingPrompt(this, pairPort, connPort)
@@ -198,6 +233,7 @@ class AdbPairingNotificationService : Service() {
             val uri = Settings.Global.getUriFor("adb_wifi_enabled")
             val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
+                    if (isStopping || isServiceDestroyed) return
                     val isEnabled = isWirelessAdbEnabled()
                     Timber.tag(TAG).i("Observed adb_wifi_enabled change: $isEnabled")
                     AdbPairingOutcomeDispatcher.notifyGuideStatus(this@AdbPairingNotificationService, isEnabled)
@@ -262,15 +298,52 @@ class AdbPairingNotificationService : Service() {
         }
     }
 
-    private fun syncCompanionPortsFromState(): Pair<Int, Int> = synchronized(companionSyncLock) {
-        val ports = promptState.currentPorts()
-        capturedPairingPort = ports.first
-        capturedConnectPort = ports.second
-        ports
+    private fun syncCompanionPortsFromState(): Pair<Int, Int> {
+        var newlyDiscoveredPorts: Pair<Int, Int>? = null
+        val ports = synchronized(companionSyncLock) {
+            val current = promptState.currentPorts()
+            capturedPairingPort = current.first
+            capturedConnectPort = current.second
+            if ((current.first > 0 || current.second > 0) && current != lastLoggedMdnsPorts) {
+                lastLoggedMdnsPorts = current
+                newlyDiscoveredPorts = current
+            }
+            current
+        }
+        newlyDiscoveredPorts?.let { discovered ->
+            BlackBoxRecorder.recordPairing(
+                context = this,
+                action = "MDNS_PORTS_DISCOVERED",
+                isSuccess = true,
+                details = "pairPort=${discovered.first}, connPort=${discovered.second}"
+            )
+        }
+        return ports
+    }
+
+    private fun promoteToForeground(wirelessAdb: Boolean) {
+        val notification = AdbPairingNotificationFactory.buildGuideNotification(this, wirelessAdb)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun unregisterAdbWifiObserver() {
+        adbWifiObserver?.let {
+            try {
+                contentResolver.unregisterContentObserver(it)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Error unregistering adbWifiObserver")
+            }
+            adbWifiObserver = null
+        }
     }
 
     private fun stopForegroundAndSelf() {
         isStopping = true
+        unregisterAdbWifiObserver()
         try {
             AdbPairingOutcomeDispatcher.cancelPairingPromptNotification(this)
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -288,12 +361,7 @@ class AdbPairingNotificationService : Service() {
         mainHandler.removeCallbacksAndMessages(null)
         if (activeInstance?.get() === this) activeInstance = null
         serviceJob.cancel()
-        adbWifiObserver?.let {
-            try { contentResolver.unregisterContentObserver(it) } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Error unregistering adbWifiObserver on destroy")
-            }
-            adbWifiObserver = null
-        }
+        unregisterAdbWifiObserver()
         mdnsDiscovery?.stopDiscovery()
         mdnsDiscovery = null
         promptState.reset()

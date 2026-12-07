@@ -76,6 +76,9 @@ class WordShieldAccessibilityModule internal constructor(
     private val matcherBuildLock = Any()
     private val trailingLock = Any()
     private var pendingTrailingRunnable: Runnable? = null
+    private var pendingTrailingPackage: String? = null
+    private val postWakeLock = Any()
+    private var pendingPostWakeRunnable: Runnable? = null
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
     private val contentThrottle = AccessibilityThrottle(clockMs)
     private val triggerThrottle = AccessibilityThrottle(clockMs)
@@ -127,6 +130,7 @@ class WordShieldAccessibilityModule internal constructor(
 
     override fun onServiceDisconnected() {
         cancelPendingTrailingCheck()
+        cancelPendingPostWakeScan()
         currentForegroundPackage = null
         lastTypedPackage = null
         lastTypedText = ""
@@ -272,12 +276,18 @@ class WordShieldAccessibilityModule internal constructor(
         else ModuleDispatchResult.OBSERVED
     }
 
+    /**
+     * Schedules a bounded trailing check for [pkg]. Unlike a pure debounce, this keeps any
+     * already-pending timer for the same [pkg] so continuous rapid typing cannot starve checks.
+     * If [pkg] changed, the previous timer is replaced.
+     */
     private fun scheduleTrailingCheck(service: AccessibilityService, pkg: String) {
         val runnable = object : Runnable {
             override fun run() {
                 synchronized(trailingLock) {
                     if (pendingTrailingRunnable !== this) return
                     pendingTrailingRunnable = null
+                    pendingTrailingPackage = null
                 }
                 if (activeServiceProvider() === service && currentForegroundPackage == pkg) {
                     evaluateCurrentState(service, null, pkg, allowUrlBar = true)
@@ -285,10 +295,49 @@ class WordShieldAccessibilityModule internal constructor(
             }
         }
         synchronized(trailingLock) {
+            if (pendingTrailingRunnable != null && pendingTrailingPackage == pkg) {
+                return
+            }
             clearPendingRunnableLocked()
+            pendingTrailingPackage = pkg
             pendingTrailingRunnable = runnable
             if (trailingScheduler != null) trailingScheduler.invoke(TRAILING_CHECK_DELAY_MS, runnable)
             else mainHandler.postDelayed(runnable, TRAILING_CHECK_DELAY_MS)
+        }
+    }
+
+    /**
+     * Immediately evaluates [pkg] after an OnDemand wake-up and schedules a one-shot delayed
+     * safety scan at [POST_WAKE_SAFETY_DELAY_MS] to catch text typed or submitted into the
+     * Omnibox/search box during the Android binder connect window.
+     */
+    fun schedulePostWakeSafetyScan(service: AccessibilityService, pkg: String) {
+        if (pkg.isBlank()) return
+        val snapshot = state
+        if (!snapshot.config.isEffectivelyActive() ||
+            !WordShieldScopeResolver.isPackageTargeted(service.applicationContext, snapshot.config, pkg)
+        ) return
+        if (currentForegroundPackage == null) {
+            currentForegroundPackage = pkg
+        }
+        evaluateCurrentState(service, null, pkg, allowUrlBar = true)
+
+        val runnable = object : Runnable {
+            override fun run() {
+                synchronized(postWakeLock) {
+                    if (pendingPostWakeRunnable !== this) return
+                    pendingPostWakeRunnable = null
+                }
+                if (activeServiceProvider() === service && currentForegroundPackage == pkg) {
+                    evaluateCurrentState(service, null, pkg, allowUrlBar = true)
+                }
+            }
+        }
+        synchronized(postWakeLock) {
+            clearPendingPostWakeLocked()
+            pendingPostWakeRunnable = runnable
+            if (trailingScheduler != null) trailingScheduler.invoke(POST_WAKE_SAFETY_DELAY_MS, runnable)
+            else mainHandler.postDelayed(runnable, POST_WAKE_SAFETY_DELAY_MS)
         }
     }
 
@@ -300,6 +349,18 @@ class WordShieldAccessibilityModule internal constructor(
         pendingTrailingRunnable?.let { previous ->
             if (trailingScheduler == null) mainHandler.removeCallbacks(previous)
             pendingTrailingRunnable = null
+        }
+        pendingTrailingPackage = null
+    }
+
+    private fun cancelPendingPostWakeScan() {
+        synchronized(postWakeLock) { clearPendingPostWakeLocked() }
+    }
+
+    private fun clearPendingPostWakeLocked() {
+        pendingPostWakeRunnable?.let { previous ->
+            if (trailingScheduler == null) mainHandler.removeCallbacks(previous)
+            pendingPostWakeRunnable = null
         }
     }
 
@@ -321,6 +382,7 @@ class WordShieldAccessibilityModule internal constructor(
         private const val HISN_PACKAGE = "com.drmohammed.antiporn"
         internal const val CONTENT_THROTTLE_MS = 150L
         internal const val TRAILING_CHECK_DELAY_MS = 180L
+        internal const val POST_WAKE_SAFETY_DELAY_MS = 350L
         internal const val URL_BAR_THROTTLE_MS = 300L
         internal const val POST_TRIGGER_COOLDOWN_MS = 500L
 

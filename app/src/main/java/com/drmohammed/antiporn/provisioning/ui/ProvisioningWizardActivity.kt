@@ -32,6 +32,7 @@ import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoverySto
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningWifiWatcher
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
+import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import kotlinx.coroutines.Job
@@ -149,6 +150,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             }
         }
         if (savedInstanceState == null) {
+            BlackBoxRecorder.recordPairing(
+                context = this,
+                action = "WIZARD_OPENED",
+                isSuccess = true,
+                details = "sdk=${Build.VERSION.SDK_INT}, samsung=${OemProvisioningHelper.isSamsung()}, conflictProfile=${OemProvisioningHelper.hasConflictingProfile(this)}, devOpts=${isDevOptionsEnabled()}"
+            )
             if (intent?.getBooleanExtra(EXTRA_REQUIRE_DANGER_ACK, false) == true) {
                 intent?.removeExtra(EXTRA_REQUIRE_DANGER_ACK)
                 ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_NONE) {}
@@ -318,6 +325,13 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun executePairingAndPromotion(code: String) {
+        val state = viewModel.uiState.value
+        BlackBoxRecorder.recordPairing(
+            context = this,
+            action = "PAIR_SUBMITTED",
+            isSuccess = true,
+            details = "codeLen=${code.length}, pairPort=${state.effectivePairingPort()}, connPort=${state.effectiveConnectPort()}"
+        )
         viewModel.startPairingAndPromotion(code)
     }
 
@@ -450,6 +464,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             return
         }
         if (isFinishing || isDestroyed) return
+        BlackBoxRecorder.recordPairing(
+            context = this,
+            action = "DANGER_DIALOG_SHOWN",
+            isSuccess = true,
+            details = "action=$actionType, conflictProfile=${OemProvisioningHelper.hasConflictingProfile(this)}"
+        )
         supportFragmentManager.showSafely(DangerPrivateSpaceDialogFragment.TAG) {
             DangerPrivateSpaceDialogFragment.newInstance(actionType, pairingCode)
         }

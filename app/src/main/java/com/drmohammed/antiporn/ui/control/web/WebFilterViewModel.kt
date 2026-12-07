@@ -39,6 +39,7 @@ sealed class WebFilterUiEvent {
     data object InvalidDnsHostFormat : WebFilterUiEvent()
     data class CapabilityBlocked(val capability: WebFilterCapabilityResult) : WebFilterUiEvent()
     data object EmptyWhitelistError : WebFilterUiEvent()
+    data object OpenAllowedRulesForStudyMode : WebFilterUiEvent()
 }
 
 /**
@@ -152,6 +153,7 @@ class WebFilterViewModel(
                 isLocalVpnFallbackEnabled = state.getBoolean(STATE_LOCAL_VPN_FALLBACK, current.isLocalVpnFallbackEnabled),
                 isBlockExternalVpn = state.getBoolean(STATE_BLOCK_EXTERNAL_VPN, current.isBlockExternalVpn),
                 isWhitelistOnlyMode = state.getBoolean(STATE_WHITELIST_ONLY, current.isWhitelistOnlyMode),
+                isAdvancedExpanded = state.getBoolean(STATE_ADVANCED_EXPANDED, current.isAdvancedExpanded),
                 blockedUrls = restoredBlocked,
                 allowedUrls = restoredAllowed,
                 validatedCustomHosts = restoredValidated
@@ -175,6 +177,7 @@ class WebFilterViewModel(
         outState.putBoolean(STATE_LOCAL_VPN_FALLBACK, state.isLocalVpnFallbackEnabled)
         outState.putBoolean(STATE_BLOCK_EXTERNAL_VPN, state.isBlockExternalVpn)
         outState.putBoolean(STATE_WHITELIST_ONLY, state.isWhitelistOnlyMode)
+        outState.putBoolean(STATE_ADVANCED_EXPANDED, state.isAdvancedExpanded)
         outState.putStringArrayList(STATE_BLOCKED_URLS, ArrayList(state.blockedUrls))
         outState.putStringArrayList(STATE_ALLOWED_URLS, ArrayList(state.allowedUrls))
         outState.putStringArrayList(STATE_VALIDATED_HOSTS, ArrayList(state.validatedCustomHosts))
@@ -215,8 +218,16 @@ class WebFilterViewModel(
         _uiState.update { it.copy(isYouTubeRestricted = enabled) }
     }
 
-    fun setWhitelistOnlyMode(enabled: Boolean) {
+    fun setWhitelistOnlyMode(enabled: Boolean, promptIfEmpty: Boolean = false) {
+        val wasWhitelist = _uiState.value.isWhitelistOnlyMode
         _uiState.update { it.copy(isWhitelistOnlyMode = enabled) }
+        if (promptIfEmpty && enabled && !wasWhitelist && _uiState.value.allowedUrls.isEmpty()) {
+            _events.trySend(WebFilterUiEvent.OpenAllowedRulesForStudyMode)
+        }
+    }
+
+    fun toggleAdvancedExpanded() {
+        _uiState.update { it.copy(isAdvancedExpanded = !it.isAdvancedExpanded) }
     }
 
     fun setFullSystemFiltering(enabled: Boolean) {
@@ -316,7 +327,13 @@ class WebFilterViewModel(
                 }
 
                 if (pushedPolicy != null) {
-                    _uiState.update { it.copy(isSaving = false, initialPolicy = pushedPolicy) }
+                    _uiState.update {
+                        it.copy(
+                            isSaving = false,
+                            initialPolicy = pushedPolicy,
+                            isLocalVpnFallbackEnabled = pushedPolicy.isLocalVpnFallbackEnabled
+                        )
+                    }
                     _events.send(WebFilterUiEvent.SaveSuccess(pushedPolicy.toJson()))
                 } else {
                     _uiState.update { it.copy(isSaving = false) }
@@ -413,6 +430,7 @@ class WebFilterViewModel(
         private const val STATE_LOCAL_VPN_FALLBACK = "vm_state_local_vpn_fallback"
         private const val STATE_BLOCK_EXTERNAL_VPN = "vm_state_block_external_vpn"
         private const val STATE_WHITELIST_ONLY = "vm_state_whitelist_only"
+        private const val STATE_ADVANCED_EXPANDED = "vm_state_advanced_expanded"
         private const val STATE_BLOCKED_URLS = "vm_state_blocked_urls"
         private const val STATE_ALLOWED_URLS = "vm_state_allowed_urls"
         private const val STATE_VALIDATED_HOSTS = "vm_state_validated_hosts"

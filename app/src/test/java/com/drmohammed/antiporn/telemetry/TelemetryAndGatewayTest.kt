@@ -686,6 +686,10 @@ class TelemetryAndGatewayTest {
         assertEquals("UNKNOWN", defaults.watchdogFallbackChannelStatus)
         assertEquals("UNKNOWN", defaults.vpnProtectionChannelStatus)
         assertTrue(defaults.recentProcessExitReasons.isEmpty())
+        assertEquals(0L, defaults.firstInstallTimeMs)
+        assertEquals(0L, defaults.lastUpdateTimeMs)
+        assertEquals(-1L, defaults.processUptimeMs)
+        assertTrue(defaults.detailedProcessExits.isEmpty())
 
         val explicit = defaults.copy(
             areNotificationsEnabled = true,

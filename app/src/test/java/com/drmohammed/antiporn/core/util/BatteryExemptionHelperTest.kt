@@ -170,4 +170,41 @@ class BatteryExemptionHelperTest {
         assertFalse(BatteryExemptionHelper.isAggressiveOemRom("samsung"))
         assertFalse(BatteryExemptionHelper.isAggressiveOemRom(""))
     }
+
+    @Test
+    fun isColorOsFamily_identifiesOppoRealmeOnePlusOnly() {
+        assertTrue(BatteryExemptionHelper.isColorOsFamily("OPPO"))
+        assertTrue(BatteryExemptionHelper.isColorOsFamily("  realme "))
+        assertTrue(BatteryExemptionHelper.isColorOsFamily("OnePlus"))
+        assertFalse(BatteryExemptionHelper.isColorOsFamily("Xiaomi"))
+        assertFalse(BatteryExemptionHelper.isColorOsFamily("Google"))
+        assertFalse(BatteryExemptionHelper.isColorOsFamily("samsung"))
+        assertFalse(BatteryExemptionHelper.isColorOsFamily(""))
+    }
+
+    @Test
+    fun shouldShowColorOsOStopGuidance_requiresColorOsAndOStopAndNotDismissed() {
+        BatteryExemptionHelper.manufacturerOverride = "realme"
+        BatteryExemptionHelper.recentOStopExitOverride = { true }
+        assertTrue(BatteryExemptionHelper.shouldShowColorOsOStopGuidance(fakeAppContext))
+
+        BatteryExemptionHelper.recentOStopExitOverride = { false }
+        assertFalse(BatteryExemptionHelper.shouldShowColorOsOStopGuidance(fakeAppContext))
+
+        BatteryExemptionHelper.recentOStopExitOverride = { true }
+        BatteryExemptionHelper.manufacturerOverride = "Xiaomi"
+        assertFalse(BatteryExemptionHelper.shouldShowColorOsOStopGuidance(fakeAppContext))
+
+        BatteryExemptionHelper.manufacturerOverride = "OnePlus"
+        assertTrue(BatteryExemptionHelper.shouldShowColorOsOStopGuidance(fakeAppContext))
+
+        BatteryExemptionHelper.markColorOsOStopGuidanceDismissed(fakeAppContext)
+        assertFalse(BatteryExemptionHelper.shouldShowColorOsOStopGuidance(fakeAppContext))
+    }
+
+    @Test
+    fun hasRecentOStopExit_returnsFalseBelowApi30() {
+        BatteryExemptionHelper.sdkIntOverride = Build.VERSION_CODES.Q
+        assertFalse(BatteryExemptionHelper.hasRecentOStopExit(fakeAppContext))
+    }
 }

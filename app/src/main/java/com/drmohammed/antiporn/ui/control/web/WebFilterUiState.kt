@@ -48,6 +48,7 @@ data class WebFilterUiState(
     val isUnaffiliatedBlocked: Boolean = false,
     val canWriteSecureSettings: Boolean = false,
     val isSaving: Boolean = false,
+    val isAdvancedExpanded: Boolean = false,
     val validatedCustomHosts: Set<String> = emptySet()
 ) {
 
@@ -88,6 +89,12 @@ data class WebFilterUiState(
             DnsPreset.CUSTOM -> AdBlockDnsHint.POSSIBLE_CUSTOM_DNS
             DnsPreset.CLOUDFLARE -> AdBlockDnsHint.NONE
         }
+
+    val isAdsHandledNativelyByDns: Boolean
+        get() = selectedDnsPreset == DnsPreset.ADGUARD || selectedDnsPreset == DnsPreset.CONTROLD
+
+    val showFullFilterUpsellHint: Boolean
+        get() = !isWhitelistOnlyMode && blockedUrls.isNotEmpty() && !isFullSystemFiltering
 
     val showWhitelistFullSystemWarning: Boolean
         get() = isWhitelistOnlyMode && isFullSystemFiltering

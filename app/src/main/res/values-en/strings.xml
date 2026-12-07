@@ -1405,23 +1405,27 @@
     <string name="notif_ward_remote_teardown_completed_msg">Your guardian removed Device Owner permissions and lifted all restrictions from your phone. You may now safely uninstall the app if desired.</string>
 
     <!-- Hierarchical Clarity Web Filter & BottomSheets -->
-    <string name="web_engine_status_light_title">Light Mode (Private DNS)</string>
-    <string name="web_engine_status_light_desc">Zero battery drain • Protected via Private DNS &amp; browsers</string>
-    <string name="web_engine_status_vpn_title">Local Filtering Active (Local VPN)</string>
+    <string name="web_engine_status_light_title">Core Protection Active</string>
+    <string name="web_engine_status_light_desc">Battery-friendly • Blocks adult content &amp; secures browsers automatically</string>
+    <string name="web_engine_status_vpn_title">Full Protection Active</string>
+    <string name="web_engine_status_vpn_desc">Applies your rules across all device apps and in-app links</string>
     <string name="web_engine_status_vpn_reason_full">Covers entire device • Reason: Full-system filtering</string>
     <string name="web_engine_status_vpn_reason_ads">Covers entire device • Reason: Ad blocking</string>
     <string name="web_engine_status_vpn_reason_both">Covers entire device • Reason: Full-system &amp; ad blocking</string>
 
-    <string name="web_card_network_title">Network &amp; DNS Security</string>
-    <string name="web_dns_active_label">Encrypted DNS Server</string>
+    <string name="web_card_network_title">Network &amp; Ads</string>
+    <string name="web_dns_active_label">Encrypted Protection Server</string>
     <string name="web_dns_btn_change">Change</string>
     <string name="web_dns_summary_cloudflare">Cloudflare Family • Adult + YouTube</string>
     <string name="web_dns_summary_controld">Control D • Adult + Ads + YouTube</string>
     <string name="web_dns_summary_adguard">AdGuard Family • Adult + Ads</string>
     <string name="web_dns_summary_custom_format">%1$s • Custom</string>
+    <string name="web_dns_speed_short_cloudflare">Fastest (Recommended)</string>
+    <string name="web_dns_speed_short_adguard">Medium</string>
+    <string name="web_dns_speed_short_controld">Slightly slower</string>
     <string name="switch_block_external_vpn_desc">Prevents external VPN apps from bypassing Hisn protection</string>
 
-    <string name="web_card_content_title">Browsing &amp; Content Rules</string>
+    <string name="web_card_content_title">Websites &amp; Browsing</string>
     <string name="switch_block_incognito_desc">Disables private browsing in supported browsers</string>
     <string name="switch_block_telegram_web_desc">Blocks Telegram Web access in browsers and web links</string>
     <string name="switch_youtube_restricted_desc">Filters mature content and restricted comments</string>
@@ -1430,15 +1434,22 @@
     <string name="web_sites_mode_blocklist">Block Specific Sites</string>
     <string name="web_sites_mode_whitelist">Study Mode: Allowed Only</string>
     <string name="web_sites_summary_format">%1$d blocked • %2$d allowed</string>
+    <string name="web_sites_summary_blocked_only">%1$d blocked sites</string>
+    <string name="web_sites_summary_allowed_only">%1$d allowed sites</string>
+    <string name="web_sites_full_filter_upsell_hint">Blocking currently applies to browsers only — enable "Apply rules to all apps" to block inside in-app links too.</string>
     <string name="web_sites_btn_manage">Manage List</string>
     <string name="web_whitelist_inline_warning">Study Mode with full-system VPN may block background apps. Disabling full-system filtering is recommended.</string>
     <string name="web_whitelist_btn_disable_full">Disable System Filter</string>
 
     <string name="web_card_vpn_expand_title">Extend Protection Beyond Browsers</string>
-    <string name="web_badge_local_vpn">Local VPN</string>
-    <string name="switch_full_system_filter_title">Apply Rules Across Entire Device</string>
+    <string name="web_badge_local_vpn">Internal Filter</string>
+    <string name="web_badge_via_dns">Via DNS</string>
+    <string name="switch_full_system_filter_title">Apply rules to all apps</string>
     <string name="switch_full_system_filter_desc">Enforces site lists, Telegram Web, and YouTube Restricted across all apps</string>
     <string name="switch_block_ads_desc">Blocks ads and trackers via on-device local DNS filter</string>
+    <string name="web_advanced_section_title">Advanced Settings &amp; Network Compatibility</string>
+    <string name="web_unsaved_changes_hint">You have unsaved changes</string>
+    <string name="web_filter_btn_save_apply">Save &amp; Apply Changes</string>
     <string name="switch_local_vpn_fallback_title">Local DNS VPN Backup Engine</string>
     <string name="switch_local_vpn_fallback_desc">Stays off while Private DNS works, activates silently only when all Private DNS servers fail (useful on OPPO/Realme), and restores automatically when recovered</string>
     <string name="notif_dns_fallback_consent_title">Action needed to resolve Private DNS issue</string>
@@ -1454,16 +1465,24 @@
 
     <string name="web_trust_footer_text">Always active in supported browsers (Chrome, Brave, Edge, Samsung, Vivaldi): SafeSearch, SafeSites, Guest Mode lock, and browser DNS lock.</string>
 
-    <string name="dns_picker_title">Select Encrypted DNS Server</string>
-    <string name="dns_picker_desc">Choose a filtering DNS provider for Private DNS protection</string>
+    <string name="dns_picker_title">Select Encrypted Protection Server</string>
+    <string name="dns_picker_desc">Choose a filtering DNS provider for network protection</string>
     <string name="dns_preset_custom_title">Custom DoT Server</string>
-    <string name="dns_picker_btn_confirm">Confirm Server</string>
+    <string name="dns_speed_cloudflare">Speed: Fastest (Recommended)</string>
+    <string name="dns_speed_adguard">Speed: Medium</string>
+    <string name="dns_speed_controld">Speed: Slightly slower</string>
+    <string name="dns_picker_btn_confirm">Select</string>
     <string name="dns_picker_validating">Validating DNS server...</string>
 
     <string name="website_rules_title">Manage Website Rules</string>
     <string name="website_rules_desc">Add or remove blocked and allowed websites</string>
     <string name="website_rules_search_hint">Search websites...</string>
-    <string name="website_rules_btn_done">Done</string>
+    <string name="website_rules_btn_done">Select</string>
+    <string name="website_quick_add_title">Quick add:</string>
+    <string name="website_preset_x_twitter">X / Twitter</string>
+    <string name="website_preset_reddit">Reddit</string>
+    <string name="website_preset_instagram">Instagram Web</string>
+    <string name="website_preset_facebook">Facebook Web</string>
 
     <!-- Smart ADB Secondary-User Detection & Explicit-Consent Cleanup -->
     <string name="provisioning_blocking_dialog_title">Activation Paused to Protect Your Data</string>
@@ -1914,4 +1933,10 @@
     <string name="btn_diagnose_ksp">Diagnose KSP (Show Results Window)</string>
     <string name="toast_ksp_debug_pushed">KSP debug mode enabled. Open Knox Service Plugin, tap Apply latest policies, and capture Configuration results.</string>
     <string name="toast_ksp_debug_push_failed">Failed to push diagnostic policy to Knox Service Plugin. Verify Device Owner status.</string>
+
+    <!-- ColorOS / realme o-stop Battery Guidance -->
+    <string name="coloros_ostop_dialog_title">Important Protection Notice</string>
+    <string name="coloros_ostop_dialog_message">Your system (ColorOS / realme) stopped Hisn in the background (o-stop), which may interrupt protection in the morning.\n\nTo keep protection running reliably:\n1. Exempt the app from battery optimization.\n2. Lock Hisn in the Recent Apps screen (Recents) and allow background activity.</string>
+    <string name="coloros_ostop_btn_exempt_battery">Exempt Battery Optimization</string>
+    <string name="coloros_ostop_btn_dismiss">Got It (Don\'t Show Again)</string>
 </resources>

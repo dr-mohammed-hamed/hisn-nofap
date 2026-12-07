@@ -232,13 +232,23 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         switchBlockIncognito.setOnCheckedChangeListener { _, c -> if (!isProgrammaticUiUpdate) viewModel.setIncognitoBlocked(c) }
         switchBlockTelegramWeb.setOnCheckedChangeListener { _, c -> if (!isProgrammaticUiUpdate) viewModel.setTelegramWebBlocked(c) }
         switchYouTubeRestricted.setOnCheckedChangeListener { _, c -> if (!isProgrammaticUiUpdate) viewModel.setYouTubeRestricted(c) }
-        toggleGroupSiteMode.addOnButtonCheckedListener { _, id, c -> if (!isProgrammaticUiUpdate && c) viewModel.setWhitelistOnlyMode(id == R.id.btnModeWhitelist) }
+        toggleGroupSiteMode.addOnButtonCheckedListener { _, id, c ->
+            if (!isProgrammaticUiUpdate && c) {
+                viewModel.setWhitelistOnlyMode(id == R.id.btnModeWhitelist, promptIfEmpty = true)
+            }
+        }
         btnManageWebsites.setOnClickListener {
             supportFragmentManager.showSafely(WebsiteRulesBottomSheet.TAG) {
                 val s = viewModel.uiState.value
-                WebsiteRulesBottomSheet.newInstance(s.blockedUrls, s.allowedUrls, s.isWhitelistOnlyMode)
+                WebsiteRulesBottomSheet.newInstance(
+                    blockedUrls = s.blockedUrls,
+                    allowedUrls = s.allowedUrls,
+                    initialTabIsAllowed = s.isWhitelistOnlyMode,
+                    isWhitelistMode = s.isWhitelistOnlyMode
+                )
             }
         }
+        headerAdvancedSettings.setOnClickListener { viewModel.toggleAdvancedExpanded() }
         btnDisableFullSystemFromWarning.setOnClickListener { viewModel.setFullSystemFiltering(false) }
         switchFullSystemFilter.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUiUpdate) return@setOnCheckedChangeListener
@@ -308,7 +318,31 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             DnsPreset.CUSTOM -> getString(R.string.web_dns_summary_custom_format, state.dnsHost)
         }
         tvDnsActiveHost.text = state.dnsHost.ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
+        when (state.selectedDnsPreset) {
+            DnsPreset.CLOUDFLARE -> {
+                tvDnsActiveSpeed.visibility = View.VISIBLE
+                tvDnsActiveSpeed.setText(R.string.dns_speed_cloudflare)
+                tvDnsActiveSpeed.setTextColor(getColor(R.color.status_green))
+            }
+            DnsPreset.ADGUARD -> {
+                tvDnsActiveSpeed.visibility = View.VISIBLE
+                tvDnsActiveSpeed.setText(R.string.dns_speed_adguard)
+                tvDnsActiveSpeed.setTextColor(
+                    MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurfaceVariant)
+                )
+            }
+            DnsPreset.CONTROLD -> {
+                tvDnsActiveSpeed.visibility = View.VISIBLE
+                tvDnsActiveSpeed.setText(R.string.dns_speed_controld)
+                tvDnsActiveSpeed.setTextColor(getColor(R.color.status_orange))
+            }
+            DnsPreset.CUSTOM -> {
+                tvDnsActiveSpeed.visibility = View.GONE
+            }
+        }
+
         val scopeRes = if (state.isFullSystemFiltering) R.string.web_scope_badge_all_device else R.string.web_scope_badge_browsers
+        tvWebsiteRulesScopeBadge.setText(scopeRes)
         tvBadgeTelegramScope.setText(scopeRes)
         tvBadgeYouTubeScope.setText(scopeRes)
 
@@ -323,14 +357,33 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         toggleGroupSiteMode.check(if (state.isWhitelistOnlyMode) R.id.btnModeWhitelist else R.id.btnModeBlocklist)
         isProgrammaticUiUpdate = false
 
-        tvWebsitesSummary.text = getString(R.string.web_sites_summary_format, state.blockedUrls.size, state.allowedUrls.size)
+        tvWebsitesSummary.text = if (state.isWhitelistOnlyMode) {
+            getString(R.string.web_sites_summary_allowed_only, state.allowedUrls.size)
+        } else {
+            getString(R.string.web_sites_summary_blocked_only, state.blockedUrls.size)
+        }
+        tvWebsiteRulesFullFilterHint.visibility = if (state.showFullFilterUpsellHint) View.VISIBLE else View.GONE
         layoutWhitelistWarning.visibility = if (state.showWhitelistFullSystemWarning) View.VISIBLE else View.GONE
         layoutUnaffiliatedWarning.visibility = if (state.showUnaffiliatedLocalWarning) View.VISIBLE else View.GONE
-        tvAdsDnsHint.visibility = if (state.adBlockDnsHint == AdBlockDnsHint.NONE) View.GONE else View.VISIBLE
-        if (state.adBlockDnsHint == AdBlockDnsHint.CONFIRMED_BY_DNS) tvAdsDnsHint.setText(R.string.web_ads_dns_confirmed_hint)
-        else if (state.adBlockDnsHint == AdBlockDnsHint.POSSIBLE_CUSTOM_DNS) tvAdsDnsHint.setText(R.string.web_ads_dns_custom_hint)
+
+        if (state.isAdsHandledNativelyByDns) {
+            tvBlockAdsBadge.setText(R.string.web_badge_via_dns)
+            tvAdsDnsHint.visibility = View.GONE
+        } else {
+            tvBlockAdsBadge.setText(R.string.web_badge_local_vpn)
+            if (state.adBlockDnsHint == AdBlockDnsHint.POSSIBLE_CUSTOM_DNS) {
+                tvAdsDnsHint.visibility = View.VISIBLE
+                tvAdsDnsHint.setText(R.string.web_ads_dns_custom_hint)
+            } else {
+                tvAdsDnsHint.visibility = View.GONE
+            }
+        }
+
+        containerAdvancedContent.visibility = if (state.isAdvancedExpanded) View.VISIBLE else View.GONE
+        ivAdvancedArrow.rotation = if (state.isAdvancedExpanded) 180f else 0f
 
         val dirty = state.hasUnsavedChanges()
+        tvUnsavedChangesHint.visibility = if (dirty) View.VISIBLE else View.GONE
         btnSaveWebFilterChanges.isEnabled = dirty && !state.isSaving
         btnSaveWebFilterChanges.alpha = if (dirty && !state.isSaving) 1.0f else 0.5f
         backPressedCallback.isEnabled = dirty || state.isSaving
@@ -351,14 +404,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         ivEngineStatusIcon.setImageResource(if (isLight) R.drawable.ic_shield_dns else R.drawable.ic_shield_vpn)
         ivEngineStatusIcon.setColorFilter(accent)
         tvEngineStatusTitle.setText(if (isLight) R.string.web_engine_status_light_title else R.string.web_engine_status_vpn_title)
-        tvEngineStatusDesc.setText(
-            if (isLight) R.string.web_engine_status_light_desc
-            else when (state.localVpnReason) {
-                LocalVpnReason.BOTH -> R.string.web_engine_status_vpn_reason_both
-                LocalVpnReason.AD_BLOCKING -> R.string.web_engine_status_vpn_reason_ads
-                else -> R.string.web_engine_status_vpn_reason_full
-            }
-        )
+        tvEngineStatusDesc.setText(if (isLight) R.string.web_engine_status_light_desc else R.string.web_engine_status_vpn_desc)
     }
 
     private fun handleEvent(event: WebFilterUiEvent) {
@@ -375,11 +421,25 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             is WebFilterUiEvent.InvalidDnsHostFormat -> Toast.makeText(this, R.string.error_invalid_dns_host, Toast.LENGTH_SHORT).show()
             is WebFilterUiEvent.CapabilityBlocked -> if (!viewModel.uiState.value.isRemote) showWebFilterSaveBlockedDialog(event.capability)
             is WebFilterUiEvent.EmptyWhitelistError -> showAlert(getString(R.string.dialog_empty_whitelist_title), getString(R.string.dialog_empty_whitelist_desc))
+            is WebFilterUiEvent.OpenAllowedRulesForStudyMode -> {
+                supportFragmentManager.showSafely(WebsiteRulesBottomSheet.TAG) {
+                    val s = viewModel.uiState.value
+                    WebsiteRulesBottomSheet.newInstance(
+                        blockedUrls = s.blockedUrls,
+                        allowedUrls = s.allowedUrls,
+                        initialTabIsAllowed = true,
+                        isWhitelistMode = true
+                    )
+                }
+            }
         }
     }
 
     private fun ensureVpnConsentOrPrompt(source: VpnConsentSource): Boolean {
-        if (SafeDpmGateway.isDeviceOwner(this) && viewModel.uiState.value.isBlockExternalVpn) return true
+        if (source != VpnConsentSource.EXTERNAL_VPN_ALLOW &&
+            SafeDpmGateway.isDeviceOwner(this) &&
+            viewModel.uiState.value.isBlockExternalVpn
+        ) return true
         if (pendingVpnConsentSource != null) return false
         val prepareIntent = runCatching { VpnService.prepare(this) }.getOrElse {
             Timber.w(it, "VpnService.prepare failed")

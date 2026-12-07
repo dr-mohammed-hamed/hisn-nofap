@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.PackageChangeHandler
+import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.cloud.CloudSyncManager
 import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -205,7 +206,10 @@ internal class WatchdogSystemReceivers(
                         }
                     }
                     try {
-                        WaqfaForegroundWatcher.getInstance(appContext).onScreenStateChanged(true)
+                        val watcher = WaqfaForegroundWatcher.getInstance(appContext)
+                        watcher.onScreenStateChanged(true)
+                        watcher.ensureRunningAndSyncScreenState()
+                        OnDemandA11yController.ensureStandbyWatcherAlive(appContext)
                     } catch (e: Exception) {
                         Timber.tag(TAG).w(e, "Error forwarding screen ON to WaqfaForegroundWatcher")
                     }
@@ -272,6 +276,15 @@ internal class WatchdogSystemReceivers(
             override fun run() {
                 if (!isActiveGeneration(gen)) return
                 Timber.tag(TAG).d("Layer 3 - Periodic heartbeat (15m): verifying shields")
+                try {
+                    if (OnDemandA11yController.isStandbyDormant(appContext) &&
+                        !OnDemandA11yController.isStandbyHealthy(appContext)
+                    ) {
+                        OnDemandA11yController.ensureStandbyWatcherAlive(appContext)
+                    }
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Error recovering OnDemand standby watcher during heartbeat")
+                }
                 enqueueImmediateCheck()
                 TrustedTimeProvider.syncNowAsync(appContext)
 

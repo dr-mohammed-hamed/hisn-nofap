@@ -99,6 +99,16 @@
                             android:text="@string/web_dns_summary_cloudflare"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:fontFamily="@font/tajawal"
+                            android:text="@string/dns_speed_cloudflare"
+                            android:textColor="@color/status_green"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -153,6 +163,16 @@
                             android:text="@string/web_dns_summary_adguard"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:fontFamily="@font/tajawal"
+                            android:text="@string/dns_speed_adguard"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -207,6 +227,16 @@
                             android:text="@string/web_dns_summary_controld"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:fontFamily="@font/tajawal"
+                            android:text="@string/dns_speed_controld"
+                            android:textColor="@color/status_orange"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>

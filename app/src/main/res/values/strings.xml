@@ -1681,23 +1681,27 @@
     <string name="notif_ward_remote_teardown_completed_msg">قام مشرفك بإزالة صلاحية مالك الجهاز بالكامل من هاتفك وفك كافة القيود. يمكنك حذف التطبيق الآن بأمان إن شئت.</string>
 
     <!-- Hierarchical Clarity Web Filter & BottomSheets -->
-    <string name="web_engine_status_light_title">الوضع الخفيف (Private DNS)</string>
-    <string name="web_engine_status_light_desc">بدون استهلاك بطارية • الحماية عبر الـ DNS والمتصفحات</string>
-    <string name="web_engine_status_vpn_title">الفلترة المحلية نشطة (Local VPN)</string>
+    <string name="web_engine_status_light_title">الحماية الأساسية نشطة</string>
+    <string name="web_engine_status_light_desc">خفيفة على البطارية • تحجب الإباحية وتؤمّن المتصفحات تلقائياً</string>
+    <string name="web_engine_status_vpn_title">الحماية الشاملة نشطة</string>
+    <string name="web_engine_status_vpn_desc">تطبّق قواعدك على كل تطبيقات الهاتف والروابط الداخلية</string>
     <string name="web_engine_status_vpn_reason_full">يغطي كامل الجهاز • مفعّل بسبب: الفلترة الشاملة</string>
     <string name="web_engine_status_vpn_reason_ads">يغطي كامل الجهاز • مفعّل بسبب: حجب الإعلانات</string>
     <string name="web_engine_status_vpn_reason_both">يغطي كامل الجهاز • مفعّل بسبب: الفلترة الشاملة وحجب الإعلانات</string>
 
-    <string name="web_card_network_title">أمان الشبكة والـ DNS</string>
-    <string name="web_dns_active_label">خادم التصفية المشفر</string>
+    <string name="web_card_network_title">الشبكة والإعلانات</string>
+    <string name="web_dns_active_label">خادم الحماية المشفر</string>
     <string name="web_dns_btn_change">تغيير</string>
     <string name="web_dns_summary_cloudflare">Cloudflare Family • إباحية + يوتيوب</string>
     <string name="web_dns_summary_controld">Control D • إباحية + إعلانات + يوتيوب</string>
     <string name="web_dns_summary_adguard">AdGuard Family • إباحية + إعلانات</string>
     <string name="web_dns_summary_custom_format">%1$s • مخصص</string>
+    <string name="web_dns_speed_short_cloudflare">الأسرع (موصى به)</string>
+    <string name="web_dns_speed_short_adguard">متوسطة</string>
+    <string name="web_dns_speed_short_controld">أبطأ قليلاً</string>
     <string name="switch_block_external_vpn_desc">يمنع أي تطبيق VPN آخر من تجاوز حماية حصن</string>
 
-    <string name="web_card_content_title">قواعد التصفح والمحتوى</string>
+    <string name="web_card_content_title">المواقع والتصفح</string>
     <string name="switch_block_incognito_desc">تعطيل التصفح الخاص في المتصفحات المدعومة</string>
     <string name="switch_block_telegram_web_desc">منع فتح تيليجرام عبر المتصفح والروابط المباشرة</string>
     <string name="switch_youtube_restricted_desc">تصفية المحتوى غير المناسب والتعليقات الحساسة</string>
@@ -1706,15 +1710,22 @@
     <string name="web_sites_mode_blocklist">حظر مواقع محددة</string>
     <string name="web_sites_mode_whitelist">وضع الدراسة: المسموحة فقط</string>
     <string name="web_sites_summary_format">%1$d محظور • %2$d مسموح</string>
+    <string name="web_sites_summary_blocked_only">%1$d مواقع محظورة</string>
+    <string name="web_sites_summary_allowed_only">%1$d مواقع مسموحة</string>
+    <string name="web_sites_full_filter_upsell_hint">الحظر حالياً داخل المتصفحات فقط — فعّل "تطبيق القواعد على كل التطبيقات" لمنعه داخل الروابط المدمجة أيضاً.</string>
     <string name="web_sites_btn_manage">إدارة القائمة</string>
     <string name="web_whitelist_inline_warning">تشغيل وضع الدراسة مع فلترة كامل الجهاز قد يمنع اتصالات بعض التطبيقات. يُنصح بإيقاف فلترة كامل الجهاز.</string>
     <string name="web_whitelist_btn_disable_full">إيقاف فلترة النظام</string>
 
     <string name="web_card_vpn_expand_title">توسيع الحماية لخارج المتصفح</string>
-    <string name="web_badge_local_vpn">VPN محلي</string>
-    <string name="switch_full_system_filter_title">تطبيق القواعد على كامل الجهاز</string>
+    <string name="web_badge_local_vpn">فلتر داخلي</string>
+    <string name="web_badge_via_dns">عبر الـ DNS</string>
+    <string name="switch_full_system_filter_title">تطبيق القواعد على كل التطبيقات</string>
     <string name="switch_full_system_filter_desc">يطبّق قائمة المواقع وتيليجرام ويب ويوتيوب داخل كل التطبيقات، وليس المتصفحات فقط</string>
     <string name="switch_block_ads_desc">يحجب الإعلانات والمتتبعات عبر فلتر محلي داخل الجهاز</string>
+    <string name="web_advanced_section_title">إعدادات متقدمة وتوافق الشبكة</string>
+    <string name="web_unsaved_changes_hint">لديك تعديلات غير محفوظة</string>
+    <string name="web_filter_btn_save_apply">حفظ وتطبيق التغييرات</string>
     <string name="switch_local_vpn_fallback_title">المحرك الاحتياطي للـ DNS (Local DNS VPN)</string>
     <string name="switch_local_vpn_fallback_desc">يبقى مطفأً طالما Private DNS يعمل، ويعمل تلقائياً بصمت فقط عند تعثر جميع خوادم Private DNS (مفيد لهواتف OPPO و Realme) ثم يعود تلقائياً عند تحسن الشبكة</string>
     <string name="notif_dns_fallback_consent_title">مطلوب موافقتك لحل تعثر شبكة الـ DNS</string>
@@ -1730,16 +1741,24 @@
 
     <string name="web_trust_footer_text">حماية مفعّلة تلقائياً في المتصفحات المدعومة (Chrome, Brave, Edge, Samsung, Vivaldi): البحث الآمن، تصفية المواقع الضارة، منع وضع الضيف، وقفل DNS المتصفح.</string>
 
-    <string name="dns_picker_title">اختيار خادم الـ DNS المشفر</string>
-    <string name="dns_picker_desc">اختر خادم التصفية المناسب لحماية الشبكة عبر Private DNS</string>
+    <string name="dns_picker_title">اختيار خادم الحماية المشفر</string>
+    <string name="dns_picker_desc">اختر خادم التصفية المناسب لحماية الشبكة</string>
     <string name="dns_preset_custom_title">خادم مخصص (Custom DoT)</string>
-    <string name="dns_picker_btn_confirm">تأكيد الخادم</string>
+    <string name="dns_speed_cloudflare">السرعة: الأسرع (موصى به)</string>
+    <string name="dns_speed_adguard">السرعة: متوسطة</string>
+    <string name="dns_speed_controld">السرعة: أبطأ قليلاً</string>
+    <string name="dns_picker_btn_confirm">اختيار</string>
     <string name="dns_picker_validating">جاري التحقق من الخادم...</string>
 
     <string name="website_rules_title">إدارة قائمة المواقع</string>
     <string name="website_rules_desc">أضف أو احذف المواقع المحظورة والمسموحة في المتصفحات أو النظام</string>
     <string name="website_rules_search_hint">ابحث في المواقع...</string>
-    <string name="website_rules_btn_done">تم</string>
+    <string name="website_rules_btn_done">اختيار</string>
+    <string name="website_quick_add_title">إضافة سريعة:</string>
+    <string name="website_preset_x_twitter">X / تويتر</string>
+    <string name="website_preset_reddit">ريديت</string>
+    <string name="website_preset_instagram">إنستغرام ويب</string>
+    <string name="website_preset_facebook">فيسبوك ويب</string>
 
     <!-- Smart ADB Secondary-User Detection & Explicit-Consent Cleanup -->
     <string name="provisioning_blocking_dialog_title">تم إيقاف التفعيل مؤقتاً لحماية بياناتك</string>
@@ -2201,4 +2220,10 @@
     <string name="btn_diagnose_ksp">تشخيص KSP وإظهار نافذة النتائج</string>
     <string name="toast_ksp_debug_pushed">تم تفعيل وضع التشخيص لـ Knox Service Plugin. افتح تطبيقه واضغط Apply latest policies ثم صوّر شاشة النتائج.</string>
     <string name="toast_ksp_debug_push_failed">تعذر إرسال سياسة التشخيص إلى Knox Service Plugin. تأكد من صلاحية مالك الجهاز وحالة النظام.</string>
+
+    <!-- ColorOS / realme o-stop Battery Guidance -->
+    <string name="coloros_ostop_dialog_title">تنبيه مهم لاستمرار الحماية</string>
+    <string name="coloros_ostop_dialog_message">قام نظام التشغيل (ColorOS / realme) بإيقاف تطبيق حصن في الخلفية (o-stop)، مما قد يؤدي إلى توقف الحماية صباحاً.\n\nلضمان استمرار الحماية دون انقطاع:\n1. استثنِ التطبيق من تحسين البطارية.\n2. افتح شاشة التطبيقات الأخيرة (Recents) واقفل تطبيق حصن، وفعّل السماح بالنشاط في الخلفية.</string>
+    <string name="coloros_ostop_btn_exempt_battery">استثناء تحسين البطارية</string>
+    <string name="coloros_ostop_btn_dismiss">تم الفهم (لا تظهر مجدداً)</string>
 </resources>

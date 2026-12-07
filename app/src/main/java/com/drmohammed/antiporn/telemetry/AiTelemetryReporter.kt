@@ -252,6 +252,9 @@ object AiTelemetryReporter {
                 .map { it.toDto() }
                 .sortedByDescending { it.timestamp }
         }
+        val (crashEvents, crashReadError) = queryEventsSafely("crash") {
+            diagDao.getDiagnosticEventsBlocking(5, BlackBoxRecorder.TAG_CRASH).map { it.toDto() }
+        }
 
         val totalEventsCount = try {
             diagDao.getEventsCountBlocking()
@@ -400,7 +403,8 @@ object AiTelemetryReporter {
         val userManager = appContext.getSystemService(Context.USER_SERVICE) as? android.os.UserManager
         val userProfilesList = try {
             userManager?.userProfiles ?: emptyList()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed querying userProfiles for telemetry report", e)
             emptyList()
         }
         val secondaryCountResult = try {
@@ -420,8 +424,8 @@ object AiTelemetryReporter {
             for (user in userProfilesList) {
                 combinedProfileIds.add(SecondaryProfileDetector.extractUserId(user))
             }
-        } catch (_: Exception) {
-            // Fall through safely
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed extracting user IDs from userProfiles for telemetry report", e)
         }
         if (secondaryProfiles.isNotEmpty() && combinedProfileIds.isEmpty()) {
             combinedProfileIds.add(0)
@@ -468,6 +472,12 @@ object AiTelemetryReporter {
         sb.appendLine("| **VPN FGS & Channel** | `isForegroundActive=$vpnFgsActive, channel=${sanitizeMarkdownCell(env.vpnProtectionChannelStatus)}` |")
         val exitSummary = env.recentProcessExitReasons.ifEmpty { listOf("NONE") }.joinToString(" ; ")
         sb.appendLine("| **Recent OS Process Exit Reasons** | `${sanitizeMarkdownCell(redactSensitiveIdentifiers(exitSummary))}` |")
+        val lifecycleLine = TelemetryCrashSectionFormatter.formatInstallAndUptimeLine(
+            firstInstallMs = env.firstInstallTimeMs,
+            lastUpdateMs = env.lastUpdateTimeMs,
+            uptimeMs = env.processUptimeMs
+        )
+        sb.appendLine("| **App Install & Process Uptime** | `${sanitizeMarkdownCell(lifecycleLine)}` |")
         sb.appendLine("| **User Profiles Count** | `${sanitizeMarkdownCell("$profilesCountDisplay ($profilesStatusLabel)")}` |")
         sb.appendLine("| **WRITE_SECURE_SETTINGS** | `${if (canWriteSecure) "[GRANTED]" else "[DENIED]"}` |")
         sb.appendLine("| **DNS Blocked by Unaffiliated Users** | `${if (isDnsBlockedUnaffiliated) "[YES]" else "[NO]"}` |")
@@ -534,15 +544,16 @@ object AiTelemetryReporter {
         }
 
         // 4. Crash Status
-        sb.appendLine("## 4. Latest Crash Incident")
-        if (!latestCrash.isNullOrBlank()) {
-            sb.appendLine("```text")
-            sb.appendLine(sanitizeCodeBlock(redactSensitiveIdentifiers(latestCrash)))
-            sb.appendLine("```")
-        } else {
-            sb.appendLine("[OK] **No fatal crashes recorded on this device.**")
-        }
-        sb.appendLine()
+        TelemetryCrashSectionFormatter.appendCrashIncidentSection(
+            sb = sb,
+            latestCrashDump = latestCrash,
+            roomCrashEvents = crashEvents,
+            crashReadError = crashReadError,
+            detailedExits = env.detailedProcessExits,
+            sanitizeCodeBlock = ::sanitizeCodeBlock,
+            redactText = ::redactSensitiveIdentifiers,
+            sanitizeCell = ::sanitizeMarkdownCell
+        )
 
         // 5..10 Categorized Timelines
         appendEventSection(

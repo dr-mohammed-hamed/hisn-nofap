@@ -20,6 +20,8 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.wordshield.engine.WordShieldAccessibilityModule
+import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -98,8 +100,8 @@ class HisnAccessibilityService : AccessibilityService() {
         eventBus.registerListener(com.drmohammed.antiporn.apptimer.engine.AppTimerSystemActions.foregroundListener)
         AccessibilityModuleRegistry.notifyServiceConnected(this)
 
-        val initialPkg = OnDemandA11yController.consumeLastWakeTriggerPackage()
-            ?: resolveActiveWindowPackageSafely()
+        val wakeTriggerPkg = OnDemandA11yController.consumeLastWakeTriggerPackage()
+        val initialPkg = wakeTriggerPkg ?: resolveActiveWindowPackageSafely()
 
         AccessibilityCapabilitiesManager.withCapabilityLock {
             if (!initialPkg.isNullOrBlank() && !windowFilter.isTransientOrIgnored(initialPkg, null)) {
@@ -114,6 +116,12 @@ class HisnAccessibilityService : AccessibilityService() {
         if (!resolvedInitialPkg.isNullOrBlank()) {
             AccessibilityModuleRegistry.dispatchForegroundChanged(this, resolvedInitialPkg, null, null)
             OnDemandA11yController.onForegroundObservedByA11y(applicationContext, resolvedInitialPkg)
+            if (!wakeTriggerPkg.isNullOrBlank() &&
+                policy.wordShieldConfig.isEffectivelyActive() &&
+                WordShieldScopeResolver.isPackageTargeted(applicationContext, policy.wordShieldConfig, wakeTriggerPkg)
+            ) {
+                WordShieldAccessibilityModule.getInstance().schedulePostWakeSafetyScan(this, wakeTriggerPkg)
+            }
         }
 
         // مزامنة محرك حارس غض البصر المستقل على أندرويد 14+ وفقاً للسياسة النشطة فقط

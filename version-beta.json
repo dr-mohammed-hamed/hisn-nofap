@@ -1,12 +1,12 @@
 {
-    "versionCode":  52,
-    "versionName":  "1.99.6-beta.2",
+    "versionCode":  54,
+    "versionName":  "1.99.6-beta.4",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.6-beta.2-b52.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.6-beta.2-b52.apk",
-    "fileSizeBytes":  30480096,
-    "sha256ApkHash":  "8cb86a62a9477068f2666efe3edbae6cd99fd34180ff27659baaddfce9859e9c",
+    "apkFileName":  "antiporn-beta-v1.99.6-beta.4-b54.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.6-beta.4-b54.apk",
+    "fileSizeBytes":  30484192,
+    "sha256ApkHash":  "8d4355fa9a1dbec4f93c0237c226e1dc2c7f1c8625a910de4a21b9b8808b0d8b",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.6-beta.2 (كود البناء 52): حارس مرونة خدمة VPN (VpnProcessResilienceGuard)، تخطي النفق المحلي مع موفري حجب الإعلانات الأصليين (AdGuard/ControlD)، وفرض Google SafeSearch VIP.",
-    "releaseDate":  "2026-12-06"
+    "releaseNotes":  "إصدار تجريبي 1.99.6-beta.4 (كود البناء 54): تحسين تجربة إعدادات فلتر الويب (إضافة سريعة للمواقع، تفعيل وضع الدراسة، شارات سرعة الـ DNS، وقسم الإعدادات المتقدمة القابل للطي)، وتعزيز موثوقية خدمة الاقتران اللاسلكي وحفظ حالة الواجهة.",
+    "releaseDate":  "2026-12-07"
 }

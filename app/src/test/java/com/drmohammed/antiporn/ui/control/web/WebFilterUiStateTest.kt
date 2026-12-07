@@ -143,4 +143,21 @@ class WebFilterUiStateTest {
             WebFilterUiState(isWhitelistOnlyMode = true, isFullSystemFiltering = true).computeBrowserFilterMode()
         )
     }
+
+    @Test
+    fun `isAdsHandledNativelyByDns is true only for AdGuard and Control D`() {
+        assertFalse(WebFilterUiState(dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST).isAdsHandledNativelyByDns)
+        assertTrue(WebFilterUiState(dnsHost = DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST).isAdsHandledNativelyByDns)
+        assertTrue(WebFilterUiState(dnsHost = DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST).isAdsHandledNativelyByDns)
+        assertTrue(WebFilterUiState(dnsHost = DevicePolicyBundle.CONTROLD_FAMILY_DNS_HOST).isAdsHandledNativelyByDns)
+        assertFalse(WebFilterUiState(dnsHost = "custom.dns.example.com").isAdsHandledNativelyByDns)
+    }
+
+    @Test
+    fun `showFullFilterUpsellHint is true only in blocklist mode with blocked urls and full system disabled`() {
+        assertFalse(WebFilterUiState(isWhitelistOnlyMode = false, blockedUrls = emptySet(), isFullSystemFiltering = false).showFullFilterUpsellHint)
+        assertTrue(WebFilterUiState(isWhitelistOnlyMode = false, blockedUrls = setOf("x.com"), isFullSystemFiltering = false).showFullFilterUpsellHint)
+        assertFalse(WebFilterUiState(isWhitelistOnlyMode = false, blockedUrls = setOf("x.com"), isFullSystemFiltering = true).showFullFilterUpsellHint)
+        assertFalse(WebFilterUiState(isWhitelistOnlyMode = true, blockedUrls = setOf("x.com"), isFullSystemFiltering = false).showFullFilterUpsellHint)
+    }
 }

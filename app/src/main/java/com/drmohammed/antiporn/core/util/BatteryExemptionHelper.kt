@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.core.util
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -20,6 +21,11 @@ object BatteryExemptionHelper {
     private const val TAG = "AntiPorn_BatteryExempt"
     private const val PREFS_NAME = "hisn_battery_exemption_prefs"
     private const val KEY_PENDING_REMOTE_PROMPT = "pending_remote_battery_prompt"
+    private const val KEY_COLOROS_OSTOP_GUIDANCE_DISMISSED = "coloros_ostop_guidance_dismissed"
+
+    private val COLOROS_FAMILY_MANUFACTURERS = setOf(
+        "oppo", "realme", "oneplus"
+    )
 
     private val AGGRESSIVE_OEM_MANUFACTURERS = setOf(
         "xiaomi", "redmi", "poco",
@@ -34,6 +40,11 @@ object BatteryExemptionHelper {
         return AGGRESSIVE_OEM_MANUFACTURERS.any { normalized.contains(it) }
     }
 
+    fun isColorOsFamily(manufacturer: String = Build.MANUFACTURER): Boolean {
+        val normalized = manufacturer.trim().lowercase(java.util.Locale.ROOT)
+        return COLOROS_FAMILY_MANUFACTURERS.any { normalized.contains(it) }
+    }
+
     @VisibleForTesting
     internal var isIgnoringOverride: ((Context) -> Boolean)? = null
 
@@ -42,6 +53,12 @@ object BatteryExemptionHelper {
 
     @VisibleForTesting
     internal var launchExemptionOverride: ((Activity) -> Boolean)? = null
+
+    @VisibleForTesting
+    internal var manufacturerOverride: String? = null
+
+    @VisibleForTesting
+    internal var recentOStopExitOverride: ((Context) -> Boolean)? = null
 
     private fun currentSdkInt(): Int = sdkIntOverride ?: Build.VERSION.SDK_INT
 
@@ -125,10 +142,47 @@ object BatteryExemptionHelper {
         return launched
     }
 
+    @SuppressLint("NewApi")
+    fun hasRecentOStopExit(context: Context): Boolean {
+        recentOStopExitOverride?.let { return it(context) }
+        if (currentSdkInt() < Build.VERSION_CODES.R) return false
+        return try {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val reasons = am?.getHistoricalProcessExitReasons(context.packageName, 0, 5) ?: return false
+            reasons.any { it?.description?.contains("o-stop", ignoreCase = true) == true }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed querying ActivityManager.getHistoricalProcessExitReasons")
+            false
+        }
+    }
+
+    private fun isColorOsOStopGuidanceDismissed(context: Context): Boolean {
+        val appCtx = context.applicationContext ?: context
+        return appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_COLOROS_OSTOP_GUIDANCE_DISMISSED, false)
+    }
+
+    fun markColorOsOStopGuidanceDismissed(context: Context) {
+        val appCtx = context.applicationContext ?: context
+        appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_COLOROS_OSTOP_GUIDANCE_DISMISSED, true)
+            .apply()
+    }
+
+    fun shouldShowColorOsOStopGuidance(context: Context): Boolean {
+        val manufacturer = manufacturerOverride ?: Build.MANUFACTURER
+        if (!isColorOsFamily(manufacturer)) return false
+        if (isColorOsOStopGuidanceDismissed(context)) return false
+        return hasRecentOStopExit(context)
+    }
+
     @VisibleForTesting
     internal fun resetForTesting() {
         isIgnoringOverride = null
         sdkIntOverride = null
         launchExemptionOverride = null
+        manufacturerOverride = null
+        recentOStopExitOverride = null
     }
 }

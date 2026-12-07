@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.wordshield.engine
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrowserUrlBarExtractorTest {
@@ -17,5 +18,17 @@ class BrowserUrlBarExtractorTest {
         val raw = "https://example.com/100%+safe"
         val normalized = BrowserUrlBarExtractor.normalizeUrlForMatching(raw)
         assertEquals("https://example.com/100% safe", normalized)
+    }
+
+    @Test
+    fun urlBarViewIdSuffixes_includesEdgeOperaDuckDuckGoAndOppoRealmeSuffixes() {
+        val suffixes = BrowserUrlBarExtractor.URL_BAR_VIEW_ID_SUFFIXES
+        assertTrue("url_bar" in suffixes)
+        assertTrue("search_box_text" in suffixes)
+        assertTrue("url_field" in suffixes)
+        assertTrue("omniboxTextInput" in suffixes)
+        assertTrue("search_url_input" in suffixes)
+        assertTrue("url_input" in suffixes)
+        assertTrue("address_bar_edit" in suffixes)
     }
 }

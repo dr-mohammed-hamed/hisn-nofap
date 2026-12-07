@@ -60,7 +60,10 @@ object WordShieldScopeResolver {
         "org.torproject.torbrowser",
         "com.yandex.browser",
         "com.ecosia.android",
-        "com.amazon.cloud9"
+        "com.amazon.cloud9",
+        "com.heytap.browser",
+        "com.coloros.browser",
+        "com.oppo.browser"
     )
 
     fun detectBrowsersFromInventory(apps: List<InstalledAppDto>): Set<String> =

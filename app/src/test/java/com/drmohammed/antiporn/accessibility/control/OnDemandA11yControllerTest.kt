@@ -332,4 +332,43 @@ class OnDemandA11yControllerTest {
         assertEquals(1, scheduler.removedCount)
         assertTrue(scheduler.pending !== firstPending)
     }
+
+    @Test
+    fun ensureStandbyWatcherAlive_recoversWatcherWithoutCallingEnable() {
+        enterStandby()
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
+
+        var watcherHealthy = false
+        var ensureCalls = 0
+        var enableCalls = 0
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            watcherHealthy = { watcherHealthy },
+            ensureWatcherAlive = {
+                ensureCalls++
+                watcherHealthy = true
+            },
+            enable = {
+                enableCalls++
+                true
+            }
+        )
+
+        assertFalse(OnDemandA11yController.isStandbyHealthy(context))
+        assertTrue(OnDemandA11yController.ensureStandbyWatcherAlive(context))
+        assertEquals(1, ensureCalls)
+        assertEquals(0, enableCalls)
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
+    }
+
+    @Test
+    fun ensureStandbyWatcherAlive_returnsFalseWhenUsageAccessRevoked() {
+        enterStandby()
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            hasUsageStats = { false },
+            watcherHealthy = { true }
+        )
+
+        assertFalse(OnDemandA11yController.ensureStandbyWatcherAlive(context))
+        assertFalse(OnDemandA11yController.isStandbyDormant(context))
+    }
 }

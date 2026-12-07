@@ -366,6 +366,11 @@ internal object ProtectionAuditEngine {
         if (ProtectionTransitionGuard.isTeardownInProgress) return
         if (AccessibilitySelfActivator.isIntentionalDisableActive()) return
         if (AccessibilitySelfActivator.isCloaked(appContext)) return
+        if (OnDemandA11yController.isStandbyDormant(appContext)) {
+            if (OnDemandA11yController.ensureStandbyWatcherAlive(appContext)) {
+                return
+            }
+        }
         if (OnDemandA11yController.isStandbyHealthy(appContext)) return
         if (!AccessibilityPolicyCoordinator.isAccessibilityRequired(appContext)) return
 
