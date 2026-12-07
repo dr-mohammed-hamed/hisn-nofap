@@ -1179,6 +1179,8 @@
     <string name="ota_status_error_short">خطأ بالتحديث</string>
     <string name="ai_shield_status_stopped_short">متوقف حالياً</string>
     <string name="ai_shield_status_running_short">يعمل بنشاط</string>
+    <string name="ai_shield_error_init_failed">تعذر تهيئة محرك الذكاء الاصطناعي المحلي</string>
+    <string name="ai_shield_error_init_exception">تعذر تهيئة محرك الذكاء الاصطناعي: %1$s</string>
     <string name="filter_chip_all">الكل</string>
     <string name="filter_chip_shields">دروع الحماية</string>
     <string name="filter_chip_curfew">الحظر والليلي</string>

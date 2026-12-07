@@ -860,6 +860,8 @@
     <string name="ota_status_error_short">Update error</string>
     <string name="ai_shield_status_stopped_short">Currently inactive</string>
     <string name="ai_shield_status_running_short">Active</string>
+    <string name="ai_shield_error_init_failed">Failed to initialize local AI detector</string>
+    <string name="ai_shield_error_init_exception">AI initialization failed: %1$s</string>
     <string name="filter_chip_all">All</string>
     <string name="filter_chip_shields">Protection Shields</string>
     <string name="filter_chip_curfew">Curfew</string>

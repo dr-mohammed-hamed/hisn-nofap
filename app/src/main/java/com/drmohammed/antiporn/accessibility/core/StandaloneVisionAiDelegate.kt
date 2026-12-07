@@ -7,6 +7,8 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.os.Build
 import android.view.accessibility.AccessibilityWindowInfo
+import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
 import com.drmohammed.antiporn.ai.service.AiInferenceCoordinator
@@ -99,17 +101,7 @@ internal class StandaloneVisionAiDelegate(
                                     val wrapped = Bitmap.wrapHardwareBuffer(hwBuffer, colorSpace)
                                     if (wrapped != null) {
                                         try {
-                                            val origW = wrapped.width
-                                            val origH = wrapped.height
-                                            val maxDim = 924
-                                            val scale = minOf(1.0f, maxDim.toFloat() / maxOf(origW, origH).toFloat())
-                                            val targetW = (origW * scale).toInt().coerceAtLeast(1)
-                                            val targetH = (origH * scale).toInt().coerceAtLeast(1)
-                                            val scaled = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-                                            val canvas = Canvas(scaled)
-                                            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-                                            canvas.drawBitmap(wrapped, null, Rect(0, 0, targetW, targetH), paint)
-                                            scaled
+                                            convertHardwareBitmapToScaledSoftware(wrapped, maxDim = 924)
                                         } finally {
                                             try {
                                                 wrapped.recycle()
@@ -120,8 +112,8 @@ internal class StandaloneVisionAiDelegate(
                                     } else {
                                         null
                                     }
-                                } catch (e: Exception) {
-                                    Timber.tag(TAG).w(e, "Error converting hardware buffer to bitmap")
+                                } catch (e: Throwable) {
+                                    Timber.tag(TAG).w(e, "Error converting hardware buffer to software bitmap")
                                     null
                                 } finally {
                                     try {
@@ -130,7 +122,7 @@ internal class StandaloneVisionAiDelegate(
                                         Timber.tag(TAG).d(e, "Ignored error closing screenshot hardwareBuffer")
                                     }
                                 }
-                                onResult(bitmap, windowBounds, 0)
+                                onResult(bitmap, windowBounds, if (bitmap != null) 0 else ERROR_BITMAP_CONVERSION_FAILED)
                             }
 
                             override fun onFailure(errorCode: Int) {
@@ -178,19 +170,34 @@ internal class StandaloneVisionAiDelegate(
         if (standaloneCoordinator != null) return
         val appContext = service.applicationContext ?: return
         try {
-            val coordinator = AiInferenceCoordinator(context = appContext)
+            val coordinator = AiInferenceCoordinator(
+                context = appContext,
+                onDetectionUpdated = { label, confidence ->
+                    HisnAccessibilityService.standaloneLastDetection =
+                        ScreenAiProjectionService.Companion.LastDetection(label, confidence)
+                },
+                isKltEnabled = false
+            )
             standaloneCoordinator = coordinator
             coordinator.initialize { success ->
                 var shouldStopAbandoned = false
                 synchronized(aiEngineLock) {
                     val projectionRunning = ScreenAiProjectionService.isRunning
                     if (success && standaloneCoordinator === coordinator && !projectionRunning) {
-                        coordinator.start()
+                        HisnAccessibilityService.standaloneAiInitError = ""
                         onActiveStateChanged(true)
+                        coordinator.start()
                         Timber.tag(TAG).i("Standalone Vision Guard engine active inside HisnAccessibilityService on API 34+")
                     } else {
                         if (standaloneCoordinator === coordinator) {
                             standaloneCoordinator = null
+                            HisnAccessibilityService.standaloneAiInitError = if (success) {
+                                ""
+                            } else {
+                                coordinator.initError.ifBlank {
+                                    service.getString(R.string.ai_shield_error_init_failed)
+                                }
+                            }
                         }
                         onActiveStateChanged(false)
                         shouldStopAbandoned = true
@@ -218,6 +225,9 @@ internal class StandaloneVisionAiDelegate(
     private fun stopStandaloneAiEngineLocked() {
         val existing = standaloneCoordinator
         standaloneCoordinator = null
+        HisnAccessibilityService.standaloneAiInitError = ""
+        HisnAccessibilityService.standaloneLastDetection =
+            ScreenAiProjectionService.Companion.LastDetection()
         onActiveStateChanged(false)
         try {
             existing?.stop()
@@ -228,5 +238,48 @@ internal class StandaloneVisionAiDelegate(
 
     companion object {
         private const val TAG = "AntiPorn_A11yVision"
+        internal const val ERROR_BITMAP_CONVERSION_FAILED = -2
+
+        internal fun computeScaledDimensions(origW: Int, origH: Int, maxDim: Int = 924): Pair<Int, Int> {
+            if (origW <= 0 || origH <= 0 || maxDim <= 0) return Pair(0, 0)
+            val scale = minOf(1.0f, maxDim.toFloat() / maxOf(origW, origH).toFloat())
+            val targetW = (origW * scale).toInt().coerceAtLeast(1)
+            val targetH = (origH * scale).toInt().coerceAtLeast(1)
+            return Pair(targetW, targetH)
+        }
+
+        internal fun convertHardwareBitmapToScaledSoftware(
+            hardwareBitmap: Bitmap,
+            maxDim: Int = 924
+        ): Bitmap? {
+            val softwareCopy = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
+            val origW = softwareCopy.width
+            val origH = softwareCopy.height
+            val (targetW, targetH) = computeScaledDimensions(origW, origH, maxDim)
+            if (targetW <= 0 || targetH <= 0) {
+                try {
+                    softwareCopy.recycle()
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Ignored error recycling invalid software bitmap")
+                }
+                return null
+            }
+            if (targetW == origW && targetH == origH) {
+                return softwareCopy
+            }
+            return try {
+                val scaled = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(scaled)
+                val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+                canvas.drawBitmap(softwareCopy, null, Rect(0, 0, targetW, targetH), paint)
+                scaled
+            } finally {
+                try {
+                    softwareCopy.recycle()
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Ignored error recycling temporary software bitmap")
+                }
+            }
+        }
     }
 }

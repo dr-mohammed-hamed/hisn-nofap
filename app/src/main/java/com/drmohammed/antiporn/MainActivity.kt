@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
@@ -525,7 +526,12 @@ class MainActivity : AppCompatActivity(),
 
         val mpManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as? MediaProjectionManager
         if (mpManager != null) {
-            projectionLauncher.launch(mpManager.createScreenCaptureIntent())
+            val captureIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                mpManager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            } else {
+                mpManager.createScreenCaptureIntent()
+            }
+            projectionLauncher.launch(captureIntent)
         } else {
             revertScreenAiPolicyToDisabled()
             if (isFinishing || isDestroyed) return

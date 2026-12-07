@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.util.Log
 import timber.log.Timber
 import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
 import org.tensorflow.lite.Interpreter
@@ -151,7 +150,7 @@ class HalalifyGenderDetector(
                 this.interpreter = interp
                 safeLogI("Halalify v2 model initialized successfully from $modelAssetPath")
                 true
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 safeLogE("Failed to initialize Halalify v2 model from $modelAssetPath", e)
                 close()
                 false
@@ -169,6 +168,7 @@ class HalalifyGenderDetector(
                 return emptyList()
             }
 
+            if (inputBitmap.isRecycled) return emptyList()
             val origWidth = inputBitmap.width
             val origHeight = inputBitmap.height
             if (origWidth <= 0 || origHeight <= 0) return emptyList()

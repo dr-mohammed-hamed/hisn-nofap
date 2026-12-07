@@ -16,6 +16,8 @@
 -keep class com.drmohammed.antiporn.ai.core.** { *; }
 -keep class org.tensorflow.lite.** { *; }
 -dontwarn org.tensorflow.lite.**
+-keep class com.google.ai.edge.litert.** { *; }
+-dontwarn com.google.ai.edge.litert.**
 
 # ONNX Runtime preservation (Archived in features_archive/nudenet/)
 # -keep class ai.onnxruntime.** { *; }

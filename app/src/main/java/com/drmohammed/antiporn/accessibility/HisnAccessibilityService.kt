@@ -355,6 +355,21 @@ class HisnAccessibilityService : AccessibilityService() {
         var isStandaloneAiActive: Boolean = false
             private set
 
+        private val _standaloneAiInitErrorFlow = MutableStateFlow("")
+        val standaloneAiInitErrorFlow: StateFlow<String> = _standaloneAiInitErrorFlow.asStateFlow()
+
+        @Volatile
+        var standaloneAiInitError: String = ""
+            internal set(value) {
+                field = value
+                _standaloneAiInitErrorFlow.value = value
+            }
+
+        @Volatile
+        var standaloneLastDetection: com.drmohammed.antiporn.ai.service.ScreenAiProjectionService.Companion.LastDetection =
+            com.drmohammed.antiporn.ai.service.ScreenAiProjectionService.Companion.LastDetection()
+            internal set
+
         private val _isStandaloneAiActiveFlow = MutableStateFlow(false)
         val isStandaloneAiActiveFlow: StateFlow<Boolean> = _isStandaloneAiActiveFlow.asStateFlow()
 

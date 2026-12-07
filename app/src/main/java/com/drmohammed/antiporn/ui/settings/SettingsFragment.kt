@@ -218,8 +218,13 @@ class SettingsFragment : Fragment() {
             }
             binding.tvAiMetrics.visibility = View.VISIBLE
         } else {
-            binding.tvAiStatusSubtext.setText(R.string.ai_shield_status_stopped_short)
-            binding.tvAiStatusSubtext.setTextColor(onSurfaceVariant)
+            if (state.aiInitError.isNotEmpty()) {
+                binding.tvAiStatusSubtext.text = state.aiInitError
+                binding.tvAiStatusSubtext.setTextColor(ContextCompat.getColor(ctx, R.color.status_orange))
+            } else {
+                binding.tvAiStatusSubtext.setText(R.string.ai_shield_status_stopped_short)
+                binding.tvAiStatusSubtext.setTextColor(onSurfaceVariant)
+            }
             binding.tvAiMetrics.visibility = View.GONE
         }
     }

@@ -221,4 +221,98 @@ class AiInferenceCoordinatorTest {
         assertEquals("Post-scroll settle sweep delay must be 150ms", 150L, AiInferenceCoordinator.POST_SCROLL_SETTLE_DELAY_MS)
         assertEquals("Independent heartbeat interval must be 900ms", 900L, AiInferenceCoordinator.HEARTBEAT_INTERVAL_MS)
     }
+
+    @Test
+    fun testShouldUseCleanA11yCapture_api34WithConnectedA11y_returnsTrue() {
+        assertTrue(
+            AiInferenceCoordinator.shouldUseCleanA11yCapture(
+                sdkInt = android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                isA11yConnected = true,
+                isCleanWindowCaptureSupported = true
+            )
+        )
+    }
+
+    @Test
+    fun testShouldUseCleanA11yCapture_api34WithoutA11y_returnsFalse_fallsBackToMediaProjection() {
+        assertFalse(
+            AiInferenceCoordinator.shouldUseCleanA11yCapture(
+                sdkInt = android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                isA11yConnected = false,
+                isCleanWindowCaptureSupported = false
+            )
+        )
+    }
+
+    @Test
+    fun testShouldUseCleanA11yCapture_api33WithConnectedA11y_returnsFalse() {
+        assertFalse(
+            AiInferenceCoordinator.shouldUseCleanA11yCapture(
+                sdkInt = android.os.Build.VERSION_CODES.TIRAMISU,
+                isA11yConnected = true,
+                isCleanWindowCaptureSupported = false
+            )
+        )
+    }
+
+    @Test
+    fun testShouldUseCleanA11yCapture_api34UnsupportedCleanCapture_returnsFalse() {
+        assertFalse(
+            AiInferenceCoordinator.shouldUseCleanA11yCapture(
+                sdkInt = android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                isA11yConnected = true,
+                isCleanWindowCaptureSupported = false
+            )
+        )
+    }
+
+    @Test
+    fun testComputeNextAdaptiveIntervalMs_error3StepsUpTo1100Ms() {
+        val step1 = AiInferenceCoordinator.computeNextAdaptiveIntervalMs(380L, succeeded = false, errorCode = 3)
+        assertEquals(550L, step1)
+        val step2 = AiInferenceCoordinator.computeNextAdaptiveIntervalMs(step1, succeeded = false, errorCode = 3)
+        assertEquals(800L, step2)
+        val step3 = AiInferenceCoordinator.computeNextAdaptiveIntervalMs(step2, succeeded = false, errorCode = 3)
+        assertEquals(1100L, step3)
+        val step4 = AiInferenceCoordinator.computeNextAdaptiveIntervalMs(step3, succeeded = false, errorCode = 3)
+        assertEquals(1100L, step4)
+    }
+
+    @Test
+    fun testComputeNextAdaptiveIntervalMs_successStepsDownGraduallyToBase() {
+        assertEquals(1000L, AiInferenceCoordinator.computeNextAdaptiveIntervalMs(1100L, succeeded = true, errorCode = 0))
+        assertEquals(380L, AiInferenceCoordinator.computeNextAdaptiveIntervalMs(450L, succeeded = true, errorCode = 0))
+        assertEquals(380L, AiInferenceCoordinator.computeNextAdaptiveIntervalMs(380L, succeeded = true, errorCode = 0))
+    }
+
+    @Test
+    fun testComputeNextAdaptiveIntervalMs_nonError3Failure_preservesInterval() {
+        assertEquals(550L, AiInferenceCoordinator.computeNextAdaptiveIntervalMs(550L, succeeded = false, errorCode = -2))
+        assertEquals(800L, AiInferenceCoordinator.computeNextAdaptiveIntervalMs(800L, succeeded = false, errorCode = 1))
+    }
+
+    @Test
+    fun testStandaloneOverlayMode_schedulesClearRunnableAsSafetyNet() {
+        val scheduler = TestOverlayScheduler()
+        val overlay = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            persistenceMs = AiInferenceCoordinator.STANDALONE_OVERLAY_PERSISTENCE_MS,
+            canDrawOverlaysChecker = { false }
+        ).apply {
+            isKltTrackingActive = false
+        }
+
+        val activeBoxes = listOf(createRectF(0.2f, 0.2f, 0.6f, 0.6f))
+        overlay.updateRegionsMapped(
+            rawRegions = activeBoxes,
+            targetWidth = 1080,
+            targetHeight = 2400,
+            sourceWidth = 1,
+            sourceHeight = 1
+        )
+
+        assertTrue("Overlay must be marked active when boxes are present", overlay.hasActiveRegions)
+        assertEquals("Standalone mode must schedule clearRunnable as a safety net", 1, scheduler.delayedTasks.size)
+    }
 }

@@ -65,6 +65,11 @@ class SettingsViewModel(
                 refreshAiState()
             }
         }
+        viewModelScope.launch {
+            HisnAccessibilityService.standaloneAiInitErrorFlow.collect {
+                refreshAiState()
+            }
+        }
     }
 
     private fun startCountdownTicker() {
@@ -187,12 +192,17 @@ class SettingsViewModel(
     }
 
     fun refreshAiState() {
-        val isRunning = ScreenAiProjectionService.isRunning || HisnAccessibilityService.isStandaloneAiActive
+        val isStandalone = HisnAccessibilityService.isStandaloneAiActive
+        val isRunning = ScreenAiProjectionService.isRunning || isStandalone
         val policy = policyRepository.getCurrentPolicy()
         val isAiLocked = policy.isSupervised && !policy.isSelfControlAllowed
-        val initError = ScreenAiProjectionService.initError
-        val fps = ScreenAiProjectionService.currentFps
-        val lastDetection = ScreenAiProjectionService.lastDetection
+        val initError = ScreenAiProjectionService.initError.ifBlank { HisnAccessibilityService.standaloneAiInitError }
+        val fps = if (ScreenAiProjectionService.isRunning) ScreenAiProjectionService.currentFps else 0f
+        val lastDetection = if (ScreenAiProjectionService.isRunning) {
+            ScreenAiProjectionService.lastDetection
+        } else {
+            HisnAccessibilityService.standaloneLastDetection
+        }
         val modelName = ScreenAiProjectionService.modelName
 
         _uiState.update { current ->

@@ -11,6 +11,7 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.ai.core.inference.HalalifyGenderDetector
 import com.drmohammed.antiporn.ai.core.pipeline.ContextualGatingWatcher
@@ -18,6 +19,7 @@ import com.drmohammed.antiporn.ai.core.tracking.KltMathHelper
 import com.drmohammed.antiporn.ai.core.tracking.KltOpticalFlowTracker
 import com.drmohammed.antiporn.ai.core.tracking.TrackedModestyBox
 import com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager
+import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -27,7 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class AiInferenceCoordinator(
     private val context: Context,
     private val mainHandler: Handler = Handler(Looper.getMainLooper()),
-    private val onDetectionUpdated: (label: String, confidence: Float) -> Unit = { _, _ -> }
+    private val onDetectionUpdated: (label: String, confidence: Float) -> Unit = { _, _ -> },
+    private val isKltEnabled: Boolean = true
 ) {
     private var inferenceThread: HandlerThread? = null
     private var inferenceHandler: Handler? = null
@@ -43,10 +46,11 @@ class AiInferenceCoordinator(
 
     private val isHalalifyInferring = AtomicBoolean(false)
     private val isCaptureInFlight = AtomicBoolean(false)
+    @Volatile
     private var adaptiveIntervalMs: Long = BASE_ADAPTIVE_INTERVAL_MS
+    @Volatile
     private var lastAnchorCheckTimeMs: Long = 0L
     private var lastA11yScreenshotAttemptMs: Long = 0L
-    private var consecutiveA11yFailures: Int = 0
     private var lastA11yFailureTimeMs: Long = 0L
     private var a11yStageIndex: Int = 0
 
@@ -114,8 +118,11 @@ class AiInferenceCoordinator(
         inferenceHandler = handler
 
         kltTracker = KltOpticalFlowTracker()
-        blurOverlayManager = ScreenBlurOverlayManager(context).apply {
-            isKltTrackingActive = true
+        blurOverlayManager = ScreenBlurOverlayManager(
+            context = context,
+            persistenceMs = if (isKltEnabled) ScreenBlurOverlayManager.DEFAULT_PERSISTENCE_MS else STANDALONE_OVERLAY_PERSISTENCE_MS
+        ).apply {
+            isKltTrackingActive = isKltEnabled
             onRegionsCleared = {
                 synchronized(drawnBoxesLock) {
                     lastDrawnPixelBoxes.clear()
@@ -126,15 +133,19 @@ class AiInferenceCoordinator(
         contextualWatcher = ContextualGatingWatcher(
             context,
             onStateChanged = { isTarget, _ ->
-                consecutiveA11yFailures = 0
                 if (!isTarget) {
                     inferenceHandler?.removeCallbacks(a11yCaptureRunnable)
                     inferenceHandler?.removeCallbacks(postScrollSettleRunnable)
-                    isCaptureInFlight.set(false)
                     if (::kltTracker.isInitialized) kltTracker.flush()
                     if (::blurOverlayManager.isInitialized) blurOverlayManager.dismissFast()
                 } else {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    val a11y = HisnAccessibilityService.instance
+                    if (shouldUseCleanA11yCapture(
+                            sdkInt = Build.VERSION.SDK_INT,
+                            isA11yConnected = a11y != null,
+                            isCleanWindowCaptureSupported = a11y?.isCleanWindowCaptureSupported() == true
+                        )
+                    ) {
                         scheduleNextA11yCapture(0L)
                     }
                 }
@@ -147,17 +158,17 @@ class AiInferenceCoordinator(
                 halalifyDetector = HalalifyGenderDetector(context)
                 val halalifyOk = halalifyDetector.isInitialized
                 if (!halalifyOk) {
-                    initError = "Halalify initialization failed"
-                    Log.e(TAG, "AI initialization failed: $initError")
+                    initError = context.getString(R.string.ai_shield_error_init_failed)
+                    Timber.tag(TAG).e("AI initialization failed: %s", initError)
                     mainHandler.post { onInitialized(false) }
                 } else {
                     initError = ""
-                    Log.i(TAG, "Halalify ready")
+                    Timber.tag(TAG).i("Halalify ready")
                     mainHandler.post { onInitialized(true) }
                 }
-            } catch (e: Exception) {
-                initError = "AI initialization exception: ${e.message}"
-                Log.e(TAG, "Failed to initialize detector", e)
+            } catch (e: Throwable) {
+                initError = context.getString(R.string.ai_shield_error_init_exception, e.message ?: "")
+                Timber.tag(TAG).e(e, "Failed to initialize detector")
                 mainHandler.post { onInitialized(false) }
             }
         }
@@ -170,15 +181,21 @@ class AiInferenceCoordinator(
         isCaptureInFlight.set(false)
         adaptiveIntervalMs = BASE_ADAPTIVE_INTERVAL_MS
         lastAnchorCheckTimeMs = 0L
-        consecutiveA11yFailures = 0
         if (::kltTracker.isInitialized) kltTracker.flush()
 
         // بدء حلقة النبضات المستقلة Heartbeat كل 900ms
         inferenceHandler?.removeCallbacks(heartbeatRunnable)
         inferenceHandler?.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_MS)
 
-        // على أندرويد 14+، بدء حلقة الالتقاط التكيفية المستقلة فوراً عند وجود تطبيق مستهدف
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && contextualWatcher.isTargetAppForeground) {
+        // على أندرويد 14+، بدء حلقة الالتقاط التكيفية المستقلة فوراً عند وجود تطبيق مستهدف واتصال خدمة الوصول
+        val a11y = HisnAccessibilityService.instance
+        if (contextualWatcher.isTargetAppForeground &&
+            shouldUseCleanA11yCapture(
+                sdkInt = Build.VERSION.SDK_INT,
+                isA11yConnected = a11y != null,
+                isCleanWindowCaptureSupported = a11y?.isCleanWindowCaptureSupported() == true
+            )
+        ) {
             scheduleNextA11yCapture(0L)
         }
     }
@@ -241,18 +258,25 @@ class AiInferenceCoordinator(
             }
         }
 
-        // 2. Async Anchor Path: Clean A11y Screenshot (API 34+) OR 4-Stage Rotation (API < 34)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            // فصل أندرويد 14+ بالكامل عن MediaProjection عبر حلقة الالتقاط التكيفية المستقلة
+        // 2. Async Anchor Path: Clean A11y Screenshot (API 34+ with active A11y) OR MediaProjection Fallback
+        val a11y = HisnAccessibilityService.instance
+        val useCleanA11y = shouldUseCleanA11yCapture(
+            sdkInt = Build.VERSION.SDK_INT,
+            isA11yConnected = a11y != null,
+            isCleanWindowCaptureSupported = a11y?.isCleanWindowCaptureSupported() == true
+        )
+        if (useCleanA11y) {
             val shouldTrigger = !isCaptureInFlight.get() &&
-                    ((now - lastAnchorCheckTimeMs >= adaptiveIntervalMs) || (::kltTracker.isInitialized && !kltTracker.hasActiveTracks() && (now - lastAnchorCheckTimeMs >= 50L)))
+                ((now - lastAnchorCheckTimeMs >= adaptiveIntervalMs) ||
+                    (::kltTracker.isInitialized && !kltTracker.hasActiveTracks() && (now - lastAnchorCheckTimeMs >= 50L)))
             if (shouldTrigger) {
                 scheduleNextA11yCapture(0L)
             }
         } else {
             val anchorInterval = ANCHOR_INTERVAL_MS
             val shouldTriggerAnchor = !isHalalifyInferring.get() &&
-                    ((now - lastAnchorCheckTimeMs >= anchorInterval) || (::kltTracker.isInitialized && !kltTracker.hasActiveTracks() && (now - lastAnchorCheckTimeMs >= 50L)))
+                ((now - lastAnchorCheckTimeMs >= anchorInterval) ||
+                    (::kltTracker.isInitialized && !kltTracker.hasActiveTracks() && (now - lastAnchorCheckTimeMs >= 50L)))
 
             if (shouldTriggerAnchor && isHalalifyInferring.compareAndSet(false, true)) {
                 dispatchMediaProjectionAnchor(image, width, height, now)
@@ -648,7 +672,6 @@ class AiInferenceCoordinator(
         sceneGenerationId++
         accumulatedScrollDx = 0f
         accumulatedScrollDy = 0f
-        consecutiveA11yFailures = 0
         lastAnchorCheckTimeMs = 0L
         synchronized(drawnBoxesLock) {
             lastDrawnPixelBoxes.clear()
@@ -810,7 +833,9 @@ class AiInferenceCoordinator(
         }
 
         renderOverlayAfterAnchor(0L)
-        blurOverlayManager.retainActiveRegions()
+        if (isKltEnabled) {
+            blurOverlayManager.retainActiveRegions()
+        }
     }
 
     /**
@@ -844,9 +869,7 @@ class AiInferenceCoordinator(
         a11y.captureCleanWindowBitmap { cleanBitmap, windowBounds, errorCode ->
             try {
                 if (cleanBitmap != null) {
-                    // نجاح اللقطة: إعادة الفاصل للقيمة الأساسية 380ms
-                    adaptiveIntervalMs = BASE_ADAPTIVE_INTERVAL_MS
-                    consecutiveA11yFailures = 0
+                    adaptiveIntervalMs = computeNextAdaptiveIntervalMs(adaptiveIntervalMs, succeeded = true, errorCode = 0)
 
                     if (isRunning && captureGen == sceneGenerationId) {
                         val (physW, physH) = getPhysicalScreenSize()
@@ -863,18 +886,21 @@ class AiInferenceCoordinator(
                     }
                 } else {
                     if (errorCode == 3) {
-                        // تمديد الفاصل لـ 550ms عند الخطأ رقم 3
-                        adaptiveIntervalMs = CONSTRAINED_ADAPTIVE_INTERVAL_MS
-                        Log.d(TAG, "A11y capture constrained (error 3), adaptive interval increased to ${adaptiveIntervalMs}ms")
+                        adaptiveIntervalMs = computeNextAdaptiveIntervalMs(adaptiveIntervalMs, succeeded = false, errorCode = errorCode)
+                        Timber.tag(TAG).d("A11y capture constrained (error 3), adaptive interval increased to %dms", adaptiveIntervalMs)
                     } else {
                         // تجاهل أخطاء FLAG_SECURE بصمت تام دون السقوط إلى MediaProjection
-                        Log.d(TAG, "A11y capture null (code $errorCode), ignoring silently")
+                        Timber.tag(TAG).d("A11y capture null (code %d), ignoring silently", errorCode)
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error in adaptive A11y capture", e)
+                Timber.tag(TAG).e(e, "Error in adaptive A11y capture")
             } finally {
-                try { cleanBitmap?.recycle() } catch (_: Exception) {}
+                try {
+                    cleanBitmap?.recycle()
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Ignored error recycling clean capture bitmap")
+                }
                 isCaptureInFlight.set(false)
                 lastAnchorCheckTimeMs = SystemClock.elapsedRealtime()
                 if (isRunning && contextualWatcher.isTargetAppForeground) {
@@ -886,13 +912,20 @@ class AiInferenceCoordinator(
 
     private fun triggerHeartbeatCheck() {
         val now = SystemClock.elapsedRealtime()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val a11y = HisnAccessibilityService.instance
-            if (a11y != null && a11y.isCleanWindowCaptureSupported()) {
-                if (!isCaptureInFlight.get() && !isHalalifyInferring.get()) {
-                    if (now - lastAnchorCheckTimeMs >= (HEARTBEAT_INTERVAL_MS - 100L)) {
-                        scheduleNextA11yCapture(0L)
-                    }
+        val a11y = HisnAccessibilityService.instance
+        val useCleanA11y = shouldUseCleanA11yCapture(
+            sdkInt = Build.VERSION.SDK_INT,
+            isA11yConnected = a11y != null,
+            isCleanWindowCaptureSupported = a11y?.isCleanWindowCaptureSupported() == true
+        )
+        if (useCleanA11y) {
+            if (contextualWatcher.isTargetAppForeground &&
+                !isCaptureInFlight.get() &&
+                !isHalalifyInferring.get()
+            ) {
+                val minIntervalMs = maxOf(adaptiveIntervalMs, HEARTBEAT_INTERVAL_MS - 100L)
+                if (now - lastAnchorCheckTimeMs >= minIntervalMs) {
+                    scheduleNextA11yCapture(0L)
                 }
             }
         } else {
@@ -1023,7 +1056,6 @@ class AiInferenceCoordinator(
             activeInstance = null
         }
         isHalalifyInferring.set(false)
-        isCaptureInFlight.set(false)
 
         val handler = inferenceHandler
         handler?.removeCallbacks(a11yCaptureRunnable)
@@ -1097,11 +1129,47 @@ class AiInferenceCoordinator(
         const val ANCHOR_INTERVAL_MS = 200L
         const val BASE_ADAPTIVE_INTERVAL_MS = 380L
         const val CONSTRAINED_ADAPTIVE_INTERVAL_MS = 550L
+        const val MAX_CONSTRAINED_ADAPTIVE_INTERVAL_MS = 1100L
         const val POST_SCROLL_SETTLE_DELAY_MS = 150L
         const val HEARTBEAT_INTERVAL_MS = 900L
+        const val STANDALONE_OVERLAY_PERSISTENCE_MS = 1800L
+
+        internal fun computeNextAdaptiveIntervalMs(
+            currentIntervalMs: Long,
+            succeeded: Boolean,
+            errorCode: Int
+        ): Long {
+            return when {
+                succeeded -> {
+                    if (currentIntervalMs > BASE_ADAPTIVE_INTERVAL_MS) {
+                        maxOf(BASE_ADAPTIVE_INTERVAL_MS, currentIntervalMs - 100L)
+                    } else {
+                        BASE_ADAPTIVE_INTERVAL_MS
+                    }
+                }
+                errorCode == 3 -> {
+                    when {
+                        currentIntervalMs < CONSTRAINED_ADAPTIVE_INTERVAL_MS -> CONSTRAINED_ADAPTIVE_INTERVAL_MS
+                        currentIntervalMs < 800L -> 800L
+                        else -> MAX_CONSTRAINED_ADAPTIVE_INTERVAL_MS
+                    }
+                }
+                else -> currentIntervalMs
+            }
+        }
 
         @Volatile
         var activeInstance: AiInferenceCoordinator? = null
             private set
+
+        internal fun shouldUseCleanA11yCapture(
+            sdkInt: Int,
+            isA11yConnected: Boolean,
+            isCleanWindowCaptureSupported: Boolean
+        ): Boolean {
+            return sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                isA11yConnected &&
+                isCleanWindowCaptureSupported
+        }
     }
 }
