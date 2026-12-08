@@ -29,9 +29,10 @@ object NotificationActionRouter {
     private const val TAG = "AntiPorn_NotifRouter"
     const val EXTRA_NAVIGATE_TAB = "extra_navigate_tab"
     const val TAB_HOME = 0
-    const val TAB_SELF_CONTROL = 1
-    const val TAB_ACCOUNTABILITY = 2
-    const val TAB_SETTINGS = 3
+    const val TAB_ASSISTANT = 1
+    const val TAB_SELF_CONTROL = 2
+    const val TAB_ACCOUNTABILITY = 3
+    const val TAB_SETTINGS = 4
 
     /**
      * Executes the navigation action associated with an in-app notification.

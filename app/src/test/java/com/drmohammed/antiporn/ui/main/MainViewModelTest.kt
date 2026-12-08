@@ -16,18 +16,20 @@ class MainViewModelTest {
     @Test
     fun testPositionToMenuIdMapping() {
         assertEquals(R.id.nav_home, MainViewModel.positionToMenuId(0))
-        assertEquals(R.id.nav_self_control, MainViewModel.positionToMenuId(1))
-        assertEquals(R.id.nav_accountability, MainViewModel.positionToMenuId(2))
-        assertEquals(R.id.nav_settings, MainViewModel.positionToMenuId(3))
+        assertEquals(R.id.nav_assistant, MainViewModel.positionToMenuId(1))
+        assertEquals(R.id.nav_self_control, MainViewModel.positionToMenuId(2))
+        assertEquals(R.id.nav_accountability, MainViewModel.positionToMenuId(3))
+        assertEquals(R.id.nav_settings, MainViewModel.positionToMenuId(4))
         assertEquals(R.id.nav_home, MainViewModel.positionToMenuId(99))
     }
 
     @Test
     fun testMenuIdToPositionMapping() {
         assertEquals(0, MainViewModel.menuIdToPosition(R.id.nav_home))
-        assertEquals(1, MainViewModel.menuIdToPosition(R.id.nav_self_control))
-        assertEquals(2, MainViewModel.menuIdToPosition(R.id.nav_accountability))
-        assertEquals(3, MainViewModel.menuIdToPosition(R.id.nav_settings))
+        assertEquals(1, MainViewModel.menuIdToPosition(R.id.nav_assistant))
+        assertEquals(2, MainViewModel.menuIdToPosition(R.id.nav_self_control))
+        assertEquals(3, MainViewModel.menuIdToPosition(R.id.nav_accountability))
+        assertEquals(4, MainViewModel.menuIdToPosition(R.id.nav_settings))
         assertEquals(0, MainViewModel.menuIdToPosition(-1))
     }
 
@@ -40,20 +42,23 @@ class MainViewModelTest {
         assertEquals(2, vm.selectedTabPosition.value)
 
         vm.selectMenuId(R.id.nav_settings)
-        assertEquals(3, vm.selectedTabPosition.value)
+        assertEquals(4, vm.selectedTabPosition.value)
     }
 
     @Test
     fun testNavigationShortcuts() {
         val vm = MainViewModel()
-        vm.navigateToSelfControl()
+        vm.navigateToAssistant()
         assertEquals(1, vm.selectedTabPosition.value)
 
-        vm.navigateToAccountability()
+        vm.navigateToSelfControl()
         assertEquals(2, vm.selectedTabPosition.value)
 
-        vm.navigateToSettings()
+        vm.navigateToAccountability()
         assertEquals(3, vm.selectedTabPosition.value)
+
+        vm.navigateToSettings()
+        assertEquals(4, vm.selectedTabPosition.value)
 
         vm.navigateToHome()
         assertEquals(0, vm.selectedTabPosition.value)

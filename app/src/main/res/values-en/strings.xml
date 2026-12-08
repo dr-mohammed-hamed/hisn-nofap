@@ -436,9 +436,62 @@
 
     <!-- Modern Redesign & Navigation Tokens -->
     <string name="nav_home">Home</string>
+    <string name="nav_assistant">AI</string>
     <string name="nav_self_control">Self Control</string>
     <string name="nav_accountability">Supervision</string>
     <string name="nav_settings">Settings</string>
+
+    <!-- AI Assistant -->
+    <string name="assistant_title">AI</string>
+    <string name="assistant_subtitle_normal">Your smart protection &amp; recovery guide</string>
+    <string name="assistant_subtitle_incognito">Incognito — Chat is not saved</string>
+    <string name="assistant_incognito">Incognito</string>
+    <string name="assistant_incognito_banner">Incognito mode is on: this chat will not be saved or added to memory.</string>
+    <string name="assistant_new_session">New Chat</string>
+    <string name="assistant_clear_chat">Clear Chat</string>
+    <string name="assistant_clear_chat_title">Clear Chat</string>
+    <string name="assistant_clear_chat_message">Do you want to clear messages in this chat? You can also delete all chats and memory.</string>
+    <string name="assistant_delete_all_memory">Delete All &amp; Memory</string>
+    <string name="assistant_delete_all_done">All chats and memory deleted</string>
+    <string name="assistant_quota_format">%1$d/50</string>
+    <string name="assistant_input_hint">Ask a question or share how you feel…</string>
+    <string name="assistant_send">Send</string>
+    <string name="assistant_empty_title">Welcome to Hisn AI</string>
+    <string name="assistant_empty_subtitle">Ask about protection setup, closing loopholes, or get immediate support during tough moments.</string>
+    <string name="assistant_chip_do_title">Activate Device Owner</string>
+    <string name="assistant_chip_do_prompt">How do I activate Device Owner mode on my phone step by step?</string>
+    <string name="assistant_chip_loophole_title">Close a Loophole</string>
+    <string name="assistant_chip_loophole_prompt">What are the main protection loopholes on my device right now and how do I close them?</string>
+    <string name="assistant_chip_urge_title">I have an urge now</string>
+    <string name="assistant_chip_urge_prompt">I have an urge right now and need immediate help getting through this moment.</string>
+    <string name="assistant_chip_feature_title">Explain a Feature</string>
+    <string name="assistant_chip_feature_prompt">Explain Hisn\'s main features and how to get the most out of them.</string>
+    <string name="assistant_crisis_dial_title">Call a support helpline now:</string>
+    <string name="assistant_crisis_dial_eg">Call 16328 (EG)</string>
+    <string name="assistant_crisis_dial_sa">Call 920033360 (KSA)</string>
+    <string name="assistant_crisis_dial_us">Call 988 (US/CA)</string>
+    <string name="assistant_error_rate_limited">Rate limit reached temporarily. Please try again in %1$d seconds.</string>
+    <string name="assistant_error_rate_limited_generic">Daily or temporary message limit reached. Please try again later.</string>
+    <string name="assistant_error_paused">AI Assistant service is temporarily paused. Please try again later.</string>
+    <string name="assistant_error_offline">No internet connection — responded using offline guidance.</string>
+    <string name="assistant_error_generic">Could not reach the assistant right now. Please try again.</string>
+    <string name="assistant_report_uploading">Uploading diagnostic report…</string>
+    <string name="assistant_report_uploaded">Report uploaded successfully (Ref: %1$s)</string>
+    <string name="assistant_report_failed">Failed to upload report: %1$s</string>
+    <string name="assistant_action_do_wizard">Open Device Owner Wizard</string>
+    <string name="assistant_action_web_filter">Open Web Filter</string>
+    <string name="assistant_action_curfew">Open Curfew Settings</string>
+    <string name="assistant_action_fortress">Open Fortresses</string>
+    <string name="assistant_action_waqfa">Open Waqfa</string>
+    <string name="assistant_action_word_shield">Open Word Shield</string>
+    <string name="assistant_action_page_shield">Open Page Shield</string>
+    <string name="assistant_action_other_settings">Other Protection Settings</string>
+    <string name="assistant_action_app_guide">Open App Guide</string>
+    <string name="assistant_action_app_manager">Open App Manager</string>
+    <string name="assistant_action_accountability">Open Supervision</string>
+    <string name="assistant_action_banking">Banking Apps</string>
+    <string name="assistant_action_vision_ai">Screen AI Inspection</string>
+    <string name="assistant_action_report_bug">Send Diagnostic Report</string>
 
     <!-- Home Tab Hero & Status -->
     <string name="home_shield_active">Shield Active</string>

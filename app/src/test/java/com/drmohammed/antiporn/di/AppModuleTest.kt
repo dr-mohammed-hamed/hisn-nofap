@@ -122,6 +122,10 @@ class AppModuleTest : KoinTest {
             WaqfaSettingsViewModel::class,
             com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsViewModel::class,
             com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsViewModel::class,
+            com.drmohammed.antiporn.assistant.data.local.AssistantDao::class,
+            com.drmohammed.antiporn.assistant.data.remote.AssistantApiClient::class,
+            com.drmohammed.antiporn.assistant.domain.AssistantRepository::class,
+            com.drmohammed.antiporn.assistant.ui.AssistantViewModel::class,
             com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus::class,
             com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter::class,
             com.drmohammed.antiporn.appmanager.domain.ManagedAppStateAggregator::class,
@@ -140,7 +144,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(52, registeredTypes.size)
+        assertEquals(56, registeredTypes.size)
     }
 
     @Test

@@ -56,6 +56,7 @@ import com.drmohammed.antiporn.ota.repository.OtaRepository
 import com.drmohammed.antiporn.shields.AppSuspensionShield
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.ui.ProtectionUiState
+import com.drmohammed.antiporn.assistant.ui.AssistantFragment
 import com.drmohammed.antiporn.ui.accountability.AccountabilityFragment
 import com.drmohammed.antiporn.ui.control.SelfControlFragment
 import com.drmohammed.antiporn.ui.home.HomeFragment
@@ -75,11 +76,12 @@ import timber.log.Timber
 
 /**
  * Main application dashboard activity hosting the Material 3 Bottom Navigation Hub.
- * Coordinates system services and manages the 4 primary tabs via ViewPager2:
+ * Coordinates system services and manages the 5 primary tabs via ViewPager2:
  * 1. Home (Hero Shield & 1-Hour Nap)
- * 2. Self Control (Policies, Curfew, Restrictions)
- * 3. Accountability (Partner Hub & Pairing)
- * 4. Settings (AI Detection, OTA Updates, Google Account)
+ * 2. Assistant (Hisn AI Assistant)
+ * 3. Self Control (Policies, Curfew, Restrictions)
+ * 4. Accountability (Partner Hub & Pairing)
+ * 5. Settings (AI Detection, OTA Updates, Google Account)
  */
 class MainActivity : AppCompatActivity(),
     HomeFragment.HomeActionListener,
@@ -180,11 +182,16 @@ class MainActivity : AppCompatActivity(),
                 viewPager.setPadding(insets.left, insets.top, insets.right, 0)
                 navBar.setPadding(insets.left, 0, insets.right, insets.bottom)
             }
-            WindowInsetsCompat.CONSUMED
+            WindowInsetsCompat.Builder(windowInsets)
+                .setInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
+                    androidx.core.graphics.Insets.NONE
+                )
+                .build()
         }
 
         viewPager.adapter = MainPagerAdapter(this)
-        viewPager.offscreenPageLimit = 3
+        viewPager.offscreenPageLimit = 4
         viewPager.isUserInputEnabled = true
 
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
@@ -215,15 +222,16 @@ class MainActivity : AppCompatActivity(),
         }
     }
 
-    private inner class MainPagerAdapter(activity: AppCompatActivity) : FragmentStateAdapter(activity) {
-        override fun getItemCount(): Int = 4
+    private class MainPagerAdapter(activity: AppCompatActivity) : FragmentStateAdapter(activity) {
+        override fun getItemCount(): Int = 5
 
         override fun createFragment(position: Int): Fragment {
             return when (position) {
                 0 -> HomeFragment()
-                1 -> SelfControlFragment()
-                2 -> AccountabilityFragment()
-                3 -> SettingsFragment()
+                1 -> AssistantFragment()
+                2 -> SelfControlFragment()
+                3 -> AccountabilityFragment()
+                4 -> SettingsFragment()
                 else -> throw IllegalArgumentException("Invalid pager position: $position")
             }
         }
@@ -233,18 +241,20 @@ class MainActivity : AppCompatActivity(),
 
     private fun menuIdToPosition(menuId: Int): Int = MainViewModel.menuIdToPosition(menuId)
 
-    private fun setupNavigation(savedInstanceState: Bundle?) {
-        viewPager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
-            override fun onPageSelected(position: Int) {
-                super.onPageSelected(position)
-                val targetMenuId = positionToMenuId(position)
-                if (navBar.selectedItemId != targetMenuId) {
-                    navBar.selectedItemId = targetMenuId
-                }
-                mainViewModel.selectTab(position)
-                backPressedCallback.isEnabled = (position != 0)
+    private val pageChangeCallback = object : ViewPager2.OnPageChangeCallback() {
+        override fun onPageSelected(position: Int) {
+            super.onPageSelected(position)
+            val targetMenuId = positionToMenuId(position)
+            if (navBar.selectedItemId != targetMenuId) {
+                navBar.selectedItemId = targetMenuId
             }
-        })
+            mainViewModel.selectTab(position)
+            backPressedCallback.isEnabled = (position != 0)
+        }
+    }
+
+    private fun setupNavigation(savedInstanceState: Bundle?) {
+        viewPager.registerOnPageChangeCallback(pageChangeCallback)
 
         navBar.setOnItemSelectedListener { item ->
             val targetPosition = menuIdToPosition(item.itemId)
@@ -267,6 +277,7 @@ class MainActivity : AppCompatActivity(),
                 mainViewModel.navigationEvents.collect { event ->
                     when (event) {
                         is MainViewModel.MainNavigationEvent.OpenHome -> navigateToTab(R.id.nav_home)
+                        is MainViewModel.MainNavigationEvent.OpenAssistant -> navigateToTab(R.id.nav_assistant)
                         is MainViewModel.MainNavigationEvent.OpenSelfControl -> navigateToTab(R.id.nav_self_control)
                         is MainViewModel.MainNavigationEvent.OpenAccountability -> navigateToTab(R.id.nav_accountability)
                         is MainViewModel.MainNavigationEvent.OpenSettings -> navigateToTab(R.id.nav_settings)
@@ -319,12 +330,10 @@ class MainActivity : AppCompatActivity(),
 
     override fun onResume() {
         super.onResume()
-        val isDeviceOwner = ProtectionEngine.isDeviceOwner(this)
-        if (isDeviceOwner) {
-            CurfewScheduler.scheduleNextAlarms(this)
-            CurfewEnforcer.syncBlockStateAsync(this)
-            resumeSyncJob?.cancel()
-            resumeSyncJob = lifecycleScope.launch(Dispatchers.IO) {
+        resumeSyncJob?.cancel()
+        resumeSyncJob = lifecycleScope.launch(Dispatchers.IO) {
+            val isDeviceOwner = ProtectionEngine.isDeviceOwner(this@MainActivity)
+            if (isDeviceOwner) {
                 PolicyRepository.getInstance(this@MainActivity).retryPendingGuardianTeardownIfNeeded()
                 val stillDeviceOwner = ProtectionEngine.isDeviceOwner(this@MainActivity)
                 val excludeFromRecents = com.drmohammed.antiporn.core.util.RecentsExclusionController
@@ -336,8 +345,14 @@ class MainActivity : AppCompatActivity(),
                     )
                 withContext(Dispatchers.Main) {
                     if (!isFinishing && !isDestroyed) {
+                        CurfewScheduler.scheduleNextAlarms(this@MainActivity)
+                        CurfewEnforcer.syncBlockStateAsync(this@MainActivity)
                         com.drmohammed.antiporn.core.util.RecentsExclusionController
                             .syncTaskExclusion(this@MainActivity, excludeFromRecents)
+                        if (stillDeviceOwner) {
+                            BatteryExemptionHelper.consumePendingRemotePromptIfNeeded(this@MainActivity)
+                            checkAndShowColorOsOStopGuidanceIfNeeded()
+                        }
                     }
                 }
                 if (!stillDeviceOwner) {
@@ -354,19 +369,17 @@ class MainActivity : AppCompatActivity(),
                 } else if (!com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
                     com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(this@MainActivity)
                 }
-            }
-            com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(this).syncZeroTrustBaselineAndReconcileAsync()
-            com.drmohammed.antiporn.core.engine.SystemAppsHealingManager.healPreInstalledStoresAsync(this)
-        } else {
-            com.drmohammed.antiporn.core.util.RecentsExclusionController.syncTaskExclusion(this, false)
-            lifecycleScope.launch(Dispatchers.IO) {
+                com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(this@MainActivity).syncZeroTrustBaselineAndReconcileAsync()
+                com.drmohammed.antiporn.core.engine.SystemAppsHealingManager.healPreInstalledStoresAsync(this@MainActivity)
+            } else {
+                withContext(Dispatchers.Main) {
+                    if (!isFinishing && !isDestroyed) {
+                        com.drmohammed.antiporn.core.util.RecentsExclusionController.syncTaskExclusion(this@MainActivity, false)
+                    }
+                }
                 com.drmohammed.antiporn.core.engine.DeviceOwnerTeardownManager
                     .flushPendingCloudTeardownAckIfNeeded(this@MainActivity)
             }
-        }
-        if (isDeviceOwner && !isFinishing && !isDestroyed) {
-            BatteryExemptionHelper.consumePendingRemotePromptIfNeeded(this)
-            checkAndShowColorOsOStopGuidanceIfNeeded()
         }
         AppInventoryManager.getInstance(this).syncInventoryToCloudAsync()
     }
@@ -406,6 +419,10 @@ class MainActivity : AppCompatActivity(),
     }
 
     override fun onDestroy() {
+        if (::viewPager.isInitialized) {
+            viewPager.unregisterOnPageChangeCallback(pageChangeCallback)
+            viewPager.adapter = null
+        }
         colorOsGuidanceDialog?.dismiss()
         colorOsGuidanceDialog = null
         colorOsGuidanceJob?.cancel()

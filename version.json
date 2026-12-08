@@ -1,12 +1,12 @@
 {
-    "versionCode":  50,
-    "versionName":  "1.99.5",
+    "versionCode":  60,
+    "versionName":  "1.99.6",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-release-v1.99.5.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release-v1.99.5.apk",
-    "fileSizeBytes":  30467706,
-    "sha256ApkHash":  "47874bf9754e9e292fafaa6cd855adc26aa93caecfbe6c4f64bca4269eae15e7",
+    "apkFileName":  "antiporn-release-v1.99.6.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-release-v1.99.6.apk",
+    "fileSizeBytes":  36608057,
+    "sha256ApkHash":  "61dbc5cfb2409c1f92f6c0286f74a599bed911666e035e1d5171657c28422783",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار 1.99.5 (كود البناء 50): تعزيز موثوقية التحديثات الهوائية (OTA) ومزامنة الحالة، وإضافة تقييد نقطة الاتصال والربط (Hotspot) في وضع مالك الجهاز، وتقوية استقرار خدمة الخلفية النشطة ومزامنة الإخفاء من التطبيقات الحديثة، وتحسين سياسات وتشخيصات متجر Galaxy Store على أجهزة سامسونج.",
-    "releaseDate":  "2026-12-06"
+    "releaseNotes":  "إصدار 1.99.6 (كود البناء 60): تحسين استقرار التحديثات الهوائية (OTA) واستئناف التحميل، وتعزيز مرونة خدمة VPN وتجاوز DNS المؤقت لـ Knox، ودعم تسريع GPU لـ LiteRT وإصلاحات الذكاء الاصطناعي والوصول، وحل مشكلة فتح متجر Galaxy Store على أجهزة سامسونج One UI 8.5+.",
+    "releaseDate":  "2026-12-08"
 }

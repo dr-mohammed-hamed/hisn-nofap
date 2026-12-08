@@ -1,0 +1,24 @@
+name = "hisn-ai-assistant-worker"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+AI_ENABLED = "true"
+PRIMARY_PROVIDER = "gemini"
+FALLBACK_PROVIDER = "openai_compat"
+DAILY_LIMIT_PER_DEVICE = "50"
+MINUTE_LIMIT_PER_DEVICE = "6"
+GLOBAL_DAILY_REQUEST_CAP = "10000"
+
+# Recommended for production: persistent rate limiting & live AI_ENABLED kill-switch.
+# Create with: npx wrangler kv namespace create RATE_LIMIT_KV
+# If omitted in local dev, the worker falls back to an in-memory Map per isolate.
+# [[kv_namespaces]]
+# binding = "RATE_LIMIT_KV"
+# id = "YOUR_KV_NAMESPACE_ID"
+
+# Optional Cloudflare native edge rate-limiter binding (Workers Paid / Unbound).
+# [[ratelimits]]
+# name = "RATE_LIMITER"
+# namespace_id = "1001"
+# simple = { limit = 6, period = 60 }

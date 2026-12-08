@@ -23,6 +23,10 @@ import com.drmohammed.antiporn.waqfa.data.WaqfaDao
 import com.drmohammed.antiporn.waqfa.data.WaqfaSessionEntity
 import com.drmohammed.antiporn.apptimer.data.AppDailyUsageDao
 import com.drmohammed.antiporn.apptimer.data.AppDailyUsageEntity
+import com.drmohammed.antiporn.assistant.data.local.AssistantDao
+import com.drmohammed.antiporn.assistant.data.local.AssistantMemoryNoteEntity
+import com.drmohammed.antiporn.assistant.data.local.AssistantMessageEntity
+import com.drmohammed.antiporn.assistant.data.local.AssistantSessionEntity
 
 /**
  * Modern Jetpack Room Database for Project Hisn.
@@ -30,15 +34,12 @@ import com.drmohammed.antiporn.apptimer.data.AppDailyUsageEntity
  */
 @Database(
     entities = [
-        DevicePolicyEntity::class,
-        PartnerEntity::class,
-        PendingApprovalEntity::class,
-        DiagnosticEventEntity::class,
-        InAppNotificationEntity::class,
-        WaqfaSessionEntity::class,
-        AppDailyUsageEntity::class
+        DevicePolicyEntity::class, PartnerEntity::class, PendingApprovalEntity::class,
+        DiagnosticEventEntity::class, InAppNotificationEntity::class, WaqfaSessionEntity::class,
+        AppDailyUsageEntity::class, AssistantSessionEntity::class, AssistantMessageEntity::class,
+        AssistantMemoryNoteEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class HisnRoomDatabase : RoomDatabase() {
@@ -50,6 +51,7 @@ abstract class HisnRoomDatabase : RoomDatabase() {
     abstract fun inAppNotificationDao(): InAppNotificationDao
     abstract fun waqfaDao(): WaqfaDao
     abstract fun appDailyUsageDao(): AppDailyUsageDao
+    abstract fun assistantDao(): AssistantDao
 
     companion object {
         const val DATABASE_NAME = "antiporn_guard.db"
@@ -346,7 +348,8 @@ abstract class HisnRoomDatabase : RoomDatabase() {
             return instance ?: synchronized(this) {
                 instance ?: try {
                     org.koin.core.context.GlobalContext.getOrNull()?.get<HisnRoomDatabase>()
-                } catch (t: Throwable) {
+                } catch (e: Exception) {
+                    timber.log.Timber.w(e, "Koin DB lookup failed, falling back to build")
                     null
                 } ?: build(context.applicationContext)
             }
@@ -366,7 +369,7 @@ abstract class HisnRoomDatabase : RoomDatabase() {
             // Long-running usage/aggregation queries are still confined to background dispatchers.
             .allowMainThreadQueries()
             .fallbackToDestructiveMigrationOnDowngrade(true)
-            .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_3_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+            .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_3_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, HisnRoomMigrations.MIGRATION_8_9)
             .fallbackToDestructiveMigrationFrom(true, 1, 2)
             .addCallback(object : Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {

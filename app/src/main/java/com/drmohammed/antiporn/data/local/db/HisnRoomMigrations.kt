@@ -22,4 +22,26 @@ object HisnRoomMigrations {
             )
         }
     }
+
+    /**
+     * Migration from Room version 8 to Room version 9.
+     * Creates the 3 AI Assistant tables: `assistant_sessions`, `assistant_messages`,
+     * and `assistant_memory_notes`.
+     */
+    val MIGRATION_8_9 = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `assistant_sessions` (`id` TEXT NOT NULL, `title` TEXT NOT NULL, `rolling_summary` TEXT NOT NULL DEFAULT '', `is_incognito` INTEGER NOT NULL DEFAULT 0, `created_at_ms` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL, PRIMARY KEY(`id`))"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `assistant_messages` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `session_id` TEXT NOT NULL, `role` TEXT NOT NULL, `content` TEXT NOT NULL, `action_tags_json` TEXT NOT NULL DEFAULT '[]', `is_compacted` INTEGER NOT NULL DEFAULT 0, `created_at_ms` INTEGER NOT NULL)"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_assistant_messages_session_id` ON `assistant_messages` (`session_id`)"
+            )
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `assistant_memory_notes` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `category` TEXT NOT NULL, `content` TEXT NOT NULL, `is_user_editable` INTEGER NOT NULL DEFAULT 1, `created_at_ms` INTEGER NOT NULL, `updated_at_ms` INTEGER NOT NULL)"
+            )
+        }
+    }
 }

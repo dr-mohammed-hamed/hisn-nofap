@@ -1028,9 +1028,62 @@
 
     <!-- Modern Redesign & Navigation Tokens -->
     <string name="nav_home">الرئيسية</string>
+    <string name="nav_assistant">الخادم</string>
     <string name="nav_self_control">الذاتي</string>
     <string name="nav_accountability">الإشراف</string>
     <string name="nav_settings">الإعدادات</string>
+
+    <!-- AI Assistant (الخادم) -->
+    <string name="assistant_title">الخادم</string>
+    <string name="assistant_subtitle_normal">مرشدك الذكي للحماية والتعافي</string>
+    <string name="assistant_subtitle_incognito">الوضع الخفي — لا يتم حفظ المحادثة</string>
+    <string name="assistant_incognito">خفي</string>
+    <string name="assistant_incognito_banner">الوضع الخفي مفعّل: لن يتم حفظ هذه المحادثة أو إضافتها للذاكرة.</string>
+    <string name="assistant_new_session">محادثة جديدة</string>
+    <string name="assistant_clear_chat">مسح المحادثة</string>
+    <string name="assistant_clear_chat_title">مسح المحادثة</string>
+    <string name="assistant_clear_chat_message">هل تريد مسح رسائل هذه المحادثة؟ يمكنك أيضاً حذف جميع المحادثات والذاكرة.</string>
+    <string name="assistant_delete_all_memory">حذف الكل والذاكرة</string>
+    <string name="assistant_delete_all_done">تم حذف جميع المحادثات والذاكرة</string>
+    <string name="assistant_quota_format">%1$d/50</string>
+    <string name="assistant_input_hint">اكتب سؤالك أو ما تشعر به…</string>
+    <string name="assistant_send">إرسال</string>
+    <string name="assistant_empty_title">أهلاً بك في الخادم</string>
+    <string name="assistant_empty_subtitle">اسألني عن إعدادات الحماية، إغلاق الثغرات، أو اطلب الدعم الفوري في لحظات الضعف.</string>
+    <string name="assistant_chip_do_title">تفعيل مالك الجهاز</string>
+    <string name="assistant_chip_do_prompt">كيف أفعّل وضع مالك الجهاز (Device Owner) على هاتفي خطوة بخطوة؟</string>
+    <string name="assistant_chip_loophole_title">إغلاق ثغرة</string>
+    <string name="assistant_chip_loophole_prompt">ما هي أهم الثغرات في جهازي الآن وكيف أغلقها؟</string>
+    <string name="assistant_chip_urge_title">عندي رغبة الآن</string>
+    <string name="assistant_chip_urge_prompt">عندي رغبة ملحة الآن وأحتاج مساعدة فورية لتجاوز هذه اللحظة.</string>
+    <string name="assistant_chip_feature_title">شرح ميزة</string>
+    <string name="assistant_chip_feature_prompt">اشرح لي أهم ميزات تطبيق حصن وكيف أستفيد منها.</string>
+    <string name="assistant_crisis_dial_title">اتصال فوري بخطوط الدعم:</string>
+    <string name="assistant_crisis_dial_eg">اتصل 16328 (مصر)</string>
+    <string name="assistant_crisis_dial_sa">اتصل 920033360 (السعودية)</string>
+    <string name="assistant_crisis_dial_us">اتصل 988 (أمريكا/كندا)</string>
+    <string name="assistant_error_rate_limited">تم تجاوز الحد المسموح مؤقتاً. حاول مرة أخرى بعد %1$d ثانية.</string>
+    <string name="assistant_error_rate_limited_generic">تم تجاوز الحد اليومي أو المؤقت للرسائل. حاول لاحقاً.</string>
+    <string name="assistant_error_paused">خدمة الخادم متوقفة مؤقتاً للصيانة. حاول لاحقاً.</string>
+    <string name="assistant_error_offline">لا يوجد اتصال بالإنترنت — تم الرد بالوضع المحلي.</string>
+    <string name="assistant_error_generic">تعذر الاتصال بالخادم حالياً. حاول مرة أخرى.</string>
+    <string name="assistant_report_uploading">جاري رفع تقرير التشخيص…</string>
+    <string name="assistant_report_uploaded">تم رفع التقرير بنجاح (رمز المرجع: %1$s)</string>
+    <string name="assistant_report_failed">تعذر رفع التقرير: %1$s</string>
+    <string name="assistant_action_do_wizard">فتح معالج مالك الجهاز</string>
+    <string name="assistant_action_web_filter">فتح فلتر الويب</string>
+    <string name="assistant_action_curfew">فتح حظر النوم</string>
+    <string name="assistant_action_fortress">فتح الحصون</string>
+    <string name="assistant_action_waqfa">فتح وقفة</string>
+    <string name="assistant_action_word_shield">فتح درع الكلمات</string>
+    <string name="assistant_action_page_shield">فتح درع الصفحات</string>
+    <string name="assistant_action_other_settings">إعدادات الحماية الأخرى</string>
+    <string name="assistant_action_app_guide">فتح دليل التطبيق</string>
+    <string name="assistant_action_app_manager">فتح مدير التطبيقات</string>
+    <string name="assistant_action_accountability">فتح الإشراف</string>
+    <string name="assistant_action_banking">تطبيقات البنوك</string>
+    <string name="assistant_action_vision_ai">فحص الشاشة الذكي</string>
+    <string name="assistant_action_report_bug">إرسال تقرير تشخيصي</string>
 
     <!-- Home Tab Hero & Status -->
     <string name="home_shield_active">الدرع نشط</string>
