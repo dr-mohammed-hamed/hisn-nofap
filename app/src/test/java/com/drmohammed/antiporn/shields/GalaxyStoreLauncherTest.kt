@@ -51,6 +51,21 @@ class GalaxyStoreLauncherTest {
     }
 
     @Test
+    fun showAppInfoTargetCandidates_startsWithSamsungNotes() {
+        val candidates = GalaxyStoreLauncher.SHOW_APP_INFO_TARGET_CANDIDATES
+        assertTrue(candidates.isNotEmpty())
+        assertEquals("com.samsung.android.app.notes", candidates.first())
+    }
+
+    @Test
+    fun resolveShowAppInfoTargetPackage_returnsDefaultWhenPackageManagerNull() {
+        assertEquals(
+            "com.samsung.android.app.notes",
+            GalaxyStoreLauncher.resolveShowAppInfoTargetPackage(null)
+        )
+    }
+
+    @Test
     fun discoverExportedActivities_returnsEmptyWhenPackageManagerNull() {
         val result = GalaxyStoreLauncher.discoverExportedActivities(null)
         assertTrue(result.isEmpty())

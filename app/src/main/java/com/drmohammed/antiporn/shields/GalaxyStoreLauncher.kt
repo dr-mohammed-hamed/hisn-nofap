@@ -52,6 +52,18 @@ object GalaxyStoreLauncher {
         "com.sec.android.app.samsungapps.UpdateCheckActivity"
     )
 
+    internal val SHOW_APP_INFO_TARGET_CANDIDATES: List<String> = listOf(
+        "com.samsung.android.app.notes",
+        "com.sec.android.gallery3d",
+        "com.sec.android.app.myfiles",
+        "com.samsung.android.voc",
+        "com.sec.android.app.clockpackage",
+        "com.samsung.android.calendar",
+        "com.samsung.android.messaging",
+        "com.sec.android.app.popupcalculator",
+        "com.sec.android.app.sbrowser"
+    )
+
     fun isGalaxyStorePresent(context: Context): Boolean {
         val pm = (context.applicationContext ?: context).packageManager ?: return false
         return try {
@@ -145,7 +157,12 @@ object GalaxyStoreLauncher {
             Timber.tag(TAG).w(e, "Failed querying standard Galaxy Store launch intent")
         }
 
-        // 2. SamsungApps deep links & appquery URL explicitly targeted to Galaxy Store
+        // 2. AOSP App Info -> Store Details intent (unblocked on Samsung One UI 8.5+ / Android 16-17 DO)
+        val showAppInfoIntent = buildShowAppInfoIntent(pm)
+        val targetPkg = showAppInfoIntent.getStringExtra(Intent.EXTRA_PACKAGE_NAME).orEmpty()
+        candidates.add("action_show_app_info:$targetPkg" to showAppInfoIntent)
+
+        // 3. SamsungApps deep links & appquery URL explicitly targeted to Galaxy Store
         for ((name, uriStr) in DEEP_LINK_STRATEGIES) {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriStr)).apply {
                 setPackage(GALAXY_STORE_PACKAGE)
@@ -175,6 +192,68 @@ object GalaxyStoreLauncher {
         }
 
         return candidates
+    }
+
+    @VisibleForTesting
+    internal fun resolveShowAppInfoTargetPackage(pm: PackageManager?): String {
+        if (pm == null) return SHOW_APP_INFO_TARGET_CANDIDATES.first()
+        var firstInstalledFallback: String? = null
+        for (pkg in SHOW_APP_INFO_TARGET_CANDIDATES) {
+            val isInstalled = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getPackageInfo(pkg, 0)
+                }
+                true
+            }.getOrDefault(false)
+            if (!isInstalled) continue
+            if (firstInstalledFallback == null) {
+                firstInstalledFallback = pkg
+            }
+            val installer = runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    pm.getInstallSourceInfo(pkg).installingPackageName
+                } else {
+                    @Suppress("DEPRECATION")
+                    pm.getInstallerPackageName(pkg)
+                }
+            }.getOrNull()
+            if (installer == GALAXY_STORE_PACKAGE) {
+                return pkg
+            }
+        }
+        return firstInstalledFallback ?: SHOW_APP_INFO_TARGET_CANDIDATES.first()
+    }
+
+    internal fun buildShowAppInfoIntent(pm: PackageManager?): Intent {
+        val targetPkg = resolveShowAppInfoTargetPackage(pm)
+        val probeIntent = Intent(Intent.ACTION_SHOW_APP_INFO).setPackage(GALAXY_STORE_PACKAGE)
+        val resolvedInfo = runCatching {
+            if (pm == null) {
+                null
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.resolveActivity(probeIntent, PackageManager.ResolveInfoFlags.of(0))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.resolveActivity(probeIntent, 0)
+            }
+        }.getOrNull()
+
+        return Intent(Intent.ACTION_SHOW_APP_INFO).apply {
+            val activityInfo = resolvedInfo?.activityInfo
+            if (activityInfo != null &&
+                !activityInfo.packageName.isNullOrBlank() &&
+                !activityInfo.name.isNullOrBlank()
+            ) {
+                component = ComponentName(activityInfo.packageName, activityInfo.name)
+            } else {
+                setPackage(GALAXY_STORE_PACKAGE)
+            }
+            putExtra(Intent.EXTRA_PACKAGE_NAME, targetPkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
     }
 
     /**

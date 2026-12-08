@@ -1,12 +1,12 @@
 {
-    "versionCode":  58,
-    "versionName":  "1.99.6-beta.8",
+    "versionCode":  59,
+    "versionName":  "1.99.6-beta.9",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.6-beta.8-b58.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.6-beta.8-b58.apk",
+    "apkFileName":  "antiporn-beta-v1.99.6-beta.9-b59.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.6-beta.9-b59.apk",
     "fileSizeBytes":  36608057,
-    "sha256ApkHash":  "6ce1da1e5dc37c802313149fc2fbc7856b0432d2fb0d9324573328879bfaa2f6",
+    "sha256ApkHash":  "d7bc63f9f6014507ec37cea64d2a568eff0fdb9032a9fce52bfea1744f1f9446",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.6-beta.8 (كود البناء 58): إضافة مشغّل مباشر متعدد المسارات لمتجر Samsung Galaxy Store على أجهزة One UI 8.5+ مع خيار تثبيت اختصار آمن على الشاشة الرئيسية يخضع لسياسات الحظر والتقييد.",
+    "releaseNotes":  "Fix Galaxy Store launch on Samsung One UI 8.5+ Device Owner devices via ACTION_SHOW_APP_INFO",
     "releaseDate":  "2026-12-08"
 }
