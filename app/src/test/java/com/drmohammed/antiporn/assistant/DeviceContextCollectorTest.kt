@@ -19,7 +19,10 @@ class DeviceContextCollectorTest {
             appVersionCode = 60L,
             channel = "beta",
             isDeviceOwner = true,
-            isAccessibilityEnabled = true,
+            isAccessibilityEnabled = false,
+            isAccessibilityRequired = false,
+            hasWriteSecureSettings = true,
+            isPrivateDnsActive = true,
             isVpnActive = false,
             isIgnoringBatteryOptimizations = true,
             isCurfewActive = false,
@@ -35,7 +38,7 @@ class DeviceContextCollectorTest {
         }
 
         assertEquals(DeviceContextSnapshot.ALLOWED_KEYS, actualKeys)
-        assertEquals(14, actualKeys.size)
+        assertEquals(17, actualKeys.size)
 
         val forbiddenPiiKeys = listOf(
             "email",

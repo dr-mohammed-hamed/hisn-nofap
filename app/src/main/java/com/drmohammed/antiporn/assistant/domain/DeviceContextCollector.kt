@@ -4,9 +4,11 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
+import android.provider.Settings
 import androidx.core.content.pm.PackageInfoCompat
 import timber.log.Timber
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.util.BatteryExemptionHelper
@@ -32,6 +34,9 @@ data class DeviceContextSnapshot(
     val channel: String,
     val isDeviceOwner: Boolean,
     val isAccessibilityEnabled: Boolean,
+    val isAccessibilityRequired: Boolean = false,
+    val hasWriteSecureSettings: Boolean = false,
+    val isPrivateDnsActive: Boolean = false,
     val isVpnActive: Boolean,
     val isIgnoringBatteryOptimizations: Boolean,
     val isCurfewActive: Boolean,
@@ -48,6 +53,9 @@ data class DeviceContextSnapshot(
         put("channel", channel)
         put("isDeviceOwner", isDeviceOwner)
         put("isAccessibilityEnabled", isAccessibilityEnabled)
+        put("isAccessibilityRequired", isAccessibilityRequired)
+        put("hasWriteSecureSettings", hasWriteSecureSettings)
+        put("isPrivateDnsActive", isPrivateDnsActive)
         put("isVpnActive", isVpnActive)
         put("isIgnoringBatteryOptimizations", isIgnoringBatteryOptimizations)
         put("isCurfewActive", isCurfewActive)
@@ -68,6 +76,9 @@ data class DeviceContextSnapshot(
             "channel",
             "isDeviceOwner",
             "isAccessibilityEnabled",
+            "isAccessibilityRequired",
+            "hasWriteSecureSettings",
+            "isPrivateDnsActive",
             "isVpnActive",
             "isIgnoringBatteryOptimizations",
             "isCurfewActive",
@@ -103,6 +114,15 @@ object DeviceContextCollector {
                     AccessibilitySelfActivator.isServiceEnabledInSettings(appContext)
             }.onFailure { Timber.tag(TAG).w(it, "Failed to check Accessibility state") }
                 .getOrDefault(false),
+            isAccessibilityRequired = runCatching {
+                AccessibilityPolicyCoordinator.isAccessibilityRequired(appContext)
+            }.onFailure { Timber.tag(TAG).w(it, "Failed to check Accessibility requirement") }
+                .getOrDefault(false),
+            hasWriteSecureSettings = runCatching {
+                AccessibilitySelfActivator.canWriteSecureSettings(appContext)
+            }.onFailure { Timber.tag(TAG).w(it, "Failed to check WRITE_SECURE_SETTINGS") }
+                .getOrDefault(false),
+            isPrivateDnsActive = isPrivateDnsHostnameActive(appContext),
             isVpnActive = isVpnTransportActive(appContext),
             isIgnoringBatteryOptimizations = runCatching {
                 BatteryExemptionHelper.isIgnoringBatteryOptimizations(appContext)
@@ -118,6 +138,25 @@ object DeviceContextCollector {
                 .getOrDefault(false),
             language = Locale.getDefault().language.ifBlank { "ar" }
         )
+    }
+
+    private fun isPrivateDnsHostnameActive(context: Context): Boolean {
+        return runCatching {
+            val mode = Settings.Global.getString(context.contentResolver, "private_dns_mode").orEmpty()
+            val specifier = Settings.Global.getString(context.contentResolver, "private_dns_specifier").orEmpty()
+            if (mode.equals("hostname", ignoreCase = true) && specifier.isNotBlank()) {
+                return true
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                val activeNet = cm?.activeNetwork
+                val lp = if (activeNet != null) cm.getLinkProperties(activeNet) else null
+                if (lp != null && lp.isPrivateDnsActive && !lp.privateDnsServerName.isNullOrBlank()) {
+                    return true
+                }
+            }
+            false
+        }.getOrDefault(false)
     }
 
     private fun resolveVersionInfo(context: Context): Pair<String, Long> {

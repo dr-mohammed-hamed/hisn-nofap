@@ -44,7 +44,7 @@ class AssistantApiClient(private val appContext: Context) {
 
     companion object {
         private const val TAG = "Hisn_AssistantApi"
-        private const val TIMEOUT_MS = 20_000
+        private const val TIMEOUT_MS = 45_000
         private const val CHAT_PATH = "/v1/chat"
     }
 

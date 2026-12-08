@@ -82,7 +82,7 @@ class AssistantChatAdapter(
             val context = binding.root.context
             binding.tvAssistantMessage.autoLinkMask = 0
             binding.tvAssistantMessage.linksClickable = false
-            binding.tvAssistantMessage.text = item.content
+            binding.tvAssistantMessage.text = AssistantTextFormatter.format(item.content)
 
             // Show 1-tap crisis dialer buttons when a crisis override message is displayed
             val isCrisis = item.content.contains("16328") ||

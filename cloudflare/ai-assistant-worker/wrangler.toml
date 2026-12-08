@@ -13,9 +13,9 @@ GLOBAL_DAILY_REQUEST_CAP = "10000"
 # Recommended for production: persistent rate limiting & live AI_ENABLED kill-switch.
 # Create with: npx wrangler kv namespace create RATE_LIMIT_KV
 # If omitted in local dev, the worker falls back to an in-memory Map per isolate.
-# [[kv_namespaces]]
-# binding = "RATE_LIMIT_KV"
-# id = "YOUR_KV_NAMESPACE_ID"
+[[kv_namespaces]]
+binding = "RATE_LIMIT_KV"
+id = "e7c93eb4999247ff830fdb7acc3d3110"
 
 # Optional Cloudflare native edge rate-limiter binding (Workers Paid / Unbound).
 # [[ratelimits]]
