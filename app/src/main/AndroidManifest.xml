@@ -38,6 +38,11 @@
         <intent>
             <action android:name="android.accounts.AccountAuthenticator" />
         </intent>
+        <package android:name="com.sec.android.app.samsungapps" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="samsungapps" />
+        </intent>
     </queries>
 
     <application
@@ -382,6 +387,16 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:label="@string/banking_shortcut_long_label" />
+
+        <!-- Direct Launcher & Pinned Shortcut Trampoline for Samsung Galaxy Store -->
+        <activity
+            android:name=".shields.GalaxyStoreLauncherActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:label="@string/title_galaxy_store_card" />
 
         <receiver
             android:name=".banking.BankingRestoreReceiver"

@@ -349,27 +349,14 @@
                     android:paddingHorizontal="16dp"
                     android:paddingVertical="14dp">
 
-                    <LinearLayout
+                    <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
-                            android:text="@string/switch_show_galaxy_store"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
-
-                        <com.google.android.material.materialswitch.MaterialSwitch
-                            android:id="@+id/switchShowGalaxyStore"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content" />
-                    </LinearLayout>
+                        android:fontFamily="@font/tajawal"
+                        android:text="@string/title_galaxy_store_card"
+                        android:textColor="?attr/colorOnSurface"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="match_parent"
@@ -377,127 +364,33 @@
                         android:layout_marginTop="4dp"
                         android:fontFamily="@font/tajawal"
                         android:lineSpacingExtra="2dp"
-                        android:text="@string/desc_show_galaxy_store"
+                        android:text="@string/desc_galaxy_store_direct_card"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="12sp" />
 
-                    <LinearLayout
-                        android:id="@+id/layoutKspStatusSection"
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnOpenGalaxyStore"
+                        style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:orientation="vertical"
-                        android:visibility="gone"
-                        tools:visibility="visible">
+                        android:fontFamily="@font/tajawal"
+                        android:minHeight="48dp"
+                        android:text="@string/btn_open_galaxy_store"
+                        android:textSize="13sp"
+                        app:cornerRadius="10dp" />
 
-                        <TextView
-                            android:id="@+id/tvKspStatusBadge"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
-                            android:textSize="13sp"
-                            android:textStyle="bold"
-                            tools:text="@string/ksp_status_not_installed" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnKspAction"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:fontFamily="@font/tajawal"
-                            android:minHeight="48dp"
-                            android:text="@string/btn_download_ksp"
-                            android:textSize="13sp"
-                            app:cornerRadius="10dp" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnKspDiagnose"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:fontFamily="@font/tajawal"
-                            android:minHeight="48dp"
-                            android:text="@string/btn_diagnose_ksp"
-                            android:textSize="13sp"
-                            android:visibility="gone"
-                            app:cornerRadius="10dp" />
-
-                        <TextView
-                            android:id="@+id/tvKspFeedbackBanner"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:fontFamily="@font/tajawal"
-                            android:lineSpacingExtra="2dp"
-                            android:textColor="?attr/colorError"
-                            android:textSize="12sp"
-                            android:visibility="gone"
-                            tools:visibility="visible" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnKspRetryWithBypass"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:fontFamily="@font/tajawal"
-                            android:minHeight="48dp"
-                            android:text="@string/btn_ksp_retry_dns_bypass"
-                            android:textSize="13sp"
-                            android:visibility="gone"
-                            app:cornerRadius="10dp" />
-
-                        <TextView
-                            android:id="@+id/tvKspBatteryHint"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:fontFamily="@font/tajawal"
-                            android:lineSpacingExtra="2dp"
-                            android:text="@string/ksp_battery_restriction_hint"
-                            android:textColor="@color/status_orange"
-                            android:textSize="12sp"
-                            android:visibility="gone" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnKspBatterySettings"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:fontFamily="@font/tajawal"
-                            android:minHeight="48dp"
-                            android:text="@string/btn_ksp_battery_settings"
-                            android:textSize="13sp"
-                            android:visibility="gone"
-                            app:cornerRadius="10dp" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnKspOpenApp"
-                            style="@style/Widget.Material3.Button.TextButton"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:fontFamily="@font/tajawal"
-                            android:minHeight="48dp"
-                            android:text="@string/btn_ksp_open_app"
-                            android:textSize="13sp"
-                            android:visibility="gone" />
-
-                        <TextView
-                            android:id="@+id/tvKspRemoteNote"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:fontFamily="@font/tajawal"
-                            android:lineSpacingExtra="2dp"
-                            android:text="@string/ksp_remote_install_note"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp"
-                            android:visibility="gone" />
-                    </LinearLayout>
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnPinGalaxyStoreShortcut"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:fontFamily="@font/tajawal"
+                        android:minHeight="48dp"
+                        android:text="@string/btn_pin_galaxy_store_shortcut"
+                        android:textSize="13sp"
+                        app:cornerRadius="10dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

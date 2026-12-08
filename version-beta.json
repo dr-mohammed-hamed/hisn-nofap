@@ -1,12 +1,12 @@
 {
-    "versionCode":  56,
-    "versionName":  "1.99.6-beta.6",
+    "versionCode":  58,
+    "versionName":  "1.99.6-beta.8",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.6-beta.6-b56.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.6-beta.6-b56.apk",
-    "fileSizeBytes":  36603961,
-    "sha256ApkHash":  "99d9080b329fd49b0c0ac8e2988e1198dcaad78b1f86c3e714eec622e6009a65",
+    "apkFileName":  "antiporn-beta-v1.99.6-beta.8-b58.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.6-beta.8-b58.apk",
+    "fileSizeBytes":  36608057,
+    "sha256ApkHash":  "6ce1da1e5dc37c802313149fc2fbc7856b0432d2fb0d9324573328879bfaa2f6",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.6-beta.6 (كود البناء 56): تفعيل مسرّع الرسوميات LiteRT GPU Delegate مع الرجوع التلقائي إلى XNNPACK، وإضافة قياسات أداء محرك غض البصر (FPS وزمن الالتقاط والاستدلال) في التقارير والإعدادات، واستثناء حوارات التحقق عبر Google Play Services أثناء وضع المحافظ والشبكات، مع تحسينات استقرار وتفادي تعارضات الذاكرة.",
-    "releaseDate":  "2026-12-07"
+    "releaseNotes":  "إصدار تجريبي 1.99.6-beta.8 (كود البناء 58): إضافة مشغّل مباشر متعدد المسارات لمتجر Samsung Galaxy Store على أجهزة One UI 8.5+ مع خيار تثبيت اختصار آمن على الشاشة الرئيسية يخضع لسياسات الحظر والتقييد.",
+    "releaseDate":  "2026-12-08"
 }

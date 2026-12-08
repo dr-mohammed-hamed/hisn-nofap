@@ -2,7 +2,6 @@ package com.drmohammed.antiporn.ui.control.other
 
 import android.app.Activity
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -14,12 +13,9 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.IslamicTimeZoneRegistry
@@ -27,9 +23,10 @@ import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
-import com.drmohammed.antiporn.shields.KspDnsBypassManager
-import com.drmohammed.antiporn.shields.KspFeedbackStore
-import com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper
+import com.drmohammed.antiporn.shields.GalaxyStoreLaunchOutcome
+import com.drmohammed.antiporn.shields.GalaxyStoreLauncher
+import com.drmohammed.antiporn.shields.GalaxyStorePinOutcome
+import com.drmohammed.antiporn.shields.GalaxyStoreShortcutHelper
 import com.drmohammed.antiporn.ui.accountability.GuardianRemoteTeardownUiHelper
 import com.drmohammed.antiporn.ui.accountability.RemoteTeardownDialogFragment
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
@@ -41,10 +38,9 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputLayout
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -64,7 +60,6 @@ class OtherSettingsActivity : AppCompatActivity() {
     private var isDateTimeLocked = false
     private var isClearAppDataAllowed = true
     private var isDualAppsAllowed = true
-    private var isGalaxyStoreVisible = false
     private var isBackgroundKeepAliveEnabled = false
     private var isTetheringBlocked = false
     private var selectedTimeZoneId = CurfewConfig.DEFAULT_TIMEZONE_ID
@@ -80,24 +75,14 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var cardAllowDualApps: View
     private lateinit var switchAllowDualApps: MaterialSwitch
     private lateinit var cardShowGalaxyStore: View
-    private lateinit var switchShowGalaxyStore: MaterialSwitch
-    private lateinit var layoutKspStatusSection: View
-    private lateinit var tvKspStatusBadge: TextView
-    private lateinit var btnKspAction: MaterialButton
-    private lateinit var btnKspDiagnose: MaterialButton
-    private lateinit var tvKspFeedbackBanner: TextView
-    private lateinit var btnKspRetryWithBypass: MaterialButton
-    private lateinit var tvKspBatteryHint: TextView
-    private lateinit var btnKspBatterySettings: MaterialButton
-    private lateinit var btnKspOpenApp: MaterialButton
-    private lateinit var tvKspRemoteNote: TextView
+    private lateinit var btnOpenGalaxyStore: MaterialButton
+    private lateinit var btnPinGalaxyStoreShortcut: MaterialButton
     private lateinit var switchBackgroundKeepAlive: MaterialSwitch
     private lateinit var switchBlockTethering: MaterialSwitch
     private lateinit var tvBackgroundKeepAliveOemHint: TextView
     private lateinit var btnSaveOtherSettingsChanges: MaterialButton
 
     private var isSaving = false
-    private var kspExplanationDialog: AlertDialog? = null
     private var tetheringConfirmDialog: AlertDialog? = null
     private var isDangerZoneBusy = false
     private var isProgrammaticUpdate = false
@@ -106,7 +91,6 @@ class OtherSettingsActivity : AppCompatActivity() {
     private var hasPendingResultOk = false
     private var pendingResultPolicyJson: String? = null
     private var dangerZoneBinding: GuardianRemoteTeardownUiHelper.OtherSettingsDangerZoneBinding? = null
-    private var kspUiLoadJob: Job? = null
 
     private val backPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -190,17 +174,6 @@ class OtherSettingsActivity : AppCompatActivity() {
             )
         }
         updateSaveButtonState()
-        observeKspFeedbackUpdates()
-    }
-
-    private fun observeKspFeedbackUpdates() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                KspFeedbackStore.feedbackVersion.drop(1).collect {
-                    updateKspStatusViews()
-                }
-            }
-        }
     }
 
     private fun setupFragmentResultListeners() {
@@ -227,7 +200,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         outState.putBoolean(STATE_DATE_TIME_LOCKED, isDateTimeLocked)
         outState.putBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
         outState.putBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
-        outState.putBoolean(STATE_GALAXY_STORE_VISIBLE, isGalaxyStoreVisible)
         outState.putBoolean(STATE_BACKGROUND_KEEP_ALIVE, isBackgroundKeepAliveEnabled)
         outState.putBoolean(STATE_TETHERING_BLOCKED, isTetheringBlocked)
         outState.putString(STATE_TIMEZONE_ID, selectedTimeZoneId)
@@ -237,7 +209,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         isDateTimeLocked = state.getBoolean(STATE_DATE_TIME_LOCKED, isDateTimeLocked)
         isClearAppDataAllowed = state.getBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
         isDualAppsAllowed = state.getBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
-        isGalaxyStoreVisible = state.getBoolean(STATE_GALAXY_STORE_VISIBLE, isGalaxyStoreVisible)
         isBackgroundKeepAliveEnabled = state.getBoolean(STATE_BACKGROUND_KEEP_ALIVE, isBackgroundKeepAliveEnabled)
         isTetheringBlocked = state.getBoolean(STATE_TETHERING_BLOCKED, isTetheringBlocked)
         selectedTimeZoneId = state.getString(STATE_TIMEZONE_ID, selectedTimeZoneId).orEmpty().ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
@@ -246,7 +217,6 @@ class OtherSettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        var kspViewsUpdated = false
         if (!isRemote) {
             if (ensureLocalAccessPermitted() && !isSaving && !hasUnsavedChanges()) {
                 val latestLocal = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
@@ -254,16 +224,12 @@ class OtherSettingsActivity : AppCompatActivity() {
                     initialPolicy = latestLocal
                     bindInitialPolicy()
                     updateSaveButtonState()
-                    kspViewsUpdated = true
                 }
             }
         } else {
             teardownUiHelper.syncRemoteCompletionStateOnResume(this, wardId, wardName) {
                 handleRemoteTeardownCompleted()
             }
-        }
-        if (!kspViewsUpdated) {
-            updateKspStatusViews()
         }
     }
 
@@ -316,18 +282,26 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchAllowDualApps = findViewById<MaterialSwitch>(R.id.switchAllowDualApps).apply { isSaveEnabled = false }
         cardAllowDualApps.visibility = if (shouldShowDualAppsToggle()) View.VISIBLE else View.GONE
         cardShowGalaxyStore = findViewById(R.id.cardShowGalaxyStore)
-        switchShowGalaxyStore = findViewById<MaterialSwitch>(R.id.switchShowGalaxyStore).apply { isSaveEnabled = false }
-        layoutKspStatusSection = findViewById(R.id.layoutKspStatusSection)
-        tvKspStatusBadge = findViewById(R.id.tvKspStatusBadge)
-        btnKspAction = findViewById(R.id.btnKspAction)
-        btnKspDiagnose = findViewById(R.id.btnKspDiagnose)
-        tvKspFeedbackBanner = findViewById(R.id.tvKspFeedbackBanner)
-        btnKspRetryWithBypass = findViewById(R.id.btnKspRetryWithBypass)
-        tvKspBatteryHint = findViewById(R.id.tvKspBatteryHint)
-        btnKspBatterySettings = findViewById(R.id.btnKspBatterySettings)
-        btnKspOpenApp = findViewById(R.id.btnKspOpenApp)
-        tvKspRemoteNote = findViewById(R.id.tvKspRemoteNote)
-        cardShowGalaxyStore.visibility = if (shouldShowGalaxyStoreToggle()) View.VISIBLE else View.GONE
+        btnOpenGalaxyStore = findViewById(R.id.btnOpenGalaxyStore)
+        btnPinGalaxyStoreShortcut = findViewById(R.id.btnPinGalaxyStoreShortcut)
+        cardShowGalaxyStore.visibility = View.GONE
+        if (!isRemote) {
+            val app = applicationContext
+            lifecycleScope.launch(Dispatchers.IO) {
+                val showCard = try {
+                    GalaxyStoreLauncher.shouldShowGalaxyStoreCard(app)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Timber.tag(TAG).w(e, "Failed checking Galaxy Store card visibility")
+                    false
+                }
+                withContext(Dispatchers.Main) {
+                    if (!isFinishing && !isDestroyed) {
+                        cardShowGalaxyStore.visibility = if (showCard) View.VISIBLE else View.GONE
+                    }
+                }
+            }
+        }
         switchBackgroundKeepAlive = findViewById<MaterialSwitch>(R.id.switchBackgroundKeepAlive).apply { isSaveEnabled = false }
         tvBackgroundKeepAliveOemHint = findViewById(R.id.tvBackgroundKeepAliveOemHint)
         btnSaveOtherSettingsChanges = findViewById(R.id.btnSaveOtherSettingsChanges)
@@ -349,19 +323,10 @@ class OtherSettingsActivity : AppCompatActivity() {
         return com.drmohammed.antiporn.shields.XiaomiDualAppsHelper.isEnginePresent(this)
     }
 
-    private fun shouldShowGalaxyStoreToggle(): Boolean {
-        return if (isRemote) {
-            initialPolicy.wardNeedsGalaxyStoreKsp || initialPolicy.isGalaxyStoreVisible
-        } else {
-            SamsungGalaxyStoreHelper.isDeviceAffectedByKnoxGalaxyStoreLock(this) || initialPolicy.isGalaxyStoreVisible
-        }
-    }
-
     private fun bindInitialPolicy() {
         isDateTimeLocked = initialPolicy.isDateTimeLocked
         isClearAppDataAllowed = initialPolicy.isClearAppDataAllowed
         isDualAppsAllowed = initialPolicy.isDualAppsAllowed
-        isGalaxyStoreVisible = initialPolicy.isGalaxyStoreVisible
         isBackgroundKeepAliveEnabled = initialPolicy.isBackgroundKeepAliveEnabled
         isTetheringBlocked = initialPolicy.isTetheringBlocked
         selectedTimeZoneId = initialPolicy.timeZoneId.ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
@@ -373,12 +338,10 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchLockDateTime.isChecked = isDateTimeLocked
         switchAllowAppsDataClearing.isChecked = isClearAppDataAllowed
         switchAllowDualApps.isChecked = isDualAppsAllowed
-        switchShowGalaxyStore.isChecked = isGalaxyStoreVisible
         switchBackgroundKeepAlive.isChecked = isBackgroundKeepAliveEnabled
         switchBlockTethering.isChecked = isTetheringBlocked
         updateBackgroundKeepAliveOemHint()
         updateTimezoneViews()
-        updateKspStatusViews()
         isProgrammaticUpdate = false
     }
 
@@ -411,17 +374,6 @@ class OtherSettingsActivity : AppCompatActivity() {
             updateSaveButtonState()
         }
 
-        switchShowGalaxyStore.setOnCheckedChangeListener { _, isChecked ->
-            if (isProgrammaticUpdate) return@setOnCheckedChangeListener
-            if (isChecked && !isGalaxyStoreVisible) {
-                showGalaxyStoreKspExplanationDialog()
-            } else {
-                isGalaxyStoreVisible = isChecked
-                updateKspStatusViews()
-                updateSaveButtonState()
-            }
-        }
-
         switchBackgroundKeepAlive.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
             isBackgroundKeepAliveEnabled = isChecked
@@ -436,117 +388,71 @@ class OtherSettingsActivity : AppCompatActivity() {
             updateSaveButtonState()
         }
 
-        btnKspAction.setOnClickListener {
-            if (isRemote) {
-                val shareMessage = getString(
-                    R.string.share_ksp_link_message,
-                    SamsungGalaxyStoreHelper.KSP_PLAY_STORE_URL
-                )
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, shareMessage)
-                }
-                runCatching {
-                    startActivity(Intent.createChooser(shareIntent, getString(R.string.btn_share_ksp_link)))
-                }.onFailure {
-                    Toast.makeText(this, R.string.toast_unable_to_open_link, Toast.LENGTH_SHORT).show()
-                }
-            } else {
-                val playIntent = Intent(Intent.ACTION_VIEW, Uri.parse(SamsungGalaxyStoreHelper.KSP_PLAY_STORE_URL))
-                runCatching {
-                    startActivity(playIntent)
-                }.onFailure {
-                    Toast.makeText(this, R.string.toast_unable_to_open_link, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-
-        btnKspDiagnose.setOnClickListener {
-            btnKspDiagnose.isEnabled = false
-            btnKspRetryWithBypass.isEnabled = false
+        btnOpenGalaxyStore.setOnClickListener {
+            btnOpenGalaxyStore.isEnabled = false
             val app = applicationContext
             lifecycleScope.launch(Dispatchers.IO) {
-                var pushed = false
-                var kspInstalled = false
                 try {
-                    pushed = SamsungGalaxyStoreHelper.triggerDiagnosticPush(
-                        context = app,
-                        showGalaxyStore = true
-                    )
-                    kspInstalled = SamsungGalaxyStoreHelper.isKspInstalled(app)
-                } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    Timber.tag(TAG).e(e, "Diagnostic KSP push failed")
-                } finally {
-                    withContext(Dispatchers.Main + NonCancellable) {
-                        if (!isFinishing && !isDestroyed) {
-                            btnKspDiagnose.isEnabled = true
-                            btnKspRetryWithBypass.isEnabled = true
+                    val result = GalaxyStoreLauncher.launchNow(app)
+                    withContext(Dispatchers.Main) {
+                        if (isFinishing || isDestroyed) return@withContext
+                        when (result.outcome) {
+                            GalaxyStoreLaunchOutcome.LAUNCHED -> Unit
+                            GalaxyStoreLaunchOutcome.BLOCKED_BY_CURFEW ->
+                                Toast.makeText(app, R.string.toast_galaxy_store_blocked_by_curfew, Toast.LENGTH_SHORT).show()
+                            GalaxyStoreLaunchOutcome.NOT_INSTALLED ->
+                                Toast.makeText(app, R.string.toast_galaxy_store_not_installed, Toast.LENGTH_SHORT).show()
+                            GalaxyStoreLaunchOutcome.FAILED ->
+                                Toast.makeText(app, R.string.toast_galaxy_store_launch_failed, Toast.LENGTH_LONG).show()
                         }
                     }
-                }
-                withContext(Dispatchers.Main) {
-                    if (isFinishing || isDestroyed) return@withContext
-                    val msgRes = when {
-                        pushed -> R.string.toast_ksp_debug_pushed
-                        !kspInstalled -> R.string.ksp_status_not_installed
-                        else -> R.string.toast_ksp_debug_push_failed
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Timber.tag(TAG).e(e, "Error launching Galaxy Store")
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(app, R.string.toast_galaxy_store_launch_failed, Toast.LENGTH_LONG).show()
+                        }
                     }
-                    Toast.makeText(app, msgRes, Toast.LENGTH_LONG).show()
-                    if (pushed) {
-                        OtherSettingsKspUiHelper.openKspApp(this@OtherSettingsActivity)
+                } finally {
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        if (!isFinishing && !isDestroyed) {
+                            btnOpenGalaxyStore.isEnabled = true
+                        }
                     }
                 }
             }
         }
 
-        btnKspOpenApp.setOnClickListener {
-            OtherSettingsKspUiHelper.openKspApp(this)
-        }
-
-        btnKspBatterySettings.setOnClickListener {
-            OtherSettingsKspUiHelper.openKspBatterySettings(this)
-        }
-
-        btnKspRetryWithBypass.setOnClickListener {
-            btnKspRetryWithBypass.isEnabled = false
-            btnKspDiagnose.isEnabled = false
+        btnPinGalaxyStoreShortcut.setOnClickListener {
+            btnPinGalaxyStoreShortcut.isEnabled = false
             val app = applicationContext
             lifecycleScope.launch(Dispatchers.IO) {
-                var activated = false
-                var pushed = false
                 try {
-                    activated = KspDnsBypassManager.activate(app)
-                    if (activated) {
-                        pushed = SamsungGalaxyStoreHelper.triggerDiagnosticPush(
-                            context = app,
-                            showGalaxyStore = true
-                        )
-                        if (!pushed) {
-                            KspDnsBypassManager.clear(app, reconcileVpn = true)
+                    val outcome = GalaxyStoreShortcutHelper.pinShortcut(app)
+                    withContext(Dispatchers.Main) {
+                        if (isFinishing || isDestroyed) return@withContext
+                        val msgRes = when (outcome) {
+                            GalaxyStorePinOutcome.REQUESTED -> R.string.shortcut_pin_success
+                            GalaxyStorePinOutcome.NOT_INSTALLED -> R.string.toast_galaxy_store_not_installed
+                            GalaxyStorePinOutcome.NOT_SUPPORTED -> R.string.shortcut_not_supported
+                            GalaxyStorePinOutcome.FAILED -> R.string.toast_galaxy_store_launch_failed
                         }
+                        Toast.makeText(app, msgRes, Toast.LENGTH_SHORT).show()
                     }
                 } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    Timber.tag(TAG).e(e, "Failed retrying KSP with temporary DNS bypass")
-                    if (activated) {
-                        KspDnsBypassManager.clear(app, reconcileVpn = true)
-                    }
-                } finally {
-                    withContext(Dispatchers.Main + NonCancellable) {
+                    if (e is CancellationException) throw e
+                    Timber.tag(TAG).e(e, "Error pinning Galaxy Store shortcut")
+                    withContext(NonCancellable + Dispatchers.Main) {
                         if (!isFinishing && !isDestroyed) {
-                            btnKspRetryWithBypass.isEnabled = true
-                            btnKspDiagnose.isEnabled = true
+                            Toast.makeText(app, R.string.toast_galaxy_store_launch_failed, Toast.LENGTH_LONG).show()
                         }
                     }
-                }
-                withContext(Dispatchers.Main) {
-                    if (isFinishing || isDestroyed) return@withContext
-                    if (activated && pushed) {
-                        Toast.makeText(app, R.string.toast_ksp_bypass_activated, Toast.LENGTH_LONG).show()
-                        OtherSettingsKspUiHelper.openKspApp(this@OtherSettingsActivity)
-                    } else {
-                        Toast.makeText(app, R.string.toast_ksp_debug_push_failed, Toast.LENGTH_LONG).show()
+                } finally {
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        if (!isFinishing && !isDestroyed) {
+                            btnPinGalaxyStoreShortcut.isEnabled = true
+                        }
                     }
                 }
             }
@@ -585,36 +491,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         btnSaveOtherSettingsChanges.setOnClickListener { saveChanges() }
     }
 
-    private fun showGalaxyStoreKspExplanationDialog() {
-        if (isFinishing || isDestroyed || kspExplanationDialog?.isShowing == true) return
-        val revertSwitch = {
-            isProgrammaticUpdate = true
-            switchShowGalaxyStore.isChecked = false
-            isProgrammaticUpdate = false
-            isGalaxyStoreVisible = false
-            updateKspStatusViews()
-            updateSaveButtonState()
-        }
-        kspExplanationDialog = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.dialog_galaxy_store_ksp_title)
-            .setMessage(R.string.dialog_galaxy_store_ksp_msg)
-            .setPositiveButton(R.string.btn_understand_and_enable) { _, _ ->
-                isProgrammaticUpdate = true
-                switchShowGalaxyStore.isChecked = true
-                isProgrammaticUpdate = false
-                isGalaxyStoreVisible = true
-                updateKspStatusViews()
-                updateSaveButtonState()
-            }
-            .setNegativeButton(android.R.string.cancel) { _, _ ->
-                revertSwitch()
-            }
-            .setOnCancelListener {
-                revertSwitch()
-            }
-            .show()
-    }
-
     private fun showBlockTetheringConfirmDialog() {
         if (isFinishing || isDestroyed || tetheringConfirmDialog?.isShowing == true) return
         val revertSwitch = {
@@ -643,90 +519,6 @@ class OtherSettingsActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun updateKspStatusViews() {
-        if (!isGalaxyStoreVisible) {
-            layoutKspStatusSection.visibility = View.GONE
-            return
-        }
-        layoutKspStatusSection.visibility = View.VISIBLE
-        val isInstalled = if (isRemote) {
-            initialPolicy.wardHasKnoxServicePlugin
-        } else {
-            SamsungGalaxyStoreHelper.isKspInstalled(this)
-        }
-        if (isInstalled) {
-            val green = ContextCompat.getColor(this, R.color.status_green)
-            tvKspStatusBadge.text = getString(R.string.ksp_status_installed)
-            tvKspStatusBadge.setTextColor(green)
-            val checkIcon = ContextCompat.getDrawable(this, R.drawable.ic_check_small)?.mutate()?.apply {
-                setTint(green)
-            }
-            tvKspStatusBadge.setCompoundDrawablesRelativeWithIntrinsicBounds(checkIcon, null, null, null)
-            tvKspStatusBadge.compoundDrawablePadding = (6 * resources.displayMetrics.density).toInt()
-            btnKspAction.visibility = View.GONE
-            tvKspRemoteNote.visibility = View.GONE
-            if (!isRemote && initialPolicy.isGalaxyStoreVisible) {
-                val app = applicationContext
-                kspUiLoadJob?.cancel()
-                kspUiLoadJob = lifecycleScope.launch(Dispatchers.IO) {
-                    val state = OtherSettingsKspUiHelper.loadLocalKspUiState(
-                        context = app,
-                        policyShowGalaxyStore = initialPolicy.isGalaxyStoreVisible
-                    )
-                    withContext(Dispatchers.Main) {
-                        if (isFinishing || isDestroyed) return@withContext
-                        OtherSettingsKspUiHelper.applyLocalDiagnosticsViews(
-                            context = this@OtherSettingsActivity,
-                            isRemote = isRemote,
-                            isPolicySavedVisible = initialPolicy.isGalaxyStoreVisible,
-                            isKspInstalled = true,
-                            state = state,
-                            btnKspDiagnose = btnKspDiagnose,
-                            tvKspFeedbackBanner = tvKspFeedbackBanner,
-                            btnKspRetryWithBypass = btnKspRetryWithBypass,
-                            tvKspBatteryHint = tvKspBatteryHint,
-                            btnKspBatterySettings = btnKspBatterySettings,
-                            btnKspOpenApp = btnKspOpenApp
-                        )
-                    }
-                }
-            } else {
-                kspUiLoadJob?.cancel()
-                OtherSettingsKspUiHelper.hideAllDiagnosticsViews(
-                    btnKspDiagnose = btnKspDiagnose,
-                    tvKspFeedbackBanner = tvKspFeedbackBanner,
-                    btnKspRetryWithBypass = btnKspRetryWithBypass,
-                    tvKspBatteryHint = tvKspBatteryHint,
-                    btnKspBatterySettings = btnKspBatterySettings,
-                    btnKspOpenApp = btnKspOpenApp
-                )
-            }
-        } else {
-            tvKspStatusBadge.text = if (isRemote) {
-                getString(R.string.ksp_status_ward_not_installed)
-            } else {
-                getString(R.string.ksp_status_not_installed)
-            }
-            tvKspStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.status_orange))
-            tvKspStatusBadge.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
-            btnKspAction.visibility = View.VISIBLE
-            OtherSettingsKspUiHelper.hideAllDiagnosticsViews(
-                btnKspDiagnose = btnKspDiagnose,
-                tvKspFeedbackBanner = tvKspFeedbackBanner,
-                btnKspRetryWithBypass = btnKspRetryWithBypass,
-                tvKspBatteryHint = tvKspBatteryHint,
-                btnKspBatterySettings = btnKspBatterySettings,
-                btnKspOpenApp = btnKspOpenApp
-            )
-            btnKspAction.text = if (isRemote) {
-                getString(R.string.btn_share_ksp_link)
-            } else {
-                getString(R.string.btn_download_ksp)
-            }
-            tvKspRemoteNote.visibility = if (isRemote) View.VISIBLE else View.GONE
-        }
-    }
-
     private fun updateTimezoneViews() {
         val option = IslamicTimeZoneRegistry.findByIanaId(selectedTimeZoneId)
         val cityName = option.majorCities.split("/").firstOrNull()?.trim() ?: option.majorCities
@@ -738,7 +530,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         return isDateTimeLocked != initialPolicy.isDateTimeLocked ||
                 isClearAppDataAllowed != initialPolicy.isClearAppDataAllowed ||
                 isDualAppsAllowed != initialPolicy.isDualAppsAllowed ||
-                isGalaxyStoreVisible != initialPolicy.isGalaxyStoreVisible ||
                 isBackgroundKeepAliveEnabled != initialPolicy.isBackgroundKeepAliveEnabled ||
                 isTetheringBlocked != initialPolicy.isTetheringBlocked ||
                 selectedTimeZoneId != initialPolicy.timeZoneId
@@ -749,7 +540,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchLockDateTime.isEnabled = switchesEnabled
         switchAllowAppsDataClearing.isEnabled = switchesEnabled
         switchAllowDualApps.isEnabled = switchesEnabled
-        switchShowGalaxyStore.isEnabled = switchesEnabled
         switchBackgroundKeepAlive.isEnabled = switchesEnabled
         switchBlockTethering.isEnabled = switchesEnabled
         val dirty = hasUnsavedChanges()
@@ -768,7 +558,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         val draftDateTimeLocked = isDateTimeLocked
         val draftClearAppDataAllowed = isClearAppDataAllowed
         val draftDualAppsAllowed = isDualAppsAllowed
-        val draftGalaxyStoreVisible = isGalaxyStoreVisible
         val draftBackgroundKeepAlive = isBackgroundKeepAliveEnabled
         val draftTetheringBlocked = isTetheringBlocked
         val draftTimeZoneId = selectedTimeZoneId
@@ -794,7 +583,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                                     isDateTimeLocked = draftDateTimeLocked,
                                     isClearAppDataAllowed = draftClearAppDataAllowed,
                                     isDualAppsAllowed = draftDualAppsAllowed,
-                                    isGalaxyStoreVisible = draftGalaxyStoreVisible,
+                                    isGalaxyStoreVisible = latest.isGalaxyStoreVisible,
                                     isBackgroundKeepAliveEnabled = draftBackgroundKeepAlive,
                                     isTetheringBlocked = draftTetheringBlocked,
                                     timeZoneId = draftTimeZoneId,
@@ -809,7 +598,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                                 isDateTimeLocked = draftDateTimeLocked,
                                 isClearAppDataAllowed = draftClearAppDataAllowed,
                                 isDualAppsAllowed = draftDualAppsAllowed,
-                                isGalaxyStoreVisible = draftGalaxyStoreVisible,
+                                isGalaxyStoreVisible = latest.isGalaxyStoreVisible,
                                 isBackgroundKeepAliveEnabled = draftBackgroundKeepAlive,
                                 isTetheringBlocked = draftTetheringBlocked,
                                 timeZoneId = draftTimeZoneId
@@ -879,8 +668,6 @@ class OtherSettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        kspExplanationDialog?.dismiss()
-        kspExplanationDialog = null
         tetheringConfirmDialog?.dismiss()
         tetheringConfirmDialog = null
         teardownUiHelper.dismiss()
@@ -903,7 +690,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         private const val STATE_DATE_TIME_LOCKED = "state_date_time_locked"
         private const val STATE_CLEAR_APP_DATA_ALLOWED = "state_clear_app_data_allowed"
         private const val STATE_DUAL_APPS_ALLOWED = "state_dual_apps_allowed"
-        private const val STATE_GALAXY_STORE_VISIBLE = "state_galaxy_store_visible"
         private const val STATE_BACKGROUND_KEEP_ALIVE = "state_background_keep_alive"
         private const val STATE_TETHERING_BLOCKED = "state_tethering_blocked"
         private const val STATE_TIMEZONE_ID = "state_timezone_id"

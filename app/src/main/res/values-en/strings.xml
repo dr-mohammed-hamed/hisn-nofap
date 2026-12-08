@@ -1119,6 +1119,13 @@
     <string name="ksp_remote_install_note">Note: Guardians cannot force-install apps remotely; the ward must download Knox Service Plugin from Google Play on their phone.</string>
     <string name="share_ksp_link_message">Please download the free Knox Service Plugin app from Google Play to enable Galaxy Store on your device:\n%1$s</string>
     <string name="toast_unable_to_open_link">Unable to open link on this device</string>
+    <string name="title_galaxy_store_card">Galaxy Store</string>
+    <string name="desc_galaxy_store_direct_card">Open Samsung Galaxy Store directly or pin a shortcut to your home screen.</string>
+    <string name="btn_open_galaxy_store">Open Galaxy Store</string>
+    <string name="btn_pin_galaxy_store_shortcut">Add Home Screen Shortcut</string>
+    <string name="toast_galaxy_store_launch_failed">Could not open Galaxy Store directly on this device (blocked by Samsung OS).</string>
+    <string name="toast_galaxy_store_blocked_by_curfew">Galaxy Store is currently paused by an active Curfew or policy.</string>
+    <string name="toast_galaxy_store_not_installed">Galaxy Store is not installed on this device.</string>
 
     <!-- App Manager Additions -->
     <string name="switch_freeze_new_installs">Auto-Freeze New Installs</string>

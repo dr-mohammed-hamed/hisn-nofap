@@ -1456,6 +1456,13 @@
     <string name="ksp_remote_install_note">ملاحظة: لا يمكن للمشرف فرض تثبيت التطبيق عن بُعد؛ يجب على التابع تنزيل Knox Service Plugin من متجر Google Play على هاتفه.</string>
     <string name="share_ksp_link_message">يرجى تنزيل تطبيق Knox Service Plugin المجاني من Google Play لتفعيل ظهور متجر Galaxy Store على جهازك:\n%1$s</string>
     <string name="toast_unable_to_open_link">تعذّر فتح الرابط على هذا الجهاز</string>
+    <string name="title_galaxy_store_card">Galaxy Store</string>
+    <string name="desc_galaxy_store_direct_card">فتح متجر سامسونج مباشرة أو تثبيت اختصار له على الشاشة الرئيسية.</string>
+    <string name="btn_open_galaxy_store">فتح Galaxy Store</string>
+    <string name="btn_pin_galaxy_store_shortcut">إضافة اختصار على الشاشة الرئيسية</string>
+    <string name="toast_galaxy_store_launch_failed">تعذّر فتح Galaxy Store مباشرة على هذا الجهاز (محجوب من نظام سامسونج).</string>
+    <string name="toast_galaxy_store_blocked_by_curfew">متجر Galaxy Store مجمّد حالياً بسبب الحظر أو السياسة النشطة.</string>
+    <string name="toast_galaxy_store_not_installed">تطبيق Galaxy Store غير مثبّت على هذا الجهاز.</string>
 
     <!-- App Manager Additions -->
     <string name="switch_freeze_new_installs">تجميد التطبيقات الجديدة تلقائياً</string>
