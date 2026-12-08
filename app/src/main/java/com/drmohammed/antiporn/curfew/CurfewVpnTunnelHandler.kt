@@ -94,15 +94,16 @@ internal object CurfewVpnTunnelHandler {
             }
         } else {
             syncAlwaysOnDnsMode(appContext, targetMode)
-            val zeroRatedBypassed = TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(appContext)
-            appliedBypassedPackages = zeroRatedBypassed
-            for (pkg in zeroRatedBypassed) {
+            val temporaryDnsBypassed = TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(appContext) +
+                com.drmohammed.antiporn.shields.KspDnsBypassManager.getActiveBypassPackagesSet(appContext)
+            appliedBypassedPackages = temporaryDnsBypassed
+            for (pkg in temporaryDnsBypassed) {
                 if (pkg == service.packageName) continue
                 try {
                     builder.addDisallowedApplication(pkg)
-                    Timber.tag(TAG).i("Temporarily excluding zero-rated telecom package from DNS tunnel: $pkg")
+                    Timber.tag(TAG).i("Temporarily excluding package from DNS tunnel: $pkg")
                 } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Failed to exclude zero-rated package $pkg from DNS VPN")
+                    Timber.tag(TAG).w(e, "Failed to exclude package $pkg from DNS VPN")
                 }
             }
         }

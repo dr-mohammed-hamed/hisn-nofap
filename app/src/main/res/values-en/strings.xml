@@ -1935,6 +1935,13 @@
     <string name="btn_diagnose_ksp">Diagnose KSP (Show Results Window)</string>
     <string name="toast_ksp_debug_pushed">KSP debug mode enabled. Open Knox Service Plugin, tap Apply latest policies, and capture Configuration results.</string>
     <string name="toast_ksp_debug_push_failed">Failed to push diagnostic policy to Knox Service Plugin. Verify Device Owner status.</string>
+    <string name="ksp_error_network_13008">Samsung Knox license activation failed due to network or DNS (code %1$s). Try another Wi-Fi network or use the temporary Knox DNS bypass retry button below.</string>
+    <string name="ksp_error_generic">Failed to apply Knox Service Plugin policy (code %1$s). Open the app and tap Apply latest policies.</string>
+    <string name="ksp_battery_restriction_hint">Notice: Battery optimization is enabled for Knox Service Plugin and may stop policies from applying in the background.</string>
+    <string name="btn_ksp_battery_settings">Open Knox Service Plugin Battery Settings</string>
+    <string name="btn_ksp_retry_dns_bypass">Retry with Temporary Knox DNS Bypass (2 min)</string>
+    <string name="btn_ksp_open_app">Open Knox Service Plugin</string>
+    <string name="toast_ksp_bypass_activated">Temporary 2-minute Knox DNS bypass active. Open Knox Service Plugin and tap Apply latest policies.</string>
 
     <!-- ColorOS / realme o-stop Battery Guidance -->
     <string name="coloros_ostop_dialog_title">Important Protection Notice</string>

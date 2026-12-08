@@ -133,6 +133,9 @@ internal object DeviceOwnerUnwindHelper {
         runStepSafely("clearBankingCloak") {
             BankingCloakManager.clearForTeardown(appContext)
         }
+        runStepSafely("clearKspDnsBypass") {
+            com.drmohammed.antiporn.shields.KspDnsBypassManager.clearForTeardown(appContext)
+        }
         runStepSafely("cancelWorkManagerJobs") {
             val wm = WorkManager.getInstance(appContext)
             wm.cancelUniqueWork(WatchdogHealthWorker.WORK_NAME)

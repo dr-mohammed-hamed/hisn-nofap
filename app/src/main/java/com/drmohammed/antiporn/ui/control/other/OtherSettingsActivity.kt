@@ -17,7 +17,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.IslamicTimeZoneRegistry
@@ -25,6 +27,8 @@ import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.shields.KspDnsBypassManager
+import com.drmohammed.antiporn.shields.KspFeedbackStore
 import com.drmohammed.antiporn.shields.SamsungGalaxyStoreHelper
 import com.drmohammed.antiporn.ui.accountability.GuardianRemoteTeardownUiHelper
 import com.drmohammed.antiporn.ui.accountability.RemoteTeardownDialogFragment
@@ -38,7 +42,9 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -79,6 +85,11 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var tvKspStatusBadge: TextView
     private lateinit var btnKspAction: MaterialButton
     private lateinit var btnKspDiagnose: MaterialButton
+    private lateinit var tvKspFeedbackBanner: TextView
+    private lateinit var btnKspRetryWithBypass: MaterialButton
+    private lateinit var tvKspBatteryHint: TextView
+    private lateinit var btnKspBatterySettings: MaterialButton
+    private lateinit var btnKspOpenApp: MaterialButton
     private lateinit var tvKspRemoteNote: TextView
     private lateinit var switchBackgroundKeepAlive: MaterialSwitch
     private lateinit var switchBlockTethering: MaterialSwitch
@@ -95,6 +106,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private var hasPendingResultOk = false
     private var pendingResultPolicyJson: String? = null
     private var dangerZoneBinding: GuardianRemoteTeardownUiHelper.OtherSettingsDangerZoneBinding? = null
+    private var kspUiLoadJob: Job? = null
 
     private val backPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -178,6 +190,17 @@ class OtherSettingsActivity : AppCompatActivity() {
             )
         }
         updateSaveButtonState()
+        observeKspFeedbackUpdates()
+    }
+
+    private fun observeKspFeedbackUpdates() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                KspFeedbackStore.feedbackVersion.drop(1).collect {
+                    updateKspStatusViews()
+                }
+            }
+        }
     }
 
     private fun setupFragmentResultListeners() {
@@ -217,12 +240,13 @@ class OtherSettingsActivity : AppCompatActivity() {
         isGalaxyStoreVisible = state.getBoolean(STATE_GALAXY_STORE_VISIBLE, isGalaxyStoreVisible)
         isBackgroundKeepAliveEnabled = state.getBoolean(STATE_BACKGROUND_KEEP_ALIVE, isBackgroundKeepAliveEnabled)
         isTetheringBlocked = state.getBoolean(STATE_TETHERING_BLOCKED, isTetheringBlocked)
-        selectedTimeZoneId = state.getString(STATE_TIMEZONE_ID, selectedTimeZoneId).ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
+        selectedTimeZoneId = state.getString(STATE_TIMEZONE_ID, selectedTimeZoneId).orEmpty().ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
         applyDraftToViews()
     }
 
     override fun onResume() {
         super.onResume()
+        var kspViewsUpdated = false
         if (!isRemote) {
             if (ensureLocalAccessPermitted() && !isSaving && !hasUnsavedChanges()) {
                 val latestLocal = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
@@ -230,6 +254,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                     initialPolicy = latestLocal
                     bindInitialPolicy()
                     updateSaveButtonState()
+                    kspViewsUpdated = true
                 }
             }
         } else {
@@ -237,7 +262,9 @@ class OtherSettingsActivity : AppCompatActivity() {
                 handleRemoteTeardownCompleted()
             }
         }
-        updateKspStatusViews()
+        if (!kspViewsUpdated) {
+            updateKspStatusViews()
+        }
     }
 
     private fun ensureLocalAccessPermitted(): Boolean {
@@ -294,6 +321,11 @@ class OtherSettingsActivity : AppCompatActivity() {
         tvKspStatusBadge = findViewById(R.id.tvKspStatusBadge)
         btnKspAction = findViewById(R.id.btnKspAction)
         btnKspDiagnose = findViewById(R.id.btnKspDiagnose)
+        tvKspFeedbackBanner = findViewById(R.id.tvKspFeedbackBanner)
+        btnKspRetryWithBypass = findViewById(R.id.btnKspRetryWithBypass)
+        tvKspBatteryHint = findViewById(R.id.tvKspBatteryHint)
+        btnKspBatterySettings = findViewById(R.id.btnKspBatterySettings)
+        btnKspOpenApp = findViewById(R.id.btnKspOpenApp)
         tvKspRemoteNote = findViewById(R.id.tvKspRemoteNote)
         cardShowGalaxyStore.visibility = if (shouldShowGalaxyStoreToggle()) View.VISIBLE else View.GONE
         switchBackgroundKeepAlive = findViewById<MaterialSwitch>(R.id.switchBackgroundKeepAlive).apply { isSaveEnabled = false }
@@ -431,14 +463,17 @@ class OtherSettingsActivity : AppCompatActivity() {
 
         btnKspDiagnose.setOnClickListener {
             btnKspDiagnose.isEnabled = false
+            btnKspRetryWithBypass.isEnabled = false
             val app = applicationContext
             lifecycleScope.launch(Dispatchers.IO) {
                 var pushed = false
+                var kspInstalled = false
                 try {
                     pushed = SamsungGalaxyStoreHelper.triggerDiagnosticPush(
                         context = app,
                         showGalaxyStore = true
                     )
+                    kspInstalled = SamsungGalaxyStoreHelper.isKspInstalled(app)
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     Timber.tag(TAG).e(e, "Diagnostic KSP push failed")
@@ -446,10 +481,10 @@ class OtherSettingsActivity : AppCompatActivity() {
                     withContext(Dispatchers.Main + NonCancellable) {
                         if (!isFinishing && !isDestroyed) {
                             btnKspDiagnose.isEnabled = true
+                            btnKspRetryWithBypass.isEnabled = true
                         }
                     }
                 }
-                val kspInstalled = SamsungGalaxyStoreHelper.isKspInstalled(app)
                 withContext(Dispatchers.Main) {
                     if (isFinishing || isDestroyed) return@withContext
                     val msgRes = when {
@@ -458,6 +493,61 @@ class OtherSettingsActivity : AppCompatActivity() {
                         else -> R.string.toast_ksp_debug_push_failed
                     }
                     Toast.makeText(app, msgRes, Toast.LENGTH_LONG).show()
+                    if (pushed) {
+                        OtherSettingsKspUiHelper.openKspApp(this@OtherSettingsActivity)
+                    }
+                }
+            }
+        }
+
+        btnKspOpenApp.setOnClickListener {
+            OtherSettingsKspUiHelper.openKspApp(this)
+        }
+
+        btnKspBatterySettings.setOnClickListener {
+            OtherSettingsKspUiHelper.openKspBatterySettings(this)
+        }
+
+        btnKspRetryWithBypass.setOnClickListener {
+            btnKspRetryWithBypass.isEnabled = false
+            btnKspDiagnose.isEnabled = false
+            val app = applicationContext
+            lifecycleScope.launch(Dispatchers.IO) {
+                var activated = false
+                var pushed = false
+                try {
+                    activated = KspDnsBypassManager.activate(app)
+                    if (activated) {
+                        pushed = SamsungGalaxyStoreHelper.triggerDiagnosticPush(
+                            context = app,
+                            showGalaxyStore = true
+                        )
+                        if (!pushed) {
+                            KspDnsBypassManager.clear(app, reconcileVpn = true)
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    Timber.tag(TAG).e(e, "Failed retrying KSP with temporary DNS bypass")
+                    if (activated) {
+                        KspDnsBypassManager.clear(app, reconcileVpn = true)
+                    }
+                } finally {
+                    withContext(Dispatchers.Main + NonCancellable) {
+                        if (!isFinishing && !isDestroyed) {
+                            btnKspRetryWithBypass.isEnabled = true
+                            btnKspDiagnose.isEnabled = true
+                        }
+                    }
+                }
+                withContext(Dispatchers.Main) {
+                    if (isFinishing || isDestroyed) return@withContext
+                    if (activated && pushed) {
+                        Toast.makeText(app, R.string.toast_ksp_bypass_activated, Toast.LENGTH_LONG).show()
+                        OtherSettingsKspUiHelper.openKspApp(this@OtherSettingsActivity)
+                    } else {
+                        Toast.makeText(app, R.string.toast_ksp_debug_push_failed, Toast.LENGTH_LONG).show()
+                    }
                 }
             }
         }
@@ -575,14 +665,41 @@ class OtherSettingsActivity : AppCompatActivity() {
             tvKspStatusBadge.compoundDrawablePadding = (6 * resources.displayMetrics.density).toInt()
             btnKspAction.visibility = View.GONE
             tvKspRemoteNote.visibility = View.GONE
-            val storeLaunchable = runCatching {
-                packageManager?.getLaunchIntentForPackage(SamsungGalaxyStoreHelper.GALAXY_STORE_PACKAGE) != null
-            }.onFailure { Timber.tag(TAG).w(it, "Failed checking Galaxy Store launch intent") }
-                .getOrDefault(false)
-            btnKspDiagnose.visibility = if (!isRemote && initialPolicy.isGalaxyStoreVisible && !storeLaunchable) {
-                View.VISIBLE
+            if (!isRemote && initialPolicy.isGalaxyStoreVisible) {
+                val app = applicationContext
+                kspUiLoadJob?.cancel()
+                kspUiLoadJob = lifecycleScope.launch(Dispatchers.IO) {
+                    val state = OtherSettingsKspUiHelper.loadLocalKspUiState(
+                        context = app,
+                        policyShowGalaxyStore = initialPolicy.isGalaxyStoreVisible
+                    )
+                    withContext(Dispatchers.Main) {
+                        if (isFinishing || isDestroyed) return@withContext
+                        OtherSettingsKspUiHelper.applyLocalDiagnosticsViews(
+                            context = this@OtherSettingsActivity,
+                            isRemote = isRemote,
+                            isPolicySavedVisible = initialPolicy.isGalaxyStoreVisible,
+                            isKspInstalled = true,
+                            state = state,
+                            btnKspDiagnose = btnKspDiagnose,
+                            tvKspFeedbackBanner = tvKspFeedbackBanner,
+                            btnKspRetryWithBypass = btnKspRetryWithBypass,
+                            tvKspBatteryHint = tvKspBatteryHint,
+                            btnKspBatterySettings = btnKspBatterySettings,
+                            btnKspOpenApp = btnKspOpenApp
+                        )
+                    }
+                }
             } else {
-                View.GONE
+                kspUiLoadJob?.cancel()
+                OtherSettingsKspUiHelper.hideAllDiagnosticsViews(
+                    btnKspDiagnose = btnKspDiagnose,
+                    tvKspFeedbackBanner = tvKspFeedbackBanner,
+                    btnKspRetryWithBypass = btnKspRetryWithBypass,
+                    tvKspBatteryHint = tvKspBatteryHint,
+                    btnKspBatterySettings = btnKspBatterySettings,
+                    btnKspOpenApp = btnKspOpenApp
+                )
             }
         } else {
             tvKspStatusBadge.text = if (isRemote) {
@@ -593,7 +710,14 @@ class OtherSettingsActivity : AppCompatActivity() {
             tvKspStatusBadge.setTextColor(ContextCompat.getColor(this, R.color.status_orange))
             tvKspStatusBadge.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, null, null)
             btnKspAction.visibility = View.VISIBLE
-            btnKspDiagnose.visibility = View.GONE
+            OtherSettingsKspUiHelper.hideAllDiagnosticsViews(
+                btnKspDiagnose = btnKspDiagnose,
+                tvKspFeedbackBanner = tvKspFeedbackBanner,
+                btnKspRetryWithBypass = btnKspRetryWithBypass,
+                tvKspBatteryHint = tvKspBatteryHint,
+                btnKspBatterySettings = btnKspBatterySettings,
+                btnKspOpenApp = btnKspOpenApp
+            )
             btnKspAction.text = if (isRemote) {
                 getString(R.string.btn_share_ksp_link)
             } else {

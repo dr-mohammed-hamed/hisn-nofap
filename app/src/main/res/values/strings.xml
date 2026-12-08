@@ -2222,6 +2222,13 @@
     <string name="btn_diagnose_ksp">تشخيص KSP وإظهار نافذة النتائج</string>
     <string name="toast_ksp_debug_pushed">تم تفعيل وضع التشخيص لـ Knox Service Plugin. افتح تطبيقه واضغط Apply latest policies ثم صوّر شاشة النتائج.</string>
     <string name="toast_ksp_debug_push_failed">تعذر إرسال سياسة التشخيص إلى Knox Service Plugin. تأكد من صلاحية مالك الجهاز وحالة النظام.</string>
+    <string name="ksp_error_network_13008">تعذّر تفعيل ترخيص Samsung Knox بسبب الشبكة أو الـ DNS (رمز %1$s). جرّب شبكة Wi-Fi مختلفة أو استخدم زر إعادة المحاولة بتجاوز مؤقت للـ DNS أدناه.</string>
+    <string name="ksp_error_generic">تعذّر تطبيق سياسة Knox Service Plugin (رمز %1$s). افتح التطبيق واضغط Apply latest policies.</string>
+    <string name="ksp_battery_restriction_hint">تنبيه: تحسين البطارية مفعّل على Knox Service Plugin وقد يمنعه من تطبيق السياسات تلقائياً في الخلفية.</string>
+    <string name="btn_ksp_battery_settings">فتح إعدادات بطارية Knox Service Plugin</string>
+    <string name="btn_ksp_retry_dns_bypass">إعادة المحاولة بتجاوز مؤقت للـ DNS (دقيقتان)</string>
+    <string name="btn_ksp_open_app">فتح تطبيق Knox Service Plugin</string>
+    <string name="toast_ksp_bypass_activated">تم تفعيل تجاوز مؤقت للـ DNS لـ Knox لمدة دقيقتين. افتح Knox Service Plugin واضغط Apply latest policies.</string>
 
     <!-- ColorOS / realme o-stop Battery Guidance -->
     <string name="coloros_ostop_dialog_title">تنبيه مهم لاستمرار الحماية</string>

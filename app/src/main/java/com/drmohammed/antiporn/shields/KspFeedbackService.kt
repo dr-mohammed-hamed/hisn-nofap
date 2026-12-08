@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.shields
 import androidx.enterprise.feedback.KeyedAppState
 import androidx.enterprise.feedback.KeyedAppStatesService
 import androidx.enterprise.feedback.ReceivedKeyedAppState
+import com.drmohammed.antiporn.core.engine.SystemAppsHealingManager
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import timber.log.Timber
 
@@ -31,6 +32,40 @@ class KspFeedbackService : KeyedAppStatesService() {
         }
         if (recordedCount == 0) {
             Timber.tag(TAG).d("Ignored %d non-KSP feedback state(s)", states.size)
+            return
+        }
+
+        val kspStates = states.filter { it.packageName == SamsungGalaxyStoreHelper.KSP_PACKAGE }
+            .take(MAX_STATES_PER_BATCH)
+        val firstError = kspStates.firstOrNull { it.severity == KeyedAppState.SEVERITY_ERROR }
+        val galaxyStoreSuccessState = if (firstError == null) {
+            kspStates.lastOrNull {
+                KspFeedbackStore.isSuccessForGalaxyStore(it.severity, it.key, it.message)
+            }
+        } else {
+            null
+        }
+        val stateToPersist = firstError ?: galaxyStoreSuccessState
+        if (stateToPersist != null) {
+            KspFeedbackStore.recordState(
+                context = safeContext,
+                severity = stateToPersist.severity,
+                key = stateToPersist.key,
+                message = stateToPersist.message,
+                data = stateToPersist.data
+            )
+        }
+
+        if (galaxyStoreSuccessState != null) {
+            KspDnsBypassManager.clear(safeContext, reconcileVpn = true)
+            val storeLaunchable = runCatching {
+                safeContext.packageManager?.getLaunchIntentForPackage(SamsungGalaxyStoreHelper.GALAXY_STORE_PACKAGE) != null
+            }.onFailure {
+                Timber.tag(TAG).w(it, "Failed checking Galaxy Store launch intent")
+            }.getOrDefault(false)
+            if (!storeLaunchable) {
+                SystemAppsHealingManager.healPreInstalledStoresAsync(safeContext, force = true)
+            }
         }
     }
 

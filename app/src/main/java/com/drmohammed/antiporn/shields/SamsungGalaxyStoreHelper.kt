@@ -126,6 +126,32 @@ object SamsungGalaxyStoreHelper {
         reconcilePolicyInternal(context, showGalaxyStore, forceDebugMode)
     }
 
+    /**
+     * If Galaxy Store is already launchable and KSP still has debug/verbose mode stored in its
+     * restrictions bundle, pushes a clean non-debug policy and clears any temporary DNS bypass.
+     */
+    fun clearDebugModeIfStoreVisible(context: Context, policyShowGalaxyStore: Boolean): Boolean {
+        if (!policyShowGalaxyStore) return false
+        val appContext = context.applicationContext ?: context
+        if (!SafeDpmGateway.isDeviceOwner(appContext)) return false
+        if (!isKspInstalled(appContext)) return false
+        val storeLaunchable = runCatching {
+            appContext.packageManager?.getLaunchIntentForPackage(GALAXY_STORE_PACKAGE) != null
+        }.onFailure {
+            Timber.tag(TAG).w(it, "Failed checking Galaxy Store launch intent")
+        }.getOrDefault(false)
+        if (!storeLaunchable) return false
+
+        KspDnsBypassManager.clear(appContext, reconcileVpn = true)
+        val existingBundle = SafeDpmGateway.getApplicationRestrictionsBlocking(appContext, KSP_PACKAGE)
+            .getOrNull()
+        val diag = SamsungKspDiagnostics.extractBundleDiagnostics(existingBundle)
+        if (diag.debugMode != true) return false
+
+        Timber.tag(TAG).i("Galaxy Store is now launchable; disabling KSP debugMode cleanly")
+        return reconcilePolicyInternal(appContext, showGalaxyStore = true, forceDebugMode = false)
+    }
+
     private fun reconcilePolicyInternal(
         context: Context,
         showGalaxyStore: Boolean,

@@ -425,6 +425,68 @@
                             app:cornerRadius="10dp" />
 
                         <TextView
+                            android:id="@+id/tvKspFeedbackBanner"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:fontFamily="@font/tajawal"
+                            android:lineSpacingExtra="2dp"
+                            android:textColor="?attr/colorError"
+                            android:textSize="12sp"
+                            android:visibility="gone"
+                            tools:visibility="visible" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnKspRetryWithBypass"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:fontFamily="@font/tajawal"
+                            android:minHeight="48dp"
+                            android:text="@string/btn_ksp_retry_dns_bypass"
+                            android:textSize="13sp"
+                            android:visibility="gone"
+                            app:cornerRadius="10dp" />
+
+                        <TextView
+                            android:id="@+id/tvKspBatteryHint"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:fontFamily="@font/tajawal"
+                            android:lineSpacingExtra="2dp"
+                            android:text="@string/ksp_battery_restriction_hint"
+                            android:textColor="@color/status_orange"
+                            android:textSize="12sp"
+                            android:visibility="gone" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnKspBatterySettings"
+                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:fontFamily="@font/tajawal"
+                            android:minHeight="48dp"
+                            android:text="@string/btn_ksp_battery_settings"
+                            android:textSize="13sp"
+                            android:visibility="gone"
+                            app:cornerRadius="10dp" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnKspOpenApp"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:fontFamily="@font/tajawal"
+                            android:minHeight="48dp"
+                            android:text="@string/btn_ksp_open_app"
+                            android:textSize="13sp"
+                            android:visibility="gone" />
+
+                        <TextView
                             android:id="@+id/tvKspRemoteNote"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"

@@ -400,4 +400,44 @@ class SamsungGalaxyStoreHelperTest {
         assertEquals("SHOW", policies?.get("doAppMgmtShowGalaxyStoreApp"))
         assertEquals(true, policies?.get("debug_mode"))
     }
+
+    @Test
+    fun extractBundleDiagnosticsFromMap_detectsVerboseAndDebugMode_andNonDebugPolicyOmitsThem() {
+        val diagVerbose = SamsungKspDiagnostics.extractBundleDiagnosticsFromMap(
+            mapOf("profileName" to "Hisn_Show", "verboseMode" to true)
+        )
+        assertEquals(true, diagVerbose.debugMode)
+
+        val diagDebug = SamsungKspDiagnostics.extractBundleDiagnosticsFromMap(
+            mapOf("profileName" to "Hisn_Show", "debugMode" to true)
+        )
+        assertEquals(true, diagDebug.debugMode)
+
+        val manifest = listOf(
+            SamsungGalaxyStoreHelper.KspRestrictionNode(
+                key = "verboseMode",
+                title = "Verbose Mode",
+                type = RestrictionEntry.TYPE_BOOLEAN
+            ),
+            SamsungGalaxyStoreHelper.KspRestrictionNode(
+                key = "debugMode",
+                title = "Debug Mode",
+                type = RestrictionEntry.TYPE_BOOLEAN
+            ),
+            SamsungGalaxyStoreHelper.KspRestrictionNode(
+                key = "doAppMgmtShowGalaxyStoreApp",
+                title = "Show Galaxy Store application",
+                type = RestrictionEntry.TYPE_CHOICE,
+                choiceValues = listOf("NONE", "SHOW"),
+                choiceEntries = listOf("None", "Show")
+            )
+        )
+        val nonDebugResult = SamsungGalaxyStoreHelper.buildKspPolicyMap(
+            manifest,
+            showGalaxyStore = true,
+            enableDebugMode = false
+        )
+        assertFalse(nonDebugResult.payload.containsKey("verboseMode"))
+        assertFalse(nonDebugResult.payload.containsKey("debugMode"))
+    }
 }

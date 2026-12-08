@@ -215,7 +215,8 @@ internal object CurfewVpnStateCoordinator {
                     requiresLocalVpnForAdBlocking(policy.isAdBlockingEnabled, effectiveDnsHost) ||
                     DnsResilienceManager.isLocalVpnFallbackActive() ||
                     CurfewVpnDnsBridge.isDoTLeakingAndUnaffiliatedBlocked(context) ||
-                    TelecomZeroRatedBypassManager.isBypassActive(context)
+                    TelecomZeroRatedBypassManager.isBypassActive(context) ||
+                    com.drmohammed.antiporn.shields.KspDnsBypassManager.isBypassActive(context)
             }
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed reading policy for VPN mode evaluation; preserving safe fallback=$fallbackOnFailure")

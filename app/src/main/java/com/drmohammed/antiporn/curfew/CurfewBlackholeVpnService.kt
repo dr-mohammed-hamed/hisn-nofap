@@ -401,7 +401,8 @@ class CurfewBlackholeVpnService : VpnService() {
                     }
                 } else if (dnsWorkerJob?.isActive == true) {
                     val currentHasIpv6 = PhysicalNetworkResolver.detectActivePhysicalLinkFamilies(appContext).hasIpv6
-                    val expectedDnsBypass = TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(appContext)
+                    val expectedDnsBypass = TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(appContext) +
+                        com.drmohammed.antiporn.shields.KspDnsBypassManager.getActiveBypassPackagesSet(appContext)
                     if (lastAppliedHasIpv6 == currentHasIpv6 && lastBypassedPackages == expectedDnsBypass) {
                         CurfewVpnStateCoordinator.completeTunnelWaiters(true)
                         return@withLock
@@ -674,7 +675,6 @@ class CurfewBlackholeVpnService : VpnService() {
         if (startId > 0) stopSelfResult(startId) else stopSelf()
     }
 
-    @Synchronized
     private fun stopVpnInternal(removeActiveRef: Boolean) {
         currentMode = VpnMode.IDLE
         lastBypassedPackages = null
