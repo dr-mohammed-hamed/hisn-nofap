@@ -460,7 +460,7 @@
     <!-- Modern Redesign & Navigation Tokens -->
     <string name="nav_home">Home</string>
     <string name="nav_assistant">AI</string>
-    <string name="nav_self_control">Self Control</string>
+    <string name="nav_self_control">Control</string>
     <string name="nav_accountability">Supervision</string>
     <string name="nav_settings">Settings</string>
 
@@ -2064,4 +2064,12 @@
     <string name="announcement_action_close">Close</string>
     <string name="announcement_link_copied">Link copied</string>
     <string name="announcement_link_copied_fallback">Unable to open browser; link copied</string>
+
+    <!-- Waqfa Mindful Gate Redesign -->
+    <string name="waqfa_breathing_title">Take a deep breath...</string>
+    <string name="waqfa_weekly_retreat_badge">You paused &amp; retreated %1$d times this week</string>
+    <string name="waqfa_retreat_primary_button">Retreat &amp; stay focused</string>
+    <string name="waqfa_continue_to_options_button">I need to open the app</string>
+    <string name="waqfa_start_session_minutes_button">Open app for %1$d min</string>
+    <string name="waqfa_start_session_open_button">Open app (open session)</string>
 </resources>

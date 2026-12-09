@@ -159,11 +159,15 @@ class ResponsiveLayoutGuardrailTest {
     }
 
     @Test
-    fun sw320dpDimensResourceExists() {
-        val dimensFile = File(resolveMainDir(), "res/values-sw320dp/dimens.xml")
-        assertTrue("src/main/res/values-sw320dp/dimens.xml must exist", dimensFile.isFile)
+    fun sw360dpDimensResourceExistsAndSw320dpIsRemoved() {
+        val mainDir = resolveMainDir()
+        val legacySw320 = File(mainDir, "res/values-sw320dp/dimens.xml")
+        assertTrue("src/main/res/values-sw320dp/dimens.xml must not shadow values/dimens.xml", !legacySw320.exists())
+
+        val dimensFile = File(mainDir, "res/values-sw360dp/dimens.xml")
+        assertTrue("src/main/res/values-sw360dp/dimens.xml must exist", dimensFile.isFile)
         val doc = parseXml(dimensFile)
         val dimens = doc.getElementsByTagName("dimen")
-        assertTrue("values-sw320dp/dimens.xml must declare at least one <dimen>", dimens.length > 0)
+        assertTrue("values-sw360dp/dimens.xml must declare at least one <dimen>", dimens.length > 0)
     }
 }

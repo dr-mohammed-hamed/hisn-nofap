@@ -71,6 +71,7 @@ import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.settings.SettingsFragment
 import com.drmohammed.antiporn.ui.splash.SplashAnimationController
+import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.navigation.NavigationBarView
 import kotlinx.coroutines.delay
@@ -264,6 +265,7 @@ class MainActivity : AppCompatActivity(),
         navBar.setOnItemSelectedListener { item ->
             val targetPosition = menuIdToPosition(item.itemId)
             if (viewPager.currentItem != targetPosition) {
+                HisnHaptics.toggle(navBar)
                 viewPager.setCurrentItem(targetPosition, false)
             }
             mainViewModel.selectTab(targetPosition)

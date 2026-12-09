@@ -1,21 +1,29 @@
 package com.drmohammed.antiporn.waqfa.ui.gate
 
 import android.app.Application
-import timber.log.Timber
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.apptimer.data.AppTimerRepository
 import com.drmohammed.antiporn.apptimer.model.AppTimerRemainingProvider
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore
 import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaIntentType
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import timber.log.Timber
 
 data class WaqfaGateUiState(
     val packageName: String = "",
@@ -33,32 +41,66 @@ data class WaqfaGateUiState(
     val isOpenSession: Boolean = false,
     val customDurationMinutes: Int? = null,
     val dailyLimitMinutes: Int? = null,
-    val dailyRemainingMinutes: Int? = null
+    val dailyRemainingMinutes: Int? = null,
+    val isBreathingComplete: Boolean = false,
+    val breathingSecondsRemaining: Int = WaqfaGateViewModel.BREATHING_DURATION_SECONDS,
+    val isDetailsRevealed: Boolean = false,
+    val weeklyRetreatCount: Int = 0
 )
 
 class WaqfaGateViewModel(
     application: Application,
-    private val sessionManager: WaqfaSessionManager = WaqfaSessionManager.getInstance(application),
-    private val policyRepository: PolicyRepository = PolicyRepository.getInstance(application),
-    private val appTimerRemainingProvider: AppTimerRemainingProvider? = AppTimerRepository.getInstance(application)
+    private val sessionManager: WaqfaSessionManager? = WaqfaSessionManager.getInstance(application),
+    private val policyRepository: PolicyRepository? = PolicyRepository.getInstance(application),
+    private val appTimerRemainingProvider: AppTimerRemainingProvider? = AppTimerRepository.getInstance(application),
+    private val retreatStatsStore: WaqfaRetreatStatsStore? = WaqfaRetreatStatsStore(application)
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(WaqfaGateUiState())
     val uiState: StateFlow<WaqfaGateUiState> = _uiState.asStateFlow()
 
     private var initializedPackageName: String? = null
+    private var breathingJob: Job? = null
+    private var statsJob: Job? = null
+    private var timerJob: Job? = null
+    private var submitJob: Job? = null
+    private var initGeneration: Long = 0L
+    private var isRetreating: Boolean = false
+
+    @VisibleForTesting
+    internal var breathingTickMs: Long = 1000L
+
+    @VisibleForTesting
+    internal var coroutineScopeOverride: CoroutineScope? = null
+
+    @VisibleForTesting
+    internal var configLoaderOverride: (() -> WaqfaConfig)? = null
+
+    @VisibleForTesting
+    internal var recordRetreatOverride: (suspend () -> Int)? = null
+
+    @VisibleForTesting
+    internal var weeklyRetreatCountOverride: (suspend () -> Int)? = null
+
+    private val activeScope: CoroutineScope
+        get() = coroutineScopeOverride ?: viewModelScope
 
     fun init(packageName: String, appName: String, forceReset: Boolean = false) {
         if (!forceReset && initializedPackageName == packageName) {
             return
         }
+        val generation = ++initGeneration
         initializedPackageName = packageName
+        isRetreating = false
+        statsJob?.cancel()
+        timerJob?.cancel()
+        submitJob?.cancel()
 
-        val config = try {
-            policyRepository.getCurrentPolicy().waqfaConfig
+        val config = configLoaderOverride?.invoke() ?: try {
+            policyRepository?.getCurrentPolicy()?.waqfaConfig ?: sessionManager?.getConfig() ?: WaqfaConfig()
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed reading policy for gate, falling back to cached config")
-            sessionManager.getConfig()
+            sessionManager?.getConfig() ?: WaqfaConfig()
         }
 
         val durations = if (config.quickDurationsMinutes.isNotEmpty()) {
@@ -73,25 +115,52 @@ class WaqfaGateViewModel(
             it.copy(
                 packageName = packageName,
                 appName = appName,
+                intentType = WaqfaIntentType.PURPOSEFUL,
+                reasonText = "",
+                reasonError = null,
                 availableDurations = durations,
                 selectedDurationMinutes = defaultDuration,
                 isReasonRequired = config.isReasonRequired,
+                isSubmitting = false,
+                isSessionStarted = false,
                 allowOpenSession = config.allowOpenSession,
                 allowCustomDuration = config.allowCustomDuration,
                 isOpenSession = false,
                 customDurationMinutes = null,
                 dailyLimitMinutes = null,
-                dailyRemainingMinutes = null
+                dailyRemainingMinutes = null,
+                isBreathingComplete = false,
+                breathingSecondsRemaining = BREATHING_DURATION_SECONDS,
+                isDetailsRevealed = false
             )
+        }
+
+        startBreathingCountdown()
+
+        val store = retreatStatsStore
+        val countLoader = weeklyRetreatCountOverride
+        if (store != null || countLoader != null) {
+            statsJob = activeScope.launch {
+                val count = runCatching { countLoader?.invoke() ?: store?.getWeeklyRetreatCount() ?: 0 }
+                    .onFailure { Timber.tag(TAG).w(it, "Failed loading weekly retreat count") }
+                    .getOrDefault(0)
+                _uiState.update { current ->
+                    if (initGeneration != generation || current.packageName != packageName) {
+                        current
+                    } else {
+                        current.copy(weeklyRetreatCount = count)
+                    }
+                }
+            }
         }
 
         val provider = appTimerRemainingProvider
         if (provider != null && packageName.isNotBlank()) {
-            viewModelScope.launch(Dispatchers.IO) {
+            timerJob = activeScope.launch(Dispatchers.IO) {
                 val summary = runCatching { provider.getRemainingSummaryBlocking(packageName) }.getOrNull()
                 if (summary != null && summary.limitMinutes != null) {
                     _uiState.update { current ->
-                        if (current.packageName != packageName) {
+                        if (initGeneration != generation || current.packageName != packageName) {
                             current
                         } else {
                             current.copy(
@@ -105,8 +174,46 @@ class WaqfaGateViewModel(
         }
     }
 
+    private fun startBreathingCountdown() {
+        breathingJob?.cancel()
+        breathingJob = activeScope.launch {
+            for (remaining in BREATHING_DURATION_SECONDS downTo 1) {
+                _uiState.update { it.copy(breathingSecondsRemaining = remaining, isBreathingComplete = false) }
+                delay(breathingTickMs)
+            }
+            _uiState.update { it.copy(breathingSecondsRemaining = 0, isBreathingComplete = true) }
+        }
+    }
+
+    fun revealSessionOptions() {
+        if (!_uiState.value.isBreathingComplete) return
+        _uiState.update { it.copy(isDetailsRevealed = true) }
+    }
+
+    fun recordRetreatAndFinish(onDone: () -> Unit) {
+        if (isRetreating) return
+        isRetreating = true
+        val generation = initGeneration
+        breathingJob?.cancel()
+        activeScope.launch {
+            try {
+                withContext(NonCancellable) {
+                    withTimeoutOrNull(250L) {
+                        recordRetreatOverride?.invoke() ?: retreatStatsStore?.recordRetreat()
+                    }
+                }
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Failed recording Waqfa retreat")
+            } finally {
+                if (initGeneration == generation) {
+                    onDone()
+                }
+            }
+        }
+    }
+
     fun setIntentType(type: WaqfaIntentType) {
-        _uiState.update { it.copy(intentType = type) }
+        _uiState.update { it.copy(intentType = type, isDetailsRevealed = true) }
     }
 
     fun setReasonText(text: String) {
@@ -149,7 +256,7 @@ class WaqfaGateViewModel(
 
     fun submitSession(onSuccess: () -> Unit) {
         val state = _uiState.value
-        if (state.isSubmitting || state.packageName.isBlank()) return
+        if (!state.isBreathingComplete || state.isSubmitting || state.packageName.isBlank()) return
 
         if (state.isReasonRequired && state.reasonText.trim().isBlank()) {
             val errorMsg = getApplication<Application>().getString(com.drmohammed.antiporn.R.string.waqfa_reason_required_error)
@@ -158,26 +265,33 @@ class WaqfaGateViewModel(
         }
 
         _uiState.update { it.copy(isSubmitting = true, reasonError = null) }
+        val generation = initGeneration
 
-        viewModelScope.launch {
+        submitJob?.cancel()
+        submitJob = activeScope.launch {
             try {
-                sessionManager.startSession(
+                val manager = sessionManager ?: throw IllegalStateException("WaqfaSessionManager unavailable")
+                manager.startSession(
                     packageName = state.packageName,
                     appName = state.appName,
                     intentType = state.intentType,
                     reasonOrFeeling = state.reasonText.trim(),
                     durationMinutes = state.selectedDurationMinutes
                 )
+                if (initGeneration != generation) return@launch
                 _uiState.update { it.copy(isSubmitting = false, isSessionStarted = true) }
                 onSuccess()
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Failed starting Waqfa session for %s", state.packageName)
-                _uiState.update { it.copy(isSubmitting = false) }
+                if (initGeneration == generation) {
+                    _uiState.update { it.copy(isSubmitting = false) }
+                }
             }
         }
     }
 
     companion object {
         private const val TAG = "AntiPorn_WaqfaGateVM"
+        const val BREATHING_DURATION_SECONDS = 4
     }
 }

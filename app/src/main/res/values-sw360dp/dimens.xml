@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="hisn_card_padding">16dp</dimen>
+    <dimen name="hisn_card_gap">12dp</dimen>
+    <dimen name="hisn_screen_horizontal_padding">16dp</dimen>
+    <dimen name="hisn_home_horizontal_padding">20dp</dimen>
+    <dimen name="hisn_sheet_horizontal_padding">20dp</dimen>
+    <dimen name="hisn_splash_glow_size">240dp</dimen>
+    <dimen name="hisn_qr_box_size">220dp</dimen>
+    <dimen name="hisn_qr_image_size">200dp</dimen>
+</resources>

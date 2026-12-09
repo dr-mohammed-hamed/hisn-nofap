@@ -6,19 +6,23 @@ import android.os.Bundle
 import android.text.InputType
 import android.view.View
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.transition.TransitionManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ActivityWaqfaGateBinding
+import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.waqfa.engine.WaqfaReactionExecutor
 import com.drmohammed.antiporn.waqfa.model.WaqfaIntentType
-import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -33,14 +37,19 @@ class WaqfaGateActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityWaqfaGateBinding
     private val viewModel: WaqfaGateViewModel by viewModel()
+    private val breathingHelper = WaqfaBreathingAnimatorHelper()
 
     private var targetPackageName: String = ""
     private var appName: String = ""
+    private var lastRenderedBreathingComplete: Boolean? = null
+    private var lastRenderedDetailsRevealed: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         binding = ActivityWaqfaGateBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyRootInsets()
 
         targetPackageName = intent.getStringExtra(EXTRA_PACKAGE_NAME) ?: ""
         appName = intent.getStringExtra(EXTRA_APP_NAME) ?: targetPackageName
@@ -90,33 +99,78 @@ class WaqfaGateActivity : AppCompatActivity() {
 
         targetPackageName = newPkg
         appName = newApp
+        breathingHelper.cancel()
+        lastRenderedBreathingComplete = null
+        lastRenderedDetailsRevealed = null
+        binding.etReason.setText("")
         binding.tvTargetApp.text = getString(R.string.waqfa_attempting_open, appName)
         viewModel.init(newPkg, newApp, forceReset = true)
+    }
+
+    override fun onStop() {
+        breathingHelper.cancel()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        breathingHelper.cancel()
+        super.onDestroy()
+    }
+
+    private fun applyRootInsets() {
+        val baseL = binding.waqfaGateRoot.paddingLeft
+        val baseT = binding.waqfaGateRoot.paddingTop
+        val baseR = binding.waqfaGateRoot.paddingRight
+        val baseB = binding.waqfaGateRoot.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(binding.waqfaGateRoot) { v, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            v.setPadding(baseL + bars.left, baseT + bars.top, baseR + bars.right, baseB + bars.bottom)
+            insets
+        }
     }
 
     private fun setupAntiBypassBackGuard() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                // إرجاع فوري للشاشة الرئيسية لمنع تسرب أي رؤية أو تفاعل مع التطبيق المستهدف
+                retreatToHome()
+            }
+        })
+    }
+
+    private fun retreatToHome() {
+        breathingHelper.cancel()
+        HisnHaptics.confirm(binding.btnRetreatHome)
+        viewModel.recordRetreatAndFinish {
+            if (!isFinishing && !isDestroyed) {
                 WaqfaReactionExecutor.kickToHomeScreen(this@WaqfaGateActivity)
                 finish()
             }
-        })
+        }
     }
 
     private fun setupViews() {
         binding.tvTargetApp.text = getString(R.string.waqfa_attempting_open, appName)
 
         binding.btnRetreatHome.setOnClickListener {
-            WaqfaReactionExecutor.kickToHomeScreen(this)
-            finish()
+            retreatToHome()
+        }
+
+        binding.btnRevealOptions.setOnClickListener {
+            HisnHaptics.toggle(it)
+            viewModel.revealSessionOptions()
         }
 
         binding.btnIntentPurposeful.setOnClickListener {
+            HisnHaptics.toggle(it)
             viewModel.setIntentType(WaqfaIntentType.PURPOSEFUL)
         }
 
         binding.btnIntentEscapism.setOnClickListener {
+            HisnHaptics.toggle(it)
             viewModel.setIntentType(WaqfaIntentType.ESCAPISM)
         }
 
@@ -127,8 +181,12 @@ class WaqfaGateActivity : AppCompatActivity() {
         binding.btnStartSession.setOnClickListener {
             viewModel.submitSession {
                 if (isFinishing || isDestroyed) return@submitSession
-                // عند نجاح تفعيل الجلسة، نغلق النافذة ليدخل المستخدم للتطبيق المعتمد
                 finish()
+            }
+            if (viewModel.uiState.value.reasonError != null) {
+                HisnHaptics.reject(it)
+            } else {
+                HisnHaptics.toggle(it)
             }
         }
     }
@@ -149,6 +207,39 @@ class WaqfaGateActivity : AppCompatActivity() {
         if (state.isSessionStarted && !isFinishing && !isDestroyed) {
             finish()
             return
+        }
+
+        if ((lastRenderedBreathingComplete != state.isBreathingComplete ||
+                lastRenderedDetailsRevealed != state.isDetailsRevealed) &&
+            lastRenderedBreathingComplete != null &&
+            WaqfaBreathingAnimatorHelper.areSystemAnimatorsEnabled(this)
+        ) {
+            TransitionManager.beginDelayedTransition(binding.waqfaGateRoot)
+        }
+        lastRenderedBreathingComplete = state.isBreathingComplete
+        lastRenderedDetailsRevealed = state.isDetailsRevealed
+
+        if (state.weeklyRetreatCount > 0) {
+            binding.tvWeeklyRetreatBadge.visibility = View.VISIBLE
+            binding.tvWeeklyRetreatBadge.text = getString(R.string.waqfa_weekly_retreat_badge, state.weeklyRetreatCount)
+        } else {
+            binding.tvWeeklyRetreatBadge.visibility = View.GONE
+        }
+
+        if (!state.isBreathingComplete) {
+            binding.layoutBreathingPhase.visibility = View.VISIBLE
+            binding.layoutDecisionPhase.visibility = View.GONE
+            binding.btnRevealOptions.visibility = View.GONE
+            binding.btnStartSession.visibility = View.GONE
+            binding.tvBreathingSeconds.text = state.breathingSecondsRemaining.toString()
+            breathingHelper.renderProgress(binding.progressBreathing, state.breathingSecondsRemaining)
+        } else {
+            breathingHelper.cancel()
+            binding.layoutBreathingPhase.visibility = View.GONE
+            binding.layoutDecisionPhase.visibility = View.VISIBLE
+            binding.layoutSessionDetailsGroup.visibility = if (state.isDetailsRevealed) View.VISIBLE else View.GONE
+            binding.btnRevealOptions.visibility = if (state.isDetailsRevealed) View.GONE else View.VISIBLE
+            binding.btnStartSession.visibility = if (state.isDetailsRevealed) View.VISIBLE else View.GONE
         }
         // 1. تلوين أزرار النية وفقاً لمعايير Material 3 الدلالية والوضع الفاتح/الداكن
         val primaryColor = MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary)
@@ -192,11 +283,28 @@ class WaqfaGateActivity : AppCompatActivity() {
         val durationSignature = "${state.availableDurations.joinToString(",")}_${state.allowCustomDuration}_${state.allowOpenSession}_${state.selectedDurationMinutes}_${state.isOpenSession}_${state.customDurationMinutes}"
         if (durationSignature != lastRenderedDurationSignature) {
             lastRenderedDurationSignature = durationSignature
-            renderDurationChips(state, primaryColor, primaryContainer, onPrimaryContainer, surfaceContainer, defaultBorder, onSurfaceColor)
+            WaqfaDurationChipsRenderer.render(
+                chipGroup = binding.cgDurations,
+                state = state,
+                primaryColor = primaryColor,
+                primaryContainer = primaryContainer,
+                onPrimaryContainer = onPrimaryContainer,
+                surfaceContainer = surfaceContainer,
+                defaultBorder = defaultBorder,
+                onSurfaceColor = onSurfaceColor,
+                onSelectDuration = { viewModel.setDurationMinutes(it) },
+                onSelectCustom = { showCustomDurationDialog() },
+                onSelectOpen = { viewModel.setOpenSession() }
+            )
         }
 
-        // 4. حالة زر المتابعة
-        binding.btnStartSession.isEnabled = !state.isSubmitting
+        // 4. حالة زر المتابعة ونصه الديناميكي
+        binding.btnStartSession.isEnabled = state.isBreathingComplete && !state.isSubmitting
+        binding.btnStartSession.text = if (state.isOpenSession) {
+            getString(R.string.waqfa_start_session_open_button)
+        } else {
+            getString(R.string.waqfa_start_session_minutes_button, state.selectedDurationMinutes)
+        }
 
         // 5. إظهار تلميح الحصة اليومية المتبقية (الوقت المتاح للتطبيق) إن وُجد
         val limitMin = state.dailyLimitMinutes
@@ -214,111 +322,6 @@ class WaqfaGateActivity : AppCompatActivity() {
             }
         } else {
             binding.tvDailyTimerHint.visibility = View.GONE
-        }
-    }
-
-    private fun renderDurationChips(
-        state: WaqfaGateUiState,
-        primaryColor: Int,
-        primaryContainer: Int,
-        onPrimaryContainer: Int,
-        surfaceContainer: Int,
-        defaultBorder: Int,
-        onSurfaceColor: Int
-    ) {
-        binding.cgDurations.isSingleSelection = true
-        binding.cgDurations.removeAllViews()
-
-        // 1. الشرائح السريعة المحددة في الإعدادات
-        for (duration in state.availableDurations) {
-            val chip = Chip(this).apply {
-                id = View.generateViewId()
-                text = getString(R.string.waqfa_minutes_format, duration)
-                isCheckable = true
-                isChecked = (!state.isOpenSession && state.customDurationMinutes == null && duration == state.selectedDurationMinutes)
-                setTextColor(
-                    ColorStateList(
-                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                        intArrayOf(onPrimaryContainer, onSurfaceColor)
-                    )
-                )
-                chipBackgroundColor = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(primaryContainer, surfaceContainer)
-                )
-                chipStrokeColor = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(primaryColor, defaultBorder)
-                )
-                chipStrokeWidth = 2f
-                setOnClickListener {
-                    viewModel.setDurationMinutes(duration)
-                }
-            }
-            binding.cgDurations.addView(chip)
-        }
-
-        // 2. شريحة الوقت المخصص اليدوي (إذا كان مسموحاً)
-        if (state.allowCustomDuration) {
-            val customText = if (state.customDurationMinutes != null) {
-                getString(R.string.waqfa_chip_custom_format, state.customDurationMinutes)
-            } else {
-                getString(R.string.waqfa_chip_custom)
-            }
-            val chip = Chip(this).apply {
-                id = View.generateViewId()
-                text = customText
-                isCheckable = (state.customDurationMinutes != null)
-                isChecked = (state.customDurationMinutes != null && !state.isOpenSession)
-                setTextColor(
-                    ColorStateList(
-                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                        intArrayOf(onPrimaryContainer, onSurfaceColor)
-                    )
-                )
-                chipBackgroundColor = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(primaryContainer, surfaceContainer)
-                )
-                chipStrokeColor = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(primaryColor, defaultBorder)
-                )
-                chipStrokeWidth = 2f
-                setOnClickListener {
-                    showCustomDurationDialog()
-                }
-            }
-            binding.cgDurations.addView(chip)
-        }
-
-        // 3. شريحة الوقت المفتوح (إذا كان مسموحاً)
-        if (state.allowOpenSession) {
-            val chip = Chip(this).apply {
-                id = View.generateViewId()
-                text = getString(R.string.waqfa_chip_open)
-                isCheckable = true
-                isChecked = state.isOpenSession
-                setTextColor(
-                    ColorStateList(
-                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                        intArrayOf(onPrimaryContainer, onSurfaceColor)
-                    )
-                )
-                chipBackgroundColor = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(primaryContainer, surfaceContainer)
-                )
-                chipStrokeColor = ColorStateList(
-                    arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(primaryColor, defaultBorder)
-                )
-                chipStrokeWidth = 2f
-                setOnClickListener {
-                    viewModel.setOpenSession()
-                }
-            }
-            binding.cgDurations.addView(chip)
         }
     }
 

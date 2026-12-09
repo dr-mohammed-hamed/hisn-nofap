@@ -39,4 +39,12 @@
         <item name="android:textSize">@dimen/hisn_fortress_hero_text_size</item>
         <item name="cornerRadius">@dimen/hisn_fortress_hero_corner_radius</item>
     </style>
+
+    <style name="Widget.Hisn.BottomNavigation.ActiveIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">?attr/colorPrimaryContainer</item>
+    </style>
+
+    <style name="Widget.Hisn.NavigationRail.ActiveIndicator" parent="Widget.Material3.NavigationRailView.ActiveIndicator">
+        <item name="android:color">?attr/colorPrimaryContainer</item>
+    </style>
 </resources>

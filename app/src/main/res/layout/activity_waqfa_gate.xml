@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<androidx.constraintlayout.widget.ConstraintLayout
+<LinearLayout
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -7,11 +7,13 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?attr/colorSurface"
-    android:fitsSystemWindows="true">
+    android:orientation="vertical">
 
     <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
         android:fillViewport="true"
         android:overScrollMode="never">
 
@@ -21,7 +23,7 @@
             android:gravity="center"
             android:orientation="vertical"
             android:paddingHorizontal="@dimen/hisn_screen_horizontal_padding"
-            android:paddingVertical="32dp">
+            android:paddingVertical="24dp">
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
@@ -63,7 +65,7 @@
                         android:id="@+id/tvTargetApp"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_marginTop="14dp"
                         android:gravity="center"
                         android:textColor="?attr/colorOnSurfaceVariant"
                         android:textSize="14sp"
@@ -78,6 +80,8 @@
                         android:layout_marginTop="8dp"
                         android:background="@drawable/bg_app_badge_amber"
                         android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="4dp"
                         android:textColor="@color/shield_amber_calm"
                         android:textSize="12sp"
                         android:textStyle="bold"
@@ -85,162 +89,210 @@
                         tools:text="الوقت المتاح اليوم: متبقي 12 د من 30 د"
                         tools:visibility="visible" />
 
-                    <!-- Mindful Prompt -->
+                    <!-- Compassionate Weekly Retreat Counter -->
                     <TextView
-                        android:layout_width="match_parent"
+                        android:id="@+id/tvWeeklyRetreatBadge"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="6dp"
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_app_badge_green"
                         android:gravity="center"
-                        android:text="@string/waqfa_mindful_prompt"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="5dp"
+                        android:textColor="@color/status_green"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:visibility="gone"
+                        tools:text="تراجعتَ 5 مرة هذا الأسبوع — أحسنت"
+                        tools:visibility="visible" />
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="20dp"
-                        android:background="?attr/colorOutlineVariant" />
-
-                    <!-- 1. Intention Selection -->
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/waqfa_question_intent"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
+                    <!-- Phase 1: 4-Second Mindful Breathing Pause -->
                     <LinearLayout
+                        android:id="@+id/layoutBreathingPhase"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        android:orientation="vertical">
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:paddingVertical="28dp">
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnIntentPurposeful"
-                            style="@style/Widget.Material3.Button.TonalButton"
+                        <FrameLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content">
+
+                            <com.google.android.material.progressindicator.CircularProgressIndicator
+                                android:id="@+id/progressBreathing"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:indeterminate="false"
+                                android:max="400"
+                                app:indicatorColor="?attr/colorPrimary"
+                                app:indicatorSize="96dp"
+                                app:trackColor="?attr/colorSurfaceContainerHigh"
+                                app:trackThickness="6dp" />
+
+                            <TextView
+                                android:id="@+id/tvBreathingSeconds"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center"
+                                android:textColor="?attr/colorPrimary"
+                                android:textSize="28sp"
+                                android:textStyle="bold"
+                                tools:text="4" />
+                        </FrameLayout>
+
+                        <TextView
+                            android:id="@+id/tvBreathingHint"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:minHeight="48dp"
-                            android:text="@string/waqfa_intent_purposeful"
-                            android:textSize="13sp"
-                            app:cornerRadius="12dp" />
+                            android:layout_marginTop="16dp"
+                            android:gravity="center"
+                            android:text="@string/waqfa_breathing_title"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnIntentEscapism"
-                            style="@style/Widget.Material3.Button.TonalButton"
+                    <!-- Phase 2: Mindful Decision & Progressive Disclosure -->
+                    <LinearLayout
+                        android:id="@+id/layoutDecisionPhase"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:minHeight="48dp"
-                            android:text="@string/waqfa_intent_escapism"
-                            android:textSize="13sp"
-                            app:cornerRadius="12dp" />
-                    </LinearLayout>
+                            android:gravity="center"
+                            android:text="@string/waqfa_mindful_prompt"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="17sp"
+                            android:textStyle="bold" />
 
-                    <!-- Escapism Reflection Text (Appears when Escapism is clicked) -->
-                    <TextView
-                        android:id="@+id/tvReflectionPrompt"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
-                        android:background="?attr/colorSurfaceContainerHigh"
-                        android:padding="12dp"
-                        android:text="@string/waqfa_escapism_reflection"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="13sp"
-                        android:visibility="gone"
-                        tools:visibility="visible" />
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginVertical="16dp"
+                            android:background="?attr/colorOutlineVariant" />
 
-                    <!-- 2. Reason Input -->
-                    <TextView
-                        android:id="@+id/tvReasonHeader"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp"
-                        android:text="@string/waqfa_label_reason_header"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
-
-                    <com.google.android.material.textfield.TextInputLayout
-                        android:id="@+id/tilReason"
-                        style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
-                        app:boxCornerRadiusBottomEnd="12dp"
-                        app:boxCornerRadiusBottomStart="12dp"
-                        app:boxCornerRadiusTopEnd="12dp"
-                        app:boxCornerRadiusTopStart="12dp"
-                        app:boxStrokeColor="?attr/colorPrimary"
-                        app:hintTextColor="?attr/colorOnSurfaceVariant">
-
-                        <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/etReason"
+                        <!-- 1. Intention Selection -->
+                        <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:hint="@string/waqfa_reason_hint"
-                            android:imeOptions="actionDone"
-                            android:inputType="textCapSentences|textMultiLine"
-                            android:maxLines="3"
+                            android:text="@string/waqfa_question_intent"
                             android:textColor="?attr/colorOnSurface"
-                            android:textColorHint="?attr/colorOnSurfaceVariant"
-                            android:textSize="14sp" />
-                    </com.google.android.material.textfield.TextInputLayout>
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
 
-                    <!-- 3. Duration Selection -->
-                    <TextView
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="20dp"
-                        android:text="@string/waqfa_duration_label"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:orientation="vertical">
 
-                    <com.google.android.material.chip.ChipGroup
-                        android:id="@+id/cgDurations"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
-                        app:singleSelection="true">
-                        <!-- Chips will be dynamically populated from config -->
-                    </com.google.android.material.chip.ChipGroup>
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnIntentPurposeful"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:minHeight="48dp"
+                                android:text="@string/waqfa_intent_purposeful"
+                                android:textSize="13sp"
+                                app:cornerRadius="12dp" />
 
-                    <View
-                        android:layout_width="match_parent"
-                        android:layout_height="1dp"
-                        android:layout_marginVertical="24dp"
-                        android:background="?attr/colorOutlineVariant" />
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnIntentEscapism"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:minHeight="48dp"
+                                android:text="@string/waqfa_intent_escapism"
+                                android:textSize="13sp"
+                                app:cornerRadius="12dp" />
+                        </LinearLayout>
 
-                    <!-- Action Buttons -->
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnStartSession"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:minHeight="52dp"
-                        android:text="@string/waqfa_start_session_button"
-                        android:textColor="?attr/colorOnPrimary"
-                        android:textSize="15sp"
-                        android:textStyle="bold"
-                        app:backgroundTint="?attr/colorPrimary"
-                        app:cornerRadius="14dp" />
+                        <!-- Escapism Reflection Text -->
+                        <TextView
+                            android:id="@+id/tvReflectionPrompt"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:background="?attr/colorSurfaceContainerHigh"
+                            android:padding="12dp"
+                            android:text="@string/waqfa_escapism_reflection"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="13sp"
+                            android:visibility="gone"
+                            tools:visibility="visible" />
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnRetreatHome"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:minHeight="48dp"
-                        android:layout_marginTop="12dp"
-                        android:text="@string/waqfa_retreat_button"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="14sp"
-                        app:cornerRadius="14dp"
-                        app:strokeColor="?attr/colorOutline" />
+                        <!-- Progressive Details Group (Revealed on intent tap or btnRevealOptions) -->
+                        <LinearLayout
+                            android:id="@+id/layoutSessionDetailsGroup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:visibility="gone"
+                            tools:visibility="visible">
+
+                            <TextView
+                                android:id="@+id/tvReasonHeader"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="18dp"
+                                android:text="@string/waqfa_label_reason_header"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <com.google.android.material.textfield.TextInputLayout
+                                android:id="@+id/tilReason"
+                                style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
+                                app:boxCornerRadiusBottomEnd="12dp"
+                                app:boxCornerRadiusBottomStart="12dp"
+                                app:boxCornerRadiusTopEnd="12dp"
+                                app:boxCornerRadiusTopStart="12dp"
+                                app:boxStrokeColor="?attr/colorPrimary"
+                                app:hintTextColor="?attr/colorOnSurfaceVariant">
+
+                                <com.google.android.material.textfield.TextInputEditText
+                                    android:id="@+id/etReason"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:hint="@string/waqfa_reason_hint"
+                                    android:imeOptions="actionDone"
+                                    android:inputType="textCapSentences|textMultiLine"
+                                    android:maxLines="3"
+                                    android:textColor="?attr/colorOnSurface"
+                                    android:textColorHint="?attr/colorOnSurfaceVariant"
+                                    android:textSize="14sp" />
+                            </com.google.android.material.textfield.TextInputLayout>
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="18dp"
+                                android:text="@string/waqfa_duration_label"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="14sp"
+                                android:textStyle="bold" />
+
+                            <com.google.android.material.chip.ChipGroup
+                                android:id="@+id/cgDurations"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                app:singleSelection="true" />
+                        </LinearLayout>
+                    </LinearLayout>
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -248,4 +300,61 @@
         </LinearLayout>
     </ScrollView>
 
-</androidx.constraintlayout.widget.ConstraintLayout>
+    <!-- Pinned Keyboard-Safe Bottom Action Bar (Retreat Primary, Open Secondary) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardWaqfaGateActions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:cardBackgroundColor="?attr/colorSurfaceContainer"
+        app:cardCornerRadius="0dp"
+        app:cardElevation="8dp"
+        app:strokeWidth="0dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRetreatHome"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="54dp"
+                android:text="@string/waqfa_retreat_primary_button"
+                android:textColor="?attr/colorOnPrimary"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                app:backgroundTint="?attr/colorPrimary"
+                app:cornerRadius="14dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRevealOptions"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:minHeight="@dimen/hisn_control_height"
+                android:text="@string/waqfa_continue_to_options_button"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="13sp"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnStartSession"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:minHeight="48dp"
+                android:text="@string/waqfa_start_session_button"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="14sp"
+                android:visibility="gone"
+                app:cornerRadius="14dp"
+                app:strokeColor="?attr/colorOutlineVariant" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+</LinearLayout>

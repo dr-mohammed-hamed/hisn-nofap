@@ -119,6 +119,7 @@ class AppModuleTest : KoinTest {
             AppNotificationManager::class,
             NotificationCenterViewModel::class,
             WaqfaGateViewModel::class,
+            com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore::class,
             WaqfaSettingsViewModel::class,
             com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsViewModel::class,
             com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsViewModel::class,
@@ -146,7 +147,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(58, registeredTypes.size)
+        assertEquals(59, registeredTypes.size)
     }
 
     @Test

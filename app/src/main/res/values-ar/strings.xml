@@ -2349,4 +2349,12 @@
     <string name="announcement_action_close">إغلاق</string>
     <string name="announcement_link_copied">تم نسخ الرابط</string>
     <string name="announcement_link_copied_fallback">تعذر فتح المتصفح، تم نسخ الرابط</string>
+
+    <!-- Waqfa Mindful Gate Redesign -->
+    <string name="waqfa_breathing_title">خذ نفساً عميقاً...</string>
+    <string name="waqfa_weekly_retreat_badge">تراجعتَ %1$d مرة هذا الأسبوع — أحسنت</string>
+    <string name="waqfa_retreat_primary_button">تراجع وحافظ على تركيزك</string>
+    <string name="waqfa_continue_to_options_button">أحتاج فتح التطبيق لسبب محدد</string>
+    <string name="waqfa_start_session_minutes_button">فتح التطبيق لمدة %1$d دقيقة</string>
+    <string name="waqfa_start_session_open_button">فتح التطبيق (وقت مفتوح)</string>
 </resources>

@@ -8,6 +8,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.DimenRes
+import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import com.drmohammed.antiporn.R
@@ -17,8 +18,10 @@ import com.drmohammed.antiporn.databinding.ItemFortressHomeRowBinding
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.model.ActiveFortressSession
 import com.drmohammed.antiporn.fortress.model.FortressProfile
+import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 
 /**
  * Renders the Emergency Fortress hero controls and dynamic custom Fortresses list
@@ -42,12 +45,14 @@ internal class HomeFortressesViewBinder(
     private var lastTapMs = 0L
     private var confirmDialog: AlertDialog? = null
     private var isOperationPending = false
+    private var isDismissed = false
     private var renderedCustomProfiles: List<FortressProfile> = emptyList()
     private val customRowMap = mutableMapOf<String, CustomRowViews>()
     private var currentState: HomeUiState = HomeUiState()
     private var appliedHeroHasCustomFortresses: Boolean? = null
 
     fun setupListeners() {
+        isDismissed = false
         val b = bindingProvider() ?: return
         b.btnHeroEmergencyFortressStart.setOnClickListener {
             val emergency = currentState.fortressesConfig.getEmergencyFortress()
@@ -98,7 +103,7 @@ internal class HomeFortressesViewBinder(
             } else {
                 ctx.getString(R.string.home_btn_start_emergency_fortress, emergencyName)
             }
-            isEnabled = !hasAnyActive && !isCurfewActive && !isOperationPending
+            isEnabled = !isOperationPending
             alpha = if ((hasAnyActive || isCurfewActive) && !isEmergencyActive) 0.55f else 1.0f
         }
 
@@ -158,7 +163,7 @@ internal class HomeFortressesViewBinder(
         for ((id, row) in customRowMap) {
             val isThisActive = active != null && active.fortressId == id
             val displayName = row.profile.resolveDisplayName(ctx)
-            row.btnStart.isEnabled = !hasAnyActive && !isCurfewActive && !isOperationPending
+            row.btnStart.isEnabled = !isOperationPending
             row.btnStart.alpha = if ((hasAnyActive || isCurfewActive) && !isThisActive) 0.55f else 1.0f
             row.btnStart.text = if (isThisActive) {
                 ctx.getString(R.string.home_fortress_button_active_format, displayName)
@@ -190,12 +195,13 @@ internal class HomeFortressesViewBinder(
         val act = ctx as? android.app.Activity
         if (act != null && (act.isFinishing || act.isDestroyed)) return
         val appCtx = ctx.applicationContext ?: ctx
-        if (currentState.isCurfewActive) {
-            Toast.makeText(appCtx, R.string.toast_curfew_blocks_fortress, Toast.LENGTH_SHORT).show()
-            return
-        }
-        if (FortressSessionController.isFortressActive(appCtx)) {
-            Toast.makeText(appCtx, R.string.toast_fortress_another_active, Toast.LENGTH_SHORT).show()
+        val blockedMsgRes = resolveBlockedFeedbackMessageRes(
+            isCurfewActive = currentState.isCurfewActive,
+            isAnyFortressActive = FortressSessionController.isFortressActive(appCtx)
+        )
+        if (blockedMsgRes != null) {
+            HisnHaptics.reject(bindingProvider()?.root)
+            showFeedbackSnackbar(appCtx, blockedMsgRes)
             return
         }
         if (confirmDialog?.isShowing == true) return
@@ -216,8 +222,10 @@ internal class HomeFortressesViewBinder(
                 render(currentState)
                 onStartFortress(profile) { success ->
                     isOperationPending = false
+                    if (isDismissed) return@onStartFortress
                     if (contextProvider() != null && bindingProvider() != null) {
                         if (success) {
+                            HisnHaptics.confirm(bindingProvider()?.root)
                             Toast.makeText(
                                 appCtx,
                                 appCtx.getString(R.string.toast_fortress_started, displayName, profile.durationMinutes),
@@ -257,10 +265,13 @@ internal class HomeFortressesViewBinder(
         render(currentState)
         onExtendFortress { success ->
             isOperationPending = false
+            if (isDismissed) return@onExtendFortress
             if (contextProvider() != null && bindingProvider() != null) {
                 if (success) {
+                    HisnHaptics.confirm(bindingProvider()?.root)
                     Toast.makeText(appCtx, R.string.toast_fortress_extended, Toast.LENGTH_SHORT).show()
                 } else {
+                    HisnHaptics.reject(bindingProvider()?.root)
                     val errorRes = if (!ProtectionEngine.isDeviceOwner(appCtx)) {
                         R.string.status_no_device_owner_title
                     } else {
@@ -286,10 +297,13 @@ internal class HomeFortressesViewBinder(
         render(currentState)
         onExtendCurfew { success ->
             isOperationPending = false
+            if (isDismissed) return@onExtendCurfew
             if (contextProvider() != null && bindingProvider() != null) {
                 if (success) {
+                    HisnHaptics.confirm(bindingProvider()?.root)
                     Toast.makeText(appCtx, R.string.toast_curfew_extended, Toast.LENGTH_SHORT).show()
                 } else {
+                    HisnHaptics.reject(bindingProvider()?.root)
                     val errorRes = if (!ProtectionEngine.isDeviceOwner(appCtx)) {
                         R.string.status_no_device_owner_title
                     } else {
@@ -316,7 +330,18 @@ internal class HomeFortressesViewBinder(
         button.setTextSize(TypedValue.COMPLEX_UNIT_PX, res.getDimension(spec.textSizeRes))
     }
 
+    private fun showFeedbackSnackbar(appCtx: Context, @StringRes messageRes: Int) {
+        val rootView = bindingProvider()?.root
+        if (rootView != null) {
+            Snackbar.make(rootView, messageRes, Snackbar.LENGTH_SHORT).show()
+        } else {
+            Toast.makeText(appCtx, messageRes, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun dismiss() {
+        isDismissed = true
+        isOperationPending = false
         confirmDialog?.dismiss()
         confirmDialog = null
         customRowMap.clear()
@@ -331,6 +356,15 @@ internal class HomeFortressesViewBinder(
     )
 
     companion object {
+        internal fun resolveBlockedFeedbackMessageRes(
+            isCurfewActive: Boolean,
+            isAnyFortressActive: Boolean
+        ): Int? = when {
+            isCurfewActive -> R.string.toast_curfew_blocks_fortress
+            isAnyFortressActive -> R.string.toast_fortress_another_active
+            else -> null
+        }
+
         internal fun resolveFortressButtonSizeSpec(hasCustomFortresses: Boolean): FortressButtonSizeSpec {
             return if (hasCustomFortresses) {
                 FortressButtonSizeSpec(

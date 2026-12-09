@@ -55,7 +55,6 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:fontFamily="@font/tajawal"
-                android:letterSpacing="0.04"
                 android:text="@string/splash_title"
                 android:textColor="#FFFFFFFF"
                 android:textSize="34sp"
@@ -67,7 +66,6 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
                 android:fontFamily="@font/tajawal"
-                android:letterSpacing="0.03"
                 android:text="@string/splash_subtitle"
                 android:textColor="@color/splash_subtitle"
                 android:textSize="15sp" />

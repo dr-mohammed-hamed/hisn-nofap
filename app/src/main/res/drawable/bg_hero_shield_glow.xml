@@ -15,7 +15,7 @@
                         android:gradientRadius="64dp"
                         android:startColor="#4026E07F"
                         android:centerColor="#1A26E07F"
-                        android:endColor="#00141A23" />
+                        android:endColor="#0026E07F" />
                 </shape>
             </item>
             <item

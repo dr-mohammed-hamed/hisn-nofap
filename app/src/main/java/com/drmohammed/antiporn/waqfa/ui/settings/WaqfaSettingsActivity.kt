@@ -23,6 +23,7 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomShe
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.databinding.ActivityWaqfaSettingsBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -260,6 +261,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnSaveWaqfaSettings.setOnClickListener {
+            HisnHaptics.confirm(binding.btnSaveWaqfaSettings)
             if (viewModel.shouldPromptMasterActivation()) {
                 ShieldSaveActivationGuard.showInactiveShieldSaveDialog(
                     activity = this,
