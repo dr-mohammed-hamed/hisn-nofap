@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
+import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
@@ -232,7 +233,8 @@ internal object AdbPairingNotificationFactory {
     fun buildPairingPromptNotification(
         context: Context,
         capturedPairingPort: Int,
-        capturedConnectPort: Int
+        capturedConnectPort: Int,
+        alertOnce: Boolean = false
     ): Notification {
         val canSubmitFromNotif = !OemProvisioningHelper.requiresPreActivationDangerAck(context) ||
             ProvisioningAckStore.hasValidAck(context)
@@ -257,6 +259,8 @@ internal object AdbPairingNotificationFactory {
                 .setPriority(NotificationCompat.PRIORITY_MAX)
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
                 .setVibrate(VIBRATION_PATTERN)
+                .setOnlyAlertOnce(alertOnce)
+                .setColor(ContextCompat.getColor(context, R.color.md_theme_light_primary))
                 .setContentIntent(ackPendingIntent)
                 .setOngoing(true)
                 .setAutoCancel(false)
@@ -310,6 +314,8 @@ internal object AdbPairingNotificationFactory {
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setVibrate(VIBRATION_PATTERN)
+            .setOnlyAlertOnce(alertOnce)
+            .setColor(ContextCompat.getColor(context, R.color.md_theme_light_primary))
             .addAction(submitAction)
             .setOngoing(true)
             .setAutoCancel(false)

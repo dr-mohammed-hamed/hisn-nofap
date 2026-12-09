@@ -116,7 +116,7 @@ class AdbPairingNotificationService : Service() {
         when (action) {
             ACTION_REFRESH_ACK_STATE -> {
                 promptState.refreshPromptPorts(DeviceOwnerPromoter.isPromotionActive)?.let { (pairPort, connPort) ->
-                    AdbPairingOutcomeDispatcher.notifyPairingPrompt(this, pairPort, connPort)
+                    AdbPairingOutcomeDispatcher.notifyPairingPrompt(this, pairPort, connPort, alertOnce = true)
                 }
                 return START_STICKY
             }
@@ -254,7 +254,7 @@ class AdbPairingNotificationService : Service() {
     }
 
     private fun startMdnsRadar() {
-        val initialSnapshot = promptState.currentPortSnapshot()
+        val initialSnapshot = promptState.currentPortSnapshot(DeviceOwnerPromoter.isPromotionActive)
         if (initialSnapshot.pairingPort > 0 || initialSnapshot.connectPort > 0) {
             AdbPairingOutcomeDispatcher.dispatchPortSnapshot(this, initialSnapshot, syncCompanionPortsFromState())
         }
@@ -263,13 +263,13 @@ class AdbPairingNotificationService : Service() {
             context = this,
             onPairingPortDiscovered = { port ->
                 postMdnsEventOnMain {
-                    val snapshot = promptState.onPairingPortDiscovered(port)
+                    val snapshot = promptState.onPairingPortDiscovered(port, DeviceOwnerPromoter.isPromotionActive)
                     AdbPairingOutcomeDispatcher.dispatchPortSnapshot(this, snapshot, syncCompanionPortsFromState())
                 }
             },
             onConnectPortDiscovered = { port ->
                 postMdnsEventOnMain {
-                    val snapshot = promptState.onConnectPortDiscovered(port)
+                    val snapshot = promptState.onConnectPortDiscovered(port, DeviceOwnerPromoter.isPromotionActive)
                     AdbPairingOutcomeDispatcher.dispatchPortSnapshot(this, snapshot, syncCompanionPortsFromState())
                 }
             },
@@ -304,6 +304,7 @@ class AdbPairingNotificationService : Service() {
             val current = promptState.currentPorts()
             capturedPairingPort = current.first
             capturedConnectPort = current.second
+            unsubmittedPortCaptureCount = promptState.currentUnsubmittedCaptureCount()
             if ((current.first > 0 || current.second > 0) && current != lastLoggedMdnsPorts) {
                 lastLoggedMdnsPorts = current
                 newlyDiscoveredPorts = current
@@ -388,6 +389,7 @@ class AdbPairingNotificationService : Service() {
 
         @Volatile var capturedPairingPort: Int = 0
         @Volatile var capturedConnectPort: Int = 0
+        @Volatile var unsubmittedPortCaptureCount: Int = 0
         @Volatile var pendingStickyOutcome: StickyOutcomePayload? = null
         @Volatile private var activeInstance: WeakReference<AdbPairingNotificationService>? = null
 
@@ -400,7 +402,15 @@ class AdbPairingNotificationService : Service() {
         const val ACTION_PORTS_DISCOVERED = "com.drmohammed.antiporn.PORTS_DISCOVERED"
         const val EXTRA_PAIRING_PORT = "extra_pairing_port"
         const val EXTRA_CONNECT_PORT = "extra_connect_port"
+        const val EXTRA_UNSUBMITTED_CAPTURE_COUNT = "extra_unsubmitted_capture_count"
         const val EXTRA_SUPPRESS_REPROMPT = "extra_suppress_reprompt"
+
+        fun resetUnsubmittedCaptureCount() {
+            unsubmittedPortCaptureCount = 0
+            activeInstance?.get()?.let { svc ->
+                svc.promptState.resetUnsubmittedCaptureCount()
+            }
+        }
 
         fun refreshNotificationState(context: Context) {
             if (capturedPairingPort <= 0) return
@@ -409,7 +419,7 @@ class AdbPairingNotificationService : Service() {
                 svc.mainHandler.post {
                     if (!svc.isServiceDestroyed && !svc.isStopping) {
                         svc.promptState.refreshPromptPorts(DeviceOwnerPromoter.isPromotionActive)?.let { (pairPort, connPort) ->
-                            AdbPairingOutcomeDispatcher.notifyPairingPrompt(svc, pairPort, connPort)
+                            AdbPairingOutcomeDispatcher.notifyPairingPrompt(svc, pairPort, connPort, alertOnce = true)
                         }
                     }
                 }

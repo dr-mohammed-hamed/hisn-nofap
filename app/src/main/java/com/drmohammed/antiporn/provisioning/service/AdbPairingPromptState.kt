@@ -3,7 +3,8 @@ package com.drmohammed.antiporn.provisioning.service
 internal data class PortPromptSnapshot(
     val pairingPort: Int,
     val connectPort: Int,
-    val shouldPrompt: Boolean
+    val shouldPrompt: Boolean,
+    val unsubmittedPortCaptureCount: Int = 0
 )
 
 internal data class ServiceLostSnapshot(
@@ -52,17 +53,28 @@ internal class AdbPairingPromptState {
     var stickyOutcomePairingPort: Int? = null
         private set
 
+    private var unsubmittedPortCaptureCount: Int = 0
+
     fun currentPorts(): Pair<Int, Int> = synchronized(lock) {
         capturedPairingPort to capturedConnectPort
     }
 
-    fun currentPortSnapshot(): PortPromptSnapshot = synchronized(lock) {
-        buildPortPromptSnapshotLocked()
+    fun currentUnsubmittedCaptureCount(): Int = synchronized(lock) {
+        unsubmittedPortCaptureCount
     }
 
-    fun onPairingPortDiscovered(port: Int): PortPromptSnapshot = synchronized(lock) {
+    fun currentPortSnapshot(isExternalPromotionActive: Boolean = false): PortPromptSnapshot = synchronized(lock) {
+        buildPortPromptSnapshotLocked(isExternalPromotionActive)
+    }
+
+    fun onPairingPortDiscovered(port: Int, isExternalPromotionActive: Boolean = false): PortPromptSnapshot = synchronized(lock) {
         if (port <= 0) {
-            return@synchronized PortPromptSnapshot(capturedPairingPort, capturedConnectPort, shouldPrompt = false)
+            return@synchronized PortPromptSnapshot(
+                pairingPort = capturedPairingPort,
+                connectPort = capturedConnectPort,
+                shouldPrompt = false,
+                unsubmittedPortCaptureCount = unsubmittedPortCaptureCount
+            )
         }
         capturedPairingPort = port
         // A different ephemeral pairing port means the user opened a fresh pairing dialog,
@@ -71,15 +83,20 @@ internal class AdbPairingPromptState {
             isShowingStickyOutcome = false
             stickyOutcomePairingPort = null
         }
-        buildPortPromptSnapshotLocked()
+        buildPortPromptSnapshotLocked(isExternalPromotionActive)
     }
 
-    fun onConnectPortDiscovered(port: Int): PortPromptSnapshot = synchronized(lock) {
+    fun onConnectPortDiscovered(port: Int, isExternalPromotionActive: Boolean = false): PortPromptSnapshot = synchronized(lock) {
         if (port <= 0) {
-            return@synchronized PortPromptSnapshot(capturedPairingPort, capturedConnectPort, shouldPrompt = false)
+            return@synchronized PortPromptSnapshot(
+                pairingPort = capturedPairingPort,
+                connectPort = capturedConnectPort,
+                shouldPrompt = false,
+                unsubmittedPortCaptureCount = unsubmittedPortCaptureCount
+            )
         }
         capturedConnectPort = port
-        buildPortPromptSnapshotLocked()
+        buildPortPromptSnapshotLocked(isExternalPromotionActive)
     }
 
     fun refreshPromptPorts(isExternalPromotionActive: Boolean): Pair<Int, Int>? = synchronized(lock) {
@@ -134,6 +151,7 @@ internal class AdbPairingPromptState {
         isPromoting = true
         isShowingStickyOutcome = false
         stickyOutcomePairingPort = null
+        unsubmittedPortCaptureCount = 0
         true
     }
 
@@ -141,6 +159,7 @@ internal class AdbPairingPromptState {
         isPromoting = false
         isShowingStickyOutcome = false
         stickyOutcomePairingPort = null
+        unsubmittedPortCaptureCount = 0
     }
 
     fun markStickyOutcome(pairingPort: Int?) = synchronized(lock) {
@@ -177,6 +196,10 @@ internal class AdbPairingPromptState {
         )
     }
 
+    fun resetUnsubmittedCaptureCount() = synchronized(lock) {
+        unsubmittedPortCaptureCount = 0
+    }
+
     fun reset() = synchronized(lock) {
         capturedPairingPort = 0
         capturedConnectPort = 0
@@ -184,20 +207,24 @@ internal class AdbPairingPromptState {
         isPromoting = false
         isShowingStickyOutcome = false
         stickyOutcomePairingPort = null
+        unsubmittedPortCaptureCount = 0
     }
 
-    private fun buildPortPromptSnapshotLocked(): PortPromptSnapshot {
+    private fun buildPortPromptSnapshotLocked(isExternalPromotionActive: Boolean = false): PortPromptSnapshot {
         val shouldPrompt = capturedPairingPort > 0 &&
             capturedPairingPort != lastPromptedPairingPort &&
             !isPromoting &&
+            !isExternalPromotionActive &&
             !isShowingStickyOutcome
         if (shouldPrompt) {
             lastPromptedPairingPort = capturedPairingPort
+            unsubmittedPortCaptureCount++
         }
         return PortPromptSnapshot(
             pairingPort = capturedPairingPort,
             connectPort = capturedConnectPort,
-            shouldPrompt = shouldPrompt
+            shouldPrompt = shouldPrompt,
+            unsubmittedPortCaptureCount = unsubmittedPortCaptureCount
         )
     }
 }

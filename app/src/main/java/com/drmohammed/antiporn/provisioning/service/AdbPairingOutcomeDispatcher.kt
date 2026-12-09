@@ -13,12 +13,16 @@ import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
 import com.drmohammed.antiporn.provisioning.engine.PromotionResult
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
+import com.drmohammed.antiporn.provisioning.engine.ProvisioningNotificationHealthChecker
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.ui.BlockingAccountsPayload
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 
@@ -37,13 +41,23 @@ internal data class OutcomeDispatchContext(
 internal object AdbPairingOutcomeDispatcher {
 
     private const val TAG = "AntiPorn_OutcomeDisp"
+    private val telemetryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun dispatchPortSnapshot(context: Context, snapshot: PortPromptSnapshot, ports: Pair<Int, Int>) {
         Timber.tag(TAG).i("Port state updated: pairing=${ports.first}, connect=${ports.second}")
-        broadcastPorts(context, ports.first, ports.second)
+        broadcastPorts(context, ports.first, ports.second, snapshot.unsubmittedPortCaptureCount)
         if (snapshot.shouldPrompt) {
-            BlackBoxRecorder.recordPairing(context, "PAIRING_PORT_CAPTURED", isSuccess = true, details = "port=${snapshot.pairingPort}")
-            notifyPairingPrompt(context, snapshot.pairingPort, snapshot.connectPort)
+            notifyPairingPrompt(context, snapshot.pairingPort, snapshot.connectPort, alertOnce = false)
+            val appCtx = context.applicationContext ?: context
+            telemetryScope.launch {
+                val diag = ProvisioningNotificationHealthChecker.inspect(appCtx)
+                BlackBoxRecorder.recordPairing(
+                    context = appCtx,
+                    action = "PAIRING_PORT_CAPTURED",
+                    isSuccess = true,
+                    details = "port=${snapshot.pairingPort}, notif=${diag.readinessTag()}, postPerm=${diag.isPostNotificationsGranted}, chImp=${diag.channelImportance ?: -1}, attempt=${snapshot.unsubmittedPortCaptureCount}"
+                )
+            }
         }
     }
 
@@ -75,10 +89,10 @@ internal object AdbPairingOutcomeDispatcher {
         )
     }
 
-    fun notifyPairingPrompt(context: Context, pairingPort: Int, connectPort: Int) {
+    fun notifyPairingPrompt(context: Context, pairingPort: Int, connectPort: Int, alertOnce: Boolean = false) {
         notificationManager(context)?.notify(
             AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
-            AdbPairingNotificationFactory.buildPairingPromptNotification(context, pairingPort, connectPort)
+            AdbPairingNotificationFactory.buildPairingPromptNotification(context, pairingPort, connectPort, alertOnce)
         )
     }
 
@@ -89,14 +103,14 @@ internal object AdbPairingOutcomeDispatcher {
     fun dispatchInvalidPairingInput(context: Context, rawCodeNull: Boolean, codeLength: Int, port: Int, ports: Pair<Int, Int>) {
         Timber.tag(TAG).w("ACTION_SUBMIT_PAIRING_CODE invalid code: len=$codeLength, port=$port")
         BlackBoxRecorder.recordPairing(context, "REMOTE_INPUT_EMPTY_OR_INVALID", isSuccess = false, details = "rawCodeNull=$rawCodeNull, port=$port")
-        notifyPairingPrompt(context, ports.first, ports.second)
+        notifyPairingPrompt(context, ports.first, ports.second, alertOnce = true)
     }
 
     fun dispatchAckRequiredBlocked(context: Context, port: Int, ports: Pair<Int, Int>) {
         Timber.tag(TAG).w("Submission blocked: Danger acknowledgment required but missing or expired")
         BlackBoxRecorder.recordPairing(context, "SUBMISSION_BLOCKED_NO_ACK", isSuccess = false, details = "port=$port")
         sendResultBroadcast(context, success = false, errorMessage = context.getString(R.string.provisioning_error_ack_required))
-        notifyPairingPrompt(context, ports.first, ports.second)
+        notifyPairingPrompt(context, ports.first, ports.second, alertOnce = true)
     }
 
     suspend fun dispatchResult(dispatchCtx: OutcomeDispatchContext, result: PromotionResult) {
@@ -337,11 +351,19 @@ internal object AdbPairingOutcomeDispatcher {
         }
     }
 
-    private fun broadcastPorts(context: Context, pairingPort: Int, connectPort: Int) {
+    private fun broadcastPorts(
+        context: Context,
+        pairingPort: Int,
+        connectPort: Int,
+        unsubmittedCaptureCount: Int? = null
+    ) {
         context.sendBroadcast(Intent(AdbPairingNotificationService.ACTION_PORTS_DISCOVERED).apply {
             setPackage(context.packageName)
             putExtra(AdbPairingNotificationService.EXTRA_PAIRING_PORT, pairingPort)
             putExtra(AdbPairingNotificationService.EXTRA_CONNECT_PORT, connectPort)
+            if (unsubmittedCaptureCount != null) {
+                putExtra(AdbPairingNotificationService.EXTRA_UNSUBMITTED_CAPTURE_COUNT, unsubmittedCaptureCount)
+            }
         })
     }
 

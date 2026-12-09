@@ -2,12 +2,15 @@ package com.drmohammed.antiporn.provisioning
 
 import android.content.Context
 import android.content.ContextWrapper
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.provisioning.engine.AdbMdnsDiscovery
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.drmohammed.antiporn.provisioning.engine.SerialResolveCoordinator
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
+import com.drmohammed.antiporn.provisioning.service.AdbPairingPromptState
+import com.drmohammed.antiporn.provisioning.ui.SplitScreenGuideDialogHelper
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -286,5 +289,87 @@ class ProvisioningFlowUnitTest {
         } finally {
             restartedExecutor.shutdownNow()
         }
+    }
+
+    @Test
+    fun testAdbPairingPromptState_unsubmittedPortCaptureCountLifecycle() {
+        val state = AdbPairingPromptState()
+        assertEquals(0, state.currentUnsubmittedCaptureCount())
+
+        val first = state.onPairingPortDiscovered(37001)
+        assertTrue(first.shouldPrompt)
+        assertEquals(1, first.unsubmittedPortCaptureCount)
+        assertEquals(1, state.currentUnsubmittedCaptureCount())
+
+        // Duplicate same port must NOT increment count
+        val duplicate = state.onPairingPortDiscovered(37001)
+        assertFalse(duplicate.shouldPrompt)
+        assertEquals(1, duplicate.unsubmittedPortCaptureCount)
+        assertEquals(1, state.currentUnsubmittedCaptureCount())
+
+        // Distinct port increments count
+        val second = state.onPairingPortDiscovered(37002)
+        assertTrue(second.shouldPrompt)
+        assertEquals(2, second.unsubmittedPortCaptureCount)
+        assertEquals(2, state.currentUnsubmittedCaptureCount())
+
+        // tryBeginPromotion resets count
+        assertTrue(state.tryBeginPromotion())
+        assertEquals(0, state.currentUnsubmittedCaptureCount())
+
+        // markPromotionSuccess resets count (simulate failure/new capture before success)
+        state.markStickyOutcome(37002)
+        val third = state.onPairingPortDiscovered(37003)
+        assertTrue(third.shouldPrompt)
+        assertEquals(1, state.currentUnsubmittedCaptureCount())
+        state.markPromotionSuccess()
+        assertEquals(0, state.currentUnsubmittedCaptureCount())
+
+        // External promotion active suppresses prompt & count increment
+        val duringExternal = state.onPairingPortDiscovered(37005, isExternalPromotionActive = true)
+        assertFalse(duringExternal.shouldPrompt)
+        assertEquals(0, duringExternal.unsubmittedPortCaptureCount)
+
+        // reset() resets count
+        state.onPairingPortDiscovered(37004)
+        assertEquals(1, state.currentUnsubmittedCaptureCount())
+        state.reset()
+        assertEquals(0, state.currentUnsubmittedCaptureCount())
+    }
+
+    @Test
+    fun testSplitScreenGuideDialogHelper_resolveGuideMessageRes() {
+        assertEquals(
+            R.string.provisioning_split_guide_desc_realme,
+            SplitScreenGuideDialogHelper.resolveGuideMessageRes(
+                isXiaomi = false,
+                isRealmeOrOppo = true,
+                isSamsung = false
+            )
+        )
+        assertEquals(
+            R.string.provisioning_split_guide_desc_xiaomi,
+            SplitScreenGuideDialogHelper.resolveGuideMessageRes(
+                isXiaomi = true,
+                isRealmeOrOppo = false,
+                isSamsung = false
+            )
+        )
+        assertEquals(
+            R.string.provisioning_split_guide_desc_samsung,
+            SplitScreenGuideDialogHelper.resolveGuideMessageRes(
+                isXiaomi = false,
+                isRealmeOrOppo = false,
+                isSamsung = true
+            )
+        )
+        assertEquals(
+            R.string.provisioning_split_guide_desc_generic,
+            SplitScreenGuideDialogHelper.resolveGuideMessageRes(
+                isXiaomi = false,
+                isRealmeOrOppo = false,
+                isSamsung = false
+            )
+        )
     }
 }

@@ -233,4 +233,53 @@ class ProvisioningWizardViewModelTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `shouldSuggestSplitScreenFallback triggers at 2 captures, respects dismiss, and resets on promotion`(): Unit = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val gate = CompletableDeferred<Unit>()
+            val vm = createViewModel(
+                scope = scope,
+                pairAction = { _, _, _ ->
+                    gate.await()
+                    PromotionResult.Success
+                }
+            ).apply {
+                ioDispatcher = Dispatchers.IO
+            }
+
+            assertFalse(vm.uiState.value.shouldSuggestSplitScreenFallback())
+
+            vm.updateUnsubmittedPortCaptureCount(1)
+            assertFalse(vm.uiState.value.shouldSuggestSplitScreenFallback())
+
+            vm.updateUnsubmittedPortCaptureCount(2)
+            assertTrue(vm.uiState.value.shouldSuggestSplitScreenFallback())
+
+            vm.dismissSplitScreenEscalation()
+            assertFalse(vm.uiState.value.shouldSuggestSplitScreenFallback())
+
+            // Test reset when promotion starts
+            val vm2 = createViewModel(
+                scope = scope,
+                pairAction = { _, _, _ ->
+                    gate.await()
+                    PromotionResult.Success
+                }
+            ).apply {
+                ioDispatcher = Dispatchers.IO
+            }
+            vm2.updateDiscoveredPorts(pairingPort = 37000, connectPort = 41000, unsubmittedCaptureCount = 2)
+            assertTrue(vm2.uiState.value.shouldSuggestSplitScreenFallback())
+
+            vm2.startPairingAndPromotion("123456")
+            assertEquals(0, vm2.uiState.value.unsubmittedPortCaptureCount)
+            assertFalse(vm2.uiState.value.shouldSuggestSplitScreenFallback())
+
+            gate.complete(Unit)
+        } finally {
+            scope.cancel()
+        }
+    }
 }

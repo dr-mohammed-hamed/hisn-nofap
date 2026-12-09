@@ -1,12 +1,12 @@
 {
-    "versionCode":  59,
-    "versionName":  "1.99.6-beta.9",
+    "versionCode":  61,
+    "versionName":  "1.99.7-beta.1",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.6-beta.9-b59.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.6-beta.9-b59.apk",
-    "fileSizeBytes":  36608057,
-    "sha256ApkHash":  "d7bc63f9f6014507ec37cea64d2a568eff0fdb9032a9fce52bfea1744f1f9446",
+    "apkFileName":  "antiporn-beta-v1.99.7-beta.1-b61.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.1-b61.apk",
+    "fileSizeBytes":  36673819,
+    "sha256ApkHash":  "fcd17f3a7bac4fe5c4b267e051ea147364575801beada3d06a9dff3fd4033669",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "Fix Galaxy Store launch on Samsung One UI 8.5+ Device Owner devices via ACTION_SHOW_APP_INFO",
-    "releaseDate":  "2026-12-08"
+    "releaseNotes":  "Provisioning wizard UX improvements: notification health diagnostics banner, stuck-capture split-screen escalation card, and OEM split-screen guide dialog",
+    "releaseDate":  "2026-12-09"
 }

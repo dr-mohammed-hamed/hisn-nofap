@@ -34,8 +34,12 @@ data class ProvisioningWizardUiState(
     val isManualPortExpanded: Boolean = false,
     val isPromoting: Boolean = false,
     val isCleaningSecondaryUsers: Boolean = false,
-    val pendingBlockingUsersJson: String? = null
+    val pendingBlockingUsersJson: String? = null,
+    val unsubmittedPortCaptureCount: Int = 0,
+    val isSplitScreenEscalationDismissed: Boolean = false
 ) {
+    fun shouldSuggestSplitScreenFallback(): Boolean =
+        unsubmittedPortCaptureCount >= 2 && !isPromoting && !isSplitScreenEscalationDismissed
     fun effectivePairingPort(): Int =
         discoveredPairingPort.takeIf { it in 1..65535 }
             ?: manualPairingPort?.takeIf { it in 1..65535 }
@@ -105,14 +109,27 @@ class ProvisioningWizardViewModel(
     private val _events = Channel<ProvisioningWizardEvent>(Channel.BUFFERED)
     val events: Flow<ProvisioningWizardEvent> = _events.receiveAsFlow()
 
-    fun updateDiscoveredPorts(pairingPort: Int, connectPort: Int) {
+    fun updateDiscoveredPorts(
+        pairingPort: Int,
+        connectPort: Int,
+        unsubmittedCaptureCount: Int? = null
+    ) {
         _uiState.update { current ->
             current.copy(
                 discoveredPairingPort = pairingPort,
                 discoveredConnectPort = if (connectPort > 0) connectPort else current.discoveredConnectPort,
-                isAutoDiscoveryExhausted = if (pairingPort > 0) false else current.isAutoDiscoveryExhausted
+                isAutoDiscoveryExhausted = if (pairingPort > 0) false else current.isAutoDiscoveryExhausted,
+                unsubmittedPortCaptureCount = unsubmittedCaptureCount ?: current.unsubmittedPortCaptureCount
             )
         }
+    }
+
+    fun updateUnsubmittedPortCaptureCount(count: Int) {
+        _uiState.update { it.copy(unsubmittedPortCaptureCount = count.coerceAtLeast(0)) }
+    }
+
+    fun dismissSplitScreenEscalation() {
+        _uiState.update { it.copy(isSplitScreenEscalationDismissed = true) }
     }
 
     fun setAutoDiscoveryExhausted(exhausted: Boolean) {
@@ -199,7 +216,13 @@ class ProvisioningWizardViewModel(
         if (_uiState.value.isPromoting || isPromotionActiveCheck()) return
         val connectPort = _uiState.value.effectiveConnectPort().takeIf { it > 0 }
             ?: AdbPairingNotificationService.capturedConnectPort
-        _uiState.update { it.copy(isPromoting = true, isCleaningSecondaryUsers = false) }
+        _uiState.update {
+            it.copy(
+                isPromoting = true,
+                isCleaningSecondaryUsers = false,
+                unsubmittedPortCaptureCount = 0
+            )
+        }
         workScope.launch {
             try {
                 val result = withContext(ioDispatcher + NonCancellable) {
@@ -220,7 +243,13 @@ class ProvisioningWizardViewModel(
         val state = _uiState.value
         if (state.isPromoting || isPromotionActiveCheck()) return
 
-        _uiState.update { it.copy(isPromoting = true, isCleaningSecondaryUsers = false) }
+        _uiState.update {
+            it.copy(
+                isPromoting = true,
+                isCleaningSecondaryUsers = false,
+                unsubmittedPortCaptureCount = 0
+            )
+        }
         val pairingPort = state.effectivePairingPort()
         val connectPort = state.effectiveConnectPort()
 
@@ -248,7 +277,8 @@ class ProvisioningWizardViewModel(
             it.copy(
                 isPromoting = true,
                 isCleaningSecondaryUsers = true,
-                pendingBlockingUsersJson = null
+                pendingBlockingUsersJson = null,
+                unsubmittedPortCaptureCount = 0
             )
         }
         val effectiveConnectPort = state.effectiveConnectPort().takeIf { it > 0 }
@@ -273,7 +303,12 @@ class ProvisioningWizardViewModel(
     private suspend fun handlePromotionResult(result: PromotionResult) {
         when (result) {
             is PromotionResult.Success -> {
-                _uiState.update { it.copy(pendingBlockingUsersJson = null) }
+                _uiState.update {
+                    it.copy(
+                        pendingBlockingUsersJson = null,
+                        unsubmittedPortCaptureCount = 0
+                    )
+                }
                 _events.send(ProvisioningWizardEvent.PromotionSucceeded)
             }
             is PromotionResult.SecondaryUsersBlocking -> {

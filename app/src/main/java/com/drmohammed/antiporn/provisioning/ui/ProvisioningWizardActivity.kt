@@ -25,10 +25,14 @@ import com.drmohammed.antiporn.provisioning.engine.AdbSecondaryUserInspector
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
+import com.drmohammed.antiporn.provisioning.engine.NotificationBlockReason
+import com.drmohammed.antiporn.provisioning.engine.NotificationDiagnosticSnapshot
+import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
+import com.drmohammed.antiporn.provisioning.engine.ProvisioningNotificationHealthChecker
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningWifiWatcher
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
@@ -57,6 +61,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     private var isWifiValid = false
     private var hasAutoLaunchedAdjacent = false
     private var autoDiscoveryEscalationJob: Job? = null
+    private var lastNotifDiagnostic: NotificationDiagnosticSnapshot? = null
 
     private val wifiWatcher by lazy {
         ProvisioningWifiWatcher(this) { isConnected -> onWifiStateChanged(isConnected) }
@@ -66,6 +71,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
         if (isGranted) AdbPairingNotificationService.start(this)
+        refreshNotificationHealthBanner()
     }
 
     private val provisioningReceiver = object : BroadcastReceiver() {
@@ -74,7 +80,15 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 AdbPairingNotificationService.ACTION_PORTS_DISCOVERED -> {
                     val pairingPort = intent.getIntExtra(AdbPairingNotificationService.EXTRA_PAIRING_PORT, 0)
                     val connPort = intent.getIntExtra(AdbPairingNotificationService.EXTRA_CONNECT_PORT, 0)
-                    viewModel.updateDiscoveredPorts(pairingPort, connPort)
+                    val unsubmittedCount = intent.getIntExtra(
+                        AdbPairingNotificationService.EXTRA_UNSUBMITTED_CAPTURE_COUNT,
+                        -1
+                    )
+                    viewModel.updateDiscoveredPorts(
+                        pairingPort = pairingPort,
+                        connectPort = connPort,
+                        unsubmittedCaptureCount = unsubmittedCount.takeIf { it >= 0 }
+                    )
                 }
                 PairingCodeReceiver.ACTION_PROVISIONING_RESULT -> {
                     if (isFinishing || isDestroyed) return
@@ -154,7 +168,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 context = this,
                 action = "WIZARD_OPENED",
                 isSuccess = true,
-                details = "sdk=${Build.VERSION.SDK_INT}, samsung=${OemProvisioningHelper.isSamsung()}, conflictProfile=${OemProvisioningHelper.hasConflictingProfile(this)}, devOpts=${isDevOptionsEnabled()}"
+                details = "sdk=${Build.VERSION.SDK_INT}, samsung=${OemProvisioningHelper.isSamsung()}, conflictProfile=${OemProvisioningHelper.hasConflictingProfile(this)}, devOpts=${isDevOptionsEnabled()}, notif=${ProvisioningNotificationHealthChecker.inspect(this).readinessTag()}"
             )
             if (intent?.getBooleanExtra(EXTRA_REQUIRE_DANGER_ACK, false) == true) {
                 intent?.removeExtra(EXTRA_REQUIRE_DANGER_ACK)
@@ -225,11 +239,9 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             WizardClickCallbacks(
                 onConnectWifi = ::openWifiSettings,
                 onOpenDevOptions = ::onOpenDevOptionsClicked,
-                onLaunchAdjacentSettings = {
-                    ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_ADJACENT) {
-                        launchAdjacentDevSettings()
-                    }
-                },
+                onFixNotificationSettings = ::onFixNotificationSettingsClicked,
+                onSplitScreenRequested = ::onSplitScreenRequested,
+                onDismissSplitScreenEscalation = { viewModel.dismissSplitScreenEscalation() },
                 onToggleManualPorts = {
                     viewModel.setManualPortExpanded(!viewModel.uiState.value.isManualPortExpanded)
                 },
@@ -332,6 +344,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             isSuccess = true,
             details = "codeLen=${code.length}, pairPort=${state.effectivePairingPort()}, connPort=${state.effectiveConnectPort()}"
         )
+        AdbPairingNotificationService.resetUnsubmittedCaptureCount()
         viewModel.startPairingAndPromotion(code)
     }
 
@@ -376,6 +389,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                             if (!isDevOptionsEnabled()) showEnableDevOptionsDialog() else launchWirelessDebuggingScreen()
                         }
                         DANGER_ACTION_ADJACENT -> launchAdjacentDevSettings()
+                        DANGER_ACTION_SPLIT_GUIDE -> SplitScreenGuideDialogHelper.show(this)
                         DANGER_ACTION_PAIR -> {
                             val code = bundle.getString(DangerPrivateSpaceDialogFragment.RESULT_PAIRING_CODE).orEmpty()
                             if (code.length == 6) executePairingAndPromotion(code)
@@ -402,6 +416,15 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 }
             }
         }
+
+        supportFragmentManager.setFragmentResultListener(
+            SplitScreenGuideDialogHelper.REQ_SPLIT_SCREEN_GUIDE,
+            this
+        ) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_NEGATIVE) {
+                if (!isDevOptionsEnabled()) showEnableDevOptionsDialog() else launchWirelessDebuggingScreen()
+            }
+        }
     }
 
     private fun showBlockingSecondaryUsersDialog(users: List<BlockingSecondaryUser>) {
@@ -415,6 +438,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     private fun executeRemoveSecondaryUsersAndPromote(approvedUserIds: Set<Int>) {
         AdbPairingNotificationService.clearStickyOutcome(this, suppressReprompt = true)
+        AdbPairingNotificationService.resetUnsubmittedCaptureCount()
         viewModel.startRemoveSecondaryUsersAndPromote(approvedUserIds)
     }
 
@@ -427,6 +451,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         }
         outcomeDialogs.clearAll()
         AdbPairingNotificationService.clearStickyOutcome(this, suppressReprompt = true)
+        AdbPairingNotificationService.resetUnsubmittedCaptureCount()
         viewModel.retryAlreadyPaired()
     }
 
@@ -573,6 +598,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             AdbPairingNotificationService.capturedPairingPort,
             AdbPairingNotificationService.capturedConnectPort
         )
+        viewModel.updateUnsubmittedPortCaptureCount(
+            AdbPairingNotificationService.unsubmittedPortCaptureCount
+        )
+        refreshNotificationHealthBanner()
         viewBinder.setupOemGuidance(this)
         viewBinder.updateDevOptionsStatus(
             this,
@@ -597,9 +626,50 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         handleMultiWindowChange(isInMultiWindowMode)
     }
 
+    private fun refreshNotificationHealthBanner() {
+        if (isFinishing || isDestroyed) return
+        val snapshot = ProvisioningNotificationHealthChecker.inspect(this)
+        lastNotifDiagnostic = snapshot
+        viewBinder.updateNotificationHealth(this, snapshot.readiness)
+    }
+
+    private fun onFixNotificationSettingsClicked() {
+        val reason = (lastNotifDiagnostic?.readiness as? NotificationReadiness.Blocked)?.reason
+            ?: NotificationBlockReason.APP_NOTIFICATIONS_DISABLED
+        try {
+            startActivity(ProvisioningNotificationHealthChecker.buildFixSettingsIntent(this, reason))
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed opening specific notification settings for reason=$reason")
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.fromParts("package", packageName, null)
+                    )
+                )
+            } catch (fallbackEx: Exception) {
+                Timber.tag(TAG).w(fallbackEx, "Failed opening app notification settings fallback")
+                Toast.makeText(this, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun onSplitScreenRequested() {
+        if (isInMultiWindowMode) {
+            ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_ADJACENT) {
+                launchAdjacentDevSettings()
+            }
+        } else {
+            ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_SPLIT_GUIDE) {
+                SplitScreenGuideDialogHelper.show(this)
+            }
+        }
+    }
+
     private fun handleMultiWindowChange(isInMultiWindow: Boolean) {
         viewBinder.updateMultiWindowUi(this, isInMultiWindow, viewModel.uiState.value)
         if (isInMultiWindow) {
+            SplitScreenGuideDialogHelper.dismissIfShowing(this)
             if (!hasAutoLaunchedAdjacent) {
                 hasAutoLaunchedAdjacent = true
                 launchAdjacentDevSettings()
@@ -717,6 +787,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         private const val DANGER_ACTION_NONE = "danger_action_none"
         private const val DANGER_ACTION_DEV_OPTIONS = "danger_action_dev_options"
         private const val DANGER_ACTION_ADJACENT = "danger_action_adjacent"
+        private const val DANGER_ACTION_SPLIT_GUIDE = "danger_action_split_guide"
         private const val DANGER_ACTION_PAIR = "danger_action_pair"
         private const val REQ_ENABLE_DEV_OPTIONS = "req_wizard_enable_dev_options"
         private const val TAG_ENABLE_DEV_OPTIONS = "tag_wizard_enable_dev_options"

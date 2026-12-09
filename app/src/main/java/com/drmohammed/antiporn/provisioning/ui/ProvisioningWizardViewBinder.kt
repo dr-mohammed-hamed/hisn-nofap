@@ -17,6 +17,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.widget.doAfterTextChanged
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.provisioning.engine.NotificationBlockReason
+import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.google.android.material.button.MaterialButton
@@ -29,7 +31,9 @@ import timber.log.Timber
 internal data class WizardClickCallbacks(
     val onConnectWifi: () -> Unit,
     val onOpenDevOptions: () -> Unit,
-    val onLaunchAdjacentSettings: () -> Unit,
+    val onFixNotificationSettings: () -> Unit,
+    val onSplitScreenRequested: () -> Unit,
+    val onDismissSplitScreenEscalation: () -> Unit,
     val onToggleManualPorts: () -> Unit,
     val onPairAndActivate: (code: String) -> Unit
 )
@@ -51,6 +55,11 @@ internal class ProvisioningWizardViewBinder {
 
     private lateinit var cardWifiWarning: MaterialCardView
     private lateinit var btnConnectWifi: MaterialButton
+    private lateinit var cardNotificationHealthWarning: MaterialCardView
+    private lateinit var tvNotifHealthTitle: TextView
+    private lateinit var tvNotifHealthDesc: TextView
+    private lateinit var btnFixNotificationSettings: MaterialButton
+    private lateinit var btnHealthUseSplitScreen: MaterialButton
     private lateinit var cardOemWarning: MaterialCardView
     private lateinit var tvOemWarningTitle: TextView
     private lateinit var tvOemWarningDesc: TextView
@@ -77,6 +86,9 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var btnTrySplitScreen: MaterialButton
     private lateinit var cardXiaomiSplitHint: View
     private lateinit var btnStartXiaomiSplit: MaterialButton
+    private lateinit var cardStuckNotificationFallback: View
+    private lateinit var btnStuckUseSplitScreen: MaterialButton
+    private lateinit var btnDismissStuckFallback: MaterialButton
     private lateinit var tvCableQuickHint: TextView
 
     private lateinit var btnCopyWebAdbLink: MaterialButton
@@ -125,6 +137,11 @@ internal class ProvisioningWizardViewBinder {
 
         cardWifiWarning = activity.findViewById(R.id.cardWifiWarning)
         btnConnectWifi = activity.findViewById(R.id.btnConnectWifi)
+        cardNotificationHealthWarning = activity.findViewById(R.id.cardNotificationHealthWarning)
+        tvNotifHealthTitle = activity.findViewById(R.id.tvNotifHealthTitle)
+        tvNotifHealthDesc = activity.findViewById(R.id.tvNotifHealthDesc)
+        btnFixNotificationSettings = activity.findViewById(R.id.btnFixNotificationSettings)
+        btnHealthUseSplitScreen = activity.findViewById(R.id.btnHealthUseSplitScreen)
         cardOemWarning = activity.findViewById(R.id.cardOemWarning)
         tvOemWarningTitle = activity.findViewById(R.id.tvOemWarningTitle)
         tvOemWarningDesc = activity.findViewById(R.id.tvOemWarningDesc)
@@ -151,6 +168,9 @@ internal class ProvisioningWizardViewBinder {
         btnTrySplitScreen = activity.findViewById(R.id.btnTrySplitScreen)
         cardXiaomiSplitHint = activity.findViewById(R.id.cardXiaomiSplitHint)
         btnStartXiaomiSplit = activity.findViewById(R.id.btnStartXiaomiSplit)
+        cardStuckNotificationFallback = activity.findViewById(R.id.cardStuckNotificationFallback)
+        btnStuckUseSplitScreen = activity.findViewById(R.id.btnStuckUseSplitScreen)
+        btnDismissStuckFallback = activity.findViewById(R.id.btnDismissStuckFallback)
         tvCableQuickHint = activity.findViewById(R.id.tvCableQuickHint)
 
         cardStep2 = activity.findViewById(R.id.cardStep2)
@@ -243,9 +263,13 @@ internal class ProvisioningWizardViewBinder {
     fun bindListeners(callbacks: WizardClickCallbacks) {
         btnConnectWifi.setOnClickListener { callbacks.onConnectWifi() }
         btnOpenDevOptions.setOnClickListener { callbacks.onOpenDevOptions() }
-        btnTrySplitScreen.setOnClickListener { callbacks.onLaunchAdjacentSettings() }
-        btnStartXiaomiSplit.setOnClickListener { callbacks.onLaunchAdjacentSettings() }
-        btnSplitReopenSettings.setOnClickListener { callbacks.onLaunchAdjacentSettings() }
+        btnFixNotificationSettings.setOnClickListener { callbacks.onFixNotificationSettings() }
+        btnHealthUseSplitScreen.setOnClickListener { callbacks.onSplitScreenRequested() }
+        btnTrySplitScreen.setOnClickListener { callbacks.onSplitScreenRequested() }
+        btnStartXiaomiSplit.setOnClickListener { callbacks.onSplitScreenRequested() }
+        btnSplitReopenSettings.setOnClickListener { callbacks.onSplitScreenRequested() }
+        btnStuckUseSplitScreen.setOnClickListener { callbacks.onSplitScreenRequested() }
+        btnDismissStuckFallback.setOnClickListener { callbacks.onDismissSplitScreenEscalation() }
         tvCableQuickHint.setOnClickListener { openExternalUrl(it.context, R.string.provisioning_cable_quick_url) }
         btnCopyWebAdbLink.setOnClickListener { copyWebAdbLink(it.context) }
         btnOpenWebAdb.setOnClickListener { openExternalUrl(it.context, R.string.provisioning_webadb_url) }
@@ -263,6 +287,31 @@ internal class ProvisioningWizardViewBinder {
     fun updateWifiWarning(isValid: Boolean) {
         cardWifiWarning.visibility = if (isValid) View.GONE else View.VISIBLE
         btnOpenDevOptions.isEnabled = isValid
+    }
+
+    fun updateNotificationHealth(context: Context, readiness: NotificationReadiness) {
+        when (readiness) {
+            NotificationReadiness.Ready -> {
+                cardNotificationHealthWarning.visibility = View.GONE
+            }
+            is NotificationReadiness.Blocked -> {
+                val (titleRes, descRes) = when (readiness.reason) {
+                    NotificationBlockReason.POST_PERMISSION_DENIED ->
+                        R.string.provisioning_notif_health_perm_title to R.string.provisioning_notif_health_perm_desc
+                    NotificationBlockReason.APP_NOTIFICATIONS_DISABLED ->
+                        R.string.provisioning_notif_health_app_title to R.string.provisioning_notif_health_app_desc
+                    NotificationBlockReason.CHANNEL_BLOCKED ->
+                        R.string.provisioning_notif_health_channel_title to R.string.provisioning_notif_health_channel_desc
+                    NotificationBlockReason.CHANNEL_GROUP_BLOCKED ->
+                        R.string.provisioning_notif_health_group_title to R.string.provisioning_notif_health_group_desc
+                    NotificationBlockReason.HEADS_UP_DOWNGRADED ->
+                        R.string.provisioning_notif_health_headsup_title to R.string.provisioning_notif_health_headsup_desc
+                }
+                tvNotifHealthTitle.setText(titleRes)
+                tvNotifHealthDesc.setText(descRes)
+                cardNotificationHealthWarning.visibility = View.VISIBLE
+            }
+        }
     }
 
     fun updateDevOptionsStatus(context: Context, devEnabled: Boolean, effectivePortFound: Boolean) {
@@ -307,6 +356,9 @@ internal class ProvisioningWizardViewBinder {
         btnSplitToggleManualPorts.visibility = toggleVis
         layoutManualPorts.visibility = inputsVis
         layoutSplitManualPorts.visibility = inputsVis
+
+        cardStuckNotificationFallback.visibility =
+            if (state.shouldSuggestSplitScreenFallback()) View.VISIBLE else View.GONE
 
         restoreManualPortFieldsIfNeeded(state)
         updateRadarUi(context, state)
