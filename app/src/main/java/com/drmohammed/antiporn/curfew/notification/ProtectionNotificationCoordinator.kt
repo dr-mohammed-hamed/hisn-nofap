@@ -158,10 +158,10 @@ object ProtectionNotificationCoordinator {
                 builder.setContentTitle(localizedCtx.getString(R.string.notif_fortress_active_title))
                     .setContentText(desc)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
-                    .setSmallIcon(R.drawable.ic_shield_curfew)
+                    .setSmallIcon(R.drawable.ic_fortress)
                     .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
                 val remainingMs = FortressSessionController.remainingMs(context).takeIf { it > 0L } ?: state.remainingMs
-                attachFortressCountdownAndExtend(localizedCtx, builder, remainingMs, R.drawable.ic_shield_curfew, piFlags)
+                attachFortressCountdownAndExtend(localizedCtx, builder, remainingMs, R.drawable.ic_fortress, piFlags)
             }
             is ProtectionState.CurfewActive -> {
                 val formattedEnd = formatTimeOfDay(localizedCtx, state.endHour, state.endMinute)

@@ -94,7 +94,7 @@
                 android:text="@string/btn_manage_system_apps"
                 android:textSize="15sp"
                 app:cornerRadius="16dp"
-                app:icon="@drawable/ic_shield_freeze"
+                app:icon="@drawable/ic_apps"
                 app:iconGravity="textStart" />
 
         </LinearLayout>

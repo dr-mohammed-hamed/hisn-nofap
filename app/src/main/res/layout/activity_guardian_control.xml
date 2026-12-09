@@ -391,7 +391,7 @@
                                     android:layout_width="18dp"
                                     android:layout_height="18dp"
                                     android:contentDescription="@null"
-                                    android:src="@drawable/ic_shield_time"
+                                    android:src="@drawable/ic_fortress"
                                     app:tint="?attr/colorPrimary" />
 
                                 <TextView
@@ -513,7 +513,7 @@
                         android:layout_width="28dp"
                         android:layout_height="28dp"
                         android:contentDescription="@null"
-                        android:src="@drawable/ic_shield_time"
+                        android:src="@drawable/ic_fortress"
                         app:tint="?attr/colorPrimary" />
 
                     <TextView
@@ -670,7 +670,7 @@
                         android:layout_width="28dp"
                         android:layout_height="28dp"
                         android:contentDescription="@null"
-                        android:src="@drawable/ic_shield_freeze"
+                        android:src="@drawable/ic_apps"
                         app:tint="?attr/colorPrimary" />
 
                     <TextView
