@@ -215,6 +215,7 @@ internal class PolicyEnforcementHandler(
                 }
                 WaqfaSessionManager.getInstance(appContext).updateConfig(bundle.waqfaConfig)
                 com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext).onPolicyUpdatedAsync(bundle)
+                com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator.resolve(appContext).onPolicyUpdatedAsync(bundle)
                 if (!AccessibilityCoreBootstrap.ensureInitializedInternal(appContext, bundle)) {
                     AccessibilityModuleRegistry.notifyPolicyUpdated(bundle)
                 }

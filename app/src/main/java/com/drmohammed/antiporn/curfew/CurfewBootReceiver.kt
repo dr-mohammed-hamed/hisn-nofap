@@ -95,6 +95,7 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     com.drmohammed.antiporn.waqfa.engine.WaqfaBootHandler.onBoot(appContext)
                     com.drmohammed.antiporn.pageshield.engine.PageShieldBootHandler.onBoot(appContext)
                     com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext).onBootOrTimeChanged()
+                    com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator.resolve(appContext).onBootOrTimeChanged()
                     com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appContext)
                 }
 
@@ -107,6 +108,7 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     ProtectionEngine.applyAllAsync(appContext)
                     ProtectionNotificationCoordinator.syncProtectionNotification(appContext)
                     com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext).onBootOrTimeChanged()
+                    com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator.resolve(appContext).onBootOrTimeChanged()
                 }
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Error processing system lifecycle action: $action")

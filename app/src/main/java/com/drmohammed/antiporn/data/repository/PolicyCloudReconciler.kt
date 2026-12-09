@@ -34,6 +34,8 @@ internal object PolicyCloudReconciler {
         val preserveCurfewSchedule = !cloudFieldPresence.hasCurfewSchedule && current.isCurfewEnabled
         val preserveAppTimer = !cloudFieldPresence.hasAppTimerConfig &&
             current.appTimerConfig.dailyLimitsMinutes.isNotEmpty()
+        val preserveAppSchedule = !cloudFieldPresence.hasAppScheduleConfig &&
+            current.appScheduleConfig.appSchedules.isNotEmpty()
 
         if (!preserveBlocked &&
             !preserveAllowed &&
@@ -43,7 +45,8 @@ internal object PolicyCloudReconciler {
             !preserveCurfewBlacklist &&
             !preserveFortresses &&
             !preserveCurfewSchedule &&
-            !preserveAppTimer
+            !preserveAppTimer &&
+            !preserveAppSchedule
         ) {
             return cloudPolicy
         }
@@ -114,7 +117,8 @@ internal object PolicyCloudReconciler {
             weekendCurfewEndHour = if (preserveCurfewSchedule) current.weekendCurfewEndHour else cloudPolicy.weekendCurfewEndHour,
             weekendCurfewEndMinute = if (preserveCurfewSchedule) current.weekendCurfewEndMinute else cloudPolicy.weekendCurfewEndMinute,
             isVpnBlackholeEnabled = if (preserveCurfewSchedule) current.isVpnBlackholeEnabled else cloudPolicy.isVpnBlackholeEnabled,
-            appTimerConfig = if (preserveAppTimer) current.appTimerConfig else cloudPolicy.appTimerConfig
+            appTimerConfig = if (preserveAppTimer) current.appTimerConfig else cloudPolicy.appTimerConfig,
+            appScheduleConfig = if (preserveAppSchedule) current.appScheduleConfig else cloudPolicy.appScheduleConfig
         )
     }
 
@@ -207,6 +211,18 @@ internal object PolicyCloudReconciler {
             preservedTimers = true
         }
 
+        val preservedSchedulesConfig = AppSchedulePolicySanitizer.preserveWardSchedulesOnEqualVersion(
+            current = current,
+            effectiveCloudPolicy = updatedPolicy,
+            candidateCloudVersion = candidateCloudVersion,
+            isFromGuardian = isFromGuardian
+        )
+        var preservedSchedules = false
+        if (preservedSchedulesConfig != null) {
+            updatedPolicy = updatedPolicy.copy(appScheduleConfig = preservedSchedulesConfig)
+            preservedSchedules = true
+        }
+
         val shouldPreserveLockNewInstalls = isFromGuardian &&
             isNotReset &&
             candidateCloudVersion <= current.version &&
@@ -222,7 +238,8 @@ internal object PolicyCloudReconciler {
             policy = updatedPolicy,
             preservedCustomFortresses = shouldPreserveWardCustomFortresses,
             preservedCurfewLists = actuallyPreservedCurfewLists,
-            preservedAppTimers = preservedTimers
+            preservedAppTimers = preservedTimers,
+            preservedAppSchedules = preservedSchedules
         )
     }
 }

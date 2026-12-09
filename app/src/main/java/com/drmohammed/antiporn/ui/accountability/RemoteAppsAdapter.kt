@@ -61,7 +61,8 @@ internal class RemoteAppsAdapter(
             b.tvFreezeStatusBadge.visibility = View.VISIBLE
             b.tvFreezeStatusBadge.text = freezeText
             val isRed = item.isFrozen247 || item.activeFreezeReason == ActiveFreezeReason.BLACKLIST_247 ||
-                item.activeFreezeReason == ActiveFreezeReason.APP_TIMER
+                item.activeFreezeReason == ActiveFreezeReason.APP_TIMER ||
+                item.activeFreezeReason == ActiveFreezeReason.APP_SCHEDULE
             b.tvFreezeStatusBadge.setBackgroundResource(
                 if (isRed) R.drawable.bg_shield_status_badge_red else R.drawable.bg_app_badge_amber
             )

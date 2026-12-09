@@ -133,6 +133,14 @@ class RemoteAppManagerSaveUseCase(
         if (isTimerFrozen) {
             return QuickUnsuspendOutcome.ErrorRes(R.string.toast_quick_unsuspend_blocked_by_timer)
         }
+        val isScheduleFrozen = if (isLocalMode) {
+            AppFreezeLeaseManager.isFrozenByShield(context, FreezeLeaseStore.SHIELD_APP_SCHEDULE, pkg)
+        } else {
+            FreezeLeaseStore.SHIELD_APP_SCHEDULE in app.activeFreezeOwners
+        }
+        if (isScheduleFrozen) {
+            return QuickUnsuspendOutcome.ErrorRes(R.string.toast_quick_unsuspend_blocked_by_schedule)
+        }
         val isAnyTempFrozen = if (isLocalMode) {
             AppFreezeLeaseManager.isTemporarilyFrozen(context, pkg)
         } else {
@@ -236,6 +244,31 @@ class RemoteAppManagerSaveUseCase(
                 ).normalized()
             }
 
+            val latestSchedule = latest.appScheduleConfig.normalized()
+            val mergedSchedule = if (state.isLocalMode) {
+                val mergedMap = PolicyMergeUtils.mergeMap(
+                    latest = latestSchedule.appSchedules,
+                    base = state.initialAppSchedules,
+                    draft = state.appSchedules
+                )
+                latestSchedule.copy(
+                    isEnabled = if (mergedMap.isNotEmpty()) true else latestSchedule.isEnabled,
+                    appSchedules = mergedMap
+                ).normalized()
+            } else {
+                val addedOrChanged = state.appSchedules.filter { (pkg, windows) ->
+                    state.initialAppSchedules[pkg] != windows
+                }
+                val removedByGuardian = state.initialAppSchedules.keys - state.appSchedules.keys
+                val mergedMap = (latestSchedule.appSchedules - removedByGuardian) + addedOrChanged
+                val mergedLocked = (latestSchedule.guardianLockedSchedules - removedByGuardian) + addedOrChanged
+                latestSchedule.copy(
+                    isEnabled = if (mergedMap.isNotEmpty()) true else latestSchedule.isEnabled,
+                    appSchedules = mergedMap,
+                    guardianLockedSchedules = mergedLocked
+                ).normalized()
+            }
+
             return latest.copy(
                 customBlacklistPackages = PolicyMergeUtils.mergeSet(
                     latest.customBlacklistPackages,
@@ -272,7 +305,8 @@ class RemoteAppManagerSaveUseCase(
                     state.initialLockNewInstalls,
                     state.lockNewInstallsUntilApproved
                 ),
-                appTimerConfig = mergedTimer
+                appTimerConfig = mergedTimer,
+                appScheduleConfig = mergedSchedule
             )
         }
     }

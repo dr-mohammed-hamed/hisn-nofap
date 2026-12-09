@@ -18,6 +18,7 @@ internal object AppOverviewFormatter {
     fun formatFreezeReason(context: Context, reason: ActiveFreezeReason?): String = when (reason) {
         ActiveFreezeReason.BLACKLIST_247 -> context.getString(R.string.app_status_frozen_247)
         ActiveFreezeReason.APP_TIMER -> context.getString(R.string.app_status_frozen_app_timer)
+        ActiveFreezeReason.APP_SCHEDULE -> context.getString(R.string.app_status_frozen_app_schedule)
         ActiveFreezeReason.WAQFA -> context.getString(R.string.app_status_frozen_waqfa)
         ActiveFreezeReason.PAGE_SHIELD -> context.getString(R.string.app_status_frozen_page_shield)
         ActiveFreezeReason.WORD_SHIELD -> context.getString(R.string.app_status_frozen_word_shield)
@@ -41,6 +42,7 @@ internal object AppOverviewFormatter {
         val labels = ownerIds.mapNotNull { owner ->
             when (owner) {
                 FreezeLeaseStore.SHIELD_APP_TIMER -> context.getString(R.string.feature_name_app_timer)
+                FreezeLeaseStore.SHIELD_APP_SCHEDULE -> context.getString(R.string.feature_name_app_schedule)
                 FreezeLeaseStore.SHIELD_WAQFA -> context.getString(R.string.app_badge_shield_waqfa)
                 FreezeLeaseStore.SHIELD_PAGE_SHIELD -> context.getString(R.string.feature_name_page_shield)
                 FreezeLeaseStore.SHIELD_WORD_SHIELD -> context.getString(R.string.feature_name_word_shield)
@@ -63,6 +65,11 @@ internal object AppOverviewFormatter {
 
     fun formatCompactShieldsBadge(context: Context, overview: ManagedAppOverview): String? {
         val parts = mutableListOf<String>()
+        overview.scheduleWindows.firstOrNull()?.let { w ->
+            val start = String.format(Locale.US, "%02d:%02d", w.startMinuteOfDay / 60, w.startMinuteOfDay % 60)
+            val end = String.format(Locale.US, "%02d:%02d", w.endMinuteOfDay / 60, w.endMinuteOfDay % 60)
+            parts.add(context.getString(R.string.app_schedule_badge_compact, start, end))
+        }
         if (overview.isWaqfaTargeted) parts.add(context.getString(R.string.app_badge_shield_waqfa))
         if (overview.hasPageShieldRules) {
             parts.add(context.getString(R.string.app_badge_shield_pages, overview.pageShieldEnabledCount))

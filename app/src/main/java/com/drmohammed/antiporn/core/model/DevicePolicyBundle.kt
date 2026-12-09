@@ -72,6 +72,7 @@ data class DevicePolicyBundle(
     val wordShieldConfig: com.drmohammed.antiporn.wordshield.model.WordShieldConfig = com.drmohammed.antiporn.wordshield.model.WordShieldConfig(),
     val selfControlWordShieldAllowed: Boolean = true,
     val appTimerConfig: AppTimerConfig = AppTimerConfig(),
+    val appScheduleConfig: AppScheduleConfig = AppScheduleConfig(),
     val version: Long = 1L,
     val updatedAt: Long = 0L,
     val remoteSelfControlResetRequestedAt: Long? = null,
@@ -195,6 +196,7 @@ data class DevicePolicyBundle(
             "wordShieldConfig" to wordShieldConfig.toMap(),
             "selfControlWordShieldAllowed" to selfControlWordShieldAllowed,
             "appTimerConfig" to appTimerConfig.toMap(),
+            "appScheduleConfig" to appScheduleConfig.toMap(),
             "version" to version,
             "updatedAt" to updatedAt,
             "remoteSelfControlResetRequestedAt" to remoteSelfControlResetRequestedAt,
@@ -294,6 +296,7 @@ data class DevicePolicyBundle(
         json.put("wordShieldConfig", wordShieldConfig.toJson())
         json.put("selfControlWordShieldAllowed", selfControlWordShieldAllowed)
         json.put("appTimerConfig", appTimerConfig.toJson())
+        json.put("appScheduleConfig", appScheduleConfig.toJson())
         json.put("version", version)
         json.put("updatedAt", updatedAt)
         if (wardHasAccessibilityService != null) json.put("wardHasAccessibilityService", wardHasAccessibilityService)
@@ -471,6 +474,7 @@ data class DevicePolicyBundle(
             val wordShield = com.drmohammed.antiporn.wordshield.model.WordShieldConfig.fromMap(map["wordShieldConfig"])
             val selfControlWordShieldAllowed = (map["selfControlWordShieldAllowed"] as? Boolean) ?: true
             val appTimer = AppTimerConfig.fromMap(map["appTimerConfig"])
+            val appSchedule = AppScheduleConfig.fromMap(map["appScheduleConfig"])
 
             val version = (map["version"] as? Number)?.toLong() ?: 1L
             val updatedAt = (map["updatedAt"] as? Number)?.toLong() ?: 0L
@@ -557,6 +561,7 @@ data class DevicePolicyBundle(
                 wordShieldConfig = wordShield,
                 selfControlWordShieldAllowed = selfControlWordShieldAllowed,
                 appTimerConfig = appTimer,
+                appScheduleConfig = appSchedule,
                 version = version, updatedAt = updatedAt,
                 remoteSelfControlResetRequestedAt = remoteResetAt,
                 remoteTeardownRequestedAt = remoteTeardownAt,
@@ -673,6 +678,7 @@ data class DevicePolicyBundle(
                 val wordShield = com.drmohammed.antiporn.wordshield.model.WordShieldConfig.fromJson(json.optJSONObject("wordShieldConfig"))
                 val selfControlWordShieldAllowed = json.optBoolean("selfControlWordShieldAllowed", true)
                 val appTimer = AppTimerConfig.fromJson(json.optJSONObject("appTimerConfig"))
+                val appSchedule = AppScheduleConfig.fromJson(json.optJSONObject("appScheduleConfig"))
                 val wardHasAccessibilityService = if (json.has("wardHasAccessibilityService") && !json.isNull("wardHasAccessibilityService")) {
                     json.optBoolean("wardHasAccessibilityService")
                 } else {
@@ -776,6 +782,7 @@ data class DevicePolicyBundle(
                     wordShieldConfig = wordShield,
                     selfControlWordShieldAllowed = selfControlWordShieldAllowed,
                     appTimerConfig = appTimer,
+                    appScheduleConfig = appSchedule,
                     version = json.optLong("version", 1L),
                     updatedAt = json.optLong("updatedAt", 0L),
                     remoteSelfControlResetRequestedAt = remoteResetAt,

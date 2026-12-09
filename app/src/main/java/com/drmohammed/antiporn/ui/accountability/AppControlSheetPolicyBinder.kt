@@ -5,6 +5,7 @@ import android.content.Intent
 import android.view.View
 import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.appmanager.domain.ActiveFreezeReason
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppOverview
 import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.databinding.BottomSheetAppControlBinding
@@ -30,7 +31,10 @@ internal class AppControlSheetPolicyBinder(
         binding.tvSheetLiveStatus.text = AppOverviewFormatter.formatFreezeReason(ctx, overview.activeFreezeReason)
 
         val statusColor = when {
-            overview.isFrozen247 || overview.isDailyTimerExhausted || overview.isApprovalRejected ->
+            overview.isFrozen247 ||
+                overview.isDailyTimerExhausted ||
+                overview.activeFreezeReason == ActiveFreezeReason.APP_SCHEDULE ||
+                overview.isApprovalRejected ->
                 ContextCompat.getColor(ctx, R.color.status_red)
             overview.isFrozenNow ->
                 ContextCompat.getColor(ctx, R.color.shield_amber_calm)
@@ -47,6 +51,8 @@ internal class AppControlSheetPolicyBinder(
             !overview.isPhysicallySuspended || overview.canQuickUnsuspend || overview.isFrozen247 -> null
             FreezeLeaseStore.SHIELD_APP_TIMER in overview.activeFreezeOwners || overview.isDailyTimerExhausted ->
                 ctx.getString(R.string.app_sheet_unsuspend_blocked_timer)
+            FreezeLeaseStore.SHIELD_APP_SCHEDULE in overview.activeFreezeOwners ->
+                ctx.getString(R.string.app_sheet_unsuspend_blocked_schedule)
             overview.activeFreezeOwners.isNotEmpty() -> {
                 val names = AppOverviewFormatter.formatShieldOwnerNames(ctx, overview.activeFreezeOwners)
                 val until = freezeUntilText.orEmpty()
@@ -80,7 +86,8 @@ internal class AppControlSheetPolicyBinder(
         state: RemoteAppManagerUiState
     ) {
         val pkg = overview.packageName
-        val isEditable = state.isLocalMode || !state.isPolicyLoadFailed
+        val isEditable = (state.isLocalMode || !state.isPolicyLoadFailed) &&
+            !state.isSaving && !state.isLoading && !state.isRepairing
 
         binding.switchSheetFreeze247.setOnCheckedChangeListener(null)
         binding.switchSheetAllowInCurfew.setOnCheckedChangeListener(null)

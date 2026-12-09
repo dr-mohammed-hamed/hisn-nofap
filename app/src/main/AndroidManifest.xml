@@ -210,6 +210,14 @@
         </receiver>
 
         <receiver
+            android:name=".appschedule.engine.AppScheduleAlarmReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.drmohammed.antiporn.ACTION_APP_SCHEDULE_TRANSITION" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".curfew.CurfewBootReceiver"
             android:exported="true">
             <intent-filter>

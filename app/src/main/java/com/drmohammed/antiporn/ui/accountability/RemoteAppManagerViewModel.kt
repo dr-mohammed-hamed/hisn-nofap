@@ -78,8 +78,18 @@ class RemoteAppManagerViewModel(
                 if (state.isLocalMode) {
                     val snap = dataLoader.loadLocalSnapshot(getApplication())
                     val aiRunning = ScreenAiProjectionService.isRunning || HisnAccessibilityService.isStandaloneAiActive
+                    val latestSnap = if (policyRepository.getCurrentPolicy().version > snap.policy.version) {
+                        snap.copy(policy = policyRepository.getCurrentPolicy())
+                    } else {
+                        snap
+                    }
                     _uiState.update {
-                        RemoteAppManagerStateReducer.applySnapshot(it, snap, aiRunning, aggregator)
+                        val effectiveSnap = if (it.currentPolicy.version > latestSnap.policy.version) {
+                            latestSnap.copy(policy = it.currentPolicy)
+                        } else {
+                            latestSnap
+                        }
+                        RemoteAppManagerStateReducer.applySnapshot(it, effectiveSnap, aiRunning, aggregator)
                             .copy(isLoading = false, isPolicyLoadFailed = false, errorMessage = null)
                     }
                 } else {
@@ -126,6 +136,14 @@ class RemoteAppManagerViewModel(
                 val msg = getApplication<Application>().getString(R.string.app_timer_monotonic_floor_violation, result.floorMinutes)
                 viewModelScope.launch { _events.send(RemoteAppManagerEvent.ShowToastString(msg, isLong = true)) }
             }
+        }
+    }
+
+    fun setAppSchedule(packageName: String, window: com.drmohammed.antiporn.core.model.AppScheduleWindow?) {
+        when (val res = RemoteAppManagerStateReducer.updateAppSchedule(_uiState.value, packageName, window, aggregator)) {
+            is AppScheduleUpdateOutcome.Applied -> _uiState.update { res.newState }
+            AppScheduleUpdateOutcome.LockedByGuardian -> viewModelScope.launch { _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_schedule_locked_by_guardian, isLong = true)) }
+            AppScheduleUpdateOutcome.GuardianWindowProtected -> viewModelScope.launch { _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_schedule_guardian_protected_toast, isLong = true)) }
         }
     }
 
@@ -324,9 +342,13 @@ class RemoteAppManagerViewModel(
     private fun observeLocalStreams() {
         viewModelScope.launch {
             policyRepository.currentPolicyFlow.collect { policy ->
-                val current = _uiState.value
-                if (!current.isLocalMode || current.hasUnsavedChanges || current.isSaving) return@collect
-                _uiState.update { RemoteAppManagerStateReducer.applyPolicyBaselines(it, policy, aggregator) }
+                _uiState.update { current ->
+                    if (!current.isLocalMode || current.hasUnsavedChanges || current.isSaving) {
+                        current
+                    } else {
+                        RemoteAppManagerStateReducer.applyPolicyBaselines(current, policy, aggregator)
+                    }
+                }
             }
         }
         viewModelScope.launch {
@@ -359,11 +381,15 @@ class RemoteAppManagerViewModel(
         }
     }
 
+    private val inventoryParseSeq = java.util.concurrent.atomic.AtomicLong(0L)
+
     private fun attachInventoryListener(wardId: String) {
         inventoryListener?.remove()
         inventoryListener = dataLoader.attachRemoteInventoryListener(wardId) { snapshot ->
+            val seq = inventoryParseSeq.incrementAndGet()
             viewModelScope.launch(Dispatchers.Default) {
                 val sorted = dataLoader.parseAndSortInventory(snapshot, _uiState.value.currentPolicy)
+                if (inventoryParseSeq.get() != seq) return@launch
                 _uiState.update { RemoteAppManagerStateReducer.recomputeDerived(it.copy(allApps = sorted), aggregator) }
             }
         }

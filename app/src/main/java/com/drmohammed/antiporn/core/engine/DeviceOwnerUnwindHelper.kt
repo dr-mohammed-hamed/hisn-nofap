@@ -127,6 +127,9 @@ internal object DeviceOwnerUnwindHelper {
         runStepSafely("teardownAppTimers") {
             com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext).teardownAll()
         }
+        runStepSafely("teardownAppSchedules") {
+            com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator.resolve(appContext).teardownAll()
+        }
         runStepSafely("teardownPageShield") {
             PageShieldReactionExecutor.teardown(appContext)
         }

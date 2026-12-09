@@ -102,6 +102,7 @@ class AntiPornApplication : Application(), Configuration.Provider {
             }
             com.drmohammed.antiporn.curfew.CurfewEnforcer.syncBlockStateAsync(this)
             com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(this).onBootOrTimeChanged()
+            com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator.resolve(this).onBootOrTimeChanged()
         }
         TrustedTimeProvider.syncNowAsync(this)
 

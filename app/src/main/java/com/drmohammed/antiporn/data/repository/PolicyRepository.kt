@@ -70,7 +70,8 @@ class PolicyRepository(
         remoteTeardownHandler = remoteTeardownHandler,
         onApplyCloudPolicy = { policy, forceOverride ->
             updateLocalPolicyAndEnforce(policy, forceSovereignOverride = forceOverride)
-        }
+        },
+        policyStateLock = policyStateLock
     )
 
     @Volatile
@@ -147,6 +148,12 @@ class PolicyRepository(
                         AccessibilityPolicyCoordinator.reconcile(appContext, effectivePolicy)
                     }
                         .onFailure { Timber.tag(TAG).w(it, "Failed reconciling accessibility after cold-start Room reconcile") }
+                    runCatching {
+                        com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator
+                            .resolve(appContext)
+                            .onPolicyUpdatedAsync(effectivePolicy)
+                    }
+                        .onFailure { Timber.tag(TAG).w(it, "Failed reconciling app schedules after cold-start Room reconcile") }
                 }
                 if (adopted) {
                     remoteTeardownHandler.checkAndApplyRemoteSelfControlReset(reconciled)
@@ -711,7 +718,8 @@ class PolicyRepository(
             )
         }
         sanitized = sanitized.copy(
-            appTimerConfig = AppTimerPolicySanitizer.sanitizeForWard(sanitized, current)
+            appTimerConfig = AppTimerPolicySanitizer.sanitizeForWard(sanitized, current),
+            appScheduleConfig = AppSchedulePolicySanitizer.sanitizeForWard(sanitized, current)
         )
         if (!current.selfControlWaqfaAllowed) {
             sanitized = sanitized.copy(waqfaConfig = current.waqfaConfig)

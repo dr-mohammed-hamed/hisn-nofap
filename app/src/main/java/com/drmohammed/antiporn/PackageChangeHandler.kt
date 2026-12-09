@@ -282,6 +282,8 @@ object PackageChangeHandler {
                         AppFreezeLeaseManager.onPackageRemoved(appContext, packageName)
                         com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext)
                             .onPackageRemovedSync(packageName)
+                        com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator.resolve(appContext)
+                            .onPackageRemovedSync(packageName)
                         ApprovalRepository.getInstance(appContext).removePendingApproval(packageName)
                         ZeroTrustForegroundWatcher.syncWatcherState(appContext)
                     }

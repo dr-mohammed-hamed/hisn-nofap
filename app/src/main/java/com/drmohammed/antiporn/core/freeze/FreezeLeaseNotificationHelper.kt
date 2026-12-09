@@ -26,6 +26,12 @@ internal object FreezeLeaseNotificationHelper {
     fun appTimerUnfrozenNotifId(packageName: String): Int =
         NotificationRegistry.EVENT_APP_TIMER_UNFROZEN_BASE_ID + ((packageName.hashCode() and 0x7FFF) % 90)
 
+    fun appScheduleFrozenNotifId(packageName: String): Int =
+        NotificationRegistry.EVENT_APP_SCHEDULE_FROZEN_BASE_ID + ((packageName.hashCode() and 0x7FFF) % 90)
+
+    fun appScheduleUnfrozenNotifId(packageName: String): Int =
+        NotificationRegistry.EVENT_APP_SCHEDULE_UNFROZEN_BASE_ID + ((packageName.hashCode() and 0x7FFF) % 90)
+
     fun postDefaultUnfrozenNotification(
         appContext: Context,
         released: FreezeLeaseStore.FreezeLease
@@ -43,6 +49,8 @@ internal object FreezeLeaseNotificationHelper {
                 WordShieldNotificationHelper.postUnfreezeNotification(appContext, released.appName)
             FreezeLeaseStore.SHIELD_APP_TIMER ->
                 postAppTimerUnfrozenNotification(appContext, released)
+            FreezeLeaseStore.SHIELD_APP_SCHEDULE ->
+                postAppScheduleUnfrozenNotification(appContext, released)
         }
     }
 
@@ -73,6 +81,33 @@ internal object FreezeLeaseNotificationHelper {
         }
     }
 
+    private fun postAppScheduleUnfrozenNotification(
+        appContext: Context,
+        released: FreezeLeaseStore.FreezeLease
+    ) {
+        try {
+            val notifManager = AppNotificationManager.getInstance(appContext)
+            notifManager.cancelSystemNotification(appScheduleFrozenNotifId(released.packageName))
+            val title = appContext.getString(R.string.app_schedule_notif_unfrozen_title)
+            val msg = appContext.getString(R.string.app_schedule_notif_unfrozen_msg, released.appName)
+            notifManager.postEventNotification(
+                category = NotificationCategory.SHIELDS,
+                title = title,
+                message = msg,
+                dedupKey = "app_schedule_unfrozen_${released.packageName}_${released.freezeEndEpochMs}",
+                cooldownMs = 5_000L,
+                actionType = NotificationActionType.LAUNCH_APP,
+                actionPayload = released.packageName,
+                systemNotificationId = appScheduleUnfrozenNotifId(released.packageName),
+                channelId = NotificationRegistry.CHANNEL_ID_INFO_QUIET,
+                postSystemNotification = false,
+                importance = 1
+            )
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed posting app schedule unfreeze notice for %s", released.packageName)
+        }
+    }
+
     fun recordReleaseTelemetry(
         appContext: Context,
         lease: FreezeLeaseStore.FreezeLease,
@@ -89,6 +124,14 @@ internal object FreezeLeaseNotificationHelper {
                 BlackBoxRecorder.record(
                     context = appContext,
                     tag = "APP_TIMER",
+                    actionName = action,
+                    isSuccess = true,
+                    metadata = details
+                )
+            FreezeLeaseStore.SHIELD_APP_SCHEDULE ->
+                BlackBoxRecorder.record(
+                    context = appContext,
+                    tag = "APP_SCHEDULE",
                     actionName = action,
                     isSuccess = true,
                     metadata = details

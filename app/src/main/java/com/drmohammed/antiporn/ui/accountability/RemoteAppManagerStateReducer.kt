@@ -14,6 +14,12 @@ internal sealed interface DailyLimitUpdateOutcome {
     data class FloorViolated(val floorMinutes: Int) : DailyLimitUpdateOutcome
 }
 
+internal sealed interface AppScheduleUpdateOutcome {
+    data class Applied(val newState: RemoteAppManagerUiState) : AppScheduleUpdateOutcome
+    object LockedByGuardian : AppScheduleUpdateOutcome
+    object GuardianWindowProtected : AppScheduleUpdateOutcome
+}
+
 /**
  * Pure state-transition helpers for [RemoteAppManagerViewModel] keeping the ViewModel concise.
  */
@@ -47,6 +53,38 @@ internal object RemoteAppManagerStateReducer {
         )
     }
 
+    fun updateAppSchedule(
+        state: RemoteAppManagerUiState,
+        packageName: String,
+        window: com.drmohammed.antiporn.core.model.AppScheduleWindow?,
+        aggregator: ManagedAppStateAggregator
+    ): AppScheduleUpdateOutcome {
+        val overview = state.allOverviews.firstOrNull { it.packageName == packageName }
+        val cleanWindow = window?.normalized()
+        if (state.isLocalMode && state.currentPolicy.isSupervised) {
+            if (!state.currentPolicy.selfControlAppsAllowed) {
+                return AppScheduleUpdateOutcome.LockedByGuardian
+            }
+            val locked = overview?.guardianLockedScheduleWindows
+                ?: state.currentPolicy.appScheduleConfig.guardianLockedSchedules[packageName].orEmpty()
+            if (locked.isNotEmpty() && (cleanWindow == null || locked.size > 1 || locked.any { it != cleanWindow })) {
+                return AppScheduleUpdateOutcome.GuardianWindowProtected
+            }
+        }
+        val updatedMap = state.appSchedules.toMutableMap()
+        if (cleanWindow == null) {
+            updatedMap.remove(packageName)
+        } else {
+            val existingTail = updatedMap[packageName].orEmpty().drop(1)
+            updatedMap[packageName] = (listOf(cleanWindow) + existingTail)
+                .distinct()
+                .take(com.drmohammed.antiporn.core.model.AppScheduleConfig.MAX_WINDOWS_PER_APP)
+        }
+        return AppScheduleUpdateOutcome.Applied(
+            recomputeDerived(state.copy(appSchedules = updatedMap), aggregator)
+        )
+    }
+
     fun applySnapshot(
         state: RemoteAppManagerUiState,
         snap: LoadedAppManagerSnapshot,
@@ -73,6 +111,7 @@ internal object RemoteAppManagerStateReducer {
         aggregator: ManagedAppStateAggregator
     ): RemoteAppManagerUiState {
         val timers = policy.appTimerConfig.normalized().dailyLimitsMinutes
+        val schedules = policy.appScheduleConfig.normalized().appSchedules
         val updated = state.copy(
             currentPolicy = policy,
             customBlacklist = policy.customBlacklistPackages.toSet(),
@@ -83,6 +122,7 @@ internal object RemoteAppManagerStateReducer {
             protectedApps = policy.protectedAppPackages.toSet(),
             lockNewInstallsUntilApproved = policy.lockNewInstallsUntilApproved,
             appTimersMinutes = timers,
+            appSchedules = schedules,
             isScreenAiEnabledGlobally = policy.isScreenAiEnabledGlobally,
             initialBlacklist = policy.customBlacklistPackages.toSet(),
             initialCurfewWhitelist = policy.customCurfewWhitelistPackages.toSet(),
@@ -91,7 +131,8 @@ internal object RemoteAppManagerStateReducer {
             initialCurfewVpnBypass = policy.curfewVpnBypassPackages.toSet(),
             initialProtectedApps = policy.protectedAppPackages.toSet(),
             initialLockNewInstalls = policy.lockNewInstallsUntilApproved,
-            initialAppTimersMinutes = timers
+            initialAppTimersMinutes = timers,
+            initialAppSchedules = schedules
         )
         return recomputeDerived(updated, aggregator)
     }
@@ -111,6 +152,7 @@ internal object RemoteAppManagerStateReducer {
                 draftCustomAiScan = state.customAiScanPackages,
                 draftExcludedAiScan = state.excludedAiScanPackages,
                 draftDailyLimitsMinutes = state.appTimersMinutes,
+                draftAppSchedules = state.appSchedules,
                 localActiveLeasesByPkg = state.localActiveLeasesByPkg,
                 localTodayUsageMillisByPkg = state.localTodayUsageMillisByPkg,
                 todayDateKey = state.todayDateKey,

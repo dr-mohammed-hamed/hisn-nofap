@@ -272,4 +272,85 @@ class ManagedAppStateAggregatorTest {
 
         assertEquals(now + 300_000L, list.single().freezeUntilEpochMs)
     }
+
+    @Test
+    fun `aggregate populates scheduleWindows, ActiveFreezeReason APP_SCHEDULE, and scheduled filter count`() {
+        val now = 1_000_000L
+        val window = com.drmohammed.antiporn.core.model.AppScheduleWindow(20 * 60, 5 * 60)
+        val apps = listOf(
+            InstalledAppDto(packageName = "com.video.app", appName = "Video", isSuspended = true),
+            InstalledAppDto(packageName = "com.clean.app", appName = "Clean", isSuspended = false)
+        )
+        val leases = mapOf(
+            "com.video.app" to listOf(
+                FreezeLeaseStore.FreezeLease(
+                    packageName = "com.video.app",
+                    ownerShieldId = FreezeLeaseStore.SHIELD_APP_SCHEDULE,
+                    appName = "Video",
+                    freezeStartEpochMs = now - 5_000L,
+                    freezeEndEpochMs = now + 3_600_000L,
+                    durationMinutes = 60
+                )
+            )
+        )
+
+        val (list, counts) = aggregator.aggregate(
+            ManagedAppAggregationInput(
+                apps = apps,
+                policy = DevicePolicyBundle.defaultPolicy(),
+                draftBlacklist = emptySet(),
+                draftCurfewWhitelist = emptySet(),
+                draftCurfewVpnBypass = emptySet(),
+                draftProtectedApps = emptySet(),
+                draftCustomAiScan = emptySet(),
+                draftExcludedAiScan = emptySet(),
+                draftDailyLimitsMinutes = emptyMap(),
+                draftAppSchedules = mapOf("com.video.app" to listOf(window)),
+                localActiveLeasesByPkg = leases,
+                isLocalMode = true,
+                nowEpochMs = now
+            )
+        )
+
+        val video = list.first { it.packageName == "com.video.app" }
+        assertEquals(ActiveFreezeReason.APP_SCHEDULE, video.activeFreezeReason)
+        assertTrue(video.hasActiveSchedule)
+        assertEquals(listOf(window), video.scheduleWindows)
+        assertTrue(video.matchesFilter(ManagedAppFilter.SCHEDULED))
+        assertEquals(1, counts.scheduled)
+    }
+
+    @Test
+    fun `aggregate marks guardianLockedScheduleWindows in supervised local mode`() {
+        val window = com.drmohammed.antiporn.core.model.AppScheduleWindow(20 * 60, 5 * 60)
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = true,
+            selfControlAppsAllowed = true,
+            appScheduleConfig = com.drmohammed.antiporn.core.model.AppScheduleConfig(
+                isEnabled = true,
+                appSchedules = mapOf("com.video.app" to listOf(window)),
+                guardianLockedSchedules = mapOf("com.video.app" to listOf(window))
+            )
+        )
+
+        val (list, _) = aggregator.aggregate(
+            ManagedAppAggregationInput(
+                apps = listOf(InstalledAppDto(packageName = "com.video.app", appName = "Video")),
+                policy = policy,
+                draftBlacklist = emptySet(),
+                draftCurfewWhitelist = emptySet(),
+                draftCurfewVpnBypass = emptySet(),
+                draftProtectedApps = emptySet(),
+                draftCustomAiScan = emptySet(),
+                draftExcludedAiScan = emptySet(),
+                draftDailyLimitsMinutes = emptyMap(),
+                draftAppSchedules = policy.appScheduleConfig.appSchedules,
+                isLocalMode = true
+            )
+        )
+
+        val video = list.single()
+        assertEquals(listOf(window), video.guardianLockedScheduleWindows)
+        assertFalse(video.isScheduleLockedByGuardian)
+    }
 }

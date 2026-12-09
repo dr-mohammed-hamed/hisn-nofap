@@ -30,6 +30,7 @@ object FreezeLeaseStore {
     const val SHIELD_PAGE_SHIELD = "page_shield"
     const val SHIELD_WORD_SHIELD = "word_shield"
     const val SHIELD_APP_TIMER = "app_timer"
+    const val SHIELD_APP_SCHEDULE = "app_schedule"
 
     data class FreezeLease(
         val packageName: String,

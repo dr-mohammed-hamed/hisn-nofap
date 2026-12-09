@@ -19,6 +19,7 @@ data class ManagedAppAggregationInput(
     val draftCustomAiScan: Set<String>,
     val draftExcludedAiScan: Set<String>,
     val draftDailyLimitsMinutes: Map<String, Int>,
+    val draftAppSchedules: Map<String, List<com.drmohammed.antiporn.core.model.AppScheduleWindow>> = emptyMap(),
     val localActiveLeasesByPkg: Map<String, List<FreezeLeaseStore.FreezeLease>> = emptyMap(),
     val localTodayUsageMillisByPkg: Map<String, Long> = emptyMap(),
     val todayDateKey: String? = null,
@@ -46,6 +47,14 @@ class ManagedAppStateAggregator {
             emptyMap()
         }
         val floorLimitsMap = policy.appTimerConfig.guardianFloorLimitsMinutes
+        val snapshotSchedules = if (input.isLocalMode && policy.isSupervised) {
+            policy.guardianPolicySnapshot
+                ?.let { DevicePolicyBundle.fromJsonOrNull(it)?.appScheduleConfig?.normalized()?.appSchedules }
+                ?: emptyMap()
+        } else {
+            emptyMap()
+        }
+        val lockedSchedulesMap = policy.appScheduleConfig.guardianLockedSchedules
         val isTimerLockedByGuardian = input.isLocalMode && policy.isSupervised && !policy.selfControlAppsAllowed
         val waqfaEnabled = policy.waqfaConfig.isEnabled
         val waqfaTargets = policy.waqfaConfig.targetPackages
@@ -54,6 +63,7 @@ class ManagedAppStateAggregator {
 
         var frozenNowCount = 0
         var dailyTimerCount = 0
+        var scheduledCount = 0
         var frozen247Count = 0
         var protectedShieldsCount = 0
         var curfewAllowedCount = 0
@@ -107,6 +117,14 @@ class ManagedAppStateAggregator {
             val isCurfewVpnBypassed = isCurfewAllowed && pkg in input.draftCurfewVpnBypass
             val isProtected = pkg in input.draftProtectedApps
             val isWordFrozen = FreezeLeaseStore.SHIELD_WORD_SHIELD in activeOwners
+            val appScheduleWindows = input.draftAppSchedules[pkg].orEmpty().filter { it.isEnabled && it.isValid() }
+            val guardianLockedWindows = if (input.isLocalMode && policy.isSupervised) {
+                (snapshotSchedules[pkg].orEmpty() + lockedSchedulesMap[pkg].orEmpty())
+                    .filter { it.isEnabled && it.isValid() }
+                    .distinct()
+            } else {
+                emptyList()
+            }
 
             val overview = ManagedAppOverview(
                 packageName = pkg,
@@ -135,12 +153,16 @@ class ManagedAppStateAggregator {
                 pageShieldEnabledCount = pageCount,
                 isWordShieldFrozen = isWordFrozen,
                 isApprovalPending = isPending,
-                isApprovalRejected = isRejected
+                isApprovalRejected = isRejected,
+                scheduleWindows = appScheduleWindows,
+                guardianLockedScheduleWindows = guardianLockedWindows,
+                isScheduleLockedByGuardian = isTimerLockedByGuardian
             )
             result.add(overview)
 
             if (overview.isFrozenNow) frozenNowCount++
             if (overview.dailyLimitMinutes != null) dailyTimerCount++
+            if (overview.hasActiveSchedule) scheduledCount++
             if (overview.isFrozen247) frozen247Count++
             if (overview.hasAnyShieldProtection) protectedShieldsCount++
             if (overview.isCurfewWhitelisted) curfewAllowedCount++
@@ -151,6 +173,7 @@ class ManagedAppStateAggregator {
             all = result.size,
             frozenNow = frozenNowCount,
             dailyTimer = dailyTimerCount,
+            scheduled = scheduledCount,
             frozen247 = frozen247Count,
             protectedShields = protectedShieldsCount,
             curfewAllowed = curfewAllowedCount,
@@ -208,6 +231,7 @@ class ManagedAppStateAggregator {
         return when {
             isFrozen247 || AppPolicyRegistry.isPermanentlyBlacklisted(pkg) -> ActiveFreezeReason.BLACKLIST_247
             FreezeLeaseStore.SHIELD_APP_TIMER in activeOwners -> ActiveFreezeReason.APP_TIMER
+            FreezeLeaseStore.SHIELD_APP_SCHEDULE in activeOwners -> ActiveFreezeReason.APP_SCHEDULE
             FreezeLeaseStore.SHIELD_WAQFA in activeOwners -> ActiveFreezeReason.WAQFA
             FreezeLeaseStore.SHIELD_PAGE_SHIELD in activeOwners -> ActiveFreezeReason.PAGE_SHIELD
             FreezeLeaseStore.SHIELD_WORD_SHIELD in activeOwners -> ActiveFreezeReason.WORD_SHIELD

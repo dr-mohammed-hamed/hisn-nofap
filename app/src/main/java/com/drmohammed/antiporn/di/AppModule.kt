@@ -77,6 +77,7 @@ val appModule = module {
             com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.setInstance(it)
         }
     }
+    single { com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator(androidContext()) }
     single { WaqfaRepository(get(), androidContext()) }
     single {
         WaqfaSessionManager(androidContext(), get()).also {

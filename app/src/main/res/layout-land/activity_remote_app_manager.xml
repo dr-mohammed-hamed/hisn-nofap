@@ -159,6 +159,13 @@
                             android:text="@string/app_manager_filter_daily_timer" />
 
                         <com.google.android.material.chip.Chip
+                            android:id="@+id/chipFilterScheduled"
+                            style="@style/Widget.Material3.Chip.Filter"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/app_manager_filter_scheduled" />
+
+                        <com.google.android.material.chip.Chip
                             android:id="@+id/chipFilterFrozen247"
                             style="@style/Widget.Material3.Chip.Filter"
                             android:layout_width="wrap_content"

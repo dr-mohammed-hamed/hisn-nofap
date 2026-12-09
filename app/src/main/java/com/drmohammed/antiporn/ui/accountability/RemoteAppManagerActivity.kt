@@ -204,6 +204,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         binding.chipFilterAll.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.ALL) }
         binding.chipFilterFrozenNow.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.FROZEN_NOW) }
         binding.chipFilterDailyTimer.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.DAILY_TIMER) }
+        binding.chipFilterScheduled.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.SCHEDULED) }
         binding.chipFilterFrozen247.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.FROZEN_247) }
         binding.chipFilterShields.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.PROTECTED_SHIELDS) }
         binding.chipFilterCurfewAllowed.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.CURFEW_ALLOWED) }
@@ -282,6 +283,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         updateChip(binding.chipFilterAll, R.string.app_manager_filter_all, counts.all, selected == ManagedAppFilter.ALL)
         updateChip(binding.chipFilterFrozenNow, R.string.app_manager_filter_frozen_now, counts.frozenNow, selected == ManagedAppFilter.FROZEN_NOW)
         updateChip(binding.chipFilterDailyTimer, R.string.app_manager_filter_daily_timer, counts.dailyTimer, selected == ManagedAppFilter.DAILY_TIMER)
+        updateChip(binding.chipFilterScheduled, R.string.app_manager_filter_scheduled, counts.scheduled, selected == ManagedAppFilter.SCHEDULED)
         updateChip(binding.chipFilterFrozen247, R.string.app_manager_filter_frozen_247, counts.frozen247, selected == ManagedAppFilter.FROZEN_247)
         updateChip(binding.chipFilterShields, R.string.app_manager_filter_shields, counts.protectedShields, selected == ManagedAppFilter.PROTECTED_SHIELDS)
         updateChip(binding.chipFilterCurfewAllowed, R.string.app_manager_filter_curfew, counts.curfewAllowed, selected == ManagedAppFilter.CURFEW_ALLOWED)

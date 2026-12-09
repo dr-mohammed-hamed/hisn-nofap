@@ -132,6 +132,7 @@ class AppModuleTest : KoinTest {
             com.drmohammed.antiporn.ui.accountability.RemoteAppManagerDataLoader::class,
             com.drmohammed.antiporn.ui.accountability.RemoteAppManagerSaveUseCase::class,
             com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator::class,
+            com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator::class,
             OtaUpdateWorker::class,
             CloudSyncWorker::class,
             WatchdogHealthWorker::class,
@@ -144,7 +145,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(56, registeredTypes.size)
+        assertEquals(57, registeredTypes.size)
     }
 
     @Test

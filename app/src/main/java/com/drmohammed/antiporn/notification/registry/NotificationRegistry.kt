@@ -153,6 +153,12 @@ object NotificationRegistry {
     /** Notification ID alerting that daily timer tracking is paused (Accessibility & UsageStats missing). */
     const val EVENT_APP_TIMER_PAUSED_ID = 9501
 
+    /** Base ID for per-app schedule block active notifications. */
+    const val EVENT_APP_SCHEDULE_FROZEN_BASE_ID = 9600
+
+    /** Base ID for per-app schedule block ended/unfrozen notifications. */
+    const val EVENT_APP_SCHEDULE_UNFROZEN_BASE_ID = 9700
+
     /** Ongoing notification shown while Banking Cloak temporarily pauses Accessibility. */
     const val EVENT_BANKING_CLOAK_ACTIVE_ID = 9101
 

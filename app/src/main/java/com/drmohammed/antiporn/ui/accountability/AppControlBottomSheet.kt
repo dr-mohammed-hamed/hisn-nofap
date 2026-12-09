@@ -40,6 +40,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
 
     private lateinit var targetPackageName: String
     private lateinit var policyBinder: AppControlSheetPolicyBinder
+    private lateinit var scheduleBinder: AppControlSheetScheduleBinder
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,6 +75,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             },
             onNavigateAway = { dismiss() }
         )
+        scheduleBinder = AppControlSheetScheduleBinder(viewModel, childFragmentManager)
 
         setupStaticChipLabels()
         setupFragmentResultListeners()
@@ -155,6 +157,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
 
         policyBinder.bindLiveStatus(b, overview)
         bindDailyTimer(overview, state)
+        scheduleBinder.bindSchedule(b, overview, state)
         policyBinder.bindRuleSwitches(b, overview, state)
         policyBinder.bindOtherShields(b, overview, state)
     }
@@ -162,7 +165,8 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
     private fun bindDailyTimer(overview: ManagedAppOverview, state: RemoteAppManagerUiState) {
         val b = binding
         val ctx = requireContext()
-        val isEditable = state.isLocalMode || !state.isPolicyLoadFailed
+        val isEditable = (state.isLocalMode || !state.isPolicyLoadFailed) &&
+            !state.isSaving && !state.isLoading && !state.isRepairing
         val lockedAll = overview.isDailyLimitLockedByGuardian
         val floor = overview.guardianFloorLimitMinutes
 

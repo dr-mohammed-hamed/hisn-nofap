@@ -9,6 +9,7 @@ enum class ManagedAppFilter {
     ALL,
     FROZEN_NOW,
     DAILY_TIMER,
+    SCHEDULED,
     FROZEN_247,
     PROTECTED_SHIELDS,
     CURFEW_ALLOWED,
@@ -21,6 +22,7 @@ enum class ManagedAppFilter {
 enum class ActiveFreezeReason {
     BLACKLIST_247,
     APP_TIMER,
+    APP_SCHEDULE,
     WAQFA,
     PAGE_SHIELD,
     WORD_SHIELD,
@@ -31,6 +33,7 @@ enum class ActiveFreezeReason {
     companion object {
         fun fromOwnerShieldId(ownerShieldId: String): ActiveFreezeReason? = when (ownerShieldId) {
             FreezeLeaseStore.SHIELD_APP_TIMER -> APP_TIMER
+            FreezeLeaseStore.SHIELD_APP_SCHEDULE -> APP_SCHEDULE
             FreezeLeaseStore.SHIELD_WAQFA -> WAQFA
             FreezeLeaseStore.SHIELD_PAGE_SHIELD -> PAGE_SHIELD
             FreezeLeaseStore.SHIELD_WORD_SHIELD -> WORD_SHIELD
@@ -46,6 +49,7 @@ data class ManagedAppCounts(
     val all: Int = 0,
     val frozenNow: Int = 0,
     val dailyTimer: Int = 0,
+    val scheduled: Int = 0,
     val frozen247: Int = 0,
     val protectedShields: Int = 0,
     val curfewAllowed: Int = 0,
@@ -84,10 +88,16 @@ data class ManagedAppOverview(
     val pageShieldEnabledCount: Int,
     val isWordShieldFrozen: Boolean,
     val isApprovalPending: Boolean,
-    val isApprovalRejected: Boolean
+    val isApprovalRejected: Boolean,
+    val scheduleWindows: List<com.drmohammed.antiporn.core.model.AppScheduleWindow> = emptyList(),
+    val guardianLockedScheduleWindows: List<com.drmohammed.antiporn.core.model.AppScheduleWindow> = emptyList(),
+    val isScheduleLockedByGuardian: Boolean = false
 ) {
     val isFrozenNow: Boolean
         get() = isPhysicallySuspended || isFrozen247 || activeFreezeOwners.isNotEmpty()
+
+    val hasActiveSchedule: Boolean
+        get() = scheduleWindows.any { it.isEnabled && it.isValid() }
 
     val hasAnyShieldProtection: Boolean
         get() = isProtected || isWaqfaTargeted || hasPageShieldRules || isAiScanActive || isWordShieldFrozen
@@ -96,6 +106,7 @@ data class ManagedAppOverview(
         ManagedAppFilter.ALL -> true
         ManagedAppFilter.FROZEN_NOW -> isFrozenNow
         ManagedAppFilter.DAILY_TIMER -> dailyLimitMinutes != null
+        ManagedAppFilter.SCHEDULED -> hasActiveSchedule
         ManagedAppFilter.FROZEN_247 -> isFrozen247
         ManagedAppFilter.PROTECTED_SHIELDS -> hasAnyShieldProtection
         ManagedAppFilter.CURFEW_ALLOWED -> isCurfewWhitelisted
