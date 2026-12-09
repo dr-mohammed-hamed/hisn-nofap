@@ -1,0 +1,40 @@
+# Hisn (حِصْن) — Enterprise Zero-Trust AntiPorn & Digital Self-Control Stack for Android
+
+> Open-source (GPL-3.0) Android Device Owner (`minSdk 24`, `targetSdk 36` / Android 7.0–16) self-control, content-filtering, and accountability platform engineered with systems-level anti-tamper resilience, 100% on-device Vision AI, zero-allocation local VPN/DNS filtering, and Zero-Cloud-by-Default privacy.
+
+## Snapshot (v1.99.6, versionCode 60)
+- **Production Code:** 465 Kotlin/Java files (115,208 LOC) across 26 modular Android packages + in-tree `spake2`.
+- **Automated Tests:** 163 unit test suites + 1 instrumented suite (1,455 `@Test` cases; 161,483 total Kotlin/Java LOC).
+- **Tech Stack:** Kotlin 2.4.10, AGP 9.0.1, KSP 2.2.0-2.0.2, Koin 3.5.6, Jetpack Room 2.7.0 (WAL, schema v9), LiteRT 1.4.0 (GPU Delegate + XNNPACK), WorkManager 2.9.1, Firebase BOM 33.10.0 (opt-in), Cloudflare Workers + R2.
+- **Core Invariant:** `DISALLOW_DEBUGGING_FEATURES` and `DISALLOW_CONFIG_DEVELOPER_OPTIONS` are NEVER applied; USB ADB remains permanently available for developers and recovery.
+
+## Core Subsystems & Capabilities
+1. **Device Owner & Zero-Account-Loss Provisioning (`provisioning/`):** Wireless ADB promotion without a PC or factory reset (`AdbMdnsDiscovery` with active TCP socket probing, in-tree Edwards25519 `SPAKE2` shim with memory zeroization, `RemoteInput` notification pairing, 3-layer safe temporary account freeze with `mksh` watchdog, 7-step post-promotion verifier), plus Enterprise QR/OOBE provisioning.
+2. **Kernel-Level Anti-Tamper & OEM Hardening (`shields/`, `watchdog/`):** 6 modular shields (`SystemTamperShield`, `DnsShield`, `VpnShield`, `CurfewShield`, `BrowserShield`, `AppSuspensionShield`), `HisnDeviceAdminService` (zero-notification foreground priority via `BIND_DEVICE_ADMIN`), `PrivateDnsDriftWatcher` (1–3ms fast-heal), Android 15/16 Private Space & clone-profile blocking, Xiaomi Dual Apps mitigation, Samsung One UI 8.5+ / Knox 3.13+ Galaxy Store restoration (`KspPolicySchemaMapper` + `KspDnsBypassManager`), and safe teardown (`DeviceOwnerTeardownManager`).
+3. **Hybrid Zero-Allocation VPN & DNS Engine (`core/network/`, `curfew/`):** Binary `MappedByteBuffer` domain filter (`hisn_dns_filter.bin`, 64-bit FNV-1a with bit-0 porn/ad tagging, O(1) bucket jump), 30+ DoH/DNS sinkhole routes, RFC 9293 `TCP RST` injection on ports `853/443/53`, 3-tier upstream failover (DoT -> bootstrap-free DoH -> family-safe fallback), synthetic Google SafeSearch & YouTube Restricted responses, and `VpnProcessResilienceGuard` for MIUI/ColorOS process killers.
+4. **100% On-Device Vision AI (`ai/`):** `halalify_v2.tflite` (`YOLO26n-P2`, 2.85 MB) via LiteRT GPU/XNNPACK with zero-GC buffers, 5-level pyramidal Lucas-Kanade (`KltOpticalFlowTracker`) at 60 FPS (~1.2–1.8ms/frame), Android 14+ self-occlusion-free `takeScreenshotOfWindow` capture, and `FrameDifferencer` (0% CPU when static). Zero frames ever leave the device.
+5. **Behavioral & In-App Shields (`accessibility/`, `wordshield/`, `pageshield/`, `waqfa/`, `apptimer/`, `fortress/`):**
+   - `Zero-Accessibility-When-Unused` standby controller (`OnDemandA11yController`) with strict password-node exclusion.
+   - `WordShield`: O(n) immutable Aho-Corasick matcher with Arabic diacritic/letter normalization and Scunthorpe protection; zero text logging.
+   - `PageShield`: Blocks YouTube Shorts and Facebook Reels in-app with backstack-trap mitigation.
+   - `Waqfa`: Mindful intent-and-timer circuit breaker before opening distracting apps.
+   - `AppTimer`: Event-driven daily quotas with `TrustedTimeProvider` (quorum SNTP + `ELAPSED_REALTIME_WAKEUP` + `BOOT_COUNT`) tamper resistance.
+   - `Fortress`: Dual-clock (`elapsedRealtime` + `TrustedTime`) non-bypassable focus/emergency lockdowns with set-algebra policy intersection (`EffectiveRestrictionResolver`).
+6. **Safe Banking Cloak & Zero-Rated Telecom Bypass (`banking/`):** Temporary accessibility/overlay cloak for Egyptian/GCC banking apps (InstaPay, NBE, CIB, Al Rajhi, etc.) with dual fail-safe restoration, plus scoped VPN bypass for zero-rated carrier apps.
+7. **Accountability Partner & Cloud Sync (`accountability/`, `cloud/`, `firestore.rules`):** Zero-Cloud by Default (`is_cloud_sync_enabled = false` for solo users). Opt-in single-guardian pairing, 516-line `firestore.rules` enforcing server-clock 24h/48h cooldowns and monotonic guardian floor limits, Zero-Trust new-install freezing, silent FCM policy push, and tamper alerts.
+8. **In-App AI Recovery & Support Assistant (`assistant/`, `cloudflare/ai-assistant-worker/`):** Stateless Cloudflare Worker (`Gemini 2.5 Flash` + OpenAI-compatible failover, Zero-Log, implicit KB caching), 4-layer OWASP LLM guardrails (offline crisis override, prompt-injection sanitization, output command/URL redaction, 14-action Zero-Agency whitelist).
+9. **Independent Signed OTA & Redacted Diagnostics (`ota/`, `telemetry/`, `cloudflare/telemetry-worker/`):** Dual-channel (Stable/Beta) Cloudflare R2 + GitHub OTA with HTTP Range resume, mandatory SHA-256 verification, APK v2/v3 signing key rotation (`lineage`), silent DO install (deferred during banking cloak), local Room WAL `BlackBoxRecorder`, and opt-in `TelemetryRedactor` Markdown uploads.
+
+## Primary Documentation Map
+- [README.md](README.md): English overview, full capability matrix, metrics, and build guide.
+- [README.ar.md](README.ar.md): Full Arabic documentation mirror.
+- [ARCHITECTURE.md](ARCHITECTURE.md): Complete 26-package Android + Cloudflare + Firestore systems architecture.
+- [PROJECT_CONSTITUTION.md](PROJECT_CONSTITUTION.md): Engineering laws, security invariants, and code-size boundaries.
+- [docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md](docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md): Vision AI model spec, channel decoding, KLT benchmarks (51.2 FPS stress test, 0.11 MB drift), and FMEA.
+- [docs/APP_POLICY_REGISTRY.md](docs/APP_POLICY_REGISTRY.md): Single Source of Truth (SSOT) 5-tier app policy registry.
+- [docs/device-owner-guide.md](docs/device-owner-guide.md): AOSP `DevicePolicyManagerService` analysis and 5 Device Owner activation paths.
+- [docs/OTA_DISTRIBUTION.md](docs/OTA_DISTRIBUTION.md): Cloudflare R2 OTA hosting and APK v2/v3 key-rotation lineage.
+- [cloudflare/ai-assistant-worker/kb/kb_features_map.md](cloudflare/ai-assistant-worker/kb/kb_features_map.md): Exhaustive feature map across all 5 app tabs.
+- [cloudflare/ai-assistant-worker/kb/kb_loopholes_catalog.md](cloudflare/ai-assistant-worker/kb/kb_loopholes_catalog.md): Defensive catalog of 33 Android bypass vectors and how Hisn closes them.
+- [cloudflare/ai-assistant-worker/kb/kb_do_oem_guide.md](cloudflare/ai-assistant-worker/kb/kb_do_oem_guide.md): Device Owner & keep-alive guide across 7 OEM Android skins.
+- [SECURITY.md](SECURITY.md): Vulnerability disclosure policy and supported versions.

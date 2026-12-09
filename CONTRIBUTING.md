@@ -34,8 +34,8 @@
 
 ### 1. استنساخ المستودع
 ```bash
-git clone https://github.com/dr-mohammed-hamed/antiporn.git
-cd antiporn
+git clone https://github.com/dr-mohammed-hamed/hisn-nofap.git
+cd hisn-nofap
 ```
 
 ### 2. التجميع الأولي واختبار التجميع

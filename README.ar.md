@@ -2,6 +2,8 @@
 
 <p align="center">
   <a href="README.md"><strong>🇬🇧 Read the Full Technical Documentation in English</strong></a>
+  <br />
+  <a href="ARCHITECTURE.md"><strong>🏗️ معمارية الأنظمة الشاملة (ARCHITECTURE.md)</strong></a> · <a href="llms.txt"><strong>🤖 فهرس الذكاء الاصطناعي (llms.txt)</strong></a>
 </p>
 
 <p align="center">
@@ -11,16 +13,17 @@
 <p align="center">
   <strong>نظام حماية ذاتية متقدم وسياسات أمان رقمية صارمة بصلاحية مسؤول الجهاز المالك (Device Owner) ونماذج الذكاء الاصطناعي على الجهاز لنظام أندرويد</strong>
   <br />
-  <em>Advanced Self-Control & Zero-Trust Digital Defense Stack for Android (On-Device Edge AI + Kernel-Level Policy Enforcement)</em>
+  <em>On-Device Vision AI (LiteRT + KLT) + Kernel-Level Device Owner Enforcement + Zero-Cloud by Default</em>
 </p>
 
 <p align="center">
+  <a href="version.json"><img src="https://img.shields.io/badge/Version-v1.99.6%20(Build%2060)-0D9488.svg?style=for-the-badge" alt="Version: v1.99.6" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge&logo=gnu" alt="License: GPL-3.0" /></a>
-  <a href="https://developer.android.com/about/versions/16"><img src="https://img.shields.io/badge/Platform-Android%207.0%20to%2016%20(API%2024--36)-brightgreen.svg?style=for-the-badge&logo=android" alt="Platform: Android" /></a>
-  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.2%20(KSP%202.0)-7F52FF.svg?style=for-the-badge&logo=kotlin" alt="Kotlin" /></a>
-  <a href="app/src/test/java"><img src="https://img.shields.io/badge/Tests-319%20Passing%20(42%20Suites)-success.svg?style=for-the-badge&logo=testinglibrary" alt="Automated Tests" /></a>
-  <a href="docs/APP_POLICY_REGISTRY.md"><img src="https://img.shields.io/badge/Security-Zero--Trust%20DO-red.svg?style=for-the-badge&logo=securityscorecard" alt="Security: Zero-Trust DO" /></a>
-  <a href="docs/GENERATIONAL_ANTIPORN_ROADMAP.md"><img src="https://img.shields.io/badge/AI-100%25%20On--Device%20(Zero--Cloud)-purple.svg?style=for-the-badge&logo=tensorflow" alt="Edge AI" /></a>
+  <a href="https://developer.android.com/about/versions/16"><img src="https://img.shields.io/badge/Platform-Android%207.0--16%20(API%2024--36)-brightgreen.svg?style=for-the-badge&logo=android" alt="Platform: Android" /></a>
+  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.4.10%20(KSP%202.2)-7F52FF.svg?style=for-the-badge&logo=kotlin" alt="Kotlin" /></a>
+  <a href="app/src/test/java"><img src="https://img.shields.io/badge/Tests-1%2C455%20Passing%20(163%20Suites)-success.svg?style=for-the-badge&logo=testinglibrary" alt="Automated Tests" /></a>
+  <a href="docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md"><img src="https://img.shields.io/badge/Vision%20AI-100%25%20On--Device%20(LiteRT%20%2B%20KLT)-purple.svg?style=for-the-badge&logo=tensorflow" alt="Vision AI" /></a>
+  <a href="ARCHITECTURE.md"><img src="https://img.shields.io/badge/Privacy-Zero--Cloud%20by%20Default-0284C7.svg?style=for-the-badge&logo=securityscorecard" alt="Privacy: Zero-Cloud by Default" /></a>
   <a href="docs/OTA_DISTRIBUTION.md"><img src="https://img.shields.io/badge/OTA-Cloudflare%20R2%20%7C%20v2%2Fv3%20Lineage-orange.svg?style=for-the-badge&logo=cloudflare" alt="OTA Distribution" /></a>
   <a href="#-دعم-المطور-واستمرار-حصن-support-the-developer"><img src="https://img.shields.io/badge/Support-💖%20ادعم_تطوير_حصن-ff69b4.svg?style=for-the-badge&logo=githubsponsors" alt="دعم تطوير حصن" /></a>
 </p>
@@ -29,20 +32,43 @@
 
 ## 📑 فهرس المحتويات (Table of Contents)
 
-1. [نظرة عامة والرؤية الطبية والهندسية (Executive Vision)](#-نظرة-عامة-والرؤية-الطبية-والهندسية-executive-vision)
-2. [معرض الواجهات والتجربة الحية (Visual Product Showcase)](#-معرض-الواجهات-والتجربة-الحية-visual-product-showcase)
-3. [دعم المطور واستمرار حصن (Support the Developer)](#-دعم-المطور-واستمرار-حصن-support-the-developer)
-4. [المحدد الهندسي الصارم لحماية بيئة المطور (Core Developer Invariant)](#-المحدد-الهندسي-الصارم-لحماية-بيئة-المطور-core-developer-invariant)
-5. [المعمارية الهندسية الشاملة للنظام (High-Level System Topology)](#-المعمارية-الهندسية-الشاملة-للنظام-high-level-system-topology)
-6. [مصفوفة دروع الحماية السبعة (The 7 Modular Zero-Trust Shields)](#-مصفوفة-دروع-الحماية-السبعة-the-7-modular-zero-trust-shields)
-7. [خط أنابيب الرؤية العصبية المحلية (On-Device Edge AI Pipeline)](#-خط-أنابيب-الرؤية-العصبية-المحلية-on-device-edge-ai-pipeline)
-8. [محرك «وقفة» السلوكي لكسر تدفق الدوبامين (The Waqfa Behavioral Circuit Breaker)](#-محرك-وقفة-السلوكي-لكسر-تدفق-الدوبامين-the-waqfa-behavioral-circuit-breaker)
-9. [دليل التثبيت وتفعيل الصلاحية دون حذف الحسابات (Zero-Account-Loss Activation Guide)](#-دليل-التثبيت-وتفعيل-الصلاحية-دون-حذف-الحسابات-zero-account-loss-activation-guide)
-10. [المقاييس الهندسية وأجنحة الاختبار المؤتمتة (Verified Engineering Metrics)](#-المقاييس-الهندسية-وأجنحة-الاختبار-المؤتمتة-verified-engineering-metrics)
-11. [بوابة التوثيق المعماري الموسع (Documentation Portal)](#-بوابة-التوثيق-المعماري-الموسع-documentation-portal)
-12. [البناء والتطوير المحلي وبوابة الأمان (Local Build, CI/CD & Security)](#-البناء-والتطوير-المحلي-وبوابة-الأمان-local-build-cicd--security)
-13. [المساهمة والمسؤولية الأمنية (Contributing & Security)](#-المساهمة-والمسؤولية-الأمنية-contributing--security)
-14. [الترخيص والملكية الفكرية (License & Attribution)](#-الترخيص-والملكية-الفكرية-license--attribution)
+1. [مصفوفة القدرات الكاملة (نظرة شاملة)](#-مصفوفة-القدرات-الكاملة-نظرة-شاملة)
+2. [نظرة عامة والرؤية الطبية والهندسية (Executive Vision)](#-نظرة-عامة-والرؤية-الطبية-والهندسية-executive-vision)
+3. [معرض الواجهات والتجربة الحية (Visual Product Showcase)](#-معرض-الواجهات-والتجربة-الحية-visual-product-showcase)
+4. [دعم المطور واستمرار حصن (Support the Developer)](#-دعم-المطور-واستمرار-حصن-support-the-developer)
+5. [المحدد الهندسي الصارم لحماية بيئة المطور (Core Developer Invariant)](#-المحدد-الهندسي-الصارم-لحماية-بيئة-المطور-core-developer-invariant)
+6. [المعمارية الهندسية الشاملة للنظام (High-Level System Topology)](#-المعمارية-الهندسية-الشاملة-للنظام-high-level-system-topology)
+7. [منظومة دروع النواة الستة + طبقة الدفاع السلوكي](#-منظومة-دروع-النواة-الستة--طبقة-الدفاع-السلوكي)
+8. [خط أنابيب الرؤية العصبية المحلية (On-Device Vision AI Pipeline)](#-خط-أنابيب-الرؤية-العصبية-المحلية-on-device-vision-ai-pipeline)
+9. [محرك «وقفة» السلوكي لكسر تدفق الدوبامين (The Waqfa Behavioral Circuit Breaker)](#-محرك-وقفة-السلوكي-لكسر-تدفق-الدوبامين-the-waqfa-behavioral-circuit-breaker)
+10. [دليل التثبيت وتفعيل الصلاحية دون حذف الحسابات (Zero-Account-Loss Activation Guide)](#-دليل-التثبيت-وتفعيل-الصلاحية-دون-حذف-الحسابات-zero-account-loss-activation-guide)
+11. [المقاييس الهندسية وأجنحة الاختبار المؤتمتة (Verified Engineering Metrics)](#-المقاييس-الهندسية-وأجنحة-الاختبار-المؤتمتة-verified-engineering-metrics)
+12. [بوابة التوثيق المعماري الموسع (Documentation Portal)](#-بوابة-التوثيق-المعماري-الموسع-documentation-portal)
+13. [البناء والتطوير المحلي وبوابة الأمان (Local Build, CI/CD & Security)](#-البناء-والتطوير-المحلي-وبوابة-الأمان-local-build-cicd--security)
+14. [المساهمة والمسؤولية الأمنية (Contributing & Security)](#-المساهمة-والمسؤولية-الأمنية-contributing--security)
+15. [الترخيص والملكية الفكرية (License & Attribution)](#-الترخيص-والملكية-الفكرية-license--attribution)
+
+---
+
+## ⚡ مصفوفة القدرات الكاملة (نظرة شاملة)
+
+| النظام الفرعي | القدرات والآليات الهندسية | الكود والتوثيق |
+| :--- | :--- | :--- |
+| **1. مالك الجهاز وADB اللاسلكي** | ترقية لاسلكية دون حاسوب أو حذف حسابات (`AdbMdnsDiscovery`، و`SPAKE2` مدمج مع تصفير الذاكرة، وتجميد 3 طبقات، ومحقق من 7 خطوات)، إضافة للتهيئة عبر QR. | [`provisioning/`](app/src/main/java/com/drmohammed/antiporn/provisioning), [دليل DO](docs/device-owner-guide.md) |
+| **2. دروع النواة الستة والحارس** | `SystemTamperShield`, `DnsShield`, `VpnShield`, `CurfewShield`, `BrowserShield`, `AppSuspensionShield`، وخدمة `HisnDeviceAdminService` (`BIND_DEVICE_ADMIN`) و`DnsFastHealEngine` (1–3 مللي ثانية). | [`shields/`](app/src/main/java/com/drmohammed/antiporn/shields), [`watchdog/`](app/src/main/java/com/drmohammed/antiporn/watchdog) |
+| **3. محرك VPN وDNS الهجين** | قاعدة بيانات ثنائية `hisn_dns_filter.bin` (`MappedByteBuffer`, FNV-1a)، و30+ مسار DoH، وحقن `TCP RST` (RFC 9293) على منافذ `853/443/53`، وتبديل DoT/DoH ثلاثي المستويات، وSafeSearch. | [`core/network/`](app/src/main/java/com/drmohammed/antiporn/core/network), [`curfew/`](app/src/main/java/com/drmohammed/antiporn/curfew) |
+| **4. الرؤية الحاسوبية المحلية 100%** | نموذج `halalify_v2.tflite` (`YOLO26n-P2`, 2.85 MB) عبر LiteRT 1.4.0 GPU/XNNPACK، وتتبع `KltOpticalFlowTracker` (60 FPS)، والتقاط `takeScreenshotOfWindow` (أندرويد 14+)، و`FrameDifferencer` (0% CPU عند السكون). | [`ai/`](app/src/main/java/com/drmohammed/antiporn/ai), [مواصفة AI](docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md) |
+| **5. وضع الحصون (`Fortress`)** | إغلاق تركيز وطوارئ غير قابل للالتفاف بساعة مزدوجة (`elapsedRealtime` + `TrustedTime`) وتقاطع سياسات جبري (`EffectiveRestrictionResolver`). | [`fortress/`](app/src/main/java/com/drmohammed/antiporn/fortress) |
+| **6. قاطع الدائرة «وقفة» (`Waqfa`)** | بوابة نية ومؤقت قبل فتح التطبيقات المشتتة (`WaqfaGateActivity`) مع حدود جلسة وتبريد متصاعد. | [`waqfa/`](app/src/main/java/com/drmohammed/antiporn/waqfa) |
+| **7. درع الصفحات (`PageShield`)** | رصد وحظر مقاطع YouTube Shorts وFacebook Reels داخل التطبيقات مع منع مصيدة زر الرجوع. | [`pageshield/`](app/src/main/java/com/drmohammed/antiporn/pageshield) |
+| **8. درع الكلمات (`WordShield`)** | مطابقة Aho-Corasick بزمن $O(n)$ مع تطبيع التشكيل والحروف العربية وحماية Scunthorpe عبر أشرطة العناوين والتطبيقات دون أي تسجيل للنصوص. | [`wordshield/`](app/src/main/java/com/drmohammed/antiporn/wordshield) |
+| **9. مؤقت التطبيقات (`AppTimer`)** | حصص يومية مدفوعة بالأحداث عبر `TrustedTimeProvider` (SNTP + `ELAPSED_REALTIME_WAKEUP` + `BOOT_COUNT`) ومعالجة فجوات UsageStats. | [`apptimer/`](app/src/main/java/com/drmohammed/antiporn/apptimer) |
+| **10. قفل التثبيتات الجديدة والمتصفحات** | `PackageChangeHandler` يجمّد أي تطبيق جديد تلقائياً حتى الموافقة؛ و`BrowserShield` يقفل التصفح الخفي والـ DoH الداخلي في متصفحات Chromium. | [`appmanager/`](app/src/main/java/com/drmohammed/antiporn/appmanager), [سجل السياسات](docs/APP_POLICY_REGISTRY.md) |
+| **11. تخفي البنوك والاتصالات (`Banking`)** | `BankingCloakManager` يخفي طبقة الوصول/التغطية مؤقتاً لتطبيقات البنوك (InstaPay، الأهلي، الراجحي...) مع استعادة مزدوجة الآمان وتمرير التطبيقات الصفرية. | [`banking/`](app/src/main/java/com/drmohammed/antiporn/banking) |
+| **12. تحصين 7 واجهات مصنّعين (OEMs)** | استعادة Galaxy Store على Samsung One UI 8.5+ / Knox 3.13+ (`KspPolicySchemaMapper`)، وحل Xiaomi Dual Apps وMIUI، ومنع Private Space في أندرويد 15/16. | [`kb_do_oem_guide.md`](cloudflare/ai-assistant-worker/kb/kb_do_oem_guide.md), [`kb_loopholes_catalog.md`](cloudflare/ai-assistant-worker/kb/kb_loopholes_catalog.md) |
+| **13. المساءلة والمزامنة السحابية** | صفر سحابة افتراضياً (`is_cloud_sync_enabled = false`). اقتران اختياري بشريك مساءلة واحد، و`firestore.rules` (498 سطراً) بمهل 24/48 ساعة وFCM صامت. | [`accountability/`](app/src/main/java/com/drmohammed/antiporn/accountability), [`firestore.rules`](firestore.rules) |
+| **14. المساعد الذكي المدمج** | عامل Cloudflare عديم الحالة (`Gemini 2.5 Flash` + بديل، Zero-Log)، و4 طبقات حماية OWASP LLM، وتجاوز أزمات محلي، وقائمة بيضاء من 14 إجراء تنقل آمن. | [`assistant/`](app/src/main/java/com/drmohammed/antiporn/assistant), [`ai-assistant-worker`](cloudflare/ai-assistant-worker/README.md) |
+| **15. التحديثات الموقعة والتشخيص** | قنوات R2 + GitHub مع استئناف Range، والتحقق بـ SHA-256 وسلسلة توقيع `v2/v3`، وسجل `BlackBoxRecorder`، ورفع تقارير منقحة عبر `TelemetryRedactor`. | [`ota/`](app/src/main/java/com/drmohammed/antiporn/ota), [`telemetry/`](app/src/main/java/com/drmohammed/antiporn/telemetry) |
 
 ---
 
@@ -150,102 +176,108 @@
 
 ```mermaid
 graph TD
-    subgraph UI_Layer ["1. طبقة واجهة المستخدم (Presentation & UX Layer)"]
-        UI1["Material 3 & Edge-to-Edge Activities"]
-        UI2["Waqfa Mindful Gate Overlay (وقفة)"]
-        UI3["Self-Control & Accountability UI"]
-        UI4["ScreenBlurOverlayManager (Floating Blur Window)"]
+    subgraph UI_Layer ["1. طبقة واجهة المستخدم (92 ملفاً)"]
+        UI1["تبويبات التنقل الخمسة: الرئيسية، المساعد، الذاتي، الإشراف، الإعدادات"]
+        UI2["بوابة وقفة الذهنية وإغلاقات الحصون"]
+        UI3["ScreenBlurOverlayManager (TYPE_ACCESSIBILITY_OVERLAY)"]
     end
 
-    subgraph Domain_State ["2. طبقة المنطق وإدارة الحالة (Domain & State - MVVM/Koin)"]
-        VM["ViewModels & StateFlow Observables"]
-        DI["Koin Dependency Injection Engine"]
-        AP_REG["AppPolicyRegistry (Single Source of Truth)"]
-        TT["TrustedTime (Monotonic SNTP Engine)"]
+    subgraph Domain_State ["2. طبقة المنطق والسياسات (Koin 3.5.6)"]
+        VM["ViewModels & StateFlow & EffectiveRestrictionResolver"]
+        AP_REG["AppPolicyRegistry (SSOT 5-Tier) + PackageChangeHandler"]
+        BEH["WordShield · PageShield · AppTimer · BankingCloak"]
+        TT["TrustedTimeProvider (SNTP Quorum + ELAPSED_REALTIME + BOOT_COUNT)"]
     end
 
-    subgraph Defense_Shields ["3. منظومة الدروع السبعة (7 Modular Defense Shields)"]
-        S1["SystemTamperShield (Anti-SafeMode & MultiUser)"]
-        S2["AppSuspensionShield (Silent Freeze/Purge)"]
-        S3["DnsShield (DoT Enforced 1.1.1.3)"]
-        S4["VpnShield (Anti-Bypass System Lockdown)"]
-        S5["CurfewShield (Night Curfew & Nap Timer)"]
-        S6["AccessibilityShield (Self-Healing Enforcer)"]
-        S7["BrowserShield (SafeSearch & Anti-Incognito)"]
+    subgraph Defense_Shields ["3. دروع النواة الستة والشبكة الهجينة"]
+        S1["SystemTamperShield (منع الوضع الآمن، المساحة الخاصة، وتعدد المستخدمين)"]
+        S2["AppSuspensionShield (التجميد الصامت والقائمة السوداء)"]
+        S3["DnsShield + DnsFastHealEngine (تعافي DoT في 1–3ms)"]
+        S4["VpnShield + Local VPN (hisn_dns_filter.bin + TcpRstPacketBuilder)"]
+        S5["CurfewShield (جداول أيام الأسبوع/العطلة + الثقب الأسود)"]
+        S6["BrowserShield (سياسات Chromium، منع التصفح الخفي وDoH)"]
+        A11Y["HisnAccessibilityService (وضع الاستعداد OnDemandA11yController)"]
     end
 
-    subgraph Local_Edge_AI ["4. خط أنابيب الرؤية العصبية المحلية (Zero-Cloud Edge AI)"]
-        MP["MediaProjection Virtual Display"]
-        FD["FrameDifferencer (0% CPU Idle Skip)"]
-        MNET["MobileNetV4 Modesty (TFLite INT8)"]
-        NNET["NudeNet Anatomical (ONNX Runtime)"]
-        HLF["Halalify Context & Gender Verification"]
-        KLT["Lucas-Kanade KLT Optical Flow Tracker"]
+    subgraph Local_Edge_AI ["4. خط أنابيب الرؤية الحاسوبية المحلية 100% (صفر رفع سحابي)"]
+        CAP["Android 14+ takeScreenshotOfWindow / MediaProjection"]
+        FD["FrameDifferencer (تخطي الإطار الساكن 0% CPU)"]
+        HLF["Halalify v2 (halalify_v2.tflite / YOLO26n-P2 / LiteRT GPU+XNNPACK)"]
+        KLT["تتبع KLT الهرمي من 5 مستويات (60 FPS)"]
     end
 
-    subgraph OS_Kernel ["5. طبقة سيادة النظام (AOSP Device Owner & Linux Kernel)"]
-        DPM["DevicePolicyManager & SafeDpmGateway"]
-        ADB_G["USB Debugging Preservation Invariant"]
-        ROOM["Room SQLite 2.7.0 (Local Persistence)"]
-        OTA["Cloudflare R2 OTA + v2/v3 Lineage Rotation"]
+    subgraph OS_Kernel ["5. طبقة مالك الجهاز والتخزين المحلي"]
+        DPM["DevicePolicyManager عبر SafeDpmGateway + HisnDeviceAdminService"]
+        ADB_G["محدد الحفاظ الدائم على تصحيح أخطاء USB (ADB)"]
+        ROOM["Room 2.7.0 WAL (مخطط v9، 10 كيانات) + BlackBoxRecorder"]
+    end
+
+    subgraph OptIn_Cloud ["6. الطبقة السحابية والحافة الاختيارية (صفر سحابة افتراضياً)"]
+        FS["Firebase Firestore (قواعد 498 سطراً) + FCM صامت"]
+        AIW["Cloudflare AI Assistant Worker (Zero-Log + OWASP Guardrails)"]
+        TEL["Cloudflare Telemetry Worker (تقارير منقحة على R2)"]
+        R2["Cloudflare R2 OTA (تدوير مفاتيح v2/v3 Lineage)"]
     end
 
     UI1 --> VM
     VM --> AP_REG
-    VM --> DI
+    VM --> BEH
     AP_REG --> Defense_Shields
     Defense_Shields --> DPM
     DPM --> ADB_G
-    MP --> FD
-    FD --> MNET
-    MNET --> NNET
-    NNET --> HLF
+    CAP --> FD
+    FD --> HLF
     HLF --> KLT
-    KLT --> UI4
+    KLT --> UI3
     DPM --> ROOM
-    OTA --> DPM
+    R2 --> DPM
+    VM -. "اختياري فقط" .-> FS
+    UI1 -. "اختياري فقط" .-> AIW
+    ROOM -. "منقح اختيارياً" .-> TEL
 ```
 
 ---
 
-## 🛡️ مصفوفة دروع الحماية السبعة (The 7 Modular Zero-Trust Shields)
+## 🛡️ منظومة دروع النواة الستة + طبقة الدفاع السلوكي
 
-تتكامل منظومة الحماية عبر 7 دروع معيارية مستقلة يتم حقنها وإدارتها عبر [`AppPolicyRegistry`](docs/APP_POLICY_REGISTRY.md) وفق مبدأ المصدر الموحد للحقيقة:
+تُدار سياسات النظام مركزياً عبر [`AppPolicyRegistry`](docs/APP_POLICY_REGISTRY.md) وتُنفذ عبر 6 دروع نواة معيارية في [`shields/`](app/src/main/java/com/drmohammed/antiporn/shields):
 
 | الدرع الدفاعي | ناقل الحماية (Target Vector) | واجهات النظام الخام (AOSP Enforcement APIs) | آلية الصمود والتعافي (Resilience & Fail-safe) |
 | :--- | :--- | :--- | :--- |
-| **1. `SystemTamperShield`** | منع الالتفاف وتعطيل الحماية | `setSafeBootBlocked`, `DISALLOW_SAFE_BOOT`, `DISALLOW_ADD_USER`, `DISALLOW_FACTORY_RESET` | رصد محاولات العبث بالساعة والنظام وإعادة قفل الإعدادات فوراً. |
-| **2. `AppSuspensionShield`** | عزل وتجميد التطبيقات المحظورة | `setPackagesSuspended`, `PackageManager.setApplicationEnabledSetting` | مسح فوري وصامت للتطبيقات المحظورة قطعياً (تيك توك، برامج التعارف، متصفحات التصفح الخفي). |
-| **3. `DnsShield`** | تشفير وحجب النطاقات والمواقع | `setGlobalPrivateDnsModeSpecifiedHost`, `DISALLOW_CONFIG_PRIVATE_DNS` | فرض DoT بخوادم Cloudflare Family (`family.cloudflare-dns.com`) ومراقبة خلفية عبر `DnsWatchdogService`. |
-| **4. `VpnShield`** | منع كسر التصفية عبر تطبيقات VPN | `UserManager.DISALLOW_CONFIG_VPN` | إبطال عمل بروتوكولات وتطبيقات الـ VPN الخارجية على مستوى نواة أندرويد. |
-| **5. `CurfewShield`** | حظر التجوال الليلي وإدارة النوم | `CurfewBlackholeVpnService`, `CurfewEnforcer`, `NapController` | توجيه حركة المرور إلى ثقب أسود محلي مجدول من 20:30 إلى 07:00 (توقيت مكة) مع مؤقت قيلولة صارم. |
-| **6. `AccessibilityShield`** | استدامة صلاحيات إمكانية الوصول | `AccessibilitySelfActivator`, `TransientWindowEventFilter` | إعادة تفعيل خدمة إمكانية الوصول ذاتياً ومنع المستخدم من إيقافها برمجياً. |
-| **7. `BrowserShield`** | إلغاء التصفح الخفي وإجبار البحث الآمن | `AppPolicyRegistry`, `BrowserUrlSanitizer`, Chromium Managed Policies | فرض قيود المتصفحات عبر ملفات السياسات المؤسسية وحجب الروابط المشبوهة لحظياً. |
+| **1. `SystemTamperShield`** | منع العبث، المساحة الخاصة، تعدد المستخدمين، الوضع الآمن | `DISALLOW_SAFE_BOOT`, `DISALLOW_ADD_USER`, `DISALLOW_USER_SWITCH`, `DISALLOW_ADD_MANAGED_PROFILE`, `DISALLOW_ADD_PRIVATE_PROFILE`, `DISALLOW_FACTORY_RESET` | رصد محاولات العبث أو إنشاء ملفات تعريف وإعادة فرض القيود عبر `HisnDeviceAdminService` (`BIND_DEVICE_ADMIN`). |
+| **2. `AppSuspensionShield`** | عزل وتجميد التطبيقات المشتتة وأدوات التجاوز | `setPackagesSuspended`, `setApplicationHidden` | تجميد فوري وصامت للتطبيقات المحظورة قطعياً (Telegram وتفريعاته، Reddit، X، TikTok، Tor/Opera/Firefox، LADB/Termux) + قفل التثبيتات الجديدة. |
+| **3. `DnsShield`** | تشفير الـ DNS، منع DoH، وتعافي الانحراف | `setGlobalPrivateDnsModeSpecifiedHost`, `DISALLOW_CONFIG_PRIVATE_DNS` | فرض DoT (افتراضياً `family.cloudflare-dns.com`) مع `PrivateDnsDriftWatcher` و`DnsFastHealEngine` (**1–3 مللي ثانية**)، مدعوماً بـ Local VPN (`hisn_dns_filter.bin` + `TcpRstPacketBuilder`). |
+| **4. `VpnShield`** | منع كسر التصفية عبر تطبيقات VPN خارجية | `UserManager.DISALLOW_CONFIG_VPN` | قيد على مستوى نواة أندرويد يمنع أي تطبيق خارجي من إنشاء نفق `VpnService`. |
+| **5. `CurfewShield`** | حظر التجوال الليلي وجلسات التركيز | `CurfewVpnTunnelHandler`, تعليق `ALLOW_LIST` / `BLOCK_LIST` | جداول مرنة منفصلة لأيام الأسبوع وعطلة نهاية الأسبوع مع خيار الثقب الأسود، إضافةً لإغلاق الحصون (`Fortress`) ثنائي الساعة. |
+| **6. `BrowserShield`** | إلغاء التصفح الخفي، فرض البحث الآمن، تعطيل DoH الداخلي | `setApplicationRestrictions` لمتصفحات Chromium | يقفل `IncognitoModeAvailability = 1` و`ForceGoogleSafeSearch = true` و`BrowserGuestModeEnabled = false` و`BuiltInDnsClientEnabled = false` و`DnsOverHttpsMode = "off"`. |
+
+### محركات إمكانية الوصول والدفاع السلوكي المعيارية
+* **`OnDemandA11yController`:** بنية `Zero-Accessibility-When-Unused` في وضع الاستعداد مع استثناء صارم لحقول كلمات المرور.
+* **`WordShield` (`wordshield/`):** خوارزمية Aho-Corasick ثابتة بزمن $O(n)$ مع تطبيع التشكيل والحروف العربية وحماية Scunthorpe دون تسجيل أي نصوص.
+* **`PageShield` (`pageshield/`):** حظر مقاطع YouTube Shorts وFacebook Reels داخل التطبيقات مع حماية من مصيدة زر الرجوع.
+* **`Waqfa` و`AppTimer` و`Fortress`:** بوابات النية والمؤقت، والحصص اليومية (`TrustedTimeProvider`)، وإغلاقات التركيز غير القابلة للتجاوز.
+* **`BankingCloakManager` (`banking/`):** إخفاء مؤقت لطبقة الوصول والتغطية لتطبيقات البنوك المصرية والخليجية مع استعادة مزدوجة الأمان.
 
 ---
 
-## 🧠 خط أنابيب الرؤية العصبية المحلية (On-Device Edge AI Pipeline)
+## 🧠 خط أنابيب الرؤية العصبية المحلية (On-Device Vision AI Pipeline)
 
-يعتمد «حِصْن» على خط استدلال بصري متسلسل فائق الخفة والسرعة (Cascaded Inference Pipeline)، يعمل محلياً 100% لحماية خصوصية المستخدم المطلقة وتوفير طاقة البطارية:
+يعمل محرك الرؤية الحاسوبية محلياً بنسبة 100% دون رفع أي لقطة شاشة إلى السحابة:
 
 ```
-[MediaProjection Stream]
-         ↓
-[FrameDifferencer] ──(لا يوجد تغيير في الشاشة)──> تخطي المعالجة تماماً (0% CPU)
-         ↓ (رصد حركة جديدة)
-[Tier 1: MobileNetV4 Modesty (TFLite)] ──(محتوى آمن)──> الاستمرار الطبيعي
-         ↓ (رصد احتمال عدم احتشام > 0.40)
-[Tier 2: NudeNet Anatomical (ONNX Runtime)] ──(تحديد دقيق للأعضاء والأجزاء المكشوفة)
-         ↓
-[Tier 3: Halalify Context & Gender Verification]
-         ↓
-[Lucas-Kanade KLT Optical Flow Tracker] ──> تتبع مسار العناصر بمعدل 60fps واستهلاك < 2ms
-         ↓
-[ScreenBlurOverlayManager] ──> طبقة تعتيم فورية عائمة تغطي الشاشة بالكامل
+[Android 14+ takeScreenshotOfWindow / MediaProjection]
+                 ↓
+[FrameDifferencer (<0.2ms)] ──(لا يوجد تغيير في الشاشة)──> تخطي المعالجة تماماً (0% CPU)
+                 ↓ (رصد حركة أو تغيير)
+[Halalify v2 (halalify_v2.tflite — YOLO26n-P2, LiteRT 1.4.0 GPU/XNNPACK, Zero-GC)]
+                 ↓ (صناديق الكشف)
+[تتبع KLT الهرمي من 5 مستويات (KltOpticalFlowTracker — 60 FPS, ~1.2–1.8ms)]
+                 ↓
+[ScreenBlurOverlayManager] ──> طبقة تعتيم فورية عبر TYPE_ACCESSIBILITY_OVERLAY
 ```
 
-* **التتبع البصري فائق الخفة (`KltOpticalFlowTracker`):** بدلاً من استدعاء نماذج الذكاء الاصطناعي الثقيلة في كل إطار، يتم تشغيل النموذج مرة واحدة ثم تسليم الإحداثيات لخوارزمية الهرم البصري (Pyramidal Lucas-Kanade) لتتبع الحركة باستهلاك شبه معدوم للطاقة.
-* **سجل الاستثناءات الذكي (`AiExemptionRegistry`):** استثناء محمي للتطبيقات الموثوقة وبيئات التطوير البرمجي لتفادي الإنذارات الكاذبة أثناء العمل اليومي.
+* **التقاط خالٍ من التعتيم الذاتي:** يعتمد على `takeScreenshotOfWindow` في أندرويد 14+ (API 34+) حتى لا تحجب طبقة التعتيم الرصد، مع بديل `MediaProjection` للإصدارات الأقدم.
+* **النموذج المؤرشف (`NudeNet v3`):** تم أرشفة `nudenet_320.onnx` في [`features_archive/nudenet/`](features_archive/nudenet/RESTORE_GUIDE.md) مع دليل استعادة من 4 خطوات لتقليص حجم APK الإنتاج بنحو 37 MB. راجع [`LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md`](docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md) للاطلاع على اختبارات الأداء (51.2 FPS وانحراف ذاكرة 0.11 MB) وFMEA.
 
 ---
 
@@ -306,14 +338,7 @@ adb shell settings put secure user_setup_complete 1
 ```
 
 > [!NOTE]
-> إذا ظهرت رسالة خطأ الحسابات على بعض واجهات أندرويد 12+ بسبب الكاش، يتم تحديث كاش النظام عبر تشغيل أداة المشروع المرفقة:
-> ```cmd
-> adb push scripts/setup-state-helper.jar /data/local/tmp/
-> adb shell CLASSPATH=/data/local/tmp/setup-state-helper.jar app_process /system/bin SetupStateHelper 0
-> adb shell dpm set-device-owner com.drmohammed.antiporn/.AdminReceiver
-> adb shell settings put secure user_setup_complete 1
-> adb shell rm /data/local/tmp/setup-state-helper.jar
-> ```
+> على بعض واجهات أندرويد 12+ (مثل OneUI وHyperOS) حيث يحتفظ DPM بالحالة في الذاكرة المؤقتة، يقوم **مُرَقّي الـ ADB اللاسلكي المدمج داخل حِصْن (`AdbPromotionExecutor`)** بتضمين حزمة `SetupStateHelper` DEX تلقائياً مع التراجع الآمن إلى التجميد المؤقت ثلاثي الطبقات للحسابات—دون الحاجة لأي ملف `.jar` خارجي.
 
 #### لأجهزة أندرويد القديمة (Android 7 إلى 11):
 يتم تجميد خدمات الحسابات مؤقتاً لمدة ثانيتين ثم تعيين الصلاحية وإعادة تفعيلها:
@@ -351,29 +376,42 @@ adb shell pm enable com.google.android.gms
 
 | المقياس الهندسي (Engineering Metric) | القيمة الحالية المؤكدة | التفاصيل البرمجية والملاحظات |
 | :--- | :---: | :--- |
-| **إجمالي أجنحة الاختبار (Test Suites)** | **42 حزمة اختبار مستقلة** | تغطي كافة الطبقات: الدروع، الذكاء الاصطناعي، الشبكة، الترحيل، والـ UI. |
-| **إجمالي الاختبارات المؤتمتة (Unit Tests)** | **321 اختباراً فردياً** | **نجاح بنسبة 100% (0 failures, 0 errors, 0 skipped)**. |
-| **أسطر كود Kotlin الفعلي (Main)** | **38,281 سطر برمجي** | كود إنتاجي نقي موزع على 196 ملفاً برمجياً. |
-| **أسطر كود أجنحة الاختبار (Tests)** | **5,929 سطر برمجي** | اختبارات سلوكية وحسابية جدارية لضمان ثبات النظام وعدم الانهيار. |
-| **إجمالي أسطر كوتلن في المشروع** | **44,210 سطر برمجي** | تلتزم بقواعد Clean Code ومبادئ SOLID و DRY. |
-| **إصدار بيئة أندرويد المستهدفة** | **Android 16 (API 36)** | متوافق تراجعياً حتى Android 7.0 (API 24 - Nougat). |
-| **محرك قاعدة البيانات المحلية** | **Jetpack Room 2.7.0** | مع 11 اختبار ترحيل آلي للمخططات (`RoomMigrationTest`). |
-| **محقن التبعيات (Dependency Injection)** | **Koin 3.5.6** | هيكلية معيارية تفصل مجالات النظام بالكامل. |
+| **إصدار المرجع الموثق** | **`v1.99.6` (`versionCode = 60`)** | ملف بيان الإصدار المستقر ([`version.json`](version.json)). |
+| **أسطر كود الإنتاج (Main)** | **115,208 سطراً برمجياً** | موزع على **465** ملفاً (`26` حزمة أندرويد + `spake2` المدمجة). |
+| **أجنحة الاختبار المؤتمتة** | **163 جناحاً + جناح instrumented** | **1,455** اختبار `@Test` (**46,275** سطر اختبار) تغطي الدروع، AI، الشبكة، والترحيل. |
+| **إجمالي أسطر Kotlin/Java** | **161,483 سطراً برمجياً** | تلتزم بدستور التطوير [`PROJECT_CONSTITUTION.md`](PROJECT_CONSTITUTION.md) (حظر `!!` وحد 400 سطر/ملف). |
+| **البنية السحابية والحافة** | **عاملا Cloudflare Workers + Firestore** | `ai-assistant-worker` و`telemetry-worker` وملف [`firestore.rules`](firestore.rules) (498 سطراً). |
+| **إصدار أندرويد المستهدف** | **Android 16 (API 36)** | متوافق تراجعياً حتى Android 7.0 (API 24 - Nougat). |
+| **المكتبات وبيئة التشغيل** | **Kotlin 2.4.10 / AGP 9.0.1 / KSP 2.2.0** | **Koin 3.5.6**، **Jetpack Room 2.7.0** (WAL, v9, 10 كيانات)، **LiteRT 1.4.0**، **WorkManager 2.9.1**. |
 
 ---
 
 ## 📚 بوابة التوثيق المعماري الموسع (Documentation Portal)
 
-يحتوي مجلد [`docs/`](docs/README.md) و [`scripts/`](scripts/README.md) على أدلة فنية تفصيلية متخصصة:
+يحتوي مجلد [`docs/`](docs/README.md) و[`ARCHITECTURE.md`](ARCHITECTURE.md) و[`llms.txt`](llms.txt) و[`scripts/`](scripts/README.md) على أدلة فنية متخصصة:
 
+* 🏗️ **[معمارية الأنظمة الشاملة (ARCHITECTURE.md)](ARCHITECTURE.md):**  
+  المرجع الإنجليزي الموحد لجميع الحزم الـ 26، الشبكة والـ VPN، الرؤية الحاسوبية، مصفوفة 7 واجهات OEM، وCloudflare/Firestore.
+* 🤖 **[فهرس الذكاء الاصطناعي السريع (llms.txt)](llms.txt):**  
+  ملخص هيكلي سريع للأنظمة الفرعية الـ 15+ والمقاييس الموثقة.
+* 🧠 **[مواصفة واختبارات الرؤية الحاسوبية (LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md)](docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md):**  
+  تفاصيل `halalify_v2.tflite` واختبار ضغط KLT بسرعة 51.2 FPS (انحراف 0.11 MB) وFMEA.
+* 🛡️ **[كتالوج الثغرات الـ 33 وإغلاقها (kb_loopholes_catalog.md)](cloudflare/ai-assistant-worker/kb/kb_loopholes_catalog.md):**  
+  توثيق دفاعي لـ 33 ثغرة تجاوز على أندرويد 10–16 وكيفية إغلاقها داخل حِصْن.
+* 📲 **[دليل Device Owner لـ 7 واجهات مصنّعين (kb_do_oem_guide.md)](cloudflare/ai-assistant-worker/kb/kb_do_oem_guide.md):**  
+  إعدادات البقاء نشطاً وتجاوز قيود البطارية لـ Samsung وXiaomi وOPPO/Realme وHuawei وVivo وTranssion وAOSP.
+* 🤖 **[عامل المساعد الذكي (cloudflare/ai-assistant-worker/README.md)](cloudflare/ai-assistant-worker/README.md):**  
+  عامل Cloudflare عديم الحالة (`Gemini 2.5 Flash` + بديل، Zero-Log) مع 4 طبقات حماية OWASP LLM.
+* 📜 **[دستور التطوير الهندسي (PROJECT_CONSTITUTION.md)](PROJECT_CONSTITUTION.md) و[اتفاقية المساهمة (CLA.md)](CLA.md):**  
+  القوانين الهندسية الملزمة (الحفاظ الدائم على ADB، حظر `!!`، عزل `SafeDpmGateway`).
 * 📱 **[المرجع الهندسي لتفعيل Device Owner دون حذف الحسابات (device-owner-guide.md)](docs/device-owner-guide.md):**  
-  تشريح عميق في كود أندرويد الخام (AOSP) لطرق التجاوز الخمس وتفعيل الصلاحية دون مسح بيانات الجهاز.
+  تشريح عميق في كود أندرويد الخام (AOSP) لطرق التفعيل الخمس دون مسح بيانات الجهاز.
 * 📘 **[دليل المعمارية الموحدة لسياسات التطبيقات (APP_POLICY_REGISTRY.md)](docs/APP_POLICY_REGISTRY.md):**  
-  شرح معمارية المصدر الموحد للحقيقة (SSOT)، ودليل إضافة أو استثناء التطبيقات بسطر برمجي واحد.
-* 🛡️ **[خارطة الطريق الجيلية ورؤية المشروع (GENERATIONAL_ANTIPORN_ROADMAP.md)](docs/GENERATIONAL_ANTIPORN_ROADMAP.md):**  
-  الوثيقة الفلسفية والاستراتيجية الكبرى: فسيولوجيا الإدمان، نمط قاطع الدائرة، والذكاء الاصطناعي على الجهاز.
+  شرح معمارية المصدر الموحد للحقيقة (SSOT) والهرم الأمني من 5 مستويات.
 * 📡 **[دليل التحديثات الهوائية وتدوير المفاتيح (OTA_DISTRIBUTION.md)](docs/OTA_DISTRIBUTION.md):**  
   شرح منظومة التوزيع المستقلة عبر Cloudflare R2 وتدوير مفاتيح APK Signature Scheme v2/v3 Lineage Rotation.
+* 🗺️ **[خارطة الطريق الجيلية ورؤية المشروع (GENERATIONAL_ANTIPORN_ROADMAP.md)](docs/GENERATIONAL_ANTIPORN_ROADMAP.md) `[رؤية مؤرشفة]`:**  
+  الوثيقة الفلسفية والاستراتيجية التأسيسية الأولى للمشروع.
 * 🛠️ **[أدوات وأدلة الأتمتة المساعدة والنشر (scripts/README.md)](scripts/README.md):**  
   دليل سكربتات PowerShell للبناء التلقائي، النسخ الاحتياطي، توليد حمولات الـ QR، والنشر الفوري.
 * 📸 **[معرض لقطات الشاشة وفهرس الواجهات (art/screenshots/README.md)](art/screenshots/README.md):**  
@@ -386,8 +424,8 @@ adb shell pm enable com.google.android.gms
 ### استنساخ المستودع والبناء الفوري (Zero-Setup Clone)
 1. استنسخ المستودع:
    ```bash
-   git clone https://github.com/dr-mohammed-hamed/antiporn.git
-   cd antiporn
+   git clone https://github.com/dr-mohammed-hamed/hisn-nofap.git
+   cd hisn-nofap
    ```
 2. **ملف Firebase التجريبي التلقائي:**  
    تم تجهيز بيئة البناء بحيث تقوم تلقائياً بإنشاء ملف `app/google-services.json` تجريبي وهمي صالح فور تشغيل مهام Gradle إذا لم يكن الملف موجوداً، مما يتيح تجميع وبناء المشروع وتشغيل كافة الاختبارات بنقرة واحدة دون الحاجة لأي إعدادات يدوية مسبقة.

@@ -1,4 +1,8 @@
 # 🛡️ الحصن الرقمي للأمة: خارطة الطريق الهندسية لمشروع مكافحة الإباحية الجيلي
+
+> [!NOTE]
+> **Historical Architecture Vision (Archived Reference):** This document captures the early generational design philosophy behind Hisn. Many capabilities described below as "future phases" (including 100% On-Device Vision AI with KLT tracking, Waqfa, Fortress, PageShield, WordShield, and Accountability) are **already shipped in production (`v1.99.6`)**. For the current production architecture and live invariants—including the **immutable rule that `DISALLOW_DEBUGGING_FEATURES` is NEVER applied**—see [`ARCHITECTURE.md`](../ARCHITECTURE.md), [`PROJECT_CONSTITUTION.md`](../PROJECT_CONSTITUTION.md), and [`LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md`](LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md).
+
 ## (The Generational Anti-Porn Stack & Strategic Roadmap)
 
 > **وثيقة معمارية ورؤية استراتيجية بعيدة المدى**  

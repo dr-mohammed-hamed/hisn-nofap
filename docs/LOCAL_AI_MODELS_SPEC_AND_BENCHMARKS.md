@@ -6,7 +6,7 @@
 ### بطاقة تعريف الوثيقة (Document Metadata)
 * **المشروع:** منظومة «حِصْن» للحماية الميدانية (Hisn Project — AntiPorn Core Engine)
 * **المجال الهندسي:** الذكاء الاصطناعي على الحافة، الرؤية الحاسوبية المدمجة، معالجة الإشارات المرئية (Edge AI, Embedded Computer Vision, Real-Time Video Signal Processing)
-* **البيئة التشغيلية:** Android OS (AOSP API 24–35 / Android 7.0–15)
+* **البيئة التشغيلية:** Android OS (AOSP API 24–36 / Android 7.0–16)
 * **محركات الاستدلال:** Google LiteRT (TFLite Runtime 2.16+), ONNX Runtime Mobile (v1.17+ with XNNPACK & NNAPI Execution Providers)
 * **التصنيف:** مواصفة هندسية إنتاجية وتقييم أداء مخبري (Production Architecture Specification & Empirical Benchmark Whitepaper)
 
@@ -160,7 +160,7 @@ y_{\max} &= cy_i + \frac{h_i}{2} = (\text{raw3}_i \times 0.5) + \text{raw1}_i
 ## 3. المواصفة الرياضية والتنفيذية لنموذج `NudeNet v3` (Explicit Content Detector)
 
 ### أ) المواصفات التقنية
-* **المسار الثنائي:** `app/src/main/assets/nudenet_320.onnx` (المصدر: `development/320n.onnx`)
+* **المسار الثنائي:** `features_archive/nudenet/nudenet_320.onnx` *(مؤرشف خارج APK الإنتاج لتقليص الحجم بنحو 37 MB مع دليل استعادة [`RESTORE_GUIDE.md`](../features_archive/nudenet/RESTORE_GUIDE.md)، المصدر الأصلي: `development/320n.onnx`)*
 * **الحجم الثنائي:** `12,150,158 بايت` ($11.587\text{ MiB}$)
 * **المعمارية الأساسية:** YOLOv8 Nano مصمم ومخصص للرصد التشريحي متعدد الفئات
 * **محرك الاستدلال:** ONNX Runtime Mobile v1.17+

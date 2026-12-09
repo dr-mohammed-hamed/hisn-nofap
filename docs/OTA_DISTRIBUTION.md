@@ -40,8 +40,9 @@ release.keystore.password=YourSecurePassword
 ### الخطوة 2: النشر التلقائي عبر السكربتات
 عند تشغيل السكربت:
 ```powershell
-.\scripts\publish_new_release.ps1 -NewVersionCode 19 -NewVersionName "1.80" -ReleaseNotes "تحسينات عامة"
+.\scripts\publish_new_release.ps1 -NewVersionCode 60 -NewVersionName "1.99.6" -ReleaseNotes "إصدار 1.99.6: تحسين استقرار OTA وVPN وتجاوز Knox ودعم LiteRT GPU"
 ```
+*(يُحدّث السكربت تلقائياً حقول `version.json` مثل `versionCode: 60`، `versionName: "1.99.6"`، `sha256ApkHash`، و`sha256CertificateChecksum`.)*
 سيقوم السكربت تلقائياً بـ:
 1. بناء الـ APK وإعادة توقيعه عبر مفتاح التدوير.
 2. تحديث `version.json` محلياً وحقن الرابط الفعلي من `local.properties` أثناء الرفع إلى R2.

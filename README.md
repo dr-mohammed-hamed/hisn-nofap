@@ -2,6 +2,8 @@
 
 <p align="center">
   <a href="README.ar.md"><strong>🇸🇦 اقرأ التوثيق الكامل باللغة العربية (Read in Arabic)</strong></a>
+  <br />
+  <a href="ARCHITECTURE.md"><strong>🏗️ Full Systems Architecture</strong></a> · <a href="llms.txt"><strong>🤖 AI / LLM Index (llms.txt)</strong></a>
 </p>
 
 <p align="center">
@@ -11,37 +13,61 @@
 <p align="center">
   <strong>Advanced Self-Control & Zero-Trust Digital Defense Stack for Android</strong>
   <br />
-  <em>On-Device Edge AI Vision + Kernel-Level Device Owner Enforcement + Zero-Account-Loss Provisioning</em>
+  <em>On-Device Vision AI (LiteRT + KLT) + Kernel-Level Device Owner Enforcement + Zero-Cloud by Default</em>
 </p>
 
 <p align="center">
+  <a href="version.json"><img src="https://img.shields.io/badge/Version-v1.99.6%20(Build%2060)-0D9488.svg?style=for-the-badge" alt="Version: v1.99.6" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue.svg?style=for-the-badge&logo=gnu" alt="License: GPL-3.0" /></a>
-  <a href="https://developer.android.com/about/versions/16"><img src="https://img.shields.io/badge/Platform-Android%207.0%20to%2016%20(API%2024--36)-brightgreen.svg?style=for-the-badge&logo=android" alt="Platform: Android" /></a>
-  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.2%20(KSP%202.0)-7F52FF.svg?style=for-the-badge&logo=kotlin" alt="Kotlin" /></a>
-  <a href="app/src/test/java"><img src="https://img.shields.io/badge/Tests-319%20Passing%20(42%20Suites)-success.svg?style=for-the-badge&logo=testinglibrary" alt="Automated Tests" /></a>
-  <a href="docs/APP_POLICY_REGISTRY.md"><img src="https://img.shields.io/badge/Security-Zero--Trust%20DO-red.svg?style=for-the-badge&logo=securityscorecard" alt="Security: Zero-Trust DO" /></a>
-  <a href="docs/GENERATIONAL_ANTIPORN_ROADMAP.md"><img src="https://img.shields.io/badge/AI-100%25%20On--Device%20(Zero--Cloud)-purple.svg?style=for-the-badge&logo=tensorflow" alt="Edge AI" /></a>
+  <a href="https://developer.android.com/about/versions/16"><img src="https://img.shields.io/badge/Platform-Android%207.0--16%20(API%2024--36)-brightgreen.svg?style=for-the-badge&logo=android" alt="Platform: Android" /></a>
+  <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.4.10%20(KSP%202.2)-7F52FF.svg?style=for-the-badge&logo=kotlin" alt="Kotlin" /></a>
+  <a href="app/src/test/java"><img src="https://img.shields.io/badge/Tests-1%2C455%20Passing%20(163%20Suites)-success.svg?style=for-the-badge&logo=testinglibrary" alt="Automated Tests" /></a>
+  <a href="docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md"><img src="https://img.shields.io/badge/Vision%20AI-100%25%20On--Device%20(LiteRT%20%2B%20KLT)-purple.svg?style=for-the-badge&logo=tensorflow" alt="Vision AI" /></a>
+  <a href="ARCHITECTURE.md"><img src="https://img.shields.io/badge/Privacy-Zero--Cloud%20by%20Default-0284C7.svg?style=for-the-badge&logo=securityscorecard" alt="Privacy: Zero-Cloud by Default" /></a>
   <a href="docs/OTA_DISTRIBUTION.md"><img src="https://img.shields.io/badge/OTA-Cloudflare%20R2%20%7C%20v2%2Fv3%20Lineage-orange.svg?style=for-the-badge&logo=cloudflare" alt="OTA Distribution" /></a>
-  <a href="#-دعم-المطور-واستمرار-حصن--support-the-developer"><img src="https://img.shields.io/badge/Support-💖%20Support_Hisn-ff69b4.svg?style=for-the-badge&logo=githubsponsors" alt="Support Hisn Development" /></a>
+  <a href="#-support-the-developer"><img src="https://img.shields.io/badge/Support-💖%20Support_Hisn-ff69b4.svg?style=for-the-badge&logo=githubsponsors" alt="Support Hisn Development" /></a>
 </p>
 
 ---
 
 ## 📑 Table of Contents
 
-1. [Executive Vision & Medical-Engineering Paradigm](#-executive-vision--medical-engineering-paradigm)
-2. [Visual Product Showcase](#-visual-product-showcase)
-3. [دعم المطور واستمرار حصن (Support the Developer)](#-دعم-المطور-واستمرار-حصن--support-the-developer)
+1. [Full Capability Matrix (At a Glance)](#-full-capability-matrix-at-a-glance)
+2. [Executive Vision & Medical-Engineering Paradigm](#-executive-vision--medical-engineering-paradigm)
+3. [Visual Product Showcase](#-visual-product-showcase)
 4. [Core Developer Invariant: Permanent ADB Preservation](#-core-developer-invariant-permanent-adb-preservation)
 5. [High-Level System Topology & Architecture](#-high-level-system-topology--architecture)
-6. [The 7 Modular Zero-Trust Shields Matrix](#-the-7-modular-zero-trust-shields-matrix)
-7. [On-Device Cascaded Edge AI & Neural Vision Pipeline](#-on-device-cascaded-edge-ai--neural-vision-pipeline)
+6. [The 6 Modular Kernel Shields + Behavioral Defense Layer](#-the-6-modular-kernel-shields--behavioral-defense-layer)
+7. [On-Device Vision AI & Neural Tracking Pipeline](#-on-device-vision-ai--neural-tracking-pipeline)
 8. [The "Waqfa" Behavioral Circuit Breaker](#-the-waqfa-behavioral-circuit-breaker)
 9. [Zero-Account-Loss Activation & Provisioning Guide](#-zero-account-loss-activation--provisioning-guide)
 10. [Verified Engineering Metrics & Test Suites](#-verified-engineering-metrics--test-suites)
 11. [Architectural Documentation Portal](#-architectural-documentation-portal)
 12. [Local Build, CI/CD Pipeline & Zero-Leak Gate](#-local-build-cicd-pipeline--zero-leak-gate)
-13. [Contributing, Responsible Disclosure & License](#-contributing-responsible-disclosure--license)
+13. [Support the Developer](#-support-the-developer)
+14. [Contributing, Responsible Disclosure & License](#-contributing-responsible-disclosure--license)
+
+---
+
+## ⚡ Full Capability Matrix (At a Glance)
+
+| Subsystem | Key Capabilities & Mechanisms | Code & Deep Docs |
+| :--- | :--- | :--- |
+| **1. Device Owner & Wireless ADB** | PC-less, zero-account-loss Wireless ADB promotion (`AdbMdnsDiscovery`, in-tree `SPAKE2` with memory zeroization, 3-layer account freeze, 7-step verifier), plus Enterprise QR/OOBE. | [`provisioning/`](app/src/main/java/com/drmohammed/antiporn/provisioning), [DO Guide](docs/device-owner-guide.md) |
+| **2. 6 Kernel Shields & Watchdog** | `SystemTamperShield`, `DnsShield`, `VpnShield`, `CurfewShield`, `BrowserShield`, `AppSuspensionShield`, `HisnDeviceAdminService` (`BIND_DEVICE_ADMIN`), and `DnsFastHealEngine` (1–3ms). | [`shields/`](app/src/main/java/com/drmohammed/antiporn/shields), [`watchdog/`](app/src/main/java/com/drmohammed/antiporn/watchdog) |
+| **3. Hybrid Zero-Alloc VPN & DNS** | Memory-mapped `hisn_dns_filter.bin` (`MappedByteBuffer`, 64-bit FNV-1a), 30+ DoH sinkholes, RFC 9293 `TCP RST` on ports `853/443/53`, 3-tier DoT/DoH failover, SafeSearch & YouTube Restricted. | [`core/network/`](app/src/main/java/com/drmohammed/antiporn/core/network), [`curfew/`](app/src/main/java/com/drmohammed/antiporn/curfew) |
+| **4. 100% On-Device Vision AI** | `halalify_v2.tflite` (`YOLO26n-P2`, 2.85 MB) via LiteRT 1.4.0 GPU/XNNPACK (Zero-GC), 5-level `KltOpticalFlowTracker` (60 FPS), Android 14+ `takeScreenshotOfWindow`, `FrameDifferencer` (0% static CPU). | [`ai/`](app/src/main/java/com/drmohammed/antiporn/ai), [AI Spec](docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md) |
+| **5. Fortress Mode** | Non-bypassable emergency & custom focus lockdowns with dual-clock (`elapsedRealtime` + `TrustedTime`) tamper resistance and set-algebra policy intersection (`EffectiveRestrictionResolver`). | [`fortress/`](app/src/main/java/com/drmohammed/antiporn/fortress) |
+| **6. Waqfa Circuit Breaker** | Mindful intent-and-timer gate before opening distracting apps (`WaqfaGateActivity`, timed session limits, escalating cooldowns). | [`waqfa/`](app/src/main/java/com/drmohammed/antiporn/waqfa) |
+| **7. PageShield** | In-app detection and blocking of addictive short-form feeds (YouTube Shorts & Facebook Reels) with backstack-trap protection. | [`pageshield/`](app/src/main/java/com/drmohammed/antiporn/pageshield) |
+| **8. WordShield** | $O(n)$ immutable Aho-Corasick matcher with Arabic diacritic/letter normalization and Scunthorpe protection across browser URL bars and chosen apps; zero text logging. | [`wordshield/`](app/src/main/java/com/drmohammed/antiporn/wordshield) |
+| **9. AppTimer** | Event-driven daily app quotas with `TrustedTimeProvider` (SNTP quorum + `ELAPSED_REALTIME_WAKEUP` + `BOOT_COUNT`) and UsageStats gap healing. | [`apptimer/`](app/src/main/java/com/drmohammed/antiporn/apptimer) |
+| **10. Zero-Trust New-Install & Browsers** | `PackageChangeHandler` freezes newly installed APKs until approved; `BrowserShield` locks Incognito, SafeSearch, and built-in DoH across Chromium browsers. | [`appmanager/`](app/src/main/java/com/drmohammed/antiporn/appmanager), [Policy Registry](docs/APP_POLICY_REGISTRY.md) |
+| **11. Safe Banking & Telecom Bypass** | `BankingCloakManager` temporarily cloaks A11y/overlays for Egyptian/GCC banking apps (InstaPay, NBE, CIB, etc.) with dual fail-safe restore + zero-rated carrier VPN bypass. | [`banking/`](app/src/main/java/com/drmohammed/antiporn/banking) |
+| **12. 7-OEM Hardening** | Samsung One UI 8.5+ / Knox 3.13+ Galaxy Store restoration (`KspPolicySchemaMapper`), Xiaomi Dual Apps & MIUI process-killer resilience, Android 15/16 Private Space block. | [`kb_do_oem_guide.md`](cloudflare/ai-assistant-worker/kb/kb_do_oem_guide.md), [`kb_loopholes_catalog.md`](cloudflare/ai-assistant-worker/kb/kb_loopholes_catalog.md) |
+| **13. Accountability & Cloud Sync** | Zero-Cloud by Default (`is_cloud_sync_enabled = false`). Opt-in single-guardian lock, 498-line `firestore.rules` (24h/48h server cooldowns), remote teardown/unlock, silent FCM. | [`accountability/`](app/src/main/java/com/drmohammed/antiporn/accountability), [`firestore.rules`](firestore.rules) |
+| **14. In-App AI Assistant** | Stateless Cloudflare Worker (`Gemini 2.5 Flash` + failover, Zero-Log), 4-layer OWASP LLM guardrails, offline crisis override, 14-action Zero-Agency whitelist. | [`assistant/`](app/src/main/java/com/drmohammed/antiporn/assistant), [`ai-assistant-worker`](cloudflare/ai-assistant-worker/README.md) |
+| **15. Signed OTA & Diagnostics** | Dual-channel R2 + GitHub OTA with HTTP Range resume, SHA-256 + `v2/v3` signing lineage, Room WAL `BlackBoxRecorder`, opt-in `TelemetryRedactor`. | [`ota/`](app/src/main/java/com/drmohammed/antiporn/ota), [`telemetry/`](app/src/main/java/com/drmohammed/antiporn/telemetry) |
 
 ---
 
@@ -91,57 +117,6 @@ Developed by **Dr. Mohammed Hamed** (physician and systems engineer), this proje
 
 ---
 
-## 💖 دعم المطور واستمرار حصن | Support the Developer
-
-<div dir="rtl">
-
-> ### 🌿 قال رسول الله ﷺ: «مَنْ صَنَعَ إِلَيْكُمْ مَعْرُوفاً فَكَافِئُوهُ، فَإِنْ لَمْ تَجِدُوا مَا تُكَافِئُونَهُ فَادْعُوا لَهُ»
-> 
-> بُني تطبيق **«حِصْن»** بجهدٍ فرديّ خالص، ليكون خلاصةَ سنواتٍ من الدراسة الطبية والتجربة العملية الواقعية في مواجهة الإدمان الرقمي، تُوّجت بعملٍ برمجيّ متواصل لإخراجه للناس **مجاناً بنسبة 100% وبلا أي إعلانات أو اشتراكات مدفوعة**، عوناً لكل من يسعى لحفظ وقته وقلبه وأسرته من مخاطر الإباحية والإدمان الرقمي.
-> 
-> **استمرار هذا التطبيق قوياً ومتجدداً يتطلب وقتاً ونفقةً تشغيلية مستمرة** (استضافة خوادم التحديثات الهوائية السحابية عبر Cloudflare R2، وعتاد فحص وتدريب نماذج الذكاء الاصطناعي على الجهاز، وساعات البحث والتطوير المتواصلة).
-> 
-> **إن وجدت في «حِصْن» أثراً حقيقياً في حياتك، وأردت أن تشكر الله على هذه النعمة وتُكافئ مطور التطبيق على جهده، فدعمك المادي الاختياري هو رسالة تقدير عملية تُعينني على الاستمرار في تطويره وإبقائه مجانياً للجميع. وإن لم يتيسر لك ذلك اليوم، فدعوةٌ صادقةٌ بظهر الغيب ومشاركة التطبيق مع من يحتاجه هما أثمنُ مكافأة.**
->
-> **توضيح شفاف:** «حِصْن» مشروع برمجي مفتوح المصدر يطوّره ويديره مطوّر فردي بصفة شخصية، وليس جمعية خيرية أو مؤسسة أهلية أو صندوق تبرعات أو وقفاً رسمياً. أي تحويل مالي هو **مكافأة تقديرية ودعم شخصي اختياري مباشر للمطوّر** مقابل جهده ولتغطية تكاليف التشغيل والتطوير، ولا يؤثر بأي شكل على مجانية التطبيق الكاملة للجميع.
-
-</div>
-
-> **English Overview:**  
-> **«Hisn»** was built by an independent developer—the culmination of years of medical study and real-world experience overcoming digital addiction, brought to life through continuous software engineering to remain **100% free, open-source, and ad-free** for everyone seeking focus, self-discipline, and protection from digital addiction. Keeping the app actively maintained—covering Cloudflare R2 OTA hosting, on-device AI development hardware, and continuous engineering work—requires ongoing time and expenses. If Hisn has made a real difference in your life and you wish to thank God for that benefit and appreciate the developer's work, your voluntary financial support directly helps keep this project alive and free for all.
->
-> **Transparency Note:** Hisn is an independent open-source software project maintained by an individual developer—not a registered charity, NGO, fundraising campaign, or official endowment (Waqf). Any financial contribution is a **voluntary personal tip/sponsorship directly to the developer** to appreciate his work and help cover development and hosting costs.
-
-<div align="center">
-
-<a href="https://paypal.me/mh22887565" target="_blank">
-  <img src="https://img.shields.io/badge/PayPal-Sponsor_Hisn-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="PayPal Developer Support" />
-</a>
-&nbsp;&nbsp;
-<a href="https://ko-fi.com/dr_mohammed_hamed" target="_blank">
-  <img src="https://img.shields.io/badge/Ko--fi-Support_Hisn-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Ko-fi Developer Support" />
-</a>
-&nbsp;&nbsp;
-<a href="https://ipn.eg/S/mh22887565/instapay/4zd31u" target="_blank">
-  <img src="https://img.shields.io/badge/InstaPay-Egypt_Direct-0A6C74?style=for-the-badge&logo=cashapp&logoColor=white" alt="InstaPay Developer Support" />
-</a>
-
-</div>
-
-<br/>
-
-<div dir="rtl">
-
-| قنوات دعم المطور | آلية التحويل والوصول |
-| :--- | :--- |
-| **🌐 عبر منصة PayPal (الخليج وكافة الدول)** | 🔗 **[paypal.me/mh22887565](https://paypal.me/mh22887565)** — دعم شخصي اختياري ببطاقات الائتمان والحسابات البنكية الدولية |
-| **☕ عبر منصة Ko-fi (دولي)** | 🔗 **[ko-fi.com/dr_mohammed_hamed](https://ko-fi.com/dr_mohammed_hamed)** — دعم لمرة واحدة أو رعاية شهرية اختيارية للتطوير |
-| **🇪🇬 عبر تطبيق InstaPay (داخل مصر)** | 🔗 **[رابط التحويل الفوري المباشر (ipn.eg)](https://ipn.eg/S/mh22887565/instapay/4zd31u)** — أو عنوان الدفع اللحظي: `mh22887565` *(يفضل ترك ملاحظة التحويل فارغة أو كتابة: دعم تطوير تطبيق)* |
-
-</div>
-
----
-
 ## 📌 Core Developer Invariant: Permanent ADB Preservation
 
 > [!IMPORTANT]
@@ -160,102 +135,108 @@ Hisn follows Clean Architecture with strict modular boundaries between Presentat
 
 ```mermaid
 graph TD
-    subgraph UI_Layer ["1. Presentation & UX Layer"]
-        UI1["Material 3 & Edge-to-Edge Activities"]
-        UI2["Waqfa Mindful Gate Overlay (وقفة)"]
-        UI3["Self-Control & Accountability UI"]
-        UI4["ScreenBlurOverlayManager (Floating System Window)"]
+    subgraph UI_Layer ["1. Presentation & UX Layer (92 Files)"]
+        UI1["5-Tab Navigation: Home, AI Assistant, Self-Control, Accountability, Settings"]
+        UI2["Waqfa Mindful Gate & Fortress Lockdowns"]
+        UI3["ScreenBlurOverlayManager (TYPE_ACCESSIBILITY_OVERLAY)"]
     end
 
-    subgraph Domain_State ["2. Domain & State Layer (MVVM & Koin DI)"]
-        VM["ViewModels & StateFlow Observables"]
-        DI["Koin Dependency Injection Engine"]
-        AP_REG["AppPolicyRegistry (Single Source of Truth)"]
-        TT["TrustedTime (Monotonic SNTP Engine)"]
+    subgraph Domain_State ["2. Domain, Behavioral & Policy Layer (Koin 3.5.6)"]
+        VM["ViewModels, StateFlow & EffectiveRestrictionResolver"]
+        AP_REG["AppPolicyRegistry (SSOT 5-Tier) + PackageChangeHandler"]
+        BEH["WordShield (Aho-Corasick) · PageShield · AppTimer · BankingCloak"]
+        TT["TrustedTimeProvider (SNTP Quorum + ELAPSED_REALTIME + BOOT_COUNT)"]
     end
 
-    subgraph Defense_Shields ["3. Seven Modular Zero-Trust Shields"]
-        S1["SystemTamperShield (Anti-SafeMode & MultiUser)"]
-        S2["AppSuspensionShield (Silent Freeze/Purge)"]
-        S3["DnsShield (DoT Enforced 1.1.1.3)"]
-        S4["VpnShield (Anti-Bypass System Lockdown)"]
-        S5["CurfewShield (Night Curfew & Nap Timer)"]
-        S6["AccessibilityShield (Self-Healing Enforcer)"]
-        S7["BrowserShield (SafeSearch & Anti-Incognito)"]
+    subgraph Defense_Shields ["3. Six Modular Kernel Shields & Hybrid Network"]
+        S1["SystemTamperShield (Anti-SafeMode, Private Space & MultiUser)"]
+        S2["AppSuspensionShield (Silent Freeze / Blacklist)"]
+        S3["DnsShield + DnsFastHealEngine (1–3ms DoT Self-Heal)"]
+        S4["VpnShield + Local VPN (hisn_dns_filter.bin + TcpRstPacketBuilder)"]
+        S5["CurfewShield (Weekday/Weekend Schedules + Blackhole)"]
+        S6["BrowserShield (11 Chromium Policies, No Incognito/DoH)"]
+        A11Y["HisnAccessibilityService (OnDemandA11yController Standby)"]
     end
 
-    subgraph Local_Edge_AI ["4. On-Device Edge AI & Neural Vision Pipeline"]
-        MP["MediaProjection Virtual Display"]
-        FD["FrameDifferencer (0% CPU Idle Skip)"]
-        MNET["MobileNetV4 Modesty (TFLite INT8)"]
-        NNET["NudeNet Anatomical (ONNX Runtime)"]
-        HLF["Halalify Context & Gender Verification"]
-        KLT["Lucas-Kanade KLT Optical Flow Tracker"]
+    subgraph Local_Edge_AI ["4. 100% On-Device Vision AI Pipeline (Zero Frame Upload)"]
+        CAP["Android 14+ takeScreenshotOfWindow / MediaProjection"]
+        FD["FrameDifferencer (0% CPU Static Skip)"]
+        HLF["Halalify v2 (halalify_v2.tflite / YOLO26n-P2 / LiteRT GPU+XNNPACK)"]
+        KLT["5-Level Pyramidal KLT Tracker (60 FPS, ~1.2–1.8ms)"]
     end
 
-    subgraph OS_Kernel ["5. AOSP Device Owner & Linux Kernel Layer"]
-        DPM["DevicePolicyManager & SafeDpmGateway"]
+    subgraph OS_Kernel ["5. AOSP Device Owner & Local Persistence"]
+        DPM["DevicePolicyManager via SafeDpmGateway + HisnDeviceAdminService"]
         ADB_G["Permanent USB Debugging Preservation Invariant"]
-        ROOM["Room SQLite 2.7.0 (Local Persistence)"]
-        OTA["Cloudflare R2 OTA + v2/v3 Lineage Rotation"]
+        ROOM["Room 2.7.0 WAL (Schema v9, 10 Entities) + BlackBoxRecorder"]
+    end
+
+    subgraph OptIn_Cloud ["6. Opt-In Cloud & Edge Layer (Zero-Cloud by Default)"]
+        FS["Firebase Firestore (498-line Rules) + Silent FCM"]
+        AIW["Cloudflare AI Assistant Worker (Zero-Log, OWASP Guardrails)"]
+        TEL["Cloudflare Telemetry Worker (Redacted R2)"]
+        R2["Cloudflare R2 OTA (v2/v3 Signing Lineage)"]
     end
 
     UI1 --> VM
     VM --> AP_REG
-    VM --> DI
+    VM --> BEH
     AP_REG --> Defense_Shields
     Defense_Shields --> DPM
     DPM --> ADB_G
-    MP --> FD
-    FD --> MNET
-    MNET --> NNET
-    NNET --> HLF
+    CAP --> FD
+    FD --> HLF
     HLF --> KLT
-    KLT --> UI4
+    KLT --> UI3
     DPM --> ROOM
-    OTA --> DPM
+    R2 --> DPM
+    VM -. "Opt-In Only" .-> FS
+    UI1 -. "Opt-In Only" .-> AIW
+    ROOM -. "Opt-In Redacted" .-> TEL
 ```
 
 ---
 
-## 🛡️ The 7 Modular Zero-Trust Shields Matrix
+## 🛡️ The 6 Modular Kernel Shields + Behavioral Defense Layer
 
-System policies are governed centrally by [`AppPolicyRegistry`](docs/APP_POLICY_REGISTRY.md) (Single Source of Truth - SSOT) and executed across 7 modular shields:
+System policies are governed centrally by [`AppPolicyRegistry`](docs/APP_POLICY_REGISTRY.md) (Single Source of Truth - SSOT) and enforced by 6 modular kernel shields in [`shields/`](app/src/main/java/com/drmohammed/antiporn/shields):
 
 | Defense Shield | Target Vector | AOSP Enforcement APIs | Resilience & Recovery Mechanism |
 | :--- | :--- | :--- | :--- |
-| **1. `SystemTamperShield`** | OS tampering, settings manipulation | `setSafeBootBlocked`, `DISALLOW_SAFE_BOOT`, `DISALLOW_ADD_USER`, `DISALLOW_FACTORY_RESET` | Detects attempts to alter system clock or users and immediately reapplies restrictions. |
-| **2. `AppSuspensionShield`** | Impulsive distraction & forbidden apps | `setPackagesSuspended`, `PackageManager.setApplicationEnabledSetting` | Immediate, silent suspension and removal of blacklisted packages (TikTok, dating apps, incognito browsers). |
-| **3. `DnsShield`** | Unfiltered DNS and malicious domains | `setGlobalPrivateDnsModeSpecifiedHost`, `DISALLOW_CONFIG_PRIVATE_DNS` | Enforces DoT with Cloudflare Family (`family.cloudflare-dns.com` 1.1.1.3), continuously audited by `DnsWatchdogService`. |
-| **4. `VpnShield`** | Filter evasion via third-party VPNs | `UserManager.DISALLOW_CONFIG_VPN` | System-wide kernel restriction preventing third-party VPN tunnels from establishing. |
-| **5. `CurfewShield`** | Late-night usage & sleep disruption | `CurfewBlackholeVpnService`, `CurfewEnforcer`, `NapController` | Routes unauthorized traffic into a local scheduled blackhole between 20:30 and 07:00 (Makkah time) with nap timer support. |
-| **6. `AccessibilityShield`** | Service termination by user | `AccessibilitySelfActivator`, `TransientWindowEventFilter` | Automatically reactivates accessibility services via Device Owner privileges upon disconnection. |
-| **7. `BrowserShield`** | Incognito browsing & NSFW search | `AppPolicyRegistry`, `BrowserUrlSanitizer`, Chromium Managed Policies | Enforces managed policies across Chromium browsers (disables incognito, enforces SafeSearch, sanitizes URLs). |
+| **1. `SystemTamperShield`** | OS tampering, Private Space, Multi-User, Safe Mode | `DISALLOW_SAFE_BOOT`, `DISALLOW_ADD_USER`, `DISALLOW_USER_SWITCH`, `DISALLOW_ADD_MANAGED_PROFILE`, `DISALLOW_ADD_PRIVATE_PROFILE`, `DISALLOW_FACTORY_RESET` | Detects tampering or profile creation attempts and reapplies restrictions via `HisnDeviceAdminService` (`BIND_DEVICE_ADMIN`). |
+| **2. `AppSuspensionShield`** | Impulsive distraction, proxy browsers, bypass tools | `setPackagesSuspended`, `setApplicationHidden` | Immediate silent suspension of permanently blacklisted packages (Telegram/forks, Reddit, X, TikTok, Tor/Opera/Firefox, LADB/Termux) + custom/new-install locks. |
+| **3. `DnsShield`** | Unfiltered DNS, DoH bypass, DNS drift | `setGlobalPrivateDnsModeSpecifiedHost`, `DISALLOW_CONFIG_PRIVATE_DNS` | Enforces DoT (default `family.cloudflare-dns.com`), audited by `PrivateDnsDriftWatcher` + `DnsFastHealEngine` (**1–3ms** fast-heal), paired with Hybrid Local VPN (`hisn_dns_filter.bin` + `TcpRstPacketBuilder`). |
+| **4. `VpnShield`** | Filter evasion via third-party VPN tunnels | `UserManager.DISALLOW_CONFIG_VPN` | System-wide kernel restriction preventing third-party VPN apps from starting a `VpnService` tunnel. |
+| **5. `CurfewShield`** | Late-night usage & impulsive focus breaks | `CurfewVpnTunnelHandler`, `ALLOW_LIST` / `BLOCK_LIST` suspension | Enforces customizable weekday and weekend curfew schedules with optional VPN blackhole, plus `Fortress` dual-clock focus lockdowns. |
+| **6. `BrowserShield`** | Incognito browsing, SafeSearch off, built-in DoH | Chromium Enterprise `setApplicationRestrictions` | Locks `IncognitoModeAvailability = 1`, `ForceGoogleSafeSearch = true`, `BrowserGuestModeEnabled = false`, `BuiltInDnsClientEnabled = false`, and `DnsOverHttpsMode = "off"` across Chromium browsers. |
+
+### Modular Accessibility & Behavioral Defense Engines
+* **`OnDemandA11yController`:** `Zero-Accessibility-When-Unused` standby architecture with strict password-node exclusion.
+* **`WordShield` (`wordshield/`):** $O(n)$ immutable Aho-Corasick matcher with Arabic diacritic/letter normalization and Scunthorpe protection; zero text logging.
+* **`PageShield` (`pageshield/`):** In-app detection and blocking of YouTube Shorts and Facebook Reels with backstack-trap mitigation.
+* **`Waqfa` & `AppTimer` & `Fortress`:** Mindful intent-and-timer gates, event-driven daily quotas (`TrustedTimeProvider`), and dual-clock non-bypassable lockdowns.
+* **`BankingCloakManager` (`banking/`):** Temporarily cloaks Accessibility/overlays for registered Egyptian & GCC banking apps with dual fail-safe restoration.
 
 ---
 
-## 🧠 On-Device Cascaded Edge AI & Neural Vision Pipeline
+## 🧠 On-Device Vision AI & Neural Tracking Pipeline
 
-To protect user privacy with **zero cloud dependencies** and prevent battery drain, Hisn uses a multi-tier cascaded inference pipeline:
+To protect user privacy with **zero cloud frame uploads** and minimal battery impact, Hisn uses a unified LiteRT + KLT pipeline:
 
 ```
-[MediaProjection Virtual Frame Stream]
+[Android 14+ takeScreenshotOfWindow / MediaProjection]
                  ↓
-[FrameDifferencer] ──(Screen is Static)──> Skip Processing (0% CPU / Zero Battery Waste)
+[FrameDifferencer (<0.2ms)] ──(Screen is Static)──> Skip Processing (0% CPU / Zero Battery Waste)
                  ↓ (Motion or Content Change Detected)
-[Tier 1: MobileNetV4 Modesty (TFLite INT8)] ──(Safe Content)──> Continue Normal Rendering
-                 ↓ (Immodesty Probability > 0.40)
-[Tier 2: NudeNet Anatomical (ONNX Runtime)] ──(Granular Anatomical Bounding Boxes)
+[Halalify v2 (halalify_v2.tflite — YOLO26n-P2, LiteRT 1.4.0 GPU/XNNPACK, Zero-GC)]
+                 ↓ (Detection Bounding Boxes)
+[5-Level Pyramidal KltOpticalFlowTracker (60 FPS, ~1.2–1.8ms/frame)]
                  ↓
-[Tier 3: Halalify Context & Gender Verification]
-                 ↓
-[Lucas-Kanade KLT Optical Flow Tracker] ──> Sub-millisecond tracking at 60fps (< 2ms CPU)
-                 ↓
-[ScreenBlurOverlayManager] ──> Instant system-level floating blur overlay
+[ScreenBlurOverlayManager] ──> Instant TYPE_ACCESSIBILITY_OVERLAY blur
 ```
 
-* **Lucas-Kanade Optical Flow (`KltOpticalFlowTracker`):** Instead of executing heavy neural network inference on every frame (which would overheat the device), the deep model runs once upon detection, and coordinates are handed to pyramidal Lucas-Kanade optical flow tracking.
-* **Exemption Engine (`AiExemptionRegistry`):** Trusted developer tools, IDEs, and secure productivity apps are exempt to prevent false positives during technical work.
+* **Zero-Occlusion Capture:** Uses `takeScreenshotOfWindow` on Android 14+ (API 34+) so Hisn's own blur overlays never occlude detection, with `MediaProjection` fallback on older OS versions.
+* **Archived Legacy Model:** `NudeNet v3` (`nudenet_320.onnx`) is cleanly archived in [`features_archive/nudenet/`](features_archive/nudenet/RESTORE_GUIDE.md) with a 4-step restore guide, reducing production APK size by ~37 MB. See [`LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md`](docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md) for full benchmarks (51.2 FPS stress test, 0.11 MB memory drift) and FMEA.
 
 ---
 
@@ -315,14 +296,7 @@ adb shell settings put secure user_setup_complete 1
 ```
 
 > [!NOTE]
-> On certain OEM skins (OneUI, HyperOS) where DPM caches state in memory, update the cache using the project helper payload:
-> ```cmd
-> adb push scripts/setup-state-helper.jar /data/local/tmp/
-> adb shell CLASSPATH=/data/local/tmp/setup-state-helper.jar app_process /system/bin SetupStateHelper 0
-> adb shell dpm set-device-owner com.drmohammed.antiporn/.AdminReceiver
-> adb shell settings put secure user_setup_complete 1
-> adb shell rm /data/local/tmp/setup-state-helper.jar
-> ```
+> On certain OEM skins (OneUI, HyperOS) where DPM caches state in memory, **Hisn's built-in Wireless ADB Promoter (`AdbPromotionExecutor`)** embeds the `SetupStateHelper` DEX payload automatically and falls back to 3-layer safe temporary account freezing—no external `.jar` file is needed.
 
 #### For Legacy Devices (Android 7 to 11):
 Temporarily disable Google account services, assign owner, and re-enable:
@@ -360,29 +334,42 @@ The codebase is continuously audited and verified against rigorous static and dy
 
 | Engineering Metric | Current Verified Value | Architecture Notes |
 | :--- | :---: | :--- |
-| **Automated Test Suites** | **42 Independent Suites** | Covering shields, AI inference, networking, DB migrations, and UI. |
-| **Total Automated Tests** | **321 Unit Tests** | **100% Pass Rate (0 failures, 0 errors, 0 skipped)**. |
-| **Main Kotlin Source Code** | **38,281 Lines of Code** | Production code organized across 196 source files. |
-| **Test Kotlin Source Code** | **5,929 Lines of Code** | Comprehensive behavior-driven regression suites. |
-| **Total Codebase Footprint** | **44,210 Lines of Kotlin** | Strictly adheres to Clean Code, SOLID, DRY, and KISS principles. |
-| **Target Android Environment** | **Android 16 (API 36 - Baklava)** | Fully backward compatible down to Android 7.0 (API 24 - Nougat). |
-| **Embedded Database Engine** | **Jetpack Room 2.7.0** | Includes 11 automated SQLite schema migration tests (`RoomMigrationTest`). |
-| **Dependency Injection** | **Koin 3.5.6** | Modular dependency graph separating UI, AI, networking, and data layers. |
+| **Release Version** | **`v1.99.6` (`versionCode = 60`)** | Verified baseline release manifest ([`version.json`](version.json)). |
+| **Main Kotlin/Java Source Code** | **115,208 LOC** | Production code across **465** files (`26` Android packages + in-tree `spake2`). |
+| **Automated Test Suites** | **163 Unit Suites + 1 Instrumented** | **1,455** `@Test` cases (**46,275** test LOC) covering shields, AI, DNS/VPN, DB migrations, and UI. |
+| **Total Kotlin/Java Footprint** | **161,483 LOC** | Enforces Clean Code, SOLID, `PROJECT_CONSTITUTION.md` (`!!` banned, max 400 LOC/file target). |
+| **Cloud & Edge Infrastructure** | **2 Cloudflare Workers + Firestore** | `ai-assistant-worker`, `telemetry-worker`, and `498`-line [`firestore.rules`](firestore.rules). |
+| **Target Android Environment** | **Android 16 (API 36)** | Fully backward compatible down to Android 7.0 (API 24 - Nougat). |
+| **Core Libraries & Runtime** | **Kotlin 2.4.10 / AGP 9.0.1 / KSP 2.2.0** | **Koin 3.5.6**, **Jetpack Room 2.7.0** (WAL, v9, 10 entities), **LiteRT 1.4.0**, **WorkManager 2.9.1**. |
 
 ---
 
 ## 📚 Architectural Documentation Portal
 
-Comprehensive documentation is indexed across [`docs/`](docs/README.md) and [`scripts/`](scripts/README.md):
+Comprehensive documentation is indexed across [`docs/`](docs/README.md), [`ARCHITECTURE.md`](ARCHITECTURE.md), [`llms.txt`](llms.txt), and [`scripts/`](scripts/README.md):
 
+* 🏗️ **[Full Systems Architecture Blueprint (ARCHITECTURE.md)](ARCHITECTURE.md):**  
+  Unified English reference covering all 26 Android packages, network/VPN pipeline, Vision AI, 7-OEM matrix, and Cloudflare/Firestore infrastructure.
+* 🤖 **[AI / LLM Fast-Read Index (llms.txt)](llms.txt):**  
+  Concise machine-friendly index of all 15+ production subsystems, verified metrics, and documentation entrypoints.
+* 🧠 **[On-Device Vision AI Spec & Benchmarks (LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md)](docs/LOCAL_AI_MODELS_SPEC_AND_BENCHMARKS.md):**  
+  `halalify_v2.tflite` channel decoding, 51.2 FPS KLT stress test (0.11 MB drift), and FMEA.
+* 🛡️ **[33 Android Bypass Vectors & Defenses (kb_loopholes_catalog.md)](cloudflare/ai-assistant-worker/kb/kb_loopholes_catalog.md):**  
+  Exhaustive defensive catalog of Android 10–16 bypass loopholes and how Hisn closes each one.
+* 📲 **[7-OEM Device Owner & Keep-Alive Guide (kb_do_oem_guide.md)](cloudflare/ai-assistant-worker/kb/kb_do_oem_guide.md):**  
+  Manufacturer-specific hardening for Samsung, Xiaomi, OPPO/Realme, Huawei, Vivo, Transsion, and Stock Android.
+* 🤖 **[In-App AI Assistant Worker (cloudflare/ai-assistant-worker/README.md)](cloudflare/ai-assistant-worker/README.md):**  
+  Stateless Zero-Log Cloudflare Worker (`Gemini 2.5 Flash` + failover) with 4-layer OWASP LLM guardrails.
+* 📜 **[Project Engineering Constitution (PROJECT_CONSTITUTION.md)](PROJECT_CONSTITUTION.md) & [CLA.md](CLA.md):**  
+  Immutable security laws (permanent ADB, `!!` ban, `SafeDpmGateway` isolation) and contributor license agreement.
 * 📱 **[AOSP Device Owner Bypass Guide (device-owner-guide.md)](docs/device-owner-guide.md):**  
   Deep analysis of AOSP source code detailing all 5 methods to activate Device Owner without deleting accounts.
 * 📘 **[App Policy Registry Architecture (APP_POLICY_REGISTRY.md)](docs/APP_POLICY_REGISTRY.md):**  
-  Complete Single Source of Truth (SSOT) specification and guide for modifying app rules with a single line of code.
-* 🛡️ **[The Generational Anti-Porn Stack (GENERATIONAL_ANTIPORN_ROADMAP.md)](docs/GENERATIONAL_ANTIPORN_ROADMAP.md):**  
-  Foundational architectural blueprint covering dopamine physiology, circuit breaker patterns, and edge AI.
+  Complete Single Source of Truth (SSOT) specification and 5-tier app policy hierarchy.
 * 📡 **[Independent OTA Distribution & Key Rotation (OTA_DISTRIBUTION.md)](docs/OTA_DISTRIBUTION.md):**  
   Guide to hosting releases on Cloudflare R2 and rotating keys via APK Signature Scheme v2/v3 Lineage Rotation.
+* 🗺️ **[Generational Anti-Porn Roadmap (GENERATIONAL_ANTIPORN_ROADMAP.md)](docs/GENERATIONAL_ANTIPORN_ROADMAP.md) `[Archived Vision]`:**  
+  Foundational architectural philosophy and early generational design vision.
 * 🛠️ **[Automation & Deployment Scripts Hub (scripts/README.md)](scripts/README.md):**  
   PowerShell toolset for one-click release publishing, Lineage key signing, backup creation, and QR payload generation.
 * 📸 **[Visual Screenshots Gallery (art/screenshots/README.md)](art/screenshots/README.md):**  
@@ -395,8 +382,8 @@ Comprehensive documentation is indexed across [`docs/`](docs/README.md) and [`sc
 ### Clean Clone Setup (Zero Configuration)
 1. Clone the repository:
    ```bash
-   git clone https://github.com/dr-mohammed-hamed/antiporn.git
-   cd antiporn
+   git clone https://github.com/dr-mohammed-hamed/hisn-nofap.git
+   cd hisn-nofap
    ```
 2. **Automatic Mock Firebase Setup:**  
    The Gradle build configuration automatically generates a mock `app/google-services.json` if none exists, allowing immediate compilation and unit test execution out of the box without manual setup.
@@ -411,6 +398,30 @@ Comprehensive documentation is indexed across [`docs/`](docs/README.md) and [`sc
 
 ### CI Zero-Leak Gate
 Our GitHub Actions pipeline ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) enforces strict constitutional checks preventing any pull request from merging if release keystores (`antiporn-release.jks`) or environment properties (`local.properties`) are tracked.
+
+---
+
+## 💖 Support the Developer
+
+**Hisn** is built and maintained independently to remain **100% free, open-source (GPL-3.0), and ad-free** for everyone seeking focus, self-discipline, and digital protection. Voluntary support helps cover Cloudflare R2 OTA/worker hosting, on-device AI hardware, and ongoing engineering time.
+
+> **Transparency Note:** Hisn is an independent open-source software project maintained by an individual developer—not a registered charity, NGO, or official endowment (Waqf). Any contribution is a voluntary personal sponsorship directly to the developer. *(Full Arabic details are in [README.ar.md](README.ar.md).)*
+
+<div align="center">
+
+<a href="https://paypal.me/mh22887565" target="_blank">
+  <img src="https://img.shields.io/badge/PayPal-Sponsor_Hisn-00457C?style=for-the-badge&logo=paypal&logoColor=white" alt="PayPal Developer Support" />
+</a>
+&nbsp;&nbsp;
+<a href="https://ko-fi.com/dr_mohammed_hamed" target="_blank">
+  <img src="https://img.shields.io/badge/Ko--fi-Support_Hisn-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white" alt="Ko-fi Developer Support" />
+</a>
+&nbsp;&nbsp;
+<a href="https://ipn.eg/S/mh22887565/instapay/4zd31u" target="_blank">
+  <img src="https://img.shields.io/badge/InstaPay-Egypt_Direct-0A6C74?style=for-the-badge&logo=cashapp&logoColor=white" alt="InstaPay Developer Support" />
+</a>
+
+</div>
 
 ---
 

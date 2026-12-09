@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Scheduled background worker for periodic Cloud Heartbeat, Partner Sync, and Supervision Self-Healing.
- * Runs on a 12-hour periodic interval under network connectivity constraints.
+ * Runs on a 24-hour periodic interval under network connectivity constraints.
  * Real-time watchdog observation remains in Foreground Service; this worker guarantees eventual consistency.
  */
 class CloudSyncWorker(

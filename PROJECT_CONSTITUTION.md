@@ -37,11 +37,10 @@
   * طبقة الأعمال (`Domain UseCases`): تنفيذ قواعد الحظر والحماية بشكل معزول.
   * طبقة البيانات (`Repository`): إدارة التخزين المحلي والمزامنة السحابية فقط دون معرفة بتفاصيل الـ UI أو النظام.
 
-### المادة 4: حقن التبعيات وحظر الـ Singletons المتصلبة
-* بعد اكتمال تهيئة **Google Hilt**:
-  * **يُحظر نهائياً** استخدام نمط `getInstance(context)` أو `AntiPornDatabase.getInstance()` أو `PolicyRepository.getInstance()`.
-  * كافة التبعيات تُحقن بصورة صريحة عبر المُنشئ (`@Inject constructor(...)`).
-* يُمنع تسريب سياق الأنشطة (`Activity Context`) في الـ Singletons أو المهام الخلفية؛ الاعتماد حصراً على `@ApplicationContext`.
+### المادة 4: حقن التبعيات وحظر الـ Singletons المتصلبة (Koin DI)
+* يعتمد المشروع على **Koin 3.5.6** (`di/AppModule.kt`) كحاوية حقن تبعيات موحدة:
+  * **يُحظر** إضافة Singletons متصلبة جديدة بنمط `getInstance(context)` في الكلاسات الجديدة؛ تُمرَّر التبعيات صراحةً عبر المُنشئ (Constructor Injection) وتُعرَّف في وحدات Koin.
+* يُمنع تسريب سياق الأنشطة (`Activity Context`) في الـ Singletons أو المهام الخلفية؛ الاعتماد حصراً على `androidContext()` / `applicationContext`.
 
 ### المادة 5: بوابة الـ DPM المركزية (Safe Gateway Isolation)
 * **يُحظر منعاً باتاً** على أي كلاس في طبقة الواجهة (UI) أو مستودعات البيانات (Repositories) مناداة `DevicePolicyManager` مباشرة.
