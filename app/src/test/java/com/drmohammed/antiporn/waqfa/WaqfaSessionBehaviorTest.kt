@@ -102,10 +102,38 @@ class WaqfaSessionBehaviorTest {
             }
         }
 
-        override suspend fun updatePlannedEnd(id: Long, newPlannedEndMs: Long, newDurationMinutes: Int) {
+        override suspend fun updateExtensionState(
+            id: Long,
+            newPlannedEndMs: Long,
+            newDurationMinutes: Int,
+            newRemainingActiveMs: Long,
+            isExtended: Int
+        ) {
             sessions.replaceAll {
                 if (it.id == id && it.isActive == 1) {
-                    it.copy(plannedEndAtTrustedMs = newPlannedEndMs, durationMinutes = newDurationMinutes)
+                    it.copy(
+                        plannedEndAtTrustedMs = newPlannedEndMs,
+                        durationMinutes = newDurationMinutes,
+                        remainingActiveMs = newRemainingActiveMs,
+                        isExtended = isExtended
+                    )
+                } else it
+            }
+        }
+
+        override suspend fun updateActiveBudgetState(
+            id: Long,
+            remainingActiveMs: Long,
+            pausedAtTrustedMs: Long?,
+            plannedEndAtTrustedMs: Long
+        ) {
+            sessions.replaceAll {
+                if (it.id == id && it.isActive == 1) {
+                    it.copy(
+                        remainingActiveMs = remainingActiveMs,
+                        pausedAtTrustedMs = pausedAtTrustedMs,
+                        plannedEndAtTrustedMs = plannedEndAtTrustedMs
+                    )
                 } else it
             }
         }
@@ -333,5 +361,168 @@ class WaqfaSessionBehaviorTest {
         assertFalse(manager.hasActiveValidSessionBlocking(pkgA))
         assertNotNull(dao.getActiveSessionBlocking(pkgB))
         assertTrue(manager.hasActiveValidSessionBlocking(pkgB))
+    }
+
+    @Test
+    fun `timed session pauses on app exit and preserves remaining active time on resume`() = runBlocking {
+        var elapsed = 100_000L
+        var wall = 1_700_000_000_000L
+        TrustedTimeProvider.elapsedRealtimeProvider = { elapsed }
+        TrustedTimeProvider.wallTimeProvider = { wall }
+        TrustedTimeProvider.resetForTesting()
+
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+        val targetPkg = "com.google.android.youtube"
+
+        manager.startSession(
+            packageName = targetPkg,
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Study",
+            durationMinutes = 10
+        )
+
+        // Advance 3 minutes while inside target app
+        elapsed += 3 * 60_000L
+        wall += 3 * 60_000L
+
+        manager.onForegroundPackageChanged("com.other.app")
+        delay(200L)
+
+        val paused = manager.getActiveSession()
+        assertNotNull(paused)
+        assertTrue(paused?.isPaused == true)
+        assertEquals(7 * 60_000L, paused?.remainingActiveMs)
+
+        // Advance 10 minutes outside app -> time must NOT drain
+        elapsed += 10 * 60_000L
+        wall += 10 * 60_000L
+
+        manager.onForegroundPackageChanged(targetPkg)
+        delay(200L)
+
+        val resumed = manager.getActiveSession()
+        assertNotNull(resumed)
+        assertFalse(resumed?.isPaused == true)
+        assertEquals(7 * 60_000L, resumed?.remainingActiveMs)
+        val expectedNow = TrustedTimeProvider.currentTimeMillis(context)
+        assertEquals(expectedNow + 7 * 60_000L, resumed?.plannedEndAtTrustedMs)
+    }
+
+    @Test
+    fun `timed session pauses on screen off and does not drain while screen is off`() = runBlocking {
+        var elapsed = 100_000L
+        var wall = 1_700_000_000_000L
+        TrustedTimeProvider.elapsedRealtimeProvider = { elapsed }
+        TrustedTimeProvider.wallTimeProvider = { wall }
+        TrustedTimeProvider.resetForTesting()
+
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+        val targetPkg = "com.google.android.youtube"
+
+        manager.startSession(
+            packageName = targetPkg,
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Study",
+            durationMinutes = 10
+        )
+
+        elapsed += 2 * 60_000L
+        wall += 2 * 60_000L
+
+        manager.onScreenStateChanged(false)
+        delay(200L)
+
+        elapsed += 5 * 60_000L
+        wall += 5 * 60_000L
+
+        val session = manager.getActiveSession()
+        assertNotNull(session)
+        assertTrue(session?.isPaused == true)
+        assertEquals(8 * 60_000L, session?.remainingActiveMs)
+    }
+
+    @Test
+    fun `paused timed session expires after 30 minutes of idle time`() = runBlocking {
+        var elapsed = 100_000L
+        var wall = 1_700_000_000_000L
+        TrustedTimeProvider.elapsedRealtimeProvider = { elapsed }
+        TrustedTimeProvider.wallTimeProvider = { wall }
+        TrustedTimeProvider.resetForTesting()
+
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+        val targetPkg = "com.google.android.youtube"
+
+        manager.startSession(
+            packageName = targetPkg,
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Study",
+            durationMinutes = 10
+        )
+
+        manager.onForegroundPackageChanged("com.other.app")
+        delay(200L)
+
+        // Advance 31 minutes while paused
+        elapsed += 31 * 60_000L
+        wall += 31 * 60_000L
+
+        assertFalse(manager.hasActiveValidSessionBlocking(targetPkg))
+    }
+
+    @Test
+    fun `extended flag persists across repository reload`() = runBlocking {
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+        val targetPkg = "com.google.android.youtube"
+
+        manager.startSession(
+            packageName = targetPkg,
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Study",
+            durationMinutes = 10
+        )
+
+        val extended = manager.extendActiveSession(2)
+        assertTrue(extended)
+        assertEquals(1, dao.getActiveSessionBlocking(targetPkg)?.isExtended)
+    }
+
+    @Test
+    fun `timed session does not pause while target remains visible in split-screen visiblePackages`() = runBlocking {
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+        val pkgA = "com.google.android.youtube"
+
+        manager.startSession(
+            packageName = pkgA,
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Split screen study",
+            durationMinutes = 10
+        )
+
+        manager.onForegroundPackageChanged("com.other.app", visiblePackages = setOf("com.other.app", pkgA))
+        delay(200L)
+
+        val session = manager.getActiveSession()
+        assertNotNull(session)
+        assertFalse(session?.isPaused == true)
     }
 }

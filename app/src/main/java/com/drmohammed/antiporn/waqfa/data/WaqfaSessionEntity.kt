@@ -55,11 +55,28 @@ data class WaqfaSessionEntity(
     val endActionApplied: String? = null,
 
     @ColumnInfo(name = "is_active", defaultValue = "1")
-    val isActive: Int = 1
+    val isActive: Int = 1,
+
+    @ColumnInfo(name = "remaining_active_ms", defaultValue = "0")
+    val remainingActiveMs: Long = 0L,
+
+    @ColumnInfo(name = "paused_at_trusted_ms")
+    val pausedAtTrustedMs: Long? = null,
+
+    @ColumnInfo(name = "is_extended", defaultValue = "0")
+    val isExtended: Int = 0
 ) {
     fun toDomain(): WaqfaSession {
         val parsedIntent = runCatching { WaqfaIntentType.valueOf(intentType) }
             .getOrDefault(WaqfaIntentType.PURPOSEFUL)
+
+        val resolvedRemaining = if (durationMinutes <= 0) {
+            0L
+        } else if (remainingActiveMs > 0L || pausedAtTrustedMs != null) {
+            remainingActiveMs
+        } else {
+            maxOf(0L, plannedEndAtTrustedMs - startedAtTrustedMs)
+        }
 
         return WaqfaSession(
             id = id,
@@ -73,7 +90,10 @@ data class WaqfaSessionEntity(
             plannedEndAtTrustedMs = plannedEndAtTrustedMs,
             actualEndAtTrustedMs = actualEndAtTrustedMs,
             endActionApplied = endActionApplied,
-            isActive = isActive == 1
+            isActive = isActive == 1,
+            isExtended = isExtended == 1,
+            remainingActiveMs = resolvedRemaining,
+            pausedAtTrustedMs = pausedAtTrustedMs
         )
     }
 
@@ -91,7 +111,10 @@ data class WaqfaSessionEntity(
                 plannedEndAtTrustedMs = session.plannedEndAtTrustedMs,
                 actualEndAtTrustedMs = session.actualEndAtTrustedMs,
                 endActionApplied = session.endActionApplied,
-                isActive = if (session.isActive) 1 else 0
+                isActive = if (session.isActive) 1 else 0,
+                remainingActiveMs = session.remainingActiveMs,
+                pausedAtTrustedMs = session.pausedAtTrustedMs,
+                isExtended = if (session.isExtended) 1 else 0
             )
         }
     }

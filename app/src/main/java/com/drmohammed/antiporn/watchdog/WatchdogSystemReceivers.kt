@@ -213,13 +213,24 @@ internal class WatchdogSystemReceivers(
                     } catch (e: Exception) {
                         Timber.tag(TAG).w(e, "Error forwarding screen ON to WaqfaForegroundWatcher")
                     }
-                    try {
-                        val unlockedInteractive = com.drmohammed.antiporn.apptimer.engine.AppTimerSystemActions
+                    val unlockedInteractive = try {
+                        com.drmohammed.antiporn.apptimer.engine.AppTimerSystemActions
                             .checkScreenInteractiveUnlocked(appContext)
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Error checking screen interactive unlocked state")
+                        false
+                    }
+                    try {
                         com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator
                             .getInstance(appContext).onScreenStateChangedAsync(unlockedInteractive)
                     } catch (e: Exception) {
                         Timber.tag(TAG).w(e, "Error forwarding screen ON to AppTimerCoordinator")
+                    }
+                    try {
+                        com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
+                            .getInstance(appContext).onScreenStateChanged(unlockedInteractive)
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Error forwarding screen ON to WaqfaSessionManager")
                     }
                 } else if (action == Intent.ACTION_SCREEN_OFF) {
                     try {
@@ -232,6 +243,12 @@ internal class WatchdogSystemReceivers(
                             .getInstance(appContext).onScreenStateChangedAsync(false)
                     } catch (e: Exception) {
                         Timber.tag(TAG).w(e, "Error forwarding screen OFF to AppTimerCoordinator")
+                    }
+                    try {
+                        com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
+                            .getInstance(appContext).onScreenStateChanged(false)
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Error forwarding screen OFF to WaqfaSessionManager")
                     }
                 }
             }

@@ -305,4 +305,30 @@ class RoomMigrationTest {
         assertTrue(entity.isRejected)
         assertFalse(entity.isPending)
     }
+
+    @Test
+    fun testMigration9To10VersionInvariantsAndSql() {
+        val migration = HisnRoomMigrations.MIGRATION_9_10
+        assertEquals("Migration start version must be 9", 9, migration.startVersion)
+        assertEquals("Migration end version must be 10", 10, migration.endVersion)
+
+        val executedSqlList = mutableListOf<String>()
+        val dummyDb = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            if (method.name == "execSQL" && args != null && args.isNotEmpty()) {
+                executedSqlList.add(args[0] as String)
+            }
+            null
+        } as SupportSQLiteDatabase
+
+        migration.migrate(dummyDb)
+
+        assertEquals(3, executedSqlList.size)
+        val allSql = executedSqlList.joinToString(separator = "\n")
+        assertTrue(allSql.contains("ALTER TABLE `waqfa_sessions` ADD COLUMN `remaining_active_ms`"))
+        assertTrue(allSql.contains("ALTER TABLE `waqfa_sessions` ADD COLUMN `paused_at_trusted_ms`"))
+        assertTrue(allSql.contains("ALTER TABLE `waqfa_sessions` ADD COLUMN `is_extended`"))
+    }
 }

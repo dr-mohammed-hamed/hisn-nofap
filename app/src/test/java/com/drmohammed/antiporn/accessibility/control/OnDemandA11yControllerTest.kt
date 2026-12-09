@@ -325,12 +325,35 @@ class OnDemandA11yControllerTest {
     @Test
     fun standbyIdleDelayPreventsQuickSwitchThrashing() {
         assertEquals(15_000L, OnDemandA11yController.STANDBY_IDLE_DELAY_MS)
-        OnDemandA11yController.onForegroundObservedByA11y(context, LAUNCHER)
+        OnDemandA11yController.onForegroundObservedByA11y(context, "com.android.calculator2")
         assertEquals(15_000L, scheduler.lastDelayMs)
         val firstPending = scheduler.pending
         OnDemandA11yController.onForegroundObservedByA11y(context, "com.android.chrome")
         assertEquals(1, scheduler.removedCount)
         assertTrue(scheduler.pending !== firstPending)
+    }
+
+    @Test
+    fun launcherUsesFastStandbyDelayForDirectBankingLaunch() {
+        OnDemandA11yController.onForegroundObservedByA11y(context, LAUNCHER)
+        assertEquals(2_000L, scheduler.lastDelayMs)
+    }
+
+    @Test
+    fun bankingPackageTriggersImmediateStandbyDelay() {
+        var disableCalls = 0
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { BANKING },
+            disable = {
+                disableCalls++
+                true
+            }
+        )
+        OnDemandA11yController.onForegroundObservedByA11y(context, BANKING)
+        assertEquals(0L, scheduler.lastDelayMs)
+        scheduler.runPending()
+        assertEquals(1, disableCalls)
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
     }
 
     @Test

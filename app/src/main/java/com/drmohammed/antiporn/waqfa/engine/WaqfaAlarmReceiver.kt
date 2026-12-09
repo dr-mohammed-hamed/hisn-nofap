@@ -54,7 +54,7 @@ class WaqfaAlarmReceiver : BroadcastReceiver() {
                         Timber.tag(TAG).i("Processing session warning for %s (sessionId: %d)", packageName, sessionId)
                         val activeSession = WaqfaSessionManager.getInstance(appContext).getActiveSession()
                         val nowTrusted = TrustedTimeProvider.currentTimeMillis(appContext)
-                        if (activeSession != null && (sessionId == 0L || activeSession.id == sessionId) && !activeSession.isExpired(nowTrusted)) {
+                        if (activeSession != null && !activeSession.isPaused && (sessionId == 0L || activeSession.id == sessionId) && !activeSession.isExpired(nowTrusted)) {
                             WaqfaNotificationHelper.postPreTimeoutWarningNotification(appContext, activeSession)
                         }
                     }

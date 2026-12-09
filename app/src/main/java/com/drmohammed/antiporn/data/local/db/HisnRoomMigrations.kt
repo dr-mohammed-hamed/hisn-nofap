@@ -44,4 +44,16 @@ object HisnRoomMigrations {
             )
         }
     }
+
+    /**
+     * Migration from Room version 9 to Room version 10.
+     * Adds active-budget and extension persistence columns to `waqfa_sessions`.
+     */
+    val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `waqfa_sessions` ADD COLUMN `remaining_active_ms` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `waqfa_sessions` ADD COLUMN `paused_at_trusted_ms` INTEGER DEFAULT NULL")
+            db.execSQL("ALTER TABLE `waqfa_sessions` ADD COLUMN `is_extended` INTEGER NOT NULL DEFAULT 0")
+        }
+    }
 }

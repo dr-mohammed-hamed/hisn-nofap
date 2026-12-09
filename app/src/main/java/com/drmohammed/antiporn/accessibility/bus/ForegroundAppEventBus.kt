@@ -38,10 +38,16 @@ class ForegroundAppEventBus(context: Context) {
     private val _activePackage = MutableStateFlow<String?>(null)
     val activePackage: StateFlow<String?> = _activePackage.asStateFlow()
 
+    private val _visiblePackages = MutableStateFlow<Set<String>>(emptySet())
+    val visiblePackages: StateFlow<Set<String>> = _visiblePackages.asStateFlow()
+
     private val listeners = CopyOnWriteArraySet<ForegroundAppListener>()
 
     @Volatile
     private var lastProcessedPackage: String = ""
+
+    @Volatile
+    private var lastVisiblePackages: Set<String> = emptySet()
 
     fun registerListener(listener: ForegroundAppListener) {
         listeners.add(listener)
@@ -100,9 +106,11 @@ class ForegroundAppEventBus(context: Context) {
             return
         }
 
-        val isChanged = packageName != lastProcessedPackage
+        val isChanged = packageName != lastProcessedPackage || visiblePackages != lastVisiblePackages
         lastProcessedPackage = packageName
+        lastVisiblePackages = visiblePackages
         _activePackage.value = packageName
+        _visiblePackages.value = visiblePackages
 
         Timber.tag(TAG).d("ForegroundAppEventBus dispatch: pkg=$packageName, changed=$isChanged, fromA11y=$isFromAccessibility")
 
@@ -112,7 +120,8 @@ class ForegroundAppEventBus(context: Context) {
                 context = appContext,
                 foregroundPackage = packageName,
                 isPackageChanged = isChanged,
-                isFromAccessibility = isFromAccessibility
+                isFromAccessibility = isFromAccessibility,
+                visiblePackages = visiblePackages
             )
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error evaluating foreground package in WaqfaInterceptor")

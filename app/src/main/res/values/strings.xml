@@ -1431,6 +1431,8 @@
     <string name="waqfa_ongoing_channel_desc">إشعار مستمر يعرض الوقت المتبقي لجلسة التطبيق الخاضع لنظام وقفة بالوقت الفعلي</string>
     <string name="waqfa_notif_ongoing_title">جلسة «وَقْفَة» نشطة: %1$s</string>
     <string name="waqfa_notif_ongoing_msg">الوقت المتبقي للجلسة:</string>
+    <string name="waqfa_notif_paused_title">جلسة «وَقْفَة» متوقفة مؤقتاً: %1$s</string>
+    <string name="waqfa_notif_paused_msg">الوقت المتبقي المحفوظ: %1$s (لا يُخصم أثناء خروجك)</string>
     <string name="waqfa_notif_btn_early_exit">إنهاء الجلسة الآن</string>
     <string name="waqfa_notif_warning_title">شارفت جلسة «وَقْفَة» على الانتهاء</string>
     <string name="waqfa_notif_warning_msg">تبقى دقيقة واحدة فقط لتطبيق %1$s. احفظ ما تعمل عليه الآن.</string>

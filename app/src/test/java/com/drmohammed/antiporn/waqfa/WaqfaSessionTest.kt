@@ -180,4 +180,59 @@ class WaqfaSessionTest {
         assertEquals(0L, sessionZero.remainingMs(2_000_000L))
         assertEquals(0L, sessionNegative.remainingMs(2_000_000L))
     }
+
+    @Test
+    fun `test paused WaqfaSession preserves remainingActiveMs and expires after idle limit`() {
+        val startMs = 1_000_000L
+        val pausedAt = startMs + 3 * 60_000L
+        val remaining = 7 * 60_000L
+
+        val pausedSession = WaqfaSession(
+            id = 5L,
+            sessionId = "uuid-paused",
+            packageName = "com.google.android.youtube",
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Study",
+            durationMinutes = 10,
+            startedAtTrustedMs = startMs,
+            plannedEndAtTrustedMs = startMs + 10 * 60_000L,
+            isActive = true,
+            remainingActiveMs = remaining,
+            pausedAtTrustedMs = pausedAt
+        )
+
+        assertTrue(pausedSession.isPaused)
+        assertEquals(remaining, pausedSession.remainingMs(pausedAt + 10 * 60_000L))
+        assertFalse(pausedSession.isExpired(pausedAt + 29 * 60_000L))
+        assertTrue(pausedSession.isIdleExpired(pausedAt + 30 * 60_000L))
+        assertTrue(pausedSession.isExpired(pausedAt + 30 * 60_000L))
+    }
+
+    @Test
+    fun `test WaqfaSessionEntity round-trips remainingActiveMs, pausedAtTrustedMs, and isExtended`() {
+        val session = WaqfaSession(
+            id = 77L,
+            sessionId = "uuid-roundtrip-budget",
+            packageName = "com.instagram.android",
+            appName = "Instagram",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Check DM",
+            durationMinutes = 12,
+            startedAtTrustedMs = 2_000_000L,
+            plannedEndAtTrustedMs = 2_000_000L + 12 * 60_000L,
+            isActive = true,
+            isExtended = true,
+            remainingActiveMs = 4 * 60_000L,
+            pausedAtTrustedMs = 2_600_000L
+        )
+
+        val entity = WaqfaSessionEntity.fromDomain(session)
+        assertEquals(4 * 60_000L, entity.remainingActiveMs)
+        assertEquals(2_600_000L, entity.pausedAtTrustedMs)
+        assertEquals(1, entity.isExtended)
+
+        val restored = entity.toDomain()
+        assertEquals(session, restored)
+    }
 }

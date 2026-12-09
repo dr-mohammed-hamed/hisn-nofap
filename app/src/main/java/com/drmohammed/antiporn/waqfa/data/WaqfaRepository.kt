@@ -40,7 +40,9 @@ class WaqfaRepository(
             durationMinutes = durationMinutes,
             startedAtTrustedMs = nowTrusted,
             plannedEndAtTrustedMs = plannedEnd,
-            isActive = true
+            isActive = true,
+            remainingActiveMs = if (durationMinutes <= 0) 0L else durationMinutes * 60_000L,
+            pausedAtTrustedMs = null
         )
 
         // استبدال الجلسة النشطة السابقة وإدراج الجديدة ذرياً داخل عملية Transaction واحدة
@@ -63,13 +65,22 @@ class WaqfaRepository(
         Timber.tag(TAG).i("Ended Waqfa session #%d with action: %s", sessionId, endAction)
     }
 
-    suspend fun updateSessionPlannedEnd(
+    suspend fun updateSessionBudgetState(
+        sessionId: Long,
+        remainingActiveMs: Long,
+        pausedAtTrustedMs: Long?,
+        plannedEndAtTrustedMs: Long
+    ): Unit = withContext(Dispatchers.IO) {
+        waqfaDao.updateActiveBudgetState(sessionId, remainingActiveMs, pausedAtTrustedMs, plannedEndAtTrustedMs)
+    }
+
+    suspend fun updateSessionExtended(
         sessionId: Long,
         newPlannedEndMs: Long,
-        newDurationMinutes: Int
+        newDurationMinutes: Int,
+        newRemainingActiveMs: Long
     ): Unit = withContext(Dispatchers.IO) {
-        waqfaDao.updatePlannedEnd(sessionId, newPlannedEndMs, newDurationMinutes)
-        Timber.tag(TAG).i("Updated planned end for Waqfa session #%d to %d (%d min)", sessionId, newPlannedEndMs, newDurationMinutes)
+        waqfaDao.updateExtensionState(sessionId, newPlannedEndMs, newDurationMinutes, newRemainingActiveMs, 1)
     }
 
     suspend fun endActiveSessionForPackage(

@@ -39,7 +39,7 @@ import com.drmohammed.antiporn.assistant.data.local.AssistantSessionEntity
         AppDailyUsageEntity::class, AssistantSessionEntity::class, AssistantMessageEntity::class,
         AssistantMemoryNoteEntity::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = true
 )
 abstract class HisnRoomDatabase : RoomDatabase() {
@@ -369,7 +369,7 @@ abstract class HisnRoomDatabase : RoomDatabase() {
             // Long-running usage/aggregation queries are still confined to background dispatchers.
             .allowMainThreadQueries()
             .fallbackToDestructiveMigrationOnDowngrade(true)
-            .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_3_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, HisnRoomMigrations.MIGRATION_8_9)
+            .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_3_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, HisnRoomMigrations.MIGRATION_8_9, HisnRoomMigrations.MIGRATION_9_10)
             .fallbackToDestructiveMigrationFrom(true, 1, 2)
             .addCallback(object : Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {

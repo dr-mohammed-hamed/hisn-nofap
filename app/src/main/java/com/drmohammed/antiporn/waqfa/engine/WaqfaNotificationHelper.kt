@@ -57,15 +57,19 @@ object WaqfaNotificationHelper {
 
             val localizedCtx = appContext.withAppLocale()
             val isOpen = session.isOpenSession || session.plannedEndAtTrustedMs <= 0L
-            val title = if (isOpen) {
-                localizedCtx.getString(R.string.waqfa_notif_open_session_title, session.appName)
-            } else {
-                localizedCtx.getString(R.string.waqfa_notif_ongoing_title, session.appName)
+            val isPaused = !isOpen && session.isPaused
+            val title = when {
+                isOpen -> localizedCtx.getString(R.string.waqfa_notif_open_session_title, session.appName)
+                isPaused -> localizedCtx.getString(R.string.waqfa_notif_paused_title, session.appName)
+                else -> localizedCtx.getString(R.string.waqfa_notif_ongoing_title, session.appName)
             }
-            val msg = if (isOpen) {
-                localizedCtx.getString(R.string.waqfa_notif_open_session_msg)
-            } else {
-                localizedCtx.getString(R.string.waqfa_notif_ongoing_msg)
+            val msg = when {
+                isOpen -> localizedCtx.getString(R.string.waqfa_notif_open_session_msg)
+                isPaused -> localizedCtx.getString(
+                    R.string.waqfa_notif_paused_msg,
+                    WaqfaSessionBudgetMath.formatRemainingMmSs(session.remainingActiveMs)
+                )
+                else -> localizedCtx.getString(R.string.waqfa_notif_ongoing_msg)
             }
             val timerBaseMs = if (isOpen) session.startedAtTrustedMs else session.plannedEndAtTrustedMs
 
@@ -74,10 +78,10 @@ object WaqfaNotificationHelper {
                 .setContentTitle(title)
                 .setContentText(msg)
                 .setOngoing(true)
-                .setUsesChronometer(true)
-                .setChronometerCountDown(!isOpen)
-                .setWhen(timerBaseMs)
-                .setShowWhen(true)
+                .setUsesChronometer(!isPaused)
+                .setChronometerCountDown(!isOpen && !isPaused)
+                .setWhen(if (isPaused) 0L else timerBaseMs)
+                .setShowWhen(!isPaused)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setOnlyAlertOnce(true)

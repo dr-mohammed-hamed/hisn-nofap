@@ -43,7 +43,8 @@ object WaqfaInterceptor {
         context: Context,
         foregroundPackage: String,
         isPackageChanged: Boolean = true,
-        isFromAccessibility: Boolean = true
+        isFromAccessibility: Boolean = true,
+        visiblePackages: Set<String> = emptySet()
     ) {
         if (foregroundPackage.isBlank() || foregroundPackage == context.packageName) {
             return
@@ -54,23 +55,41 @@ object WaqfaInterceptor {
 
         // 1. إخطار مدير الجلسات بتغير التطبيق فقط إذا تغير التطبيق فعلياً لمنع حجز الـ Mutex غير المبرر
         if (isPackageChanged) {
-            sessionMgr.onForegroundPackageChanged(foregroundPackage)
+            sessionMgr.onForegroundPackageChanged(foregroundPackage, visiblePackages)
         }
 
         val config = sessionMgr.getConfig()
-        if (!config.isEnabled || !config.targetPackages.contains(foregroundPackage)) {
+        if (!config.isEnabled) {
             return
         }
+
+        val candidateTargets = buildList {
+            if (config.targetPackages.contains(foregroundPackage)) add(foregroundPackage)
+            for (pkg in visiblePackages) {
+                if (pkg != foregroundPackage && config.targetPackages.contains(pkg)) {
+                    add(pkg)
+                }
+            }
+        }
+        if (candidateTargets.isEmpty()) return
+
+        val effectiveTarget = candidateTargets.firstOrNull { pkg ->
+            com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.isFrozenByShield(
+                context,
+                com.drmohammed.antiporn.core.freeze.FreezeLeaseStore.SHIELD_WAQFA,
+                pkg
+            ) || !sessionMgr.hasActiveValidSessionBlocking(pkg)
+        } ?: return
 
         // 2. التحقق مما إذا كان التطبيق في فترة تهدئة وتجميد مؤقت
         if (com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.isFrozenByShield(
                 context,
                 com.drmohammed.antiporn.core.freeze.FreezeLeaseStore.SHIELD_WAQFA,
-                foregroundPackage
+                effectiveTarget
             )
         ) {
-            Log.i(TAG, "Target $foregroundPackage is currently in cooldown. Forcing exit.")
-            val appName = resolveAppLabel(context, foregroundPackage)
+            Log.i(TAG, "Target $effectiveTarget is currently in cooldown. Forcing exit.")
+            val appName = resolveAppLabel(context, effectiveTarget)
             WaqfaReactionExecutor.kickToHomeScreen(context)
             val latency = android.os.SystemClock.elapsedRealtime() - startTime
             com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordWaqfa(
@@ -78,38 +97,32 @@ object WaqfaInterceptor {
                 action = "COOLDOWN_FORCED",
                 isSuccess = true,
                 executionTimeMs = latency,
-                details = "pkg=$foregroundPackage, app=$appName, engine=${if (isFromAccessibility) "0ms_A11y" else "UsageStats"}"
+                details = "pkg=$effectiveTarget, app=$appName, engine=${if (isFromAccessibility) "0ms_A11y" else "UsageStats"}"
             )
-            return
-        }
-
-        // 3. التحقق مما إذا كان المستخدم يمتلك جلسة نشطة سارية المفعول
-        if (sessionMgr.hasActiveValidSessionBlocking(foregroundPackage)) {
-            // الجلسة سارية، يُسمح بالاستخدام
             return
         }
 
         // 4. منع إطلاق نوافذ مكررة متتابعة في أجزاء من الثانية (Debounce Guard)
         synchronized(debounceLock) {
             val now = android.os.SystemClock.elapsedRealtime()
-            if (foregroundPackage == lastInterceptedPackage && (now - lastInterceptionTime < INTERCEPTION_DEBOUNCE_MS)) {
+            if (effectiveTarget == lastInterceptedPackage && (now - lastInterceptionTime < INTERCEPTION_DEBOUNCE_MS)) {
                 return
             }
-            lastInterceptedPackage = foregroundPackage
+            lastInterceptedPackage = effectiveTarget
             lastInterceptionTime = now
         }
 
         // 5. إطلاق شاشة الاعتراض الكاملة فوراً وبأعلى أولوية
-        val appName = resolveAppLabel(context, foregroundPackage)
+        val appName = resolveAppLabel(context, effectiveTarget)
         val latency = android.os.SystemClock.elapsedRealtime() - startTime
-        launchGate(context, foregroundPackage, appName)
+        launchGate(context, effectiveTarget, appName)
 
         com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordWaqfa(
             context = context,
             action = "GATE_LAUNCHED",
             isSuccess = true,
             executionTimeMs = latency,
-            details = "pkg=$foregroundPackage, app=$appName, engine=${if (isFromAccessibility) "0ms_A11y" else "UsageStats"}"
+            details = "pkg=$effectiveTarget, app=$appName, engine=${if (isFromAccessibility) "0ms_A11y" else "UsageStats"}"
         )
     }
 

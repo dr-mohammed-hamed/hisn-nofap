@@ -1266,6 +1266,8 @@
     <string name="waqfa_ongoing_channel_desc">Ongoing real-time notification showing remaining session time for apps managed under Waqfa</string>
     <string name="waqfa_notif_ongoing_title">Active Waqfa Session: %1$s</string>
     <string name="waqfa_notif_ongoing_msg">Remaining session time:</string>
+    <string name="waqfa_notif_paused_title">Waqfa Session Paused: %1$s</string>
+    <string name="waqfa_notif_paused_msg">Saved remaining time: %1$s (paused while outside app)</string>
     <string name="waqfa_notif_btn_early_exit">End Session Now</string>
     <string name="waqfa_notif_warning_title">Waqfa Session Ending Soon</string>
     <string name="waqfa_notif_warning_msg">1 minute remaining for %1$s. Save your progress now.</string>

@@ -54,6 +54,8 @@ object OnDemandA11yController {
     private const val BOOT_COUNT_CACHE_TTL_MS = 60_000L
     private const val WAKE_TRIGGER_TTL_MS = 10_000L
     internal const val STANDBY_IDLE_DELAY_MS = 15_000L
+    internal const val STANDBY_LAUNCHER_IDLE_DELAY_MS = 2_000L
+    internal const val STANDBY_BANKING_IMMEDIATE_DELAY_MS = 0L
 
     @VisibleForTesting @Volatile internal var deps = OnDemandDeps()
 
@@ -241,7 +243,7 @@ object OnDemandA11yController {
         if (!fg.isNullOrBlank()) {
             lastObservedForegroundPkg = fg
             if (!requiresAccessibilityForPackage(c, policy(c), fg)) {
-                scheduleIdle(c)
+                scheduleIdle(c, computeIdleDelayMs(c, fg))
             }
         }
     }
@@ -311,7 +313,15 @@ object OnDemandA11yController {
         if (o != null) o(c) else try { WaqfaForegroundWatcher.getInstance(c).notifyConfigChanged() } catch (e: Exception) { Timber.tag(TAG).w(e, "Failed waking WaqfaForegroundWatcher") }
     }
 
-    private fun scheduleIdle(c: Context) {
+    private fun computeIdleDelayMs(c: Context, packageName: String): Long {
+        val isBanking = deps.bankingCheck?.invoke(packageName) ?: BankingAppRegistry.isAllowed(packageName)
+        if (isBanking) return STANDBY_BANKING_IMMEDIATE_DELAY_MS
+        val isLauncher = deps.launcherCheck?.invoke(c, packageName) ?: LauncherPackageCache.isDefaultLauncher(c, packageName)
+        if (isLauncher) return STANDBY_LAUNCHER_IDLE_DELAY_MS
+        return STANDBY_IDLE_DELAY_MS
+    }
+
+    private fun scheduleIdle(c: Context, delayMs: Long = STANDBY_IDLE_DELAY_MS) {
         synchronized(standbyLock) {
             cancelPendingStandby()
             val gen = ++standbyGeneration
@@ -326,7 +336,7 @@ object OnDemandA11yController {
             }
             pendingStandby = r
             pendingToken = token
-            if (!scheduler().postDelayed(r, STANDBY_IDLE_DELAY_MS)) {
+            if (!scheduler().postDelayed(r, delayMs)) {
                 pendingStandby = null
                 pendingToken = null
             }
@@ -370,9 +380,9 @@ object OnDemandA11yController {
     }
 
     fun onForegroundObservedByA11y(context: Context, packageName: String) {
-        // A11y callbacks run on the main thread: keep this path free of disk/DPM/AppOps work.
+        val c = app(context)
         lastObservedForegroundPkg = packageName
-        scheduleIdle(app(context))
+        scheduleIdle(c, computeIdleDelayMs(c, packageName))
     }
 
     fun onForegroundObservedByUsageStats(context: Context, packageName: String) {
