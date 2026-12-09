@@ -32,10 +32,39 @@ param(
     [string]$Channel = "stable",
 
     [Parameter(Mandatory = $false)]
-    [switch]$PromoteBetaToStable
+    [switch]$PromoteBetaToStable,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$SkipFcmNotify
 )
 
 $ErrorActionPreference = "Stop"
+
+function Invoke-StableFcmBroadcast {
+    if ($SkipFcmNotify) {
+        Write-Host "Skipping FCM release broadcast (-SkipFcmNotify specified)." -ForegroundColor Yellow
+        return
+    }
+    $serviceAccount = Join-Path $PSScriptRoot "..\.secrets\serviceAccountKey.json"
+    $broadcastScript = Join-Path $PSScriptRoot "send_fcm_broadcast.py"
+    if (-not (Test-Path $serviceAccount)) {
+        Write-Host "Skipping FCM release broadcast: .secrets\serviceAccountKey.json not found." -ForegroundColor Yellow
+        return
+    }
+    if (-not (Test-Path $broadcastScript)) {
+        Write-Host "Skipping FCM release broadcast: scripts\send_fcm_broadcast.py not found." -ForegroundColor Yellow
+        return
+    }
+    Write-Host "[FCM] Sending stable release notification & OTA trigger to topic 'all_users'..." -ForegroundColor Green
+    try {
+        & python $broadcastScript --from-version-json "version.json" --trigger-ota-check
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Warning: FCM release broadcast exited with code $LASTEXITCODE (R2 release remains live)." -ForegroundColor Yellow
+        }
+    } catch {
+        Write-Host "Warning: FCM release broadcast failed: $_ (R2 release remains live)." -ForegroundColor Yellow
+    }
+}
 
 if ($PromoteBetaToStable) {
     Write-Host "Promoting Beta metadata to Stable on Cloudflare R2 (no Gradle build)..." -ForegroundColor Cyan
@@ -44,6 +73,7 @@ if ($PromoteBetaToStable) {
         Write-Host "Beta promotion failed!" -ForegroundColor Red
         exit 1
     }
+    Invoke-StableFcmBroadcast
     exit 0
 }
 
@@ -152,6 +182,10 @@ Write-Host "APK Size:    $apkSizeMb MB" -ForegroundColor White
 Write-Host "Public Link: $r2BaseUrl/antiporn-release.apk" -ForegroundColor Cyan
 Write-Host "OTA Meta:    $r2BaseUrl/version.json" -ForegroundColor Cyan
 Write-Host "Note: Existing users will download this update, and the QR code points to it automatically!" -ForegroundColor Yellow
+
+if ($Channel -eq "stable") {
+    Invoke-StableFcmBroadcast
+}
 
 if ($PublishToGitHub) {
     Write-Host "`n[6/6] Publishing GitHub Release via publish_github_release.ps1..." -ForegroundColor Green

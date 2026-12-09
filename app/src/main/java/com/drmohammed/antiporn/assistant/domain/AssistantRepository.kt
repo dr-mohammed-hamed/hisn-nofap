@@ -181,6 +181,15 @@ class AssistantRepository(
             incognitoMessages[sessionId]?.value.orEmpty()
         } else {
             dao.getRecentActiveMessages(sessionId, ContextWindowAssembler.MAX_RECENT_MESSAGES)
+        }.let { history ->
+            // Exclude the just-inserted current user turn so apiClient.sendChat does not receive it in both history and userMessage.
+            if (userMsg.id > 0L) {
+                history.filter { it.id != userMsg.id }
+            } else if (history.lastOrNull()?.id == userMsg.id) {
+                history.dropLast(1)
+            } else {
+                history
+            }
         }
         val window = ContextWindowAssembler.assemble(
             rollingSummary = rollingSummary,

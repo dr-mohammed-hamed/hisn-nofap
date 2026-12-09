@@ -17,46 +17,62 @@
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
-            android:layout_height="?attr/actionBarSize"
+            android:layout_height="wrap_content"
+            android:minHeight="?attr/actionBarSize"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationIconTint="?attr/colorOnSurface"
             app:title="@string/title_notification_center"
             app:titleTextAppearance="?attr/textAppearanceTitleMedium"
-            app:titleTextColor="?attr/colorOnSurface">
+            app:titleTextColor="?attr/colorOnSurface" />
 
-            <LinearLayout
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="12dp"
+            android:paddingBottom="4dp">
+
+            <androidx.constraintlayout.helper.widget.Flow
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:constraint_referenced_ids="btnMarkAllRead,btnClearAll"
+                app:flow_horizontalBias="1"
+                app:flow_horizontalGap="8dp"
+                app:flow_horizontalStyle="packed"
+                app:flow_verticalGap="6dp"
+                app:flow_wrapMode="chain"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnMarkAllRead"
+                style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_gravity="end"
-                android:orientation="horizontal"
-                android:paddingHorizontal="8dp">
+                android:minHeight="48dp"
+                android:text="@string/action_mark_all_read"
+                android:textColor="?attr/colorPrimary"
+                android:textSize="12sp"
+                app:icon="@drawable/ic_done_all"
+                app:iconSize="16dp"
+                app:iconTint="?attr/colorPrimary"
+                app:layout_constrainedWidth="true" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnMarkAllRead"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/action_mark_all_read"
-                    android:textSize="12sp"
-                    android:textColor="?attr/colorPrimary"
-                    app:icon="@drawable/ic_done_all"
-                    app:iconSize="16dp"
-                    app:iconTint="?attr/colorPrimary" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnClearAll"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/action_clear_notifications"
-                    android:textSize="12sp"
-                    android:textColor="?attr/colorError"
-                    app:icon="@drawable/ic_delete"
-                    app:iconSize="16dp"
-                    app:iconTint="?attr/colorError" />
-            </LinearLayout>
-
-        </com.google.android.material.appbar.MaterialToolbar>
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnClearAll"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
+                android:text="@string/action_clear_notifications"
+                android:textColor="?attr/colorError"
+                android:textSize="12sp"
+                app:icon="@drawable/ic_delete"
+                app:iconSize="16dp"
+                app:iconTint="?attr/colorError"
+                app:layout_constrainedWidth="true" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <!-- Category Filter Chips -->
         <HorizontalScrollView
@@ -82,6 +98,13 @@
                     android:layout_height="wrap_content"
                     android:checked="true"
                     android:text="@string/filter_all" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipFilterAnnouncements"
+                    style="@style/Widget.Material3.Chip.Filter"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/filter_announcements" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFilterApprovals"
@@ -158,44 +181,50 @@
             tools:listitem="@layout/item_in_app_notification" />
 
         <!-- Empty State Container -->
-        <LinearLayout
+        <androidx.core.widget.NestedScrollView
             android:id="@+id/layoutEmptyState"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:padding="32dp"
+            android:fillViewport="true"
             android:visibility="gone"
             tools:visibility="visible">
 
-            <ImageView
-                android:layout_width="64dp"
-                android:layout_height="64dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_notification_bell"
-                app:tint="?attr/colorOutline" />
-
-            <TextView
-                android:id="@+id/tvEmptyTitle"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:text="@string/empty_notifications_title"
-                android:textAppearance="?attr/textAppearanceTitleMedium"
-                android:textColor="?attr/colorOnSurface"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/tvEmptyDesc"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
                 android:gravity="center"
-                android:text="@string/empty_notifications_desc"
-                android:textAppearance="?attr/textAppearanceBodyMedium"
-                android:textColor="?attr/colorOutline" />
+                android:orientation="vertical"
+                android:padding="32dp">
 
-        </LinearLayout>
+                <ImageView
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_notification_bell"
+                    app:tint="?attr/colorOutline" />
+
+                <TextView
+                    android:id="@+id/tvEmptyTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="16dp"
+                    android:text="@string/empty_notifications_title"
+                    android:textAppearance="?attr/textAppearanceTitleMedium"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/tvEmptyDesc"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:text="@string/empty_notifications_desc"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:textColor="?attr/colorOutline" />
+
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
 
     </FrameLayout>
 

@@ -14,20 +14,30 @@
         android:layout_height="wrap_content"
         tools:text="حصن المذاكرة" />
 
-    <LinearLayout
+    <androidx.constraintlayout.widget.ConstraintLayout
         android:id="@+id/layoutFortressActive"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
         android:visibility="gone">
+
+        <androidx.constraintlayout.helper.widget.Flow
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            app:constraint_referenced_ids="tvFortressCountdown,btnFortressExtend"
+            app:flow_horizontalGap="8dp"
+            app:flow_horizontalStyle="spread_inside"
+            app:flow_verticalGap="8dp"
+            app:flow_wrapMode="chain"
+            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
 
         <TextView
             android:id="@+id/tvFortressCountdown"
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:background="@drawable/bg_active_shields_pill"
             android:gravity="center"
             android:paddingHorizontal="14dp"
@@ -35,6 +45,7 @@
             android:textColor="?attr/colorSuccess"
             android:textSize="14sp"
             android:textStyle="bold"
+            app:layout_constrainedWidth="true"
             tools:text="المتبقي: 59:45" />
 
         <com.google.android.material.button.MaterialButton
@@ -42,10 +53,10 @@
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="10dp"
             android:minHeight="@dimen/hisn_control_height"
             android:textSize="13sp"
             app:cornerRadius="12dp"
+            app:layout_constrainedWidth="true"
             tools:text="تمديد" />
-    </LinearLayout>
+    </androidx.constraintlayout.widget.ConstraintLayout>
 </LinearLayout>

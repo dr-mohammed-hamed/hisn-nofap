@@ -7,6 +7,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -77,7 +78,7 @@ class SelfControlApprovalsViewBinder(
                 text = name
                 textSize = 14f
                 setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
-                typeface = Typeface.DEFAULT_BOLD
+                setTypeface(ResourcesCompat.getFont(activity, R.font.tajawal), Typeface.BOLD)
             }
             container.addView(titleView)
             val pkgView = TextView(activity).apply {
@@ -91,7 +92,7 @@ class SelfControlApprovalsViewBinder(
                 val riskBadge = TextView(activity).apply {
                     text = activity.getString(R.string.badge_high_risk)
                     textSize = 11f
-                    typeface = Typeface.DEFAULT_BOLD
+                    setTypeface(ResourcesCompat.getFont(activity, R.font.tajawal), Typeface.BOLD)
                     setTextColor(activity.getColor(R.color.status_red))
                     setBackgroundResource(R.drawable.bg_badge_high_risk)
                     val hPad = (8 * resources.displayMetrics.density).toInt()
@@ -106,16 +107,26 @@ class SelfControlApprovalsViewBinder(
                 }
                 container.addView(riskBadge)
             }
+            val density = activity.resources.displayMetrics.density
+            val stackButtons = activity.resources.configuration.fontScale >= 1.5f &&
+                activity.resources.configuration.screenWidthDp < 360
             val btnRow = LinearLayout(activity).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, (8 * resources.displayMetrics.density).toInt(), 0, 0)
+                orientation = if (stackButtons) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                setPadding(0, (8 * density).toInt(), 0, 0)
             }
             lateinit var approveBtn: MaterialButton
             lateinit var rejectBtn: MaterialButton
             approveBtn = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonTonalStyle).apply {
                 text = activity.getString(R.string.btn_approve_app)
                 textSize = 12f
-                cornerRadius = (8 * resources.displayMetrics.density).toInt()
+                minHeight = (48 * density).toInt()
+                cornerRadius = (8 * density).toInt()
+                if (stackButtons) {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                }
                 setOnClickListener {
                     resolveApproval(pkg, isApproved = true, approveBtn = approveBtn, rejectBtn = rejectBtn)
                 }
@@ -124,6 +135,13 @@ class SelfControlApprovalsViewBinder(
             rejectBtn = MaterialButton(activity, null, androidx.appcompat.R.attr.borderlessButtonStyle).apply {
                 text = activity.getString(R.string.btn_reject_app)
                 textSize = 12f
+                minHeight = (48 * density).toInt()
+                if (stackButtons) {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = (6 * density).toInt() }
+                }
                 setTextColor(activity.getColor(R.color.status_orange))
                 setOnClickListener {
                     resolveApproval(pkg, isApproved = false, approveBtn = approveBtn, rejectBtn = rejectBtn)

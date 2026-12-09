@@ -325,42 +325,34 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:orientation="vertical">
 
-                        <LinearLayout
-                            android:layout_width="0dp"
+                        <TextView
+                            android:id="@+id/tvFortressAppsTitle"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="12dp"
-                            android:layout_weight="1"
-                            android:orientation="vertical">
+                            android:fontFamily="@font/tajawal"
+                            android:text="@string/fortress_editor_allowed_apps_title"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textSize="15sp"
+                            android:textStyle="bold" />
 
-                            <TextView
-                                android:id="@+id/tvFortressAppsTitle"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
-                                android:text="@string/fortress_editor_allowed_apps_title"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="15sp"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/tvFortressAllowedAppsCount"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                android:fontFamily="@font/tajawal"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="13sp"
-                                tools:text="لا توجد تطبيقات مستثناة" />
-                        </LinearLayout>
+                        <TextView
+                            android:id="@+id/tvFortressAllowedAppsCount"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:fontFamily="@font/tajawal"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:textSize="13sp"
+                            tools:text="لا توجد تطبيقات مستثناة" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnSelectFortressApps"
                             style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
                             android:minHeight="48dp"
                             android:text="@string/fortress_editor_btn_select_apps"
                             android:textSize="13sp"
@@ -387,7 +379,8 @@
                 android:id="@+id/btnDeleteFortress"
                 style="@style/Widget.Material3.Button.OutlinedButton"
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:fontFamily="@font/tajawal"
                 android:text="@string/fortress_btn_delete"
                 android:textColor="?attr/colorError"
@@ -423,7 +416,8 @@
                 android:id="@+id/btnSaveFortress"
                 style="@style/Widget.Material3.Button"
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
                 android:fontFamily="@font/tajawal"
                 android:text="@string/btn_save_changes"
                 android:textSize="15sp"

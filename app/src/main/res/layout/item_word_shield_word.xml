@@ -33,11 +33,11 @@
 
         <ImageButton
             android:id="@+id/btnRemoveWord"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/word_shield_remove_word_cd"
-            android:padding="8dp"
+            android:padding="12dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_close"
             app:tint="?attr/colorOnSurfaceVariant" />

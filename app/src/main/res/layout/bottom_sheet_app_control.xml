@@ -48,37 +48,16 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/tvSheetAppName"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <TextView
-                        android:id="@+id/tvSheetAppName"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:maxLines="2"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="17sp"
-                        android:textStyle="bold"
-                        tools:text="YouTube" />
-
-                    <TextView
-                        android:id="@+id/tvSheetHighRiskBadge"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:background="@drawable/bg_shield_status_badge_red"
-                        android:text="@string/badge_high_risk_app"
-                        android:textColor="@color/status_red"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
-                        android:visibility="gone"
-                        tools:visibility="visible" />
-                </LinearLayout>
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="17sp"
+                    android:textStyle="bold"
+                    tools:text="YouTube" />
 
                 <TextView
                     android:id="@+id/tvSheetPackageName"
@@ -89,6 +68,19 @@
                     android:textColor="?attr/colorOutline"
                     android:textSize="11sp"
                     tools:text="com.google.android.youtube" />
+
+                <TextView
+                    android:id="@+id/tvSheetHighRiskBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:background="@drawable/bg_shield_status_badge_red"
+                    android:text="@string/badge_high_risk_app"
+                    android:textColor="@color/status_red"
+                    android:textSize="11sp"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
             </LinearLayout>
         </LinearLayout>
 
@@ -223,6 +215,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
+                    android:fadingEdgeLength="24dp"
+                    android:requiresFadingEdge="horizontal"
                     android:scrollbars="none">
 
                     <com.google.android.material.chip.ChipGroup
@@ -322,6 +316,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
+                    android:fadingEdgeLength="24dp"
+                    android:requiresFadingEdge="horizontal"
                     android:scrollbars="none">
 
                     <com.google.android.material.chip.ChipGroup
@@ -534,32 +530,44 @@
                     android:textSize="12sp"
                     tools:text="درع الصفحات: لا توجد قواعد" />
 
-                <LinearLayout
+                <androidx.constraintlayout.widget.ConstraintLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
+                    android:layout_marginTop="10dp">
+
+                    <androidx.constraintlayout.helper.widget.Flow
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        app:constraint_referenced_ids="btnSheetOpenWaqfa,btnSheetOpenPageShield"
+                        app:flow_horizontalGap="8dp"
+                        app:flow_horizontalStyle="spread"
+                        app:flow_verticalGap="8dp"
+                        app:flow_wrapMode="chain"
+                        app:layout_constraintBottom_toBottomOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSheetOpenWaqfa"
                         style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
+                        android:minHeight="48dp"
                         android:text="@string/app_sheet_btn_open_waqfa"
-                        android:textSize="12sp" />
+                        android:textSize="12sp"
+                        app:layout_constrainedWidth="true" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSheetOpenPageShield"
                         style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
+                        android:minHeight="48dp"
                         android:text="@string/app_sheet_btn_open_page_shield"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                        android:textSize="12sp"
+                        app:layout_constrainedWidth="true" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -567,7 +575,8 @@
             android:id="@+id/btnSheetDone"
             style="@style/Widget.Material3.Button"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
             android:text="@string/app_sheet_btn_done"
             android:textSize="14sp"
             android:textStyle="bold"

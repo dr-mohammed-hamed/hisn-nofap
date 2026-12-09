@@ -322,7 +322,8 @@
                             android:id="@+id/btnShowQrCode"
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="0dp"
-                            android:layout_height="42dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_weight="1"
                             android:text="@string/self_control_qr_btn_show"
                             android:textSize="12sp"
@@ -332,7 +333,8 @@
                             android:id="@+id/btnRegenerateQrCode"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="42dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:layout_marginStart="8dp"
                             android:layout_weight="1"
                             android:text="@string/self_control_qr_btn_regenerate"
@@ -351,7 +353,8 @@
                 android:id="@+id/tileFortresses"
                 style="@style/Widget.Hisn.Tile"
                 android:layout_width="match_parent"
-                android:layout_height="@dimen/hisn_tile_height"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -363,7 +366,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="@dimen/hisn_card_padding">
@@ -401,7 +406,8 @@
                 android:id="@+id/tileCurfew"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -413,7 +419,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -450,7 +458,8 @@
                 android:id="@+id/tileWebFilter"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -462,7 +471,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -499,7 +510,8 @@
                 android:id="@+id/tileAppManager"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -511,7 +523,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -548,7 +562,8 @@
                 android:id="@+id/tileWaqfa"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -560,7 +575,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -597,7 +614,8 @@
                 android:id="@+id/tilePageShield"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -609,7 +627,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -646,7 +666,8 @@
                 android:id="@+id/tileWordShield"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -658,7 +679,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -709,7 +732,8 @@
                 android:id="@+id/tileOtherSettings"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -721,7 +745,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">

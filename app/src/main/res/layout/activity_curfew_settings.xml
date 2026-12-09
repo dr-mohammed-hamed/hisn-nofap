@@ -106,6 +106,7 @@
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
                             android:layout_weight="1"
                             android:text="@string/guardian_curfew_start_label"
                             android:textColor="?attr/colorOnSurface"
@@ -140,6 +141,7 @@
                         <TextView
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="8dp"
                             android:layout_weight="1"
                             android:text="@string/guardian_curfew_end_label"
                             android:textColor="?attr/colorOnSurface"
@@ -222,6 +224,7 @@
                             <TextView
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
+                                android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
                                 android:text="@string/guardian_weekend_curfew_start_label"
                                 android:textColor="?attr/colorOnSurface"
@@ -256,6 +259,7 @@
                             <TextView
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
+                                android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
                                 android:text="@string/guardian_weekend_curfew_end_label"
                                 android:textColor="?attr/colorOnSurface"
@@ -473,7 +477,8 @@
                 android:id="@+id/btnSaveCurfewChanges"
                 style="@style/Widget.Material3.Button"
                 android:layout_width="match_parent"
-                android:layout_height="52dp"
+                android:layout_height="wrap_content"
+                android:minHeight="52dp"
                 android:fontFamily="@font/tajawal"
                 android:text="@string/btn_save_changes"
                 android:textSize="15sp"

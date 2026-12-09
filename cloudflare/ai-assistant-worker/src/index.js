@@ -4,6 +4,7 @@ import {
   isAiEnabled,
   getRateLimitConfig,
   getRemainingToday,
+  getPaidUsageStatus,
   checkAndIncrementRateLimits,
 } from "./security.js";
 import {
@@ -14,7 +15,7 @@ import {
   sanitizeDeviceContext,
   scrubModelOutput,
 } from "./guardrails.js";
-import { routeChatCompletion } from "./providers/router.js";
+import { routeChatCompletion, getConfiguredProvidersSummary } from "./providers/router.js";
 
 const MAX_BODY_BYTES = 64 * 1024; // 64 KB
 
@@ -40,6 +41,18 @@ function logAnonymousMetric({ route, status, latencyMs, provider = null, errorCo
       errorCode,
     })
   );
+}
+
+function deduplicateTrailingUserMessage(history, cleanUserMessage) {
+  if (!Array.isArray(history) || history.length === 0) return history;
+  const last = history[history.length - 1];
+  if (
+    last?.role === "user" &&
+    String(last.content || "").trim() === String(cleanUserMessage || "").trim()
+  ) {
+    return history.slice(0, -1);
+  }
+  return history;
 }
 
 function buildUserTurnPrompt({ rollingSummary, memoryNotes, deviceContext, language, wrappedMessage }) {
@@ -114,6 +127,8 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
         const { dailyLimit } = getRateLimitConfig(env);
         const installId = request.headers.get("X-Hisn-Install-Id") || "anon";
         const remainingToday = await getRemainingToday(env, installId);
+        const paidFallback = await getPaidUsageStatus(env);
+        const providers = getConfiguredProvidersSummary(env);
 
         logAnonymousMetric({ route: "/v1/status", status: 200, latencyMs: Date.now() - startMs });
         return jsonResponse({
@@ -122,6 +137,8 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
           kbVersion: KB_VERSION,
           dailyLimit,
           remainingToday,
+          paidFallback,
+          providers,
         });
       }
 
@@ -199,8 +216,8 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
         }
 
         // 5. Input sanitization
-        const { wrapped: wrappedMessage } = sanitizeUserMessage(parsed.message);
-        const history = sanitizeHistory(parsed.history);
+        const { cleanText: cleanUserMessage, wrapped: wrappedMessage } = sanitizeUserMessage(parsed.message);
+        const history = deduplicateTrailingUserMessage(sanitizeHistory(parsed.history), cleanUserMessage);
         const memoryNotes = sanitizeMemoryNotes(parsed.memoryNotes);
         const rollingSummary = sanitizeRollingSummary(parsed.rollingSummary);
         const deviceContext = sanitizeDeviceContext(parsed.deviceContext);

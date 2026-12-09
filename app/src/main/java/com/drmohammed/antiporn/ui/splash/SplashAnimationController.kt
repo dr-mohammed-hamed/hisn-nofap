@@ -90,11 +90,15 @@ class SplashAnimationController(private val activity: Activity) {
         ivGlow.scaleX = 0.35f
         ivGlow.scaleY = 0.35f
 
+        val density = root.resources.displayMetrics.density
+        val titleOffsetPx = 16f * density
+        val subtitleOffsetPx = 12f * density
+
         tvTitle.alpha = 0f
-        tvTitle.translationY = 40f
+        tvTitle.translationY = titleOffsetPx
 
         tvSubtitle.alpha = 0f
-        tvSubtitle.translationY = 30f
+        tvSubtitle.translationY = subtitleOffsetPx
 
         // Allow user to tap anywhere to quickly dismiss/skip
         overlay.setOnClickListener {
@@ -164,7 +168,7 @@ class SplashAnimationController(private val activity: Activity) {
             duration = 350
             interpolator = DecelerateInterpolator()
         }
-        val titleTranslate = ObjectAnimator.ofFloat(tvTitle, View.TRANSLATION_Y, 40f, 0f).apply {
+        val titleTranslate = ObjectAnimator.ofFloat(tvTitle, View.TRANSLATION_Y, titleOffsetPx, 0f).apply {
             startDelay = 350
             duration = 350
             interpolator = DecelerateInterpolator()
@@ -175,7 +179,7 @@ class SplashAnimationController(private val activity: Activity) {
             duration = 350
             interpolator = DecelerateInterpolator()
         }
-        val subtitleTranslate = ObjectAnimator.ofFloat(tvSubtitle, View.TRANSLATION_Y, 30f, 0f).apply {
+        val subtitleTranslate = ObjectAnimator.ofFloat(tvSubtitle, View.TRANSLATION_Y, subtitleOffsetPx, 0f).apply {
             startDelay = 450
             duration = 350
             interpolator = DecelerateInterpolator()

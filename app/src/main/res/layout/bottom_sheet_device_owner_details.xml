@@ -214,24 +214,24 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:orientation="horizontal">
+                    android:orientation="vertical">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnCancelDeactivation"
                         style="@style/Widget.Material3.Button.TextButton"
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
+                        android:minHeight="48dp"
                         android:fontFamily="@font/tajawal"
                         android:text="@string/btn_cancel_deactivation" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnExecuteDeactivation"
                         style="@style/Widget.Material3.Button"
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:layout_weight="1"
+                        android:layout_marginTop="8dp"
+                        android:minHeight="48dp"
                         android:enabled="false"
                         android:fontFamily="@font/tajawal"
                         android:text="@string/btn_execute_deactivation" />
@@ -317,7 +317,7 @@
                 android:layout_height="18dp"
                 android:layout_marginStart="8dp"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_arrow_back"
+                android:src="@drawable/ic_chevron_forward"
                 app:tint="?attr/colorOutline" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
@@ -389,7 +389,7 @@
                 android:layout_height="18dp"
                 android:layout_marginStart="8dp"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_arrow_back"
+                android:src="@drawable/ic_chevron_forward"
                 app:tint="?attr/colorOutline" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
@@ -462,7 +462,7 @@
                 android:layout_height="18dp"
                 android:layout_marginStart="8dp"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_arrow_back"
+                android:src="@drawable/ic_chevron_forward"
                 app:tint="?attr/colorOutline" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

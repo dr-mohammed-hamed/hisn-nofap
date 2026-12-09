@@ -2,6 +2,7 @@ import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createWorkerHandler } from "../src/index.js";
 import { resetInMemoryRateLimits } from "../src/security.js";
+import { resetProviderCooldowns } from "../src/providers/router.js";
 import { scrubModelOutput, sanitizeUserMessage, ALLOWED_ACTION_TAGS } from "../src/guardrails.js";
 import { KB_DOCUMENTS, KB_SYSTEM_PREFIX } from "../src/kb_bundle.js";
 
@@ -59,6 +60,7 @@ function makeStatusRequest(headers = {}) {
 describe("Hisn AI Assistant Worker", () => {
   beforeEach(() => {
     resetInMemoryRateLimits();
+    resetProviderCooldowns();
   });
 
   it("enforces Kill-Switch via env.AI_ENABLED=false and KV override", async () => {
@@ -279,5 +281,256 @@ describe("Hisn AI Assistant Worker", () => {
     assert.ok(KB_SYSTEM_PREFIX.includes("[[ACTION:OPEN_ACCOUNTABILITY]]"));
     assert.ok(KB_SYSTEM_PREFIX.includes("[[ACTION:OPEN_BANKING_APPS]]"));
     assert.ok(KB_SYSTEM_PREFIX.includes("[[ACTION:OPEN_VISION_AI]]"));
+  });
+
+  const FOUR_TIER_ENV = {
+    ...BASE_ENV,
+    GEMINI_PRIMARY_MODEL: "gemini-3.1-flash-lite",
+    GEMINI_BACKUP_MODEL: "gemini-2.5-flash",
+    OPENROUTER_API_KEY: "test-openrouter-key",
+    OPENROUTER_BASE_URL: "https://openrouter.ai/api/v1",
+    OPENROUTER_FREE_MODEL: "openrouter/free",
+    OPENROUTER_PAID_MODEL: "meta/muse-ember",
+    PAID_FALLBACK_ENABLED: "true",
+    PAID_DAILY_CAP: "25",
+    OPENAI_COMPAT_API_KEY: "",
+    OPENAI_COMPAT_BASE_URL: "",
+  };
+
+  it("sends thinkingLevel=minimal for gemini-3.1-flash-lite and thinkingBudget=0 for gemini-2.5-flash", async () => {
+    const capturedConfigs = [];
+    const mockFetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      capturedConfigs.push({
+        url: String(url),
+        thinkingConfig: body.generationConfig?.thinkingConfig,
+      });
+      if (String(url).includes("gemini-3.1-flash-lite")) {
+        return new Response("primary overloaded", { status: 503 });
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "رد من النموذج الاحتياطي" }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const res = await worker.fetch(makeChatRequest({ message: "اختبار التفكير" }), FOUR_TIER_ENV);
+    assert.equal(res.status, 200);
+    assert.equal(capturedConfigs.length, 2);
+    assert.ok(capturedConfigs[0].url.includes("gemini-3.1-flash-lite"));
+    assert.deepEqual(capturedConfigs[0].thinkingConfig, { thinkingLevel: "minimal" });
+    assert.ok(capturedConfigs[1].url.includes("gemini-2.5-flash"));
+    assert.deepEqual(capturedConfigs[1].thinkingConfig, { thinkingBudget: 0 });
+  });
+
+  it("executes full 4-tier failover with OpenRouter headers and prompt caching on paid tier only", async () => {
+    const calls = [];
+    const mockFetch = async (url, opts) => {
+      const urlStr = String(url);
+      const body = JSON.parse(opts.body);
+      calls.push({ url: urlStr, headers: opts.headers, body });
+
+      if (urlStr.includes("gemini-3.1-flash-lite")) {
+        return new Response("rate limited", { status: 429 });
+      }
+      if (urlStr.includes("gemini-2.5-flash")) {
+        return new Response("service unavailable", { status: 503 });
+      }
+      if (urlStr.includes("openrouter.ai") && body.model === "openrouter/free") {
+        return new Response("free tier rate limited", { status: 429 });
+      }
+      if (urlStr.includes("openrouter.ai") && body.model === "meta/muse-ember") {
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: "رد من المسار المدفوع" } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error(`Unexpected call to ${urlStr}`);
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const res = await worker.fetch(makeChatRequest({ message: "مرحبا" }), FOUR_TIER_ENV);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.ok, true);
+    assert.equal(json.provider, "openrouter_paid");
+    assert.equal(json.reply, "رد من المسار المدفوع");
+
+    assert.equal(calls.length, 4);
+
+    const freeCall = calls[2];
+    assert.equal(freeCall.body.model, "openrouter/free");
+    assert.equal(freeCall.headers["HTTP-Referer"], "https://hisn.app");
+    assert.equal(freeCall.headers["X-Title"], "Hisn AI Assistant");
+    assert.equal(typeof freeCall.body.messages[0].content, "string");
+
+    const paidCall = calls[3];
+    assert.equal(paidCall.body.model, "meta/muse-ember");
+    assert.equal(paidCall.headers["HTTP-Referer"], "https://hisn.app");
+    assert.equal(paidCall.headers["X-Title"], "Hisn AI Assistant");
+    assert.ok(Array.isArray(paidCall.body.messages[0].content));
+    assert.deepEqual(paidCall.body.messages[0].content[0].cache_control, { type: "ephemeral" });
+  });
+
+  it("enforces PAID_DAILY_CAP=1 and updates /v1/status paidFallback usage", async () => {
+    let paidCallCount = 0;
+    const mockFetch = async (url, opts) => {
+      const urlStr = String(url);
+      const body = JSON.parse(opts.body);
+      if (urlStr.includes("generativelanguage.googleapis.com")) {
+        return new Response("rate limited", { status: 429 });
+      }
+      if (body.model === "openrouter/free") {
+        return new Response("rate limited", { status: 429 });
+      }
+      if (body.model === "meta/muse-ember") {
+        paidCallCount++;
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: "paid ok" } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("unexpected", { status: 500 });
+    };
+
+    const envWithCap = {
+      ...FOUR_TIER_ENV,
+      PAID_DAILY_CAP: "1",
+      RATE_LIMIT_KV: makeKvMock(),
+    };
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+
+    // 1st request fails over to openrouter_paid and succeeds
+    const r1 = await worker.fetch(makeChatRequest({ message: "first" }), envWithCap);
+    assert.equal(r1.status, 200);
+    const j1 = await r1.json();
+    assert.equal(j1.provider, "openrouter_paid");
+    assert.equal(paidCallCount, 1);
+
+    // /v1/status reflects usedToday=1, remainingToday=0
+    const statusRes = await worker.fetch(makeStatusRequest(), envWithCap);
+    assert.equal(statusRes.status, 200);
+    const statusJson = await statusRes.json();
+    assert.equal(statusJson.paidFallback.enabled, true);
+    assert.equal(statusJson.paidFallback.dailyCap, 1);
+    assert.equal(statusJson.paidFallback.usedToday, 1);
+    assert.equal(statusJson.paidFallback.remainingToday, 0);
+
+    // Reset free-tier cooldowns so free tiers are tried again, then verify paid tier is NOT called
+    resetProviderCooldowns();
+    const r2 = await worker.fetch(makeChatRequest({ message: "second" }), envWithCap);
+    assert.equal(r2.status, 502);
+    const j2 = await r2.json();
+    assert.equal(j2.error, "upstream_unavailable");
+    assert.equal(paidCallCount, 1);
+  });
+
+  it("blocks openrouter_paid via live KV override PAID_FALLBACK_ENABLED=false", async () => {
+    let paidCalled = false;
+    const mockFetch = async (url, opts) => {
+      const urlStr = String(url);
+      const body = JSON.parse(opts.body);
+      if (urlStr.includes("generativelanguage.googleapis.com") || body.model === "openrouter/free") {
+        return new Response("rate limited", { status: 429 });
+      }
+      if (body.model === "meta/muse-ember") {
+        paidCalled = true;
+        return new Response("should not be called", { status: 200 });
+      }
+      return new Response("unexpected", { status: 500 });
+    };
+
+    const kvBlockedEnv = {
+      ...FOUR_TIER_ENV,
+      PAID_FALLBACK_ENABLED: "true",
+      RATE_LIMIT_KV: makeKvMock({ PAID_FALLBACK_ENABLED: "false" }),
+    };
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+
+    const statusRes = await worker.fetch(makeStatusRequest(), kvBlockedEnv);
+    const statusJson = await statusRes.json();
+    assert.equal(statusJson.paidFallback.enabled, false);
+
+    const chatRes = await worker.fetch(makeChatRequest({ message: "blocked paid" }), kvBlockedEnv);
+    assert.equal(chatRes.status, 502);
+    assert.equal(paidCalled, false);
+  });
+
+  it("skips gemini_primary on subsequent requests via in-memory circuit breaker after 429", async () => {
+    const calledModels = [];
+    const mockFetch = async (url) => {
+      const urlStr = String(url);
+      if (urlStr.includes("gemini-3.1-flash-lite")) {
+        calledModels.push("gemini-3.1-flash-lite");
+        return new Response("rate limited", { status: 429 });
+      }
+      if (urlStr.includes("gemini-2.5-flash")) {
+        calledModels.push("gemini-2.5-flash");
+        return new Response(
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: "ok from backup" }] } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response("unexpected", { status: 500 });
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+
+    // Request 1: tries primary (429), fails over to backup (200)
+    const r1 = await worker.fetch(makeChatRequest({ message: "req 1" }), FOUR_TIER_ENV);
+    assert.equal(r1.status, 200);
+    assert.deepEqual(calledModels, ["gemini-3.1-flash-lite", "gemini-2.5-flash"]);
+
+    // Request 2: primary is in cooldown, hits backup directly
+    calledModels.length = 0;
+    const r2 = await worker.fetch(makeChatRequest({ message: "req 2" }), FOUR_TIER_ENV);
+    assert.equal(r2.status, 200);
+    assert.deepEqual(calledModels, ["gemini-2.5-flash"]);
+  });
+
+  it("deduplicates trailing user message in history when it matches current message", async () => {
+    let capturedContents = null;
+    const mockFetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      capturedContents = body.contents;
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "تم الاستلام" }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const res = await worker.fetch(
+      makeChatRequest({
+        message: "same msg",
+        history: [
+          { role: "user", content: "first question" },
+          { role: "assistant", content: "first answer" },
+          { role: "user", content: "same msg" },
+        ],
+      }),
+      FOUR_TIER_ENV
+    );
+
+    assert.equal(res.status, 200);
+    assert.ok(Array.isArray(capturedContents));
+    assert.equal(capturedContents.length, 3);
+    assert.equal(capturedContents[0].role, "user");
+    assert.equal(capturedContents[0].parts[0].text, "first question");
+    assert.equal(capturedContents[1].role, "model");
+    assert.equal(capturedContents[1].parts[0].text, "first answer");
+    assert.equal(capturedContents[2].role, "user");
+    assert.ok(capturedContents[2].parts[0].text.includes("<user_message>\nsame msg\n</user_message>"));
   });
 });

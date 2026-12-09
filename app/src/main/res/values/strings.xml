@@ -2340,4 +2340,15 @@
     <string name="coloros_ostop_dialog_message">قام نظام التشغيل (ColorOS / realme) بإيقاف تطبيق حصن في الخلفية (o-stop)، مما قد يؤدي إلى توقف الحماية صباحاً.\n\nلضمان استمرار الحماية دون انقطاع:\n1. استثنِ التطبيق من تحسين البطارية.\n2. افتح شاشة التطبيقات الأخيرة (Recents) واقفل تطبيق حصن، وفعّل السماح بالنشاط في الخلفية.</string>
     <string name="coloros_ostop_btn_exempt_battery">استثناء تحسين البطارية</string>
     <string name="coloros_ostop_btn_dismiss">تم الفهم (لا تظهر مجدداً)</string>
+
+    <!-- Broadcast Announcements -->
+    <string name="announcements_channel_name">الإعلانات والرسائل</string>
+    <string name="announcements_channel_desc">رسائل وتنبيهات عامة من مطور التطبيق</string>
+    <string name="filter_announcements">الإعلانات</string>
+    <string name="announcement_action_support_app">دعم التطبيق</string>
+    <string name="announcement_action_open_link">فتح الرابط</string>
+    <string name="announcement_action_copy_link">نسخ الرابط</string>
+    <string name="announcement_action_close">إغلاق</string>
+    <string name="announcement_link_copied">تم نسخ الرابط</string>
+    <string name="announcement_link_copied_fallback">تعذر فتح المتصفح، تم نسخ الرابط</string>
 </resources>

@@ -34,7 +34,7 @@ internal class HomeFortressesViewBinder(
     private data class CustomRowViews(
         val profile: FortressProfile,
         val btnStart: MaterialButton,
-        val layoutActive: LinearLayout,
+        val layoutActive: android.view.View,
         val tvCountdown: TextView,
         val btnExtend: MaterialButton
     )

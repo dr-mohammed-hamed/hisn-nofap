@@ -65,8 +65,11 @@
                 <!-- Step 1 Circle -->
                 <FrameLayout
                     android:id="@+id/step1Circle"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="32dp"
+                    android:minHeight="32dp"
+                    android:padding="4dp"
                     android:background="@drawable/bg_stepper_circle_active">
 
                     <TextView
@@ -102,8 +105,11 @@
                 <!-- Step 2 Circle -->
                 <FrameLayout
                     android:id="@+id/step2Circle"
-                    android:layout_width="28dp"
-                    android:layout_height="28dp"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minWidth="32dp"
+                    android:minHeight="32dp"
+                    android:padding="4dp"
                     android:background="@drawable/bg_stepper_circle_inactive">
 
                     <TextView
@@ -179,6 +185,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:gravity="start"
+                    android:paddingHorizontal="6dp"
                     android:text="@string/stepper_step_1"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="12sp"
@@ -190,6 +197,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:gravity="end"
+                    android:paddingHorizontal="6dp"
                     android:text="@string/stepper_step_2"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:textSize="12sp" />
@@ -383,25 +391,23 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:baselineAligned="false"
-                    android:orientation="horizontal">
+                    android:orientation="vertical">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnFixNotificationSettings"
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
+                        android:minHeight="48dp"
                         android:text="@string/provisioning_notif_health_btn_fix"
                         app:cornerRadius="12dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnHealthUseSplitScreen"
                         style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
+                        android:layout_marginTop="8dp"
+                        android:minHeight="48dp"
                         android:text="@string/provisioning_notif_health_btn_split"
                         app:cornerRadius="12dp" />
                 </LinearLayout>
@@ -928,23 +934,23 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="10dp"
-                            android:baselineAligned="false"
-                            android:orientation="horizontal">
+                            android:orientation="vertical">
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnStuckUseSplitScreen"
-                                android:layout_width="0dp"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginEnd="6dp"
-                                android:layout_weight="1"
+                                android:minHeight="48dp"
                                 android:text="@string/provisioning_stuck_fallback_btn"
                                 app:cornerRadius="12dp" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnDismissStuckFallback"
                                 style="@style/Widget.Material3.Button.OutlinedButton"
-                                android:layout_width="wrap_content"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:minHeight="48dp"
                                 android:text="@string/provisioning_stuck_fallback_btn_dismiss"
                                 app:cornerRadius="12dp" />
                         </LinearLayout>
@@ -970,10 +976,11 @@
                         android:gravity="center"
                         android:hint="@string/provisioning_input_hint"
                         android:inputType="number"
-                        android:letterSpacing="0.25"
+                        android:letterSpacing="0.15"
                         android:maxLength="6"
                         android:textColor="?attr/colorOnSurface"
-                        android:textSize="22sp"
+                        android:textDirection="ltr"
+                        android:textSize="20sp"
                         android:textStyle="bold" />
                 </com.google.android.material.textfield.TextInputLayout>
 
@@ -1007,16 +1014,13 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:baselineAligned="false"
-                        android:orientation="horizontal">
+                        android:orientation="vertical">
 
                         <com.google.android.material.textfield.TextInputLayout
                             android:id="@+id/tilManualPairingPort"
                             style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                            android:layout_width="0dp"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="6dp"
-                            android:layout_weight="1"
                             app:boxCornerRadiusBottomEnd="12dp"
                             app:boxCornerRadiusBottomStart="12dp"
                             app:boxCornerRadiusTopEnd="12dp"
@@ -1041,10 +1045,9 @@
                         <com.google.android.material.textfield.TextInputLayout
                             android:id="@+id/tilManualConnectPort"
                             style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                            android:layout_width="0dp"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="6dp"
-                            android:layout_weight="1"
+                            android:layout_marginTop="8dp"
                             app:boxCornerRadiusBottomEnd="12dp"
                             app:boxCornerRadiusBottomStart="12dp"
                             app:boxCornerRadiusTopEnd="12dp"
@@ -1172,24 +1175,23 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:orientation="horizontal">
+                    android:orientation="vertical">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnCopyWebAdbLink"
                         style="@style/Widget.Material3.Button.OutlinedButton"
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="6dp"
-                        android:layout_weight="1"
+                        android:minHeight="48dp"
                         android:text="@string/provisioning_webadb_copy_link"
                         app:cornerRadius="12dp" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnOpenWebAdb"
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="6dp"
-                        android:layout_weight="1"
+                        android:layout_marginTop="8dp"
+                        android:minHeight="48dp"
                         android:text="@string/provisioning_btn_open_puresite"
                         app:cornerRadius="12dp" />
                 </LinearLayout>
@@ -1311,10 +1313,11 @@
                             android:gravity="center"
                             android:hint="@string/provisioning_input_hint"
                             android:inputType="number"
-                            android:letterSpacing="0.25"
+                            android:letterSpacing="0.15"
                             android:maxLength="6"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="26sp"
+                            android:textDirection="ltr"
+                            android:textSize="20sp"
                             android:textStyle="bold" />
                     </com.google.android.material.textfield.TextInputLayout>
 
@@ -1348,16 +1351,13 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:baselineAligned="false"
-                            android:orientation="horizontal">
+                            android:orientation="vertical">
 
                             <com.google.android.material.textfield.TextInputLayout
                                 android:id="@+id/tilSplitManualPairingPort"
                                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                                android:layout_width="0dp"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginEnd="6dp"
-                                android:layout_weight="1"
                                 app:boxCornerRadiusBottomEnd="12dp"
                                 app:boxCornerRadiusBottomStart="12dp"
                                 app:boxCornerRadiusTopEnd="12dp"
@@ -1382,10 +1382,9 @@
                             <com.google.android.material.textfield.TextInputLayout
                                 android:id="@+id/tilSplitManualConnectPort"
                                 style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-                                android:layout_width="0dp"
+                                android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="6dp"
-                                android:layout_weight="1"
+                                android:layout_marginTop="8dp"
                                 app:boxCornerRadiusBottomEnd="12dp"
                                 app:boxCornerRadiusBottomStart="12dp"
                                 app:boxCornerRadiusTopEnd="12dp"

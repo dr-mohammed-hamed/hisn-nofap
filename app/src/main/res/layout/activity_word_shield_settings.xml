@@ -196,8 +196,10 @@
                         android:orientation="horizontal">
 
                         <TextView
-                            android:layout_width="wrap_content"
+                            android:layout_width="0dp"
                             android:layout_height="wrap_content"
+                            android:layout_marginEnd="6dp"
+                            android:layout_weight="1"
                             android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_words_header"
                             android:textColor="?attr/colorOnSurface"
@@ -206,10 +208,9 @@
 
                         <TextView
                             android:id="@+id/tvWordCount"
-                            android:layout_width="0dp"
+                            android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="6dp"
-                            android:layout_weight="1"
+                            android:layout_marginEnd="6dp"
                             android:fontFamily="@font/tajawal"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="14sp"
@@ -217,11 +218,11 @@
 
                         <ImageButton
                             android:id="@+id/btnToggleWordsVisibility"
-                            android:layout_width="40dp"
-                            android:layout_height="40dp"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:contentDescription="@string/word_shield_toggle_visibility_cd"
-                            android:padding="8dp"
+                            android:padding="12dp"
                             android:scaleType="centerInside"
                             android:src="@drawable/ic_visibility"
                             app:tint="?attr/colorOnSurfaceVariant" />
@@ -261,7 +262,8 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnAddWord"
                             android:layout_width="wrap_content"
-                            android:layout_height="52dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="52dp"
                             android:layout_marginStart="8dp"
                             android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_add_btn"
@@ -510,7 +512,8 @@
                             android:id="@+id/btnSelectWordShieldApps"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="match_parent"
-                            android:layout_height="48dp"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
                             android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_select_apps_btn"
                             android:textSize="14sp"
@@ -532,7 +535,8 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSaveWordShieldSettings"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="wrap_content"
+            android:minHeight="52dp"
             android:fontFamily="@font/tajawal"
             android:text="@string/word_shield_save_btn"
             android:textSize="15sp"

@@ -198,7 +198,8 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSavePageShieldSettings"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="wrap_content"
+            android:minHeight="52dp"
             android:text="@string/page_shield_save_btn"
             android:textSize="15sp"
             android:textStyle="bold"

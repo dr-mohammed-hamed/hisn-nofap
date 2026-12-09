@@ -133,6 +133,7 @@ class NotificationCenterActivity : AppCompatActivity() {
         binding.chipGroupFilters.setOnCheckedStateChangeListener { _, checkedIds ->
             if (checkedIds.isEmpty()) return@setOnCheckedStateChangeListener
             val selectedCategory = when (checkedIds.first()) {
+                R.id.chipFilterAnnouncements -> NotificationCategory.ANNOUNCEMENTS
                 R.id.chipFilterApprovals -> NotificationCategory.APPROVALS
                 R.id.chipFilterGuardian -> NotificationCategory.GUARDIAN
                 R.id.chipFilterCurfew -> NotificationCategory.CURFEW

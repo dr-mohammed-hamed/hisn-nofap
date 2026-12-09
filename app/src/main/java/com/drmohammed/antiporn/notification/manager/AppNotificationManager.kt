@@ -182,11 +182,32 @@ class AppNotificationManager(
             setSound(null, null)
         }
 
+        // 10. Broadcast Announcements Channel (HIGH)
+        val channelAnnouncements = NotificationChannel(
+            NotificationRegistry.CHANNEL_ID_ANNOUNCEMENTS,
+            localizedCtx.getString(R.string.announcements_channel_name),
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = localizedCtx.getString(R.string.announcements_channel_desc)
+            setShowBadge(true)
+            enableVibration(true)
+        }
+
         manager.createNotificationChannels(
-            listOf(channelVpn, channelAi, channelOta, channelEvents, channelPairing, channelCritical, channelWaqfa, channelInfoQuiet)
+            listOf(
+                channelVpn,
+                channelAi,
+                channelOta,
+                channelEvents,
+                channelPairing,
+                channelCritical,
+                channelWaqfa,
+                channelInfoQuiet,
+                channelAnnouncements
+            )
         )
         channelsInitialized.set(true)
-        Log.i(TAG, "All 8 NotificationChannels created/verified centrally via NotificationRegistry")
+        Log.i(TAG, "All 9 NotificationChannels created/verified centrally via NotificationRegistry")
     }
 
     /**
@@ -310,7 +331,8 @@ class AppNotificationManager(
 
         val priority = when (channelId) {
             NotificationRegistry.CHANNEL_ID_CRITICAL_ALERTS,
-            NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS -> NotificationCompat.PRIORITY_HIGH
+            NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
+            NotificationRegistry.CHANNEL_ID_ANNOUNCEMENTS -> NotificationCompat.PRIORITY_HIGH
             NotificationRegistry.CHANNEL_ID_INFO_QUIET -> NotificationCompat.PRIORITY_LOW
             else -> NotificationCompat.PRIORITY_DEFAULT
         }
@@ -342,6 +364,7 @@ class AppNotificationManager(
             NotificationCategory.SHIELDS -> R.drawable.ic_shield_dns
             NotificationCategory.AI -> R.drawable.ic_ai_shield
             NotificationCategory.OTA -> R.drawable.ic_system_update
+            NotificationCategory.ANNOUNCEMENTS -> R.drawable.ic_notification_bell
             NotificationCategory.SYSTEM -> R.drawable.ic_shield_device_owner
         }
     }

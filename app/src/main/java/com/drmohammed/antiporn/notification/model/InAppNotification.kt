@@ -10,6 +10,7 @@ enum class NotificationCategory(val key: String) {
     SHIELDS("SHIELDS"),       // Protection shields, DNS/Time tamper detection
     AI("AI"),                 // Modesty AI violations and screen blur actions
     OTA("OTA"),               // Over-The-Air app update progress and status
+    ANNOUNCEMENTS("ANNOUNCEMENTS"), // Developer broadcast announcements and important notices
     SYSTEM("SYSTEM");         // System-level notices, Device Owner provisioning
 
     companion object {
@@ -30,6 +31,9 @@ enum class NotificationActionType(val key: String) {
     OPEN_OTA("OPEN_OTA"),                       // Open OTA update checker
     LAUNCH_APP("LAUNCH_APP"),                   // Launch approved application package
     APPROVE_LOCAL_DNS_FALLBACK("APPROVE_LOCAL_DNS_FALLBACK"), // Open one-time Local DNS VPN fallback consent dialog
+    OPEN_WAQF_SUPPORT("OPEN_WAQF_SUPPORT"),     // Open Waqf support activity
+    OPEN_URL("OPEN_URL"),                       // Open validated HTTPS URL in external browser
+    OPEN_ANNOUNCEMENT("OPEN_ANNOUNCEMENT"),     // Open rich broadcast announcement bottom sheet
     NONE("NONE");                               // Informational notification with no navigation
 
     companion object {

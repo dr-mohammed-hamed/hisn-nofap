@@ -61,7 +61,8 @@
                 android:id="@+id/btnCloseScanner"
                 style="@style/Widget.Material3.Button.IconButton"
                 android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:contentDescription="@string/qr_export_close"
                 app:icon="@drawable/ic_close"
                 app:iconTint="?attr/colorOnSurfaceVariant" />
@@ -102,7 +103,8 @@
                     android:id="@+id/btnToggleTorch"
                     style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
                     android:layout_width="48dp"
-                    android:layout_height="48dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
                     android:layout_gravity="top|end"
                     android:layout_margin="12dp"
                     android:contentDescription="@string/qr_torch_on"
@@ -112,16 +114,21 @@
                     app:iconSize="22dp" />
 
                 <!-- Camera Permission Fallback (shown if permission denied) -->
-                <LinearLayout
+                <androidx.core.widget.NestedScrollView
                     android:id="@+id/layoutPermissionFallback"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
                     android:background="?attr/colorSurfaceContainerHighest"
-                    android:gravity="center"
-                    android:orientation="vertical"
-                    android:padding="24dp"
+                    android:fillViewport="true"
                     android:visibility="gone"
                     tools:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center"
+                        android:orientation="vertical"
+                        android:padding="24dp">
 
                     <TextView
                         android:layout_width="wrap_content"
@@ -141,7 +148,8 @@
                         android:layout_marginTop="12dp"
                         android:fontFamily="@font/tajawal"
                         android:text="@string/qr_scan_camera_permission_grant" />
-                </LinearLayout>
+                    </LinearLayout>
+                </androidx.core.widget.NestedScrollView>
 
             </FrameLayout>
         </com.google.android.material.card.MaterialCardView>

@@ -38,9 +38,9 @@
                 android:fontFamily="monospace"
                 android:gravity="center"
                 android:inputType="textCapCharacters"
-                android:letterSpacing="0.15"
+                android:letterSpacing="0.1"
                 android:maxLength="6"
-                android:textSize="22sp" />
+                android:textSize="18sp" />
         </com.google.android.material.textfield.TextInputLayout>
 
     </LinearLayout>

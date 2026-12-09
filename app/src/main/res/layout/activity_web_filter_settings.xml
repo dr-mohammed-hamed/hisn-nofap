@@ -128,7 +128,7 @@
                             android:id="@+id/btnModeBlocklist"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="match_parent"
                             android:layout_weight="1"
                             android:fontFamily="@font/tajawal"
                             android:minHeight="48dp"
@@ -140,7 +140,7 @@
                             android:id="@+id/btnModeWhitelist"
                             style="@style/Widget.Material3.Button.OutlinedButton"
                             android:layout_width="0dp"
-                            android:layout_height="wrap_content"
+                            android:layout_height="match_parent"
                             android:layout_weight="1"
                             android:fontFamily="@font/tajawal"
                             android:minHeight="48dp"
@@ -154,15 +154,11 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:gravity="center_vertical"
-                        android:minHeight="48dp"
-                        android:orientation="horizontal">
+                        android:orientation="vertical">
 
                         <LinearLayout
-                            android:layout_width="0dp"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="12dp"
-                            android:layout_weight="1"
                             android:gravity="center_vertical"
                             android:orientation="horizontal">
 
@@ -201,8 +197,9 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnManageWebsites"
                             style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="wrap_content"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
                             android:fontFamily="@font/tajawal"
                             android:minHeight="48dp"
                             android:text="@string/web_sites_btn_manage"
@@ -249,43 +246,35 @@
                             android:layout_weight="1"
                             android:orientation="vertical">
 
-                            <LinearLayout
+                            <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
+                                android:fontFamily="@font/tajawal"
+                                android:labelFor="@id/switchBlockIncognito"
+                                android:text="@string/switch_block_incognito"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="14sp" />
+
+                            <com.google.android.material.card.MaterialCardView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                                app:cardCornerRadius="8dp"
+                                app:cardElevation="0dp"
+                                app:strokeWidth="0dp">
 
                                 <TextView
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:fontFamily="@font/tajawal"
-                                    android:labelFor="@id/switchBlockIncognito"
-                                    android:text="@string/switch_block_incognito"
-                                    android:textColor="?attr/colorOnSurface"
-                                    android:textSize="14sp" />
-
-                                <com.google.android.material.card.MaterialCardView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                                    app:cardCornerRadius="8dp"
-                                    app:cardElevation="0dp"
-                                    app:strokeWidth="0dp">
-
-                                    <TextView
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:fontFamily="@font/tajawal"
-                                        android:paddingHorizontal="8dp"
-                                        android:paddingVertical="2dp"
-                                        android:text="@string/web_scope_badge_browsers"
-                                        android:textColor="?attr/colorOnSurfaceVariant"
-                                        android:textSize="10sp"
-                                        android:textStyle="bold" />
-                                </com.google.android.material.card.MaterialCardView>
-                            </LinearLayout>
+                                    android:fontFamily="@font/tajawal"
+                                    android:paddingHorizontal="8dp"
+                                    android:paddingVertical="2dp"
+                                    android:text="@string/web_scope_badge_browsers"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="10sp"
+                                    android:textStyle="bold" />
+                            </com.google.android.material.card.MaterialCardView>
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -325,44 +314,36 @@
                             android:layout_weight="1"
                             android:orientation="vertical">
 
-                            <LinearLayout
+                            <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
+                                android:fontFamily="@font/tajawal"
+                                android:labelFor="@id/switchBlockTelegramWeb"
+                                android:text="@string/switch_block_telegram_web"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="14sp" />
+
+                            <com.google.android.material.card.MaterialCardView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                                app:cardCornerRadius="8dp"
+                                app:cardElevation="0dp"
+                                app:strokeWidth="0dp">
 
                                 <TextView
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:fontFamily="@font/tajawal"
-                                    android:labelFor="@id/switchBlockTelegramWeb"
-                                    android:text="@string/switch_block_telegram_web"
-                                    android:textColor="?attr/colorOnSurface"
-                                    android:textSize="14sp" />
-
-                                <com.google.android.material.card.MaterialCardView
+                                    android:id="@+id/tvBadgeTelegramScope"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                                    app:cardCornerRadius="8dp"
-                                    app:cardElevation="0dp"
-                                    app:strokeWidth="0dp">
-
-                                    <TextView
-                                        android:id="@+id/tvBadgeTelegramScope"
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:fontFamily="@font/tajawal"
-                                        android:paddingHorizontal="8dp"
-                                        android:paddingVertical="2dp"
-                                        android:text="@string/web_scope_badge_browsers"
-                                        android:textColor="?attr/colorOnSurfaceVariant"
-                                        android:textSize="10sp"
-                                        android:textStyle="bold" />
-                                </com.google.android.material.card.MaterialCardView>
-                            </LinearLayout>
+                                    android:fontFamily="@font/tajawal"
+                                    android:paddingHorizontal="8dp"
+                                    android:paddingVertical="2dp"
+                                    android:text="@string/web_scope_badge_browsers"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="10sp"
+                                    android:textStyle="bold" />
+                            </com.google.android.material.card.MaterialCardView>
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -402,44 +383,36 @@
                             android:layout_weight="1"
                             android:orientation="vertical">
 
-                            <LinearLayout
+                            <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
+                                android:fontFamily="@font/tajawal"
+                                android:labelFor="@id/switchYouTubeRestricted"
+                                android:text="@string/switch_youtube_restricted"
+                                android:textColor="?attr/colorOnSurface"
+                                android:textSize="14sp" />
+
+                            <com.google.android.material.card.MaterialCardView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                                app:cardCornerRadius="8dp"
+                                app:cardElevation="0dp"
+                                app:strokeWidth="0dp">
 
                                 <TextView
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    android:layout_weight="1"
-                                    android:fontFamily="@font/tajawal"
-                                    android:labelFor="@id/switchYouTubeRestricted"
-                                    android:text="@string/switch_youtube_restricted"
-                                    android:textColor="?attr/colorOnSurface"
-                                    android:textSize="14sp" />
-
-                                <com.google.android.material.card.MaterialCardView
+                                    android:id="@+id/tvBadgeYouTubeScope"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="8dp"
-                                    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                                    app:cardCornerRadius="8dp"
-                                    app:cardElevation="0dp"
-                                    app:strokeWidth="0dp">
-
-                                    <TextView
-                                        android:id="@+id/tvBadgeYouTubeScope"
-                                        android:layout_width="wrap_content"
-                                        android:layout_height="wrap_content"
-                                        android:fontFamily="@font/tajawal"
-                                        android:paddingHorizontal="8dp"
-                                        android:paddingVertical="2dp"
-                                        android:text="@string/web_scope_badge_browsers"
-                                        android:textColor="?attr/colorOnSurfaceVariant"
-                                        android:textSize="10sp"
-                                        android:textStyle="bold" />
-                                </com.google.android.material.card.MaterialCardView>
-                            </LinearLayout>
+                                    android:fontFamily="@font/tajawal"
+                                    android:paddingHorizontal="8dp"
+                                    android:paddingVertical="2dp"
+                                    android:text="@string/web_scope_badge_browsers"
+                                    android:textColor="?attr/colorOnSurfaceVariant"
+                                    android:textSize="10sp"
+                                    android:textStyle="bold" />
+                            </com.google.android.material.card.MaterialCardView>
 
                             <TextView
                                 android:layout_width="match_parent"

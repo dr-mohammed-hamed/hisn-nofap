@@ -113,8 +113,10 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:clipToPadding="false"
+                    android:fadingEdgeLength="24dp"
                     android:paddingHorizontal="16dp"
                     android:paddingBottom="6dp"
+                    android:requiresFadingEdge="horizontal"
                     android:scrollbars="none">
 
                     <com.google.android.material.chip.ChipGroup
@@ -248,7 +250,8 @@
                 android:id="@+id/btnSaveAppManagerChanges"
                 style="@style/Widget.Material3.Button"
                 android:layout_width="match_parent"
-                android:layout_height="54dp"
+                android:layout_height="wrap_content"
+                android:minHeight="54dp"
                 android:text="@string/btn_save_app_manager_changes"
                 android:textSize="15sp"
                 android:textStyle="bold"

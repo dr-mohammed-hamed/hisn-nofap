@@ -8,6 +8,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.notification.broadcast.BroadcastAnnouncementHandler
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
@@ -33,6 +34,7 @@ class AntiPornFirebaseMessagingService : FirebaseMessagingService() {
         super.onNewToken(token)
         Log.i(TAG, "New FCM Token received: $token")
         persistToken(applicationContext, token)
+        FcmTopicSubscriptionManager.syncTopicsAsync(applicationContext, force = true)
         fcmScope.launch {
             uploadFcmToken(token)
         }
@@ -43,7 +45,7 @@ class AntiPornFirebaseMessagingService : FirebaseMessagingService() {
         val data = remoteMessage.data
         Log.i(TAG, "FCM message received with data: $data")
 
-        val action = data["action"] ?: return
+        val action = data["action"]
 
         when (action) {
             ACTION_POLICY_UPDATE -> {
@@ -109,6 +111,10 @@ class AntiPornFirebaseMessagingService : FirebaseMessagingService() {
             }
 
             else -> {
+                if (BroadcastAnnouncementHandler.isBroadcastMessage(remoteMessage)) {
+                    BroadcastAnnouncementHandler.handleForegroundOrDataMessage(applicationContext, remoteMessage)
+                    return
+                }
                 Log.d(TAG, "Unhandled FCM action: $action")
             }
         }

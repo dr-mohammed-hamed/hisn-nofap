@@ -39,7 +39,6 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:layout_marginStart="14dp"
-            android:layout_marginEnd="8dp"
             android:orientation="vertical">
 
             <TextView
@@ -61,19 +60,20 @@
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="12sp"
                 tools:text="صلاحية إدارة الجهاز نشطة وتتحكم بالنظام بالكامل" />
-        </LinearLayout>
 
-        <!-- Verified Active Badge -->
-        <TextView
-            android:id="@+id/tvShieldBadge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@drawable/bg_shield_status_badge"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="4dp"
-            android:text="@string/shield_active_badge"
-            android:textColor="@color/shield_emerald_radiant"
-            android:textSize="11sp"
-            android:textStyle="bold" />
+            <!-- Verified Active Badge -->
+            <TextView
+                android:id="@+id/tvShieldBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_shield_status_badge"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="4dp"
+                android:text="@string/shield_active_badge"
+                android:textColor="@color/shield_emerald_radiant"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

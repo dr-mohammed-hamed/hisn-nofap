@@ -17,6 +17,7 @@ import com.drmohammed.antiporn.databinding.BottomSheetWebsiteRulesBinding
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
+import com.drmohammed.antiporn.ui.common.isCompactViewportForIme
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 
@@ -50,10 +51,11 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         configureLandscapeFriendlySheet(enableImeResize = true)
-        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val compactForIme = isCompactViewportForIme()
         applyBottomSheetInsets(view, includeIme = true) { imeVisible ->
-            if (_binding != null && isLandscape) {
+            if (_binding != null && compactForIme) {
                 binding.btnDoneWebsites.isVisible = !imeVisible
+                binding.layoutQuickAddPresets?.isVisible = !imeVisible
             }
         }
 

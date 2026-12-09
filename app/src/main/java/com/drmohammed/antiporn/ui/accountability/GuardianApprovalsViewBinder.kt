@@ -9,6 +9,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.isEmpty
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
@@ -122,7 +123,7 @@ class GuardianApprovalsViewBinder(
                 text = name
                 textSize = 14f
                 setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
-                typeface = Typeface.DEFAULT_BOLD
+                setTypeface(ResourcesCompat.getFont(context, R.font.tajawal), Typeface.BOLD)
             }
             container.addView(titleView)
 
@@ -137,7 +138,7 @@ class GuardianApprovalsViewBinder(
                 val riskBadge = TextView(context).apply {
                     text = context.getString(R.string.badge_high_risk)
                     textSize = 11f
-                    typeface = Typeface.DEFAULT_BOLD
+                    setTypeface(ResourcesCompat.getFont(context, R.font.tajawal), Typeface.BOLD)
                     setTextColor(context.getColor(R.color.status_red))
                     setBackgroundResource(R.drawable.bg_badge_high_risk)
                     val hPad = (8 * resources.displayMetrics.density).toInt()
@@ -153,9 +154,12 @@ class GuardianApprovalsViewBinder(
                 container.addView(riskBadge)
             }
 
+            val density = context.resources.displayMetrics.density
+            val stackButtons = context.resources.configuration.fontScale >= 1.5f &&
+                context.resources.configuration.screenWidthDp < 360
             val btnRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(0, (8 * resources.displayMetrics.density).toInt(), 0, 0)
+                orientation = if (stackButtons) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+                setPadding(0, (8 * density).toInt(), 0, 0)
             }
 
             var approveBtn: MaterialButton? = null
@@ -164,7 +168,14 @@ class GuardianApprovalsViewBinder(
             approveBtn = MaterialButton(context).apply {
                 text = context.getString(R.string.btn_approve_app)
                 textSize = 12f
-                cornerRadius = (6 * resources.displayMetrics.density).toInt()
+                minHeight = (48 * density).toInt()
+                cornerRadius = (6 * density).toInt()
+                if (stackButtons) {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
+                }
                 setOnClickListener {
                     resolveApproval(pkg, approve = true, card = card, approveBtn = approveBtn, rejectBtn = rejectBtn)
                 }
@@ -174,9 +185,16 @@ class GuardianApprovalsViewBinder(
             rejectBtn = MaterialButton(context).apply {
                 text = context.getString(R.string.btn_reject_app)
                 textSize = 12f
+                minHeight = (48 * density).toInt()
                 setTextColor(context.getColor(R.color.status_orange))
                 strokeWidth = 0
                 setBackgroundColor(Color.TRANSPARENT)
+                if (stackButtons) {
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = (6 * density).toInt() }
+                }
                 setOnClickListener {
                     resolveApproval(pkg, approve = false, card = card, approveBtn = approveBtn, rejectBtn = rejectBtn)
                 }

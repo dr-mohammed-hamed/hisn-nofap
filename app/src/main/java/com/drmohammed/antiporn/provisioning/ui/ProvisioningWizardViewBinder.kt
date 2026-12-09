@@ -120,9 +120,17 @@ internal class ProvisioningWizardViewBinder {
         onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit
     ) {
         activity.findViewById<View>(R.id.scrollWizard)?.let { scrollView ->
+            val baseL = scrollView.paddingLeft
+            val baseT = scrollView.paddingTop
+            val baseR = scrollView.paddingRight
+            val baseB = scrollView.paddingBottom
             ViewCompat.setOnApplyWindowInsetsListener(scrollView) { view, windowInsets ->
-                val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-                view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+                val insets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or
+                        WindowInsetsCompat.Type.displayCutout() or
+                        WindowInsetsCompat.Type.ime()
+                )
+                view.setPadding(baseL + insets.left, baseT + insets.top, baseR + insets.right, baseB + insets.bottom)
                 windowInsets
             }
         }

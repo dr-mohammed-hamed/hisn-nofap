@@ -93,7 +93,8 @@
                 <TextView
                     android:id="@+id/tvNotificationBadge"
                     android:layout_width="wrap_content"
-                    android:layout_height="18dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="18dp"
                     android:layout_gravity="top|end"
                     android:layout_marginTop="6dp"
                     android:layout_marginEnd="6dp"
@@ -234,18 +235,28 @@
                                 android:textSize="14sp"
                                 android:textStyle="bold" />
 
-                            <LinearLayout
+                            <androidx.constraintlayout.widget.ConstraintLayout
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp"
-                                android:gravity="center_vertical"
-                                android:orientation="horizontal">
+                                android:layout_marginTop="8dp">
+
+                                <androidx.constraintlayout.helper.widget.Flow
+                                    android:layout_width="0dp"
+                                    android:layout_height="wrap_content"
+                                    app:constraint_referenced_ids="tvNightCurfewCountdown,btnNightCurfewExtend"
+                                    app:flow_horizontalGap="8dp"
+                                    app:flow_horizontalStyle="spread_inside"
+                                    app:flow_verticalGap="8dp"
+                                    app:flow_wrapMode="chain"
+                                    app:layout_constraintBottom_toBottomOf="parent"
+                                    app:layout_constraintEnd_toEndOf="parent"
+                                    app:layout_constraintStart_toStartOf="parent"
+                                    app:layout_constraintTop_toTopOf="parent" />
 
                                 <TextView
                                     android:id="@+id/tvNightCurfewCountdown"
-                                    android:layout_width="0dp"
+                                    android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_weight="1"
                                     android:background="@drawable/bg_active_shields_pill"
                                     android:gravity="center"
                                     android:paddingHorizontal="14dp"
@@ -253,6 +264,7 @@
                                     android:textColor="?attr/colorSuccess"
                                     android:textSize="14sp"
                                     android:textStyle="bold"
+                                    app:layout_constrainedWidth="true"
                                     tools:text="المتبقي: 6 س 45 د" />
 
                                 <com.google.android.material.button.MaterialButton
@@ -260,12 +272,12 @@
                                     style="@style/Widget.Material3.Button.OutlinedButton"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:layout_marginStart="10dp"
                                     android:minHeight="@dimen/hisn_control_height"
                                     android:text="@string/home_btn_extend_curfew_30m"
                                     android:textSize="13sp"
-                                    app:cornerRadius="12dp" />
-                            </LinearLayout>
+                                    app:cornerRadius="12dp"
+                                    app:layout_constrainedWidth="true" />
+                            </androidx.constraintlayout.widget.ConstraintLayout>
                         </LinearLayout>
 
                         <com.google.android.material.button.MaterialButton
@@ -282,26 +294,35 @@
                             android:layout_marginTop="8dp"
                             android:fontFamily="@font/tajawal"
                             android:gravity="center"
-                            android:maxLines="2"
                             android:text="@string/home_emergency_fortress_desc"
                             android:textAlignment="center"
                             android:textColor="?attr/colorOnSurfaceVariant"
                             android:textSize="12sp" />
 
-                        <LinearLayout
+                        <androidx.constraintlayout.widget.ConstraintLayout
                             android:id="@+id/layoutEmergencyFortressActive"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="@dimen/hisn_card_gap"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
                             android:visibility="gone">
+
+                            <androidx.constraintlayout.helper.widget.Flow
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                app:constraint_referenced_ids="tvEmergencyFortressCountdown,btnEmergencyFortressExtend"
+                                app:flow_horizontalGap="8dp"
+                                app:flow_horizontalStyle="spread_inside"
+                                app:flow_verticalGap="8dp"
+                                app:flow_wrapMode="chain"
+                                app:layout_constraintBottom_toBottomOf="parent"
+                                app:layout_constraintEnd_toEndOf="parent"
+                                app:layout_constraintStart_toStartOf="parent"
+                                app:layout_constraintTop_toTopOf="parent" />
 
                             <TextView
                                 android:id="@+id/tvEmergencyFortressCountdown"
-                                android:layout_width="0dp"
+                                android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_weight="1"
                                 android:background="@drawable/bg_active_shields_pill"
                                 android:gravity="center"
                                 android:paddingHorizontal="14dp"
@@ -309,6 +330,7 @@
                                 android:textColor="?attr/colorSuccess"
                                 android:textSize="14sp"
                                 android:textStyle="bold"
+                                app:layout_constrainedWidth="true"
                                 tools:text="المتبقي: 59:45" />
 
                             <com.google.android.material.button.MaterialButton
@@ -316,12 +338,12 @@
                                 style="@style/Widget.Material3.Button.OutlinedButton"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="10dp"
                                 android:minHeight="@dimen/hisn_control_height"
                                 android:text="@string/notif_action_extend_fortress"
                                 android:textSize="13sp"
-                                app:cornerRadius="12dp" />
-                        </LinearLayout>
+                                app:cornerRadius="12dp"
+                                app:layout_constrainedWidth="true" />
+                        </androidx.constraintlayout.widget.ConstraintLayout>
 
                         <LinearLayout
                             android:id="@+id/layoutCustomFortressesContainer"

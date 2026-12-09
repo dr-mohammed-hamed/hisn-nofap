@@ -13,6 +13,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetCurfewAppPickerBinding
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
+import com.drmohammed.antiporn.ui.common.isCompactViewportForIme
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.CancellationException
@@ -71,9 +72,9 @@ class CurfewAppPickerBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         configureLandscapeFriendlySheet(enableImeResize = true)
-        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val compactForIme = isCompactViewportForIme()
         applyBottomSheetInsets(view, includeIme = true) { imeVisible ->
-            if (_binding != null && isLandscape) {
+            if (_binding != null && compactForIme) {
                 binding.btnConfirmSelection.isVisible = !imeVisible
             }
         }

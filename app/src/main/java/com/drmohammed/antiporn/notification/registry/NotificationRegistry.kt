@@ -49,6 +49,9 @@ object NotificationRegistry {
     /** Silent informational channel without sound or vibration. */
     const val CHANNEL_ID_INFO_QUIET = "antiporn_info_quiet"
 
+    /** High-priority channel for developer broadcast announcements and important notices. */
+    const val CHANNEL_ID_ANNOUNCEMENTS = "antiporn_announcements"
+
     // ==========================================
     // Foreground Service Notification Identifiers (Unique per service)
     // ==========================================
@@ -176,6 +179,9 @@ object NotificationRegistry {
 
     /** High-priority prompt requesting one-time consent to activate Local DNS VPN fallback when Private DNS stalls. */
     const val EVENT_DNS_FALLBACK_CONSENT_ID = 9106
+
+    /** Base ID for broadcast announcement notifications. */
+    const val EVENT_BROADCAST_ANNOUNCEMENT_BASE_ID = 9800
 
     // ==========================================
     // Provisioning PendingIntent Request Codes (Isolated from 1002 AI Resume)

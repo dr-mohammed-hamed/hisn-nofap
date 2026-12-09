@@ -108,9 +108,10 @@ internal class RemoteAppsAdapter(
             b.tvShieldsBadge.visibility = View.GONE
         }
 
-        val anyBadges = freezeText != null || timerBadge != null || shieldsBadge != null
+        val hasStatusBadges = freezeText != null || timerBadge != null || shieldsBadge != null
+        val anyBadges = item.isHighRisk || hasStatusBadges
         b.layoutStatusBadges.visibility = if (anyBadges) View.VISIBLE else View.GONE
-        b.tvCardHint.visibility = if (anyBadges) View.GONE else View.VISIBLE
+        b.tvCardHint.visibility = if (hasStatusBadges) View.GONE else View.VISIBLE
 
         b.cardApp.setOnClickListener { onAppClicked(item) }
     }

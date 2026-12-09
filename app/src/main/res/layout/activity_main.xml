@@ -23,7 +23,7 @@
         app:elevation="8dp"
         app:itemIconTint="@color/nav_item_color_state"
         app:itemTextColor="@color/nav_item_color_state"
-        app:labelVisibilityMode="labeled"
+        app:labelVisibilityMode="selected"
         app:menu="@menu/menu_bottom_nav" />
 
 </RelativeLayout>

@@ -36,32 +36,40 @@
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:padding="12dp">
 
-            <ImageView
-                android:layout_width="20dp"
-                android:layout_height="20dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_verified"
-                app:tint="@color/shield_amber_calm" />
-
-            <TextView
-                android:id="@+id/tvOfflineStatus"
-                android:layout_width="0dp"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginHorizontal="8dp"
-                android:layout_weight="1"
-                android:text="@string/guardian_offline_banner_desc"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="12sp" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_verified"
+                    app:tint="@color/shield_amber_calm" />
+
+                <TextView
+                    android:id="@+id/tvOfflineStatus"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:layout_weight="1"
+                    android:text="@string/guardian_offline_banner_desc"
+                    android:textColor="?attr/colorOnSurface"
+                    android:textSize="12sp" />
+            </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRetryLoadPolicy"
                 style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:minHeight="48dp"
                 android:text="@string/btn_retry"
                 android:textSize="11sp"
                 app:cornerRadius="8dp" />
@@ -101,7 +109,7 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
-                    <!-- Ward Header Row with Edit Name and LiveSync Badge -->
+                    <!-- Ward Header Row with Edit Name -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -115,7 +123,7 @@
                             android:layout_weight="1"
                             android:ellipsize="end"
                             android:fontFamily="@font/tajawal"
-                            android:maxLines="1"
+                            android:maxLines="2"
                             android:textColor="?attr/colorOnSurface"
                             android:textSize="16sp"
                             android:textStyle="bold"
@@ -124,41 +132,44 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnEditWardName"
                             style="@style/Widget.Material3.Button.IconButton"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
+                            android:layout_width="48dp"
+                            android:layout_height="48dp"
+                            android:minWidth="48dp"
+                            android:minHeight="48dp"
+                            android:contentDescription="@string/dialog_edit_ward_name_title"
                             app:icon="@drawable/ic_edit"
                             app:iconSize="16dp"
                             app:iconTint="?attr/colorPrimary" />
+                    </LinearLayout>
 
-                        <LinearLayout
-                            android:id="@+id/layoutLiveSyncBadge"
+                    <LinearLayout
+                        android:id="@+id/layoutLiveSyncBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_shield_status_badge"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="8dp"
+                        android:paddingVertical="4dp">
+
+                        <ImageView
+                            android:id="@+id/ivLiveSyncIcon"
+                            android:layout_width="12dp"
+                            android:layout_height="12dp"
+                            android:contentDescription="@null"
+                            android:src="@drawable/ic_check_small"
+                            app:tint="@color/status_green" />
+
+                        <TextView
+                            android:id="@+id/tvLiveSyncText"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="4dp"
-                            android:background="@drawable/bg_shield_status_badge"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="4dp">
-
-                            <ImageView
-                                android:id="@+id/ivLiveSyncIcon"
-                                android:layout_width="12dp"
-                                android:layout_height="12dp"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_check_small"
-                                app:tint="@color/status_green" />
-
-                            <TextView
-                                android:id="@+id/tvLiveSyncText"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:layout_marginStart="4dp"
-                                android:text="@string/guardian_sync_applied"
-                                android:textColor="@color/status_green"
-                                android:textSize="11sp"
-                                android:textStyle="bold" />
-                        </LinearLayout>
+                            android:text="@string/guardian_sync_applied"
+                            android:textColor="@color/status_green"
+                            android:textSize="11sp"
+                            android:textStyle="bold" />
                     </LinearLayout>
 
                     <!-- Alert Banner: Self Control Modified by Ward -->
@@ -192,14 +203,14 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="8dp"
-                                android:orientation="horizontal">
+                                android:orientation="vertical">
 
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/btnRevertSelfControlChanges"
                                     style="@style/Widget.Material3.Button.TonalButton"
-                                    android:layout_width="0dp"
-                                    android:layout_height="36dp"
-                                    android:layout_weight="1"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:minHeight="48dp"
                                     android:text="@string/btn_revert_self_control"
                                     android:textSize="11sp"
                                     app:cornerRadius="8dp" />
@@ -207,10 +218,10 @@
                                 <com.google.android.material.button.MaterialButton
                                     android:id="@+id/btnDismissSelfControlAlert"
                                     style="@style/Widget.Material3.Button.OutlinedButton"
-                                    android:layout_width="0dp"
-                                    android:layout_height="36dp"
-                                    android:layout_marginStart="6dp"
-                                    android:layout_weight="1"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="8dp"
+                                    android:minHeight="48dp"
                                     android:text="@string/btn_dismiss_self_control"
                                     android:textSize="11sp"
                                     app:cornerRadius="8dp" />
@@ -478,7 +489,8 @@
                 android:id="@+id/tileFortresses"
                 style="@style/Widget.Hisn.Tile"
                 android:layout_width="match_parent"
-                android:layout_height="@dimen/hisn_tile_height"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -490,7 +502,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -528,7 +542,8 @@
                 android:id="@+id/tileCurfew"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -540,7 +555,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -577,7 +594,8 @@
                 android:id="@+id/tileWebFilter"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -589,7 +607,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -626,7 +646,8 @@
                 android:id="@+id/tileAppManager"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -638,7 +659,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -675,7 +698,8 @@
                 android:id="@+id/tileWaqfa"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -687,7 +711,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -724,7 +750,8 @@
                 android:id="@+id/tilePageShield"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -736,7 +763,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -773,7 +802,8 @@
                 android:id="@+id/tileWordShield"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -785,7 +815,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -887,7 +919,8 @@
                 android:id="@+id/tileOtherSettings"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -899,7 +932,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">
@@ -936,7 +971,8 @@
                 android:id="@+id/tileSelfControlPermissions"
                 style="@style/Widget.Material3.CardView.Filled"
                 android:layout_width="match_parent"
-                android:layout_height="64dp"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/hisn_tile_height"
                 android:layout_marginBottom="16dp"
                 android:clickable="true"
                 android:focusable="true"
@@ -948,7 +984,9 @@
 
                 <LinearLayout
                     android:layout_width="match_parent"
-                    android:layout_height="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/hisn_tile_height"
+                    android:paddingVertical="10dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
                     android:paddingHorizontal="16dp">

@@ -162,4 +162,7 @@ val appModule = module {
     worker { (workerParams: WorkerParameters) ->
         BetaTelemetryUploadWorker(androidContext(), workerParams)
     }
+    worker { (workerParams: WorkerParameters) ->
+        com.drmohammed.antiporn.cloud.fcm.FcmTopicSyncWorker(androidContext(), workerParams)
+    }
 }

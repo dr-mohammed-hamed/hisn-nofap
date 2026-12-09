@@ -20,11 +20,10 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="14dp"
             android:fontFamily="@font/tajawal"
-            android:lineHeight="20sp"
+            android:lineSpacingMultiplier="1.25"
             android:text="@string/provisioning_blocking_dialog_intro"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="14sp"
-            tools:targetApi="p" />
+            android:textSize="14sp" />
 
         <!-- Dynamic List of Detected Blocking Profiles/Users -->
         <LinearLayout
@@ -57,12 +56,11 @@
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="10dp"
                     android:fontFamily="@font/tajawal"
-                    android:lineHeight="19sp"
+                    android:lineSpacingMultiplier="1.25"
                     android:text="@string/provisioning_blocking_irreversible_warning"
                     android:textColor="@color/status_red"
                     android:textSize="13sp"
-                    android:textStyle="bold"
-                    tools:targetApi="p" />
+                    android:textStyle="bold" />
 
                 <com.google.android.material.checkbox.MaterialCheckBox
                     android:id="@+id/chkBlockingConsent"

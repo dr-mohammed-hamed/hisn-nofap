@@ -138,7 +138,7 @@
                 android:layout_height="20dp"
                 android:layout_marginStart="8dp"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_arrow_back"
+                android:src="@drawable/ic_chevron_forward"
                 app:tint="?attr/colorOutline" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
@@ -211,7 +211,7 @@
                 android:layout_height="20dp"
                 android:layout_marginStart="8dp"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_arrow_back"
+                android:src="@drawable/ic_chevron_forward"
                 app:tint="?attr/colorOutline" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
@@ -284,7 +284,7 @@
                 android:layout_height="20dp"
                 android:layout_marginStart="8dp"
                 android:contentDescription="@null"
-                android:src="@drawable/ic_arrow_back"
+                android:src="@drawable/ic_chevron_forward"
                 app:tint="?attr/colorOutline" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

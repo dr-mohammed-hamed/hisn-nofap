@@ -7,17 +7,24 @@
     android:background="?attr/colorSurface"
     android:orientation="horizontal">
 
-    <com.google.android.material.navigationrail.NavigationRailView
-        android:id="@+id/navigationRailView"
+    <ScrollView
         android:layout_width="wrap_content"
         android:layout_height="match_parent"
-        app:backgroundTint="?attr/colorSurfaceContainer"
-        app:elevation="4dp"
-        app:itemIconTint="@color/nav_item_color_state"
-        app:itemTextColor="@color/nav_item_color_state"
-        app:labelVisibilityMode="labeled"
-        app:menu="@menu/menu_bottom_nav"
-        app:menuGravity="center" />
+        android:fillViewport="true"
+        android:scrollbars="none">
+
+        <com.google.android.material.navigationrail.NavigationRailView
+            android:id="@+id/navigationRailView"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            app:backgroundTint="?attr/colorSurfaceContainer"
+            app:elevation="4dp"
+            app:itemIconTint="@color/nav_item_color_state"
+            app:itemTextColor="@color/nav_item_color_state"
+            app:labelVisibilityMode="selected"
+            app:menu="@menu/menu_bottom_nav"
+            app:menuGravity="top" />
+    </ScrollView>
 
     <View
         android:layout_width="1dp"

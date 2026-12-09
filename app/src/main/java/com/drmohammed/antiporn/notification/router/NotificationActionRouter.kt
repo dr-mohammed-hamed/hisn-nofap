@@ -1,15 +1,21 @@
 package com.drmohammed.antiporn.notification.router
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
+import androidx.fragment.app.FragmentActivity
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
+import com.drmohammed.antiporn.notification.broadcast.BroadcastUrlValidator
+import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.InAppNotification
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.ui.accountability.GuardianControlActivity
@@ -18,6 +24,9 @@ import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import com.drmohammed.antiporn.ui.control.web.LocalDnsFallbackConsentActivity
+import com.drmohammed.antiporn.ui.notification.AnnouncementBottomSheetDialogFragment
+import com.drmohammed.antiporn.ui.notification.NotificationCenterActivity
+import com.drmohammed.antiporn.ui.waqf.WaqfSupportActivity
 import timber.log.Timber
 
 /**
@@ -171,6 +180,51 @@ object NotificationActionRouter {
                     }
                 }
                 context.startActivity(intent)
+            }
+
+            NotificationActionType.OPEN_WAQF_SUPPORT -> {
+                val intent = Intent(context, WaqfSupportActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+                context.startActivity(intent)
+            }
+
+            NotificationActionType.OPEN_URL -> {
+                val safeUrl = BroadcastUrlValidator.sanitizeHttpsUrl(payload)
+                if (safeUrl == null) {
+                    Timber.tag(TAG).w("Rejected unsafe or invalid broadcast URL")
+                    return
+                }
+                val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)).apply {
+                    if (context !is Activity) {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                }
+                runCatching {
+                    context.startActivity(viewIntent)
+                }.onFailure { error ->
+                    Timber.tag(TAG).w(error, "No browser handler for URL; copying to clipboard")
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText("url", safeUrl))
+                    Toast.makeText(
+                        context,
+                        R.string.announcement_link_copied_fallback,
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
+
+            NotificationActionType.OPEN_ANNOUNCEMENT -> {
+                if (context is FragmentActivity) {
+                    AnnouncementBottomSheetDialogFragment.show(context.supportFragmentManager, payload)
+                } else {
+                    val intent = Intent(context, NotificationCenterActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        putExtra(AppNotificationManager.EXTRA_ACTION_TYPE, NotificationActionType.OPEN_ANNOUNCEMENT.key)
+                        putExtra(AppNotificationManager.EXTRA_ACTION_PAYLOAD, payload)
+                    }
+                    context.startActivity(intent)
+                }
             }
 
             NotificationActionType.NONE -> {

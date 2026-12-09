@@ -33,6 +33,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withStarted
+import kotlinx.coroutines.launch
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
@@ -41,7 +43,10 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResul
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.util.BatteryExemptionHelper
+import com.drmohammed.antiporn.notification.broadcast.BroadcastAnnouncementHandler
+import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.router.NotificationActionRouter
+import com.drmohammed.antiporn.ui.notification.AnnouncementBottomSheetDialogFragment
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.curfew.CurfewScheduler
@@ -304,6 +309,28 @@ class MainActivity : AppCompatActivity(),
         if (intent.getBooleanExtra("EXTRA_REQUEST_AI_TOGGLE", false)) {
             intent.removeExtra("EXTRA_REQUEST_AI_TOGGLE")
             onToggleAiRequested(true)
+        }
+        if (intent.hasExtra(BroadcastAnnouncementHandler.KEY_GOOGLE_MESSAGE_ID)) {
+            BroadcastAnnouncementHandler.parseFromIntent(intent)?.let { payload ->
+                BroadcastAnnouncementHandler.clearIntentExtras(intent)
+                BroadcastAnnouncementHandler.persistTappedBackgroundAnnouncement(applicationContext, payload)
+                if (payload.direct && payload.actionType != NotificationActionType.NONE) {
+                    NotificationActionRouter.route(this, payload.actionType, payload.url)
+                } else if (payload.title.isNotBlank() || payload.message.isNotBlank()) {
+                    val payloadJson = payload.toJson()
+                    if (supportFragmentManager.isStateSaved) {
+                        lifecycleScope.launch {
+                            lifecycle.withStarted {
+                                AnnouncementBottomSheetDialogFragment.show(supportFragmentManager, payloadJson)
+                            }
+                        }
+                    } else {
+                        AnnouncementBottomSheetDialogFragment.show(supportFragmentManager, payloadJson)
+                    }
+                } else if (payload.actionType != NotificationActionType.NONE) {
+                    NotificationActionRouter.route(this, payload.actionType, payload.url)
+                }
+            }
         }
     }
 

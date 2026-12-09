@@ -11,8 +11,20 @@ export class ProviderError extends Error {
   }
 }
 
+export function buildThinkingConfig(modelName) {
+  if (typeof modelName !== "string") return undefined;
+  if (modelName.startsWith("gemini-3")) {
+    return { thinkingLevel: "minimal" };
+  }
+  if (modelName.startsWith("gemini-2.5")) {
+    return { thinkingBudget: 0 };
+  }
+  return undefined;
+}
+
 export async function callGemini({
   env,
+  model,
   systemPrefix,
   history,
   userPrompt,
@@ -29,8 +41,12 @@ export async function callGemini({
     });
   }
 
-  const model = (typeof env?.GEMINI_MODEL === "string" && env.GEMINI_MODEL.trim()) || "gemini-2.5-flash";
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const resolvedModel =
+    (typeof model === "string" && model.trim()) ||
+    (typeof env?.GEMINI_MODEL === "string" && env.GEMINI_MODEL.trim()) ||
+    (typeof env?.GEMINI_PRIMARY_MODEL === "string" && env.GEMINI_PRIMARY_MODEL.trim()) ||
+    "gemini-3.1-flash-lite";
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(resolvedModel)}:generateContent`;
 
   const contents = [];
   for (const item of history || []) {
@@ -44,18 +60,21 @@ export async function callGemini({
     parts: [{ text: userPrompt }],
   });
 
+  const generationConfig = {
+    temperature: 0.35,
+    maxOutputTokens: 1200,
+  };
+  const thinkingConfig = buildThinkingConfig(resolvedModel);
+  if (thinkingConfig !== undefined) {
+    generationConfig.thinkingConfig = thinkingConfig;
+  }
+
   const payload = {
     systemInstruction: {
       parts: [{ text: systemPrefix }],
     },
     contents,
-    generationConfig: {
-      temperature: 0.35,
-      maxOutputTokens: 1200,
-      thinkingConfig: {
-        thinkingBudget: 0,
-      },
-    },
+    generationConfig,
   };
 
   let response;
@@ -113,5 +132,5 @@ export async function callGemini({
     });
   }
 
-  return { text, provider: "gemini", model };
+  return { text, provider: "gemini", model: resolvedModel };
 }

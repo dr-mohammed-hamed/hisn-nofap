@@ -17,11 +17,19 @@ object AppLocaleManager {
     private const val PREFS_NAME = "app_locale_mirror"
     private const val KEY_LANGUAGE_TAG = "selected_language_tag"
 
-    fun getSelectedLanguage(): AppLanguage {
+    fun getSelectedLanguage(context: Context? = null): AppLanguage {
         val locales = AppCompatDelegate.getApplicationLocales()
-        if (locales.isEmpty) return AppLanguage.SYSTEM
-        val primaryTag = locales.get(0)?.toLanguageTag()
-        return AppLanguage.fromTag(primaryTag)
+        if (!locales.isEmpty) {
+            val primaryTag = locales.get(0)?.toLanguageTag()
+            return AppLanguage.fromTag(primaryTag)
+        }
+        if (context != null && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            val fallbackTag = getPersistedTagFallback(context)
+            if (fallbackTag.isNotBlank()) {
+                return AppLanguage.fromTag(fallbackTag)
+            }
+        }
+        return AppLanguage.SYSTEM
     }
 
     fun applyLanguage(context: Context, language: AppLanguage) {
@@ -45,6 +53,12 @@ object AppLocaleManager {
 
         // Refresh NotificationChannel names to reflect the newly selected language.
         AppNotificationManager.getInstance(context.applicationContext).createNotificationChannels()
+
+        // Re-sync FCM language topic to match the newly applied language.
+        com.drmohammed.antiporn.cloud.fcm.FcmTopicSubscriptionManager.syncTopicsAsync(
+            context.applicationContext,
+            force = true
+        )
     }
 
     internal fun getPersistedTagFallback(context: Context): String {

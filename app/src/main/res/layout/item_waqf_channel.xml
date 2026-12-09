@@ -139,21 +139,30 @@
             tools:visibility="visible" />
 
         <!-- Primary & Secondary Action Buttons -->
-        <LinearLayout
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:id="@+id/layoutChannelActions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="14dp"
-            android:baselineAligned="false"
-            android:orientation="horizontal">
+            android:layout_marginTop="14dp">
+
+            <androidx.constraintlayout.helper.widget.Flow
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:constraint_referenced_ids="btnPrimaryAction,btnSecondaryAction"
+                app:flow_horizontalGap="8dp"
+                app:flow_horizontalStyle="spread"
+                app:flow_verticalGap="8dp"
+                app:flow_wrapMode="chain"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnPrimaryAction"
                 style="@style/Widget.Material3.Button"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_weight="1"
-                android:ellipsize="end"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:fontFamily="@font/tajawal"
                 android:gravity="center"
                 android:insetTop="0dp"
@@ -161,29 +170,23 @@
                 android:lineSpacingMultiplier="1.05"
                 android:maxLines="2"
                 android:minHeight="48dp"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="6dp"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp"
                 android:textSize="13sp"
                 android:textStyle="bold"
-                app:autoSizeMaxTextSize="13sp"
-                app:autoSizeMinTextSize="10sp"
-                app:autoSizeStepGranularity="1sp"
-                app:autoSizeTextType="uniform"
                 app:cornerRadius="14dp"
                 app:iconGravity="textStart"
                 app:iconPadding="5dp"
                 app:iconSize="16dp"
+                app:layout_constrainedWidth="true"
                 tools:icon="@drawable/ic_open_in_new"
                 tools:text="التحويل عبر إنستاباي" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSecondaryAction"
                 style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="match_parent"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
-                android:ellipsize="end"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
                 android:fontFamily="@font/tajawal"
                 android:gravity="center"
                 android:insetTop="0dp"
@@ -191,21 +194,18 @@
                 android:lineSpacingMultiplier="1.05"
                 android:maxLines="2"
                 android:minHeight="48dp"
-                android:paddingHorizontal="10dp"
-                android:paddingVertical="6dp"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp"
                 android:textSize="13sp"
                 android:textStyle="bold"
-                app:autoSizeMaxTextSize="13sp"
-                app:autoSizeMinTextSize="10sp"
-                app:autoSizeStepGranularity="1sp"
-                app:autoSizeTextType="uniform"
                 app:cornerRadius="14dp"
                 app:iconGravity="textStart"
                 app:iconPadding="5dp"
                 app:iconSize="16dp"
+                app:layout_constrainedWidth="true"
                 tools:icon="@drawable/ic_copy"
                 tools:text="نسخ عنوان الدفع" />
-        </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
     </LinearLayout>
 

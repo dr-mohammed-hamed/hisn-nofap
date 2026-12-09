@@ -18,14 +18,14 @@
 
         <!-- Shield Container with Glowing Background Ring -->
         <FrameLayout
-            android:layout_width="260dp"
-            android:layout_height="260dp">
+            android:layout_width="@dimen/hisn_splash_glow_size"
+            android:layout_height="@dimen/hisn_splash_glow_size">
 
             <!-- Emerald Aura Glow Pulse -->
             <ImageView
                 android:id="@+id/ivSplashGlow"
-                android:layout_width="260dp"
-                android:layout_height="260dp"
+                android:layout_width="@dimen/hisn_splash_glow_size"
+                android:layout_height="@dimen/hisn_splash_glow_size"
                 android:layout_gravity="center"
                 android:scaleType="fitCenter"
                 android:src="@drawable/bg_splash_emerald_glow"
@@ -50,6 +50,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:fontFamily="@font/tajawal"
+            android:gravity="center"
+            android:paddingHorizontal="16dp"
             android:text="@string/splash_title"
             android:textColor="#FFFFFFFF"
             android:textSize="36sp"
@@ -63,6 +65,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:fontFamily="@font/tajawal"
+            android:gravity="center"
+            android:paddingHorizontal="16dp"
             android:text="@string/splash_subtitle"
             android:textColor="@color/splash_subtitle"
             android:textSize="15sp"

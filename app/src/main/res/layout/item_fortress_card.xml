@@ -20,7 +20,7 @@
         android:orientation="vertical"
         android:padding="16dp">
 
-        <!-- Header Row: Name + Badges -->
+        <!-- Header Row: Name -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -43,18 +43,38 @@
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:fontFamily="@font/tajawal"
-                android:maxLines="1"
+                android:maxLines="2"
                 android:textAlignment="viewStart"
                 android:textColor="?attr/colorOnSurface"
                 android:textSize="16sp"
                 android:textStyle="bold"
                 tools:text="حصن الطوارئ" />
+        </LinearLayout>
+
+        <!-- Wrapping Badges Row -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp">
+
+            <androidx.constraintlayout.helper.widget.Flow
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:constraint_referenced_ids="tvBadgeEmergency,tvBadgeActive"
+                app:flow_horizontalBias="0"
+                app:flow_horizontalGap="6dp"
+                app:flow_horizontalStyle="packed"
+                app:flow_verticalGap="6dp"
+                app:flow_wrapMode="chain"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
 
             <TextView
                 android:id="@+id/tvBadgeEmergency"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
                 android:background="@drawable/bg_shield_status_badge"
                 android:fontFamily="@font/tajawal"
                 android:paddingHorizontal="10dp"
@@ -70,7 +90,6 @@
                 android:id="@+id/tvBadgeActive"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
                 android:background="@drawable/bg_shield_status_badge_amber"
                 android:fontFamily="@font/tajawal"
                 android:paddingHorizontal="10dp"
@@ -81,7 +100,7 @@
                 android:textStyle="bold"
                 android:visibility="gone"
                 tools:visibility="visible" />
-        </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
 
         <!-- Details Row: Duration + Internet Cut + Allowed Apps -->
         <LinearLayout
@@ -114,9 +133,7 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:ellipsize="end"
                 android:fontFamily="@font/tajawal"
-                android:maxLines="1"
                 android:textAlignment="viewStart"
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:textSize="13sp"

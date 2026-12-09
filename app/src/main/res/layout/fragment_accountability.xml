@@ -55,7 +55,8 @@
                     android:id="@+id/tvApprovalsBadge"
                     android:layout_width="wrap_content"
                     android:minWidth="18dp"
-                    android:layout_height="18dp"
+                    android:layout_height="wrap_content"
+                    android:minHeight="18dp"
                     android:paddingHorizontal="4dp"
                     android:layout_gravity="top|end"
                     android:layout_marginTop="4dp"
@@ -220,16 +221,22 @@
 
                 <TextView
                     android:id="@+id/tvMyPairingCode"
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_horizontal"
                     android:layout_marginTop="14dp"
                     android:layout_marginBottom="8dp"
                     android:fontFamily="monospace"
+                    android:gravity="center"
                     android:letterSpacing="0.2"
+                    android:maxLines="1"
                     android:textColor="?attr/colorPrimary"
                     android:textSize="32sp"
                     android:textStyle="bold"
+                    app:autoSizeMaxTextSize="32sp"
+                    app:autoSizeMinTextSize="18sp"
+                    app:autoSizeStepGranularity="2sp"
+                    app:autoSizeTextType="uniform"
                     tools:text="ALH742" />
 
                 <TextView
@@ -349,7 +356,6 @@
                     android:layout_marginTop="10dp"
                     android:minWidth="0dp"
                     android:paddingHorizontal="14dp"
-                    android:paddingVertical="0dp"
                     android:text="@string/btn_secure_with_google"
                     android:textSize="12sp"
                     app:cornerRadius="10dp" />

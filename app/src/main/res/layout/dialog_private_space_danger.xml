@@ -51,11 +51,10 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
             android:fontFamily="@font/tajawal"
-            android:lineHeight="20sp"
+            android:lineSpacingMultiplier="1.25"
             android:text="@string/dialog_danger_private_space_desc"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="14sp"
-            tools:targetApi="p" />
+            android:textSize="14sp" />
 
         <!-- Acknowledgment Checkbox -->
         <com.google.android.material.checkbox.MaterialCheckBox
@@ -63,6 +62,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="20dp"
+            android:minHeight="48dp"
             android:fontFamily="@font/tajawal"
             android:text="@string/dialog_danger_private_space_checkbox"
             android:textColor="?attr/colorOnSurface"

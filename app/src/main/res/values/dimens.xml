@@ -12,4 +12,10 @@
     <dimen name="hisn_fortress_multi_height">54dp</dimen>
     <dimen name="hisn_fortress_multi_corner_radius">16dp</dimen>
     <dimen name="hisn_fortress_multi_text_size">15sp</dimen>
+    <dimen name="hisn_screen_horizontal_padding">16dp</dimen>
+    <dimen name="hisn_home_horizontal_padding">20dp</dimen>
+    <dimen name="hisn_sheet_horizontal_padding">20dp</dimen>
+    <dimen name="hisn_splash_glow_size">240dp</dimen>
+    <dimen name="hisn_qr_box_size">220dp</dimen>
+    <dimen name="hisn_qr_image_size">200dp</dimen>
 </resources>

@@ -35,7 +35,7 @@
             android:layout_weight="1"
             android:ellipsize="middle"
             android:fontFamily="@font/tajawal"
-            android:singleLine="true"
+            android:maxLines="1"
             android:textColor="?attr/colorOnSurface"
             android:textDirection="ltr"
             android:textSize="14sp"

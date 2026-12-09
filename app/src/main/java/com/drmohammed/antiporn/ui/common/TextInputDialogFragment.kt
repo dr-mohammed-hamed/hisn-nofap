@@ -56,8 +56,9 @@ class TextInputDialogFragment : DialogFragment() {
             activeEditText = contentView.findViewById(R.id.etPartnerCode)
         } else {
             val density = resources.displayMetrics.density
-            val horizontalPad = (20 * density).toInt()
+            val horizontalPad = (16 * density).toInt()
             val topPad = (8 * density).toInt()
+            val bottomPad = (12 * density).toInt()
 
             val til = TextInputLayout(ctx).apply {
                 boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
@@ -87,7 +88,7 @@ class TextInputDialogFragment : DialogFragment() {
             til.addView(et)
 
             val frame = FrameLayout(ctx).apply {
-                setPadding(horizontalPad, topPad, horizontalPad, 0)
+                setPadding(horizontalPad, topPad, horizontalPad, bottomPad)
                 addView(til)
             }
             contentView = NestedScrollView(ctx).apply {

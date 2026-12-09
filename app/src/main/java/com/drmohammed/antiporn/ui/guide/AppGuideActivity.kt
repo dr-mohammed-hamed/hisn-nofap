@@ -269,8 +269,9 @@ class AppGuideActivity : AppCompatActivity() {
         } else {
             controller.hide(WindowInsetsCompat.Type.systemBars())
             dismissGestureHint()
-            val topShift = -(topBar.height.takeIf { it > 0 }?.toFloat() ?: FALLBACK_BAR_SHIFT_PX)
-            val bottomShift = bottomContainer.height.takeIf { it > 0 }?.toFloat() ?: FALLBACK_BAR_SHIFT_PX
+            val fallbackShiftPx = FALLBACK_BAR_SHIFT_DP * resources.displayMetrics.density
+            val topShift = -(topBar.height.takeIf { it > 0 }?.toFloat() ?: fallbackShiftPx)
+            val bottomShift = bottomContainer.height.takeIf { it > 0 }?.toFloat() ?: fallbackShiftPx
             if (animate) {
                 topBar.animate().cancel()
                 bottomContainer.animate().cancel()
@@ -356,6 +357,6 @@ class AppGuideActivity : AppCompatActivity() {
         const val KEY_CHROME_VISIBLE = "chrome_visible"
         const val CHROME_ANIM_MS = 180L
         const val HINT_AUTO_DISMISS_MS = 3500L
-        const val FALLBACK_BAR_SHIFT_PX = 240f
+        const val FALLBACK_BAR_SHIFT_DP = 96f
     }
 }

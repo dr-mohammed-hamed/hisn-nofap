@@ -136,7 +136,8 @@ class AppModuleTest : KoinTest {
             OtaUpdateWorker::class,
             CloudSyncWorker::class,
             WatchdogHealthWorker::class,
-            com.drmohammed.antiporn.work.BetaTelemetryUploadWorker::class
+            com.drmohammed.antiporn.work.BetaTelemetryUploadWorker::class,
+            com.drmohammed.antiporn.cloud.fcm.FcmTopicSyncWorker::class
         )
 
         for (expected in expectedTypes) {
@@ -145,7 +146,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(57, registeredTypes.size)
+        assertEquals(58, registeredTypes.size)
     }
 
     @Test

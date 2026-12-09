@@ -587,7 +587,7 @@ class AccountabilityFragment : Fragment() {
             breakoutBox.addView(countdownView)
 
             val actionRow = LinearLayout(ctx).apply {
-                orientation = LinearLayout.HORIZONTAL
+                orientation = LinearLayout.VERTICAL
             }
 
             val cancelBtn = MaterialButton(ctx, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
@@ -595,7 +595,10 @@ class AccountabilityFragment : Fragment() {
                 textSize = 12f
                 cornerRadius = (10 * density).toInt()
                 minHeight = (48 * density).toInt()
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
                 setOnClickListener {
                     val now = SystemClock.elapsedRealtime()
                     if (now - lastCancelBreakoutClickTime < 1000L) return@setOnClickListener
@@ -611,8 +614,11 @@ class AccountabilityFragment : Fragment() {
                 cornerRadius = (10 * density).toInt()
                 minHeight = (48 * density).toInt()
                 visibility = if (remainingMs <= 0L) View.VISIBLE else View.GONE
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = (8 * density).toInt()
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = (8 * density).toInt()
                 }
                 setOnClickListener {
                     val now = SystemClock.elapsedRealtime()
@@ -721,22 +727,24 @@ class AccountabilityFragment : Fragment() {
         val nameView = TextView(ctx).apply {
             text = partner.displayName
             textSize = 15f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(MaterialColors.getColor(ctx, com.google.android.material.R.attr.colorOnSurface, Color.BLACK))
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f
             )
         }
         nameRow.addView(nameView)
 
         val editIcon = ImageView(ctx).apply {
             setImageResource(R.drawable.ic_edit)
-            val iconSize = (16 * density).toInt()
-            val marginSide = (8 * density).toInt()
-            layoutParams = LinearLayout.LayoutParams(iconSize, iconSize).apply {
-                setMargins(marginSide, 0, marginSide, 0)
-            }
+            val touchSize = (48 * density).toInt()
+            val iconPad = (16 * density).toInt()
+            setPadding(iconPad, iconPad, iconPad, iconPad)
+            layoutParams = LinearLayout.LayoutParams(touchSize, touchSize)
             setColorFilter(MaterialColors.getColor(ctx, androidx.appcompat.R.attr.colorPrimary, Color.DKGRAY))
             contentDescription = getString(R.string.btn_edit)
         }
@@ -783,8 +791,10 @@ class AccountabilityFragment : Fragment() {
             }
         }
 
+        val stackButtons = resources.configuration.fontScale >= 1.3f ||
+            resources.configuration.screenWidthDp < 360
         val btnRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
+            orientation = if (stackButtons) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
             setPadding(0, (8 * density).toInt(), 0, 0)
         }
 
@@ -793,6 +803,14 @@ class AccountabilityFragment : Fragment() {
             textSize = 12f
             cornerRadius = (8 * density).toInt()
             minHeight = (48 * density).toInt()
+            layoutParams = if (stackButtons) {
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            } else {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
             setOnClickListener {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastManageClickTime < 800L) return@setOnClickListener
@@ -810,6 +828,17 @@ class AccountabilityFragment : Fragment() {
             text = getString(R.string.btn_delete_partner)
             textSize = 12f
             minHeight = (48 * density).toInt()
+            layoutParams = if (stackButtons) {
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = (6 * density).toInt() }
+            } else {
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            }
             setTextColor(ContextCompat.getColor(ctx, R.color.status_orange))
         }
         deleteBtn.setOnClickListener {

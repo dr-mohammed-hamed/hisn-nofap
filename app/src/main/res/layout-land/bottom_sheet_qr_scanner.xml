@@ -61,7 +61,8 @@
                 android:id="@+id/btnCloseScanner"
                 style="@style/Widget.Material3.Button.IconButton"
                 android:layout_width="48dp"
-                android:layout_height="48dp"
+                android:layout_height="wrap_content"
+                android:minHeight="48dp"
                 android:contentDescription="@string/qr_export_close"
                 app:icon="@drawable/ic_close"
                 app:iconTint="?attr/colorOnSurfaceVariant" />
@@ -108,7 +109,8 @@
                         android:id="@+id/btnToggleTorch"
                         style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
                         android:layout_width="48dp"
-                        android:layout_height="48dp"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
                         android:layout_gravity="top|end"
                         android:layout_margin="8dp"
                         android:contentDescription="@string/qr_torch_on"
@@ -117,36 +119,42 @@
                         app:iconPadding="0dp"
                         app:iconSize="22dp" />
 
-                    <LinearLayout
+                    <androidx.core.widget.NestedScrollView
                         android:id="@+id/layoutPermissionFallback"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:background="?attr/colorSurfaceContainerHighest"
-                        android:gravity="center"
-                        android:orientation="vertical"
-                        android:padding="16dp"
+                        android:fillViewport="true"
                         android:visibility="gone"
                         tools:visibility="gone">
 
-                        <TextView
-                            android:layout_width="wrap_content"
+                        <LinearLayout
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:gravity="center"
-                            android:text="@string/qr_scan_camera_permission_required"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp" />
+                            android:orientation="vertical"
+                            android:padding="16dp">
 
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnGrantPermission"
-                            style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:fontFamily="@font/tajawal"
-                            android:minHeight="48dp"
-                            android:text="@string/qr_scan_camera_permission_grant" />
-                    </LinearLayout>
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:fontFamily="@font/tajawal"
+                                android:gravity="center"
+                                android:text="@string/qr_scan_camera_permission_required"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textSize="13sp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnGrantPermission"
+                                style="@style/Widget.Material3.Button.TonalButton"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:fontFamily="@font/tajawal"
+                                android:minHeight="48dp"
+                                android:text="@string/qr_scan_camera_permission_grant" />
+                        </LinearLayout>
+                    </androidx.core.widget.NestedScrollView>
 
                 </FrameLayout>
             </com.google.android.material.card.MaterialCardView>

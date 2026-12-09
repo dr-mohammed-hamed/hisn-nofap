@@ -34,10 +34,9 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="6dp"
             android:fontFamily="@font/tajawal"
-            android:lineHeight="18sp"
+            android:lineSpacingMultiplier="1.25"
             android:textColor="@color/status_red"
             android:textSize="13sp"
-            tools:targetApi="p"
             tools:text="التطبيقات المتأثرة: واتساب، تيليجرام" />
 
         <TextView
@@ -45,10 +44,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFamily="@font/tajawal"
-            android:lineHeight="18sp"
+            android:lineSpacingMultiplier="1.25"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textSize="12sp"
-            tools:targetApi="p"
             tools:text="حذفه يزيل المجلد الآمن ومحتوياته فقط ولا يمس ملفاتك خارج المجلد." />
 
     </LinearLayout>

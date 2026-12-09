@@ -49,10 +49,10 @@ export function getRateLimitConfig(env) {
   };
 }
 
-export async function isAiEnabled(env) {
+async function readKvBooleanFlag(env, kvKey, envValue, defaultBoolean) {
   if (env?.RATE_LIMIT_KV && typeof env.RATE_LIMIT_KV.get === "function") {
     try {
-      const kvFlag = await env.RATE_LIMIT_KV.get("AI_ENABLED");
+      const kvFlag = await env.RATE_LIMIT_KV.get(kvKey);
       if (kvFlag !== null && kvFlag !== undefined) {
         const normalized = String(kvFlag).trim().toLowerCase();
         if (normalized === "false" || normalized === "0" || normalized === "off") {
@@ -66,8 +66,81 @@ export async function isAiEnabled(env) {
       // Fall back to env var if KV read fails transiently
     }
   }
-  const envFlag = String(env?.AI_ENABLED ?? "true").trim().toLowerCase();
-  return envFlag !== "false" && envFlag !== "0" && envFlag !== "off";
+  const fallbackRaw = envValue ?? (defaultBoolean ? "true" : "false");
+  const envFlag = String(fallbackRaw).trim().toLowerCase();
+  return envFlag === "true" || envFlag === "1" || envFlag === "on";
+}
+
+export async function isAiEnabled(env) {
+  return readKvBooleanFlag(env, "AI_ENABLED", env?.AI_ENABLED, true);
+}
+
+export async function isPaidFallbackEnabled(env) {
+  return readKvBooleanFlag(env, "PAID_FALLBACK_ENABLED", env?.PAID_FALLBACK_ENABLED, false);
+}
+
+export function getPaidDailyCap(env) {
+  return parsePositiveInt(env?.PAID_DAILY_CAP, 25);
+}
+
+export async function getPaidUsageStatus(env, nowMs = Date.now()) {
+  const enabled = await isPaidFallbackEnabled(env);
+  const dailyCap = getPaidDailyCap(env);
+  const isoDate = new Date(nowMs).toISOString().slice(0, 10);
+  const key = `rl:paid:${isoDate}`;
+  let usedToday = 0;
+  try {
+    usedToday = await readCounter(env, key, nowMs);
+  } catch (err) {
+    console.warn("Failed to read paid usage counter:", err?.message || err);
+    usedToday = null;
+  }
+  return {
+    enabled,
+    dailyCap,
+    usedToday,
+    remainingToday: usedToday === null ? null : Math.max(0, dailyCap - usedToday),
+  };
+}
+
+export async function canUsePaidQuota(env, nowMs = Date.now()) {
+  const enabled = await isPaidFallbackEnabled(env);
+  if (!enabled) {
+    return { allowed: false, reason: "paid_disabled" };
+  }
+  const dailyCap = getPaidDailyCap(env);
+  const isoDate = new Date(nowMs).toISOString().slice(0, 10);
+  const key = `rl:paid:${isoDate}`;
+  const used = await readCounter(env, key, nowMs);
+  if (used >= dailyCap) {
+    return { allowed: false, reason: "paid_daily_cap_exceeded" };
+  }
+  return {
+    allowed: true,
+    usedToday: used,
+    remainingToday: Math.max(0, dailyCap - used),
+  };
+}
+
+export async function tryConsumePaidQuota(env, nowMs = Date.now()) {
+  const enabled = await isPaidFallbackEnabled(env);
+  if (!enabled) {
+    return { allowed: false, reason: "paid_disabled" };
+  }
+  const dailyCap = getPaidDailyCap(env);
+  const isoDate = new Date(nowMs).toISOString().slice(0, 10);
+  const key = `rl:paid:${isoDate}`;
+  const used = await readCounter(env, key, nowMs);
+  if (used >= dailyCap) {
+    return { allowed: false, reason: "paid_daily_cap_exceeded" };
+  }
+  const nextUsed = used + 1;
+  await writeCounter(env, key, nextUsed, 172800, nowMs);
+  return {
+    allowed: true,
+    usedToday: nextUsed,
+    remainingToday: Math.max(0, dailyCap - nextUsed),
+  };
 }
 
 async function readCounter(env, key, nowMs) {

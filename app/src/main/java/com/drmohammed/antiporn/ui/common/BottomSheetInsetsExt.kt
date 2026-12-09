@@ -1,5 +1,7 @@
 package com.drmohammed.antiporn.ui.common
 
+import android.content.res.Configuration
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -10,36 +12,50 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 
 /**
+ * Returns true when the viewport is too short (landscape, small phone, Display Zoom, or large font)
+ * to keep bottom action buttons pinned while the software keyboard (IME) is open.
+ */
+fun BottomSheetDialogFragment.isCompactViewportForIme(): Boolean {
+    val config = resources.configuration
+    return config.orientation == Configuration.ORIENTATION_LANDSCAPE ||
+        config.screenHeightDp < 640 ||
+        config.fontScale >= 1.3f
+}
+
+/**
  * Configures a [BottomSheetDialogFragment] to expand immediately in landscape/compact windows,
- * skip the half-collapsed state, and optionally resize when the software keyboard (IME) opens.
+ * skip the half-collapsed state, respect status-bar clearance, and resize for the IME.
  */
 fun BottomSheetDialogFragment.configureLandscapeFriendlySheet(enableImeResize: Boolean = true) {
     val bottomSheetDialog = dialog as? BottomSheetDialog ?: return
-    if (enableImeResize) {
+    if (enableImeResize && Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
         @Suppress("DEPRECATION")
         bottomSheetDialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
-    bottomSheetDialog.behavior.apply {
-        state = BottomSheetBehavior.STATE_EXPANDED
-        skipCollapsed = true
-    }
-    bottomSheetDialog.setOnShowListener { shownDialog ->
-        (shownDialog as? BottomSheetDialog)?.behavior?.apply {
+    val applyExpanded: (BottomSheetDialog) -> Unit = { dlg ->
+        dlg.behavior.apply {
+            isFitToContents = true
             state = BottomSheetBehavior.STATE_EXPANDED
             skipCollapsed = true
         }
+        dlg.window?.decorView?.let { decor ->
+            val statusTop = ViewCompat.getRootWindowInsets(decor)
+                ?.getInsets(WindowInsetsCompat.Type.statusBars())
+                ?.top ?: 0
+            if (statusTop > 0) {
+                dlg.behavior.expandedOffset = statusTop
+            }
+        }
+    }
+    applyExpanded(bottomSheetDialog)
+    bottomSheetDialog.setOnShowListener { shownDialog ->
+        (shownDialog as? BottomSheetDialog)?.let(applyExpanded)
     }
 }
 
 /**
- * Applies navigation bar and display cutout insets to [rootView] while preserving its initial XML
- * padding values.
- *
- * When [includeIme] is true, the host [BottomSheetDialog] window is already resized above the
- * software keyboard via [WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE]. Therefore, we must
- * NOT add [WindowInsetsCompat.Type.ime] to [rootView]'s bottom padding (which would double-count
- * the keyboard height on API 30+), and we zero out the navigation bar bottom inset while the IME
- * is visible since the window already sits above both the navigation bar and the keyboard.
+ * Applies navigation bar, display cutout, and (on API 35+ Edge-to-Edge) IME insets to [rootView]
+ * while preserving its initial XML padding values.
  */
 fun applyBottomSheetInsets(
     rootView: View,
@@ -62,7 +78,13 @@ fun applyBottomSheetInsets(
         onImeVisibilityChanged?.invoke(imeVisible)
 
         val bars = windowInsets.getInsets(barMask)
-        val bottomInset = if (includeIme && imeVisible) 0 else bars.bottom
+        val ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+        val bottomInset = when {
+            !includeIme -> bars.bottom
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM -> maxOf(bars.bottom, ime.bottom)
+            imeVisible -> 0
+            else -> bars.bottom
+        }
 
         view.setPadding(
             baseLeft + bars.left,

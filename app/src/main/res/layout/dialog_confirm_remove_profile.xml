@@ -35,6 +35,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="14dp"
+            android:minHeight="48dp"
             android:checked="false"
             android:text="@string/dialog_confirm_remove_profile_checkbox"
             android:textColor="?attr/colorOnSurface"

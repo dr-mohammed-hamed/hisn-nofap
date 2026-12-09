@@ -21,6 +21,7 @@ import com.drmohammed.antiporn.databinding.BottomSheetWaqfaAppPickerBinding
 import com.drmohammed.antiporn.databinding.ItemWaqfaAppPickerBinding
 import com.drmohammed.antiporn.ui.accountability.AppIconResolver
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
+import com.drmohammed.antiporn.ui.common.isCompactViewportForIme
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -85,9 +86,9 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         configureLandscapeFriendlySheet(enableImeResize = true)
-        val isLandscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val compactForIme = isCompactViewportForIme()
         applyBottomSheetInsets(view, includeIme = true) { imeVisible ->
-            if (_binding != null && isLandscape) {
+            if (_binding != null && compactForIme) {
                 binding.btnConfirmSelection.isVisible = !imeVisible
             }
         }

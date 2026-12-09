@@ -127,13 +127,34 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         val baseB = innerBottomBar.paddingBottom
 
         ViewCompat.setOnApplyWindowInsetsListener(binding.layoutRootAppManager) { view, windowInsets ->
-            val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()
+            val systemInsets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            view.setPadding(insets.left, insets.top, insets.right, 0)
-            innerBottomBar.setPadding(baseL, baseT, baseR, baseB + insets.bottom)
+            val imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
+            val imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime())
+            val isCompact = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE ||
+                resources.configuration.screenHeightDp < 640 ||
+                resources.configuration.fontScale >= 1.3f
+
+            view.setPadding(systemInsets.left, systemInsets.top, systemInsets.right, 0)
+            if (imeVisible && isCompact) {
+                binding.cardBottomBarAppManager.visibility = android.view.View.GONE
+                binding.rvAppsList.setPadding(
+                    binding.rvAppsList.paddingLeft,
+                    binding.rvAppsList.paddingTop,
+                    binding.rvAppsList.paddingRight,
+                    maxOf(systemInsets.bottom, imeInsets.bottom)
+                )
+            } else {
+                binding.cardBottomBarAppManager.visibility = android.view.View.VISIBLE
+                innerBottomBar.setPadding(baseL, baseT, baseR, baseB + maxOf(systemInsets.bottom, imeInsets.bottom))
+                binding.rvAppsList.setPadding(
+                    binding.rvAppsList.paddingLeft,
+                    binding.rvAppsList.paddingTop,
+                    binding.rvAppsList.paddingRight,
+                    0
+                )
+            }
             windowInsets
         }
     }

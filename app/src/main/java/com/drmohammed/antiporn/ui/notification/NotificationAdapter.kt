@@ -54,6 +54,7 @@ class NotificationAdapter(
                 NotificationCategory.SHIELDS -> R.drawable.ic_shield_dns
                 NotificationCategory.AI -> R.drawable.ic_ai_shield
                 NotificationCategory.OTA -> R.drawable.ic_system_update
+                NotificationCategory.ANNOUNCEMENTS -> R.drawable.ic_notification_bell
                 else -> R.drawable.ic_warning_amber
             }
             binding.ivCategoryIcon.setImageResource(iconRes)

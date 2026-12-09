@@ -2053,4 +2053,15 @@
     <string name="coloros_ostop_dialog_message">Your system (ColorOS / realme) stopped Hisn in the background (o-stop), which may interrupt protection in the morning.\n\nTo keep protection running reliably:\n1. Exempt the app from battery optimization.\n2. Lock Hisn in the Recent Apps screen (Recents) and allow background activity.</string>
     <string name="coloros_ostop_btn_exempt_battery">Exempt Battery Optimization</string>
     <string name="coloros_ostop_btn_dismiss">Got It (Don\'t Show Again)</string>
+
+    <!-- Broadcast Announcements -->
+    <string name="announcements_channel_name">Announcements &amp; Messages</string>
+    <string name="announcements_channel_desc">General messages and announcements from the app developer</string>
+    <string name="filter_announcements">Announcements</string>
+    <string name="announcement_action_support_app">Support the App</string>
+    <string name="announcement_action_open_link">Open Link</string>
+    <string name="announcement_action_copy_link">Copy Link</string>
+    <string name="announcement_action_close">Close</string>
+    <string name="announcement_link_copied">Link copied</string>
+    <string name="announcement_link_copied_fallback">Unable to open browser; link copied</string>
 </resources>

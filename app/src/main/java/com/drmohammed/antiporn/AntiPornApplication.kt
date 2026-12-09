@@ -124,6 +124,9 @@ class AntiPornApplication : Application(), Configuration.Provider {
         // Initialize central Notification Channels
         com.drmohammed.antiporn.notification.manager.AppNotificationManager.getInstance(this).createNotificationChannels()
 
+        // Ensure FCM global and language topic subscriptions are synchronized
+        com.drmohammed.antiporn.cloud.fcm.FcmTopicSubscriptionManager.syncTopicsAsync(this)
+
         // Start Guardian supervision coordinator only if cloud sync is actively enabled
         if (com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(this)) {
             com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator.getInstance(this).startSupervising()

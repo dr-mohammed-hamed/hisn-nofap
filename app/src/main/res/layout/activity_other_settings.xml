@@ -105,7 +105,10 @@
                             android:id="@+id/tvTimezoneBadge"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:layout_marginStart="8dp"
                             android:background="@drawable/bg_shield_status_badge"
+                            android:ellipsize="end"
+                            android:maxLines="1"
                             android:paddingHorizontal="8dp"
                             android:paddingVertical="2dp"
                             android:textColor="?attr/colorPrimary"
@@ -141,15 +144,14 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:orientation="horizontal">
+                        android:orientation="vertical">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnAutoDetectTimezone"
                             style="@style/Widget.Material3.Button.TonalButton"
-                            android:layout_width="0dp"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:minHeight="48dp"
-                            android:layout_weight="1"
                             android:text="@string/btn_auto_detect_timezone"
                             android:textSize="12sp"
                             app:cornerRadius="10dp" />
@@ -157,11 +159,10 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnResetToMakkah"
                             style="@style/Widget.Material3.Button.OutlinedButton"
-                            android:layout_width="0dp"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
                             android:minHeight="48dp"
-                            android:layout_marginStart="8dp"
-                            android:layout_weight="1"
                             android:text="@string/btn_reset_to_makkah"
                             android:textSize="12sp"
                             app:cornerRadius="10dp" />

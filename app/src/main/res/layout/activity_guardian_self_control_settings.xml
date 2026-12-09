@@ -168,7 +168,7 @@
                                 android:fontFamily="@font/tajawal"
                                 android:text="@string/self_control_perm_curfew_desc"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11.5sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -231,7 +231,7 @@
                                 android:fontFamily="@font/tajawal"
                                 android:text="@string/self_control_perm_web_desc"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11.5sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -294,7 +294,7 @@
                                 android:fontFamily="@font/tajawal"
                                 android:text="@string/self_control_perm_apps_desc"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11.5sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -357,7 +357,7 @@
                                 android:fontFamily="@font/tajawal"
                                 android:text="@string/self_control_perm_waqfa_desc"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11.5sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -420,7 +420,7 @@
                                 android:fontFamily="@font/tajawal"
                                 android:text="@string/self_control_perm_page_shield_desc"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11.5sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -483,7 +483,7 @@
                                 android:fontFamily="@font/tajawal"
                                 android:text="@string/self_control_perm_word_shield_desc"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11.5sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -546,7 +546,7 @@
                                 android:fontFamily="@font/tajawal"
                                 android:text="@string/self_control_perm_new_apps_desc"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11.5sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -609,7 +609,7 @@
                                 android:fontFamily="@font/tajawal"
                                 android:text="@string/self_control_perm_fortresses_desc"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11.5sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -672,7 +672,7 @@
                                 android:fontFamily="@font/tajawal"
                                 android:text="@string/self_control_perm_fortress_unlock_desc"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11.5sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -735,7 +735,7 @@
                                 android:fontFamily="@font/tajawal"
                                 android:text="@string/self_control_perm_other_settings_desc"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11.5sp" />
+                                android:textSize="12sp" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch

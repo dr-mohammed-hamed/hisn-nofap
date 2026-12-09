@@ -75,6 +75,7 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
             }
         )
 
+        binding.rvBankingApps.isNestedScrollingEnabled = false
         binding.rvBankingApps.layoutManager = LinearLayoutManager(ctx)
         binding.rvBankingApps.adapter = adapter
 
