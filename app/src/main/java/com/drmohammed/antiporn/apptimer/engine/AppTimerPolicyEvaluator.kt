@@ -183,11 +183,13 @@ internal object AppTimerPolicyEvaluator {
                 ) {
                     freezeAtQuota(pkg, limitMins)
                 }
-                val exhaustedGroup = AppTimerGroupMath.evaluateGroupQuotas(
+                val exhaustedGroups = AppTimerGroupMath.evaluateGroupQuotas(
                     repository, sessionStore, policy.appTimerConfig, pkg, dayKey, nowElapsed
-                ).exhaustedGroup
-                if (exhaustedGroup != null && frozenGroups.add(exhaustedGroup.id)) {
-                    freezeGroupAtQuota(exhaustedGroup)
+                ).exhaustedGroups
+                for (exhaustedGroup in exhaustedGroups) {
+                    if (frozenGroups.add(exhaustedGroup.id)) {
+                        freezeGroupAtQuota(exhaustedGroup)
+                    }
                 }
             }
         }

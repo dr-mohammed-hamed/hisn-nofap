@@ -115,10 +115,12 @@ class ScreenTimeRingView @JvmOverloads constructor(
                 ContextCompat.getColor(context, R.color.status_red),
                 ContextCompat.getColor(context, R.color.status_red)
             )
-            val positions = floatArrayOf(0f, 0.45f, 0.75f, 1f)
+            val positions = floatArrayOf(0.03f, 0.48f, 0.78f, 1f)
             val sweep = SweepGradient(cx, cy, colors, positions)
             gradientMatrix.reset()
-            gradientMatrix.setRotate(START_ANGLE, cx, cy)
+            // Offset counter-clockwise into the 90-degree open bottom gap so the 1.0 -> 0.0
+            // SweepGradient seam never paints the rounded green start cap red.
+            gradientMatrix.setRotate(START_ANGLE - 12f, cx, cy)
             sweep.setLocalMatrix(gradientMatrix)
             progressPaint.shader = sweep
         }

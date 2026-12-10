@@ -43,6 +43,11 @@ class PinAccessGate(
             onGranted()
             return
         }
+        if (!lockPrefs.hasPinConfigured()) {
+            lockPrefs.completePinRecovery()
+            onGranted()
+            return
+        }
         val cooldownSec = lockPrefs.getRemainingCooldownSeconds()
         if (cooldownSec > 0) {
             Toast.makeText(
@@ -76,11 +81,17 @@ class PinAccessGate(
             .setTitle(R.string.gate_pin_title)
             .setMessage(R.string.gate_pin_prompt)
             .setView(container)
+            .setNeutralButton(R.string.gate_pin_forgot_btn, null)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok, null)
             .create()
 
         dialog.setOnShowListener {
+            val forgotBtn = dialog.getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
+            forgotBtn.setOnClickListener {
+                if (activity.isFinishing || activity.isDestroyed) return@setOnClickListener
+                handleForgotPin(activity, dialog, onGranted)
+            }
             val okBtn = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
             okBtn.setOnClickListener {
                 val entered = editText.text?.toString().orEmpty().trim()
@@ -94,6 +105,7 @@ class PinAccessGate(
                     return@setOnClickListener
                 }
                 okBtn.isEnabled = false
+                forgotBtn.isEnabled = false
                 owner.lifecycleScope.launch {
                     val ok = try {
                         lockPrefs.verifyPin(entered)
@@ -105,6 +117,7 @@ class PinAccessGate(
                     } finally {
                         if (!activity.isFinishing && !activity.isDestroyed) {
                             okBtn.isEnabled = true
+                            forgotBtn.isEnabled = true
                         }
                     }
                     if (activity.isFinishing || activity.isDestroyed) return@launch
@@ -126,6 +139,45 @@ class PinAccessGate(
             }
         }
         dialog.showLifecycleSafe(activity)
+    }
+
+    private fun handleForgotPin(
+        activity: Activity,
+        pinDialog: androidx.appcompat.app.AlertDialog,
+        onGranted: () -> Unit
+    ) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        if (lockPrefs.isPinRecoveryElapsed()) {
+            lockPrefs.completePinRecovery()
+            Toast.makeText(activity, R.string.gate_pin_recovery_completed_toast, Toast.LENGTH_SHORT).show()
+            if (pinDialog.isShowing) pinDialog.dismiss()
+            onGranted()
+            return
+        }
+        val remMs = lockPrefs.getPinRecoveryRemainingMs()
+        if (remMs > 0L) {
+            val hours = (remMs / 3_600_000L).toInt()
+            val mins = ((remMs % 3_600_000L) / 60_000L).toInt().coerceAtLeast(if (hours == 0) 1 else 0)
+            MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.gate_pin_recovery_confirm_title)
+                .setMessage(activity.getString(R.string.gate_pin_recovery_remaining_toast, hours, mins))
+                .setPositiveButton(android.R.string.ok, null)
+                .create()
+                .showLifecycleSafe(activity)
+            return
+        }
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.gate_pin_recovery_confirm_title)
+            .setMessage(R.string.gate_pin_recovery_confirm_msg)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.gate_pin_forgot_btn) { _, _ ->
+                if (activity.isFinishing || activity.isDestroyed) return@setPositiveButton
+                lockPrefs.requestPinRecovery()
+                Toast.makeText(activity, activity.getString(R.string.gate_pin_recovery_started_toast, 24), Toast.LENGTH_LONG).show()
+                if (pinDialog.isShowing) pinDialog.dismiss()
+            }
+            .create()
+            .showLifecycleSafe(activity)
     }
 
     companion object {

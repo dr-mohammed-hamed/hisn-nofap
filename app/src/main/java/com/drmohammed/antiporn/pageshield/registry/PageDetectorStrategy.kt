@@ -201,7 +201,7 @@ enum class StrategyOperator {
 class CompositePageStrategy(
     private val primary: PageDetectorStrategy,
     private val secondary: PageDetectorStrategy,
-    private val operator: StrategyOperator = StrategyOperator.ANY
+    internal val operator: StrategyOperator = StrategyOperator.ANY
 ) : PageDetectorStrategy {
 
     override fun isPageDetected(

@@ -44,13 +44,13 @@ object AppTimerPolicySanitizer {
             mergedDaily[pkg] = if (wardMin != null) minOf(wardMin, floorMin) else floorMin
         }
 
-        val baselineMaxSession = snapshotCfg?.maxSessionMinutes ?: currentCfg.maxSessionMinutes
+        val baselineMaxSession = snapshotCfg?.maxSessionMinutes ?: emptyMap()
         val mergedMaxSession = linkedMapOf<String, Int>().apply { putAll(wardCfg.maxSessionMinutes) }
         baselineMaxSession.forEach { (pkg, floorSession) ->
             mergedMaxSession[pkg] = mergedMaxSession[pkg]?.let { minOf(it, floorSession) } ?: floorSession
         }
 
-        val baselineGroups = snapshotCfg?.appGroups ?: currentCfg.appGroups
+        val baselineGroups = snapshotCfg?.appGroups ?: emptyList()
         val mergedGroups = wardCfg.appGroups.toMutableList()
         for (baseGroup in baselineGroups.filter { it.isEnabled }) {
             val idx = mergedGroups.indexOfFirst { it.id == baseGroup.id }
@@ -153,7 +153,10 @@ object AppTimerPolicySanitizer {
         }
 
         val mergedGroups = cloudCfg.appGroups.toMutableList()
-        for (wardGroup in currentCfg.appGroups) {
+        for (rawWardGroup in currentCfg.appGroups) {
+            val filteredPackages = rawWardGroup.packages - effectiveCloudPolicy.customBlacklistPackages
+            if (filteredPackages.isEmpty()) continue
+            val wardGroup = rawWardGroup.copy(packages = filteredPackages)
             val idx = mergedGroups.indexOfFirst { it.id == wardGroup.id }
             if (idx < 0) {
                 mergedGroups.add(wardGroup)
@@ -161,7 +164,7 @@ object AppTimerPolicySanitizer {
                 val gGroup = mergedGroups[idx]
                 mergedGroups[idx] = gGroup.copy(
                     isEnabled = true,
-                    packages = gGroup.packages + wardGroup.packages,
+                    packages = (gGroup.packages + wardGroup.packages) - effectiveCloudPolicy.customBlacklistPackages,
                     dailyLimitMinutes = minOf(gGroup.dailyLimitMinutes, wardGroup.dailyLimitMinutes)
                 )
             }

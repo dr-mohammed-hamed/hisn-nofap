@@ -7,40 +7,66 @@ import com.drmohammed.antiporn.core.model.AppTimerConfig
 import com.drmohammed.antiporn.core.model.AppTimerGroup
 
 internal data class GroupQuotaCheckResult(
-    val exhaustedGroup: AppTimerGroup?,
+    val exhaustedGroups: List<AppTimerGroup>,
     val tightestRemainingMs: Long,
     val tightestLimitMins: Int?,
     val tightestGroup: AppTimerGroup? = null
-)
+) {
+    val exhaustedGroup: AppTimerGroup? get() = exhaustedGroups.firstOrNull()
+}
 
 internal class ContinuousSessionTracker {
 
-    private data class SessionEntry(val startElapsedMs: Long, val lastSeenElapsedMs: Long)
+    private data class SessionEntry(
+        val effectiveStartElapsedMs: Long,
+        val lastSeenElapsedMs: Long,
+        val isActive: Boolean
+    )
 
     private val entries = mutableMapOf<String, SessionEntry>()
     private var currentPkg: String? = null
 
+    /**
+     * Marks [packageName] as foreground and returns its effective continuous-session start timestamp
+     * such that `(nowElapsedMs - effectiveStartElapsedMs)` equals ONLY accumulated foreground time
+     * within the current cooldown window (excluding background/screen-off gaps < [cooldownMs]).
+     */
     fun onEnter(packageName: String, nowElapsedMs: Long, cooldownMs: Long): Long {
         val prev = currentPkg
         if (prev != null && prev != packageName) {
-            entries[prev]?.let { entries[prev] = it.copy(lastSeenElapsedMs = nowElapsedMs) }
+            entries[prev]?.let {
+                entries[prev] = it.copy(lastSeenElapsedMs = nowElapsedMs, isActive = false)
+            }
         }
         currentPkg = packageName
         val existing = entries[packageName]
-        val start = if (existing != null && (prev == packageName || (nowElapsedMs - existing.lastSeenElapsedMs) < cooldownMs)) {
-            existing.startElapsedMs
-        } else {
-            nowElapsedMs
+        val effectiveStart = when {
+            existing == null -> nowElapsedMs
+            existing.isActive && prev == packageName -> existing.effectiveStartElapsedMs
+            (nowElapsedMs - existing.lastSeenElapsedMs) < cooldownMs -> {
+                val awayGapMs = (nowElapsedMs - existing.lastSeenElapsedMs).coerceAtLeast(0L)
+                existing.effectiveStartElapsedMs + awayGapMs
+            }
+            else -> nowElapsedMs
         }
-        entries[packageName] = SessionEntry(startElapsedMs = start, lastSeenElapsedMs = nowElapsedMs)
-        return start
+        entries[packageName] = SessionEntry(
+            effectiveStartElapsedMs = effectiveStart,
+            lastSeenElapsedMs = nowElapsedMs,
+            isActive = true
+        )
+        return effectiveStart
     }
 
     fun onLeave(packageName: String, nowElapsedMs: Long): Long {
         if (currentPkg == packageName) currentPkg = null
         val existing = entries[packageName] ?: return 0L
-        entries[packageName] = existing.copy(lastSeenElapsedMs = nowElapsedMs)
-        return (nowElapsedMs - existing.startElapsedMs).coerceAtLeast(0L)
+        val endRef = if (existing.isActive) nowElapsedMs else existing.lastSeenElapsedMs
+        val activeDur = (endRef - existing.effectiveStartElapsedMs).coerceAtLeast(0L)
+        entries[packageName] = existing.copy(
+            lastSeenElapsedMs = endRef,
+            isActive = false
+        )
+        return activeDur
     }
 
     fun clearPackage(packageName: String) {
@@ -65,7 +91,7 @@ internal object AppTimerGroupMath {
         nowElapsedMs: Long
     ): GroupQuotaCheckResult {
         val groups = config.activeGroupsFor(packageName)
-        if (groups.isEmpty()) return GroupQuotaCheckResult(null, Long.MAX_VALUE, null)
+        if (groups.isEmpty()) return GroupQuotaCheckResult(emptyList(), Long.MAX_VALUE, null)
 
         val usageByPkg = repository.getUsageForDateBlocking(dayKey)
         val active = sessionStore.getActiveSession()
@@ -80,7 +106,7 @@ internal object AppTimerGroupMath {
         var tightestRemaining = Long.MAX_VALUE
         var tightestLimitMins: Int? = null
         var tightestGroup: AppTimerGroup? = null
-        var exhaustedGroup: AppTimerGroup? = null
+        val exhaustedGroups = mutableListOf<AppTimerGroup>()
 
         for (group in groups) {
             var sumMs = 0L
@@ -92,14 +118,14 @@ internal object AppTimerGroupMath {
             }
             val limitMs = group.dailyLimitMinutes * 60_000L
             val rem = limitMs - sumMs
-            if (rem <= 0L && exhaustedGroup == null) exhaustedGroup = group
+            if (rem <= 0L) exhaustedGroups.add(group)
             if (rem < tightestRemaining) {
                 tightestRemaining = rem
                 tightestLimitMins = group.dailyLimitMinutes
                 tightestGroup = group
             }
         }
-        return GroupQuotaCheckResult(exhaustedGroup, tightestRemaining, tightestLimitMins, tightestGroup)
+        return GroupQuotaCheckResult(exhaustedGroups, tightestRemaining, tightestLimitMins, tightestGroup)
     }
 
     fun selectUnifiedMilestone(
@@ -171,6 +197,7 @@ internal object AppTimerGroupMath {
         nowEpoch: Long,
         nowElapsed: Long,
         activeSignature: AppTimerPolicyEvaluator.MilestoneSignature?,
+        cancelMilestoneAlarm: () -> Unit = {},
         onPerAppFreeze: (Int) -> Unit,
         onGroupFreeze: (AppTimerGroup) -> Unit,
         onSessionFreeze: (Int, Long) -> Unit
@@ -180,6 +207,7 @@ internal object AppTimerGroupMath {
         val contElapsed = (nowElapsed - contStart).coerceAtLeast(0L)
         val sessionRemainingMs = if (maxSessionMins > 0) (maxSessionMins * 60_000L) - contElapsed else Long.MAX_VALUE
         if (maxSessionMins > 0 && sessionRemainingMs <= 0L) {
+            cancelMilestoneAlarm()
             sessionStore.getActiveSession()?.takeIf { it.packageName == packageName && it.dayKey == dayKey }?.let {
                 AppTimerSessionFlusher.flushDelta(repository, sessionStore, it, nowEpoch, nowElapsed, keepSessionOpen = false)
             }
@@ -188,11 +216,14 @@ internal object AppTimerGroupMath {
         }
 
         val groupRes = evaluateGroupQuotas(repository, sessionStore, config, packageName, dayKey, nowElapsed)
-        if (groupRes.exhaustedGroup != null) {
+        if (groupRes.exhaustedGroups.isNotEmpty()) {
+            cancelMilestoneAlarm()
             sessionStore.getActiveSession()?.takeIf { it.packageName == packageName && it.dayKey == dayKey }?.let {
                 AppTimerSessionFlusher.flushDelta(repository, sessionStore, it, nowEpoch, nowElapsed, keepSessionOpen = false)
             }
-            onGroupFreeze(groupRes.exhaustedGroup)
+            for (group in groupRes.exhaustedGroups) {
+                onGroupFreeze(group)
+            }
             return null
         }
 
@@ -206,6 +237,7 @@ internal object AppTimerGroupMath {
         val perAppLimit = config.limitMinutesFor(packageName) ?: 0
         val perAppRem = if (perAppLimit > 0) (perAppLimit * 60_000L) - ((existing?.usedMillis ?: 0L) + liveDelta) else Long.MAX_VALUE
         if (perAppLimit > 0 && perAppRem <= 0L) {
+            cancelMilestoneAlarm()
             sameActive?.let {
                 AppTimerSessionFlusher.flushDelta(repository, sessionStore, it, nowEpoch, nowElapsed, keepSessionOpen = false)
             }
@@ -267,17 +299,25 @@ internal object AppTimerGroupMath {
         }
 
         val usedMs = AppTimerSessionFlusher.flushDelta(repository, sessionStore, active, nowEpoch, nowElapsed, keepSessionOpen = true)
+        val groupRes = evaluateGroupQuotas(repository, sessionStore, config, packageName, dayKey, nowElapsed)
         val perAppLimit = config.limitMinutesFor(packageName)
         val perAppRem = if (perAppLimit != null) (perAppLimit * 60_000L) - usedMs else Long.MAX_VALUE
         if (perAppLimit != null && (perAppRem <= 0L || (milestone == AppTimerAlarmScheduler.MILESTONE_EXHAUSTED && perAppRem <= 1_000L))) {
             onPerAppFreeze(perAppLimit)
+            for (group in groupRes.exhaustedGroups) {
+                onGroupFreeze(group)
+            }
             return
         }
 
-        val groupRes = evaluateGroupQuotas(repository, sessionStore, config, packageName, dayKey, nowElapsed)
-        if (groupRes.exhaustedGroup != null || (milestone == AppTimerAlarmScheduler.MILESTONE_EXHAUSTED && groupRes.tightestRemainingMs <= 1_000L)) {
-            val targetGroup = groupRes.exhaustedGroup ?: groupRes.tightestGroup
-            targetGroup?.let(onGroupFreeze)
+        if (groupRes.exhaustedGroups.isNotEmpty()) {
+            for (group in groupRes.exhaustedGroups) {
+                onGroupFreeze(group)
+            }
+            return
+        }
+        if (milestone == AppTimerAlarmScheduler.MILESTONE_EXHAUSTED && groupRes.tightestRemainingMs <= 1_000L) {
+            groupRes.tightestGroup?.let(onGroupFreeze)
             return
         }
 

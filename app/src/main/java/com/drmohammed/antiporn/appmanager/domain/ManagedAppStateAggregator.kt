@@ -59,7 +59,7 @@ class ManagedAppStateAggregator {
         val waqfaEnabled = policy.waqfaConfig.isEnabled
         val waqfaTargets = policy.waqfaConfig.targetPackages
         val pageShieldEnabled = policy.pageShieldConfig.isEnabled
-        val pagePolicies = policy.pageShieldConfig.appPolicies
+        val pageShieldConfig = policy.pageShieldConfig
 
         var frozenNowCount = 0
         var dailyTimerCount = 0
@@ -112,7 +112,7 @@ class ManagedAppStateAggregator {
                 pkg !in input.draftExcludedAiScan
             val isAiActive = policy.isScreenAiEnabledGlobally && isAiConfigured
             val isWaqfaTargeted = waqfaEnabled && pkg in waqfaTargets
-            val pageCount = if (pageShieldEnabled) pagePolicies[pkg]?.enabledPageIds?.size ?: 0 else 0
+            val pageCount = if (pageShieldEnabled) pageShieldConfig.policyForPackage(pkg)?.enabledPageIds?.size ?: 0 else 0
             val isCurfewAllowed = !isFrozen247 && pkg in input.draftCurfewWhitelist
             val isCurfewVpnBypassed = isCurfewAllowed && pkg in input.draftCurfewVpnBypass
             val isProtected = pkg in input.draftProtectedApps

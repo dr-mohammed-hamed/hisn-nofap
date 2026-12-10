@@ -157,6 +157,31 @@ class PageShieldUnitTest {
         // Non-registered package should safely return null
         assertNull(PageShieldRegistry.findApp("com.unregistered.app"))
         assertNull(PageShieldRegistry.findPage("com.unregistered.app", "any_page"))
+
+        // TikTok global and MENA (trill) packages both resolve For You & LIVE, with ALL strategy on For You
+        val tiktokGlobal = PageShieldRegistry.findApp(PageShieldRegistry.PACKAGE_TIKTOK)
+        val tiktokTrill = PageShieldRegistry.findApp(PageShieldRegistry.PACKAGE_TIKTOK_TRILL)
+        assertNotNull(tiktokGlobal)
+        assertNotNull(tiktokTrill)
+        val fypGlobal = PageShieldRegistry.findPage(PageShieldRegistry.PACKAGE_TIKTOK, PageShieldRegistry.PAGE_TIKTOK_FOR_YOU)
+        val fypTrill = PageShieldRegistry.findPage(PageShieldRegistry.PACKAGE_TIKTOK_TRILL, PageShieldRegistry.PAGE_TIKTOK_FOR_YOU)
+        assertNotNull(fypGlobal)
+        assertNotNull(fypTrill)
+        assertNotNull(PageShieldRegistry.findPage(PageShieldRegistry.PACKAGE_TIKTOK_TRILL, PageShieldRegistry.PAGE_TIKTOK_LIVE))
+        assertEquals(StrategyOperator.ALL, (fypGlobal?.detectorStrategy as? CompositePageStrategy)?.operator)
+        assertEquals(StrategyOperator.ALL, (fypTrill?.detectorStrategy as? CompositePageStrategy)?.operator)
+
+        val tiktokConfig = PageShieldConfig(
+            isEnabled = true,
+            appPolicies = mapOf(
+                PageShieldRegistry.PACKAGE_TIKTOK to AppPageShieldPolicy(
+                    packageName = PageShieldRegistry.PACKAGE_TIKTOK,
+                    enabledPageIds = setOf(PageShieldRegistry.PAGE_TIKTOK_FOR_YOU)
+                )
+            )
+        )
+        assertTrue(tiktokConfig.hasActiveRulesForPackage(PageShieldRegistry.PACKAGE_TIKTOK_TRILL))
+        assertTrue(PageShieldRegistry.PACKAGE_TIKTOK_TRILL in tiktokConfig.getTargetPackages())
     }
 
     @Test

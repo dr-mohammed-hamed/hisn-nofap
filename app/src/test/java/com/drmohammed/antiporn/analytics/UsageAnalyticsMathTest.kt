@@ -87,4 +87,20 @@ class UsageAnalyticsMathTest {
             )
         )
     }
+
+    @Test
+    fun `isBucketInDayWindow filters buckets whose midpoint falls outside day window`() {
+        val dayStart = 1_000_000L
+        val dayEnd = 2_000_000L
+        assertTrue(UsageStatsDailyReader.isBucketInDayWindow(1_100_000L, 1_900_000L, dayStart, dayEnd))
+        assertFalse(UsageStatsDailyReader.isBucketInDayWindow(100_000L, 900_000L, dayStart, dayEnd))
+        assertFalse(UsageStatsDailyReader.isBucketInDayWindow(2_100_000L, 2_900_000L, dayStart, dayEnd))
+    }
+
+    @Test
+    fun `shouldCountAsNewLaunch debounces rapid activity transitions under 3 seconds`() {
+        assertTrue(UsageStatsDailyReader.shouldCountAsNewLaunch(lastBgTs = null, currentTs = 1_000L))
+        assertFalse(UsageStatsDailyReader.shouldCountAsNewLaunch(lastBgTs = 10_000L, currentTs = 12_500L))
+        assertTrue(UsageStatsDailyReader.shouldCountAsNewLaunch(lastBgTs = 10_000L, currentTs = 13_000L))
+    }
 }

@@ -45,8 +45,37 @@ internal object UsageStatsDailyReader {
         val launchesByPkg = linkedMapOf<String, Int>()
         val activeStartByPkg = linkedMapOf<String, Long>()
         val activeCounts = linkedMapOf<String, Int>()
+        val lastBackgroundByPkg = linkedMapOf<String, Long>()
 
         try {
+            // Seed sessions opened before local midnight (up to 2 hours prior) that are still foreground at startEpochMs.
+            val preEvents = usm.queryEvents(queryStartMs - 2 * 60 * 60_000L, queryStartMs)
+            if (preEvents != null) {
+                val preEv = UsageEvents.Event()
+                while (preEvents.hasNextEvent()) {
+                    preEvents.getNextEvent(preEv)
+                    val pkg = preEv.packageName ?: continue
+                    when (normalizeEventType(preEv.eventType)) {
+                        EVENT_FOREGROUND -> {
+                            val prev = activeCounts[pkg] ?: 0
+                            activeCounts[pkg] = prev + 1
+                            if (prev == 0) activeStartByPkg[pkg] = startEpochMs
+                        }
+                        EVENT_BACKGROUND -> {
+                            val prev = activeCounts[pkg] ?: 0
+                            if (prev > 1) activeCounts[pkg] = prev - 1 else {
+                                activeCounts.remove(pkg)
+                                activeStartByPkg.remove(pkg)
+                            }
+                        }
+                        EVENT_SCREEN_OFF -> {
+                            activeCounts.clear()
+                            activeStartByPkg.clear()
+                        }
+                    }
+                }
+            }
+
             val events = usm.queryEvents(queryStartMs, queryEndMs)
             if (events != null) {
                 val ev = UsageEvents.Event()
@@ -60,7 +89,9 @@ internal object UsageStatsDailyReader {
                             activeCounts[pkg] = prevCount + 1
                             if (prevCount == 0) {
                                 activeStartByPkg[pkg] = ts
-                                launchesByPkg[pkg] = (launchesByPkg[pkg] ?: 0) + 1
+                                if (shouldCountAsNewLaunch(lastBackgroundByPkg[pkg], ts)) {
+                                    launchesByPkg[pkg] = (launchesByPkg[pkg] ?: 0) + 1
+                                }
                             }
                         }
                         EVENT_BACKGROUND -> {
@@ -69,6 +100,7 @@ internal object UsageStatsDailyReader {
                                 activeCounts[pkg] = prevCount - 1
                             } else {
                                 activeCounts.remove(pkg)
+                                lastBackgroundByPkg[pkg] = ts
                                 val started = activeStartByPkg.remove(pkg)
                                 if (started != null && ts > started) {
                                     byPkg[pkg] = (byPkg[pkg] ?: 0L) + (ts - started)
@@ -77,6 +109,7 @@ internal object UsageStatsDailyReader {
                         }
                         EVENT_SCREEN_OFF -> {
                             for ((openPkg, started) in activeStartByPkg) {
+                                lastBackgroundByPkg[openPkg] = ts
                                 if (ts > started) {
                                     byPkg[openPkg] = (byPkg[openPkg] ?: 0L) + (ts - started)
                                 }
@@ -100,6 +133,7 @@ internal object UsageStatsDailyReader {
             try {
                 val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, queryStartMs, queryEndMs)
                 for (stat in stats.orEmpty()) {
+                    if (!isBucketInDayWindow(stat.firstTimeStamp, stat.lastTimeStamp, queryStartMs, queryEndMs)) continue
                     val pkg = stat.packageName ?: continue
                     val fg = stat.totalTimeInForeground
                     if (fg > 0L) {
@@ -180,14 +214,25 @@ internal object UsageStatsDailyReader {
         return false
     }
 
+    internal fun isBucketInDayWindow(firstTs: Long, lastTs: Long, dayStart: Long, dayEnd: Long): Boolean {
+        if (lastTs < firstTs) return false
+        val midpoint = firstTs + (lastTs - firstTs) / 2L
+        return midpoint in dayStart..dayEnd
+    }
+
+    internal fun shouldCountAsNewLaunch(lastBgTs: Long?, currentTs: Long): Boolean =
+        lastBgTs == null || (currentTs - lastBgTs) >= LAUNCH_DEBOUNCE_MS
+
+    private const val LAUNCH_DEBOUNCE_MS = 3_000L
     private const val EVENT_FOREGROUND = 1
     private const val EVENT_BACKGROUND = 2
     private const val EVENT_SCREEN_OFF = 3
 
+    @Suppress("DEPRECATION")
     private fun normalizeEventType(eventType: Int): Int? = when (eventType) {
         UsageEvents.Event.ACTIVITY_RESUMED -> EVENT_FOREGROUND
         UsageEvents.Event.ACTIVITY_PAUSED,
-        UsageEvents.Event.ACTIVITY_STOPPED -> EVENT_BACKGROUND
+        UsageEvents.Event.MOVE_TO_BACKGROUND -> EVENT_BACKGROUND
         UsageEvents.Event.SCREEN_NON_INTERACTIVE,
         UsageEvents.Event.DEVICE_SHUTDOWN -> EVENT_SCREEN_OFF
         else -> null

@@ -562,6 +562,133 @@ class AppTimerCoordinatorTest {
         assertFalse("Unexhausted smaller-limit group A member must NOT be frozen", otherA in frozenPackages)
     }
 
+    @Test
+    fun testAwayGapShorterThanCooldownDoesNotCountAsActiveSessionTime() {
+        val ig = "com.instagram.android"
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                maxSessionMinutes = mapOf(ig to 5),
+                sessionCooldownMinutes = 10
+            )
+        )
+
+        coordinator.onForegroundChangedSync(ig)
+        // Use 2 minutes
+        nowEpochMs += 2 * 60_000L
+        nowElapsedMs += 2 * 60_000L
+        coordinator.onForegroundChangedSync("com.android.launcher3")
+        // Leave for 6 minutes (< 10m cooldown)
+        nowEpochMs += 6 * 60_000L
+        nowElapsedMs += 6 * 60_000L
+        coordinator.onForegroundChangedSync(ig)
+
+        assertTrue("App must NOT be frozen after 2m active + 6m away", sessionFrozenPackages.isEmpty())
+        val lastDelay = scheduledMilestones.last().third
+        assertEquals("Remaining session must be 3 minutes", 3 * 60_000L, lastDelay)
+
+        // Use 3 more minutes -> total 5m active -> freeze
+        nowEpochMs += 3 * 60_000L
+        nowElapsedMs += 3 * 60_000L
+        coordinator.onAlarmMilestoneFired(ig, "2026-11-29", AppTimerAlarmScheduler.MILESTONE_EXHAUSTED)
+        assertTrue("App must freeze after 5m total active use", sessionFrozenPackages.any { it.first == ig })
+    }
+
+    @Test
+    fun testBriefScreenOffDoesNotResetContinuousSession() {
+        val ig = "com.instagram.android"
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                maxSessionMinutes = mapOf(ig to 5),
+                sessionCooldownMinutes = 10
+            )
+        )
+
+        coordinator.onForegroundChangedSync(ig)
+        nowEpochMs += 4 * 60_000L
+        nowElapsedMs += 4 * 60_000L
+        isInteractiveUnlocked = false
+        coordinator.onScreenStateChangedSync(false)
+
+        nowEpochMs += 5_000L
+        nowElapsedMs += 5_000L
+        isInteractiveUnlocked = true
+        coordinator.onScreenStateChangedSync(true)
+        assertTrue("Should not freeze yet at 4m active", sessionFrozenPackages.isEmpty())
+
+        nowEpochMs += 60_000L
+        nowElapsedMs += 60_000L
+        coordinator.onAlarmMilestoneFired(ig, "2026-11-29", AppTimerAlarmScheduler.MILESTONE_EXHAUSTED)
+        assertTrue("Brief screen-off must not reset continuous session", sessionFrozenPackages.any { it.first == ig })
+    }
+
+    @Test
+    fun testAwayGapAtLeastCooldownResetsContinuousSession() {
+        val ig = "com.instagram.android"
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                maxSessionMinutes = mapOf(ig to 5),
+                sessionCooldownMinutes = 10
+            )
+        )
+
+        coordinator.onForegroundChangedSync(ig)
+        nowEpochMs += 4 * 60_000L
+        nowElapsedMs += 4 * 60_000L
+        coordinator.onForegroundChangedSync("com.android.launcher3")
+
+        nowEpochMs += 10 * 60_000L
+        nowElapsedMs += 10 * 60_000L
+        coordinator.onForegroundChangedSync(ig)
+
+        assertTrue(sessionFrozenPackages.isEmpty())
+        val lastDelay = scheduledMilestones.last().third
+        assertEquals("Full 5m session must be available after >= 10m away", 5 * 60_000L, lastDelay)
+    }
+
+    @Test
+    fun testOverlappingGroupsBothFreezeWhenExhaustedSimultaneously() {
+        val shared = "com.instagram.android"
+        val otherA = "com.zhiliaoapp.musically"
+        val otherB = "com.reddit.frontpage"
+        dao.upsertUsageBlocking(
+            AppDailyUsageEntity(
+                dateKey = "2026-11-29",
+                packageName = otherA,
+                usedMillis = 15 * 60_000L,
+                lastUpdatedEpochMs = nowEpochMs
+            )
+        )
+        dao.upsertUsageBlocking(
+            AppDailyUsageEntity(
+                dateKey = "2026-11-29",
+                packageName = otherB,
+                usedMillis = 15 * 60_000L,
+                lastUpdatedEpochMs = nowEpochMs
+            )
+        )
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                appGroups = listOf(
+                    AppTimerGroup(id = "gA", name = "GroupA", packages = setOf(shared, otherA), dailyLimitMinutes = 20),
+                    AppTimerGroup(id = "gB", name = "GroupB", packages = setOf(shared, otherB), dailyLimitMinutes = 20)
+                )
+            )
+        )
+
+        coordinator.onForegroundChangedSync(shared)
+        nowEpochMs += 5 * 60_000L
+        nowElapsedMs += 5 * 60_000L
+        coordinator.onAlarmMilestoneFired(shared, "2026-11-29", AppTimerAlarmScheduler.MILESTONE_EXHAUSTED)
+
+        assertTrue(shared in frozenPackages)
+        assertTrue("Group A member must be frozen", otherA in frozenPackages)
+        assertTrue("Group B member must also be frozen when both exhaust together", otherB in frozenPackages)
+    }
+
     private class FakeAppDailyUsageDao : AppDailyUsageDao {
         private val rows = linkedMapOf<Pair<String, String>, AppDailyUsageEntity>()
         private val flow = MutableStateFlow<List<AppDailyUsageEntity>>(emptyList())

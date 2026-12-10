@@ -147,7 +147,6 @@ class AppTimerCoordinator(
                     cancelMilestoneAlarmLocked()
                     AppTimerSessionFlusher.flushDelta(repository, sessionStore, session, nowEpoch, nowElapsed, keepSessionOpen = false)
                 }
-                continuousTracker.clearAll()
                 return
             }
 
@@ -170,10 +169,10 @@ class AppTimerCoordinator(
             val policy = policyProvider()
             if (!isActive) {
                 sessionStore.getActiveSession()?.let { session ->
+                    continuousTracker.onLeave(session.packageName, nowElapsed)
                     cancelMilestoneAlarmLocked()
                     AppTimerSessionFlusher.flushDelta(repository, sessionStore, session, nowEpoch, nowElapsed, keepSessionOpen = false)
                 }
-                continuousTracker.clearAll()
                 if (policy.appTimerConfig.isEffectivelyActive()) {
                     sessionStore.setAccessibilityDroppedAtEpochMsSync(nowEpoch)
                     val isCloaked = try { BankingCloakManager.isCloaked(appContext) } catch (_: Exception) { false }
@@ -304,6 +303,7 @@ class AppTimerCoordinator(
         activeMilestoneSignature = AppTimerGroupMath.evaluateUnifiedSession(
             appContext, repository, sessionStore, continuousTracker, config, packageName,
             dayKey, nowEpoch, nowElapsed, activeMilestoneSignature,
+            cancelMilestoneAlarm = { cancelMilestoneAlarmLocked() },
             onPerAppFreeze = { limitMins -> freezeAtQuotaLocked(packageName, limitMins, dayKey, nowEpoch) },
             onGroupFreeze = { group -> freezeGroupAtQuotaLocked(group, dayKey, nowEpoch) },
             onSessionFreeze = { cooldown, dur -> freezeSessionLimitLocked(packageName, cooldown, dayKey, nowEpoch, dur) }
@@ -371,7 +371,7 @@ class AppTimerCoordinator(
         AppTimerSystemActions.freezeSessionLimit(
             appContext, repository, sessionStore, continuousTracker, packageName, cooldownMinutes,
             dayKey, nowEpoch, sessionDurationMs, lastObservedForegroundPackage, lastObservedVisiblePackages,
-            appLabelProvider, sessionFreezeAcquireProvider, notifySessionFrozenProvider, navigateHomeProvider
+            appLabelProvider, sessionFreezeAcquireProvider, notifySessionFrozenProvider, navigateHomeProvider, inventorySyncProvider
         )
     }
 

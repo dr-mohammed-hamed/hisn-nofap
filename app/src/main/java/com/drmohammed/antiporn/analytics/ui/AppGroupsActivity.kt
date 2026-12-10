@@ -30,6 +30,7 @@ class AppGroupsActivity : AppCompatActivity() {
     private val viewModel: AppGroupsViewModel by viewModel()
     private lateinit var adapter: AppGroupsAdapter
     private var lastSyncedBlockMessage: String? = null
+    private var isSyncingCooldownChips = false
     private var activeDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -63,10 +64,15 @@ class AppGroupsActivity : AppCompatActivity() {
             onToggle = { id, enabled -> viewModel.toggleGroupEnabled(id, enabled) },
             onEdit = { item ->
                 if (isFinishing || isDestroyed) return@AppGroupsAdapter
+                val apps = viewModel.uiState.value.installedApps
+                if (apps.isEmpty()) {
+                    Toast.makeText(this, R.string.analytics_excluded_apps_loading, Toast.LENGTH_SHORT).show()
+                    return@AppGroupsAdapter
+                }
                 activeDialog?.dismiss()
                 activeDialog = AppGroupEditorDialogHelper.showEditor(
                     this,
-                    viewModel.uiState.value.installedApps,
+                    apps,
                     item.group
                 ) { viewModel.upsertGroup(it) }
             },
@@ -90,12 +96,29 @@ class AppGroupsActivity : AppCompatActivity() {
             viewModel.saveCustomBlockMessage(binding.etCustomBlockMessage.text?.toString().orEmpty())
         }
 
+        binding.chipGroupSessionCooldown.setOnCheckedStateChangeListener { _, checkedIds ->
+            if (isSyncingCooldownChips) return@setOnCheckedStateChangeListener
+            val mins = when (checkedIds.firstOrNull()) {
+                R.id.chipCooldown5m -> 5
+                R.id.chipCooldown10m -> 10
+                R.id.chipCooldown15m -> 15
+                R.id.chipCooldown30m -> 30
+                else -> return@setOnCheckedStateChangeListener
+            }
+            viewModel.setSessionCooldownMinutes(mins)
+        }
+
         binding.fabNewAppGroup.setOnClickListener {
             if (isFinishing || isDestroyed) return@setOnClickListener
+            val apps = viewModel.uiState.value.installedApps
+            if (apps.isEmpty()) {
+                Toast.makeText(this, R.string.analytics_excluded_apps_loading, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             activeDialog?.dismiss()
             activeDialog = AppGroupEditorDialogHelper.showEditor(
                 this,
-                viewModel.uiState.value.installedApps,
+                apps,
                 null
             ) { viewModel.upsertGroup(it) }
         }
@@ -109,6 +132,30 @@ class AppGroupsActivity : AppCompatActivity() {
                             binding.etCustomBlockMessage.setText(state.customBlockMessage)
                         }
                         binding.btnSaveCustomMessage.isEnabled = !state.isSaving
+                        binding.chipCooldown5m.isEnabled = !state.isSaving
+                        binding.chipCooldown10m.isEnabled = !state.isSaving
+                        binding.chipCooldown15m.isEnabled = !state.isSaving
+                        binding.chipCooldown30m.isEnabled = !state.isSaving
+                        if (!state.isLoading && !state.isSaving) {
+                            val targetChipId = when (state.sessionCooldownMinutes) {
+                                5 -> R.id.chipCooldown5m
+                                10 -> R.id.chipCooldown10m
+                                15 -> R.id.chipCooldown15m
+                                30 -> R.id.chipCooldown30m
+                                else -> View.NO_ID
+                            }
+                            if (targetChipId == View.NO_ID) {
+                                if (binding.chipGroupSessionCooldown.checkedChipId != View.NO_ID) {
+                                    isSyncingCooldownChips = true
+                                    binding.chipGroupSessionCooldown.clearCheck()
+                                    isSyncingCooldownChips = false
+                                }
+                            } else if (binding.chipGroupSessionCooldown.checkedChipId != targetChipId) {
+                                isSyncingCooldownChips = true
+                                binding.chipGroupSessionCooldown.check(targetChipId)
+                                isSyncingCooldownChips = false
+                            }
+                        }
                         binding.tvAppGroupsEmpty.visibility = if (!state.isLoading && state.groups.isEmpty()) View.VISIBLE else View.GONE
                         adapter.submitList(state.groups)
                     }

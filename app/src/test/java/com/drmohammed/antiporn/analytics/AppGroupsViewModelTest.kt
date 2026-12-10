@@ -109,6 +109,15 @@ class AppGroupsViewModelTest {
         assertTrue(policyRepo.getCurrentPolicy().appTimerConfig.appGroups.isEmpty())
     }
 
+    @Test
+    fun `testSetSessionCooldownMinutesPersistsToPolicy`() = runBlocking {
+        viewModel.setSessionCooldownMinutes(15)
+        withTimeout(5_000L) {
+            viewModel.uiState.first { it.sessionCooldownMinutes == 15 && !it.isSaving }
+        }
+        assertEquals(15, policyRepo.getCurrentPolicy().appTimerConfig.sessionCooldownMinutes)
+    }
+
     private class InMemoryUsageDao : AppDailyUsageDao {
         private val rows = linkedMapOf<Pair<String, String>, AppDailyUsageEntity>()
         private val flow = MutableStateFlow<List<AppDailyUsageEntity>>(emptyList())

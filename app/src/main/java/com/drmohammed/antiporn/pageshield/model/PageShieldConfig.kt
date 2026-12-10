@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.pageshield.model
 
+import com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -130,12 +131,17 @@ data class PageShieldConfig(
         put("appPolicies", policiesObj)
     }
 
+    fun policyForPackage(packageName: String): AppPageShieldPolicy? {
+        return appPolicies[packageName]
+            ?: appPolicies[PageShieldRegistry.canonicalPackageName(packageName)]
+    }
+
     /**
      * هل الدرع مفعل ولديه صفحات محجوبة للتطبيق المحدد.
      */
     fun hasActiveRulesForPackage(packageName: String): Boolean {
         if (!isEnabled) return false
-        val policy = appPolicies[packageName] ?: return false
+        val policy = policyForPackage(packageName) ?: return false
         return policy.enabledPageIds.isNotEmpty()
     }
 
@@ -144,7 +150,9 @@ data class PageShieldConfig(
      */
     fun getTargetPackages(): Set<String> {
         if (!isEnabled) return emptySet()
-        return appPolicies.filter { it.value.enabledPageIds.isNotEmpty() }.keys
+        val activeKeys = appPolicies.filter { it.value.enabledPageIds.isNotEmpty() }.keys
+        if (PageShieldRegistry.PACKAGE_TIKTOK !in activeKeys) return activeKeys
+        return activeKeys + PageShieldRegistry.PACKAGE_TIKTOK_TRILL
     }
 
     companion object {

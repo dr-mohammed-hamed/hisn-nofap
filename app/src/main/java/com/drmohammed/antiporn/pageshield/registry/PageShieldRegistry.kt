@@ -39,8 +39,13 @@ object PageShieldRegistry {
     const val PAGE_INSTAGRAM_EXPLORE = "instagram_explore"
 
     const val PACKAGE_TIKTOK = "com.zhiliaoapp.musically"
+    const val PACKAGE_TIKTOK_TRILL = "com.ss.android.ugc.trill"
     const val PAGE_TIKTOK_FOR_YOU = "tiktok_for_you"
     const val PAGE_TIKTOK_LIVE = "tiktok_live"
+
+    private val tiktokTrillDefinition: ProtectedAppDefinition by lazy {
+        createTikTokDefinition(PACKAGE_TIKTOK_TRILL)
+    }
 
     /**
      * قائمة التطبيقات المعرفة برمجياً في السجل.
@@ -50,11 +55,22 @@ object PageShieldRegistry {
             createYouTubeDefinition(),
             createFacebookDefinition(),
             createInstagramDefinition(),
-            createTikTokDefinition()
+            createTikTokDefinition(PACKAGE_TIKTOK)
         )
     }
 
+    fun canonicalPackageName(packageName: String): String {
+        return if (packageName.equals(PACKAGE_TIKTOK_TRILL, ignoreCase = true)) {
+            PACKAGE_TIKTOK
+        } else {
+            packageName
+        }
+    }
+
     fun findApp(packageName: String): ProtectedAppDefinition? {
+        if (packageName.equals(PACKAGE_TIKTOK_TRILL, ignoreCase = true)) {
+            return tiktokTrillDefinition
+        }
         return registeredApps.firstOrNull { it.packageName.equals(packageName, ignoreCase = true) }
     }
 
@@ -184,7 +200,7 @@ object PageShieldRegistry {
         val reelsSemantics = SemanticsAndTreeStrategy(
             targetKeywords = setOf("Reels", "ريلز"),
             targetContentDescriptions = setOf("Reels", "ريلز", "Clips"),
-            excludedKeywords = setOf("Search", "بحث", "Message", "رسالة", "Direct"),
+            excludedKeywords = setOf("Message", "رسالة", "Direct"),
             requireSelected = true,
             maxDepth = 8
         )
@@ -206,7 +222,7 @@ object PageShieldRegistry {
         )
         val exploreSemantics = SemanticsAndTreeStrategy(
             targetContentDescriptions = setOf("Search and explore", "Explore", "استكشاف", "البحث والاستكشاف"),
-            excludedKeywords = setOf("Direct", "الرسائل", "Profile", "الملف الشخصي"),
+            excludedKeywords = setOf("Direct", "الرسائل"),
             requireSelected = true,
             maxDepth = 8
         )
@@ -214,7 +230,7 @@ object PageShieldRegistry {
             pageId = PAGE_INSTAGRAM_EXPLORE,
             titleResId = R.string.page_shield_ig_explore_title,
             descriptionResId = R.string.page_shield_ig_explore_desc,
-            detectorStrategy = CompositePageStrategy(exploreViewId, exploreSemantics, StrategyOperator.ANY)
+            detectorStrategy = CompositePageStrategy(exploreViewId, exploreSemantics, StrategyOperator.ALL)
         )
 
         return ProtectedAppDefinition(
@@ -225,11 +241,11 @@ object PageShieldRegistry {
         )
     }
 
-    private fun createTikTokDefinition(): ProtectedAppDefinition {
+    private fun createTikTokDefinition(packageName: String): ProtectedAppDefinition {
         val fypViewId = ViewIdResourceStrategy(
             viewIdResourceNames = listOf(
-                "com.zhiliaoapp.musically:id/viewpager",
-                "com.zhiliaoapp.musically:id/feed_viewpager"
+                "$packageName:id/viewpager",
+                "$packageName:id/feed_viewpager"
             ),
             minHeightRatio = 0.65f,
             minWidthRatio = 0.85f,
@@ -237,8 +253,8 @@ object PageShieldRegistry {
         )
         val fypSemantics = SemanticsAndTreeStrategy(
             targetKeywords = setOf("For You", "لك"),
-            targetContentDescriptions = setOf("For You", "لك", "Home", "الرئيسية"),
-            excludedKeywords = setOf("Inbox", "صندوق الوارد", "Profile", "الملف الشخصي"),
+            targetContentDescriptions = setOf("For You", "لك"),
+            excludedKeywords = emptySet(),
             requireSelected = true,
             maxDepth = 8
         )
@@ -246,7 +262,7 @@ object PageShieldRegistry {
             pageId = PAGE_TIKTOK_FOR_YOU,
             titleResId = R.string.page_shield_tiktok_fyp_title,
             descriptionResId = R.string.page_shield_tiktok_fyp_desc,
-            detectorStrategy = CompositePageStrategy(fypViewId, fypSemantics, StrategyOperator.ANY)
+            detectorStrategy = CompositePageStrategy(fypViewId, fypSemantics, StrategyOperator.ALL)
         )
 
         val liveActivity = ActivityClassStrategy(
@@ -267,7 +283,7 @@ object PageShieldRegistry {
         )
 
         return ProtectedAppDefinition(
-            packageName = PACKAGE_TIKTOK,
+            packageName = packageName,
             appNameResId = R.string.page_shield_app_tiktok,
             appIconResId = R.drawable.ic_shield_page,
             pages = listOf(fypPage, livePage)

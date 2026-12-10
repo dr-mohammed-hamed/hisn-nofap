@@ -2110,6 +2110,12 @@
     <string name="gate_pin_setup_title">Set New PIN</string>
     <string name="gate_pin_setup_confirm_title">Confirm PIN</string>
     <string name="gate_pin_setup_mismatch">PINs do not match</string>
+    <string name="gate_pin_forgot_btn">Forgot PIN?</string>
+    <string name="gate_pin_recovery_confirm_title">Emergency PIN Recovery</string>
+    <string name="gate_pin_recovery_confirm_msg">To protect your self-control, resetting a forgotten PIN requires a 24-hour cooling-off delay. Start the 24-hour recovery timer now?</string>
+    <string name="gate_pin_recovery_started_toast">PIN recovery started. Return in %1$d hours to unlock.</string>
+    <string name="gate_pin_recovery_remaining_toast">PIN recovery in progress: %1$dh %2$dm remaining.</string>
+    <string name="gate_pin_recovery_completed_toast">PIN lock cleared via 24-hour recovery.</string>
     <string name="gate_text_challenge_title">Typing Challenge</string>
     <string name="gate_text_challenge_prompt">Type the following phrase accurately (copy/paste disabled) to unlock settings:</string>
     <string name="gate_text_challenge_hint">Type the phrase here</string>
@@ -2135,6 +2141,11 @@
 
     <!-- App Groups & Max Continuous Session -->
     <string name="app_groups_title">Shared App Groups</string>
+    <string name="app_groups_cooldown_title">Session Cooldown</string>
+    <string name="app_groups_cooldown_5m">5m</string>
+    <string name="app_groups_cooldown_10m">10m</string>
+    <string name="app_groups_cooldown_15m">15m</string>
+    <string name="app_groups_cooldown_30m">30m</string>
     <string name="custom_block_message_title">Personal Block Reminder Message</string>
     <string name="custom_block_message_hint">e.g. Stay mindful of your goals (optional)</string>
     <string name="custom_block_message_saved">Personal reminder message saved</string>

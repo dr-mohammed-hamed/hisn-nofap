@@ -113,6 +113,31 @@ class SelfControlLockPrefsTest {
         assertFalse(lockPrefs.saveChallengePhrase("too short"))
     }
 
+    @Test
+    fun `testPinRecovery24HourDelayLifecycle`() = runBlocking {
+        val lockPrefs = createLockPrefs()
+        lockPrefs.savePin("5678")
+        lockPrefs.setLockMode(SelfControlLockMode.PIN)
+
+        assertFalse(lockPrefs.isPinRecoveryElapsed())
+        assertTrue(lockPrefs.requestPinRecovery())
+        assertFalse(lockPrefs.requestPinRecovery())
+        assertTrue(lockPrefs.getPinRecoveryRemainingMs() > 0L)
+        assertFalse(lockPrefs.isPinRecoveryElapsed())
+
+        trustedMs += SelfControlLockPrefs.PIN_RECOVERY_DELAY_MS - 1_000L
+        assertEquals(1_000L, lockPrefs.getPinRecoveryRemainingMs())
+        assertFalse(lockPrefs.isPinRecoveryElapsed())
+
+        trustedMs += 1_000L
+        assertEquals(0L, lockPrefs.getPinRecoveryRemainingMs())
+        assertTrue(lockPrefs.isPinRecoveryElapsed())
+
+        lockPrefs.completePinRecovery()
+        assertEquals(SelfControlLockMode.NONE, lockPrefs.getLockMode())
+        assertFalse(lockPrefs.hasPinConfigured())
+    }
+
     private class InMemorySharedPreferences : SharedPreferences {
         private val data = linkedMapOf<String, Any?>()
 

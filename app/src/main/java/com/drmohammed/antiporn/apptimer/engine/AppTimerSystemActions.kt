@@ -83,7 +83,7 @@ internal object AppTimerSystemActions {
         notifyFrozenProvider: (String, String, Int, String) -> Unit,
         navigateHomeProvider: () -> Unit,
         inventorySyncProvider: () -> Unit
-    ) {
+    ): Boolean {
         if (sessionStore.getActiveSession()?.packageName == packageName) {
             AppTimerAlarmScheduler.cancelMilestoneAlarm(appContext)
             sessionStore.clearActiveSessionSync()
@@ -103,7 +103,9 @@ internal object AppTimerSystemActions {
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Inventory sync after quota freeze failed")
             }
+            return true
         }
+        return false
     }
 
     fun freezeGroupAtQuota(
@@ -122,13 +124,23 @@ internal object AppTimerSystemActions {
         navigateHomeProvider: () -> Unit,
         inventorySyncProvider: () -> Unit
     ) {
+        var anyFrozen = false
         for (memberPkg in group.packages) {
             if (immunePackageChecker(memberPkg)) continue
-            freezePackageAtQuota(
+            val frozeMember = freezePackageAtQuota(
                 appContext, repository, sessionStore, memberPkg, group.dailyLimitMinutes, dayKey, nowEpoch,
                 lastObservedForeground, lastObservedVisiblePackages,
-                appLabelProvider, freezeAcquireProvider, notifyFrozenProvider, navigateHomeProvider, inventorySyncProvider
+                appLabelProvider, freezeAcquireProvider, notifyFrozenProvider, navigateHomeProvider,
+                inventorySyncProvider = {}
             )
+            if (frozeMember) anyFrozen = true
+        }
+        if (anyFrozen) {
+            try {
+                inventorySyncProvider()
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Inventory sync after group quota freeze failed")
+            }
         }
     }
 
@@ -147,11 +159,12 @@ internal object AppTimerSystemActions {
         appLabelProvider: (String) -> String,
         sessionFreezeAcquireProvider: (String, String, Int) -> Boolean,
         notifySessionFrozenProvider: (String, String, Int, String) -> Unit,
-        navigateHomeProvider: () -> Unit
+        navigateHomeProvider: () -> Unit,
+        inventorySyncProvider: () -> Unit = {}
     ) {
         continuousTracker.clearPackage(packageName)
+        AppTimerAlarmScheduler.cancelMilestoneAlarm(appContext)
         if (sessionStore.getActiveSession()?.packageName == packageName) {
-            AppTimerAlarmScheduler.cancelMilestoneAlarm(appContext)
             sessionStore.clearActiveSessionSync()
         }
         repository.incrementLaunchAndSessionBlocking(dayKey, packageName, sessionDurationMs, incrementLaunch = false, updatedEpochMs = nowEpoch)
@@ -159,6 +172,11 @@ internal object AppTimerSystemActions {
         if (sessionFreezeAcquireProvider(packageName, appName, cooldownMinutes)) {
             notifySessionFrozenProvider(packageName, appName, cooldownMinutes, dayKey)
             if (lastObservedForeground == packageName || packageName in lastObservedVisiblePackages) navigateHomeProvider()
+            try {
+                inventorySyncProvider()
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Inventory sync after session freeze failed")
+            }
         }
     }
 

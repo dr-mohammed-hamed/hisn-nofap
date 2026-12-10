@@ -239,7 +239,7 @@ class AppTimerPolicySanitizationTest {
 
     @Test
     fun sanitizeForWard_clampsGuardianMaxSessionMinutesMonotonically() {
-        val current = DevicePolicyBundle.defaultPolicy().copy(
+        val guardianSnapshot = DevicePolicyBundle.defaultPolicy().copy(
             isSupervised = true,
             selfControlAppsAllowed = true,
             appTimerConfig = AppTimerConfig(
@@ -247,6 +247,9 @@ class AppTimerPolicySanitizationTest {
                 maxSessionMinutes = mapOf("com.youtube" to 15),
                 sessionCooldownMinutes = 12
             )
+        )
+        val current = guardianSnapshot.copy(
+            guardianPolicySnapshot = guardianSnapshot.toJson()
         )
         val wardLoosened = current.copy(
             appTimerConfig = AppTimerConfig(
@@ -289,6 +292,75 @@ class AppTimerPolicySanitizationTest {
         val sanitized = AppTimerPolicySanitizer.sanitizeForWard(wardRemovedOwn, current)
         assertEquals(15, sanitized.maxSessionMinutes["com.youtube"])
         assertFalse(sanitized.maxSessionMinutes.containsKey("com.instagram.android"))
+    }
+
+    @Test
+    fun testWardCanModifySelfSetSessionLimitWhenNoGuardianSnapshotExists() {
+        val current = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = true,
+            selfControlAppsAllowed = true,
+            guardianPolicySnapshot = null,
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                maxSessionMinutes = mapOf("com.youtube" to 15),
+                sessionCooldownMinutes = 10
+            )
+        )
+        val wardUpdated = current.copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                maxSessionMinutes = mapOf("com.youtube" to 30),
+                sessionCooldownMinutes = 5
+            )
+        )
+
+        val sanitized = AppTimerPolicySanitizer.sanitizeForWard(wardUpdated, current)
+        assertEquals(30, sanitized.maxSessionMinutes["com.youtube"])
+        assertEquals(5, sanitized.sessionCooldownMinutes)
+    }
+
+    @Test
+    fun testPreserveWardTimersStripsBlacklistedPackagesFromWardGroups() {
+        val mixedGroup = AppTimerGroup(
+            id = "mixed_grp",
+            name = "Mixed",
+            packages = setOf("com.instagram.android", "com.banned.app"),
+            dailyLimitMinutes = 30,
+            isEnabled = true
+        )
+        val onlyBannedGroup = AppTimerGroup(
+            id = "banned_grp",
+            name = "Banned",
+            packages = setOf("com.banned.app"),
+            dailyLimitMinutes = 15,
+            isEnabled = true
+        )
+        val current = DevicePolicyBundle.defaultPolicy().copy(
+            version = 8L,
+            isSupervised = true,
+            isSelfControlAllowed = true,
+            selfControlAppsAllowed = true,
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                appGroups = listOf(mixedGroup, onlyBannedGroup)
+            )
+        )
+        val cloudFromGuardian = current.copy(
+            version = 8L,
+            customBlacklistPackages = setOf("com.banned.app"),
+            appTimerConfig = AppTimerConfig(isEnabled = false, dailyLimitsMinutes = emptyMap())
+        )
+
+        val preserved = AppTimerPolicySanitizer.preserveWardTimersOnEqualVersion(
+            current = current,
+            effectiveCloudPolicy = cloudFromGuardian,
+            candidateCloudVersion = 8L,
+            isFromGuardian = true
+        )
+
+        assertNotNullCompat(preserved)
+        assertEquals(1, preserved!!.appGroups.size)
+        assertEquals(setOf("com.instagram.android"), preserved.appGroups.first().packages)
     }
 
     private fun assertNotNullCompat(value: Any?) {

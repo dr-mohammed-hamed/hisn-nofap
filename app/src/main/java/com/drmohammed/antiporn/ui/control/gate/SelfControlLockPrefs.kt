@@ -110,6 +110,7 @@ class SelfControlLockPrefs @VisibleForTesting internal constructor(
                 .putString(KEY_PIN_HASH, "$PBKDF2_PREFIX$hashHex")
                 .putInt(KEY_PIN_FAILED_ATTEMPTS, 0)
                 .putLong(KEY_PIN_COOLDOWN_UNTIL_ELAPSED_MS, 0L)
+                .remove(KEY_PIN_RECOVERY_REQUESTED_AT_MS)
                 .commit()
         }
     }
@@ -186,6 +187,43 @@ class SelfControlLockPrefs @VisibleForTesting internal constructor(
         return expected.length >= MIN_CHALLENGE_PHRASE_LENGTH && actual == expected
     }
 
+    fun requestPinRecovery(): Boolean {
+        if (prefs.getLong(KEY_PIN_RECOVERY_REQUESTED_AT_MS, 0L) > 0L) return false
+        prefs.edit().putLong(KEY_PIN_RECOVERY_REQUESTED_AT_MS, trustedTimeProvider()).apply()
+        return true
+    }
+
+    fun cancelPinRecovery() {
+        prefs.edit().remove(KEY_PIN_RECOVERY_REQUESTED_AT_MS).apply()
+    }
+
+    fun getPinRecoveryRemainingMs(): Long {
+        val requestedAt = prefs.getLong(KEY_PIN_RECOVERY_REQUESTED_AT_MS, 0L)
+        if (requestedAt <= 0L) return 0L
+        val elapsed = trustedTimeProvider() - requestedAt
+        if (elapsed < 0L) return PIN_RECOVERY_DELAY_MS
+        return (PIN_RECOVERY_DELAY_MS - elapsed).coerceAtLeast(0L)
+    }
+
+    fun isPinRecoveryElapsed(): Boolean {
+        val requestedAt = prefs.getLong(KEY_PIN_RECOVERY_REQUESTED_AT_MS, 0L)
+        return requestedAt > 0L && getPinRecoveryRemainingMs() == 0L
+    }
+
+    fun completePinRecovery() {
+        prefs.edit()
+            .remove(KEY_PIN_SALT)
+            .remove(KEY_PIN_HASH)
+            .remove(KEY_PIN_RECOVERY_REQUESTED_AT_MS)
+            .putInt(KEY_PIN_FAILED_ATTEMPTS, 0)
+            .putLong(KEY_PIN_COOLDOWN_UNTIL_ELAPSED_MS, 0L)
+            .putString(KEY_LOCK_MODE, SelfControlLockMode.NONE.storageKey)
+            .apply()
+        sessionUnlocked = false
+        unlockedAtElapsedMs = 0L
+        SelfControlAccessGateRegistry.setActiveGate(OpenAccessGate)
+    }
+
     fun resolveActiveGate(): SelfControlAccessGate = when (getLockMode()) {
         SelfControlLockMode.NONE, SelfControlLockMode.QR -> OpenAccessGate
         SelfControlLockMode.PIN -> PinAccessGate(this)
@@ -200,6 +238,7 @@ class SelfControlLockPrefs @VisibleForTesting internal constructor(
         const val KEY_CHALLENGE_PHRASE = "challenge_phrase"
         const val KEY_PIN_FAILED_ATTEMPTS = "pin_failed_attempts"
         const val KEY_PIN_COOLDOWN_UNTIL_ELAPSED_MS = "pin_cooldown_until_elapsed_ms"
+        const val KEY_PIN_RECOVERY_REQUESTED_AT_MS = "pin_recovery_requested_at_ms"
 
         const val MIN_PIN_LENGTH = 4
         const val MAX_PIN_LENGTH = 6
@@ -207,6 +246,7 @@ class SelfControlLockPrefs @VisibleForTesting internal constructor(
         const val MAX_FAILED_ATTEMPTS = 5
         const val COOLDOWN_DURATION_MS = 60_000L
         const val SESSION_UNLOCK_TIMEOUT_MS = 15 * 60_000L
+        const val PIN_RECOVERY_DELAY_MS = 24 * 60 * 60_000L
         private const val PBKDF2_PREFIX = "pbkdf2v1:"
         private const val PBKDF2_ITERATIONS = 100_000
         private const val PBKDF2_KEY_BITS = 256

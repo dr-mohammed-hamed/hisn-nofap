@@ -2395,6 +2395,12 @@
     <string name="gate_pin_setup_title">تعيين رمز PIN جديد</string>
     <string name="gate_pin_setup_confirm_title">تأكيد رمز PIN</string>
     <string name="gate_pin_setup_mismatch">الرمزان غير متطابقين</string>
+    <string name="gate_pin_forgot_btn">نسيت الرمز؟</string>
+    <string name="gate_pin_recovery_confirm_title">استعادة الطوارئ لرمز PIN</string>
+    <string name="gate_pin_recovery_confirm_msg">لحماية انضباطك الذاتي، يتطلب مسح رمز PIN المنسي مهلة تهدئة لمدة 24 ساعة. هل تريد بدء مؤقت الاستعادة الآن؟</string>
+    <string name="gate_pin_recovery_started_toast">تم بدء استعادة الرمز. عُد بعد %1$d ساعة لفتح القفل.</string>
+    <string name="gate_pin_recovery_remaining_toast">الاستعادة قيد الانتظار: متبقي %1$d س %2$d د.</string>
+    <string name="gate_pin_recovery_completed_toast">تم مسح قفل PIN بعد انقضاء مهلة الـ 24 ساعة.</string>
     <string name="gate_text_challenge_title">تحدي الكتابة الذهني</string>
     <string name="gate_text_challenge_prompt">اكتب العبارة التالية بدقة (بدون نسخ ولصق) لفتح الإعدادات:</string>
     <string name="gate_text_challenge_hint">اكتب العبارة هنا</string>
@@ -2420,6 +2426,11 @@
 
     <!-- App Groups & Max Continuous Session -->
     <string name="app_groups_title">مجموعات التطبيقات المشتركة</string>
+    <string name="app_groups_cooldown_title">مدة التهدئة بعد الجلسة المتواصلة</string>
+    <string name="app_groups_cooldown_5m">5 د</string>
+    <string name="app_groups_cooldown_10m">10 د</string>
+    <string name="app_groups_cooldown_15m">15 د</string>
+    <string name="app_groups_cooldown_30m">30 د</string>
     <string name="custom_block_message_title">رسالة تذكير شخصية عند الحظر</string>
     <string name="custom_block_message_hint">مثال: تذكر هدفك وابتعد عن المشتتات (اختياري)</string>
     <string name="custom_block_message_saved">تم حفظ رسالة التذكير الشخصية</string>

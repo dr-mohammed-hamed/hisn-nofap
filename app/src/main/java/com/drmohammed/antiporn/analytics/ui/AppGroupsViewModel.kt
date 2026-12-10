@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
 
 sealed interface AppGroupsEvent {
@@ -112,15 +113,45 @@ class AppGroupsViewModel(
 
         val policy = policyRepository.getCurrentPolicy()
         val config = policy.appTimerConfig.normalized()
-        val todayKey = runCatching { AppTimerDateBoundaryHelper.currentDateKey(app) }.getOrDefault("")
+        val nowMs = runCatching { AppTimerDateBoundaryHelper.currentEpochMs(app) }
+            .onFailure { Timber.tag("Hisn_AppGroupsVM").w(it, "Failed resolving currentEpochMs") }
+            .getOrDefault(0L)
+        val todayKey = if (nowMs > 0L) {
+            runCatching { AppTimerDateBoundaryHelper.currentDateKey(app, nowMs) }
+                .onFailure { Timber.tag("Hisn_AppGroupsVM").w(it, "Failed resolving currentDateKey") }
+                .getOrDefault("")
+        } else {
+            runCatching { AppTimerDateBoundaryHelper.currentDateKey(app) }
+                .onFailure { Timber.tag("Hisn_AppGroupsVM").w(it, "Failed resolving currentDateKey") }
+                .getOrDefault("")
+        }
         val usageByPkg = if (todayKey.isNotBlank()) {
             appDailyUsageDao.getUsageForDateBlocking(todayKey).associateBy { it.packageName }
         } else {
             emptyMap()
         }
+        val startMs = if (nowMs > 0L) {
+            runCatching {
+                val zoneId = AppTimerDateBoundaryHelper.resolveZoneId(app)
+                Instant.ofEpochMilli(nowMs).atZone(zoneId).toLocalDate().atStartOfDay(zoneId).toInstant().toEpochMilli()
+            }.onFailure {
+                Timber.tag("Hisn_AppGroupsVM").w(it, "Failed resolving start-of-day epoch")
+            }.getOrDefault(0L)
+        } else {
+            0L
+        }
+        val sysUsage = if (startMs in 1L until nowMs) {
+            runCatching { UsageStatsDailyReader.queryDailySystemUsage(app, startMs, nowMs) }
+                .onFailure { Timber.tag("Hisn_AppGroupsVM").w(it, "Failed querying daily system usage") }
+                .getOrDefault(emptyMap())
+        } else {
+            emptyMap()
+        }
 
         val items = config.appGroups.map { group ->
-            val usedMs = group.packages.sumOf { pkg -> usageByPkg[pkg]?.usedMillis ?: 0L }
+            val usedMs = group.packages.sumOf { pkg ->
+                maxOf(usageByPkg[pkg]?.usedMillis ?: 0L, sysUsage[pkg]?.usedMillis ?: 0L)
+            }
             val memberLabels = group.packages.map { pkg -> labels[pkg] ?: pkg }.sorted()
             AppGroupDisplayItem(group = group, todayUsedMillis = usedMs, memberLabels = memberLabels)
         }
@@ -165,6 +196,16 @@ class AppGroupsViewModel(
             onCompleted = { saved -> _events.trySend(AppGroupsEvent.CustomMessageSaveResult(saved)) }
         ) { config ->
             config.copy(customBlockMessage = message.trim().take(AppTimerConfig.MAX_CUSTOM_BLOCK_MESSAGE_LEN)).normalized()
+        }
+    }
+
+    fun setSessionCooldownMinutes(minutes: Int) {
+        val coerced = minutes.coerceIn(
+            AppTimerConfig.MIN_SESSION_COOLDOWN_MINUTES,
+            AppTimerConfig.MAX_SESSION_COOLDOWN_MINUTES
+        )
+        mutateTimerConfig { config ->
+            config.copy(sessionCooldownMinutes = coerced).normalized()
         }
     }
 

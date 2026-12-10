@@ -182,7 +182,7 @@ class PageShieldAccessibilityHook internal constructor(
             return ModuleDispatchResult.OBSERVED
         }
 
-        val policy = cachedConfig.appPolicies[packageName] ?: return ModuleDispatchResult.IGNORED
+        val policy = cachedConfig.policyForPackage(packageName) ?: return ModuleDispatchResult.IGNORED
         val (width, height) = displaySizeProvider(service) ?: return ModuleDispatchResult.IGNORED
 
         // 1. Direct Evaluation
@@ -198,7 +198,7 @@ class PageShieldAccessibilityHook internal constructor(
                 if (currentForegroundPackage == packageName && activeServiceProvider() === service) {
                     val freshConfig = cachedConfig
                     if (freshConfig.hasActiveRulesForPackage(packageName)) {
-                        val freshPolicy = freshConfig.appPolicies[packageName]
+                        val freshPolicy = freshConfig.policyForPackage(packageName)
                         if (freshPolicy != null) {
                             val retrySize = displaySizeProvider(service) ?: return@launch
                             checkAndExecuteMatch(

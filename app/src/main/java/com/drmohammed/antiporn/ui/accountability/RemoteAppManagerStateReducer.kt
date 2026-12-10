@@ -57,8 +57,7 @@ internal object RemoteAppManagerStateReducer {
         if (!policy.isSupervised) return null
         val snapshotCfg = policy.guardianPolicySnapshot
             ?.let { DevicePolicyBundle.fromJsonOrNull(it)?.appTimerConfig?.normalized() }
-        val baseline = snapshotCfg?.maxSessionMinutes ?: policy.appTimerConfig.maxSessionMinutes
-        return baseline[packageName]
+        return snapshotCfg?.maxSessionMinutes?.get(packageName)
     }
 
     fun updateMaxSessionMinutes(

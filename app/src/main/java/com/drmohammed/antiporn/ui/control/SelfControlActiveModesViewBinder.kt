@@ -81,7 +81,8 @@ internal class SelfControlActiveModesViewBinder(
                         liveFortress?.takeIf { !it.isEmergency }?.let { session ->
                             showDirectFortressConfirm(session.resolveDisplayName(ctx))
                         }
-                    }
+                    },
+                    forceChallenge = true
                 )
             }
             b.btnUnlockCurfewSelfControl.setOnClickListener {
@@ -91,7 +92,8 @@ internal class SelfControlActiveModesViewBinder(
                     activity = activity,
                     lockPrefs = lockPrefs,
                     onQrRequired = { launchQrScanner(TAG_UNLOCK_CURFEW) },
-                    onGranted = { showDirectCurfewConfirm() }
+                    onGranted = { showDirectCurfewConfirm() },
+                    forceChallenge = true
                 )
             }
         }
