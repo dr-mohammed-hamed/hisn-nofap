@@ -184,6 +184,120 @@ class GuardianApprovalsHubViewModelTest {
     }
 
     @Test
+    fun `resolveApproval_completesCommit_andCancelsNotification_evenWhenScopeCancelledMidFlight`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val entered = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        var actionCompleted = false
+        var caughtCancellation = false
+        var cancelNotifCalled = false
+        try {
+            val vm = createViewModel(
+                scope = scope,
+                resolveApprovalAction = { _, _ ->
+                    entered.complete(Unit)
+                    try {
+                        gate.await()
+                        actionCompleted = true
+                        true
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        caughtCancellation = true
+                        throw e
+                    }
+                },
+                onCancelNotif = { cancelNotifCalled = true }
+            ).apply {
+                this.ioDispatcher = Dispatchers.IO
+            }
+            val item = WardApprovalModel(
+                packageName = "com.pkg.noncancel",
+                appName = "NonCancel",
+                wardId = "ward-1",
+                wardName = "Ward",
+                status = "PENDING",
+                requestedAt = 4000L
+            )
+
+            vm.resolveApproval(item, approve = true)
+            kotlinx.coroutines.withTimeout(5_000L) { entered.await() }
+            scope.cancel()
+            gate.complete(Unit)
+
+            kotlinx.coroutines.withTimeout(5_000L) {
+                vm.uiState.first { it.inFlightApprovalKeys.isEmpty() }
+            }
+
+            assertTrue(actionCompleted)
+            assertFalse(caughtCancellation)
+            assertTrue(cancelNotifCalled)
+            assertTrue(vm.uiState.value.inFlightApprovalKeys.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `resolveApproval_emitsFailureToast_onTimeoutCancellationException`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(
+                scope = scope,
+                resolveApprovalAction = { _, _ ->
+                    kotlinx.coroutines.withTimeout(1L) {
+                        kotlinx.coroutines.delay(500L)
+                        true
+                    }
+                }
+            )
+            val item = WardApprovalModel(
+                packageName = "com.pkg.timeout",
+                appName = "Timeout",
+                wardId = "ward-1",
+                wardName = "Ward",
+                status = "PENDING",
+                requestedAt = 5000L
+            )
+
+            vm.resolveApproval(item, approve = true)
+
+            kotlinx.coroutines.withTimeout(5_000L) {
+                vm.uiState.first { it.inFlightApprovalKeys.isEmpty() }
+            }
+            assertTrue(vm.uiState.value.inFlightApprovalKeys.isEmpty())
+            assertEquals(ApprovalsHubEvent.ShowToastRes(R.string.toast_approval_failed), vm.events.first())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `resolveApproval_doesNotLeakInFlightKey_whenScopeAlreadyCancelled`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        scope.cancel()
+        var actionCalled = false
+        val vm = createViewModel(
+            scope = scope,
+            resolveApprovalAction = { _, _ ->
+                actionCalled = true
+                true
+            }
+        )
+        val item = WardApprovalModel(
+            packageName = "com.pkg.cancelled",
+            appName = "Cancelled",
+            wardId = "ward-1",
+            wardName = "Ward",
+            status = "PENDING",
+            requestedAt = 6000L
+        )
+
+        vm.resolveApproval(item, approve = true)
+
+        assertFalse(actionCalled)
+        assertTrue(vm.uiState.value.inFlightApprovalKeys.isEmpty())
+    }
+
+    @Test
     fun `onCleared removes all registered Firestore listeners`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {

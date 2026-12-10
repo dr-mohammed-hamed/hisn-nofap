@@ -20,7 +20,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -500,25 +502,38 @@ class GuardianApprovalsHubViewModel(
     }
 
     fun resolveApproval(item: WardApprovalModel, approve: Boolean) {
+        if (!workScope.isActive) return
         val itemKey = approvalKey(item.wardId, item.packageName)
-        if (_uiState.value.inFlightApprovalKeys.contains(itemKey)) return
+        var added = false
+        _uiState.update { current ->
+            if (current.inFlightApprovalKeys.contains(itemKey)) {
+                current
+            } else {
+                added = true
+                current.copy(inFlightApprovalKeys = current.inFlightApprovalKeys + itemKey)
+            }
+        }
+        if (!added) return
 
-        _uiState.update { it.copy(inFlightApprovalKeys = it.inFlightApprovalKeys + itemKey) }
-
-        workScope.launch(ioDispatcher) {
+        val job = workScope.launch(ioDispatcher) {
             try {
                 val success = try {
-                    resolveApprovalAction(item, approve)
+                    withContext(NonCancellable) {
+                        val resolved = resolveApprovalAction(item, approve)
+                        if (resolved) {
+                            val systemNotifId = GuardianSupervisionCoordinator
+                                .computeSystemNotificationId(item.wardId, item.packageName)
+                            cancelSystemNotificationAction(systemNotifId)
+                        }
+                        resolved
+                    }
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
                     Timber.tag(TAG).e(e, "Error resolving approval for %s", item.packageName)
                     false
                 }
 
                 if (success) {
-                    val systemNotifId = GuardianSupervisionCoordinator
-                        .computeSystemNotificationId(item.wardId, item.packageName)
-                    cancelSystemNotificationAction(systemNotifId)
                     val toastRes = if (approve) {
                         R.string.toast_approval_granted
                     } else {
@@ -529,6 +544,11 @@ class GuardianApprovalsHubViewModel(
                     _events.send(ApprovalsHubEvent.ShowToastRes(R.string.toast_approval_failed))
                 }
             } finally {
+                _uiState.update { it.copy(inFlightApprovalKeys = it.inFlightApprovalKeys - itemKey) }
+            }
+        }
+        job.invokeOnCompletion { cause ->
+            if (cause != null) {
                 _uiState.update { it.copy(inFlightApprovalKeys = it.inFlightApprovalKeys - itemKey) }
             }
         }

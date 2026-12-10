@@ -198,6 +198,7 @@ class GuardianSupervisionCoordinator(
                 )
                 entry.value.remove()
                 approvalIterator.remove()
+                wardSnapshotMutexes.remove("${entry.key}_approvals")
             }
         }
 
@@ -248,7 +249,15 @@ class GuardianSupervisionCoordinator(
                     coordinatorScope.launch {
                         val wardMutex = wardSnapshotMutexes.computeIfAbsent("${wardUid}_approvals") { Mutex() }
                         wardMutex.withLock {
-                            handleApprovalsSnapshot(wardUid, wardName, snapshot)
+                            if (!isSupervising || cleaningUpWards.contains(wardUid) || !approvalListeners.containsKey(wardUid)) {
+                                return@withLock
+                            }
+                            try {
+                                handleApprovalsSnapshot(wardUid, wardName, snapshot)
+                            } catch (e: Exception) {
+                                if (e is CancellationException) throw e
+                                Log.e(TAG, "Error handling approvals snapshot for ward $maskedUid", e)
+                            }
                         }
                     }
                 }
@@ -309,7 +318,15 @@ class GuardianSupervisionCoordinator(
                     coordinatorScope.launch {
                         val wardMutex = wardSnapshotMutexes.computeIfAbsent(wardUid) { Mutex() }
                         wardMutex.withLock {
-                            handlePolicySnapshot(wardUid, wardName, snapshot)
+                            if (!isSupervising || cleaningUpWards.contains(wardUid) || !policyListeners.containsKey(wardUid)) {
+                                return@withLock
+                            }
+                            try {
+                                handlePolicySnapshot(wardUid, wardName, snapshot)
+                            } catch (e: Exception) {
+                                if (e is CancellationException) throw e
+                                Log.e(TAG, "Error handling policy snapshot for ward $maskedUid", e)
+                            }
                         }
                     }
                 }
@@ -337,6 +354,7 @@ class GuardianSupervisionCoordinator(
             approvalListeners.remove(wardUid)?.remove()
             pendingApprovalListeners.remove(wardUid)?.remove()
             wardSnapshotMutexes.remove(wardUid)
+            wardSnapshotMutexes.remove("${wardUid}_approvals")
         }
         removeWardPendingCount(wardUid)
         accountabilityRepository.completeGuardianSideTeardownCleanup(wardUid, wardName)
