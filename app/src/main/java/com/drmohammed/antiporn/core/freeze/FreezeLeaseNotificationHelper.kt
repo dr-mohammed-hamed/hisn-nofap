@@ -47,7 +47,8 @@ internal object FreezeLeaseNotificationHelper {
                 PageShieldNotificationHelper.postUnfreezeNotification(appContext, released.appName)
             FreezeLeaseStore.SHIELD_WORD_SHIELD ->
                 WordShieldNotificationHelper.postUnfreezeNotification(appContext, released.appName)
-            FreezeLeaseStore.SHIELD_APP_TIMER ->
+            FreezeLeaseStore.SHIELD_APP_TIMER,
+            FreezeLeaseStore.SHIELD_SESSION_LIMIT ->
                 postAppTimerUnfrozenNotification(appContext, released)
             FreezeLeaseStore.SHIELD_APP_SCHEDULE ->
                 postAppScheduleUnfrozenNotification(appContext, released)
@@ -124,6 +125,14 @@ internal object FreezeLeaseNotificationHelper {
                 BlackBoxRecorder.record(
                     context = appContext,
                     tag = "APP_TIMER",
+                    actionName = action,
+                    isSuccess = true,
+                    metadata = details
+                )
+            FreezeLeaseStore.SHIELD_SESSION_LIMIT ->
+                BlackBoxRecorder.record(
+                    context = appContext,
+                    tag = "APP_SESSION_LIMIT",
                     actionName = action,
                     isSuccess = true,
                     metadata = details

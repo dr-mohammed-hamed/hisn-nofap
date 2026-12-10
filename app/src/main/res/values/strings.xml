@@ -2359,4 +2359,110 @@
     <string name="waqfa_continue_to_options_button">أحتاج فتح التطبيق لسبب محدد</string>
     <string name="waqfa_start_session_minutes_button">فتح التطبيق لمدة %1$d دقيقة</string>
     <string name="waqfa_start_session_open_button">فتح التطبيق (وقت مفتوح)</string>
+
+    <!-- Page Shield Instagram & TikTok -->
+    <string name="page_shield_app_instagram">إنستغرام</string>
+    <string name="page_shield_ig_reels_title">ريلز إنستغرام (Reels)</string>
+    <string name="page_shield_ig_reels_desc">حجب تبويب ومشغل مقاطع الريلز القصيرة داخل إنستغرام دون حظر الرسائل</string>
+    <string name="page_shield_ig_explore_title">استكشاف إنستغرام (Explore)</string>
+    <string name="page_shield_ig_explore_desc">حجب صفحة الاستكشاف والمحتوى المقترح داخل إنستغرام</string>
+    <string name="page_shield_app_tiktok">تيك توك</string>
+    <string name="page_shield_tiktok_fyp_title">خلاصة «لك» (For You)</string>
+    <string name="page_shield_tiktok_fyp_desc">حجب خلاصة الفيديوهات المقترحة الرئيسية في تيك توك</string>
+    <string name="page_shield_tiktok_live_title">البث المباشر (LIVE)</string>
+    <string name="page_shield_tiktok_live_desc">حجب غرف البث المباشر داخل تيك توك</string>
+
+    <!-- Multi-Window & Weekday App Schedule -->
+    <string name="day_short_mon">إثن</string>
+    <string name="day_short_tue">ثلا</string>
+    <string name="day_short_wed">أرب</string>
+    <string name="day_short_thu">خمي</string>
+    <string name="day_short_fri">جمع</string>
+    <string name="day_short_sat">سبت</string>
+    <string name="day_short_sun">أحد</string>
+    <string name="app_schedule_all_days">كل الأيام</string>
+    <string name="app_schedule_add_window">+ إضافة فترة إغلاق أخرى</string>
+    <string name="app_schedule_select_at_least_one_day">يجب اختيار يوم واحد على الأقل</string>
+    <string name="app_schedule_max_windows_reached">الحد الأقصى هو %1$d فترات إغلاق للتطبيق</string>
+    <string name="app_schedule_summary_multi">مفعل %1$d فترات إغلاق يومياً</string>
+    <string name="app_schedule_remove_window_desc">حذف فترة الإغلاق</string>
+
+    <!-- Multi-Level Self-Control Lock -->
+    <string name="gate_pin_title">قفل برمز PIN</string>
+    <string name="gate_pin_prompt">أدخل رمز PIN المكوّن من 4 إلى 6 أرقام للمتابعة</string>
+    <string name="gate_pin_hint">رمز PIN (4–6 أرقام)</string>
+    <string name="gate_pin_invalid_length">يجب أن يكون رمز PIN من 4 إلى 6 أرقام</string>
+    <string name="gate_pin_wrong">رمز PIN غير صحيح</string>
+    <string name="gate_pin_cooldown">محاولات كثيرة خاطئة. انتظر %1$d ثانية</string>
+    <string name="gate_pin_setup_title">تعيين رمز PIN جديد</string>
+    <string name="gate_pin_setup_confirm_title">تأكيد رمز PIN</string>
+    <string name="gate_pin_setup_mismatch">الرمزان غير متطابقين</string>
+    <string name="gate_text_challenge_title">تحدي الكتابة الذهني</string>
+    <string name="gate_text_challenge_prompt">اكتب العبارة التالية بدقة (بدون نسخ ولصق) لفتح الإعدادات:</string>
+    <string name="gate_text_challenge_hint">اكتب العبارة هنا</string>
+    <string name="gate_text_challenge_default_phrase">أنا أختار التركيز والانضباط على التشتيت</string>
+    <string name="gate_text_challenge_wrong">العبارة غير مطابقة، حاول كتابتها بدقة</string>
+    <string name="gate_text_challenge_setup_title">تخصيص عبارة التحدي</string>
+    <string name="gate_text_challenge_too_short">يجب أن لا تقل العبارة عن 20 حرفاً</string>
+    <string name="gate_mode_chooser_title">مستوى قفل التحكم الذاتي</string>
+    <string name="gate_mode_none">بدون قفل (مفتوح)</string>
+    <string name="gate_mode_text_challenge_desc">خفيف — تحدي كتابة عبارة</string>
+    <string name="gate_mode_pin_desc">متوسط — رمز PIN (4–6 أرقام)</string>
+    <string name="gate_mode_qr_desc">صارم — رمز QR + تأخير الطوارئ</string>
+    <string name="gate_mode_active_none">بدون قفل (اضغط لاختيار مستوى الحماية)</string>
+    <string name="gate_mode_active_text_challenge">نشط: تحدي الكتابة الذهني</string>
+    <string name="gate_mode_active_pin">نشط: قفل برمز PIN</string>
+    <string name="gate_mode_active_qr">نشط: قفل برمز QR الصارم</string>
+    <string name="gate_mode_disabled_toast">تم إلغاء قفل التحكم الذاتي</string>
+    <string name="gate_mode_enabled_toast">تم تفعيل مستوى القفل بنجاح</string>
+
+    <!-- Session Cooldown Notification -->
+    <string name="app_timer_notif_session_frozen_title">انتهى حد الجلسة المتواصلة</string>
+    <string name="app_timer_notif_session_frozen_msg">تم إيقاف %1$s لمدة %2$d دقيقة لأخذ استراحة.</string>
+
+    <!-- App Groups & Max Continuous Session -->
+    <string name="app_groups_title">مجموعات التطبيقات المشتركة</string>
+    <string name="custom_block_message_title">رسالة تذكير شخصية عند الحظر</string>
+    <string name="custom_block_message_hint">مثال: تذكر هدفك وابتعد عن المشتتات (اختياري)</string>
+    <string name="custom_block_message_saved">تم حفظ رسالة التذكير الشخصية</string>
+    <string name="app_groups_empty">لا توجد مجموعات تطبيقات بعد.\nأضف مجموعة لتحديد وقت يومي مشترك لعدة تطبيقات.</string>
+    <string name="app_groups_new_btn">مجموعة جديدة</string>
+    <string name="app_groups_edit_desc">تعديل المجموعة</string>
+    <string name="app_groups_delete_desc">حذف</string>
+    <string name="app_groups_delete_confirm_title">حذف المجموعة</string>
+    <string name="app_groups_delete_confirm_msg">هل تريد حذف مجموعة «%1$s»؟</string>
+    <string name="app_groups_name_hint">اسم المجموعة (مثال: التواصل الاجتماعي)</string>
+    <string name="app_groups_limit_hint">الحد اليومي المشترك (بالدقائق)</string>
+    <string name="app_groups_search_apps_hint">ابحث عن تطبيق…</string>
+    <string name="app_groups_name_required">يرجى إدخال اسم المجموعة</string>
+    <string name="app_groups_limit_range_error">أدخل حداً بين 1 و 720 دقيقة</string>
+    <string name="app_groups_select_at_least_one">اختر تطبيقاً واحداً على الأقل</string>
+    <string name="app_groups_meta_format">%1$d تطبيقات • %2$d د/يوم</string>
+    <string name="app_groups_usage_progress">المستهلك اليوم: %1$d د من %2$d د</string>
+    <string name="app_session_limit_section_label">الحد الأقصى للجلسة المتواصلة</string>
+    <string name="app_session_limit_off">بدون حد</string>
+
+    <!-- Screen Time Analytics Dashboard -->
+    <string name="analytics_title">وقت الشاشة والإنتاجية</string>
+    <string name="analytics_usage_perm_title">يلزم تفعيل صلاحية الوصول للاستخدام</string>
+    <string name="analytics_usage_perm_desc">امنح صلاحية «الوصول إلى بيانات الاستخدام» لعرض إحصائيات جميع التطبيقات بدقة خلال 7 أيام.</string>
+    <string name="analytics_usage_perm_btn">منح الصلاحية</string>
+    <string name="analytics_today_label">اليوم</string>
+    <string name="analytics_unlocks_chip">فتح الهاتف: %1$d مرة</string>
+    <string name="analytics_delta_down">↓ %1$d%% مقارنة بالأمس</string>
+    <string name="analytics_delta_up">↑ %1$d%% مقارنة بالأمس</string>
+    <string name="analytics_weekly_chart_title">الاستخدام خلال آخر 7 أيام</string>
+    <string name="analytics_avg_label">المتوسط %1$s</string>
+    <string name="analytics_btn_app_groups">مجموعات التطبيقات</string>
+    <string name="analytics_btn_excluded_apps">تطبيقات مستثناة</string>
+    <string name="analytics_top_apps_header">أكثر التطبيقات استخداماً</string>
+    <string name="analytics_empty_day">لا توجد بيانات استخدام مسجلة لهذا اليوم</string>
+    <string name="analytics_app_usage_with_launches">%1$s • %2$d فتحات</string>
+    <string name="analytics_badge_limit">حد: %1$d د</string>
+    <string name="analytics_badge_scheduled">مجدول</string>
+    <string name="analytics_badge_page_shield">درع الصفحات</string>
+    <string name="analytics_duration_hm">%1$d س %2$d د</string>
+    <string name="analytics_duration_h">%1$d س</string>
+    <string name="analytics_duration_m">%1$d د</string>
+    <string name="analytics_excluded_apps_loading">جارٍ تحميل قائمة التطبيقات…</string>
 </resources>

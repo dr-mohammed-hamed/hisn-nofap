@@ -1,0 +1,90 @@
+package com.drmohammed.antiporn.analytics.ui
+
+import android.content.Context
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.recyclerview.widget.RecyclerView
+import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.analytics.model.AppUsageItem
+import com.drmohammed.antiporn.databinding.ItemAnalyticsAppUsageBinding
+import com.drmohammed.antiporn.ui.accountability.AppIconResolver
+
+internal class ScreenTimeAnalyticsAdapter(
+    private val onAppClicked: (AppUsageItem) -> Unit
+) : RecyclerView.Adapter<ScreenTimeAnalyticsAdapter.AppUsageHolder>() {
+
+    private var items: List<AppUsageItem> = emptyList()
+    private var topAppMillis: Long = 1L
+
+    fun submitList(newItems: List<AppUsageItem>) {
+        items = newItems
+        topAppMillis = maxOf(1L, newItems.maxOfOrNull { it.usedMillis } ?: 1L)
+        notifyDataSetChanged()
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): AppUsageHolder {
+        val binding = ItemAnalyticsAppUsageBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        return AppUsageHolder(binding)
+    }
+
+    override fun getItemCount(): Int = items.size
+
+    override fun onBindViewHolder(holder: AppUsageHolder, position: Int) {
+        val item = items[position]
+        val b = holder.binding
+        val ctx = b.root.context
+
+        b.tvAnalyticsAppName.text = item.appLabel
+        AppIconResolver.loadIcon(
+            imageView = b.ivAnalyticsAppIcon,
+            packageName = item.packageName,
+            appName = item.appLabel,
+            isLocalMode = true
+        )
+
+        val durationText = formatDuration(ctx, item.usedMillis)
+        b.tvAnalyticsAppUsage.text = if (item.launchCount > 0) {
+            ctx.getString(R.string.analytics_app_usage_with_launches, durationText, item.launchCount)
+        } else {
+            durationText
+        }
+
+        val pct = ((item.usedMillis.toFloat() / topAppMillis.toFloat()) * 100f).toInt().coerceIn(2, 100)
+        b.progressAnalyticsApp.setProgressCompat(if (item.usedMillis > 0L) pct else 0, true)
+
+        val badges = buildList {
+            item.dailyLimitMinutes?.let { add(ctx.getString(R.string.analytics_badge_limit, it)) }
+            if (item.hasActiveSchedule) add(ctx.getString(R.string.analytics_badge_scheduled))
+            if (item.hasPageShield) add(ctx.getString(R.string.analytics_badge_page_shield))
+        }
+        if (badges.isEmpty()) {
+            b.tvAnalyticsAppBadges.visibility = View.GONE
+        } else {
+            b.tvAnalyticsAppBadges.visibility = View.VISIBLE
+            b.tvAnalyticsAppBadges.text = badges.joinToString(" • ")
+        }
+
+        b.root.setOnClickListener { onAppClicked(item) }
+    }
+
+    override fun onViewRecycled(holder: AppUsageHolder) {
+        AppIconResolver.cancelLoad(holder.binding.ivAnalyticsAppIcon)
+        super.onViewRecycled(holder)
+    }
+
+    class AppUsageHolder(val binding: ItemAnalyticsAppUsageBinding) : RecyclerView.ViewHolder(binding.root)
+
+    companion object {
+        fun formatDuration(context: Context, millis: Long): String {
+            val totalMinutes = (millis / 60_000L).toInt().coerceAtLeast(0)
+            val hours = totalMinutes / 60
+            val mins = totalMinutes % 60
+            return when {
+                hours > 0 && mins > 0 -> context.getString(R.string.analytics_duration_hm, hours, mins)
+                hours > 0 -> context.getString(R.string.analytics_duration_h, hours)
+                else -> context.getString(R.string.analytics_duration_m, mins)
+            }
+        }
+    }
+}

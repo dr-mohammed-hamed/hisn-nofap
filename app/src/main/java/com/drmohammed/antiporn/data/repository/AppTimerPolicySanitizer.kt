@@ -44,7 +44,38 @@ object AppTimerPolicySanitizer {
             mergedDaily[pkg] = if (wardMin != null) minOf(wardMin, floorMin) else floorMin
         }
 
-        val floorActive = effectiveFloor.isNotEmpty()
+        val baselineMaxSession = snapshotCfg?.maxSessionMinutes ?: currentCfg.maxSessionMinutes
+        val mergedMaxSession = linkedMapOf<String, Int>().apply { putAll(wardCfg.maxSessionMinutes) }
+        baselineMaxSession.forEach { (pkg, floorSession) ->
+            mergedMaxSession[pkg] = mergedMaxSession[pkg]?.let { minOf(it, floorSession) } ?: floorSession
+        }
+
+        val baselineGroups = snapshotCfg?.appGroups ?: currentCfg.appGroups
+        val mergedGroups = wardCfg.appGroups.toMutableList()
+        for (baseGroup in baselineGroups.filter { it.isEnabled }) {
+            val idx = mergedGroups.indexOfFirst { it.id == baseGroup.id }
+            if (idx < 0) {
+                mergedGroups.add(baseGroup)
+            } else {
+                val wardGroup = mergedGroups[idx]
+                mergedGroups[idx] = wardGroup.copy(
+                    isEnabled = true,
+                    packages = wardGroup.packages + baseGroup.packages,
+                    dailyLimitMinutes = minOf(wardGroup.dailyLimitMinutes, baseGroup.dailyLimitMinutes)
+                )
+            }
+        }
+
+        val baselineCooldown = snapshotCfg?.sessionCooldownMinutes ?: currentCfg.sessionCooldownMinutes
+        val mergedCooldown = if (baselineMaxSession.isNotEmpty()) {
+            maxOf(wardCfg.sessionCooldownMinutes, baselineCooldown)
+        } else {
+            wardCfg.sessionCooldownMinutes
+        }
+
+        val floorActive = effectiveFloor.isNotEmpty() ||
+            baselineMaxSession.isNotEmpty() ||
+            baselineGroups.any { it.isEnabled }
         val baselineEnabled = (snapshotCfg?.isEnabled ?: currentCfg.isEnabled) && floorActive
         val finalEnabled = if (baselineEnabled) true else wardCfg.isEnabled
         val finalWarn5 = if ((snapshotCfg?.warnAt5Minutes == true || currentCfg.warnAt5Minutes) && floorActive) {
@@ -63,7 +94,12 @@ object AppTimerPolicySanitizer {
             dailyLimitsMinutes = mergedDaily,
             guardianFloorLimitsMinutes = currentCfg.guardianFloorLimitsMinutes,
             warnAt5Minutes = finalWarn5,
-            warnAt1Minute = finalWarn1
+            warnAt1Minute = finalWarn1,
+            appGroups = mergedGroups,
+            maxSessionMinutes = mergedMaxSession,
+            sessionCooldownMinutes = mergedCooldown,
+            excludedAnalyticsPackages = wardCfg.excludedAnalyticsPackages,
+            customBlockMessage = wardCfg.customBlockMessage
         ).normalized()
     }
 
@@ -89,7 +125,7 @@ object AppTimerPolicySanitizer {
 
         val currentCfg = current.appTimerConfig.normalized()
         val cloudCfg = effectiveCloudPolicy.appTimerConfig.normalized()
-        if (currentCfg.dailyLimitsMinutes == cloudCfg.dailyLimitsMinutes) return null
+        if (currentCfg == cloudCfg) return null
 
         val merged = linkedMapOf<String, Int>()
         // Keep ward self-timers for non-blacklisted packages not overridden looser than guardian limits
@@ -104,14 +140,47 @@ object AppTimerPolicySanitizer {
             merged[pkg] = if (existing != null) minOf(existing, guardianMin) else guardianMin
         }
 
-        val mergedIsEnabled = cloudCfg.isEnabled || (currentCfg.isEnabled && merged.isNotEmpty())
-        val mergedWarn5 = cloudCfg.warnAt5Minutes || (currentCfg.warnAt5Minutes && merged.isNotEmpty())
-        val mergedWarn1 = cloudCfg.warnAt1Minute || (currentCfg.warnAt1Minute && merged.isNotEmpty())
+        val mergedMaxSession = linkedMapOf<String, Int>()
+        for ((pkg, wardMin) in currentCfg.maxSessionMinutes) {
+            if (pkg in effectiveCloudPolicy.customBlacklistPackages) continue
+            val guardianMin = cloudCfg.maxSessionMinutes[pkg]
+            mergedMaxSession[pkg] = if (guardianMin != null) minOf(wardMin, guardianMin) else wardMin
+        }
+        for ((pkg, guardianMin) in cloudCfg.maxSessionMinutes) {
+            if (pkg in effectiveCloudPolicy.customBlacklistPackages) continue
+            val existing = mergedMaxSession[pkg]
+            mergedMaxSession[pkg] = if (existing != null) minOf(existing, guardianMin) else guardianMin
+        }
+
+        val mergedGroups = cloudCfg.appGroups.toMutableList()
+        for (wardGroup in currentCfg.appGroups) {
+            val idx = mergedGroups.indexOfFirst { it.id == wardGroup.id }
+            if (idx < 0) {
+                mergedGroups.add(wardGroup)
+            } else if (wardGroup.isEnabled) {
+                val gGroup = mergedGroups[idx]
+                mergedGroups[idx] = gGroup.copy(
+                    isEnabled = true,
+                    packages = gGroup.packages + wardGroup.packages,
+                    dailyLimitMinutes = minOf(gGroup.dailyLimitMinutes, wardGroup.dailyLimitMinutes)
+                )
+            }
+        }
+
+        val hasWardExtensions = merged.isNotEmpty() || mergedMaxSession.isNotEmpty() || mergedGroups.any { it.isEnabled }
+        val mergedIsEnabled = cloudCfg.isEnabled || (currentCfg.isEnabled && hasWardExtensions)
+        val mergedWarn5 = cloudCfg.warnAt5Minutes || (currentCfg.warnAt5Minutes && hasWardExtensions)
+        val mergedWarn1 = cloudCfg.warnAt1Minute || (currentCfg.warnAt1Minute && hasWardExtensions)
         val preserved = cloudCfg.copy(
             isEnabled = mergedIsEnabled,
             dailyLimitsMinutes = merged,
             warnAt5Minutes = mergedWarn5,
-            warnAt1Minute = mergedWarn1
+            warnAt1Minute = mergedWarn1,
+            appGroups = mergedGroups,
+            maxSessionMinutes = mergedMaxSession,
+            sessionCooldownMinutes = maxOf(currentCfg.sessionCooldownMinutes, cloudCfg.sessionCooldownMinutes),
+            excludedAnalyticsPackages = currentCfg.excludedAnalyticsPackages + cloudCfg.excludedAnalyticsPackages,
+            customBlockMessage = currentCfg.customBlockMessage.ifBlank { cloudCfg.customBlockMessage }
         ).normalized()
         return if (preserved == cloudCfg) null else preserved
     }

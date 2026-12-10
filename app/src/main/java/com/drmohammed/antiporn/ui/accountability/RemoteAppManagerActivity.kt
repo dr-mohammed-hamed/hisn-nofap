@@ -98,6 +98,10 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         setupListeners()
         observeViewModel()
 
+        intent.getStringExtra(EXTRA_FOCUS_PACKAGE)?.takeIf { it.isNotBlank() }?.let { pkg ->
+            binding.etSearch.setText(pkg)
+        }
+
         viewModel.initialize(isLocalMode, wardId, wardName)
     }
 
@@ -395,6 +399,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_WARD_NAME = "extra_ward_name"
         const val EXTRA_IS_LOCAL = "extra_is_local"
+        const val EXTRA_FOCUS_PACKAGE = "extra_focus_package"
         private const val REQ_FREEZE_NEW_INSTALLS = "req_ram_freeze_new_installs"
         private const val TAG_FREEZE_NEW_INSTALLS = "tag_ram_freeze_new_installs"
         private const val REQ_DISCARD_CHANGES = "req_ram_discard_changes"

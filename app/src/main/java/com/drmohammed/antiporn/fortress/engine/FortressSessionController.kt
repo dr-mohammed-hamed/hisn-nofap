@@ -248,6 +248,9 @@ object FortressSessionController {
         if (SelfControlQrManager.getInstance(appContext).isQrLockEnabled()) {
             return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_QR_REQUIRED", "QR lock is enabled")
         }
+        if (!SelfControlAccessGateRegistry.getActiveGate().canAccess(appContext)) {
+            return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_GATE_LOCKED", "Active access gate is locked")
+        }
         if (!SelfControlAccessGateRegistry.isSectionPermitted(appContext, SelfControlSection.FORTRESS_UNLOCK)) {
             return rejectUnlock(appContext, "FORTRESS_UNLOCK_DENIED_BY_GUARDIAN", "FORTRESS_UNLOCK not permitted by supervision policy")
         }

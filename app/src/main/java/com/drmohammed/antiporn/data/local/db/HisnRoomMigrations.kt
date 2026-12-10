@@ -56,4 +56,18 @@ object HisnRoomMigrations {
             db.execSQL("ALTER TABLE `waqfa_sessions` ADD COLUMN `is_extended` INTEGER NOT NULL DEFAULT 0")
         }
     }
+
+    /**
+     * Migration from Room version 10 to Room version 11.
+     * Adds `launch_count` and `longest_session_ms` to `app_daily_usage` and creates `device_daily_metrics`.
+     */
+    val MIGRATION_10_11 = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `app_daily_usage` ADD COLUMN `launch_count` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE `app_daily_usage` ADD COLUMN `longest_session_ms` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `device_daily_metrics` (`date_key` TEXT NOT NULL, `unlock_count` INTEGER NOT NULL DEFAULT 0, `total_screen_millis` INTEGER NOT NULL DEFAULT 0, `last_updated_epoch_ms` INTEGER NOT NULL, PRIMARY KEY(`date_key`))"
+            )
+        }
+    }
 }

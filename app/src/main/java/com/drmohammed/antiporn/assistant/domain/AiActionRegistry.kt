@@ -132,29 +132,69 @@ object AiActionRegistry {
         }
     }
 
+    private fun canOpenSelfControlSection(context: Context, section: SelfControlSection): Boolean =
+        SelfControlAccessGateRegistry.isSectionPermitted(context, section) &&
+            SelfControlAccessGateRegistry.getActiveGate().canAccess(context) &&
+            !SelfControlQrManager.getInstance(context).isQrLockEnabled()
+
+    private fun selfControlTabIntent(context: Context): Intent =
+        Intent(context, MainActivity::class.java).apply {
+            putExtra(NotificationActionRouter.EXTRA_NAVIGATE_TAB, NotificationActionRouter.TAB_SELF_CONTROL)
+        }
+
     private fun buildNavigationIntent(context: Context, action: SafeAiAction): Intent {
         val intent = when (action) {
             SafeAiAction.OPEN_DO_WIZARD -> Intent(context, ProvisioningWizardActivity::class.java)
-            SafeAiAction.OPEN_WEB_FILTER -> Intent(context, WebFilterSettingsActivity::class.java)
-            SafeAiAction.OPEN_CURFEW -> Intent(context, CurfewSettingsActivity::class.java)
-            SafeAiAction.OPEN_FORTRESS -> Intent(context, FortressesListActivity::class.java)
-            SafeAiAction.OPEN_WAQFA -> Intent(context, WaqfaSettingsActivity::class.java)
-            SafeAiAction.OPEN_WORD_SHIELD -> Intent(context, WordShieldSettingsActivity::class.java)
-            SafeAiAction.OPEN_PAGE_SHIELD -> Intent(context, PageShieldSettingsActivity::class.java)
-            SafeAiAction.OPEN_OTHER_SETTINGS -> Intent(context, OtherSettingsActivity::class.java)
+            SafeAiAction.OPEN_WEB_FILTER ->
+                if (canOpenSelfControlSection(context, SelfControlSection.WEB_FILTER)) {
+                    Intent(context, WebFilterSettingsActivity::class.java)
+                } else {
+                    selfControlTabIntent(context)
+                }
+            SafeAiAction.OPEN_CURFEW ->
+                if (canOpenSelfControlSection(context, SelfControlSection.CURFEW)) {
+                    Intent(context, CurfewSettingsActivity::class.java)
+                } else {
+                    selfControlTabIntent(context)
+                }
+            SafeAiAction.OPEN_FORTRESS ->
+                if (canOpenSelfControlSection(context, SelfControlSection.FORTRESSES)) {
+                    Intent(context, FortressesListActivity::class.java)
+                } else {
+                    selfControlTabIntent(context)
+                }
+            SafeAiAction.OPEN_WAQFA ->
+                if (canOpenSelfControlSection(context, SelfControlSection.WAQFA)) {
+                    Intent(context, WaqfaSettingsActivity::class.java)
+                } else {
+                    selfControlTabIntent(context)
+                }
+            SafeAiAction.OPEN_WORD_SHIELD ->
+                if (canOpenSelfControlSection(context, SelfControlSection.WORD_SHIELD)) {
+                    Intent(context, WordShieldSettingsActivity::class.java)
+                } else {
+                    selfControlTabIntent(context)
+                }
+            SafeAiAction.OPEN_PAGE_SHIELD ->
+                if (canOpenSelfControlSection(context, SelfControlSection.PAGE_SHIELD)) {
+                    Intent(context, PageShieldSettingsActivity::class.java)
+                } else {
+                    selfControlTabIntent(context)
+                }
+            SafeAiAction.OPEN_OTHER_SETTINGS ->
+                if (canOpenSelfControlSection(context, SelfControlSection.OTHER_SETTINGS)) {
+                    Intent(context, OtherSettingsActivity::class.java)
+                } else {
+                    selfControlTabIntent(context)
+                }
             SafeAiAction.OPEN_APP_GUIDE -> Intent(context, AppGuideActivity::class.java)
             SafeAiAction.OPEN_APP_MANAGER -> {
-                val canOpenDirect = SelfControlAccessGateRegistry.isSectionPermitted(context, SelfControlSection.APP_MANAGER) &&
-                    SelfControlAccessGateRegistry.getActiveGate().canAccess(context) &&
-                    !SelfControlQrManager.getInstance(context).isQrLockEnabled()
-                if (canOpenDirect) {
+                if (canOpenSelfControlSection(context, SelfControlSection.APP_MANAGER)) {
                     Intent(context, RemoteAppManagerActivity::class.java).apply {
                         putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
                     }
                 } else {
-                    Intent(context, MainActivity::class.java).apply {
-                        putExtra(NotificationActionRouter.EXTRA_NAVIGATE_TAB, NotificationActionRouter.TAB_SELF_CONTROL)
-                    }
+                    selfControlTabIntent(context)
                 }
             }
             SafeAiAction.OPEN_ACCOUNTABILITY -> Intent(context, MainActivity::class.java).apply {

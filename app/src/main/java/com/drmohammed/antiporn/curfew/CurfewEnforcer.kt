@@ -243,6 +243,10 @@ object CurfewEnforcer {
             BlackBoxRecorder.recordGate(appContext, "CURFEW_UNLOCK_REJECTED_QR_REQUIRED", isSuccess = false, error = "QR lock is enabled")
             return false
         }
+        if (!SelfControlAccessGateRegistry.getActiveGate().canAccess(appContext)) {
+            BlackBoxRecorder.recordGate(appContext, "CURFEW_UNLOCK_REJECTED_GATE_LOCKED", isSuccess = false, error = "Active access gate is locked")
+            return false
+        }
         if (!SelfControlAccessGateRegistry.isSectionPermitted(appContext, SelfControlSection.FORTRESS_UNLOCK)) {
             BlackBoxRecorder.recordGate(appContext, "CURFEW_UNLOCK_DENIED_BY_GUARDIAN", isSuccess = false, error = "FORTRESS_UNLOCK not permitted")
             return false

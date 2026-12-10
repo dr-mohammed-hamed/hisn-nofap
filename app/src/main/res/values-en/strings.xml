@@ -2072,4 +2072,110 @@
     <string name="waqfa_continue_to_options_button">I need to open the app</string>
     <string name="waqfa_start_session_minutes_button">Open app for %1$d min</string>
     <string name="waqfa_start_session_open_button">Open app (open session)</string>
+
+    <!-- Page Shield Instagram & TikTok -->
+    <string name="page_shield_app_instagram">Instagram</string>
+    <string name="page_shield_ig_reels_title">Instagram Reels</string>
+    <string name="page_shield_ig_reels_desc">Block short-form Reels feeds inside Instagram without blocking Direct messages</string>
+    <string name="page_shield_ig_explore_title">Instagram Explore</string>
+    <string name="page_shield_ig_explore_desc">Block the Explore discovery grid inside Instagram</string>
+    <string name="page_shield_app_tiktok">TikTok</string>
+    <string name="page_shield_tiktok_fyp_title">TikTok For You Feed</string>
+    <string name="page_shield_tiktok_fyp_desc">Block the main algorithmic For You video feed in TikTok</string>
+    <string name="page_shield_tiktok_live_title">TikTok LIVE</string>
+    <string name="page_shield_tiktok_live_desc">Block live broadcast rooms inside TikTok</string>
+
+    <!-- Multi-Window & Weekday App Schedule -->
+    <string name="day_short_mon">Mon</string>
+    <string name="day_short_tue">Tue</string>
+    <string name="day_short_wed">Wed</string>
+    <string name="day_short_thu">Thu</string>
+    <string name="day_short_fri">Fri</string>
+    <string name="day_short_sat">Sat</string>
+    <string name="day_short_sun">Sun</string>
+    <string name="app_schedule_all_days">Every day</string>
+    <string name="app_schedule_add_window">+ Add another lock window</string>
+    <string name="app_schedule_select_at_least_one_day">Select at least one day of the week</string>
+    <string name="app_schedule_max_windows_reached">Maximum of %1$d schedule windows per app</string>
+    <string name="app_schedule_summary_multi">%1$d lock windows configured</string>
+    <string name="app_schedule_remove_window_desc">Remove lock window</string>
+
+    <!-- Multi-Level Self-Control Lock -->
+    <string name="gate_pin_title">PIN Lock</string>
+    <string name="gate_pin_prompt">Enter your 4–6 digit PIN to continue</string>
+    <string name="gate_pin_hint">PIN (4–6 digits)</string>
+    <string name="gate_pin_invalid_length">PIN must be 4 to 6 digits</string>
+    <string name="gate_pin_wrong">Incorrect PIN</string>
+    <string name="gate_pin_cooldown">Too many failed attempts. Wait %1$d seconds</string>
+    <string name="gate_pin_setup_title">Set New PIN</string>
+    <string name="gate_pin_setup_confirm_title">Confirm PIN</string>
+    <string name="gate_pin_setup_mismatch">PINs do not match</string>
+    <string name="gate_text_challenge_title">Typing Challenge</string>
+    <string name="gate_text_challenge_prompt">Type the following phrase accurately (copy/paste disabled) to unlock settings:</string>
+    <string name="gate_text_challenge_hint">Type the phrase here</string>
+    <string name="gate_text_challenge_default_phrase">I choose focus and discipline over distraction</string>
+    <string name="gate_text_challenge_wrong">Phrase does not match, please type it accurately</string>
+    <string name="gate_text_challenge_setup_title">Customize Challenge Phrase</string>
+    <string name="gate_text_challenge_too_short">Phrase must be at least 20 characters</string>
+    <string name="gate_mode_chooser_title">Self-Control Lock Level</string>
+    <string name="gate_mode_none">None (Unlocked)</string>
+    <string name="gate_mode_text_challenge_desc">Light — Typing Challenge</string>
+    <string name="gate_mode_pin_desc">Medium — PIN Code (4–6 digits)</string>
+    <string name="gate_mode_qr_desc">Strict — QR Code + Emergency Delay</string>
+    <string name="gate_mode_active_none">Unlocked (tap to choose a lock level)</string>
+    <string name="gate_mode_active_text_challenge">Active: Typing Challenge</string>
+    <string name="gate_mode_active_pin">Active: PIN Lock</string>
+    <string name="gate_mode_active_qr">Active: Strict QR Code Lock</string>
+    <string name="gate_mode_disabled_toast">Self-Control lock disabled</string>
+    <string name="gate_mode_enabled_toast">Lock level enabled</string>
+
+    <!-- Session Cooldown Notification -->
+    <string name="app_timer_notif_session_frozen_title">Continuous Session Limit Reached</string>
+    <string name="app_timer_notif_session_frozen_msg">%1$s is paused for %2$d minutes so you can take a break.</string>
+
+    <!-- App Groups & Max Continuous Session -->
+    <string name="app_groups_title">Shared App Groups</string>
+    <string name="custom_block_message_title">Personal Block Reminder Message</string>
+    <string name="custom_block_message_hint">e.g. Stay mindful of your goals (optional)</string>
+    <string name="custom_block_message_saved">Personal reminder message saved</string>
+    <string name="app_groups_empty">No app groups yet.\nCreate a group to share one daily budget across multiple apps.</string>
+    <string name="app_groups_new_btn">New Group</string>
+    <string name="app_groups_edit_desc">Edit group</string>
+    <string name="app_groups_delete_desc">Delete</string>
+    <string name="app_groups_delete_confirm_title">Delete Group</string>
+    <string name="app_groups_delete_confirm_msg">Delete group \"%1$s\"?</string>
+    <string name="app_groups_name_hint">Group name (e.g. Social Media)</string>
+    <string name="app_groups_limit_hint">Shared daily limit (minutes)</string>
+    <string name="app_groups_search_apps_hint">Search apps…</string>
+    <string name="app_groups_name_required">Please enter a group name</string>
+    <string name="app_groups_limit_range_error">Enter a limit between 1 and 720 minutes</string>
+    <string name="app_groups_select_at_least_one">Select at least one app</string>
+    <string name="app_groups_meta_format">%1$d apps • %2$d min/day</string>
+    <string name="app_groups_usage_progress">Used today: %1$d min of %2$d min</string>
+    <string name="app_session_limit_section_label">Max Continuous Session</string>
+    <string name="app_session_limit_off">Off</string>
+
+    <!-- Screen Time Analytics Dashboard -->
+    <string name="analytics_title">Screen Time &amp; Productivity</string>
+    <string name="analytics_usage_perm_title">Usage Access Permission Needed</string>
+    <string name="analytics_usage_perm_desc">Grant Usage Access to view accurate 7-day screen time across all apps.</string>
+    <string name="analytics_usage_perm_btn">Grant Access</string>
+    <string name="analytics_today_label">Today</string>
+    <string name="analytics_unlocks_chip">Unlocks: %1$d</string>
+    <string name="analytics_delta_down">↓ %1$d%% vs yesterday</string>
+    <string name="analytics_delta_up">↑ %1$d%% vs yesterday</string>
+    <string name="analytics_weekly_chart_title">Last 7 Days Screen Time</string>
+    <string name="analytics_avg_label">Avg %1$s</string>
+    <string name="analytics_btn_app_groups">App Groups</string>
+    <string name="analytics_btn_excluded_apps">Excluded Apps</string>
+    <string name="analytics_top_apps_header">Most Used Apps</string>
+    <string name="analytics_empty_day">No recorded app usage for this day</string>
+    <string name="analytics_app_usage_with_launches">%1$s • %2$d opens</string>
+    <string name="analytics_badge_limit">Limit: %1$dm</string>
+    <string name="analytics_badge_scheduled">Scheduled</string>
+    <string name="analytics_badge_page_shield">Page Shield</string>
+    <string name="analytics_duration_hm">%1$dh %2$dm</string>
+    <string name="analytics_duration_h">%1$dh</string>
+    <string name="analytics_duration_m">%1$dm</string>
+    <string name="analytics_excluded_apps_loading">Loading installed apps…</string>
 </resources>

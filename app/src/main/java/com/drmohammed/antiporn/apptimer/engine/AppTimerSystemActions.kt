@@ -106,6 +106,62 @@ internal object AppTimerSystemActions {
         }
     }
 
+    fun freezeGroupAtQuota(
+        appContext: Context,
+        repository: AppTimerRepository,
+        sessionStore: AppTimerActiveSessionStore,
+        group: com.drmohammed.antiporn.core.model.AppTimerGroup,
+        dayKey: String,
+        nowEpoch: Long,
+        lastObservedForeground: String?,
+        lastObservedVisiblePackages: Set<String>,
+        immunePackageChecker: (String) -> Boolean,
+        appLabelProvider: (String) -> String,
+        freezeAcquireProvider: (String, String, Long) -> Boolean,
+        notifyFrozenProvider: (String, String, Int, String) -> Unit,
+        navigateHomeProvider: () -> Unit,
+        inventorySyncProvider: () -> Unit
+    ) {
+        for (memberPkg in group.packages) {
+            if (immunePackageChecker(memberPkg)) continue
+            freezePackageAtQuota(
+                appContext, repository, sessionStore, memberPkg, group.dailyLimitMinutes, dayKey, nowEpoch,
+                lastObservedForeground, lastObservedVisiblePackages,
+                appLabelProvider, freezeAcquireProvider, notifyFrozenProvider, navigateHomeProvider, inventorySyncProvider
+            )
+        }
+    }
+
+    fun freezeSessionLimit(
+        appContext: Context,
+        repository: AppTimerRepository,
+        sessionStore: AppTimerActiveSessionStore,
+        continuousTracker: ContinuousSessionTracker,
+        packageName: String,
+        cooldownMinutes: Int,
+        dayKey: String,
+        nowEpoch: Long,
+        sessionDurationMs: Long,
+        lastObservedForeground: String?,
+        lastObservedVisiblePackages: Set<String>,
+        appLabelProvider: (String) -> String,
+        sessionFreezeAcquireProvider: (String, String, Int) -> Boolean,
+        notifySessionFrozenProvider: (String, String, Int, String) -> Unit,
+        navigateHomeProvider: () -> Unit
+    ) {
+        continuousTracker.clearPackage(packageName)
+        if (sessionStore.getActiveSession()?.packageName == packageName) {
+            AppTimerAlarmScheduler.cancelMilestoneAlarm(appContext)
+            sessionStore.clearActiveSessionSync()
+        }
+        repository.incrementLaunchAndSessionBlocking(dayKey, packageName, sessionDurationMs, incrementLaunch = false, updatedEpochMs = nowEpoch)
+        val appName = appLabelProvider(packageName)
+        if (sessionFreezeAcquireProvider(packageName, appName, cooldownMinutes)) {
+            notifySessionFrozenProvider(packageName, appName, cooldownMinutes, dayKey)
+            if (lastObservedForeground == packageName || packageName in lastObservedVisiblePackages) navigateHomeProvider()
+        }
+    }
+
     fun scheduleMidnightIfNeeded(
         appContext: Context,
         policy: DevicePolicyBundle,

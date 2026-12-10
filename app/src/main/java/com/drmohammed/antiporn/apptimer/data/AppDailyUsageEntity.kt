@@ -23,5 +23,7 @@ data class AppDailyUsageEntity(
     @ColumnInfo(name = "last_updated_epoch_ms") val lastUpdatedEpochMs: Long,
     @ColumnInfo(name = "warned_5m", defaultValue = "0") val warned5m: Boolean = false,
     @ColumnInfo(name = "warned_1m", defaultValue = "0") val warned1m: Boolean = false,
-    @ColumnInfo(name = "limit_frozen_notified", defaultValue = "0") val limitFrozenNotified: Boolean = false
+    @ColumnInfo(name = "limit_frozen_notified", defaultValue = "0") val limitFrozenNotified: Boolean = false,
+    @ColumnInfo(name = "launch_count", defaultValue = "0") val launchCount: Int = 0,
+    @ColumnInfo(name = "longest_session_ms", defaultValue = "0") val longestSessionMs: Long = 0L
 )

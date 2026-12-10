@@ -61,6 +61,8 @@ class RemoteAppManagerViewModel(
     private var inventoryListener: ListenerRegistration? = null
     private var isInitialized = false
     private val mutationMutex = Mutex()
+    private var loadJob: kotlinx.coroutines.Job? = null
+    private val loadGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     fun initialize(isLocalMode: Boolean, wardId: String, wardName: String) {
         if (isInitialized) return
@@ -72,47 +74,58 @@ class RemoteAppManagerViewModel(
 
     fun loadData() {
         _uiState.update { it.copy(isLoading = true) }
+        val gen = loadGeneration.incrementAndGet()
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch(Dispatchers.IO) {
+            loadDataSuspending(gen)
+        }
+    }
+
+    private suspend fun loadDataSuspending(expectedGen: Long = loadGeneration.incrementAndGet()) {
         val state = _uiState.value
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                if (state.isLocalMode) {
-                    val snap = dataLoader.loadLocalSnapshot(getApplication())
-                    val aiRunning = ScreenAiProjectionService.isRunning || HisnAccessibilityService.isStandaloneAiActive
-                    val latestSnap = if (policyRepository.getCurrentPolicy().version > snap.policy.version) {
-                        snap.copy(policy = policyRepository.getCurrentPolicy())
-                    } else {
-                        snap
-                    }
-                    _uiState.update {
-                        val effectiveSnap = if (it.currentPolicy.version > latestSnap.policy.version) {
-                            latestSnap.copy(policy = it.currentPolicy)
-                        } else {
-                            latestSnap
-                        }
-                        RemoteAppManagerStateReducer.applySnapshot(it, effectiveSnap, aiRunning, aggregator)
-                            .copy(isLoading = false, isPolicyLoadFailed = false, errorMessage = null)
-                    }
+        try {
+            if (state.isLocalMode) {
+                val snap = dataLoader.loadLocalSnapshot(getApplication())
+                val aiRunning = ScreenAiProjectionService.isRunning || HisnAccessibilityService.isStandaloneAiActive
+                val latestSnap = if (policyRepository.getCurrentPolicy().version > snap.policy.version) {
+                    snap.copy(policy = policyRepository.getCurrentPolicy())
                 } else {
-                    when (val result = dataLoader.loadRemoteSnapshot(getApplication(), state.wardId)) {
-                        is RemoteSnapshotResult.PolicyLoadFailed -> {
-                            val err = getApplication<Application>().getString(R.string.toast_guardian_policy_save_failed)
-                            _uiState.update { it.copy(isLoading = false, isPolicyLoadFailed = true, errorMessage = err) }
-                            _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.toast_guardian_policy_save_failed, isLong = true))
+                    snap
+                }
+                if (expectedGen != loadGeneration.get()) return
+                _uiState.update {
+                    val effectiveSnap = if (it.currentPolicy.version > latestSnap.policy.version) {
+                        latestSnap.copy(policy = it.currentPolicy)
+                    } else {
+                        latestSnap
+                    }
+                    RemoteAppManagerStateReducer.applySnapshot(it, effectiveSnap, aiRunning, aggregator)
+                        .copy(isLoading = false, isPolicyLoadFailed = false, errorMessage = null)
+                }
+            } else {
+                when (val result = dataLoader.loadRemoteSnapshot(getApplication(), state.wardId)) {
+                    is RemoteSnapshotResult.PolicyLoadFailed -> {
+                        if (expectedGen != loadGeneration.get()) return
+                        val err = getApplication<Application>().getString(R.string.toast_guardian_policy_save_failed)
+                        _uiState.update { it.copy(isLoading = false, isPolicyLoadFailed = true, errorMessage = err) }
+                        _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.toast_guardian_policy_save_failed, isLong = true))
+                    }
+                    is RemoteSnapshotResult.Success -> {
+                        if (expectedGen != loadGeneration.get()) return
+                        val p = result.snapshot.policy
+                        val aiRunning = p.isScreenAiEnabledGlobally && p.wardHasAccessibilityService == true
+                        _uiState.update {
+                            RemoteAppManagerStateReducer.applySnapshot(it, result.snapshot, aiRunning, aggregator)
+                                .copy(isLoading = false, isPolicyLoadFailed = false, errorMessage = null)
                         }
-                        is RemoteSnapshotResult.Success -> {
-                            val p = result.snapshot.policy
-                            val aiRunning = p.isScreenAiEnabledGlobally && p.wardHasAccessibilityService == true
-                            _uiState.update {
-                                RemoteAppManagerStateReducer.applySnapshot(it, result.snapshot, aiRunning, aggregator)
-                                    .copy(isLoading = false, isPolicyLoadFailed = false, errorMessage = null)
-                            }
-                            attachInventoryListener(state.wardId)
-                        }
+                        attachInventoryListener(state.wardId)
                     }
                 }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.tag(TAG).e(e, "Failed loading app manager data")
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Timber.tag(TAG).e(e, "Failed loading app manager data")
+            if (expectedGen == loadGeneration.get()) {
                 _uiState.update { it.copy(isLoading = false, isPolicyLoadFailed = !it.isLocalMode, errorMessage = e.message) }
             }
         }
@@ -139,8 +152,29 @@ class RemoteAppManagerViewModel(
         }
     }
 
+    fun setMaxSessionMinutes(packageName: String, sessionMinutes: Int?) {
+        when (val result = RemoteAppManagerStateReducer.updateMaxSessionMinutes(_uiState.value, packageName, sessionMinutes, aggregator)) {
+            is DailyLimitUpdateOutcome.Applied -> _uiState.update { result.newState }
+            DailyLimitUpdateOutcome.LockedByGuardian -> viewModelScope.launch {
+                _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_timer_locked_by_guardian, isLong = true))
+            }
+            is DailyLimitUpdateOutcome.FloorViolated -> {
+                val msg = getApplication<Application>().getString(R.string.app_timer_monotonic_floor_violation, result.floorMinutes)
+                viewModelScope.launch { _events.send(RemoteAppManagerEvent.ShowToastString(msg, isLong = true)) }
+            }
+        }
+    }
+
     fun setAppSchedule(packageName: String, window: com.drmohammed.antiporn.core.model.AppScheduleWindow?) {
         when (val res = RemoteAppManagerStateReducer.updateAppSchedule(_uiState.value, packageName, window, aggregator)) {
+            is AppScheduleUpdateOutcome.Applied -> _uiState.update { res.newState }
+            AppScheduleUpdateOutcome.LockedByGuardian -> viewModelScope.launch { _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_schedule_locked_by_guardian, isLong = true)) }
+            AppScheduleUpdateOutcome.GuardianWindowProtected -> viewModelScope.launch { _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_schedule_guardian_protected_toast, isLong = true)) }
+        }
+    }
+
+    fun setAppScheduleWindows(packageName: String, windows: List<com.drmohammed.antiporn.core.model.AppScheduleWindow>) {
+        when (val res = RemoteAppManagerStateReducer.updateAppScheduleWindows(_uiState.value, packageName, windows, aggregator)) {
             is AppScheduleUpdateOutcome.Applied -> _uiState.update { res.newState }
             AppScheduleUpdateOutcome.LockedByGuardian -> viewModelScope.launch { _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_schedule_locked_by_guardian, isLong = true)) }
             AppScheduleUpdateOutcome.GuardianWindowProtected -> viewModelScope.launch { _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.app_schedule_guardian_protected_toast, isLong = true)) }
@@ -227,21 +261,23 @@ class RemoteAppManagerViewModel(
         }
         _uiState.update { it.copy(isRepairing = true, isLoading = true) }
         viewModelScope.launch(Dispatchers.IO) {
-            val context = getApplication<Application>()
-            try {
-                val count = dataLoader.repairStuckApps(context)
-                if (count > 0) {
-                    _events.send(RemoteAppManagerEvent.ShowToastString(context.getString(R.string.toast_repair_stuck_apps_success, count), isLong = true))
-                    loadData()
-                } else {
-                    _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.toast_no_stuck_apps))
+            mutationMutex.withLock {
+                val context = getApplication<Application>()
+                try {
+                    val count = dataLoader.repairStuckApps(context)
+                    if (count > 0) {
+                        _events.send(RemoteAppManagerEvent.ShowToastString(context.getString(R.string.toast_repair_stuck_apps_success, count), isLong = true))
+                        loadDataSuspending()
+                    } else {
+                        _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.toast_no_stuck_apps))
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Timber.tag(TAG).e(e, "Failed repairing stuck suspended apps")
+                    _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.toast_self_policy_save_failed))
+                } finally {
+                    _uiState.update { it.copy(isRepairing = false, isLoading = false) }
                 }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.tag(TAG).e(e, "Failed repairing stuck suspended apps")
-                _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.toast_self_policy_save_failed))
-            } finally {
-                _uiState.update { it.copy(isRepairing = false, isLoading = false) }
             }
         }
     }

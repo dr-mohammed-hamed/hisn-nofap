@@ -73,6 +73,16 @@ class AppTimerRepository(
         updatedEpochMs: Long
     ): AppDailyUsageEntity = dao.addUsedMillisAtomic(dateKey, packageName, deltaMillis, updatedEpochMs)
 
+    fun incrementLaunchAndSessionBlocking(
+        dateKey: String,
+        packageName: String,
+        sessionMillis: Long,
+        incrementLaunch: Boolean,
+        updatedEpochMs: Long
+    ) {
+        dao.incrementLaunchAndSessionBlocking(dateKey, packageName, sessionMillis, incrementLaunch, updatedEpochMs)
+    }
+
     fun markWarned5mBlocking(dateKey: String, packageName: String, nowEpochMs: Long) {
         dao.updateAlertFlagsBlocking(dateKey, packageName, warned5m = true, updatedEpochMs = nowEpochMs)
     }

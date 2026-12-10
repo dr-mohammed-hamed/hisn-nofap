@@ -231,6 +231,7 @@ class ManagedAppStateAggregator {
         return when {
             isFrozen247 || AppPolicyRegistry.isPermanentlyBlacklisted(pkg) -> ActiveFreezeReason.BLACKLIST_247
             FreezeLeaseStore.SHIELD_APP_TIMER in activeOwners -> ActiveFreezeReason.APP_TIMER
+            FreezeLeaseStore.SHIELD_SESSION_LIMIT in activeOwners -> ActiveFreezeReason.SESSION_LIMIT
             FreezeLeaseStore.SHIELD_APP_SCHEDULE in activeOwners -> ActiveFreezeReason.APP_SCHEDULE
             FreezeLeaseStore.SHIELD_WAQFA in activeOwners -> ActiveFreezeReason.WAQFA
             FreezeLeaseStore.SHIELD_PAGE_SHIELD in activeOwners -> ActiveFreezeReason.PAGE_SHIELD

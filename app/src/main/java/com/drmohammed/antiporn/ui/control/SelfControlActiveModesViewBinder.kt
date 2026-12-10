@@ -5,10 +5,13 @@ import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
+import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.LifecycleOwner
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.FragmentSelfControlBinding
+import com.drmohammed.antiporn.ui.control.gate.SelfControlLockChooserHelper
+import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
 import com.drmohammed.antiporn.ui.control.qr.QrScannerBottomSheet
 import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import com.drmohammed.antiporn.ui.home.HomeFortressesViewBinder
@@ -20,10 +23,12 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
  */
 internal class SelfControlActiveModesViewBinder(
     private val contextProvider: () -> Context?,
+    private val activityProvider: () -> FragmentActivity?,
     private val bindingProvider: () -> FragmentSelfControlBinding?,
     private val fragmentManager: FragmentManager,
     private val lifecycleOwner: LifecycleOwner,
     private val viewModel: SelfControlViewModel,
+    private val lockPrefs: SelfControlLockPrefs,
     private val onEmergencyQrBypassTriggered: () -> Unit
 ) {
     private var confirmDialog: AlertDialog? = null
@@ -65,26 +70,29 @@ internal class SelfControlActiveModesViewBinder(
         bindingProvider()?.let { b ->
             b.btnUnlockFortressSelfControl.setOnClickListener {
                 val ctx = contextProvider() ?: return@setOnClickListener
+                val activity = activityProvider() ?: return@setOnClickListener
                 if (unlockInFlight) return@setOnClickListener
-                val qrNow = SelfControlQrManager.getInstance(ctx.applicationContext).isQrLockEnabled()
-                if (qrNow) {
-                    launchQrScanner(TAG_UNLOCK_FORTRESS)
-                } else {
-                    val liveFortress = viewModel.uiState.value.activeModesSnapshot.activeFortress
-                    liveFortress?.takeIf { !it.isEmergency }?.let { session ->
-                        showDirectFortressConfirm(session.resolveDisplayName(ctx))
+                SelfControlLockChooserHelper.requestUnlockForMode(
+                    activity = activity,
+                    lockPrefs = lockPrefs,
+                    onQrRequired = { launchQrScanner(TAG_UNLOCK_FORTRESS) },
+                    onGranted = {
+                        val liveFortress = viewModel.uiState.value.activeModesSnapshot.activeFortress
+                        liveFortress?.takeIf { !it.isEmergency }?.let { session ->
+                            showDirectFortressConfirm(session.resolveDisplayName(ctx))
+                        }
                     }
-                }
+                )
             }
             b.btnUnlockCurfewSelfControl.setOnClickListener {
-                val ctx = contextProvider() ?: return@setOnClickListener
+                val activity = activityProvider() ?: return@setOnClickListener
                 if (unlockInFlight) return@setOnClickListener
-                val qrNow = SelfControlQrManager.getInstance(ctx.applicationContext).isQrLockEnabled()
-                if (qrNow) {
-                    launchQrScanner(TAG_UNLOCK_CURFEW)
-                } else {
-                    showDirectCurfewConfirm()
-                }
+                SelfControlLockChooserHelper.requestUnlockForMode(
+                    activity = activity,
+                    lockPrefs = lockPrefs,
+                    onQrRequired = { launchQrScanner(TAG_UNLOCK_CURFEW) },
+                    onGranted = { showDirectCurfewConfirm() }
+                )
             }
         }
     }
@@ -154,9 +162,9 @@ internal class SelfControlActiveModesViewBinder(
             .setMessage(R.string.self_control_unlock_curfew_confirm_msg)
             .setPositiveButton(R.string.self_control_btn_unlock_curfew_direct) { d, _ ->
                 d.dismiss()
-                unlockInFlight = true
+                setUnlockInFlight(true)
                 viewModel.unlockNightCurfewDirect { ok ->
-                    unlockInFlight = false
+                    setUnlockInFlight(false)
                     showUnlockFeedback(ok, R.string.toast_curfew_unlocked)
                 }
             }
@@ -175,15 +183,23 @@ internal class SelfControlActiveModesViewBinder(
             .setMessage(ctx.getString(R.string.self_control_unlock_fortress_confirm_msg, displayName))
             .setPositiveButton(R.string.self_control_btn_unlock_fortress_direct) { d, _ ->
                 d.dismiss()
-                unlockInFlight = true
+                setUnlockInFlight(true)
                 viewModel.unlockActiveFortressDirect { ok ->
-                    unlockInFlight = false
+                    setUnlockInFlight(false)
                     showUnlockFeedback(ok, R.string.toast_fortress_unlocked)
                 }
             }
             .setNegativeButton(R.string.dialog_btn_cancel, null)
             .setOnDismissListener { confirmDialog = null }
             .show()
+    }
+
+    private fun setUnlockInFlight(inFlight: Boolean) {
+        unlockInFlight = inFlight
+        bindingProvider()?.let { b ->
+            b.btnUnlockFortressSelfControl.isEnabled = !inFlight
+            b.btnUnlockCurfewSelfControl.isEnabled = !inFlight
+        }
     }
 
     private fun showUnlockFeedback(success: Boolean, successToastRes: Int) {

@@ -37,6 +37,7 @@ data class RemoteAppManagerUiState(
     val protectedApps: Set<String> = emptySet(),
     val lockNewInstallsUntilApproved: Boolean = false,
     val appTimersMinutes: Map<String, Int> = emptyMap(),
+    val maxSessionMinutes: Map<String, Int> = emptyMap(),
     val appSchedules: Map<String, List<com.drmohammed.antiporn.core.model.AppScheduleWindow>> = emptyMap(),
     val initialBlacklist: Set<String> = emptySet(),
     val initialCurfewWhitelist: Set<String> = emptySet(),
@@ -46,6 +47,7 @@ data class RemoteAppManagerUiState(
     val initialProtectedApps: Set<String> = emptySet(),
     val initialLockNewInstalls: Boolean = false,
     val initialAppTimersMinutes: Map<String, Int> = emptyMap(),
+    val initialMaxSessionMinutes: Map<String, Int> = emptyMap(),
     val initialAppSchedules: Map<String, List<com.drmohammed.antiporn.core.model.AppScheduleWindow>> = emptyMap(),
     val localActiveLeasesByPkg: Map<String, List<FreezeLeaseStore.FreezeLease>> = emptyMap(),
     val localTodayUsageMillisByPkg: Map<String, Long> = emptyMap(),
@@ -64,6 +66,7 @@ data class RemoteAppManagerUiState(
             protectedApps != initialProtectedApps ||
             lockNewInstallsUntilApproved != initialLockNewInstalls ||
             appTimersMinutes != initialAppTimersMinutes ||
+            maxSessionMinutes != initialMaxSessionMinutes ||
             appSchedules != initialAppSchedules
 
     val isSaveEnabled: Boolean

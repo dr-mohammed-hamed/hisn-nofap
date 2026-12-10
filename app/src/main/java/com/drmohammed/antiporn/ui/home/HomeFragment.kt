@@ -63,6 +63,7 @@ class HomeFragment : Fragment() {
 
     private var fortressesViewBinder: HomeFortressesViewBinder? = null
     private var protectionRenderer: HomeProtectionRenderer? = null
+    private var screenTimeViewBinder: HomeScreenTimeViewBinder? = null
 
     private var lastShieldClickTime = 0L
     private var lastEnforceClickTime = 0L
@@ -73,6 +74,7 @@ class HomeFragment : Fragment() {
     private var wasStopped = false
     private var a11yBannerJob: Job? = null
     private var a11yClickJob: Job? = null
+    private var lastBannerProtectionState: Any? = null
 
     private val vpnConsentLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -129,6 +131,7 @@ class HomeFragment : Fragment() {
             onExtendFortress = { onDone -> homeViewModel.extendActiveFortress(onDone) },
             onExtendCurfew = { onDone -> homeViewModel.extendActiveCurfew(onDone) }
         ).also { it.setupListeners() }
+        screenTimeViewBinder = HomeScreenTimeViewBinder { _binding }.also { it.setupClickListener() }
 
         setupFragmentResultListeners()
         setupListeners()
@@ -175,6 +178,7 @@ class HomeFragment : Fragment() {
         val forceRefresh = wasStopped
         wasStopped = false
         homeViewModel.refreshProtectionState(isEnforcing = false, force = forceRefresh)
+        homeViewModel.refreshScreenTimeSummary()
         homeViewModel.tickNap()
         updateSmartBanners()
     }
@@ -189,6 +193,9 @@ class HomeFragment : Fragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     homeViewModel.uiState.collect { state -> render(state) }
+                }
+                launch {
+                    homeViewModel.homeScreenTimeState.collect { screenTimeViewBinder?.render(it) }
                 }
                 launch {
                     notificationRepo.unreadCountFlow.collect { count ->
@@ -212,7 +219,10 @@ class HomeFragment : Fragment() {
         if (_binding == null) return
         protectionRenderer?.render(state.protectionState, state.isApplying)
         fortressesViewBinder?.render(state)
-        updateSmartBanners()
+        if (lastBannerProtectionState != state.protectionState) {
+            lastBannerProtectionState = state.protectionState
+            updateSmartBanners()
+        }
     }
 
     private fun setupListeners() {
@@ -476,10 +486,12 @@ class HomeFragment : Fragment() {
         a11yBannerJob = null
         a11yClickJob?.cancel()
         a11yClickJob = null
+        lastBannerProtectionState = null
         protectionRenderer?.cancel()
         protectionRenderer = null
         fortressesViewBinder?.dismiss()
         fortressesViewBinder = null
+        screenTimeViewBinder = null
         super.onDestroyView()
         _binding = null
     }

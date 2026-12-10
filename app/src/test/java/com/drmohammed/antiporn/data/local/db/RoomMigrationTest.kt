@@ -331,4 +331,30 @@ class RoomMigrationTest {
         assertTrue(allSql.contains("ALTER TABLE `waqfa_sessions` ADD COLUMN `paused_at_trusted_ms`"))
         assertTrue(allSql.contains("ALTER TABLE `waqfa_sessions` ADD COLUMN `is_extended`"))
     }
+
+    @Test
+    fun testMigration10To11VersionInvariantsAndSql() {
+        val migration = HisnRoomMigrations.MIGRATION_10_11
+        assertEquals("Migration start version must be 10", 10, migration.startVersion)
+        assertEquals("Migration end version must be 11", 11, migration.endVersion)
+
+        val executedSqlList = mutableListOf<String>()
+        val dummyDb = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            if (method.name == "execSQL" && args != null && args.isNotEmpty()) {
+                executedSqlList.add(args[0] as String)
+            }
+            null
+        } as SupportSQLiteDatabase
+
+        migration.migrate(dummyDb)
+
+        assertEquals(3, executedSqlList.size)
+        val allSql = executedSqlList.joinToString(separator = "\n")
+        assertTrue(allSql.contains("ALTER TABLE `app_daily_usage` ADD COLUMN `launch_count`"))
+        assertTrue(allSql.contains("ALTER TABLE `app_daily_usage` ADD COLUMN `longest_session_ms`"))
+        assertTrue(allSql.contains("CREATE TABLE IF NOT EXISTS `device_daily_metrics`"))
+    }
 }

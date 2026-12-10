@@ -137,6 +137,13 @@ class AntiPornApplication : Application(), Configuration.Provider {
         com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus.getInstance(this)
             .registerListener(com.drmohammed.antiporn.apptimer.engine.AppTimerSystemActions.foregroundListener)
 
+        // Sync active Self-Control gate with persisted multi-level lock mode
+        val lockPrefs = org.koin.core.context.GlobalContext.get().get<com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs>()
+        com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry.setActiveGate(lockPrefs.resolveActiveGate())
+
+        // Register zero-polling ACTION_USER_PRESENT unlock tracker
+        org.koin.core.context.GlobalContext.get().get<com.drmohammed.antiporn.analytics.engine.DeviceUnlockTracker>().register()
+
         // Synchronize Zero-Trust active foreground watcher state on startup
         ZeroTrustForegroundWatcher.syncWatcherState(this)
 

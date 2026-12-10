@@ -18,6 +18,7 @@ internal object AppOverviewFormatter {
     fun formatFreezeReason(context: Context, reason: ActiveFreezeReason?): String = when (reason) {
         ActiveFreezeReason.BLACKLIST_247 -> context.getString(R.string.app_status_frozen_247)
         ActiveFreezeReason.APP_TIMER -> context.getString(R.string.app_status_frozen_app_timer)
+        ActiveFreezeReason.SESSION_LIMIT -> context.getString(R.string.app_timer_notif_session_frozen_title)
         ActiveFreezeReason.APP_SCHEDULE -> context.getString(R.string.app_status_frozen_app_schedule)
         ActiveFreezeReason.WAQFA -> context.getString(R.string.app_status_frozen_waqfa)
         ActiveFreezeReason.PAGE_SHIELD -> context.getString(R.string.app_status_frozen_page_shield)
@@ -42,6 +43,7 @@ internal object AppOverviewFormatter {
         val labels = ownerIds.mapNotNull { owner ->
             when (owner) {
                 FreezeLeaseStore.SHIELD_APP_TIMER -> context.getString(R.string.feature_name_app_timer)
+                FreezeLeaseStore.SHIELD_SESSION_LIMIT -> context.getString(R.string.app_session_limit_section_label)
                 FreezeLeaseStore.SHIELD_APP_SCHEDULE -> context.getString(R.string.feature_name_app_schedule)
                 FreezeLeaseStore.SHIELD_WAQFA -> context.getString(R.string.app_badge_shield_waqfa)
                 FreezeLeaseStore.SHIELD_PAGE_SHIELD -> context.getString(R.string.feature_name_page_shield)

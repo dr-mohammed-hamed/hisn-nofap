@@ -8,6 +8,7 @@ import com.drmohammed.antiporn.apptimer.engine.AppTimerAlarmScheduler
 import com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator
 import com.drmohammed.antiporn.apptimer.time.AppTimerDateBoundaryHelper
 import com.drmohammed.antiporn.core.model.AppTimerConfig
+import com.drmohammed.antiporn.core.model.AppTimerGroup
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.testing.FakeTestApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -40,6 +41,7 @@ class AppTimerCoordinatorTest {
     private var isInteractiveUnlocked = true
     private var currentPolicy = DevicePolicyBundle.defaultPolicy()
     private val frozenPackages = mutableSetOf<String>()
+    private val sessionFrozenPackages = mutableListOf<Pair<String, Int>>()
     private val immunePackages = mutableSetOf("com.drmohammed.antiporn", "com.android.settings", "com.android.launcher3")
 
     private val scheduledMilestones = mutableListOf<Triple<String, String, Long>>() // pkg, milestone, delayMs
@@ -62,6 +64,7 @@ class AppTimerCoordinatorTest {
         nowElapsedMs = 10_000L
         isInteractiveUnlocked = true
         frozenPackages.clear()
+        sessionFrozenPackages.clear()
         scheduledMilestones.clear()
         milestoneCancelledCount = 0
         lastMidnightAlarmEpoch = null
@@ -95,6 +98,7 @@ class AppTimerCoordinatorTest {
             immunePackageChecker = { pkg -> pkg in immunePackages }
             appLabelProvider = { pkg -> "Label($pkg)" }
             freezeAcquireProvider = { pkg, _, _ -> frozenPackages.add(pkg); true }
+            sessionFreezeAcquireProvider = { pkg, _, cooldownMins -> sessionFrozenPackages.add(pkg to cooldownMins); true }
             freezeReleaseProvider = { pkg -> frozenPackages.remove(pkg); true }
             activeTimerFrozenQuery = { frozenPackages.toList() }
             notifyWarningProvider = { pkg, _, mins, _ -> warningAlerts.add(pkg to mins) }
@@ -346,6 +350,218 @@ class AppTimerCoordinatorTest {
         assertEquals(5_000L, repository.observeUsageMapForToday().first()[pkg]?.usedMillis)
     }
 
+    @Test
+    fun testGroupSharedQuotaFreezesAllGroupAppsWhenCombinedUsageReachesLimit() {
+        val ig = "com.instagram.android"
+        val tiktok = "com.zhiliaoapp.musically"
+        val group = AppTimerGroup(
+            id = "social",
+            name = "Social",
+            packages = setOf(ig, tiktok),
+            dailyLimitMinutes = 10,
+            isEnabled = true
+        )
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                appGroups = listOf(group),
+                customBlockMessage = "Back to focus!"
+            )
+        )
+
+        // Use Instagram for 6 minutes
+        coordinator.onForegroundChangedSync(ig)
+        nowEpochMs += 6 * 60_000L
+        nowElapsedMs += 6 * 60_000L
+        coordinator.onForegroundChangedSync("com.android.launcher3")
+        assertEquals(6 * 60_000L, dao.getUsageForPackageBlocking("2026-11-29", ig)?.usedMillis)
+        assertFalse(ig in frozenPackages)
+        assertFalse(tiktok in frozenPackages)
+
+        // Switch to TikTok for 4 minutes -> combined group usage = 10m -> freezes BOTH apps!
+        coordinator.onForegroundChangedSync(tiktok)
+        nowEpochMs += 4 * 60_000L
+        nowElapsedMs += 4 * 60_000L
+        coordinator.onAlarmMilestoneFired(tiktok, "2026-11-29", AppTimerAlarmScheduler.MILESTONE_EXHAUSTED)
+
+        assertTrue(ig in frozenPackages)
+        assertTrue(tiktok in frozenPackages)
+        assertTrue(navigatedHomeCount >= 1)
+    }
+
+    @Test
+    fun testContinuousSessionLimitAcquiresSessionCooldownLease() {
+        val ig = "com.instagram.android"
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                maxSessionMinutes = mapOf(ig to 5),
+                sessionCooldownMinutes = 10
+            )
+        )
+
+        coordinator.onForegroundChangedSync(ig)
+        nowEpochMs += 5 * 60_000L
+        nowElapsedMs += 5 * 60_000L
+        coordinator.onAlarmMilestoneFired(ig, "2026-11-29", AppTimerAlarmScheduler.MILESTONE_EXHAUSTED)
+
+        assertEquals(listOf(ig to 10), sessionFrozenPackages)
+        assertEquals(1, navigatedHomeCount)
+        assertEquals(5 * 60_000L, dao.getUsageForPackageBlocking("2026-11-29", ig)?.longestSessionMs)
+    }
+
+    @Test
+    fun testForegroundSwitchIncrementsLaunchCount() {
+        val ig = "com.instagram.android"
+        coordinator.onForegroundChangedSync(ig)
+        assertEquals(1, dao.getUsageForPackageBlocking("2026-11-29", ig)?.launchCount)
+
+        // Repeated same-app foreground event should not double-count launch
+        coordinator.onForegroundChangedSync(ig)
+        assertEquals(1, dao.getUsageForPackageBlocking("2026-11-29", ig)?.launchCount)
+
+        // Switching away and back increments launch count
+        coordinator.onForegroundChangedSync("com.google.android.youtube")
+        coordinator.onForegroundChangedSync(ig)
+        assertEquals(2, dao.getUsageForPackageBlocking("2026-11-29", ig)?.launchCount)
+    }
+
+    @Test
+    fun testPolicyUpdateDoesNotFreezeUnexhaustedOverlappingGroup() {
+        val pkg1 = "com.instagram.android"
+        val pkg2 = "com.zhiliaoapp.musically"
+        val pkg3 = "com.reddit.frontpage"
+        dao.upsertUsageBlocking(
+            AppDailyUsageEntity(
+                dateKey = "2026-11-29",
+                packageName = pkg1,
+                usedMillis = 10 * 60_000L,
+                lastUpdatedEpochMs = nowEpochMs
+            )
+        )
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                appGroups = listOf(
+                    AppTimerGroup(id = "g1", name = "Short", packages = setOf(pkg1, pkg2), dailyLimitMinutes = 10),
+                    AppTimerGroup(id = "g2", name = "Long", packages = setOf(pkg1, pkg3), dailyLimitMinutes = 60)
+                )
+            )
+        )
+
+        coordinator.onPolicyUpdatedSync(currentPolicy)
+
+        assertTrue(pkg1 in frozenPackages)
+        assertTrue(pkg2 in frozenPackages)
+        assertFalse(pkg3 in frozenPackages)
+    }
+
+    @Test
+    fun testLiveDeltaFlushedBeforeQuotaFreezePreventsImmediateUnfreeze() {
+        val ig = "com.instagram.android"
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                dailyLimitsMinutes = mapOf(ig to 5)
+            )
+        )
+
+        coordinator.onForegroundChangedSync(ig)
+        nowEpochMs += 5 * 60_000L
+        nowElapsedMs += 5 * 60_000L
+        // Trigger foreground evaluation directly while active session still holds liveDelta in memory
+        coordinator.onForegroundChangedSync(ig)
+
+        assertTrue(ig in frozenPackages)
+        assertEquals(5 * 60_000L, dao.getUsageForPackageBlocking("2026-11-29", ig)?.usedMillis)
+
+        // Subsequent policy sync must keep the app frozen
+        coordinator.onPolicyUpdatedSync(currentPolicy)
+        assertTrue(ig in frozenPackages)
+    }
+
+    @Test
+    fun testContinuousSessionLimitTriggersWhenMaxSessionExceedsCooldown() {
+        val ig = "com.instagram.android"
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                maxSessionMinutes = mapOf(ig to 15),
+                sessionCooldownMinutes = 10
+            )
+        )
+
+        coordinator.onForegroundChangedSync(ig)
+        // User stays continuously in the foreground for 15 minutes (>= 10m cooldown)
+        nowEpochMs += 15 * 60_000L
+        nowElapsedMs += 15 * 60_000L
+        coordinator.onAlarmMilestoneFired(ig, "2026-11-29", AppTimerAlarmScheduler.MILESTONE_EXHAUSTED)
+
+        assertTrue(
+            "Continuous session limit >= cooldown must freeze on MILESTONE_EXHAUSTED",
+            sessionFrozenPackages.any { it.first == ig }
+        )
+    }
+
+    @Test
+    fun testEarlyAlarmJitterReschedulesNextMilestoneInsteadOfDropping() {
+        val ig = "com.instagram.android"
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                dailyLimitsMinutes = mapOf(ig to 10),
+                warnAt5Minutes = false,
+                warnAt1Minute = false
+            )
+        )
+
+        coordinator.onForegroundChangedSync(ig)
+        val initialSchedules = scheduledMilestones.size
+        // Alarm fires 2s early due to AlarmManager jitter
+        nowEpochMs += 10 * 60_000L - 2_000L
+        nowElapsedMs += 10 * 60_000L - 2_000L
+        coordinator.onAlarmMilestoneFired(ig, "2026-11-29", AppTimerAlarmScheduler.MILESTONE_EXHAUSTED)
+
+        assertFalse("Should not freeze yet at 2s remaining", ig in frozenPackages)
+        assertTrue(
+            "Early jitter alarm must reschedule remaining delay instead of skipping",
+            scheduledMilestones.size > initialSchedules
+        )
+    }
+
+    @Test
+    fun testOverlappingGroupsGraceWindowFreezesTightestRemainingGroup() {
+        val shared = "com.instagram.android"
+        val otherA = "com.zhiliaoapp.musically"
+        val otherB = "com.reddit.frontpage"
+        // Group A: 20m limit, 0m used (20m remaining)
+        // Group B: 30m limit, 29m59.5s used on otherB (500ms remaining — within 1s grace window)
+        dao.upsertUsageBlocking(
+            AppDailyUsageEntity(
+                dateKey = "2026-11-29",
+                packageName = otherB,
+                usedMillis = 30 * 60_000L - 500L,
+                lastUpdatedEpochMs = nowEpochMs
+            )
+        )
+        currentPolicy = currentPolicy.copy(
+            appTimerConfig = AppTimerConfig(
+                isEnabled = true,
+                appGroups = listOf(
+                    AppTimerGroup(id = "gA", name = "SmallLimit", packages = setOf(shared, otherA), dailyLimitMinutes = 20),
+                    AppTimerGroup(id = "gB", name = "AlmostDone", packages = setOf(shared, otherB), dailyLimitMinutes = 30)
+                )
+            )
+        )
+
+        coordinator.onForegroundChangedSync(shared)
+        coordinator.onAlarmMilestoneFired(shared, "2026-11-29", AppTimerAlarmScheduler.MILESTONE_EXHAUSTED)
+
+        assertTrue(shared in frozenPackages)
+        assertTrue("Tightest-remaining group B member must be frozen", otherB in frozenPackages)
+        assertFalse("Unexhausted smaller-limit group A member must NOT be frozen", otherA in frozenPackages)
+    }
+
     private class FakeAppDailyUsageDao : AppDailyUsageDao {
         private val rows = linkedMapOf<Pair<String, String>, AppDailyUsageEntity>()
         private val flow = MutableStateFlow<List<AppDailyUsageEntity>>(emptyList())
@@ -355,6 +571,9 @@ class AppTimerCoordinatorTest {
 
         override fun getUsageForDateBlocking(dateKey: String): List<AppDailyUsageEntity> =
             rows.values.filter { it.dateKey == dateKey }
+
+        override suspend fun getUsageInRange(startDateKey: String, endDateKey: String): List<AppDailyUsageEntity> =
+            rows.values.filter { it.dateKey in startDateKey..endDateKey }.sortedBy { it.dateKey }
 
         override fun getUsageForPackageBlocking(dateKey: String, packageName: String): AppDailyUsageEntity? =
             rows[dateKey to packageName]

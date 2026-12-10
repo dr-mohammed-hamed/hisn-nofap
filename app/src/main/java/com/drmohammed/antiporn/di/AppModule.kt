@@ -61,6 +61,7 @@ val appModule = module {
     single { get<HisnRoomDatabase>().waqfaDao() }
     single { get<HisnRoomDatabase>().appDailyUsageDao() }
     single { get<HisnRoomDatabase>().assistantDao() }
+    single { get<HisnRoomDatabase>().deviceDailyMetricsDao() }
 
     // Repositories and Enterprise Managers
     single { com.drmohammed.antiporn.apptimer.data.AppTimerActiveSessionStore(androidContext()) }
@@ -127,11 +128,21 @@ val appModule = module {
     single { com.drmohammed.antiporn.assistant.data.remote.AssistantApiClient(androidContext()) }
     single { com.drmohammed.antiporn.assistant.domain.AssistantRepository(androidContext(), get(), get()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore(androidContext()) }
+    single { com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs(androidContext()) }
+    single {
+        com.drmohammed.antiporn.analytics.engine.DeviceUnlockTracker(
+            context = androidContext(),
+            deviceDailyMetricsDao = get(),
+            applicationScope = (androidContext() as? com.drmohammed.antiporn.AntiPornApplication)?.applicationScope
+                ?: kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+        )
+    }
+    single { com.drmohammed.antiporn.analytics.data.UsageAnalyticsRepository(androidContext(), get(), get(), get()) }
 
     // ViewModels
     viewModel { MainViewModel() }
-    viewModel { HomeViewModel(androidApplication(), get()) }
-    viewModel { SelfControlViewModel(androidApplication(), get(), get()) }
+    viewModel { HomeViewModel(androidApplication(), get(), get()) }
+    viewModel { SelfControlViewModel(androidApplication(), get(), get(), get()) }
     viewModel { WebFilterViewModel(androidApplication(), get(), get()) }
     viewModel { DnsPickerValidationViewModel() }
     viewModel { AccountabilityViewModel(androidApplication(), get(), get(), get(), get()) }
@@ -149,6 +160,8 @@ val appModule = module {
     viewModel { com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.assistant.ui.AssistantViewModel(androidApplication(), get()) }
+    viewModel { com.drmohammed.antiporn.analytics.ui.AppGroupsViewModel(androidApplication(), get(), get()) }
+    viewModel { com.drmohammed.antiporn.analytics.ui.ScreenTimeAnalyticsViewModel(androidApplication(), get(), get()) }
 
     // Background Workers
     worker { (workerParams: WorkerParameters) ->

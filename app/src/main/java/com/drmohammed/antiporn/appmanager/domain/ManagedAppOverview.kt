@@ -22,6 +22,7 @@ enum class ManagedAppFilter {
 enum class ActiveFreezeReason {
     BLACKLIST_247,
     APP_TIMER,
+    SESSION_LIMIT,
     APP_SCHEDULE,
     WAQFA,
     PAGE_SHIELD,
@@ -33,6 +34,7 @@ enum class ActiveFreezeReason {
     companion object {
         fun fromOwnerShieldId(ownerShieldId: String): ActiveFreezeReason? = when (ownerShieldId) {
             FreezeLeaseStore.SHIELD_APP_TIMER -> APP_TIMER
+            FreezeLeaseStore.SHIELD_SESSION_LIMIT -> SESSION_LIMIT
             FreezeLeaseStore.SHIELD_APP_SCHEDULE -> APP_SCHEDULE
             FreezeLeaseStore.SHIELD_WAQFA -> WAQFA
             FreezeLeaseStore.SHIELD_PAGE_SHIELD -> PAGE_SHIELD

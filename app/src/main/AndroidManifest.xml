@@ -317,6 +317,15 @@
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
         <activity
+            android:name=".analytics.ui.AppGroupsActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".analytics.ui.ScreenTimeAnalyticsActivity"
+            android:exported="false"
+            android:launchMode="singleTop" />
+        <activity
             android:name=".ui.control.curfew.CurfewSettingsActivity"
             android:exported="false"
             android:launchMode="singleTop"

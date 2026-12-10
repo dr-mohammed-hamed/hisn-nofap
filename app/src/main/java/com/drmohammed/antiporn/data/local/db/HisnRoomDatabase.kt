@@ -21,6 +21,8 @@ import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.data.local.db.entity.PendingApprovalEntity
 import com.drmohammed.antiporn.waqfa.data.WaqfaDao
 import com.drmohammed.antiporn.waqfa.data.WaqfaSessionEntity
+import com.drmohammed.antiporn.analytics.data.DeviceDailyMetricsDao
+import com.drmohammed.antiporn.analytics.data.DeviceDailyMetricsEntity
 import com.drmohammed.antiporn.apptimer.data.AppDailyUsageDao
 import com.drmohammed.antiporn.apptimer.data.AppDailyUsageEntity
 import com.drmohammed.antiporn.assistant.data.local.AssistantDao
@@ -37,13 +39,12 @@ import com.drmohammed.antiporn.assistant.data.local.AssistantSessionEntity
         DevicePolicyEntity::class, PartnerEntity::class, PendingApprovalEntity::class,
         DiagnosticEventEntity::class, InAppNotificationEntity::class, WaqfaSessionEntity::class,
         AppDailyUsageEntity::class, AssistantSessionEntity::class, AssistantMessageEntity::class,
-        AssistantMemoryNoteEntity::class
+        AssistantMemoryNoteEntity::class, DeviceDailyMetricsEntity::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = true
 )
 abstract class HisnRoomDatabase : RoomDatabase() {
-
     abstract fun devicePolicyDao(): DevicePolicyDao
     abstract fun partnerDao(): PartnerDao
     abstract fun pendingApprovalDao(): PendingApprovalDao
@@ -52,6 +53,7 @@ abstract class HisnRoomDatabase : RoomDatabase() {
     abstract fun waqfaDao(): WaqfaDao
     abstract fun appDailyUsageDao(): AppDailyUsageDao
     abstract fun assistantDao(): AssistantDao
+    abstract fun deviceDailyMetricsDao(): DeviceDailyMetricsDao
 
     companion object {
         const val DATABASE_NAME = "antiporn_guard.db"
@@ -369,7 +371,11 @@ abstract class HisnRoomDatabase : RoomDatabase() {
             // Long-running usage/aggregation queries are still confined to background dispatchers.
             .allowMainThreadQueries()
             .fallbackToDestructiveMigrationOnDowngrade(true)
-            .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_3_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, HisnRoomMigrations.MIGRATION_8_9, HisnRoomMigrations.MIGRATION_9_10)
+            .addMigrations(
+                MIGRATION_3_4, MIGRATION_4_5, MIGRATION_3_5, MIGRATION_5_6, MIGRATION_6_7,
+                MIGRATION_7_8, HisnRoomMigrations.MIGRATION_8_9, HisnRoomMigrations.MIGRATION_9_10,
+                HisnRoomMigrations.MIGRATION_10_11
+            )
             .fallbackToDestructiveMigrationFrom(true, 1, 2)
             .addCallback(object : Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {

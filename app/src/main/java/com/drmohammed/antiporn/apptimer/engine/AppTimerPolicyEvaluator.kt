@@ -33,6 +33,8 @@ internal object AppTimerPolicyEvaluator {
         immunePackageChecker: (String) -> Boolean,
         activeTimerFrozenQuery: () -> List<String>,
         freezeReleaseProvider: (String) -> Boolean,
+        activeSessionFrozenQuery: () -> List<String> = { emptyList() },
+        sessionFreezeReleaseProvider: (String) -> Boolean = { true },
         cancelMilestoneAlarm: () -> Unit,
         freezeAtQuota: (String, Int) -> Unit,
         evaluateOrStartSession: (String, Int, Boolean, Boolean) -> Unit
@@ -42,8 +44,42 @@ internal object AppTimerPolicyEvaluator {
         for (frozenPkg in activeTimerFrozenQuery()) {
             val newLimitMins = config.limitMinutesFor(frozenPkg)
             val usedMs = repository.getUsageForPackageBlocking(dayKey, frozenPkg)?.usedMillis ?: 0L
-            if (newLimitMins == null || (newLimitMins * 60_000L > usedMs)) {
+            val perAppOk = !config.isEnabled || newLimitMins == null || (newLimitMins * 60_000L > usedMs)
+            val groupExhausted = config.isEnabled && AppTimerGroupMath.isGroupExhaustedForPackage(
+                repository, sessionStore, config, frozenPkg, dayKey, nowElapsed
+            )
+            if (perAppOk && !groupExhausted) {
                 freezeReleaseProvider(frozenPkg)
+                val groupRemMs = if (config.isEnabled) {
+                    AppTimerGroupMath.evaluateGroupQuotas(
+                        repository, sessionStore, config, frozenPkg, dayKey, nowElapsed
+                    ).tightestRemainingMs
+                } else {
+                    Long.MAX_VALUE
+                }
+                val perAppRemMs = if (config.isEnabled && newLimitMins != null) {
+                    (newLimitMins * 60_000L) - usedMs
+                } else {
+                    Long.MAX_VALUE
+                }
+                val effectiveRemMs = minOf(perAppRemMs, groupRemMs)
+                val record = repository.getUsageForPackageBlocking(dayKey, frozenPkg)
+                if (record != null && (record.warned5m || record.warned1m || record.limitFrozenNotified)) {
+                    repository.resetAlertFlagsBlocking(
+                        dateKey = dayKey,
+                        packageName = frozenPkg,
+                        clearWarn5m = effectiveRemMs > 5 * 60_000L,
+                        clearWarn1m = effectiveRemMs > 60_000L,
+                        clearFrozen = true,
+                        nowEpochMs = nowEpoch
+                    )
+                }
+            }
+        }
+
+        for (sessionFrozenPkg in activeSessionFrozenQuery()) {
+            if (!config.isEnabled || config.maxSessionMinutesFor(sessionFrozenPkg) == null) {
+                sessionFreezeReleaseProvider(sessionFrozenPkg)
             }
         }
 
@@ -55,10 +91,10 @@ internal object AppTimerPolicyEvaluator {
             return
         }
 
-        // #07: Close active session if its package is no longer limited or became immune.
+        // #07: Close active session if its package is no longer tracked or became immune.
+        val trackedSet = config.trackedPackages()
         sessionStore.getActiveSession()?.let { active ->
-            val activeLimit = config.limitMinutesFor(active.packageName)
-            if (activeLimit == null || activeLimit <= 0 || immunePackageChecker(active.packageName)) {
+            if (active.packageName !in trackedSet || immunePackageChecker(active.packageName)) {
                 cancelMilestoneAlarm()
                 AppTimerSessionFlusher.flushDelta(repository, sessionStore, active, nowEpoch, nowElapsed, keepSessionOpen = false)
             }
@@ -96,20 +132,29 @@ internal object AppTimerPolicyEvaluator {
             }
         }
 
+        // Re-evaluate active foreground session when tracked solely via appGroups or maxSessionMinutes
+        val remainingActive = sessionStore.getActiveSession()
+        if (remainingActive != null &&
+            remainingActive.dayKey == dayKey &&
+            remainingActive.packageName in trackedSet &&
+            !config.dailyLimitsMinutes.containsKey(remainingActive.packageName) &&
+            !immunePackageChecker(remainingActive.packageName)
+        ) {
+            evaluateOrStartSession(remainingActive.packageName, 0, config.warnAt5Minutes, config.warnAt1Minute)
+        }
+
         // #07: Start tracking immediately if no session is active and current foreground/visible app is now limited.
         if (sessionStore.getActiveSession() == null && isInteractiveUnlocked) {
             val trackedPkg = resolveTrackedPackage(
                 lastObservedForeground.orEmpty(),
                 lastObservedVisible,
-                config.dailyLimitsMinutes.keys,
+                trackedSet,
                 immunePackageChecker
             ) ?: return
-            val limitMins = config.limitMinutesFor(trackedPkg) ?: return
-            if (limitMins > 0) {
-                val usedMs = repository.getUsageForPackageBlocking(dayKey, trackedPkg)?.usedMillis ?: 0L
-                if (usedMs < limitMins * 60_000L) {
-                    evaluateOrStartSession(trackedPkg, limitMins, config.warnAt5Minutes, config.warnAt1Minute)
-                }
+            val limitMins = config.limitMinutesFor(trackedPkg) ?: 0
+            val usedMs = repository.getUsageForPackageBlocking(dayKey, trackedPkg)?.usedMillis ?: 0L
+            if (limitMins <= 0 || usedMs < limitMins * 60_000L) {
+                evaluateOrStartSession(trackedPkg, limitMins, config.warnAt5Minutes, config.warnAt1Minute)
             }
         }
     }
@@ -120,74 +165,33 @@ internal object AppTimerPolicyEvaluator {
         policy: DevicePolicyBundle,
         dayKey: String,
         nowEpoch: Long,
+        nowElapsed: Long,
         gapSyncProvider: (Set<String>, Long, Long, String?) -> Set<String>,
-        freezeAtQuota: (String, Int) -> Unit
+        freezeAtQuota: (String, Int) -> Unit,
+        freezeGroupAtQuota: (com.drmohammed.antiporn.core.model.AppTimerGroup) -> Unit = {}
     ) {
         val droppedAt = sessionStore.getAccessibilityDroppedAtEpochMs()
         if (droppedAt <= 0L) return
-        val limitedKeys = policy.appTimerConfig.dailyLimitsMinutes.keys
+        val limitedKeys = policy.appTimerConfig.trackedPackages()
         if (limitedKeys.isNotEmpty() && policy.appTimerConfig.isEnabled) {
             val touched = gapSyncProvider(limitedKeys, droppedAt, nowEpoch, null)
+            val frozenGroups = mutableSetOf<String>()
             for (pkg in touched) {
-                val limitMins = policy.appTimerConfig.limitMinutesFor(pkg) ?: continue
-                if ((repository.getUsageForPackageBlocking(dayKey, pkg)?.usedMillis ?: 0L) >= limitMins * 60_000L) {
+                val limitMins = policy.appTimerConfig.limitMinutesFor(pkg)
+                if (limitMins != null &&
+                    (repository.getUsageForPackageBlocking(dayKey, pkg)?.usedMillis ?: 0L) >= limitMins * 60_000L
+                ) {
                     freezeAtQuota(pkg, limitMins)
+                }
+                val exhaustedGroup = AppTimerGroupMath.evaluateGroupQuotas(
+                    repository, sessionStore, policy.appTimerConfig, pkg, dayKey, nowElapsed
+                ).exhaustedGroup
+                if (exhaustedGroup != null && frozenGroups.add(exhaustedGroup.id)) {
+                    freezeGroupAtQuota(exhaustedGroup)
                 }
             }
         }
         sessionStore.setAccessibilityDroppedAtEpochMsSync(0L)
-    }
-
-    fun handleAlarmMilestone(
-        appContext: android.content.Context,
-        repository: AppTimerRepository,
-        sessionStore: AppTimerActiveSessionStore,
-        policy: DevicePolicyBundle,
-        packageName: String,
-        dayKey: String,
-        milestone: String,
-        nowEpoch: Long,
-        nowElapsed: Long,
-        isInteractiveUnlocked: Boolean,
-        appLabelProvider: (String) -> String,
-        notifyWarningProvider: (String, String, Int, String) -> Unit,
-        cancelMilestoneAlarm: () -> Unit,
-        freezeAtQuota: (String, Int) -> Unit
-    ): Boolean {
-        val active = sessionStore.getActiveSession() ?: return false
-        if (active.packageName != packageName || active.dayKey != dayKey) return false
-
-        val limitMins = policy.appTimerConfig.limitMinutesFor(packageName)
-        if (limitMins == null || !isInteractiveUnlocked) {
-            cancelMilestoneAlarm()
-            AppTimerSessionFlusher.flushDelta(repository, sessionStore, active, nowEpoch, nowElapsed, keepSessionOpen = false)
-            return false
-        }
-
-        val usedMs = AppTimerSessionFlusher.flushDelta(repository, sessionStore, active, nowEpoch, nowElapsed, keepSessionOpen = true)
-        val remainingMs = (limitMins * 60_000L) - usedMs
-        if (remainingMs <= 0L || (milestone == AppTimerAlarmScheduler.MILESTONE_EXHAUSTED && remainingMs <= 1_000L)) {
-            freezeAtQuota(packageName, limitMins)
-            return false
-        }
-
-        val record = repository.getUsageForPackageBlocking(dayKey, packageName)
-        val appName = appLabelProvider(packageName)
-        if (policy.appTimerConfig.warnAt5Minutes && remainingMs in 60_001L..305_000L && record?.warned5m != true) {
-            repository.markWarned5mBlocking(dayKey, packageName, nowEpoch)
-            notifyWarningProvider(packageName, appName, 5, dayKey)
-        } else if (policy.appTimerConfig.warnAt1Minute && remainingMs <= 65_000L && record?.warned1m != true) {
-            repository.markWarned1mBlocking(dayKey, packageName, nowEpoch)
-            notifyWarningProvider(packageName, appName, 1, dayKey)
-        }
-
-        val refreshed = repository.getUsageForPackageBlocking(dayKey, packageName)
-        val (nextMilestone, delay) = AppTimerSessionFlusher.selectNextMilestone(
-            remainingMs, policy.appTimerConfig.warnAt5Minutes, policy.appTimerConfig.warnAt1Minute,
-            refreshed?.warned5m == true, refreshed?.warned1m == true
-        )
-        AppTimerAlarmScheduler.scheduleMilestoneAfterDelay(appContext, packageName, dayKey, nextMilestone, delay)
-        return true
     }
 
     data class MilestoneSignature(
@@ -198,60 +202,10 @@ internal object AppTimerPolicyEvaluator {
         val warn1m: Boolean,
         val warned5m: Boolean,
         val warned1m: Boolean,
-        val bootCount: Int
+        val bootCount: Int,
+        val groupLimitMins: Int = 0,
+        val maxSessionMins: Int = 0,
+        val sessionCooldownMins: Int = 0,
+        val groupConfigHash: Int = 0
     )
-
-    fun evaluateOrStartSession(
-        appContext: android.content.Context,
-        repository: AppTimerRepository,
-        sessionStore: AppTimerActiveSessionStore,
-        packageName: String,
-        limitMins: Int,
-        warn5m: Boolean,
-        warn1m: Boolean,
-        dayKey: String,
-        nowEpoch: Long,
-        nowElapsed: Long,
-        currentSignature: MilestoneSignature?,
-        freezeAtQuota: () -> Unit
-    ): MilestoneSignature? {
-        val existing = repository.getUsageForPackageBlocking(dayKey, packageName)
-        val active = sessionStore.getActiveSession()
-        val curBoot = sessionStore.resolveCurrentBootCount()
-        val sameBoot = active != null && (active.bootCount == -1 || curBoot == -1 || active.bootCount == curBoot)
-        val sameActiveSession = active?.takeIf {
-            it.packageName == packageName && it.dayKey == dayKey && sameBoot
-        }
-        val isSameActive = sameActiveSession != null
-
-        val liveDelta = if (sameActiveSession != null) {
-            (nowElapsed - sameActiveSession.startElapsedMs).coerceAtLeast(0L)
-        } else {
-            0L
-        }
-        val remainingMs = (limitMins * 60_000L) - ((existing?.usedMillis ?: 0L) + liveDelta)
-        if (remainingMs <= 0L) {
-            freezeAtQuota()
-            return null
-        }
-
-        val currentSession = sameActiveSession ?: AppTimerActiveSessionStore.ActiveTimerSession(
-            packageName, dayKey, nowElapsed, nowEpoch, curBoot
-        ).also { sessionStore.saveActiveSessionSync(it) }
-
-        val warned5m = existing?.warned5m == true
-        val warned1m = existing?.warned1m == true
-        val signature = MilestoneSignature(
-            packageName, dayKey, limitMins, warn5m, warn1m, warned5m, warned1m, currentSession.bootCount
-        )
-        if (isSameActive && currentSignature == signature) {
-            return signature
-        }
-
-        val (milestone, delay) = AppTimerSessionFlusher.selectNextMilestone(
-            remainingMs, warn5m, warn1m, warned5m, warned1m
-        )
-        AppTimerAlarmScheduler.scheduleMilestoneAfterDelay(appContext, packageName, dayKey, milestone, delay)
-        return signature
-    }
 }

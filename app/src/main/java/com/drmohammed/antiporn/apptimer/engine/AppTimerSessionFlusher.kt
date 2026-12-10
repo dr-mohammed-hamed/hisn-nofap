@@ -56,7 +56,7 @@ internal object AppTimerSessionFlusher {
         if (rebooted) {
             AppTimerAlarmScheduler.cancelMilestoneAlarm(context)
             sessionStore.clearActiveSessionSync()
-            gapSyncer(policy.appTimerConfig.dailyLimitsMinutes.keys, active.startEpochMs, nowEpoch, active.packageName)
+            gapSyncer(policy.appTimerConfig.trackedPackages(), active.startEpochMs, nowEpoch, active.packageName)
         }
     }
 

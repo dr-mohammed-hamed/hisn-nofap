@@ -256,6 +256,42 @@ class PageShieldUnitTest {
         assertFalse(denied)
     }
 
+    @Test
+    fun testInstagramAndTikTokRegisteredInPageShieldRegistry() {
+        val igApp = PageShieldRegistry.findApp(PageShieldRegistry.PACKAGE_INSTAGRAM)
+        assertNotNull(igApp)
+        assertEquals(2, igApp?.pages?.size)
+        assertNotNull(
+            PageShieldRegistry.findPage(
+                PageShieldRegistry.PACKAGE_INSTAGRAM,
+                PageShieldRegistry.PAGE_INSTAGRAM_REELS
+            )
+        )
+        assertNotNull(
+            PageShieldRegistry.findPage(
+                PageShieldRegistry.PACKAGE_INSTAGRAM,
+                PageShieldRegistry.PAGE_INSTAGRAM_EXPLORE
+            )
+        )
+
+        val tiktokApp = PageShieldRegistry.findApp(PageShieldRegistry.PACKAGE_TIKTOK)
+        assertNotNull(tiktokApp)
+        assertEquals(2, tiktokApp?.pages?.size)
+        assertNotNull(
+            PageShieldRegistry.findPage(
+                PageShieldRegistry.PACKAGE_TIKTOK,
+                PageShieldRegistry.PAGE_TIKTOK_FOR_YOU
+            )
+        )
+        assertNotNull(
+            PageShieldRegistry.findPage(
+                PageShieldRegistry.PACKAGE_TIKTOK,
+                PageShieldRegistry.PAGE_TIKTOK_LIVE
+            )
+        )
+        assertEquals(4, PageShieldRegistry.registeredApps.size)
+    }
+
     private fun fakeService(): AccessibilityService {
         return object : AccessibilityService() {
             override fun onAccessibilityEvent(event: AccessibilityEvent?) {}

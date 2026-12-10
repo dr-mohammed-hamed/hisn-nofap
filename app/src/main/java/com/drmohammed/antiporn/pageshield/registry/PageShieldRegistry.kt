@@ -34,13 +34,23 @@ object PageShieldRegistry {
     const val PACKAGE_FACEBOOK = "com.facebook.katana"
     const val PAGE_FACEBOOK_REELS = "facebook_reels"
 
+    const val PACKAGE_INSTAGRAM = "com.instagram.android"
+    const val PAGE_INSTAGRAM_REELS = "instagram_reels"
+    const val PAGE_INSTAGRAM_EXPLORE = "instagram_explore"
+
+    const val PACKAGE_TIKTOK = "com.zhiliaoapp.musically"
+    const val PAGE_TIKTOK_FOR_YOU = "tiktok_for_you"
+    const val PAGE_TIKTOK_LIVE = "tiktok_live"
+
     /**
      * قائمة التطبيقات المعرفة برمجياً في السجل.
      */
     val registeredApps: List<ProtectedAppDefinition> by lazy {
         listOf(
             createYouTubeDefinition(),
-            createFacebookDefinition()
+            createFacebookDefinition(),
+            createInstagramDefinition(),
+            createTikTokDefinition()
         )
     }
 
@@ -157,6 +167,110 @@ object PageShieldRegistry {
             appNameResId = R.string.page_shield_app_facebook,
             appIconResId = R.drawable.ic_shield_page,
             pages = listOf(reelsPage)
+        )
+    }
+
+    private fun createInstagramDefinition(): ProtectedAppDefinition {
+        val reelsViewId = ViewIdResourceStrategy(
+            viewIdResourceNames = listOf(
+                "com.instagram.android:id/clips_viewer_view_pager",
+                "com.instagram.android:id/clips_video_container",
+                "com.instagram.android:id/reels_viewer_container"
+            ),
+            minHeightRatio = 0.60f,
+            minWidthRatio = 0.80f,
+            requireVisibleToUser = true
+        )
+        val reelsSemantics = SemanticsAndTreeStrategy(
+            targetKeywords = setOf("Reels", "ريلز"),
+            targetContentDescriptions = setOf("Reels", "ريلز", "Clips"),
+            excludedKeywords = setOf("Search", "بحث", "Message", "رسالة", "Direct"),
+            requireSelected = true,
+            maxDepth = 8
+        )
+        val reelsPage = ProtectedPageDefinition(
+            pageId = PAGE_INSTAGRAM_REELS,
+            titleResId = R.string.page_shield_ig_reels_title,
+            descriptionResId = R.string.page_shield_ig_reels_desc,
+            detectorStrategy = CompositePageStrategy(reelsViewId, reelsSemantics, StrategyOperator.ANY)
+        )
+
+        val exploreViewId = ViewIdResourceStrategy(
+            viewIdResourceNames = listOf(
+                "com.instagram.android:id/explore_grid_view",
+                "com.instagram.android:id/discovery_grid_recycler_view"
+            ),
+            minHeightRatio = 0.50f,
+            minWidthRatio = 0.80f,
+            requireVisibleToUser = true
+        )
+        val exploreSemantics = SemanticsAndTreeStrategy(
+            targetContentDescriptions = setOf("Search and explore", "Explore", "استكشاف", "البحث والاستكشاف"),
+            excludedKeywords = setOf("Direct", "الرسائل", "Profile", "الملف الشخصي"),
+            requireSelected = true,
+            maxDepth = 8
+        )
+        val explorePage = ProtectedPageDefinition(
+            pageId = PAGE_INSTAGRAM_EXPLORE,
+            titleResId = R.string.page_shield_ig_explore_title,
+            descriptionResId = R.string.page_shield_ig_explore_desc,
+            detectorStrategy = CompositePageStrategy(exploreViewId, exploreSemantics, StrategyOperator.ANY)
+        )
+
+        return ProtectedAppDefinition(
+            packageName = PACKAGE_INSTAGRAM,
+            appNameResId = R.string.page_shield_app_instagram,
+            appIconResId = R.drawable.ic_shield_page,
+            pages = listOf(reelsPage, explorePage)
+        )
+    }
+
+    private fun createTikTokDefinition(): ProtectedAppDefinition {
+        val fypViewId = ViewIdResourceStrategy(
+            viewIdResourceNames = listOf(
+                "com.zhiliaoapp.musically:id/viewpager",
+                "com.zhiliaoapp.musically:id/feed_viewpager"
+            ),
+            minHeightRatio = 0.65f,
+            minWidthRatio = 0.85f,
+            requireVisibleToUser = true
+        )
+        val fypSemantics = SemanticsAndTreeStrategy(
+            targetKeywords = setOf("For You", "لك"),
+            targetContentDescriptions = setOf("For You", "لك", "Home", "الرئيسية"),
+            excludedKeywords = setOf("Inbox", "صندوق الوارد", "Profile", "الملف الشخصي"),
+            requireSelected = true,
+            maxDepth = 8
+        )
+        val fypPage = ProtectedPageDefinition(
+            pageId = PAGE_TIKTOK_FOR_YOU,
+            titleResId = R.string.page_shield_tiktok_fyp_title,
+            descriptionResId = R.string.page_shield_tiktok_fyp_desc,
+            detectorStrategy = CompositePageStrategy(fypViewId, fypSemantics, StrategyOperator.ANY)
+        )
+
+        val liveActivity = ActivityClassStrategy(
+            targetClassNames = setOf("LivePlayActivity", "LivePlayEnigmaActivity")
+        )
+        val liveSemantics = SemanticsAndTreeStrategy(
+            targetKeywords = setOf("LIVE", "بث مباشر"),
+            targetContentDescriptions = setOf("LIVE", "بث مباشر"),
+            excludedKeywords = setOf("Search", "بحث"),
+            requireSelected = true,
+            maxDepth = 8
+        )
+        val livePage = ProtectedPageDefinition(
+            pageId = PAGE_TIKTOK_LIVE,
+            titleResId = R.string.page_shield_tiktok_live_title,
+            descriptionResId = R.string.page_shield_tiktok_live_desc,
+            detectorStrategy = CompositePageStrategy(liveActivity, liveSemantics, StrategyOperator.ANY)
+        )
+
+        return ProtectedAppDefinition(
+            packageName = PACKAGE_TIKTOK,
+            appNameResId = R.string.page_shield_app_tiktok,
+            appIconResId = R.drawable.ic_shield_page,
+            pages = listOf(fypPage, livePage)
         )
     }
 }

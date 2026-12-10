@@ -40,12 +40,17 @@ import timber.log.Timber
  */
 class HomeViewModel(
     application: Application,
-    private val policyRepository: PolicyRepository = PolicyRepository.getInstance(application)
+    private val policyRepository: PolicyRepository = PolicyRepository.getInstance(application),
+    private val usageAnalyticsRepository: com.drmohammed.antiporn.analytics.data.UsageAnalyticsRepository? = null
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
+
+    private val _homeScreenTimeState = MutableStateFlow(HomeScreenTimeUiState())
+    val homeScreenTimeState: StateFlow<HomeScreenTimeUiState> = _homeScreenTimeState.asStateFlow()
     private var napTickerJob: Job? = null
+    private var screenTimeJob: Job? = null
 
     private val refreshLock = Any()
     private var refreshJob: Job? = null
@@ -375,6 +380,25 @@ class HomeViewModel(
                     stopNapTicker()
                 }
                 onComplete?.invoke(success)
+            }
+        }
+    }
+
+    fun refreshScreenTimeSummary() {
+        val repo = usageAnalyticsRepository ?: return
+        screenTimeJob?.cancel()
+        screenTimeJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val data = repo.loadDashboard()
+                _homeScreenTimeState.value = HomeScreenTimeUiState(
+                    todayTotalMillis = data.todayTotalMillis,
+                    deltaPercentVsYesterday = data.deltaPercentVsYesterday,
+                    todayUnlockCount = data.todayUnlockCount,
+                    isLoaded = true
+                )
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).w(e, "Failed refreshing Home screen time summary")
             }
         }
     }

@@ -114,7 +114,8 @@ class WordShieldSettingsActivity : AppCompatActivity() {
     }
 
     private fun isLocalAccessPermitted(): Boolean =
-        SelfControlAccessGateRegistry.isSelfControlPermitted(this) &&
+        SelfControlAccessGateRegistry.getActiveGate().canAccess(this) &&
+            SelfControlAccessGateRegistry.isSelfControlPermitted(this) &&
             SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.WORD_SHIELD)
 
     private fun applyWindowInsets() {

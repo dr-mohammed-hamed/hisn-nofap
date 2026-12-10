@@ -31,7 +31,10 @@ import timber.log.Timber
 class SelfControlViewModel(
     application: Application,
     private val policyRepository: PolicyRepository = PolicyRepository.getInstance(application),
-    private val approvalRepository: ApprovalRepository = ApprovalRepository.getInstance(application)
+    private val approvalRepository: ApprovalRepository = ApprovalRepository.getInstance(application),
+    private val lockPrefs: com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs =
+        org.koin.core.context.GlobalContext.getOrNull()?.get()
+            ?: com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs(application)
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(
@@ -43,6 +46,7 @@ class SelfControlViewModel(
     val uiState: StateFlow<SelfControlUiState> = _uiState.asStateFlow()
 
     init {
+        SelfControlAccessGateRegistry.setActiveGate(lockPrefs.resolveActiveGate())
         checkGateAndRefresh()
         observePolicyFlow()
         observeActiveFortressFlow()
@@ -52,8 +56,7 @@ class SelfControlViewModel(
         viewModelScope.launch {
             policyRepository.currentPolicyFlow.collect { freshPolicy ->
                 val app = getApplication<Application>()
-                val gate = SelfControlAccessGateRegistry.getActiveGate()
-                val isLocked = !gate.canAccess(app)
+                val isLocked = !SelfControlAccessGateRegistry.isSelfControlPermitted(app)
 
                 _uiState.update { current ->
                     val newInitial = current.initialSnapshot ?: freshPolicy
@@ -94,8 +97,7 @@ class SelfControlViewModel(
 
     fun checkGateAndRefresh() {
         val app = getApplication<Application>()
-        val gate = SelfControlAccessGateRegistry.getActiveGate()
-        val isLocked = !gate.canAccess(app)
+        val isLocked = !SelfControlAccessGateRegistry.isSelfControlPermitted(app)
 
         _uiState.update { it.copy(isLocked = isLocked) }
 

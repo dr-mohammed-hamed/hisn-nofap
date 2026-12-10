@@ -18,17 +18,22 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.analytics.ui.ScreenTimeAnalyticsActivity
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
+import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.FragmentSelfControlBinding
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
 import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
-import com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsActivity
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.curfew.CurfewSettingsActivity
+import com.drmohammed.antiporn.ui.control.gate.OpenAccessGate
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
+import com.drmohammed.antiporn.ui.control.gate.SelfControlLockChooserHelper
+import com.drmohammed.antiporn.ui.control.gate.SelfControlLockMode
+import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.other.OtherSettingsActivity
 import com.drmohammed.antiporn.ui.control.qr.QrExportDialog
@@ -36,16 +41,18 @@ import com.drmohammed.antiporn.ui.control.qr.QrScannerBottomSheet
 import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import com.drmohammed.antiporn.ui.control.web.WebFilterSettingsActivity
 import com.drmohammed.antiporn.waqfa.ui.settings.WaqfaSettingsActivity
+import com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 /**
- * Self-Control Hub Fragment providing QR-gated access to protection sub-screens
- * and active Fortress / Night Curfew unlock controls.
+ * Self-Control Hub Fragment providing multi-level gated access (Typing Challenge, PIN, QR)
+ * to protection sub-screens and active Fortress / Night Curfew unlock controls.
  */
 class SelfControlFragment : Fragment() {
 
@@ -53,9 +60,10 @@ class SelfControlFragment : Fragment() {
     private val binding get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
 
     private val selfControlViewModel: SelfControlViewModel by viewModel()
+    private val lockPrefs: SelfControlLockPrefs by inject()
     private var approvalsViewBinder: SelfControlApprovalsViewBinder? = null
     private var activeModesViewBinder: SelfControlActiveModesViewBinder? = null
-    private var isQrPolicyLoading = false
+    private var isLockUiSyncing = false
     private var lastLockState: Boolean? = null
     private var lastRenderedApprovalsCount: Int? = null
     private var lastTileClickTime = 0L
@@ -64,52 +72,47 @@ class SelfControlFragment : Fragment() {
     private val subScreenLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            selfControlViewModel.checkGateAndRefresh()
-        }
+        if (result.resultCode == Activity.RESULT_OK) selfControlViewModel.checkGateAndRefresh()
     }
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View = FragmentSelfControlBinding.inflate(inflater, container, false).also { _binding = it }.root
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View =
+        FragmentSelfControlBinding.inflate(inflater, container, false).also { _binding = it }.root
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         initViews()
-        registerPersistentQrResultListeners()
+        registerPersistentResultListeners()
         setupListeners()
         observeViewModel()
     }
 
     override fun onResume() {
         super.onResume()
-        if (!isHidden) selfControlViewModel.checkGateAndRefresh()
+        if (!isHidden) {
+            selfControlViewModel.checkGateAndRefresh()
+            syncLockCardUi()
+        }
     }
 
     override fun onHiddenChanged(hidden: Boolean) {
         super.onHiddenChanged(hidden)
-        if (!hidden) selfControlViewModel.checkGateAndRefresh()
+        if (hidden) {
+            lockPrefs.lockSession()
+        } else {
+            selfControlViewModel.checkGateAndRefresh()
+            syncLockCardUi()
+        }
     }
 
     private fun observeViewModel() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    selfControlViewModel.uiState.collect { state -> render(state) }
-                }
+                launch { selfControlViewModel.uiState.collect { render(it) } }
                 launch {
                     while (isActive) {
-                        val delayMs = if (selfControlViewModel.uiState.value.activeModesSnapshot.activeFortress != null) {
-                            1_000L
-                        } else {
-                            5_000L
-                        }
-                        delay(delayMs)
-                        if (!isHidden) {
-                            selfControlViewModel.refreshActiveModesSnapshot()
-                        }
+                        val hasFortress = selfControlViewModel.uiState.value.activeModesSnapshot.activeFortress != null
+                        delay(if (hasFortress) 1_000L else 5_000L)
+                        if (!isHidden) selfControlViewModel.refreshActiveModesSnapshot()
                     }
                 }
             }
@@ -118,13 +121,11 @@ class SelfControlFragment : Fragment() {
 
     private fun render(state: SelfControlUiState) {
         if (_binding == null) return
-
         updateLockState(state.isLocked)
         if (state.isLocked) return
 
         val policy = state.policy
         val isSupervised = policy.isSupervised || !policy.guardianUid.isNullOrBlank()
-
         activeModesViewBinder?.render(state)
 
         if (state.pendingApprovalsCount == 0 || (isSupervised && !policy.selfControlNewAppsAllowed)) {
@@ -139,31 +140,66 @@ class SelfControlFragment : Fragment() {
             }
         }
 
-        binding.tileFortresses.alpha = if (isSupervised && !policy.selfControlFortressesAllowed) 0.45f else 1.0f
-        binding.tileCurfew.alpha = if (isSupervised && !policy.selfControlCurfewAllowed) 0.45f else 1.0f
-        binding.tileWebFilter.alpha = if (isSupervised && !policy.selfControlWebAllowed) 0.45f else 1.0f
-        binding.tileAppManager.alpha = if (isSupervised && !policy.selfControlAppsAllowed) 0.45f else 1.0f
-        binding.tileWaqfa.alpha = if (isSupervised && !policy.selfControlWaqfaAllowed) 0.45f else 1.0f
-        binding.tilePageShield.alpha = if (isSupervised && !policy.selfControlPageShieldAllowed) 0.45f else 1.0f
-        binding.tileWordShield.alpha = if (isSupervised && !policy.selfControlWordShieldAllowed) 0.45f else 1.0f
+        binding.tileFortresses.alpha = if (isSupervised && !policy.selfControlFortressesAllowed) 0.45f else 1f
+        binding.tileCurfew.alpha = if (isSupervised && !policy.selfControlCurfewAllowed) 0.45f else 1f
+        binding.tileWebFilter.alpha = if (isSupervised && !policy.selfControlWebAllowed) 0.45f else 1f
+        binding.tileAppManager.alpha = if (isSupervised && !policy.selfControlAppsAllowed) 0.45f else 1f
+        binding.tileWaqfa.alpha = if (isSupervised && !policy.selfControlWaqfaAllowed) 0.45f else 1f
+        binding.tilePageShield.alpha = if (isSupervised && !policy.selfControlPageShieldAllowed) 0.45f else 1f
+        binding.tileWordShield.alpha = if (isSupervised && !policy.selfControlWordShieldAllowed) 0.45f else 1f
         val quickAddPermitted = SelfControlAccessGateRegistry.isSectionPermitted(policy, SelfControlSection.WORD_SHIELD)
         val parentTileDimmed = isSupervised && !policy.selfControlWordShieldAllowed
         binding.btnQuickAddWord.isEnabled = quickAddPermitted
         binding.btnQuickAddWord.alpha = if (quickAddPermitted || parentTileDimmed) 1f else 0.45f
-        binding.tileOtherSettings.alpha = if (isSupervised && !policy.selfControlOtherSettingsAllowed) 0.45f else 1.0f
+        binding.tileOtherSettings.alpha = if (isSupervised && !policy.selfControlOtherSettingsAllowed) 0.45f else 1f
 
-        val ctx = context?.applicationContext ?: return
-        val isQrEnabled = SelfControlQrManager.getInstance(ctx).isQrLockEnabled()
-        syncQrSwitchUi(isQrEnabled)
+        syncLockCardUi()
     }
 
-    private fun syncQrSwitchUi(isQrEnabled: Boolean) {
-        isQrPolicyLoading = true
-        _binding?.switchQrLockEnabled?.isChecked = isQrEnabled
-        _binding?.layoutQrActionButtons?.isVisible = isQrEnabled
-        _binding?.btnShowQrCode?.isVisible = false
-        _binding?.btnRegenerateQrCode?.isVisible = isQrEnabled
-        isQrPolicyLoading = false
+    private fun resolveEffectiveLockMode(): SelfControlLockMode {
+        val ctx = context?.applicationContext ?: return lockPrefs.getLockMode()
+        val qrEnabled = SelfControlQrManager.getInstance(ctx).isQrLockEnabled()
+        val stored = lockPrefs.getLockMode()
+        return when {
+            qrEnabled && stored != SelfControlLockMode.QR -> {
+                lockPrefs.setLockMode(SelfControlLockMode.QR)
+                SelfControlAccessGateRegistry.setActiveGate(lockPrefs.resolveActiveGate())
+                SelfControlLockMode.QR
+            }
+            !qrEnabled && stored == SelfControlLockMode.QR -> {
+                lockPrefs.setLockMode(SelfControlLockMode.NONE)
+                SelfControlAccessGateRegistry.setActiveGate(lockPrefs.resolveActiveGate())
+                SelfControlLockMode.NONE
+            }
+            else -> stored
+        }
+    }
+
+    private fun syncLockCardUi() {
+        val b = _binding ?: return
+        val mode = resolveEffectiveLockMode()
+        isLockUiSyncing = true
+        b.switchQrLockEnabled.isChecked = mode != SelfControlLockMode.NONE
+        b.layoutQrActionButtons.isVisible = mode == SelfControlLockMode.QR
+        b.btnShowQrCode.isVisible = false
+        b.btnRegenerateQrCode.isVisible = mode == SelfControlLockMode.QR
+        b.tvSelfControlLockTitle.setText(
+            when (mode) {
+                SelfControlLockMode.NONE -> R.string.gate_mode_chooser_title
+                SelfControlLockMode.TEXT_CHALLENGE -> R.string.gate_text_challenge_title
+                SelfControlLockMode.PIN -> R.string.gate_pin_title
+                SelfControlLockMode.QR -> R.string.qr_card_title_concise
+            }
+        )
+        b.tvSelfControlLockDesc.setText(
+            when (mode) {
+                SelfControlLockMode.NONE -> R.string.gate_mode_active_none
+                SelfControlLockMode.TEXT_CHALLENGE -> R.string.gate_mode_active_text_challenge
+                SelfControlLockMode.PIN -> R.string.gate_mode_active_pin
+                SelfControlLockMode.QR -> R.string.gate_mode_active_qr
+            }
+        )
+        isLockUiSyncing = false
     }
 
     private fun updateLockState(isLocked: Boolean) {
@@ -180,7 +216,6 @@ class SelfControlFragment : Fragment() {
         binding.btnGoToAccountability.setOnClickListener {
             (activity as? MainActivity)?.navigateToTab(R.id.nav_accountability)
         }
-
         (activity as? AppCompatActivity)?.let { act ->
             approvalsViewBinder = SelfControlApprovalsViewBinder(
                 activity = act,
@@ -191,49 +226,42 @@ class SelfControlFragment : Fragment() {
                 lifecycleOwner = viewLifecycleOwner
             )
         }
-
         activeModesViewBinder = SelfControlActiveModesViewBinder(
             contextProvider = { context },
+            activityProvider = { activity },
             bindingProvider = { _binding },
             fragmentManager = childFragmentManager,
             lifecycleOwner = viewLifecycleOwner,
             viewModel = selfControlViewModel,
-            onEmergencyQrBypassTriggered = { syncQrSwitchUi(false) }
+            lockPrefs = lockPrefs,
+            onEmergencyQrBypassTriggered = {
+                lockPrefs.setLockMode(SelfControlLockMode.NONE)
+                SelfControlAccessGateRegistry.setActiveGate(OpenAccessGate)
+                syncLockCardUi()
+            }
         ).also { it.registerListeners() }
     }
 
     private fun setupListeners() {
+        binding.cardQrBarrier.setOnClickListener { openLockModeFlow() }
+
         binding.switchQrLockEnabled.setOnCheckedChangeListener { buttonView, isChecked ->
-            if (isQrPolicyLoading || !buttonView.isPressed) return@setOnCheckedChangeListener
-            val ctx = context?.applicationContext ?: return@setOnCheckedChangeListener
-            val qrManager = SelfControlQrManager.getInstance(ctx)
-
+            if (isLockUiSyncing || !buttonView.isPressed) return@setOnCheckedChangeListener
+            val mode = resolveEffectiveLockMode()
             if (isChecked) {
-                if (qrManager.isQrLockEnabled()) {
-                    syncQrSwitchUi(true)
-                    return@setOnCheckedChangeListener
-                }
-                // Do not arm the lock yet! Keep switch visually off until setup verification test succeeds
-                isQrPolicyLoading = true
-                _binding?.switchQrLockEnabled?.isChecked = false
-                isQrPolicyLoading = false
-
-                if (!qrManager.hasToken()) {
-                    qrManager.generateAndSaveNewToken()
-                }
-                childFragmentManager.showSafely(QrExportDialog.TAG) { QrExportDialog.newInstance() }
-            } else if (qrManager.isQrLockEnabled()) {
-                isQrPolicyLoading = true
+                syncLockCardUi()
+                openLockModeFlow()
+            } else if (mode != SelfControlLockMode.NONE) {
+                isLockUiSyncing = true
                 _binding?.switchQrLockEnabled?.isChecked = true
-                isQrPolicyLoading = false
-
-                val tag = TAG_DISABLE_QR_BARRIER
-                if (childFragmentManager.isStateSaved || childFragmentManager.findFragmentByTag(tag) != null) {
-                    return@setOnCheckedChangeListener
-                }
-                showQrScannerWithFallback(tag)
-            } else {
-                _binding?.layoutQrActionButtons?.isVisible = false
+                isLockUiSyncing = false
+                SelfControlLockChooserHelper.requestUnlockForMode(
+                    activity = requireActivity(),
+                    lockPrefs = lockPrefs,
+                    onQrRequired = { showQrScannerWithFallback(TAG_DISABLE_QR_BARRIER) },
+                    onGranted = { disableCurrentLock() },
+                    forceChallenge = true
+                )
             }
         }
 
@@ -242,39 +270,89 @@ class SelfControlFragment : Fragment() {
             if (SelfControlQrManager.getInstance(ctx).isQrLockEnabled()) {
                 showQrScannerWithFallback(TAG_REGENERATE_QR_AUTH)
             } else {
-                performAuthorizedQrAction(TAG_REGENERATE_QR_AUTH)
+                performAuthorizedAction(TAG_REGENERATE_QR_AUTH)
             }
         }
 
-        binding.tileFortresses.setOnClickListener { executeWithQrProtection(TAG_NAV_FORTRESSES) }
-        binding.tileCurfew.setOnClickListener { executeWithQrProtection(TAG_NAV_CURFEW) }
-        binding.tileWebFilter.setOnClickListener { executeWithQrProtection(TAG_NAV_WEB) }
-        binding.tileAppManager.setOnClickListener { executeWithQrProtection(TAG_NAV_APPS) }
-        binding.tileWaqfa.setOnClickListener { executeWithQrProtection(TAG_NAV_WAQFA) }
-        binding.tilePageShield.setOnClickListener { executeWithQrProtection(TAG_NAV_PAGE_SHIELD) }
-        binding.tileWordShield.setOnClickListener { executeWithQrProtection(TAG_NAV_WORD_SHIELD) }
+        binding.tileScreenTimeProductivity.setOnClickListener {
+            startActivity(Intent(requireContext(), ScreenTimeAnalyticsActivity::class.java))
+        }
+        binding.tileFortresses.setOnClickListener { executeWithGateProtection(TAG_NAV_FORTRESSES) }
+        binding.tileCurfew.setOnClickListener { executeWithGateProtection(TAG_NAV_CURFEW) }
+        binding.tileWebFilter.setOnClickListener { executeWithGateProtection(TAG_NAV_WEB) }
+        binding.tileAppManager.setOnClickListener { executeWithGateProtection(TAG_NAV_APPS) }
+        binding.tileWaqfa.setOnClickListener { executeWithGateProtection(TAG_NAV_WAQFA) }
+        binding.tilePageShield.setOnClickListener { executeWithGateProtection(TAG_NAV_PAGE_SHIELD) }
+        binding.tileWordShield.setOnClickListener { executeWithGateProtection(TAG_NAV_WORD_SHIELD) }
         binding.btnQuickAddWord.setOnClickListener { launchQuickAddWordDialog() }
-        binding.tileOtherSettings.setOnClickListener { executeWithQrProtection(TAG_NAV_OTHER) }
+        binding.tileOtherSettings.setOnClickListener { executeWithGateProtection(TAG_NAV_OTHER) }
     }
 
-    private fun registerPersistentQrResultListeners() {
-        childFragmentManager.setFragmentResultListener(
-            QrExportDialog.REQUEST_KEY_SETUP_COMPLETED,
-            viewLifecycleOwner
-        ) { _, bundle ->
+    private var lastLockFlowClickElapsedMs: Long = 0L
+
+    private fun openLockModeFlow() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastLockFlowClickElapsedMs < 500L) return
+        lastLockFlowClickElapsedMs = now
+        val mode = resolveEffectiveLockMode()
+        if (mode == SelfControlLockMode.NONE) {
+            showLockChooser()
+        } else {
+            SelfControlLockChooserHelper.requestUnlockForMode(
+                activity = requireActivity(),
+                lockPrefs = lockPrefs,
+                onQrRequired = { showQrScannerWithFallback(TAG_CHANGE_LOCK_MODE) },
+                onGranted = { showLockChooser() },
+                forceChallenge = true
+            )
+        }
+    }
+
+    private fun showLockChooser() {
+        SelfControlLockChooserHelper.showModeChooser(
+            activity = requireActivity(),
+            lockPrefs = lockPrefs,
+            onStartQrSetup = {
+                val ctx = context?.applicationContext ?: return@showModeChooser
+                val qrManager = SelfControlQrManager.getInstance(ctx)
+                if (!qrManager.hasToken()) qrManager.generateAndSaveNewToken()
+                childFragmentManager.showSafely(QrExportDialog.TAG) { QrExportDialog.newInstance() }
+            },
+            onModeChanged = { newMode ->
+                if (newMode != SelfControlLockMode.QR) {
+                    context?.applicationContext?.let { SelfControlQrManager.getInstance(it).setQrLockEnabled(false) }
+                }
+                syncLockCardUi()
+            }
+        )
+    }
+
+    private fun disableCurrentLock() {
+        context?.applicationContext?.let { SelfControlQrManager.getInstance(it).setQrLockEnabled(false) }
+        lockPrefs.setLockMode(SelfControlLockMode.NONE)
+        SelfControlAccessGateRegistry.setActiveGate(OpenAccessGate)
+        syncLockCardUi()
+        selfControlViewModel.refreshActiveModesSnapshot()
+        Toast.makeText(requireContext(), R.string.gate_mode_disabled_toast, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun registerPersistentResultListeners() {
+        childFragmentManager.setFragmentResultListener(QrExportDialog.REQUEST_KEY_SETUP_COMPLETED, viewLifecycleOwner) { _, bundle ->
             val enabled = bundle.getBoolean(QrExportDialog.RESULT_KEY_ENABLED, false)
             val ctx = context?.applicationContext ?: return@setFragmentResultListener
-            syncQrSwitchUi(SelfControlQrManager.getInstance(ctx).isQrLockEnabled() && enabled)
+            if (enabled && SelfControlQrManager.getInstance(ctx).isQrLockEnabled()) {
+                lockPrefs.setLockMode(SelfControlLockMode.QR)
+                SelfControlAccessGateRegistry.setActiveGate(OpenAccessGate)
+            }
+            syncLockCardUi()
         }
-
         childFragmentManager.setFragmentResultListener(REQ_QUICK_ADD_WORD, viewLifecycleOwner) { _, bundle ->
             if (bundle.getBoolean(TextInputDialogFragment.RESULT_CONFIRMED)) {
                 bundle.getString(TextInputDialogFragment.RESULT_TEXT).orEmpty().let(::performQuickAddWord)
             }
         }
-
         val allTags = listOf(
-            TAG_DISABLE_QR_BARRIER, TAG_SHOW_QR_CODE, TAG_REGENERATE_QR_AUTH,
+            TAG_DISABLE_QR_BARRIER, TAG_CHANGE_LOCK_MODE, TAG_REGENERATE_QR_AUTH,
             TAG_NAV_FORTRESSES, TAG_NAV_CURFEW, TAG_NAV_WEB,
             TAG_NAV_APPS, TAG_NAV_WAQFA, TAG_NAV_PAGE_SHIELD, TAG_NAV_WORD_SHIELD, TAG_NAV_OTHER
         )
@@ -282,21 +360,23 @@ class SelfControlFragment : Fragment() {
             childFragmentManager.setFragmentResultListener(tag, viewLifecycleOwner) { _, bundle ->
                 val verified = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_VERIFIED, false)
                 val bypass = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_EMERGENCY_BYPASS, false)
-                if (bypass) syncQrSwitchUi(false)
-                if (verified || bypass) performAuthorizedQrAction(tag)
+                if (bypass) {
+                    lockPrefs.setLockMode(SelfControlLockMode.NONE)
+                    SelfControlAccessGateRegistry.setActiveGate(OpenAccessGate)
+                    syncLockCardUi()
+                }
+                if (verified || bypass) performAuthorizedAction(tag)
             }
         }
-
         childFragmentManager.setFragmentResultListener(REQ_REGENERATE_QR_CONFIRM, viewLifecycleOwner) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                 val appCtx = context?.applicationContext ?: return@setFragmentResultListener
-                val qrManager = SelfControlQrManager.getInstance(appCtx)
-                qrManager.generateAndSaveNewToken()
-                qrManager.setQrLockEnabled(false)
-                isQrPolicyLoading = true
-                _binding?.switchQrLockEnabled?.isChecked = false
-                _binding?.layoutQrActionButtons?.isVisible = false
-                isQrPolicyLoading = false
+                SelfControlQrManager.getInstance(appCtx).apply {
+                    generateAndSaveNewToken()
+                    setQrLockEnabled(false)
+                }
+                lockPrefs.setLockMode(SelfControlLockMode.NONE)
+                syncLockCardUi()
                 childFragmentManager.showSafely(QrExportDialog.TAG) { QrExportDialog.newInstance() }
             }
         }
@@ -308,12 +388,9 @@ class SelfControlFragment : Fragment() {
             Toast.makeText(requireContext(), R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
             return
         }
-
         val now = SystemClock.elapsedRealtime()
         if (now - lastQuickAddClickTime < 600L) return
         lastQuickAddClickTime = now
-
-        // Deliberately no QR gate here: only the guardian section permission is enforced.
         childFragmentManager.showSafely(TAG_QUICK_ADD_WORD) {
             TextInputDialogFragment.newInstance(
                 requestKey = REQ_QUICK_ADD_WORD,
@@ -340,14 +417,13 @@ class SelfControlFragment : Fragment() {
                         Toast.makeText(appCtx, R.string.word_shield_quick_add_disabled_toast, Toast.LENGTH_SHORT).show()
                     }
                 }
-                SelfControlViewModel.QuickAddWordResult.Failed -> {
+                SelfControlViewModel.QuickAddWordResult.Failed ->
                     Toast.makeText(appCtx, R.string.word_shield_quick_add_failed_toast, Toast.LENGTH_SHORT).show()
-                }
             }
         }
     }
 
-    private fun executeWithQrProtection(tag: String) {
+    private fun executeWithGateProtection(tag: String) {
         val now = SystemClock.elapsedRealtime()
         if (now - lastTileClickTime < 600L) return
         lastTileClickTime = now
@@ -368,13 +444,12 @@ class SelfControlFragment : Fragment() {
             Toast.makeText(requireContext(), R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
             return
         }
-
-        val ctx = context?.applicationContext ?: return
-        if (SelfControlQrManager.getInstance(ctx).isQrLockEnabled()) {
-            showQrScannerWithFallback(tag)
-        } else {
-            performAuthorizedQrAction(tag)
-        }
+        SelfControlLockChooserHelper.requestUnlockForMode(
+            activity = requireActivity(),
+            lockPrefs = lockPrefs,
+            onQrRequired = { showQrScannerWithFallback(tag) },
+            onGranted = { performAuthorizedAction(tag) }
+        )
     }
 
     private fun showQrScannerWithFallback(tag: String) {
@@ -382,40 +457,34 @@ class SelfControlFragment : Fragment() {
         QrScannerBottomSheet.newInstance(tag).show(childFragmentManager, tag)
     }
 
-    private fun performAuthorizedQrAction(tag: String) {
+    private fun performAuthorizedAction(tag: String) {
         val ctx = context?.applicationContext ?: return
         when (tag) {
             TAG_DISABLE_QR_BARRIER -> {
                 SelfControlQrManager.getInstance(ctx).setQrLockEnabled(false)
-                syncQrSwitchUi(false)
+                lockPrefs.setLockMode(SelfControlLockMode.NONE)
+                SelfControlAccessGateRegistry.setActiveGate(OpenAccessGate)
+                syncLockCardUi()
                 selfControlViewModel.refreshActiveModesSnapshot()
                 Toast.makeText(context ?: ctx, R.string.self_control_qr_disabled_toast, Toast.LENGTH_SHORT).show()
             }
-            TAG_SHOW_QR_CODE -> {
-                childFragmentManager.showSafely(QrExportDialog.TAG) { QrExportDialog.newInstance() }
-            }
-            TAG_REGENERATE_QR_AUTH -> {
-                // dev's rotation-safe confirmation: the Fragment Result listener regenerates
-                // the token and re-opens the QR export dialog.
-                childFragmentManager.showSafely(TAG_REGENERATE_QR_CONFIRM) {
-                    ConfirmActionDialogFragment.newInstance(
-                        requestKey = REQ_REGENERATE_QR_CONFIRM,
-                        titleRes = R.string.self_control_qr_regenerate_confirm_title,
-                        messageRes = R.string.self_control_qr_regenerate_confirm_message,
-                        positiveRes = R.string.self_control_qr_btn_regenerate_confirm,
-                        negativeRes = android.R.string.cancel
-                    )
-                }
+            TAG_CHANGE_LOCK_MODE -> showLockChooser()
+            TAG_REGENERATE_QR_AUTH -> childFragmentManager.showSafely(TAG_REGENERATE_QR_CONFIRM) {
+                ConfirmActionDialogFragment.newInstance(
+                    requestKey = REQ_REGENERATE_QR_CONFIRM,
+                    titleRes = R.string.self_control_qr_regenerate_confirm_title,
+                    messageRes = R.string.self_control_qr_regenerate_confirm_message,
+                    positiveRes = R.string.self_control_qr_btn_regenerate_confirm,
+                    negativeRes = android.R.string.cancel
+                )
             }
             TAG_NAV_FORTRESSES -> launchSubScreen(FortressesListActivity::class.java)
             TAG_NAV_CURFEW -> launchSubScreen(CurfewSettingsActivity::class.java)
             TAG_NAV_WEB -> launchSubScreen(WebFilterSettingsActivity::class.java)
-            TAG_NAV_APPS -> {
-                val intent = Intent(requireContext(), RemoteAppManagerActivity::class.java).apply {
-                    putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
-                }
-                subScreenLauncher.launch(intent)
-            }
+            TAG_NAV_APPS -> subScreenLauncher.launch(
+                Intent(requireContext(), RemoteAppManagerActivity::class.java)
+                    .putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
+            )
             TAG_NAV_WAQFA -> launchSubScreen(WaqfaSettingsActivity::class.java)
             TAG_NAV_PAGE_SHIELD -> launchSubScreen(PageShieldSettingsActivity::class.java)
             TAG_NAV_WORD_SHIELD -> launchSubScreen(WordShieldSettingsActivity::class.java)
@@ -428,14 +497,9 @@ class SelfControlFragment : Fragment() {
         val intent = Intent(requireContext(), targetClass).apply {
             putExtra(CurfewSettingsActivity.EXTRA_IS_REMOTE, false)
             if (targetClass == WordShieldSettingsActivity::class.java) {
-                putExtra(
-                    com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN,
-                    com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache.put(policy)
-                )
+                putExtra(RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN, RemotePolicyHandoffCache.put(policy))
                 val json = policy.toJson()
-                if (json.length <= 100_000) {
-                    putExtra(WordShieldSettingsActivity.EXTRA_POLICY_JSON, json)
-                }
+                if (json.length <= 100_000) putExtra(WordShieldSettingsActivity.EXTRA_POLICY_JSON, json)
             } else {
                 putExtra(CurfewSettingsActivity.EXTRA_POLICY_JSON, policy.toJson())
             }
@@ -464,6 +528,8 @@ class SelfControlFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
+        lastLockState = null
+        lastRenderedApprovalsCount = null
         activeModesViewBinder?.dismiss()
         activeModesViewBinder = null
         approvalsViewBinder = null
@@ -472,7 +538,7 @@ class SelfControlFragment : Fragment() {
 
     companion object {
         private const val TAG_DISABLE_QR_BARRIER = "qr_scanner_disable_barrier"
-        private const val TAG_SHOW_QR_CODE = "qr_scanner_show_code"
+        private const val TAG_CHANGE_LOCK_MODE = "qr_scanner_change_lock_mode"
         private const val TAG_REGENERATE_QR_AUTH = "qr_scanner_regenerate_auth"
         private const val TAG_NAV_FORTRESSES = "qr_nav_fortresses"
         private const val TAG_NAV_CURFEW = "qr_nav_curfew"

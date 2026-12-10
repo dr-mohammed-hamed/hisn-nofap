@@ -220,6 +220,11 @@ class RemoteAppManagerSaveUseCase(
             state: RemoteAppManagerUiState
         ): DevicePolicyBundle {
             val latestTimer = latest.appTimerConfig.normalized()
+            val mergedMaxSessions = PolicyMergeUtils.mergeMap(
+                latest = latestTimer.maxSessionMinutes,
+                base = state.initialMaxSessionMinutes,
+                draft = state.maxSessionMinutes
+            )
             val mergedTimer = if (state.isLocalMode) {
                 val mergedDaily = PolicyMergeUtils.mergeMap(
                     latest = latestTimer.dailyLimitsMinutes,
@@ -227,8 +232,9 @@ class RemoteAppManagerSaveUseCase(
                     draft = state.appTimersMinutes
                 )
                 latestTimer.copy(
-                    isEnabled = if (mergedDaily.isNotEmpty()) true else latestTimer.isEnabled,
-                    dailyLimitsMinutes = mergedDaily
+                    isEnabled = if (mergedDaily.isNotEmpty() || mergedMaxSessions.isNotEmpty()) true else latestTimer.isEnabled,
+                    dailyLimitsMinutes = mergedDaily,
+                    maxSessionMinutes = mergedMaxSessions
                 ).normalized()
             } else {
                 val addedOrChanged = state.appTimersMinutes.filter { (pkg, mins) ->
@@ -238,9 +244,10 @@ class RemoteAppManagerSaveUseCase(
                 val mergedDaily = (latestTimer.dailyLimitsMinutes - removedByGuardian) + addedOrChanged
                 val mergedFloor = (latestTimer.guardianFloorLimitsMinutes - removedByGuardian) + addedOrChanged
                 latestTimer.copy(
-                    isEnabled = if (mergedDaily.isNotEmpty()) true else latestTimer.isEnabled,
+                    isEnabled = if (mergedDaily.isNotEmpty() || mergedMaxSessions.isNotEmpty()) true else latestTimer.isEnabled,
                     dailyLimitsMinutes = mergedDaily,
-                    guardianFloorLimitsMinutes = mergedFloor
+                    guardianFloorLimitsMinutes = mergedFloor,
+                    maxSessionMinutes = mergedMaxSessions
                 ).normalized()
             }
 

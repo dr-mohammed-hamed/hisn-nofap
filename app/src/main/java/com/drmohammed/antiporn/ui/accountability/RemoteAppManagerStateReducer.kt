@@ -53,32 +53,84 @@ internal object RemoteAppManagerStateReducer {
         )
     }
 
+    fun resolveGuardianSessionCap(policy: DevicePolicyBundle, packageName: String): Int? {
+        if (!policy.isSupervised) return null
+        val snapshotCfg = policy.guardianPolicySnapshot
+            ?.let { DevicePolicyBundle.fromJsonOrNull(it)?.appTimerConfig?.normalized() }
+        val baseline = snapshotCfg?.maxSessionMinutes ?: policy.appTimerConfig.maxSessionMinutes
+        return baseline[packageName]
+    }
+
+    fun updateMaxSessionMinutes(
+        state: RemoteAppManagerUiState,
+        packageName: String,
+        sessionMinutes: Int?,
+        aggregator: ManagedAppStateAggregator
+    ): DailyLimitUpdateOutcome {
+        if (state.isLocalMode && state.currentPolicy.isSupervised) {
+            if (!state.currentPolicy.selfControlAppsAllowed) {
+                return DailyLimitUpdateOutcome.LockedByGuardian
+            }
+            val guardianCap = resolveGuardianSessionCap(state.currentPolicy, packageName)
+            if (guardianCap != null && (sessionMinutes == null || sessionMinutes > guardianCap)) {
+                return DailyLimitUpdateOutcome.FloorViolated(guardianCap)
+            }
+        }
+        val updatedMap = state.maxSessionMinutes.toMutableMap()
+        if (sessionMinutes == null || sessionMinutes <= 0) {
+            updatedMap.remove(packageName)
+        } else {
+            updatedMap[packageName] = sessionMinutes
+        }
+        return DailyLimitUpdateOutcome.Applied(
+            recomputeDerived(state.copy(maxSessionMinutes = updatedMap), aggregator)
+        )
+    }
+
     fun updateAppSchedule(
         state: RemoteAppManagerUiState,
         packageName: String,
         window: com.drmohammed.antiporn.core.model.AppScheduleWindow?,
         aggregator: ManagedAppStateAggregator
     ): AppScheduleUpdateOutcome {
-        val overview = state.allOverviews.firstOrNull { it.packageName == packageName }
         val cleanWindow = window?.normalized()
+        val targetWindows = if (cleanWindow == null) {
+            emptyList()
+        } else {
+            val existingTail = state.appSchedules[packageName].orEmpty().drop(1)
+            listOf(cleanWindow) + existingTail
+        }
+        return updateAppScheduleWindows(state, packageName, targetWindows, aggregator)
+    }
+
+    fun updateAppScheduleWindows(
+        state: RemoteAppManagerUiState,
+        packageName: String,
+        windows: List<com.drmohammed.antiporn.core.model.AppScheduleWindow>,
+        aggregator: ManagedAppStateAggregator
+    ): AppScheduleUpdateOutcome {
+        val overview = state.allOverviews.firstOrNull { it.packageName == packageName }
+        val cleanWindows = windows
+            .mapNotNull { it.normalized() }
+            .distinct()
+            .take(com.drmohammed.antiporn.core.model.AppScheduleConfig.MAX_WINDOWS_PER_APP)
+
         if (state.isLocalMode && state.currentPolicy.isSupervised) {
             if (!state.currentPolicy.selfControlAppsAllowed) {
                 return AppScheduleUpdateOutcome.LockedByGuardian
             }
             val locked = overview?.guardianLockedScheduleWindows
                 ?: state.currentPolicy.appScheduleConfig.guardianLockedSchedules[packageName].orEmpty()
-            if (locked.isNotEmpty() && (cleanWindow == null || locked.size > 1 || locked.any { it != cleanWindow })) {
+            if (locked.any { it !in cleanWindows }) {
                 return AppScheduleUpdateOutcome.GuardianWindowProtected
             }
         }
+
         val updatedMap = state.appSchedules.toMutableMap()
-        if (cleanWindow == null) {
+        if (cleanWindows.isEmpty()) {
             updatedMap.remove(packageName)
         } else {
-            val existingTail = updatedMap[packageName].orEmpty().drop(1)
-            updatedMap[packageName] = (listOf(cleanWindow) + existingTail)
-                .distinct()
-                .take(com.drmohammed.antiporn.core.model.AppScheduleConfig.MAX_WINDOWS_PER_APP)
+            updatedMap[packageName] = cleanWindows
         }
         return AppScheduleUpdateOutcome.Applied(
             recomputeDerived(state.copy(appSchedules = updatedMap), aggregator)
@@ -110,7 +162,9 @@ internal object RemoteAppManagerStateReducer {
         policy: DevicePolicyBundle,
         aggregator: ManagedAppStateAggregator
     ): RemoteAppManagerUiState {
-        val timers = policy.appTimerConfig.normalized().dailyLimitsMinutes
+        val normalizedTimer = policy.appTimerConfig.normalized()
+        val timers = normalizedTimer.dailyLimitsMinutes
+        val maxSessions = normalizedTimer.maxSessionMinutes
         val schedules = policy.appScheduleConfig.normalized().appSchedules
         val updated = state.copy(
             currentPolicy = policy,
@@ -122,6 +176,7 @@ internal object RemoteAppManagerStateReducer {
             protectedApps = policy.protectedAppPackages.toSet(),
             lockNewInstallsUntilApproved = policy.lockNewInstallsUntilApproved,
             appTimersMinutes = timers,
+            maxSessionMinutes = maxSessions,
             appSchedules = schedules,
             isScreenAiEnabledGlobally = policy.isScreenAiEnabledGlobally,
             initialBlacklist = policy.customBlacklistPackages.toSet(),
@@ -132,6 +187,7 @@ internal object RemoteAppManagerStateReducer {
             initialProtectedApps = policy.protectedAppPackages.toSet(),
             initialLockNewInstalls = policy.lockNewInstallsUntilApproved,
             initialAppTimersMinutes = timers,
+            initialMaxSessionMinutes = maxSessions,
             initialAppSchedules = schedules
         )
         return recomputeDerived(updated, aggregator)

@@ -1,0 +1,246 @@
+package com.drmohammed.antiporn.analytics.ui
+
+import android.content.Intent
+import android.content.res.ColorStateList
+import android.os.Bundle
+import android.provider.Settings
+import android.view.View
+import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.LinearLayoutManager
+import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.analytics.model.ScreenTimeDashboardData
+import com.drmohammed.antiporn.databinding.ActivityScreenTimeAnalyticsBinding
+import com.drmohammed.antiporn.ui.accountability.AppIconResolver
+import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
+import com.drmohammed.antiporn.ui.control.gate.OpenAccessGate
+import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
+import com.drmohammed.antiporn.ui.control.gate.SelfControlLockChooserHelper
+import com.drmohammed.antiporn.ui.control.gate.SelfControlLockMode
+import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
+import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.qr.QrScannerBottomSheet
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
+import org.koin.androidx.viewmodel.ext.android.viewModel
+
+class ScreenTimeAnalyticsActivity : AppCompatActivity() {
+
+    private lateinit var binding: ActivityScreenTimeAnalyticsBinding
+    private val viewModel: ScreenTimeAnalyticsViewModel by viewModel()
+    private val lockPrefs: SelfControlLockPrefs by inject()
+    private lateinit var adapter: ScreenTimeAnalyticsAdapter
+    private var pendingFocusPackage: String? = null
+    private var excludedAppsDialog: AlertDialog? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
+        super.onCreate(savedInstanceState)
+        pendingFocusPackage = savedInstanceState?.getString(KEY_PENDING_FOCUS_PACKAGE)
+        binding = ActivityScreenTimeAnalyticsBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        val root = binding.layoutRootScreenTimeAnalytics
+        val baseL = root.paddingLeft
+        val baseT = root.paddingTop
+        val baseR = root.paddingRight
+        val baseB = root.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(baseL + sys.left, baseT + sys.top, baseR + sys.right, baseB + sys.bottom)
+            insets
+        }
+
+        binding.toolbarScreenTime.setNavigationOnClickListener { finish() }
+        adapter = ScreenTimeAnalyticsAdapter { item ->
+            runWithAppManagerPermission(TAG_QR_OPEN_APP_MGR, item.packageName) {
+                startActivity(
+                    Intent(this, RemoteAppManagerActivity::class.java)
+                        .putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
+                        .putExtra(RemoteAppManagerActivity.EXTRA_FOCUS_PACKAGE, item.packageName)
+                )
+            }
+        }
+        binding.rvAnalyticsApps.layoutManager = LinearLayoutManager(this)
+        binding.rvAnalyticsApps.adapter = adapter
+
+        binding.chartWeeklyUsage.onDaySelected = { idx -> viewModel.selectDay(idx) }
+
+        binding.btnGrantUsageAccess.setOnClickListener {
+            runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+        }
+        binding.btnOpenAppGroups.setOnClickListener {
+            runWithAppManagerPermission(TAG_QR_OPEN_GROUPS, null) {
+                startActivity(Intent(this, AppGroupsActivity::class.java))
+            }
+        }
+        binding.btnExcludedApps.setOnClickListener {
+            runWithAppManagerPermission(TAG_QR_EXCLUDED_APPS, null) {
+                showExcludedAppsDialog()
+            }
+        }
+
+        registerQrListeners()
+        observeUiState()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.refresh()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_PENDING_FOCUS_PACKAGE, pendingFocusPackage)
+    }
+
+    override fun onDestroy() {
+        excludedAppsDialog?.dismiss()
+        excludedAppsDialog = null
+        binding.rvAnalyticsApps.adapter = null
+        super.onDestroy()
+    }
+
+    private fun registerQrListeners() {
+        listOf(TAG_QR_OPEN_GROUPS, TAG_QR_OPEN_APP_MGR, TAG_QR_EXCLUDED_APPS).forEach { tag ->
+            supportFragmentManager.setFragmentResultListener(tag, this) { _, bundle ->
+                val verified = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_VERIFIED, false)
+                val bypass = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_EMERGENCY_BYPASS, false)
+                if (!verified && !bypass) return@setFragmentResultListener
+                if (bypass) {
+                    lockPrefs.setLockMode(SelfControlLockMode.NONE)
+                    SelfControlAccessGateRegistry.setActiveGate(OpenAccessGate)
+                }
+                when (tag) {
+                    TAG_QR_OPEN_GROUPS -> startActivity(Intent(this, AppGroupsActivity::class.java))
+                    TAG_QR_EXCLUDED_APPS -> showExcludedAppsDialog()
+                    TAG_QR_OPEN_APP_MGR -> startActivity(
+                        Intent(this, RemoteAppManagerActivity::class.java)
+                            .putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
+                            .apply {
+                                pendingFocusPackage?.let { putExtra(RemoteAppManagerActivity.EXTRA_FOCUS_PACKAGE, it) }
+                            }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun runWithAppManagerPermission(qrTag: String, focusPkg: String?, action: () -> Unit) {
+        if (!SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.APP_MANAGER)) {
+            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            return
+        }
+        pendingFocusPackage = focusPkg
+        SelfControlLockChooserHelper.requestUnlockForMode(
+            activity = this,
+            lockPrefs = lockPrefs,
+            onQrRequired = {
+                if (!supportFragmentManager.isStateSaved && supportFragmentManager.findFragmentByTag(qrTag) == null) {
+                    QrScannerBottomSheet.newInstance(qrTag).show(supportFragmentManager, qrTag)
+                }
+            },
+            onGranted = action
+        )
+    }
+
+    private fun observeUiState() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.uiState.collect { state ->
+                    val data = state.dashboard ?: return@collect
+                    renderDashboard(data, state.selectedDayIndex)
+                }
+            }
+        }
+    }
+
+    private fun renderDashboard(data: ScreenTimeDashboardData, selectedIndex: Int) {
+        binding.cardUsagePermissionBanner.visibility = if (data.hasUsageStatsPermission) View.GONE else View.VISIBLE
+
+        val selectedPoint = data.weeklyPoints.getOrNull(selectedIndex)
+        val displayMs = selectedPoint?.totalMillis ?: data.todayTotalMillis
+        val displayUnlocks = selectedPoint?.unlockCount ?: data.todayUnlockCount
+        val subtitle = selectedPoint?.dayShortLabel ?: getString(R.string.analytics_today_label)
+
+        // Normalize ring against an 8-hour (480 min) ceiling so visual arc scales meaningfully
+        val targetProgress = (displayMs.toFloat() / RING_FULL_SCALE_MS.toFloat()).coerceIn(0f, 1f)
+        binding.ringScreenTime.setProgressAnimated(
+            targetProgress = targetProgress,
+            formattedTime = ScreenTimeAnalyticsAdapter.formatDuration(this, displayMs),
+            subtitle = subtitle
+        )
+
+        binding.chipUnlocksToday.text = getString(R.string.analytics_unlocks_chip, displayUnlocks)
+
+        val isTodaySelected = selectedIndex == data.weeklyPoints.lastIndex
+        val delta = if (isTodaySelected) data.deltaPercentVsYesterday else null
+        if (delta == null) {
+            binding.chipDeltaYesterday.visibility = View.GONE
+        } else {
+            binding.chipDeltaYesterday.visibility = View.VISIBLE
+            val isLower = delta <= 0
+            binding.chipDeltaYesterday.text = if (isLower) {
+                getString(R.string.analytics_delta_down, kotlin.math.abs(delta))
+            } else {
+                getString(R.string.analytics_delta_up, delta)
+            }
+            val color = ContextCompat.getColor(this, if (isLower) R.color.status_green else R.color.status_orange)
+            binding.chipDeltaYesterday.setTextColor(color)
+            binding.chipDeltaYesterday.chipStrokeColor = ColorStateList.valueOf(color)
+        }
+
+        val avgFormatted = ScreenTimeAnalyticsAdapter.formatDuration(this, data.weeklyAverageMillis)
+        binding.chartWeeklyUsage.setData(
+            points = data.weeklyPoints,
+            selectedIndex = selectedIndex,
+            weeklyAverageMillis = data.weeklyAverageMillis,
+            avgLabel = getString(R.string.analytics_avg_label, avgFormatted)
+        )
+
+        binding.tvAnalyticsEmpty.visibility = if (data.topApps.isEmpty()) View.VISIBLE else View.GONE
+        adapter.submitList(data.topApps)
+    }
+
+    private fun showExcludedAppsDialog() {
+        if (isFinishing || isDestroyed) return
+        val apps = viewModel.uiState.value.installedApps
+        if (apps.isEmpty()) {
+            Toast.makeText(this, R.string.analytics_excluded_apps_loading, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val excluded = viewModel.uiState.value.excludedPackages.toMutableSet()
+        val labels = apps.map { it.appLabel }.toTypedArray()
+        val checked = BooleanArray(apps.size) { i -> apps[i].packageName in excluded }
+
+        excludedAppsDialog?.dismiss()
+        excludedAppsDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.analytics_btn_excluded_apps)
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                val pkg = apps[which].packageName
+                if (isChecked) excluded.add(pkg) else excluded.remove(pkg)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.btn_save) { _, _ ->
+                viewModel.saveExcludedPackages(excluded)
+            }
+            .show()
+    }
+
+    companion object {
+        private const val KEY_PENDING_FOCUS_PACKAGE = "pending_focus_package"
+        private const val RING_FULL_SCALE_MS = 8L * 60L * 60_000L
+        private const val TAG_QR_OPEN_GROUPS = "analytics_qr_open_groups"
+        private const val TAG_QR_OPEN_APP_MGR = "analytics_qr_open_app_mgr"
+        private const val TAG_QR_EXCLUDED_APPS = "analytics_qr_excluded_apps"
+    }
+}

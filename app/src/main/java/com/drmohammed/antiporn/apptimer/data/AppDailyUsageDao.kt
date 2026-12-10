@@ -19,8 +19,40 @@ interface AppDailyUsageDao {
     @Query("SELECT * FROM app_daily_usage WHERE date_key = :dateKey")
     fun getUsageForDateBlocking(dateKey: String): List<AppDailyUsageEntity>
 
+    @Query("SELECT * FROM app_daily_usage WHERE date_key BETWEEN :startDateKey AND :endDateKey ORDER BY date_key ASC")
+    suspend fun getUsageInRange(startDateKey: String, endDateKey: String): List<AppDailyUsageEntity>
+
     @Query("SELECT * FROM app_daily_usage WHERE date_key = :dateKey AND package_name = :packageName LIMIT 1")
     fun getUsageForPackageBlocking(dateKey: String, packageName: String): AppDailyUsageEntity?
+
+    @Transaction
+    fun incrementLaunchAndSessionBlocking(
+        dateKey: String,
+        packageName: String,
+        sessionMillis: Long,
+        incrementLaunch: Boolean,
+        updatedEpochMs: Long
+    ) {
+        val safeSession = maxOf(0L, sessionMillis)
+        val existing = getUsageForPackageBlocking(dateKey, packageName)
+        val updated = if (existing == null) {
+            AppDailyUsageEntity(
+                dateKey = dateKey,
+                packageName = packageName,
+                usedMillis = 0L,
+                lastUpdatedEpochMs = updatedEpochMs,
+                launchCount = if (incrementLaunch) 1 else 0,
+                longestSessionMs = safeSession
+            )
+        } else {
+            existing.copy(
+                lastUpdatedEpochMs = updatedEpochMs,
+                launchCount = if (incrementLaunch) existing.launchCount + 1 else existing.launchCount,
+                longestSessionMs = maxOf(existing.longestSessionMs, safeSession)
+            )
+        }
+        upsertUsageBlocking(updated)
+    }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun upsertUsageBlocking(entity: AppDailyUsageEntity)

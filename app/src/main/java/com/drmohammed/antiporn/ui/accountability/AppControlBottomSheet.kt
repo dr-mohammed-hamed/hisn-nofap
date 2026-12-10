@@ -95,6 +95,10 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         b.chipTimer30m.text = getString(R.string.app_timer_chip_minutes, 30)
         b.chipTimer45m.text = getString(R.string.app_timer_chip_minutes, 45)
         b.chipTimer60m.text = getString(R.string.app_timer_chip_minutes, 60)
+        b.chipSession10m.text = getString(R.string.app_timer_chip_minutes, 10)
+        b.chipSession15m.text = getString(R.string.app_timer_chip_minutes, 15)
+        b.chipSession20m.text = getString(R.string.app_timer_chip_minutes, 20)
+        b.chipSession30m.text = getString(R.string.app_timer_chip_minutes, 30)
     }
 
     private fun setupFragmentResultListeners() {
@@ -129,6 +133,11 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         binding.chipTimer45m.setOnClickListener { viewModel.setDailyLimitMinutes(targetPackageName, 45) }
         binding.chipTimer60m.setOnClickListener { viewModel.setDailyLimitMinutes(targetPackageName, 60) }
         binding.chipTimerCustom.setOnClickListener { showCustomLimitDialog() }
+        binding.chipSessionOff.setOnClickListener { viewModel.setMaxSessionMinutes(targetPackageName, null) }
+        binding.chipSession10m.setOnClickListener { viewModel.setMaxSessionMinutes(targetPackageName, 10) }
+        binding.chipSession15m.setOnClickListener { viewModel.setMaxSessionMinutes(targetPackageName, 15) }
+        binding.chipSession20m.setOnClickListener { viewModel.setMaxSessionMinutes(targetPackageName, 20) }
+        binding.chipSession30m.setOnClickListener { viewModel.setMaxSessionMinutes(targetPackageName, 30) }
     }
 
     private fun observeUiState() {
@@ -220,6 +229,25 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             getString(R.string.app_timer_chip_minutes, limit ?: 0)
         } else {
             getString(R.string.app_timer_chip_custom)
+        }
+
+        val sessionLimit = state.maxSessionMinutes[overview.packageName]
+        val sessionFloor = if (state.isLocalMode) {
+            RemoteAppManagerStateReducer.resolveGuardianSessionCap(state.currentPolicy, overview.packageName)
+        } else {
+            null
+        }
+        val sessionPresets = listOf(
+            b.chipSessionOff to null,
+            b.chipSession10m to 10,
+            b.chipSession15m to 15,
+            b.chipSession20m to 20,
+            b.chipSession30m to 30
+        )
+        for ((chip, mins) in sessionPresets) {
+            val allowedBySessionFloor = sessionFloor == null || (mins != null && mins <= sessionFloor)
+            applyChipAvailability(chip, enabled = isEditable && !lockedAll && allowedBySessionFloor)
+            chip.isChecked = (sessionLimit == mins)
         }
     }
 
