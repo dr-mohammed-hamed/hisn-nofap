@@ -2474,4 +2474,15 @@
     <string name="analytics_duration_h">%1$d س</string>
     <string name="analytics_duration_m">%1$d د</string>
     <string name="analytics_excluded_apps_loading">جارٍ تحميل قائمة التطبيقات…</string>
+    <string name="cd_open_play_store">معاينة في متجر Google Play</string>
+    <string name="error_no_browser_or_store">لا يوجد متجر أو متصفح لفتح صفحة التطبيق</string>
+    <string name="dialog_confirm_reject_app_title">رفض وتجميد التطبيق؟</string>
+    <string name="dialog_confirm_reject_app_msg">سيتم رفض تطبيق %1$s وإبقاؤه مجمداً على جهاز %2$s حتى لو أعاد المكفول تثبيته.</string>
+    <string name="dialog_confirm_revoke_app_title">إلغاء الموافقة وحظر التطبيق؟</string>
+    <string name="dialog_confirm_revoke_app_msg">سيتم تجميد تطبيق %1$s فوراً على جهاز %2$s ومنع استخدامه.</string>
+    <string name="enforcement_status_unfrozen">تم التنفيذ: التطبيق مفتوح على جهاز المكفول</string>
+    <string name="enforcement_status_curfew_deferred">تمت الموافقة — مؤجّل حتى انتهاء الحظر الليلي</string>
+    <string name="enforcement_status_blacklisted">محظور بالقائمة السوداء المخصصة</string>
+    <string name="enforcement_status_frozen">تم التنفيذ: التطبيق مجمد على جهاز المكفول</string>
+    <string name="enforcement_status_pending_sync">بانتظار اتصال جهاز المكفول لتطبيق القرار…</string>
 </resources>

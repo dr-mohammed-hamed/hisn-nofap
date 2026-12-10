@@ -41,7 +41,8 @@ open class AccountabilityViewModel(
     private val accountabilityRepo: AccountabilityRepository = AccountabilityRepository.getInstance(application),
     private val approvalRepo: ApprovalRepository? = ApprovalRepository.getInstance(application),
     private val googleAuthManager: GoogleAuthManager? = GoogleAuthManager.getInstance(application),
-    private val policyRepository: PolicyRepository? = PolicyRepository.getInstance(application)
+    private val policyRepository: PolicyRepository? = PolicyRepository.getInstance(application),
+    private val guardianSupervisionCoordinator: com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator? = null
 ) : AndroidViewModel(application) {
 
     @VisibleForTesting
@@ -83,6 +84,7 @@ open class AccountabilityViewModel(
             observePolicyFlow()
             observeCloudSyncFlow()
             observePartnersFlows()
+            observePendingApprovalsCount()
             refreshAll()
         }
     }
@@ -435,7 +437,29 @@ open class AccountabilityViewModel(
         }
     }
 
+    @VisibleForTesting
+    internal fun observePendingApprovalsCount() {
+        val coordinator = guardianSupervisionCoordinator ?: return
+        viewModelScope.launch(mainDispatcher) {
+            coordinator.pendingApprovalsCountFlow.collect { count ->
+                _uiState.update { current ->
+                    if (current.pendingApprovalsCount == count) current
+                    else current.copy(pendingApprovalsCount = count)
+                }
+            }
+        }
+    }
+
     fun loadPendingApprovals() {
+        val coordinator = guardianSupervisionCoordinator
+        if (coordinator != null) {
+            val liveCount = coordinator.pendingApprovalsCountFlow.value
+            _uiState.update { current ->
+                if (current.pendingApprovalsCount == liveCount) current
+                else current.copy(pendingApprovalsCount = liveCount)
+            }
+            return
+        }
         loadPendingApprovalsJob?.cancel()
         loadPendingApprovalsJob = viewModelScope.launch(ioDispatcher) {
             try {
@@ -615,8 +639,6 @@ open class AccountabilityViewModel(
         loadPartnersJob = null
         loadPairingCodeJob?.cancel()
         loadPairingCodeJob = null
-        loadPartnersJob?.cancel()
-        loadPartnersJob = null
         loadPendingApprovalsJob?.cancel()
         loadPendingApprovalsJob = null
         pairingCountdownJob?.cancel()

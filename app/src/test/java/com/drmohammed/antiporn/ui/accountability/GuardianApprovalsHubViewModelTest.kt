@@ -345,6 +345,84 @@ class GuardianApprovalsHubViewModelTest {
         }
     }
 
+    @Test
+    fun `processWardApprovals with empty list keeps isLoading true until explicitly loaded`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope = scope)
+            assertTrue(vm.uiState.value.isLoading)
+
+            vm.processWardApprovals("ward-1", emptyList())
+            assertTrue("Empty list without markLoaded must not flash empty state", vm.uiState.value.isLoading)
+
+            vm.processWardApprovals("ward-1", emptyList(), markLoaded = true)
+            assertFalse(vm.uiState.value.isLoading)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `mergeWardBuckets deduplicates pending and history by packageName`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope = scope)
+            val pending = listOf(
+                WardApprovalModel("com.dup", "Dup App", "ward-1", "W", "PENDING", 0L),
+                WardApprovalModel("com.new", "New App", "ward-1", "W", "PENDING", 500L)
+            )
+            val history = listOf(
+                WardApprovalModel("com.dup", "Dup App", "ward-1", "W", "APPROVED", 100L, decidedBy = "Father", decidedAt = 200L),
+                WardApprovalModel("com.old", "Old App", "ward-1", "W", "REJECTED", 50L, decidedBy = "Father", decidedAt = 150L)
+            )
+            val merged = vm.mergeWardBuckets(pending, history)
+            assertEquals(3, merged.size)
+            val dup = merged.first { it.packageName == "com.dup" }
+            assertEquals("APPROVED", dup.status)
+            assertTrue(merged.any { it.packageName == "com.new" && it.requestedAt == 500L })
+            assertTrue(merged.any { it.packageName == "com.old" })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `selectWardFilter filters approvals and tab counts by ward`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope = scope)
+            vm.processWardApprovals(
+                "ward-1",
+                listOf(
+                    WardApprovalModel("com.w1.a", "W1 A", "ward-1", "Ward 1", "PENDING", 100L),
+                    WardApprovalModel("com.w1.b", "W1 B", "ward-1", "Ward 1", "APPROVED", 200L)
+                )
+            )
+            vm.processWardApprovals(
+                "ward-2",
+                listOf(
+                    WardApprovalModel("com.w2.a", "W2 A", "ward-2", "Ward 2", "PENDING", 300L),
+                    WardApprovalModel("com.w2.b", "W2 B", "ward-2", "Ward 2", "REJECTED", 400L)
+                )
+            )
+
+            assertEquals(2, vm.uiState.value.countForStatus("PENDING"))
+            assertEquals(2, vm.uiState.value.filteredApprovalsForSelectedTab().size)
+
+            vm.selectWardFilter("ward-1")
+            assertEquals(1, vm.uiState.value.countForStatus("PENDING"))
+            assertEquals(1, vm.uiState.value.countForStatus("APPROVED"))
+            assertEquals(0, vm.uiState.value.countForStatus("REJECTED"))
+            assertEquals(listOf("com.w1.a"), vm.uiState.value.filteredApprovalsForSelectedTab().map { it.packageName })
+
+            vm.selectWardFilter(null)
+            assertEquals(2, vm.uiState.value.countForStatus("PENDING"))
+            assertEquals(2, vm.uiState.value.filteredApprovalsForSelectedTab().size)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private class FakePartnerDao(private val wards: List<PartnerEntity>) : PartnerDao {
         override fun getAllPartnersFlow(): Flow<List<PartnerEntity>> = MutableStateFlow(wards)
         override suspend fun getAllPartners(): List<PartnerEntity> = wards

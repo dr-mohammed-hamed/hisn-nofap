@@ -2189,4 +2189,15 @@
     <string name="analytics_duration_h">%1$dh</string>
     <string name="analytics_duration_m">%1$dm</string>
     <string name="analytics_excluded_apps_loading">Loading installed apps…</string>
+    <string name="cd_open_play_store">View on Google Play</string>
+    <string name="error_no_browser_or_store">No store or browser available to open app details</string>
+    <string name="dialog_confirm_reject_app_title">Reject &amp; freeze app?</string>
+    <string name="dialog_confirm_reject_app_msg">%1$s will be rejected and kept frozen on %2$s\'s device even if reinstalled.</string>
+    <string name="dialog_confirm_revoke_app_title">Revoke approval &amp; block?</string>
+    <string name="dialog_confirm_revoke_app_msg">%1$s will be frozen immediately on %2$s\'s device.</string>
+    <string name="enforcement_status_unfrozen">Applied: App unfrozen on ward\'s device</string>
+    <string name="enforcement_status_curfew_deferred">Approved — deferred until curfew ends</string>
+    <string name="enforcement_status_blacklisted">Blocked by custom blacklist</string>
+    <string name="enforcement_status_frozen">Applied: App frozen on ward\'s device</string>
+    <string name="enforcement_status_pending_sync">Waiting for ward\'s device to apply…</string>
 </resources>

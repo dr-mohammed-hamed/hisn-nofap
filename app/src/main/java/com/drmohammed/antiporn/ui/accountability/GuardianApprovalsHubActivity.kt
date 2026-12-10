@@ -3,6 +3,7 @@
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -18,7 +19,11 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.showSafely
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import com.google.android.material.tabs.TabLayout
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
@@ -27,6 +32,8 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
 
     private lateinit var toolbar: MaterialToolbar
     private lateinit var tabLayout: TabLayout
+    private lateinit var scrollWardFilter: HorizontalScrollView
+    private lateinit var chipGroupWards: ChipGroup
     private lateinit var rvApprovals: RecyclerView
     private lateinit var progressBar: ProgressBar
     private lateinit var layoutEmptyState: LinearLayout
@@ -36,6 +43,8 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
     private lateinit var adapter: GuardianApprovalsAdapter
     private val viewModel: GuardianApprovalsHubViewModel by viewModel()
     private var isProgrammaticTabUpdate = false
+    private var isProgrammaticChipUpdate = false
+    private var lastRenderedWardsFilter: List<Pair<String, String>> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -44,6 +53,7 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
 
         applyWindowInsets()
         initViews()
+        setupConfirmDialogResultListener()
         setupRecyclerView()
         setupListeners()
         observeViewModel()
@@ -82,6 +92,8 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
         toolbar.setNavigationOnClickListener { finish() }
 
         tabLayout = findViewById(R.id.tabLayoutApprovals)
+        scrollWardFilter = findViewById(R.id.scrollWardFilter)
+        chipGroupWards = findViewById(R.id.chipGroupWards)
         rvApprovals = findViewById(R.id.rvApprovals)
         progressBar = findViewById(R.id.progressBar)
         layoutEmptyState = findViewById(R.id.layoutEmptyState)
@@ -89,27 +101,83 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
         tvEmptyTitle = findViewById(R.id.tvEmptyTitle)
     }
 
+    private fun setupConfirmDialogResultListener() {
+        supportFragmentManager.setFragmentResultListener(REQ_CONFIRM_REJECT_OR_REVOKE, this) { _, result ->
+            if (result.getString(ConfirmActionDialogFragment.RESULT_BUTTON) != ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                return@setFragmentResultListener
+            }
+            val payload = result.getBundle(ConfirmActionDialogFragment.RESULT_PAYLOAD) ?: return@setFragmentResultListener
+            val wardId = payload.getString(EXTRA_CONFIRM_WARD_ID) ?: return@setFragmentResultListener
+            val packageName = payload.getString(EXTRA_CONFIRM_PACKAGE) ?: return@setFragmentResultListener
+            val targetItem = viewModel.uiState.value.allApprovals.firstOrNull {
+                it.wardId == wardId && it.packageName == packageName
+            } ?: return@setFragmentResultListener
+            viewModel.resolveApproval(targetItem, approve = false)
+        }
+    }
+
+    private fun showRejectOrRevokeConfirmation(item: WardApprovalModel, isRevoke: Boolean) {
+        val titleRes = if (isRevoke) R.string.dialog_confirm_revoke_app_title else R.string.dialog_confirm_reject_app_title
+        val msgRes = if (isRevoke) R.string.dialog_confirm_revoke_app_msg else R.string.dialog_confirm_reject_app_msg
+        val positiveRes = if (isRevoke) R.string.btn_revoke_approval else R.string.btn_reject_app
+        val payload = Bundle().apply {
+            putString(EXTRA_CONFIRM_WARD_ID, item.wardId)
+            putString(EXTRA_CONFIRM_PACKAGE, item.packageName)
+        }
+        supportFragmentManager.showSafely("confirm_reject_or_revoke_${item.wardId}_${item.packageName}") {
+            ConfirmActionDialogFragment.newInstance(
+                requestKey = REQ_CONFIRM_REJECT_OR_REVOKE,
+                titleRes = titleRes,
+                messageText = getString(msgRes, item.appName, item.wardName),
+                positiveRes = positiveRes,
+                negativeRes = android.R.string.cancel,
+                positiveDanger = true,
+                payload = payload
+            )
+        }
+    }
+
     private fun setupRecyclerView() {
         adapter = GuardianApprovalsAdapter(
-            onApproveClick = { item, callback ->
-                callback(true)
+            onApproveClick = { item ->
                 viewModel.resolveApproval(item, approve = true)
             },
-            onRejectClick = { item, callback ->
-                callback(true)
-                viewModel.resolveApproval(item, approve = false)
+            onRejectClick = { item ->
+                showRejectOrRevokeConfirmation(item, isRevoke = false)
             },
-            onRevokeClick = { item, callback ->
-                callback(true)
-                viewModel.resolveApproval(item, approve = false)
+            onRevokeClick = { item ->
+                showRejectOrRevokeConfirmation(item, isRevoke = true)
             },
-            onReApproveClick = { item, callback ->
-                callback(true)
+            onReApproveClick = { item ->
                 viewModel.resolveApproval(item, approve = true)
+            },
+            onOpenPlayStoreClick = { item ->
+                openAppInPlayStore(item.packageName)
             }
         )
         rvApprovals.layoutManager = LinearLayoutManager(this)
         rvApprovals.adapter = adapter
+        (rvApprovals.itemAnimator as? androidx.recyclerview.widget.SimpleItemAnimator)?.supportsChangeAnimations = false
+    }
+
+    private fun openAppInPlayStore(packageName: String) {
+        val encodedPkg = android.net.Uri.encode(packageName)
+        val marketIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=$encodedPkg"))
+        val webIntent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=$encodedPkg"))
+        try {
+            startActivity(marketIntent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            try {
+                startActivity(webIntent)
+            } catch (_: android.content.ActivityNotFoundException) {
+                Toast.makeText(this, R.string.error_no_browser_or_store, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        AppIconResolver.clear()
+        super.onDestroy()
     }
 
     private fun setupListeners() {
@@ -152,6 +220,7 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
     private fun renderState(state: GuardianApprovalsHubUiState) {
         progressBar.visibility = if (state.isLoading) View.VISIBLE else View.GONE
         adapter.setInFlightKeys(state.inFlightApprovalKeys)
+        renderWardFilterChips(state)
         updateTabBadges(state)
 
         if (tabLayout.selectedTabPosition != state.selectedTabIndex) {
@@ -163,27 +232,84 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
         filterAndDisplay(state)
     }
 
+    private fun renderWardFilterChips(state: GuardianApprovalsHubUiState) {
+        if (state.availableWards.size <= 1) {
+            scrollWardFilter.visibility = View.GONE
+            return
+        }
+        scrollWardFilter.visibility = View.VISIBLE
+        if (lastRenderedWardsFilter != state.availableWards) {
+            lastRenderedWardsFilter = state.availableWards
+            chipGroupWards.setOnCheckedStateChangeListener(null)
+            chipGroupWards.removeAllViews()
+
+            val allChip = createFilterChip(getString(R.string.filter_all_wards), null)
+            chipGroupWards.addView(allChip)
+            for ((wardId, wardName) in state.availableWards) {
+                val label = wardName.ifBlank { getString(R.string.status_ward_badge) }
+                chipGroupWards.addView(createFilterChip(label, wardId))
+            }
+
+            chipGroupWards.setOnCheckedStateChangeListener { group, checkedIds ->
+                if (isProgrammaticChipUpdate) return@setOnCheckedStateChangeListener
+                val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
+                val selectedChip = group.findViewById<Chip>(checkedId) ?: return@setOnCheckedStateChangeListener
+                val selectedWardId = selectedChip.tag as? String
+                viewModel.selectWardFilter(selectedWardId)
+            }
+        }
+
+        isProgrammaticChipUpdate = true
+        try {
+            for (i in 0 until chipGroupWards.childCount) {
+                val chip = chipGroupWards.getChildAt(i) as? Chip ?: continue
+                val chipWardId = chip.tag as? String
+                val shouldBeChecked = chipWardId == state.selectedWardFilterId
+                if (chip.isChecked != shouldBeChecked) {
+                    chip.isChecked = shouldBeChecked
+                }
+            }
+        } finally {
+            isProgrammaticChipUpdate = false
+        }
+    }
+
+    private fun createFilterChip(label: String, wardId: String?): Chip {
+        return Chip(this).apply {
+            id = View.generateViewId()
+            text = label
+            tag = wardId
+            isCheckable = true
+            isClickable = true
+        }
+    }
+
     private fun updateTabBadges(state: GuardianApprovalsHubUiState) {
         val pendingCount = state.countForStatus("PENDING")
         val approvedCount = state.countForStatus("APPROVED")
         val rejectedCount = state.countForStatus("REJECTED")
 
-        tabLayout.getTabAt(0)?.text = if (pendingCount > 0) {
-            "${getString(R.string.tab_approvals_pending)} ($pendingCount)"
-        } else {
-            getString(R.string.tab_approvals_pending)
-        }
+        setTabTextIfChanged(
+            0,
+            if (pendingCount > 0) "${getString(R.string.tab_approvals_pending)} ($pendingCount)"
+            else getString(R.string.tab_approvals_pending)
+        )
+        setTabTextIfChanged(
+            1,
+            if (approvedCount > 0) "${getString(R.string.tab_approvals_approved)} ($approvedCount)"
+            else getString(R.string.tab_approvals_approved)
+        )
+        setTabTextIfChanged(
+            2,
+            if (rejectedCount > 0) "${getString(R.string.tab_approvals_rejected)} ($rejectedCount)"
+            else getString(R.string.tab_approvals_rejected)
+        )
+    }
 
-        tabLayout.getTabAt(1)?.text = if (approvedCount > 0) {
-            "${getString(R.string.tab_approvals_approved)} ($approvedCount)"
-        } else {
-            getString(R.string.tab_approvals_approved)
-        }
-
-        tabLayout.getTabAt(2)?.text = if (rejectedCount > 0) {
-            "${getString(R.string.tab_approvals_rejected)} ($rejectedCount)"
-        } else {
-            getString(R.string.tab_approvals_rejected)
+    private fun setTabTextIfChanged(index: Int, newText: String) {
+        val tab = tabLayout.getTabAt(index) ?: return
+        if (tab.text?.toString() != newText) {
+            tab.text = newText
         }
     }
 
@@ -225,5 +351,8 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_TARGET_PACKAGE = "extra_target_package"
+        private const val REQ_CONFIRM_REJECT_OR_REVOKE = "req_confirm_reject_or_revoke"
+        private const val EXTRA_CONFIRM_WARD_ID = "extra_confirm_ward_id"
+        private const val EXTRA_CONFIRM_PACKAGE = "extra_confirm_package"
     }
 }

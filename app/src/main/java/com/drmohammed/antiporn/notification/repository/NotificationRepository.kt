@@ -45,6 +45,7 @@ class NotificationRepository(
                     _notificationsFlow.value = entities.map { it.toDomain() }
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 Log.e(TAG, "Error observing all notifications", e)
             }
         }
@@ -54,6 +55,7 @@ class NotificationRepository(
                     _unreadCountFlow.value = count
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 Log.e(TAG, "Error observing unread count", e)
             }
         }
@@ -105,14 +107,14 @@ class NotificationRepository(
                                 return@withContext -1L
                             }
                             val updatedEntity = InAppNotificationEntity.fromDomain(
-                                notification.copy(id = existing.id, isRead = false)
+                                notification.copy(id = existing.id)
                             )
                             val id = notificationDao.insertOrReplace(updatedEntity)
                             refreshInternal()
                             return@withContext if (id > 0L) existing.id else id
                         }
                     }
-                    val entity = InAppNotificationEntity.fromDomain(notification.copy(id = 0L, isRead = false))
+                    val entity = InAppNotificationEntity.fromDomain(notification.copy(id = 0L))
                     val id = notificationDao.insertOrReplace(entity)
                     if (id > 0L) {
                         refreshInternal()

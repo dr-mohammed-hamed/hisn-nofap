@@ -6,6 +6,7 @@ import android.text.format.DateUtils
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -26,17 +27,19 @@ data class WardApprovalModel(
     val requestedAt: Long,
     val decidedBy: String? = null,
     val decidedAt: Long? = null,
-    val isHighlighted: Boolean = false
+    val isHighlighted: Boolean = false,
+    val enforcedStatus: String? = null,
+    val enforcedAt: Long? = null
 )
 
 class GuardianApprovalsAdapter(
-    private val onApproveClick: (WardApprovalModel, (Boolean) -> Unit) -> Unit,
-    private val onRejectClick: (WardApprovalModel, (Boolean) -> Unit) -> Unit,
-    private val onRevokeClick: (WardApprovalModel, (Boolean) -> Unit) -> Unit,
-    private val onReApproveClick: (WardApprovalModel, (Boolean) -> Unit) -> Unit
+    private val onApproveClick: (WardApprovalModel) -> Unit,
+    private val onRejectClick: (WardApprovalModel) -> Unit,
+    private val onRevokeClick: (WardApprovalModel) -> Unit,
+    private val onReApproveClick: (WardApprovalModel) -> Unit,
+    private val onOpenPlayStoreClick: (WardApprovalModel) -> Unit
 ) : ListAdapter<WardApprovalModel, GuardianApprovalsAdapter.ApprovalViewHolder>(DiffCallback) {
 
-    private val inFlightKeys = mutableSetOf<String>()
     private var externalInFlightKeys: Set<String> = emptySet()
 
     fun setInFlightKeys(keys: Set<String>) {
@@ -60,8 +63,15 @@ class GuardianApprovalsAdapter(
         holder.bind(getItem(position))
     }
 
+    override fun onViewRecycled(holder: ApprovalViewHolder) {
+        super.onViewRecycled(holder)
+        holder.cancelIconLoad()
+    }
+
     inner class ApprovalViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val cardApproval: MaterialCardView = itemView.findViewById(R.id.cardApproval)
+        private val ivAppIcon: ImageView = itemView.findViewById(R.id.ivAppIcon)
+        private val btnOpenPlayStore: View = itemView.findViewById(R.id.btnOpenPlayStore)
         private val tvAppName: TextView = itemView.findViewById(R.id.tvAppName)
         private val tvPackageName: TextView = itemView.findViewById(R.id.tvPackageName)
         private val tvWardName: TextView = itemView.findViewById(R.id.tvWardName)
@@ -69,6 +79,7 @@ class GuardianApprovalsAdapter(
         private val tvStatusBadge: TextView = itemView.findViewById(R.id.tvStatusBadge)
         private val tvTimestamp: TextView = itemView.findViewById(R.id.tvTimestamp)
         private val tvDecisionSource: TextView = itemView.findViewById(R.id.tvDecisionSource)
+        private val tvEnforcementStatus: TextView = itemView.findViewById(R.id.tvEnforcementStatus)
 
         private val layoutPendingActions: LinearLayout = itemView.findViewById(R.id.layoutPendingActions)
         private val btnApprove: MaterialButton = itemView.findViewById(R.id.btnApprove)
@@ -77,10 +88,23 @@ class GuardianApprovalsAdapter(
         private val layoutResolvedActions: LinearLayout = itemView.findViewById(R.id.layoutResolvedActions)
         private val btnChangeDecision: MaterialButton = itemView.findViewById(R.id.btnChangeDecision)
 
+        fun cancelIconLoad() {
+            AppIconResolver.cancelLoad(ivAppIcon)
+        }
+
         fun bind(item: WardApprovalModel) {
             val ctx = itemView.context
             val itemKey = "${item.wardId}_${item.packageName}"
-            val isOperating = externalInFlightKeys.contains(itemKey) || inFlightKeys.contains(itemKey)
+            val isOperating = externalInFlightKeys.contains(itemKey)
+
+            ivAppIcon.imageTintList = null
+            AppIconResolver.loadIcon(
+                imageView = ivAppIcon,
+                packageName = item.packageName,
+                appName = item.appName,
+                isLocalMode = false
+            )
+            btnOpenPlayStore.setOnClickListener { onOpenPlayStoreClick(item) }
 
             tvAppName.text = item.appName
             tvPackageName.text = item.packageName
@@ -108,16 +132,22 @@ class GuardianApprovalsAdapter(
             }
 
             // Time formatting
-            val timeAgo = DateUtils.getRelativeTimeSpanString(
-                item.requestedAt,
-                TrustedTimeProvider.currentTimeMillis(ctx),
-                DateUtils.MINUTE_IN_MILLIS
-            )
-            tvTimestamp.text = ctx.getString(R.string.label_requested_time, timeAgo)
+            if (item.requestedAt > 0L) {
+                val timeAgo = DateUtils.getRelativeTimeSpanString(
+                    item.requestedAt,
+                    TrustedTimeProvider.currentTimeMillis(ctx),
+                    DateUtils.MINUTE_IN_MILLIS
+                )
+                tvTimestamp.visibility = View.VISIBLE
+                tvTimestamp.text = ctx.getString(R.string.label_requested_time, timeAgo)
+            } else {
+                tvTimestamp.visibility = View.GONE
+            }
 
             when (item.status.uppercase()) {
                 "PENDING" -> {
                     tvDecisionSource.visibility = View.GONE
+                    tvEnforcementStatus.visibility = View.GONE
                     updateStatusBadge(
                         badgeView = tvStatusBadge,
                         text = ctx.getString(R.string.tab_approvals_pending),
@@ -132,32 +162,10 @@ class GuardianApprovalsAdapter(
                     btnReject.isEnabled = !isOperating
 
                     btnApprove.setOnClickListener {
-                        inFlightKeys.add(itemKey)
-                        btnApprove.isEnabled = false
-                        btnReject.isEnabled = false
-                        onApproveClick(item) { success ->
-                            inFlightKeys.remove(itemKey)
-                            if (!success) {
-                                val pos = bindingAdapterPosition
-                                if (pos != RecyclerView.NO_POSITION) {
-                                    notifyItemChanged(pos)
-                                }
-                            }
-                        }
+                        onApproveClick(item)
                     }
                     btnReject.setOnClickListener {
-                        inFlightKeys.add(itemKey)
-                        btnApprove.isEnabled = false
-                        btnReject.isEnabled = false
-                        onRejectClick(item) { success ->
-                            inFlightKeys.remove(itemKey)
-                            if (!success) {
-                                val pos = bindingAdapterPosition
-                                if (pos != RecyclerView.NO_POSITION) {
-                                    notifyItemChanged(pos)
-                                }
-                            }
-                        }
+                        onRejectClick(item)
                     }
                 }
                 "APPROVED" -> {
@@ -189,22 +197,13 @@ class GuardianApprovalsAdapter(
 
                     layoutPendingActions.visibility = View.GONE
                     layoutResolvedActions.visibility = View.VISIBLE
+                    bindEnforcementStatus(item)
 
                     btnChangeDecision.text = ctx.getString(R.string.btn_revoke_approval)
                     btnChangeDecision.setTextColor(ContextCompat.getColor(ctx, R.color.status_orange))
                     btnChangeDecision.isEnabled = !isOperating
                     btnChangeDecision.setOnClickListener {
-                        inFlightKeys.add(itemKey)
-                        btnChangeDecision.isEnabled = false
-                        onRevokeClick(item) { success ->
-                            inFlightKeys.remove(itemKey)
-                            if (!success) {
-                                val pos = bindingAdapterPosition
-                                if (pos != RecyclerView.NO_POSITION) {
-                                    notifyItemChanged(pos)
-                                }
-                            }
-                        }
+                        onRevokeClick(item)
                     }
                 }
                 "REJECTED" -> {
@@ -230,26 +229,63 @@ class GuardianApprovalsAdapter(
 
                     layoutPendingActions.visibility = View.GONE
                     layoutResolvedActions.visibility = View.VISIBLE
+                    bindEnforcementStatus(item)
 
                     btnChangeDecision.text = ctx.getString(R.string.btn_reapprove)
                     btnChangeDecision.setTextColor(primaryColor)
                     btnChangeDecision.isEnabled = !isOperating
                     btnChangeDecision.setOnClickListener {
-                        inFlightKeys.add(itemKey)
-                        btnChangeDecision.isEnabled = false
-                        onReApproveClick(item) { success ->
-                            inFlightKeys.remove(itemKey)
-                            if (!success) {
-                                val pos = bindingAdapterPosition
-                                if (pos != RecyclerView.NO_POSITION) {
-                                    notifyItemChanged(pos)
-                                }
-                            }
-                        }
+                        onReApproveClick(item)
                     }
                 }
                 else -> {
                     tvDecisionSource.visibility = View.GONE
+                    tvEnforcementStatus.visibility = View.GONE
+                    layoutPendingActions.visibility = View.GONE
+                    layoutResolvedActions.visibility = View.GONE
+                }
+            }
+        }
+
+        private fun bindEnforcementStatus(item: WardApprovalModel) {
+            if (item.decidedBy?.equals("SELF", ignoreCase = true) == true) {
+                tvEnforcementStatus.visibility = View.GONE
+                return
+            }
+            val ctx = itemView.context
+            val outlineColor = com.google.android.material.color.MaterialColors.getColor(
+                cardApproval,
+                com.google.android.material.R.attr.colorOutline,
+                Color.GRAY
+            )
+            when (item.enforcedStatus) {
+                "UNFROZEN" -> {
+                    tvEnforcementStatus.visibility = View.VISIBLE
+                    tvEnforcementStatus.setText(R.string.enforcement_status_unfrozen)
+                    tvEnforcementStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_green))
+                }
+                "CURFEW_DEFERRED" -> {
+                    tvEnforcementStatus.visibility = View.VISIBLE
+                    tvEnforcementStatus.setText(R.string.enforcement_status_curfew_deferred)
+                    tvEnforcementStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_orange))
+                }
+                "BLOCKED_BLACKLISTED" -> {
+                    tvEnforcementStatus.visibility = View.VISIBLE
+                    tvEnforcementStatus.setText(R.string.enforcement_status_blacklisted)
+                    tvEnforcementStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_red))
+                }
+                "FROZEN" -> {
+                    tvEnforcementStatus.visibility = View.VISIBLE
+                    tvEnforcementStatus.setText(R.string.enforcement_status_frozen)
+                    tvEnforcementStatus.setTextColor(ContextCompat.getColor(ctx, R.color.status_red))
+                }
+                "PENDING_DEVICE_SYNC" -> {
+                    tvEnforcementStatus.visibility = View.VISIBLE
+                    tvEnforcementStatus.setText(R.string.enforcement_status_pending_sync)
+                    tvEnforcementStatus.setTextColor(outlineColor)
+                }
+                else -> {
+                    tvEnforcementStatus.visibility = View.GONE
                 }
             }
         }

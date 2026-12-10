@@ -198,18 +198,59 @@ class AccountabilityViewModelPairingTest {
         assertFalse(vm.uiState.value.isGeneratingPairingCode)
     }
 
+    @Test
+    fun pendingApprovalsCount_updatesReactivelyFromCoordinatorFlow() {
+        val repo = FakeAccountabilityRepository(context = fakeApp)
+        val dummyNotifDao = Proxy.newProxyInstance(
+            com.drmohammed.antiporn.data.local.db.dao.InAppNotificationDao::class.java.classLoader,
+            arrayOf(com.drmohammed.antiporn.data.local.db.dao.InAppNotificationDao::class.java)
+        ) { _, method, _ ->
+            when (method.returnType) {
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType -> 0
+                Long::class.javaPrimitiveType -> 0L
+                List::class.java -> emptyList<Any>()
+                Flow::class.java -> kotlinx.coroutines.flow.MutableStateFlow(emptyList<Any>())
+                else -> null
+            }
+        } as com.drmohammed.antiporn.data.local.db.dao.InAppNotificationDao
+        val testScope = kotlinx.coroutines.CoroutineScope(Dispatchers.Unconfined + kotlinx.coroutines.SupervisorJob())
+        val notifRepo = com.drmohammed.antiporn.notification.repository.NotificationRepository(dummyNotifDao, testScope)
+        val notifManager = com.drmohammed.antiporn.notification.manager.AppNotificationManager(fakeApp, notifRepo, testScope)
+        val coordinator = com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator(
+            context = fakeApp,
+            accountabilityRepository = repo,
+            notificationManager = notifManager,
+            notificationRepository = notifRepo
+        )
+        val vm = createViewModel(repo = repo, coordinator = coordinator)
+        vm.observePendingApprovalsCount()
+
+        assertEquals(0, vm.uiState.value.pendingApprovalsCount)
+        coordinator.updateWardPendingCount("ward-1", 2)
+        assertEquals(2, vm.uiState.value.pendingApprovalsCount)
+
+        coordinator.updateWardPendingCount("ward-1", 0)
+        assertEquals(0, vm.uiState.value.pendingApprovalsCount)
+        kotlinx.coroutines.CoroutineScope(testScope.coroutineContext).let {
+            testScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        }
+    }
+
     private fun createViewModel(
         repo: FakeAccountabilityRepository,
         policyProvider: suspend () -> DevicePolicyBundle = { DevicePolicyBundle.defaultPolicy() },
         startFirestoreSyncAction: () -> Unit = {},
-        rollbackCloudSyncAction: suspend (Application) -> Unit = {}
+        rollbackCloudSyncAction: suspend (Application) -> Unit = {},
+        coordinator: com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator? = null
     ): AccountabilityViewModel {
         return object : AccountabilityViewModel(
             application = fakeApp,
             accountabilityRepo = repo,
             approvalRepo = null,
             googleAuthManager = null,
-            policyRepository = null
+            policyRepository = null,
+            guardianSupervisionCoordinator = coordinator
         ) {
             override fun shouldAutoObserveOnInit(): Boolean = false
         }.apply {

@@ -31,7 +31,7 @@
             android:minHeight="48dp"
             android:background="?attr/colorSurface"
             app:tabGravity="fill"
-            app:tabIndicatorAnimationMode="elastic"
+            app:tabIndicatorAnimationMode="linear"
             app:tabIndicatorColor="?attr/colorPrimary"
             app:tabIndicatorFullWidth="false"
             app:tabMode="auto"
@@ -53,6 +53,24 @@
                 android:layout_height="wrap_content"
                 android:text="@string/tab_approvals_rejected" />
         </com.google.android.material.tabs.TabLayout>
+
+        <HorizontalScrollView
+            android:id="@+id/scrollWardFilter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingHorizontal="12dp"
+            android:paddingVertical="6dp"
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/chipGroupWards"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:selectionRequired="true"
+                app:singleLine="true"
+                app:singleSelection="true" />
+        </HorizontalScrollView>
     </com.google.android.material.appbar.AppBarLayout>
 
     <FrameLayout

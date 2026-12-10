@@ -435,6 +435,93 @@ class GuardianSupervisionCoordinatorTest {
         assertFalse(updated.isRead)
     }
 
+    @Test
+    fun updateWardPendingCount_aggregatesAcrossMultipleWards_andClearsOnZero() {
+        assertEquals(0, coordinator.pendingApprovalsCountFlow.value)
+
+        coordinator.updateWardPendingCount("ward1", 2)
+        coordinator.updateWardPendingCount("ward2", 3)
+        assertEquals(5, coordinator.pendingApprovalsCountFlow.value)
+
+        coordinator.updateWardPendingCount("ward1", 0)
+        assertEquals(3, coordinator.pendingApprovalsCountFlow.value)
+
+        coordinator.updateWardPendingCount("ward2", -1)
+        assertEquals(0, coordinator.pendingApprovalsCountFlow.value)
+    }
+
+    @Test
+    fun updateInAppApprovalStatus_marksNotificationRead_whenResolvedByGuardian() = runBlocking {
+        val dedupKey = "guardian_req_ward1_com.guardian_approved"
+        fakeDao.insertOrReplace(
+            InAppNotificationEntity(
+                id = 20L,
+                dedupKey = dedupKey,
+                category = "APPROVALS",
+                title = "Pending Request",
+                message = "Waiting for guardian",
+                timestamp = 6000L,
+                isRead = false,
+                actionType = "OPEN_APPROVALS_HUB",
+                actionPayload = "ward1|com.guardian_approved",
+                importance = 2
+            )
+        )
+
+        val updateLatch = fakeDao.expectInsertLatch(1)
+        coordinator.updateInAppApprovalStatus(
+            dedupKey = dedupKey,
+            appName = "Good App",
+            wardName = "Ali",
+            status = "APPROVED",
+            decidedBy = "Father",
+            decidedAt = 8000L,
+            wardUid = "ward1",
+            packageName = "com.guardian_approved"
+        )
+        assertTrue(updateLatch.await(2, TimeUnit.SECONDS))
+
+        val updated = fakeDao.getByDedupKey(dedupKey)
+        assertNotNull(updated)
+        assertTrue("Guardian-initiated approval must mark notification as read", updated?.isRead == true)
+    }
+
+    @Test
+    fun updateInAppApprovalStatus_keepsNotificationUnread_whenResolvedByWardSelfQr() = runBlocking {
+        val dedupKey = "guardian_req_ward1_com.self_qr"
+        fakeDao.insertOrReplace(
+            InAppNotificationEntity(
+                id = 21L,
+                dedupKey = dedupKey,
+                category = "APPROVALS",
+                title = "Pending Request",
+                message = "Waiting for guardian",
+                timestamp = 6000L,
+                isRead = true,
+                actionType = "OPEN_APPROVALS_HUB",
+                actionPayload = "ward1|com.self_qr",
+                importance = 2
+            )
+        )
+
+        val updateLatch = fakeDao.expectInsertLatch(1)
+        coordinator.updateInAppApprovalStatus(
+            dedupKey = dedupKey,
+            appName = "Self App",
+            wardName = "Ali",
+            status = "APPROVED",
+            decidedBy = "SELF",
+            decidedAt = 9000L,
+            wardUid = "ward1",
+            packageName = "com.self_qr"
+        )
+        assertTrue(updateLatch.await(2, TimeUnit.SECONDS))
+
+        val updated = fakeDao.getByDedupKey(dedupKey)
+        assertNotNull(updated)
+        assertFalse("Ward self-QR decision must keep notification unread for guardian", updated?.isRead == true)
+    }
+
     private class FakeInAppNotificationDao : InAppNotificationDao {
         private val lock = Any()
         private val items = linkedMapOf<Long, InAppNotificationEntity>()

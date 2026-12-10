@@ -41,7 +41,9 @@ internal class ApprovalCloudSyncBridge(
     private val onRecordRejection: (packageName: String, decidedBy: String?, syncToCloud: Boolean) -> Unit
 ) {
 
+    @Volatile
     private var approvalsListener: ListenerRegistration? = null
+    private val listenerLock = Any()
     private val cloudUploadMutex = Mutex()
     private val snapshotMutex = Mutex()
     private val deleteQueueLock = Any()
@@ -328,27 +330,29 @@ internal class ApprovalCloudSyncBridge(
 
     fun startApprovalsSync(wardUid: String) {
         val gen = listenerGeneration.incrementAndGet()
-        approvalsListener?.remove()
         try {
             val firestore = FirebaseFirestore.getInstance()
-            approvalsListener = firestore.collection("policies")
-                .document(wardUid)
-                .collection("approvals")
-                .orderBy("requestedAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
-                .limit(200)
-                .addSnapshotListener { snapshots, error ->
-                    if (error != null) {
-                        Log.w(TAG, "Error listening for approval updates: ${error.message}")
-                        return@addSnapshotListener
-                    }
-                    if (snapshots != null && !snapshots.isEmpty) {
-                        scope.launch {
-                            snapshotMutex.withLock {
-                                processSnapshotsLocked(gen, snapshots.documents)
+            synchronized(listenerLock) {
+                approvalsListener?.remove()
+                approvalsListener = firestore.collection("policies")
+                    .document(wardUid)
+                    .collection("approvals")
+                    .orderBy("requestedAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+                    .limit(200)
+                    .addSnapshotListener { snapshots, error ->
+                        if (error != null) {
+                            Log.w(TAG, "Error listening for approval updates: ${error.message}")
+                            return@addSnapshotListener
+                        }
+                        if (snapshots != null && !snapshots.isEmpty) {
+                            scope.launch {
+                                snapshotMutex.withLock {
+                                    processSnapshotsLocked(gen, snapshots.documents)
+                                }
                             }
                         }
                     }
-                }
+            }
             Log.i(TAG, "Started approvals sync for ward $wardUid on /policies/$wardUid/approvals")
             scope.launch {
                 syncPendingApprovalsToCloud()
@@ -362,7 +366,8 @@ internal class ApprovalCloudSyncBridge(
         val packageName: String,
         val status: String,
         val decidedBy: String?,
-        val decidedAt: Long
+        val decidedAt: Long,
+        val enforcedStatus: String? = null
     )
 
     @androidx.annotation.VisibleForTesting
@@ -382,7 +387,8 @@ internal class ApprovalCloudSyncBridge(
                 packageName = packageName,
                 status = status,
                 decidedBy = doc.getString("decidedBy"),
-                decidedAt = doc.getLong("decidedAt") ?: 0L
+                decidedAt = doc.getLong("decidedAt") ?: 0L,
+                enforcedStatus = doc.getString("enforcedStatus")
             )
         }
         processSnapshotRecordsLocked(gen, records)
@@ -433,15 +439,34 @@ internal class ApprovalCloudSyncBridge(
 
                     val isCurfewDeferred = isBlockActive && !effectiveAllowed.contains(packageName)
                     if (local != null && local.isApproved) {
-                        if (isCurfewDeferred) continue
+                        if (isCurfewDeferred) {
+                            if (record.enforcedStatus != "CURFEW_DEFERRED") {
+                                reportEnforcementAckAsync(resolveUid(), packageName, "CURFEW_DEFERRED")
+                            }
+                            continue
+                        }
                         val isPhysicallySuspended = com.drmohammed.antiporn.telemetry.SafeDpmGateway
                             .isPackageSuspendedBlocking(appContext, packageName)
                             .getOrNull() == true
-                        if (!isPhysicallySuspended) continue
+                        if (!isPhysicallySuspended) {
+                            if (record.enforcedStatus != "UNFROZEN") {
+                                reportEnforcementAckAsync(resolveUid(), packageName, "UNFROZEN")
+                            }
+                            continue
+                        }
                     }
 
                     Log.i(TAG, "Real-time approval received for $packageName from $decidedBy (localApproved=${local?.isApproved}, curfewDeferred=$isCurfewDeferred)")
-                    onUnsuspendAndApprove(packageName, decidedBy, false, false)
+                    val result = onUnsuspendAndApprove(packageName, decidedBy, false, false)
+                    val ackStatus = when (result) {
+                        ApprovalDecisionResult.APPROVED -> "UNFROZEN"
+                        ApprovalDecisionResult.APPROVED_CURFEW_DEFERRED -> "CURFEW_DEFERRED"
+                        ApprovalDecisionResult.BLOCKED_BLACKLISTED -> "BLOCKED_BLACKLISTED"
+                        else -> null
+                    }
+                    if (ackStatus != null && record.enforcedStatus != ackStatus) {
+                        reportEnforcementAckAsync(resolveUid(), packageName, ackStatus)
+                    }
                 } else if (status == PendingApprovalEntity.STATUS_REJECTED) {
                     val isCloudSelfRejection = decidedBy.equals("SELF", ignoreCase = true)
                     val hasSelfApprovalAccess = !policy.isSupervised ||
@@ -459,6 +484,11 @@ internal class ApprovalCloudSyncBridge(
                     } else if (local == null || !local.isRejected) {
                         Log.i(TAG, "Real-time rejection received for $packageName from $decidedBy")
                         onRecordRejection(packageName, decidedBy, false)
+                        if (record.enforcedStatus != "FROZEN") {
+                            reportEnforcementAckAsync(resolveUid(), packageName, "FROZEN")
+                        }
+                    } else if (record.enforcedStatus != "FROZEN") {
+                        reportEnforcementAckAsync(resolveUid(), packageName, "FROZEN")
                     }
                 }
             }
@@ -470,8 +500,10 @@ internal class ApprovalCloudSyncBridge(
 
     fun stopApprovalsSync() {
         listenerGeneration.incrementAndGet()
-        approvalsListener?.remove()
-        approvalsListener = null
+        synchronized(listenerLock) {
+            approvalsListener?.remove()
+            approvalsListener = null
+        }
         Log.i(TAG, "Stopped approvals sync listener")
     }
 
@@ -495,7 +527,9 @@ internal class ApprovalCloudSyncBridge(
             val approvalUpdates = mapOf(
                 "status" to newStatus,
                 "decidedBy" to guardianName,
-                "decidedAt" to now
+                "decidedAt" to now,
+                "enforcedStatus" to "PENDING_DEVICE_SYNC",
+                "enforcedAt" to 0L
             )
             batch.set(approvalDocRef, approvalUpdates, SetOptions.merge())
 
@@ -506,13 +540,38 @@ internal class ApprovalCloudSyncBridge(
             )
             batch.set(policyDocRef, policyUpdates, SetOptions.merge())
 
-            batch.commit().await()
+            kotlinx.coroutines.withTimeout(15_000L) {
+                batch.commit().await()
+            }
             Log.i(TAG, "Resolved ward approval for $packageName: $newStatus with dual-channel policy bump (ward: $wardUid)")
             true
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.e(TAG, "Failed resolving ward approval for $packageName", e)
             false
+        }
+    }
+
+    private fun reportEnforcementAckAsync(wardUid: String, packageName: String, enforcedStatus: String) {
+        if (wardUid.isBlank() || packageName.isBlank()) return
+        scope.launch {
+            try {
+                FirebaseFirestore.getInstance()
+                    .collection("policies")
+                    .document(wardUid)
+                    .collection("approvals")
+                    .document(packageName)
+                    .update(
+                        mapOf(
+                            "enforcedStatus" to enforcedStatus,
+                            "enforcedAt" to currentTimeMillisProvider()
+                        )
+                    )
+                    .await()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "Best-effort enforcement ack failed for $packageName ($enforcedStatus): ${e.message}")
+            }
         }
     }
 

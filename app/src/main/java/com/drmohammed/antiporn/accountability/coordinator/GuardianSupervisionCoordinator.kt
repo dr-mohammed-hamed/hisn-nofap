@@ -24,6 +24,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -75,9 +78,41 @@ class GuardianSupervisionCoordinator(
 
     private val listenersMutex = Mutex()
     private val approvalListeners = ConcurrentHashMap<String, ListenerRegistration>()
+    private val pendingApprovalListeners = ConcurrentHashMap<String, ListenerRegistration>()
     private val policyListeners = ConcurrentHashMap<String, ListenerRegistration>()
     private val cleaningUpWards = ConcurrentHashMap.newKeySet<String>()
     private val wardSnapshotMutexes = ConcurrentHashMap<String, Mutex>()
+
+    private val pendingCountLock = Any()
+    private val _pendingCountsByWard = MutableStateFlow<Map<String, Int>>(emptyMap())
+    val pendingCountsByWardFlow: StateFlow<Map<String, Int>> = _pendingCountsByWard.asStateFlow()
+    private val _pendingApprovalsCount = MutableStateFlow(0)
+    val pendingApprovalsCountFlow: StateFlow<Int> = _pendingApprovalsCount.asStateFlow()
+
+    @VisibleForTesting
+    internal fun updateWardPendingCount(wardUid: String, count: Int) {
+        val normalized = count.coerceAtLeast(0)
+        synchronized(pendingCountLock) {
+            val updatedMap = _pendingCountsByWard.value.toMutableMap()
+            if (normalized == 0) {
+                updatedMap.remove(wardUid)
+            } else {
+                updatedMap[wardUid] = normalized
+            }
+            _pendingCountsByWard.value = updatedMap
+            _pendingApprovalsCount.value = updatedMap.values.sum()
+        }
+    }
+
+    private fun removeWardPendingCount(wardUid: String) {
+        synchronized(pendingCountLock) {
+            val updatedMap = _pendingCountsByWard.value.toMutableMap()
+            if (updatedMap.remove(wardUid) != null) {
+                _pendingCountsByWard.value = updatedMap
+                _pendingApprovalsCount.value = updatedMap.values.sum()
+            }
+        }
+    }
 
     private var wardObservationJob: Job? = null
 
@@ -147,6 +182,7 @@ class GuardianSupervisionCoordinator(
                     appContext.getString(R.string.status_ward_badge)
                 }
                 attachWardApprovalListener(canonicalUid, displayName)
+                attachWardPendingCountListener(canonicalUid)
                 attachWardPolicyListener(canonicalUid, displayName)
             }
         }
@@ -162,6 +198,16 @@ class GuardianSupervisionCoordinator(
                 )
                 entry.value.remove()
                 approvalIterator.remove()
+            }
+        }
+
+        val pendingIterator = pendingApprovalListeners.entries.iterator()
+        while (pendingIterator.hasNext()) {
+            val entry = pendingIterator.next()
+            if (!activeWardUids.contains(entry.key)) {
+                entry.value.remove()
+                pendingIterator.remove()
+                removeWardPendingCount(entry.key)
             }
         }
 
@@ -192,6 +238,7 @@ class GuardianSupervisionCoordinator(
                 .orderBy("requestedAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
                 .limit(200)
                 .addSnapshotListener { snapshot, error ->
+                    if (!isSupervising) return@addSnapshotListener
                     if (error != null) {
                         Log.w(TAG, "Error in approvals snapshot listener for ward $maskedUid: ${error.message}")
                         return@addSnapshotListener
@@ -199,13 +246,40 @@ class GuardianSupervisionCoordinator(
                     if (snapshot == null) return@addSnapshotListener
 
                     coordinatorScope.launch {
-                        handleApprovalsSnapshot(wardUid, wardName, snapshot)
+                        val wardMutex = wardSnapshotMutexes.computeIfAbsent("${wardUid}_approvals") { Mutex() }
+                        wardMutex.withLock {
+                            handleApprovalsSnapshot(wardUid, wardName, snapshot)
+                        }
                     }
                 }
             approvalListeners[wardUid] = registration
             Log.i(TAG, "Attached approvals snapshot listener for ward $maskedUid ($maskedName)")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to attach approvals listener for ward $maskedUid", e)
+        }
+    }
+
+    private fun attachWardPendingCountListener(wardUid: String) {
+        if (pendingApprovalListeners.containsKey(wardUid)) return
+        val maskedUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(wardUid)
+        try {
+            val firestore = firestoreProvider()
+            val registration = firestore.collection("policies").document(wardUid)
+                .collection("approvals")
+                .whereEqualTo("status", "PENDING")
+                .limit(100)
+                .addSnapshotListener { snapshot, error ->
+                    if (!isSupervising) return@addSnapshotListener
+                    if (error != null) {
+                        Log.w(TAG, "Error in pending count listener for ward $maskedUid: ${error.message}")
+                        return@addSnapshotListener
+                    }
+                    if (snapshot == null) return@addSnapshotListener
+                    updateWardPendingCount(wardUid, snapshot.size())
+                }
+            pendingApprovalListeners[wardUid] = registration
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to attach pending count listener for ward $maskedUid", e)
         }
     }
 
@@ -218,6 +292,7 @@ class GuardianSupervisionCoordinator(
             val firestore = firestoreProvider()
             val registration = firestore.collection("policies").document(wardUid)
                 .addSnapshotListener { snapshot, error ->
+                    if (!isSupervising) return@addSnapshotListener
                     if (error != null) {
                         if (error.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
                             FirebaseAuth.getInstance().currentUser != null &&
@@ -260,8 +335,10 @@ class GuardianSupervisionCoordinator(
         listenersMutex.withLock {
             policyListeners.remove(wardUid)?.remove()
             approvalListeners.remove(wardUid)?.remove()
+            pendingApprovalListeners.remove(wardUid)?.remove()
             wardSnapshotMutexes.remove(wardUid)
         }
+        removeWardPendingCount(wardUid)
         accountabilityRepository.completeGuardianSideTeardownCleanup(wardUid, wardName)
     }
 
@@ -451,7 +528,7 @@ class GuardianSupervisionCoordinator(
                     message = updatedMessage,
                     actionType = NotificationActionType.OPEN_APPROVALS_HUB,
                     actionPayload = updatedActionPayload,
-                    isRead = false
+                    isRead = !(isSelfApproved || isSelfRejected)
                 ),
                 cooldownMs = 0L
             )
@@ -591,6 +668,7 @@ class GuardianSupervisionCoordinator(
     }
 
     private suspend fun detachAllListeners() = listenersMutex.withLock {
+        if (isSupervising) return@withLock
         for (reg in approvalListeners.values) {
             try {
                 reg.remove()
@@ -599,6 +677,19 @@ class GuardianSupervisionCoordinator(
             }
         }
         approvalListeners.clear()
+
+        for (reg in pendingApprovalListeners.values) {
+            try {
+                reg.remove()
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed removing pending approval listener during detach", e)
+            }
+        }
+        pendingApprovalListeners.clear()
+        synchronized(pendingCountLock) {
+            _pendingCountsByWard.value = emptyMap()
+            _pendingApprovalsCount.value = 0
+        }
 
         for (reg in policyListeners.values) {
             try {

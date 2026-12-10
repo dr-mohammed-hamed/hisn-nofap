@@ -18,9 +18,6 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
-import com.drmohammed.antiporn.notification.model.NotificationActionType
-import com.drmohammed.antiporn.notification.model.NotificationCategory
-import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -73,30 +70,6 @@ class GuardianApprovalsViewBinder(
         container?.visibility = View.VISIBLE
 
         val context = activity
-        val wardId = wardIdProvider()
-        if (wardId.isNotBlank()) {
-            for ((pkg, name) in items) {
-                try {
-                    val notifId = com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator
-                        .computeSystemNotificationId(wardId, pkg)
-                    AppNotificationManager.getInstance(context).postEventNotification(
-                        category = NotificationCategory.APPROVALS,
-                        title = context.getString(R.string.notif_ward_approval_req_title),
-                        message = context.getString(R.string.notif_ward_approval_req_desc, name),
-                        dedupKey = "guardian_req_${wardId}_${pkg}",
-                        cooldownMs = 60 * 60 * 1000L,
-                        actionType = NotificationActionType.OPEN_APPROVALS_HUB,
-                        actionPayload = "$wardId|$pkg",
-                        systemNotificationId = notifId,
-                        channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-                        postSystemNotification = false,
-                        importance = 2
-                    )
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error recording pending approval notification", e)
-                }
-            }
-        }
         for ((pkg, name) in items) {
             val card = MaterialCardView(context).apply {
                 radius = resources.displayMetrics.density * 8
@@ -243,7 +216,11 @@ class GuardianApprovalsViewBinder(
             }
             try {
                 val approvalRepo = ApprovalRepository.getInstance(activity.applicationContext)
-                val guardianName = activity.getString(R.string.guardian_default_name)
+                val guardianName = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    com.drmohammed.antiporn.data.repository.AccountabilityRepository
+                        .getInstance(activity.applicationContext)
+                        .getMyDisplayName()
+                }.ifBlank { activity.getString(R.string.guardian_default_name) }
                 val success = approvalRepo.resolveWardApproval(wardId, packageName, approve, guardianName)
                 if (activity.isFinishing || activity.isDestroyed) return@launch
                 if (success) {

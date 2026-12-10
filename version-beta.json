@@ -1,12 +1,12 @@
 {
-    "versionCode":  61,
-    "versionName":  "1.99.7-beta.1",
+    "versionCode":  62,
+    "versionName":  "1.99.7-beta.2",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.7-beta.1-b61.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.1-b61.apk",
-    "fileSizeBytes":  36673819,
-    "sha256ApkHash":  "fcd17f3a7bac4fe5c4b267e051ea147364575801beada3d06a9dff3fd4033669",
+    "apkFileName":  "antiporn-beta-v1.99.7-beta.2-b62.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.2-b62.apk",
+    "fileSizeBytes":  36809942,
+    "sha256ApkHash":  "480eb3b32e8f9238a556a02d515a5241767497c49744caf64567b466f00c5ab0",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "Provisioning wizard UX improvements: notification health diagnostics banner, stuck-capture split-screen escalation card, and OEM split-screen guide dialog",
-    "releaseDate":  "2026-12-09"
+    "releaseNotes":  "Screen time analytics, app groups, continuous session limits, multi-level self-control locks, and TikTok Trill Page Shield parity",
+    "releaseDate":  "2026-12-10"
 }

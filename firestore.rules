@@ -379,6 +379,14 @@ service cloud.firestore {
         isGuardianOf(wardUid) ||
         (
           isOwner(wardUid) &&
+          resource.data.get('status', '') in ['APPROVED', 'REJECTED'] &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['enforcedStatus', 'enforcedAt']) &&
+          request.resource.data.get('enforcedStatus', '') in ['UNFROZEN', 'CURFEW_DEFERRED', 'BLOCKED_BLACKLISTED', 'FROZEN'] &&
+          request.resource.data.get('enforcedAt', 0) is int &&
+          request.resource.data.get('enforcedAt', 0) >= 0
+        ) ||
+        (
+          isOwner(wardUid) &&
           (
             (
               resource.data.get('status', '') == 'PENDING' &&
