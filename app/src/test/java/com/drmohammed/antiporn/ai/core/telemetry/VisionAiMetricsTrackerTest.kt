@@ -55,6 +55,9 @@ class VisionAiMetricsTrackerTest {
         tracker.recordInferenceCompleted(100L, 1500L)
         tracker.recordError3()
         tracker.recordBitmapConversionFailure()
+        tracker.recordPreFilterDurationMicros(1000L)
+        tracker.recordSkippedStaticFrame()
+        tracker.recordSkippedTextOnlyFrame()
 
         tracker.reset()
         val snap = tracker.snapshot()
@@ -69,6 +72,25 @@ class VisionAiMetricsTrackerTest {
         assertEquals(0, snap.bitmapFailCount)
         assertEquals(0L, snap.totalProcessedFrames)
         assertEquals("", snap.initError)
+        assertEquals(0L, snap.avgPreFilterMicros)
+        assertEquals(0L, snap.skippedStaticFrames)
+        assertEquals(0L, snap.skippedTextOnlyFrames)
+    }
+
+    @Test
+    fun testSnapshot_recordsPreFilterMicrosAndSkipCounters() {
+        val tracker = VisionAiMetricsTracker()
+        tracker.recordPreFilterDurationMicros(600L)
+        tracker.recordPreFilterDurationMicros(1000L)
+        tracker.recordPreFilterDurationMicros(1400L)
+        tracker.recordPreFilterDurationMicros(-50L)
+        repeat(4) { tracker.recordSkippedStaticFrame() }
+        repeat(2) { tracker.recordSkippedTextOnlyFrame() }
+
+        val snap = tracker.snapshot()
+        assertEquals(1000L, snap.avgPreFilterMicros)
+        assertEquals(4L, snap.skippedStaticFrames)
+        assertEquals(2L, snap.skippedTextOnlyFrames)
     }
 
     @Test(expected = IllegalArgumentException::class)

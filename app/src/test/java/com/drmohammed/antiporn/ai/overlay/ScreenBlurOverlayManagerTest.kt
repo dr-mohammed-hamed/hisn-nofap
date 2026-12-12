@@ -848,4 +848,95 @@ class ScreenBlurOverlayManagerTest {
 
         assertFalse("Overlay must be detached even if weak reference was GC-collected", manager.isAttached)
     }
+
+    private class DeferredFifoOverlayScheduler : OverlayScheduler {
+        val postedQueue = ArrayDeque<Runnable>()
+        val delayedTasks = mutableListOf<Runnable>()
+
+        override fun post(runnable: Runnable) {
+            postedQueue.addLast(runnable)
+        }
+
+        override fun postDelayed(runnable: Runnable, delayMs: Long) {
+            delayedTasks.add(runnable)
+        }
+
+        override fun removeCallbacks(runnable: Runnable) {
+            delayedTasks.remove(runnable)
+        }
+
+        fun drainPosted() {
+            while (postedQueue.isNotEmpty()) {
+                postedQueue.removeFirst().run()
+            }
+        }
+    }
+
+    @Test
+    fun testDismissFast_invalidatesPreviouslyQueuedUpdateRegions() {
+        val scheduler = DeferredFifoOverlayScheduler()
+        val manager = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false }
+        )
+
+        // Worker queues a pre-scroll update
+        manager.updateRegions(listOf(createRect(10f, 20f, 200f, 300f)))
+        assertEquals(1, scheduler.postedQueue.size)
+
+        // Scroll dismisses immediately before queued update runs
+        manager.dismissFast()
+        scheduler.drainPosted()
+
+        assertFalse("Stale pre-scroll update must NOT resurrect blur after dismissFast", manager.hasActiveRegions)
+        assertTrue(manager.getActiveRegions().isEmpty())
+    }
+
+    @Test
+    fun testRetainActiveRegions_queuedBehindEmptyUpdateDoesNotCancelClear() {
+        val scheduler = DeferredFifoOverlayScheduler()
+        val manager = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            canDrawOverlaysChecker = { false }
+        ).apply { isKltTrackingActive = true }
+
+        // Establish active overlay
+        manager.updateRegions(listOf(createRect(10f, 20f, 200f, 300f)))
+        scheduler.drainPosted()
+        assertTrue(manager.hasActiveRegions)
+
+        // Worker queues empty update AND immediately calls retainActiveRegions() before Main drains queue
+        manager.updateRegions(emptyList())
+        manager.retainActiveRegions()
+        scheduler.drainPosted()
+
+        assertTrue("isPendingClear must stay true", manager.isPendingClear)
+        assertFalse("isStaticLatch must NOT activate behind pending empty update", manager.isStaticLatch)
+        assertEquals("clearRunnable must remain scheduled (no permanent ghost box)", 1, scheduler.delayedTasks.size)
+    }
+
+    @Test
+    fun testRefreshPersistenceTimer_renewsStandaloneTimerWithoutRedraw() {
+        val scheduler = DeferredFifoOverlayScheduler()
+        val manager = ScreenBlurOverlayManager(
+            context = stubContext,
+            scheduler = scheduler,
+            persistenceMs = 1800L,
+            canDrawOverlaysChecker = { false }
+        ).apply { isKltTrackingActive = false }
+
+        manager.updateRegions(listOf(createRect(10f, 20f, 200f, 300f)))
+        scheduler.drainPosted()
+        assertEquals(1, scheduler.delayedTasks.size)
+
+        // Simulate clearing old timer check and calling refreshPersistenceTimer()
+        scheduler.delayedTasks.clear()
+        manager.refreshPersistenceTimer()
+        scheduler.drainPosted()
+
+        assertEquals("refreshPersistenceTimer must re-arm standalone clearRunnable", 1, scheduler.delayedTasks.size)
+        assertTrue(manager.hasActiveRegions)
+    }
 }

@@ -4,9 +4,12 @@ import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.os.Build
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.graphics.createBitmap
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
@@ -29,9 +32,14 @@ internal class StandaloneVisionAiDelegate(
 
     private val aiEngineLock = Any()
     private val reusableBitmapLock = Any()
-    private var reusableScaledBitmap: Bitmap? = null
-    private var reusableScaledCanvas: Canvas? = null
-    private val reusableScalePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val scaledSlots = arrayOfNulls<Bitmap>(2)
+    private val scaledCanvases = arrayOfNulls<Canvas>(2)
+    private val slotInUse = BooleanArray(2)
+    private val reusableScalePaint: Paint by lazy {
+        Paint(Paint.FILTER_BITMAP_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
+        }
+    }
 
     @Volatile
     private var standaloneCoordinator: AiInferenceCoordinator? = null
@@ -67,7 +75,7 @@ internal class StandaloneVisionAiDelegate(
                 }?.maxByOrNull { (win, pkg) ->
                     val b = Rect()
                     win.getBoundsInScreen(b)
-                    val area = (b.right - b.left).toLong() * (b.bottom - b.top).toLong()
+                    val area = (b.right - b.left).coerceAtLeast(0).toLong() * (b.bottom - b.top).coerceAtLeast(0).toLong()
                     val targetBonus = if (AiExemptionRegistry.isTarget(pkg)) 2_000_000_000L else 0L
                     val focusBonus = if (win.isFocused) 1_000_000_000L else 0L
                     targetBonus + focusBonus + area
@@ -101,8 +109,8 @@ internal class StandaloneVisionAiDelegate(
                                     onResult(null, windowBounds, -1)
                                     return
                                 }
-                                val colorSpace = screenshotResult.colorSpace
                                 val bitmap = try {
+                                    val colorSpace = screenshotResult.colorSpace
                                     val wrapped = Bitmap.wrapHardwareBuffer(hwBuffer, colorSpace)
                                     if (wrapped != null) {
                                         try {
@@ -127,7 +135,14 @@ internal class StandaloneVisionAiDelegate(
                                         Timber.tag(TAG).d(e, "Ignored error closing screenshot hardwareBuffer")
                                     }
                                 }
-                                onResult(bitmap, windowBounds, if (bitmap != null) 0 else ERROR_BITMAP_CONVERSION_FAILED)
+                                try {
+                                    onResult(bitmap, windowBounds, if (bitmap != null) 0 else ERROR_BITMAP_CONVERSION_FAILED)
+                                } catch (t: Throwable) {
+                                    if (bitmap != null) {
+                                        releaseCapturedBitmap(bitmap)
+                                    }
+                                    Timber.tag(TAG).e(t, "Unhandled error delivering captureCleanWindowBitmap result")
+                                }
                             }
 
                             override fun onFailure(errorCode: Int) {
@@ -212,8 +227,8 @@ internal class StandaloneVisionAiDelegate(
                                     service.getString(R.string.ai_shield_error_init_failed)
                                 }
                             }
+                            onActiveStateChanged(false)
                         }
-                        onActiveStateChanged(false)
                         shouldStopAbandoned = true
                         Timber.tag(TAG).w(
                             "Standalone Vision Guard engine aborted or failed init " +
@@ -251,15 +266,45 @@ internal class StandaloneVisionAiDelegate(
         HisnAccessibilityService.standaloneFps = 0f
         HisnAccessibilityService.standaloneMetricsSnapshot = VisionAiMetricsSnapshot()
         synchronized(reusableBitmapLock) {
-            try {
-                reusableScaledBitmap?.let {
-                    if (!it.isRecycled) it.recycle()
+            for (i in scaledSlots.indices) {
+                val bmp = scaledSlots[i]
+                val inUse = slotInUse[i]
+                scaledSlots[i] = null
+                scaledCanvases[i] = null
+                slotInUse[i] = false
+                if (!inUse && bmp != null) {
+                    try {
+                        if (!bmp.isRecycled) bmp.recycle()
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Ignored error recycling idle pooled bitmap")
+                    }
                 }
+            }
+        }
+    }
+
+    fun releaseCapturedBitmap(bitmap: Bitmap) {
+        var returnedToPool = false
+        synchronized(reusableBitmapLock) {
+            val keepInPool = standaloneCoordinator != null || ScreenAiProjectionService.isRunning
+            for (i in scaledSlots.indices) {
+                if (scaledSlots[i] === bitmap) {
+                    slotInUse[i] = false
+                    if (keepInPool) {
+                        returnedToPool = true
+                    } else {
+                        scaledSlots[i] = null
+                        scaledCanvases[i] = null
+                    }
+                    break
+                }
+            }
+        }
+        if (!returnedToPool) {
+            try {
+                if (!bitmap.isRecycled) bitmap.recycle()
             } catch (e: Exception) {
-                Timber.tag(TAG).d(e, "Ignored error recycling reusable scaled bitmap")
-            } finally {
-                reusableScaledBitmap = null
-                reusableScaledCanvas = null
+                Timber.tag(TAG).d(e, "Ignored error recycling unpooled bitmap")
             }
         }
     }
@@ -276,22 +321,32 @@ internal class StandaloneVisionAiDelegate(
             if (targetW <= 0 || targetH <= 0) {
                 return null
             }
+            val dstRect = Rect(0, 0, targetW, targetH)
             synchronized(reusableBitmapLock) {
-                var target = reusableScaledBitmap
-                var canvas = reusableScaledCanvas
-                if (target == null || target.isRecycled || target.width != targetW || target.height != targetH || canvas == null) {
-                    try {
-                        target?.let { if (!it.isRecycled) it.recycle() }
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).d(e, "Ignored error recycling previous reusable bitmap")
+                val engineActive = standaloneCoordinator != null || ScreenAiProjectionService.isRunning
+                val slotIdx = if (engineActive) selectAvailableSlotIndex(slotInUse, scaledSlots) else -1
+                if (slotIdx >= 0) {
+                    var target = scaledSlots[slotIdx]
+                    var canvas = scaledCanvases[slotIdx]
+                    if (target == null || target.isRecycled || target.width != targetW || target.height != targetH || canvas == null) {
+                        try {
+                            target?.let { if (!it.isRecycled) it.recycle() }
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).d(e, "Ignored error recycling previous pooled bitmap")
+                        }
+                        target = createBitmap(targetW, targetH)
+                        canvas = Canvas(target)
+                        scaledSlots[slotIdx] = target
+                        scaledCanvases[slotIdx] = canvas
                     }
-                    target = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-                    canvas = Canvas(target)
-                    reusableScaledBitmap = target
-                    reusableScaledCanvas = canvas
+                    canvas.drawBitmap(softwareCopy, null, dstRect, reusableScalePaint)
+                    slotInUse[slotIdx] = true
+                    target
+                } else {
+                    val tempTarget = createBitmap(targetW, targetH)
+                    Canvas(tempTarget).drawBitmap(softwareCopy, null, dstRect, reusableScalePaint)
+                    tempTarget
                 }
-                canvas.drawBitmap(softwareCopy, null, Rect(0, 0, targetW, targetH), reusableScalePaint)
-                target.copy(Bitmap.Config.ARGB_8888, false)
             }
         } finally {
             try {
@@ -305,6 +360,24 @@ internal class StandaloneVisionAiDelegate(
     companion object {
         private const val TAG = "AntiPorn_A11yVision"
         internal const val ERROR_BITMAP_CONVERSION_FAILED = -2
+
+        internal fun selectAvailableSlotIndex(slotInUse: BooleanArray): Int {
+            for (i in slotInUse.indices) {
+                if (!slotInUse[i]) return i
+            }
+            return -1
+        }
+
+        internal fun selectAvailableSlotIndex(slotInUse: BooleanArray, slots: Array<Bitmap?>): Int {
+            for (i in slotInUse.indices) {
+                val bmp = slots.getOrNull(i)
+                if (!slotInUse[i] || (bmp != null && bmp.isRecycled)) {
+                    slotInUse[i] = false
+                    return i
+                }
+            }
+            return -1
+        }
 
         internal fun computeScaledDimensions(origW: Int, origH: Int, maxDim: Int = 924): Pair<Int, Int> {
             if (origW <= 0 || origH <= 0 || maxDim <= 0) return Pair(0, 0)

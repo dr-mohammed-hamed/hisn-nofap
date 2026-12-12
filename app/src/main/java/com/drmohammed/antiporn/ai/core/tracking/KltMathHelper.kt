@@ -166,4 +166,59 @@ internal object KltMathHelper {
         }
         return result
     }
+
+    /**
+     * حساب نسبة تغير الإضاءة في حزام محيط خارجي (Outer Context Ring) بعرض 16px خارج حدود الصندوق.
+     * يستبعد النقاط المعتمة داخل الصندوق ويرصد بدقة هل تغير المشهد المحيط بالهدف أم لا.
+     */
+    fun calculateOuterRingChangeRatio(
+        rawBox: RectF,
+        prevLuma: ByteArray,
+        currLuma: ByteArray,
+        width: Int,
+        height: Int
+    ): Float {
+        if (prevLuma.isEmpty() || currLuma.isEmpty() || width <= 0 || height <= 0) return 0f
+        val padX = (rawBox.right - rawBox.left) * TrackedModestyBox.DEFAULT_SAFETY_PADDING_RATIO
+        val padY = (rawBox.bottom - rawBox.top) * TrackedModestyBox.DEFAULT_SAFETY_PADDING_RATIO
+        val renderedL = rawBox.left - padX
+        val renderedT = rawBox.top - padY
+        val renderedR = rawBox.right + padX
+        val renderedB = rawBox.bottom + padY
+
+        val ringThickness = 16
+        val l = (renderedL - ringThickness).toInt().coerceIn(0, width - 1)
+        val t = (renderedT - ringThickness).toInt().coerceIn(0, height - 1)
+        val r = (renderedR + ringThickness).toInt().coerceIn(0, width - 1)
+        val b = (renderedB + ringThickness).toInt().coerceIn(0, height - 1)
+
+        val rBoxL = renderedL.toInt()
+        val rBoxT = renderedT.toInt()
+        val rBoxR = renderedR.toInt()
+        val rBoxB = renderedB.toInt()
+
+        var changedCount = 0
+        var sampleCount = 0
+        val step = 4
+
+        for (y in t..b step step) {
+            val rowOffset = y * width
+            for (x in l..r step step) {
+                // استبعاد أي نقطة تقع داخل مساحة التعتيم المرسومة فعلياً
+                if (x in rBoxL..rBoxR && y in rBoxT..rBoxB) continue
+
+                val idx = rowOffset + x
+                if (idx < prevLuma.size && idx < currLuma.size) {
+                    val p = prevLuma[idx].toInt() and 0xFF
+                    val c = currLuma[idx].toInt() and 0xFF
+                    if (kotlin.math.abs(p - c) > 20) {
+                        changedCount++
+                    }
+                    sampleCount++
+                }
+            }
+        }
+
+        return if (sampleCount > 0) changedCount.toFloat() / sampleCount.toFloat() else 0f
+    }
 }

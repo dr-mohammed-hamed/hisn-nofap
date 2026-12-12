@@ -21,6 +21,8 @@ internal object VisionAiSnapshotMapper {
             appendLine("| **Active Mode** | `${sanitizeCell(snapshot.mode)}` |")
             appendLine("| **LiteRT Delegate** | `${sanitizeCell(snapshot.delegateName)}` |")
             appendLine("| **Avg Capture / Inference** | `${snapshot.avgCaptureMs} ms` / `${snapshot.avgInferenceMs} ms` |")
+            val preFilterMsText = String.format(Locale.US, "%.2f", snapshot.avgPreFilterMicros / 1000.0)
+            appendLine("| **Pre-Filter Avg / Skipped (Static / Text)** | `$preFilterMsText ms` / `${snapshot.skippedStaticFrames}` / `${snapshot.skippedTextOnlyFrames}` |")
             appendLine("| **Effective FPS** | `$fpsText fps` (`${snapshot.totalProcessedFrames}` frames) |")
             appendLine("| **Adaptive A11y Interval** | `${snapshot.currentAdaptiveIntervalMs} ms` |")
             appendLine("| **A11y Rate-Limit (Err 3) / Bitmap Fails** | `${snapshot.error3Count}` / `${snapshot.bitmapFailCount}` |")

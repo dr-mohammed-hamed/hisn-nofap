@@ -199,6 +199,28 @@ class KltOpticalFlowTracker(
     }
 
     /**
+     * Renews anchor timestamps for healthy tracks on confirmed static screens so KLT TTL
+     * expiry cannot drop active blur boxes while static frames skip redundant inference.
+     */
+    @Synchronized
+    fun renewHealthyTrackTimestamps(timestampMs: Long) {
+        for (i in activeTracks.indices) {
+            val track = activeTracks[i]
+            if (track.confidence > 0.01f && track.ageFrames == 0) {
+                track.lastAnchorTimestampMs = timestampMs
+            }
+        }
+    }
+
+    /**
+     * Returns true only when an active track missed a clean-source anchor and is aging out
+     * (without triggering on normal 60 FPS KLT optical-flow ageFrames increments).
+     */
+    @Synchronized
+    fun hasUnmatchedCleanTracks(): Boolean =
+        activeTracks.any { it.confidence > 0.01f && !it.wasMatchedInCurrentAnchor && it.ageFrames > 0 }
+
+    /**
      * تهيئة أو إرساء صناديق التتبع من مخرجات كاشف Halalify.
      */
     @Synchronized
@@ -292,6 +314,8 @@ class KltOpticalFlowTracker(
     ) {
         val safeWidth = if (frameWidth > 0) frameWidth else 1
         val safeHeight = if (frameHeight > 0) frameHeight else 1
+        val rawW = if (lastFrameWidth > 0) lastFrameWidth else safeWidth
+        val rawH = if (lastFrameHeight > 0) lastFrameHeight else safeHeight
 
         for (track in activeTracks) {
             track.wasMatchedInCurrentAnchor = false
@@ -388,10 +412,10 @@ class KltOpticalFlowTracker(
                 TrackedModestyBox.setRect(track.boundingBox, sLeft, sTop, sRight, sBottom)
                 TrackedModestyBox.setRect(
                     track.rawBoundingBox,
-                    sLeft * safeWidth,
-                    sTop * safeHeight,
-                    sRight * safeWidth,
-                    sBottom * safeHeight
+                    sLeft * rawW,
+                    sTop * rawH,
+                    sRight * rawW,
+                    sBottom * rawH
                 )
                 track.lastAnchorTimestampMs = timestampMs
                 track.confidence = 1.0f
@@ -406,10 +430,10 @@ class KltOpticalFlowTracker(
         for (j in 0 until numDetections) {
             if (!matchedDetectionFlags[j] && activeTracks.size < MAX_TRACKS) {
                 val detBox = scratchNormalizedDetections[j]
-                val rawLeft = detBox.left * safeWidth
-                val rawTop = detBox.top * safeHeight
-                val rawRight = detBox.right * safeWidth
-                val rawBottom = detBox.bottom * safeHeight
+                val rawLeft = detBox.left * rawW
+                val rawTop = detBox.top * rawH
+                val rawRight = detBox.right * rawW
+                val rawBottom = detBox.bottom * rawH
 
                 val isFemale = isFemaleList?.getOrNull(j) ?: true
                 val newTrack = TrackedModestyBox(
@@ -421,7 +445,7 @@ class KltOpticalFlowTracker(
                     ageFrames = 0,
                     lastAnchorTimestampMs = timestampMs,
                     isFemale = isFemale,
-                    wasMatchedInCurrentAnchor = false
+                    wasMatchedInCurrentAnchor = true
                 )
                 activeTracks.add(newTrack)
             }
@@ -472,7 +496,8 @@ class KltOpticalFlowTracker(
             }
         }
 
-        // 5. حذف المسارات القديمة التي تجاوزت مدة البقاء المسموحة (TTL)
+        // 5. إزالة المسارات الميتة (confidence <= 0.01) والمنتهية الصلاحية (TTL) فوراً
+        compactActiveTracks()
         pruneExpiredTracks(timestampMs)
     }
 
@@ -651,7 +676,7 @@ class KltOpticalFlowTracker(
             val rawBox = track.rawBoundingBox
 
             // حساب التغير في الحزام المحيط خارج الصندوق لتغذية منطق مكافحة الزومبي والتعتيم الذاتي
-            val ringRatio = calculateOuterRingChangeRatio(rawBox, prevLuma, currLuma, width, height)
+            val ringRatio = KltMathHelper.calculateOuterRingChangeRatio(rawBox, prevLuma, currLuma, width, height)
             track.lastOuterRingChangeRatio = ringRatio
             track.maxRingChangeSinceLastAnchor = maxOf(track.maxRingChangeSinceLastAnchor, ringRatio)
 
@@ -918,60 +943,5 @@ class KltOpticalFlowTracker(
         while (activeTracks.size > writeIdx) {
             activeTracks.removeAt(activeTracks.size - 1)
         }
-    }
-
-    /**
-     * حساب نسبة تغير الإضاءة في حزام محيط خارجي (Outer Context Ring) بعرض 16px خارج حدود الصندوق.
-     * يستبعد النقاط المعتمة داخل الصندوق ويرصد بدقة هل تغير المشهد المحيط بالهدف أم لا.
-     */
-    private fun calculateOuterRingChangeRatio(
-        rawBox: RectF,
-        prevLuma: ByteArray,
-        currLuma: ByteArray,
-        width: Int,
-        height: Int
-    ): Float {
-        if (prevLuma.isEmpty() || currLuma.isEmpty() || width <= 0 || height <= 0) return 0f
-        val padX = (rawBox.right - rawBox.left) * TrackedModestyBox.DEFAULT_SAFETY_PADDING_RATIO
-        val padY = (rawBox.bottom - rawBox.top) * TrackedModestyBox.DEFAULT_SAFETY_PADDING_RATIO
-        val renderedL = rawBox.left - padX
-        val renderedT = rawBox.top - padY
-        val renderedR = rawBox.right + padX
-        val renderedB = rawBox.bottom + padY
-
-        val ringThickness = 16
-        val l = (renderedL - ringThickness).toInt().coerceIn(0, width - 1)
-        val t = (renderedT - ringThickness).toInt().coerceIn(0, height - 1)
-        val r = (renderedR + ringThickness).toInt().coerceIn(0, width - 1)
-        val b = (renderedB + ringThickness).toInt().coerceIn(0, height - 1)
-
-        val rBoxL = renderedL.toInt()
-        val rBoxT = renderedT.toInt()
-        val rBoxR = renderedR.toInt()
-        val rBoxB = renderedB.toInt()
-
-        var changedCount = 0
-        var sampleCount = 0
-        val step = 4
-
-        for (y in t..b step step) {
-            val rowOffset = y * width
-            for (x in l..r step step) {
-                // استبعاد أي نقطة تقع داخل مساحة التعتيم المرسومة فعلياً
-                if (x in rBoxL..rBoxR && y in rBoxT..rBoxB) continue
-
-                val idx = rowOffset + x
-                if (idx < prevLuma.size && idx < currLuma.size) {
-                    val p = prevLuma[idx].toInt() and 0xFF
-                    val c = currLuma[idx].toInt() and 0xFF
-                    if (kotlin.math.abs(p - c) > 20) {
-                        changedCount++
-                    }
-                    sampleCount++
-                }
-            }
-        }
-
-        return if (sampleCount > 0) changedCount.toFloat() / sampleCount.toFloat() else 0f
     }
 }

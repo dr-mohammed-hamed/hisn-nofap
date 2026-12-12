@@ -286,13 +286,13 @@ class HisnAccessibilityService : AccessibilityService() {
         OnDemandA11yController.cancelPendingStandby()
         com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager.notifyServiceDestroyed(this)
         visionAiDelegate.stopStandaloneAiEngine()
+        if (instance === this) {
+            instance = null
+        }
         try {
             screenshotExecutor.shutdown()
         } catch (e: Exception) {
             Timber.tag(TAG).d(e, "Ignored error shutting down screenshotExecutor")
-        }
-        if (instance === this) {
-            instance = null
         }
         if (::eventBus.isInitialized) {
             eventBus.setAccessibilityActive(false)
@@ -326,14 +326,23 @@ class HisnAccessibilityService : AccessibilityService() {
      * أخذ لقطة شاشة نظيفة 100% للنافذة التفاعلية بدون طبقة التعتيم (TYPE_ACCESSIBILITY_OVERLAY).
      * متاح على نظام أندرويد 14+ (API 34+) عبر takeScreenshotOfWindow مع استخراج حدود الشباك بدقة
      * وإرجاع كود الخطأ errorCode للجدولة التكيفية وتجاهل أخطاء FLAG_SECURE بصمت.
+     *
+     * **عقد الملكية (Ownership Contract):** عند عودة [Bitmap] غير فارغ، يكون مملوكاً لمخزن الـ Double-Buffer
+     * ويجب على المستدعي إرجاعه إلزامياً عبر [releaseCleanWindowBitmap] بدلاً من استدعاء `bitmap.recycle()` مباشرة.
      */
     fun captureCleanWindowBitmap(onResult: (Bitmap?, Rect, Int) -> Unit) {
         visionAiDelegate.captureCleanWindowBitmap(onResult)
     }
 
+    @Deprecated(
+        message = "Use the 3-argument captureCleanWindowBitmap overload and release bitmaps via releaseCleanWindowBitmap().",
+        replaceWith = ReplaceWith("captureCleanWindowBitmap { bitmap, bounds, _ -> onResult(bitmap, bounds) }")
+    )
     fun captureCleanWindowBitmap(onResult: (Bitmap?, Rect) -> Unit) {
         visionAiDelegate.captureCleanWindowBitmap { bitmap, bounds, _ -> onResult(bitmap, bounds) }
     }
+
+    fun releaseCleanWindowBitmap(bitmap: Bitmap) = visionAiDelegate.releaseCapturedBitmap(bitmap)
 
     /**
      * يزامن حالة محرك حارس غض البصر المستقل (API 34+) وفقاً لتفعيل الميزة في السياسة النشطة.

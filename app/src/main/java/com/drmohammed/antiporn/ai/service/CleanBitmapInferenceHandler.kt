@@ -5,30 +5,58 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.RectF
 import android.os.SystemClock
-import android.util.Log
 import com.drmohammed.antiporn.ai.core.inference.HalalifyGenderDetector
 import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
+import com.drmohammed.antiporn.ai.core.pipeline.ActivityCheckResult
+import com.drmohammed.antiporn.ai.core.pipeline.BitmapFrameActivityDetector
+import com.drmohammed.antiporn.ai.core.pipeline.RoiCropRect
+import com.drmohammed.antiporn.ai.core.pipeline.VisualRoiPreFilter
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsTracker
 import com.drmohammed.antiporn.ai.core.tracking.KltMathHelper
 import com.drmohammed.antiporn.ai.core.tracking.KltOpticalFlowTracker
 import com.drmohammed.antiporn.ai.core.tracking.TrackedModestyBox
+import timber.log.Timber
 
 /**
- * Executes single-stage and multi-stage (post-scroll sweep) Halalify inference on clean
- * Accessibility window bitmaps and maps detections into normalized screen coordinates.
+ * Executes atomic per-frame ROI Halalify inference on clean Accessibility window bitmaps,
+ * gated by [BitmapFrameActivityDetector] and [VisualRoiPreFilter], and maps detections
+ * accurately into normalized 2D screen coordinates.
  */
 internal class CleanBitmapInferenceHandler(
     private val context: Context,
     private val metricsTracker: VisionAiMetricsTracker,
     private val onMetricsUpdated: (VisionAiMetricsSnapshot) -> Unit,
     private val notifyDetectionUpdated: (List<HalalifyDetection>) -> Unit,
-    private val renderOverlayAfterAnchor: (halalifyLatency: Long) -> Unit
+    private val renderOverlayAfterAnchor: (halalifyLatency: Long) -> Unit,
+    private val retainActiveOverlay: () -> Unit = {},
+    private val clearOverlayImmediately: () -> Unit = {},
+    private val activityDetector: BitmapFrameActivityDetector = BitmapFrameActivityDetector(),
+    private val roiPreFilter: VisualRoiPreFilter = VisualRoiPreFilter(),
+    private val sceneCommitLock: Any = Any(),
+    private val physicalScreenSizeProvider: () -> Pair<Int, Int> = { InferenceBitmapPool.getPhysicalScreenSize(context) },
+    private val nowElapsedMsProvider: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
-    private var a11yStageIndex: Int = 0
+    @Volatile
+    private var pendingTextSkipVerification: Boolean = false
 
-    fun resetStageIndex() {
-        a11yStageIndex = 0
+    @Volatile
+    private var firstTextSkipElapsedMs: Long = 0L
+
+    val consecutiveStaticSkips: Int
+        get() = activityDetector.consecutiveStaticSkips
+
+    fun resetPipelineState() {
+        activityDetector.reset()
+        roiPreFilter.reset()
+        pendingTextSkipVerification = false
+        firstTextSkipElapsedMs = 0L
+    }
+
+    fun forceNextFrameScan() {
+        activityDetector.forceNextFrame()
+        pendingTextSkipVerification = false
+        firstTextSkipElapsedMs = 0L
     }
 
     fun runSingleStage(
@@ -46,50 +74,23 @@ internal class CleanBitmapInferenceHandler(
         detector: HalalifyGenderDetector?,
         kltTracker: KltOpticalFlowTracker?
     ) {
-        if (!isActive() || !isCurrentGen(captureGen)) return
-        if (detector == null || !detector.isInitialized) {
-            Log.w(TAG, "Halalify detector not ready, skipping clean bitmap inference")
-            return
-        }
-        val startHalalify = SystemClock.elapsedRealtime()
-        val cleanAspect = cleanBitmap.height.toFloat() / cleanBitmap.width.toFloat().coerceAtLeast(1f)
-        val shouldTileClean = cleanAspect >= 1.4f
-        val a11yStage = if (shouldTileClean) (a11yStageIndex++ % 3) else 0
-
-        val (physicalW, physicalH) = InferenceBitmapPool.getPhysicalScreenSize(context)
-        val geom = WindowScaleGeometry.from(windowBounds, frameWidth, frameHeight, physicalW, physicalH, dtX, dtY)
-
-        val (cropOffsetY, cropH, detections) = runStage(cleanBitmap, a11yStage, detector)
-        notifyDetectionUpdated(detections)
-
-        val halalifyLatency = SystemClock.elapsedRealtime() - startHalalify
-        metricsTracker.recordInferenceCompleted(halalifyLatency, SystemClock.elapsedRealtime())
-        metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
-        onMetricsUpdated(metricsTracker.snapshot())
-
-        if (!isCurrentGen(captureGen)) return
-
-        val femaleDetections = detections.filter { it.isFemale }
-        val mappedBoxes = mapDetectionsToScreen(femaleDetections, cleanBitmap.height, cropOffsetY, cropH, geom, frameWidth, frameHeight)
-        val mergedBoxes = KltMathHelper.mergeBoxesSpatially(mappedBoxes, 40f / frameHeight)
-
-        val winNormL = (geom.scaledWinLeft / frameWidth).coerceIn(0f, 1f)
-        val winNormR = ((geom.scaledWinLeft + geom.scaledWinWidth) / frameWidth).coerceIn(winNormL + 0.001f, 1f)
-        val tileWinTop = geom.scaledWinTop + (cropOffsetY.toFloat() / cleanBitmap.height.toFloat()) * geom.scaledWinHeight
-        val tileWinBottom = geom.scaledWinTop + ((cropOffsetY + cropH).toFloat() / cleanBitmap.height.toFloat()) * geom.scaledWinHeight
-        val winNormT = (tileWinTop / frameHeight).coerceIn(0f, 1f)
-        val winNormB = (tileWinBottom / frameHeight).coerceIn(winNormT + 0.001f, 1f)
-        val tileNormRect = TrackedModestyBox.createRectF(winNormL, winNormT, winNormR, winNormB)
-
-        kltTracker?.updateAnchorsCrossTile(
-            detections = mergedBoxes,
-            tileNormRect = tileNormRect,
+        runAtomicRoiInference(
+            cleanBitmap = cleanBitmap,
+            windowBounds = windowBounds,
+            captureGen = captureGen,
+            captureTimestamp = captureTimestamp,
+            dtX = dtX,
+            dtY = dtY,
             frameWidth = frameWidth,
             frameHeight = frameHeight,
-            timestampMs = captureTimestamp,
-            isCleanSource = true
+            adaptiveIntervalMs = adaptiveIntervalMs,
+            isActive = isActive,
+            isCurrentGen = isCurrentGen,
+            detector = detector,
+            kltTracker = kltTracker,
+            forceScan = false,
+            maxCrops = PERIODIC_MAX_CROPS
         )
-        renderOverlayAfterAnchor(halalifyLatency)
     }
 
     fun runFullSweep(
@@ -107,103 +108,247 @@ internal class CleanBitmapInferenceHandler(
         detector: HalalifyGenderDetector?,
         kltTracker: KltOpticalFlowTracker?
     ) {
+        runAtomicRoiInference(
+            cleanBitmap = cleanBitmap,
+            windowBounds = windowBounds,
+            captureGen = captureGen,
+            captureTimestamp = captureTimestamp,
+            dtX = dtX,
+            dtY = dtY,
+            frameWidth = frameWidth,
+            frameHeight = frameHeight,
+            adaptiveIntervalMs = adaptiveIntervalMs,
+            isActive = isActive,
+            isCurrentGen = isCurrentGen,
+            detector = detector,
+            kltTracker = kltTracker,
+            forceScan = true,
+            maxCrops = FULL_SWEEP_MAX_CROPS
+        )
+    }
+
+    private fun runAtomicRoiInference(
+        cleanBitmap: Bitmap,
+        windowBounds: Rect,
+        captureGen: Long,
+        captureTimestamp: Long,
+        dtX: Float,
+        dtY: Float,
+        frameWidth: Int,
+        frameHeight: Int,
+        adaptiveIntervalMs: Long,
+        isActive: () -> Boolean,
+        isCurrentGen: (Long) -> Boolean,
+        detector: HalalifyGenderDetector?,
+        kltTracker: KltOpticalFlowTracker?,
+        forceScan: Boolean,
+        maxCrops: Int
+    ) {
         if (!isActive() || !isCurrentGen(captureGen)) return
-        if (detector == null || !detector.isInitialized) return
+        if (cleanBitmap.isRecycled || cleanBitmap.width <= 0 || cleanBitmap.height <= 0) {
+            safeLogW("Clean bitmap recycled or invalid dimensions, skipping inference")
+            metricsTracker.recordBitmapConversionFailure()
+            return
+        }
+        if (detector == null || !detector.isInitialized) {
+            safeLogW("Halalify detector not ready, skipping clean bitmap inference")
+            return
+        }
 
-        val cleanAspect = cleanBitmap.height.toFloat() / cleanBitmap.width.toFloat().coerceAtLeast(1f)
-        val stagesToSweep = if (cleanAspect >= 1.4f) listOf(0, 1, 2) else listOf(0)
+        runAtomicPipeline(
+            cleanWidth = cleanBitmap.width,
+            cleanHeight = cleanBitmap.height,
+            windowBounds = windowBounds,
+            captureGen = captureGen,
+            captureTimestamp = captureTimestamp,
+            dtX = dtX,
+            dtY = dtY,
+            frameWidth = frameWidth,
+            frameHeight = frameHeight,
+            adaptiveIntervalMs = adaptiveIntervalMs,
+            isActive = isActive,
+            isCurrentGen = isCurrentGen,
+            kltTracker = kltTracker,
+            forceScan = forceScan,
+            maxCrops = maxCrops,
+            evaluateActivity = { shortHeartbeat ->
+                activityDetector.evaluate(
+                    bitmap = cleanBitmap,
+                    nowElapsedMs = captureTimestamp,
+                    shortHeartbeatActive = shortHeartbeat
+                )
+            },
+            extractRois = { limit ->
+                roiPreFilter.extractRois(cleanBitmap, maxCrops = limit)
+            },
+            detectCrop = { crop ->
+                detector.detectRegion(
+                    inputBitmap = cleanBitmap,
+                    cropLeft = crop.left,
+                    cropTop = crop.top,
+                    cropRight = crop.right,
+                    cropBottom = crop.bottom
+                )
+            }
+        )
+    }
 
-        val (physicalW, physicalH) = InferenceBitmapPool.getPhysicalScreenSize(context)
-        val geom = WindowScaleGeometry.from(windowBounds, frameWidth, frameHeight, physicalW, physicalH, dtX, dtY)
+    internal fun runAtomicPipeline(
+        cleanWidth: Int,
+        cleanHeight: Int,
+        windowBounds: Rect,
+        captureGen: Long,
+        captureTimestamp: Long,
+        dtX: Float,
+        dtY: Float,
+        frameWidth: Int,
+        frameHeight: Int,
+        adaptiveIntervalMs: Long,
+        isActive: () -> Boolean,
+        isCurrentGen: (Long) -> Boolean,
+        kltTracker: KltOpticalFlowTracker?,
+        forceScan: Boolean,
+        maxCrops: Int,
+        evaluateActivity: (shortHeartbeatActive: Boolean) -> ActivityCheckResult,
+        extractRois: (maxCrops: Int) -> com.drmohammed.antiporn.ai.core.pipeline.RoiFilterResult,
+        detectCrop: (RoiCropRect) -> List<HalalifyDetection>
+    ) {
+        if (!isActive() || !isCurrentGen(captureGen)) return
+        if (cleanWidth <= 0 || cleanHeight <= 0) {
+            safeLogW("Invalid clean frame dimensions ($cleanWidth x $cleanHeight), skipping inference")
+            metricsTracker.recordBitmapConversionFailure()
+            return
+        }
 
-        val allFemaleDetections = mutableListOf<HalalifyDetection>()
-        val allMappedBoxes = mutableListOf<RectF>()
+        val hasDyingTracks = kltTracker?.hasUnmatchedCleanTracks() == true
+        val activityResult = if (forceScan || hasDyingTracks) {
+            activityDetector.forceNextFrame()
+            evaluateActivity(false)
+        } else {
+            evaluateActivity(pendingTextSkipVerification)
+        }
 
-        val startSweep = SystemClock.elapsedRealtime()
-        for (stage in stagesToSweep) {
-            val (cropOffsetY, cropH, detections) = runStage(cleanBitmap, stage, detector)
+        if (activityResult == ActivityCheckResult.UNCHANGED) {
+            metricsTracker.recordSkippedStaticFrame()
+            metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
+            onMetricsUpdated(metricsTracker.snapshot())
+            kltTracker?.renewHealthyTrackTimestamps(captureTimestamp)
+            retainActiveOverlay()
+            return
+        }
+
+        val isHeartbeatTrigger = activityResult == ActivityCheckResult.CHANGED_HEARTBEAT
+        val verificationDueByTime = pendingTextSkipVerification &&
+            firstTextSkipElapsedMs > 0L &&
+            (captureTimestamp - firstTextSkipElapsedMs >= BitmapFrameActivityDetector.DEFAULT_SHORT_VERIFICATION_HEARTBEAT_MS)
+        val isShortVerificationTrigger =
+            !forceScan && pendingTextSkipVerification && (isHeartbeatTrigger || verificationDueByTime)
+        val hasActiveTracks = kltTracker?.hasActiveTracks() == true
+
+        val crops: List<RoiCropRect> = if (isShortVerificationTrigger) {
+            pendingTextSkipVerification = false
+            firstTextSkipElapsedMs = 0L
+            roiPreFilter.reset()
+            roiPreFilter.buildFullFrameFallbackCrops(cleanWidth, cleanHeight)
+        } else {
+            val preFilterStartNs = System.nanoTime()
+            val roiResult = extractRois(maxCrops)
+            val preFilterMicros = (System.nanoTime() - preFilterStartNs) / 1000L
+            metricsTracker.recordPreFilterDurationMicros(preFilterMicros)
+
+            if (roiResult.isTextOrBlankOnly) {
+                if (!isActive() || !isCurrentGen(captureGen)) return
+                if (hasActiveTracks) {
+                    // Never drop an active verified blur solely from heuristic pre-filter; confirm with YOLO first.
+                    pendingTextSkipVerification = false
+                    firstTextSkipElapsedMs = 0L
+                    roiPreFilter.buildFullFrameFallbackCrops(cleanWidth, cleanHeight)
+                } else {
+                    if (!isHeartbeatTrigger) {
+                        if (!pendingTextSkipVerification) {
+                            firstTextSkipElapsedMs = captureTimestamp
+                        }
+                        pendingTextSkipVerification = true
+                    }
+                    metricsTracker.recordSkippedTextOnlyFrame()
+                    metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
+                    onMetricsUpdated(metricsTracker.snapshot())
+                    synchronized(sceneCommitLock) {
+                        if (!isActive() || !isCurrentGen(captureGen)) return
+                        notifyDetectionUpdated(emptyList())
+                        clearOverlayImmediately()
+                    }
+                    return
+                }
+            } else {
+                pendingTextSkipVerification = false
+                firstTextSkipElapsedMs = 0L
+                roiResult.crops
+            }
+        }
+
+        if (crops.isEmpty()) {
+            safeLogW("ROI pre-filter returned empty crop list, skipping inference")
+            return
+        }
+
+        val (physicalW, physicalH) = physicalScreenSizeProvider()
+        val allFemaleDetections = ArrayList<HalalifyDetection>(8)
+        val allMappedBoxes = ArrayList<RectF>(8)
+
+        val startInf = nowElapsedMsProvider()
+        for (crop in crops) {
+            if (!isActive() || !isCurrentGen(captureGen)) return
+            val detections = detectCrop(crop)
             val femaleDetections = detections.filter { it.isFemale }
             allFemaleDetections.addAll(femaleDetections)
             allMappedBoxes.addAll(
-                mapDetectionsToScreen(femaleDetections, cleanBitmap.height, cropOffsetY, cropH, geom, frameWidth, frameHeight)
+                mapCropDetectionsToScreen(
+                    detections = femaleDetections,
+                    cleanWidth = cleanWidth,
+                    cleanHeight = cleanHeight,
+                    crop = crop,
+                    windowBounds = windowBounds,
+                    frameWidth = frameWidth,
+                    frameHeight = frameHeight,
+                    physicalW = physicalW,
+                    physicalH = physicalH,
+                    dtX = dtX,
+                    dtY = dtY
+                )
             )
         }
 
-        val sweepInfMs = SystemClock.elapsedRealtime() - startSweep
-        metricsTracker.recordInferenceCompleted(sweepInfMs, SystemClock.elapsedRealtime())
-        metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
-        onMetricsUpdated(metricsTracker.snapshot())
+        val totalInfMs = (nowElapsedMsProvider() - startInf).coerceAtLeast(0L)
 
-        notifyDetectionUpdated(allFemaleDetections)
+        synchronized(sceneCommitLock) {
+            if (!isActive() || !isCurrentGen(captureGen)) return
 
-        val mergedBoxes = KltMathHelper.mergeBoxesSpatially(allMappedBoxes, 40f / frameHeight)
-        val tileNormRect = TrackedModestyBox.createRectF(0f, 0f, 1f, 1f)
+            metricsTracker.recordInferenceCompleted(totalInfMs, nowElapsedMsProvider())
+            metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
+            onMetricsUpdated(metricsTracker.snapshot())
+            notifyDetectionUpdated(allFemaleDetections)
 
-        kltTracker?.updateAnchorsCrossTile(
-            detections = mergedBoxes,
-            tileNormRect = tileNormRect,
-            frameWidth = frameWidth,
-            frameHeight = frameHeight,
-            timestampMs = captureTimestamp,
-            isCleanSource = true
-        )
-        renderOverlayAfterAnchor(0L)
-    }
+            val safeFrameH = frameHeight.coerceAtLeast(1)
+            val mergedBoxes = KltMathHelper.mergeBoxesSpatially(allMappedBoxes, 40f / safeFrameH)
+            val windowNormRect = computeWindowNormRect(
+                windowBounds = windowBounds,
+                frameWidth = frameWidth,
+                frameHeight = frameHeight,
+                physicalW = physicalW,
+                physicalH = physicalH
+            )
 
-    private fun runStage(
-        cleanBitmap: Bitmap,
-        stage: Int,
-        detector: HalalifyGenderDetector
-    ): Triple<Int, Int, List<HalalifyDetection>> {
-        val (inputToDetect, cropOffsetY, cropH) = when (stage) {
-            1 -> {
-                val h = (cleanBitmap.height * 0.60f).toInt().coerceAtLeast(1)
-                Triple(Bitmap.createBitmap(cleanBitmap, 0, 0, cleanBitmap.width, h), 0, h)
-            }
-            2 -> {
-                val h = (cleanBitmap.height * 0.60f).toInt().coerceAtLeast(1)
-                val topY = (cleanBitmap.height - h).coerceAtLeast(0)
-                Triple(Bitmap.createBitmap(cleanBitmap, 0, topY, cleanBitmap.width, h), topY, h)
-            }
-            else -> Triple(cleanBitmap, 0, cleanBitmap.height)
+            kltTracker?.updateAnchorsCrossTile(
+                detections = mergedBoxes,
+                tileNormRect = windowNormRect,
+                frameWidth = frameWidth,
+                frameHeight = frameHeight,
+                timestampMs = captureTimestamp,
+                isCleanSource = true
+            )
+            renderOverlayAfterAnchor(totalInfMs)
         }
-
-        val detections = try {
-            detector.detect(inputToDetect)
-        } finally {
-            if (inputToDetect !== cleanBitmap) {
-                try {
-                    inputToDetect.recycle()
-                } catch (_: Exception) {}
-            }
-        }
-        return Triple(cropOffsetY, cropH, detections)
-    }
-
-    private fun mapDetectionsToScreen(
-        detections: List<HalalifyDetection>,
-        cleanHeight: Int,
-        cropOffsetY: Int,
-        cropH: Int,
-        geom: WindowScaleGeometry,
-        frameWidth: Int,
-        frameHeight: Int
-    ): List<RectF> = detections.map { det ->
-        val boxLeftNorm = det.boundingBox.left
-        val boxRightNorm = det.boundingBox.right
-        val boxTopNorm = (cropOffsetY + det.boundingBox.top * cropH) / cleanHeight.toFloat()
-        val boxBottomNorm = (cropOffsetY + det.boundingBox.bottom * cropH) / cleanHeight.toFloat()
-
-        val pxL = geom.scaledWinLeft + (boxLeftNorm * geom.scaledWinWidth) + geom.dtX
-        val pxT = geom.scaledWinTop + (boxTopNorm * geom.scaledWinHeight) + geom.dtY
-        val pxR = geom.scaledWinLeft + (boxRightNorm * geom.scaledWinWidth) + geom.dtX
-        val pxB = geom.scaledWinTop + (boxBottomNorm * geom.scaledWinHeight) + geom.dtY
-
-        val normL = (pxL / frameWidth).coerceIn(0f, 1f)
-        val normT = (pxT / frameHeight).coerceIn(0f, 1f)
-        val normR = (pxR / frameWidth).coerceIn(normL + 0.001f, 1f)
-        val normB = (pxB / frameHeight).coerceIn(normT + 0.001f, 1f)
-        TrackedModestyBox.createRectF(normL, normT, normR, normB)
     }
 
     private data class WindowScaleGeometry(
@@ -224,13 +369,20 @@ internal class CleanBitmapInferenceHandler(
                 dtX: Float,
                 dtY: Float
             ): WindowScaleGeometry {
-                val scaleX = frameWidth.toFloat() / physicalW.toFloat().coerceAtLeast(1f)
-                val scaleY = frameHeight.toFloat() / physicalH.toFloat().coerceAtLeast(1f)
+                val safePhysicalW = physicalW.coerceAtLeast(1)
+                val safePhysicalH = physicalH.coerceAtLeast(1)
+                val scaleX = frameWidth.toFloat() / safePhysicalW.toFloat()
+                val scaleY = frameHeight.toFloat() / safePhysicalH.toFloat()
+                val hasValidBounds = windowBounds.right > windowBounds.left && windowBounds.bottom > windowBounds.top
+                val winL = if (hasValidBounds) windowBounds.left else 0
+                val winT = if (hasValidBounds) windowBounds.top else 0
+                val winW = if (hasValidBounds) (windowBounds.right - windowBounds.left) else safePhysicalW
+                val winH = if (hasValidBounds) (windowBounds.bottom - windowBounds.top) else safePhysicalH
                 return WindowScaleGeometry(
-                    scaledWinLeft = windowBounds.left * scaleX,
-                    scaledWinTop = windowBounds.top * scaleY,
-                    scaledWinWidth = (windowBounds.right - windowBounds.left) * scaleX,
-                    scaledWinHeight = (windowBounds.bottom - windowBounds.top) * scaleY,
+                    scaledWinLeft = winL * scaleX,
+                    scaledWinTop = winT * scaleY,
+                    scaledWinWidth = winW * scaleX,
+                    scaledWinHeight = winH * scaleY,
                     dtX = dtX,
                     dtY = dtY
                 )
@@ -240,5 +392,101 @@ internal class CleanBitmapInferenceHandler(
 
     companion object {
         private const val TAG = "CleanBitmapInference"
+        internal const val PERIODIC_MAX_CROPS = 2
+        internal const val FULL_SWEEP_MAX_CROPS = 3
+
+        private fun safeLogW(msg: String) {
+            try {
+                Timber.tag(TAG).w(msg)
+            } catch (_: RuntimeException) {
+                // Ignore in unmocked unit test environments
+            } catch (_: LinkageError) {
+                // Ignore in unmocked JVM environments
+            }
+        }
+
+        internal fun mapCropDetectionsToScreen(
+            detections: List<HalalifyDetection>,
+            cleanWidth: Int,
+            cleanHeight: Int,
+            crop: RoiCropRect,
+            windowBounds: Rect,
+            frameWidth: Int,
+            frameHeight: Int,
+            physicalW: Int,
+            physicalH: Int,
+            dtX: Float,
+            dtY: Float
+        ): List<RectF> {
+            val clamped = HalalifyGenderDetector.clampCropBounds(
+                cropLeft = crop.left,
+                cropTop = crop.top,
+                cropRight = crop.right,
+                cropBottom = crop.bottom,
+                bitmapWidth = cleanWidth,
+                bitmapHeight = cleanHeight
+            ) ?: return emptyList()
+            val cropL = clamped[0]
+            val cropT = clamped[1]
+            val cropW = clamped[2] - cropL
+            val cropH = clamped[3] - cropT
+
+            val safeCleanW = cleanWidth.coerceAtLeast(1).toFloat()
+            val safeCleanH = cleanHeight.coerceAtLeast(1).toFloat()
+            val safeFrameW = frameWidth.coerceAtLeast(1).toFloat()
+            val safeFrameH = frameHeight.coerceAtLeast(1).toFloat()
+            val geom = WindowScaleGeometry.from(
+                windowBounds = windowBounds,
+                frameWidth = frameWidth,
+                frameHeight = frameHeight,
+                physicalW = physicalW,
+                physicalH = physicalH,
+                dtX = dtX,
+                dtY = dtY
+            )
+
+            return detections.map { det ->
+                val boxLeftNorm = (cropL + det.boundingBox.left * cropW) / safeCleanW
+                val boxRightNorm = (cropL + det.boundingBox.right * cropW) / safeCleanW
+                val boxTopNorm = (cropT + det.boundingBox.top * cropH) / safeCleanH
+                val boxBottomNorm = (cropT + det.boundingBox.bottom * cropH) / safeCleanH
+
+                val pxL = geom.scaledWinLeft + (boxLeftNorm * geom.scaledWinWidth) + geom.dtX
+                val pxT = geom.scaledWinTop + (boxTopNorm * geom.scaledWinHeight) + geom.dtY
+                val pxR = geom.scaledWinLeft + (boxRightNorm * geom.scaledWinWidth) + geom.dtX
+                val pxB = geom.scaledWinTop + (boxBottomNorm * geom.scaledWinHeight) + geom.dtY
+
+                val normL = (pxL / safeFrameW).coerceIn(0f, 0.999f)
+                val normT = (pxT / safeFrameH).coerceIn(0f, 0.999f)
+                val normR = (pxR / safeFrameW).coerceIn(normL + 0.001f, 1f)
+                val normB = (pxB / safeFrameH).coerceIn(normT + 0.001f, 1f)
+                TrackedModestyBox.createRectF(normL, normT, normR, normB)
+            }
+        }
+
+        internal fun computeWindowNormRect(
+            windowBounds: Rect,
+            frameWidth: Int,
+            frameHeight: Int,
+            physicalW: Int,
+            physicalH: Int
+        ): RectF {
+            val safeFrameW = frameWidth.coerceAtLeast(1).toFloat()
+            val safeFrameH = frameHeight.coerceAtLeast(1).toFloat()
+            val geom = WindowScaleGeometry.from(
+                windowBounds = windowBounds,
+                frameWidth = frameWidth,
+                frameHeight = frameHeight,
+                physicalW = physicalW,
+                physicalH = physicalH,
+                dtX = 0f,
+                dtY = 0f
+            )
+            val winNormL = (geom.scaledWinLeft / safeFrameW).coerceIn(0f, 0.999f)
+            val winNormR = ((geom.scaledWinLeft + geom.scaledWinWidth) / safeFrameW).coerceIn(winNormL + 0.001f, 1f)
+            val winNormT = (geom.scaledWinTop / safeFrameH).coerceIn(0f, 0.999f)
+            val winNormB = ((geom.scaledWinTop + geom.scaledWinHeight) / safeFrameH).coerceIn(winNormT + 0.001f, 1f)
+            return TrackedModestyBox.createRectF(winNormL, winNormT, winNormR, winNormB)
+        }
     }
 }

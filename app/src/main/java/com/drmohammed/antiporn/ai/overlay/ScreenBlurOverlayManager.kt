@@ -18,6 +18,7 @@ import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicLong
 import timber.log.Timber
 
 /**
@@ -53,6 +54,7 @@ class ScreenBlurOverlayManager(
     private val lock = Any()
     private val activeRegions = mutableListOf<RectF>()
     private val preallocatedMapped = ArrayList<RectF>(32)
+    private val clearGeneration = AtomicLong(0L)
 
     private var activeWm: WindowManager? = null
     private var currentAttachedType: Int = 0
@@ -324,8 +326,10 @@ class ScreenBlurOverlayManager(
      */
     fun updateRegions(regions: List<RectF>) {
         if (isClosed) return
+        val gen = clearGeneration.get()
 
         postToMainThread {
+            if (gen != clearGeneration.get()) return@postToMainThread
             updateRegionsInternal(regions)
         }
     }
@@ -512,13 +516,38 @@ class ScreenBlurOverlayManager(
     }
 
     /**
+     * يجدد مؤقت الثبات (Standalone Persistence) عند تأكيد بقاء الصناديق في مكانها دون تغيير ملحوظ
+     * حتى لا تنتهي صلاحية التعتيم كل 1.8 ثانية أثناء وجود حركة طفيفة في جزء آخر من الشاشة.
+     */
+    fun refreshPersistenceTimer() {
+        if (isClosed || isKltTrackingActive) return
+        val gen = clearGeneration.get()
+        postToMainThread {
+            if (isClosed || gen != clearGeneration.get() || isPendingClear) return@postToMainThread
+            val hasRegions = synchronized(lock) { activeRegions.isNotEmpty() }
+            if (hasRegions) {
+                overlayScheduler.removeCallbacks(clearRunnable)
+                if (!isStaticLatch) {
+                    overlayScheduler.postDelayed(clearRunnable, persistenceMs)
+                }
+            }
+        }
+    }
+
+    /**
      * تثبيت دائم للصناديق النشطة حالياً لمنع سقوطها أو وميضها طالما أن الشاشة ساكنة.
-     * يلغي مؤقت الحذف ويقفل الحالة (Static Latch) للحفاظ على الدرع البصري بنسبة 100%.
+     * يلغي مؤقت الحذف ويقفل الحالة (Static Latch) بترتيب FIFO صارم على خيط الواجهة الرئيسي.
      */
     fun retainActiveRegions() {
-        if (isClosed || isPendingClear || isStaticLatch) return
-        isStaticLatch = true
+        if (isClosed) return
+        val gen = clearGeneration.get()
         postToMainThread {
+            if (isClosed || gen != clearGeneration.get() || isPendingClear || isStaticLatch) {
+                return@postToMainThread
+            }
+            val hasRegions = synchronized(lock) { activeRegions.isNotEmpty() }
+            if (!hasRegions) return@postToMainThread
+            isStaticLatch = true
             overlayScheduler.removeCallbacks(clearRunnable)
         }
     }
@@ -538,6 +567,7 @@ class ScreenBlurOverlayManager(
      * مسح فوري لجميع صناديق التعتيم دون انتظار المؤقت.
      */
     fun clearImmediate() {
+        clearGeneration.incrementAndGet()
         isStaticLatch = false
         isPendingClear = false
         synchronized(lock) {
@@ -760,6 +790,7 @@ class ScreenBlurOverlayManager(
     fun destroy() {
         if (isClosed) return
         isClosed = true
+        clearGeneration.incrementAndGet()
         unregisterActiveManager(this)
         isStaticLatch = false
         isPendingClear = false

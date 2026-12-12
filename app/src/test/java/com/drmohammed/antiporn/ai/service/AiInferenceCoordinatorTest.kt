@@ -339,4 +339,13 @@ class AiInferenceCoordinatorTest {
         assertFalse(AiInferenceCoordinator.shouldDismissOverlayOnScroll(isKltEnabled = true, hasActiveRegions = true))
         assertFalse(AiInferenceCoordinator.shouldDismissOverlayOnScroll(isKltEnabled = true, hasActiveRegions = false))
     }
+
+    @Test
+    fun testComputeEffectiveCaptureDelayMs_stepsUpOnStaticSkipsAndRespectsConstrainedBase() {
+        assertEquals(380L, AiInferenceCoordinator.computeEffectiveCaptureDelayMs(380L, consecutiveStaticSkips = 0))
+        assertEquals(380L, AiInferenceCoordinator.computeEffectiveCaptureDelayMs(380L, consecutiveStaticSkips = 2))
+        assertEquals(650L, AiInferenceCoordinator.computeEffectiveCaptureDelayMs(380L, consecutiveStaticSkips = 3))
+        assertEquals(900L, AiInferenceCoordinator.computeEffectiveCaptureDelayMs(380L, consecutiveStaticSkips = 6))
+        assertEquals(1100L, AiInferenceCoordinator.computeEffectiveCaptureDelayMs(1100L, consecutiveStaticSkips = 10))
+    }
 }

@@ -5,7 +5,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Build
+import androidx.core.graphics.createBitmap
 import timber.log.Timber
 import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
 import org.tensorflow.lite.Interpreter
@@ -15,7 +18,6 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -79,12 +81,13 @@ class HalalifyGenderDetector(
     private var letterboxedBitmap: Bitmap? = null
     private var letterboxCanvas: Canvas? = null
     private val letterboxPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val srcCropRect = Rect()
 
     private fun getOrCreateLetterbox(): Pair<Bitmap, Canvas> {
         var b = letterboxedBitmap
         var c = letterboxCanvas
         if (b == null || b.isRecycled || c == null) {
-            b = Bitmap.createBitmap(MODEL_INPUT_SIZE, MODEL_INPUT_SIZE, Bitmap.Config.ARGB_8888)
+            b = createBitmap(MODEL_INPUT_SIZE, MODEL_INPUT_SIZE)
             c = Canvas(b)
             letterboxedBitmap = b
             letterboxCanvas = c
@@ -103,27 +106,44 @@ class HalalifyGenderDetector(
         const val DEFAULT_IOU_THRESHOLD = 0.45f
         const val MAX_DETECTIONS = 100
 
+        internal fun clampCropBounds(
+            cropLeft: Int,
+            cropTop: Int,
+            cropRight: Int,
+            cropBottom: Int,
+            bitmapWidth: Int,
+            bitmapHeight: Int
+        ): IntArray? {
+            if (bitmapWidth <= 0 || bitmapHeight <= 0) return null
+            val l = cropLeft.coerceIn(0, bitmapWidth)
+            val t = cropTop.coerceIn(0, bitmapHeight)
+            val r = cropRight.coerceIn(0, bitmapWidth)
+            val b = cropBottom.coerceIn(0, bitmapHeight)
+            if (r <= l || b <= t) return null
+            return intArrayOf(l, t, r, b)
+        }
+
         private fun safeLogI(msg: String) {
             try {
                 Timber.tag(TAG).i(msg)
-            } catch (_: Throwable) {
-                // Ignore fallback in unmocked environments
+            } catch (_: RuntimeException) {
+            } catch (_: LinkageError) {
             }
         }
 
         private fun safeLogW(msg: String) {
             try {
                 Timber.tag(TAG).w(msg)
-            } catch (_: Throwable) {
-                // Ignore fallback in unmocked environments
+            } catch (_: RuntimeException) {
+            } catch (_: LinkageError) {
             }
         }
 
         private fun safeLogE(msg: String, tr: Throwable? = null) {
             try {
                 if (tr != null) Timber.tag(TAG).e(tr, msg) else Timber.tag(TAG).e(msg)
-            } catch (_: Throwable) {
-                // Ignore fallback in unmocked environments
+            } catch (_: RuntimeException) {
+            } catch (_: LinkageError) {
             }
         }
     }
@@ -197,9 +217,33 @@ class HalalifyGenderDetector(
     }
 
     /**
-     * تشغيل الاستدلال على صورة Bitmap مع تطبيق معالجة Letterbox التلقائية
+     * تشغيل الاستدلال على صورة Bitmap كاملة مع تطبيق معالجة Letterbox التلقائية
      */
     fun detect(inputBitmap: Bitmap): List<HalalifyDetection> {
+        return detectInternal(inputBitmap, hasCrop = false, cropLeft = 0, cropTop = 0, cropRight = 0, cropBottom = 0)
+    }
+
+    /**
+     * تشغيل الاستدلال مباشرة على منطقة مقصوصة من Bitmap دون إنشاء Bitmap مؤقت (Zero-Copy ROI)
+     */
+    fun detectRegion(
+        inputBitmap: Bitmap,
+        cropLeft: Int,
+        cropTop: Int,
+        cropRight: Int,
+        cropBottom: Int
+    ): List<HalalifyDetection> {
+        return detectInternal(inputBitmap, hasCrop = true, cropLeft, cropTop, cropRight, cropBottom)
+    }
+
+    private fun detectInternal(
+        inputBitmap: Bitmap,
+        hasCrop: Boolean,
+        cropLeft: Int,
+        cropTop: Int,
+        cropRight: Int,
+        cropBottom: Int
+    ): List<HalalifyDetection> {
         synchronized(inferenceLock) {
             val interp = interpreter ?: run {
                 safeLogW("Interpreter is not initialized")
@@ -207,9 +251,36 @@ class HalalifyGenderDetector(
             }
 
             if (inputBitmap.isRecycled) return emptyList()
-            val origWidth = inputBitmap.width
-            val origHeight = inputBitmap.height
-            if (origWidth <= 0 || origHeight <= 0) return emptyList()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && inputBitmap.config == Bitmap.Config.HARDWARE) {
+                safeLogW("Cannot run direct inference on HARDWARE bitmap without software copy")
+                return emptyList()
+            }
+            val bmpW = inputBitmap.width
+            val bmpH = inputBitmap.height
+            if (bmpW <= 0 || bmpH <= 0) return emptyList()
+
+            val srcRect: Rect?
+            val origWidth: Int
+            val origHeight: Int
+            if (hasCrop) {
+                val clamped = clampCropBounds(cropLeft, cropTop, cropRight, cropBottom, bmpW, bmpH)
+                    ?: return emptyList()
+                val isFullFrame = clamped[0] == 0 && clamped[1] == 0 && clamped[2] == bmpW && clamped[3] == bmpH
+                if (isFullFrame) {
+                    srcRect = null
+                    origWidth = bmpW
+                    origHeight = bmpH
+                } else {
+                    srcCropRect.set(clamped[0], clamped[1], clamped[2], clamped[3])
+                    srcRect = srcCropRect
+                    origWidth = clamped[2] - clamped[0]
+                    origHeight = clamped[3] - clamped[1]
+                }
+            } else {
+                srcRect = null
+                origWidth = bmpW
+                origHeight = bmpH
+            }
 
             val scale = minOf(
                 MODEL_INPUT_SIZE.toFloat() / origWidth,
@@ -227,7 +298,7 @@ class HalalifyGenderDetector(
             canvas.drawColor(Color.rgb(114, 114, 114))
 
             val dstRect = HalalifyDetection.createRectF(padX, padY, padX + resizedW, padY + resizedH)
-            canvas.drawBitmap(inputBitmap, null, dstRect, letterboxPaint)
+            canvas.drawBitmap(inputBitmap, srcRect, dstRect, letterboxPaint)
 
             letterboxed.getPixels(pixelArray, 0, MODEL_INPUT_SIZE, 0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE)
 
@@ -311,163 +382,30 @@ class HalalifyGenderDetector(
         confidenceThreshold: Float = this.confidenceThreshold,
         iouThreshold: Float = this.iouThreshold
     ): List<HalalifyDetection> {
-        if (output.isEmpty() || output[0].isEmpty()) {
-            lastMaxRawFemaleConfidence = 0f
-            return emptyList()
-        }
-
-        val matrix = output[0]
-        val isChannelsFirst = matrix.size == OUTPUT_CHANNELS
-        val isChannelsLast = matrix[0].size == OUTPUT_CHANNELS
-
-        if (!isChannelsFirst && !isChannelsLast) {
-            safeLogE("Unsupported output shape: [${matrix.size}, ${matrix[0].size}]")
-            lastMaxRawFemaleConfidence = 0f
-            return emptyList()
-        }
-
-        val numCandidates = if (isChannelsFirst) matrix[0].size else matrix.size
-        val candidates = ArrayList<HalalifyDetection>(minOf(numCandidates, 128))
-
-        val ch0Row = if (isChannelsFirst) matrix[0] else null
-        val ch1Row = if (isChannelsFirst) matrix[1] else null
-        val ch2Row = if (isChannelsFirst) matrix[2] else null
-        val ch3Row = if (isChannelsFirst) matrix[3] else null
-        val femaleRow = if (isChannelsFirst) matrix[4] else null
-        val maleRow   = if (isChannelsFirst) matrix[5] else null
-        val ignoreRow = if (isChannelsFirst) matrix[6] else null
-
-        var maxFemale = 0f
-
-        for (i in 0 until numCandidates) {
-            val sFemale = femaleRow?.get(i) ?: matrix[i][4]
-            val sMale   = maleRow?.get(i)   ?: matrix[i][5]
-            val sIgnore = ignoreRow?.get(i) ?: matrix[i][6]
-
-            if (!sFemale.isFinite() || !sMale.isFinite() || !sIgnore.isFinite()) continue
-
-            if (sFemale > maxFemale) {
-                maxFemale = sFemale
+        val outcome = HalalifyOutputParser.parse(
+            output = output,
+            origWidth = origWidth,
+            origHeight = origHeight,
+            scale = scale,
+            padX = padX,
+            padY = padY,
+            confidenceThreshold = confidenceThreshold,
+            iouThreshold = iouThreshold,
+            onUnsupportedShape = { dim0, dim1 ->
+                safeLogE("Unsupported output shape: [$dim0, $dim1]")
             }
-
-            // الشرط المحدد: إذا كانت القناة 4 (female) أكبر من القنوات الأخرى وثقتها >= 0.35f
-            if (sFemale < confidenceThreshold || sFemale <= sMale || sFemale <= sIgnore) {
-                continue
-            }
-
-            val raw0 = ch0Row?.get(i) ?: matrix[i][0]
-            val raw1 = ch1Row?.get(i) ?: matrix[i][1]
-            val raw2 = ch2Row?.get(i) ?: matrix[i][2]
-            val raw3 = ch3Row?.get(i) ?: matrix[i][3]
-
-            // فك التبديل الحتمي للقنوات الناتج عن تحويل ONNX -> TFLite:
-            // Channel 0 = raw_x1 = width / 2.0f
-            // Channel 1 = raw_y1 = height / 2.0f
-            // Channel 2 = raw_x2 = 2.0f * cx
-            // Channel 3 = raw_y2 = 2.0f * cy
-            var cx = raw2 * 0.5f
-            var cy = raw3 * 0.5f
-            var w  = raw0 * 2.0f
-            var h  = raw1 * 2.0f
-
-            if (!cx.isFinite() || !cy.isFinite() || !w.isFinite() || !h.isFinite() || w <= 0f || h <= 0f) {
-                continue
-            }
-
-            // فحص ومعايرة الإحداثيات إذا كانت طبيعية [0..1] أو بكسلات [0..416]
-            val largestCoord = maxOf(abs(cx), abs(cy), abs(w), abs(h))
-            if (largestCoord <= 1.5f) {
-                cx *= MODEL_INPUT_SIZE
-                cy *= MODEL_INPUT_SIZE
-                w  *= MODEL_INPUT_SIZE
-                h  *= MODEL_INPUT_SIZE
-            }
-
-            val x1 = cx - w * 0.5f
-            val y1 = cy - h * 0.5f
-            val x2 = cx + w * 0.5f
-            val y2 = cy + h * 0.5f
-
-            // فك الـ Letterbox: طرح الحشو والقسمة على نسبة التصغير (scale)
-            val unletterboxX1 = (x1 - padX) / scale
-            val unletterboxY1 = (y1 - padY) / scale
-            val unletterboxX2 = (x2 - padX) / scale
-            val unletterboxY2 = (y2 - padY) / scale
-
-            // تطبيع الإحداثيات لمساحة العرض الأصلية 0..1
-            val normLeft = (unletterboxX1 / origWidth).coerceIn(0f, 1f)
-            val normTop = (unletterboxY1 / origHeight).coerceIn(0f, 1f)
-            val normRight = (unletterboxX2 / origWidth).coerceIn(0f, 1f)
-            val normBottom = (unletterboxY2 / origHeight).coerceIn(0f, 1f)
-
-            if (normRight <= normLeft || normBottom <= normTop) continue
-
-            candidates.add(
-                HalalifyDetection(
-                    isFemale = true,
-                    confidence = sFemale,
-                    boundingBox = HalalifyDetection.createRectF(normLeft, normTop, normRight, normBottom)
-                )
-            )
-        }
-
-        lastMaxRawFemaleConfidence = maxFemale
-
-        if (candidates.isEmpty()) return emptyList()
-
-        return applyNms(candidates, iouThreshold)
+        )
+        lastMaxRawFemaleConfidence = outcome.maxRawFemaleConfidence
+        return outcome.detections
     }
 
-    /**
-     * تطبيق خوارزمية Non-Maximum Suppression (NMS) لدمج الصناديق المتراكبة
-     */
     internal fun applyNms(
         candidates: MutableList<HalalifyDetection>,
         iouThreshold: Float,
         maxDetections: Int = MAX_DETECTIONS
-    ): List<HalalifyDetection> {
-        candidates.sortByDescending { it.confidence }
+    ): List<HalalifyDetection> = HalalifyOutputParser.applyNms(candidates, iouThreshold, maxDetections)
 
-        val selected = ArrayList<HalalifyDetection>(minOf(candidates.size, maxDetections))
-
-        for (candidate in candidates) {
-            var suppressed = false
-            for (chosen in selected) {
-                if (calculateIoU(candidate.boundingBox, chosen.boundingBox) > iouThreshold) {
-                    suppressed = true
-                    break
-                }
-            }
-            if (!suppressed) {
-                selected.add(candidate)
-                if (selected.size >= maxDetections) break
-            }
-        }
-
-        return selected
-    }
-
-    /**
-     * حساب نسبة التقاطع إلى الاتحاد (IoU) بين صندوقين
-     */
-    internal fun calculateIoU(a: RectF, b: RectF): Float {
-        val intersectionLeft = maxOf(a.left, b.left)
-        val intersectionTop = maxOf(a.top, b.top)
-        val intersectionRight = minOf(a.right, b.right)
-        val intersectionBottom = minOf(a.bottom, b.bottom)
-
-        val intersectionW = maxOf(0f, intersectionRight - intersectionLeft)
-        val intersectionH = maxOf(0f, intersectionBottom - intersectionTop)
-        val intersectionArea = intersectionW * intersectionH
-
-        if (intersectionArea <= 0f) return 0f
-
-        val areaA = maxOf(0f, a.right - a.left) * maxOf(0f, a.bottom - a.top)
-        val areaB = maxOf(0f, b.right - b.left) * maxOf(0f, b.bottom - b.top)
-        val unionArea = areaA + areaB - intersectionArea
-
-        return if (unionArea > 0f) intersectionArea / unionArea else 0f
-    }
+    internal fun calculateIoU(a: RectF, b: RectF): Float = HalalifyOutputParser.calculateIoU(a, b)
 
     val isInitialized: Boolean
         get() = synchronized(inferenceLock) { interpreter != null }

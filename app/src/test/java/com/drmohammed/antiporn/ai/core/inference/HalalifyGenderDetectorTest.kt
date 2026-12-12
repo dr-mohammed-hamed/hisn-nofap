@@ -336,4 +336,18 @@ class HalalifyGenderDetectorTest {
         detector.close()
         assertEquals("UNINITIALIZED", detector.activeDelegateName)
     }
+
+    @Test
+    fun testClampCropBounds_clampsValidAndRejectsDegenerateRegions() {
+        val valid = HalalifyGenderDetector.clampCropBounds(-20, 50, 500, 300, 416, 924)
+        assertTrue(valid != null)
+        assertEquals(0, valid?.get(0))
+        assertEquals(50, valid?.get(1))
+        assertEquals(416, valid?.get(2))
+        assertEquals(300, valid?.get(3))
+
+        assertTrue(HalalifyGenderDetector.clampCropBounds(100, 100, 100, 200, 416, 924) == null)
+        assertTrue(HalalifyGenderDetector.clampCropBounds(300, 100, 200, 200, 416, 924) == null)
+        assertTrue(HalalifyGenderDetector.clampCropBounds(0, 0, 100, 100, 0, 924) == null)
+    }
 }

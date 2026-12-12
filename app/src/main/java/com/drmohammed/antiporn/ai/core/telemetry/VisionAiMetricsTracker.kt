@@ -18,7 +18,10 @@ data class VisionAiMetricsSnapshot(
     val error3Count: Int = 0,
     val bitmapFailCount: Int = 0,
     val totalProcessedFrames: Long = 0L,
-    val initError: String = ""
+    val initError: String = "",
+    val avgPreFilterMicros: Long = 0L,
+    val skippedStaticFrames: Long = 0L,
+    val skippedTextOnlyFrames: Long = 0L
 )
 
 /**
@@ -39,6 +42,7 @@ class VisionAiMetricsTracker(
     private val captureSamples = LongArray(windowSize)
     private val inferenceSamples = LongArray(windowSize)
     private val frameTimestampsMs = LongArray(windowSize)
+    private val preFilterMicrosSamples = LongArray(windowSize)
 
     private var captureCount = 0
     private var captureIndex = 0
@@ -46,8 +50,12 @@ class VisionAiMetricsTracker(
     private var inferenceIndex = 0
     private var timestampCount = 0
     private var timestampIndex = 0
+    private var preFilterCount = 0
+    private var preFilterIndex = 0
 
     private val totalFrames = AtomicLong(0L)
+    private val skippedStaticCounter = AtomicLong(0L)
+    private val skippedTextOnlyCounter = AtomicLong(0L)
     private val error3Counter = AtomicInteger(0)
     private val bitmapFailCounter = AtomicInteger(0)
     private val lastCriticalEventMs = ConcurrentHashMap<String, Long>()
@@ -111,6 +119,23 @@ class VisionAiMetricsTracker(
         bitmapFailCounter.incrementAndGet()
     }
 
+    fun recordPreFilterDurationMicros(durationMicros: Long) {
+        if (durationMicros < 0L) return
+        synchronized(lock) {
+            preFilterMicrosSamples[preFilterIndex] = durationMicros
+            preFilterIndex = (preFilterIndex + 1) % windowSize
+            if (preFilterCount < windowSize) preFilterCount++
+        }
+    }
+
+    fun recordSkippedStaticFrame() {
+        skippedStaticCounter.incrementAndGet()
+    }
+
+    fun recordSkippedTextOnlyFrame() {
+        skippedTextOnlyCounter.incrementAndGet()
+    }
+
     /**
      * Returns true at most once per [criticalEventCooldownMs] for a given [eventKey].
      */
@@ -135,7 +160,11 @@ class VisionAiMetricsTracker(
             inferenceIndex = 0
             timestampCount = 0
             timestampIndex = 0
+            preFilterCount = 0
+            preFilterIndex = 0
             totalFrames.set(0L)
+            skippedStaticCounter.set(0L)
+            skippedTextOnlyCounter.set(0L)
             error3Counter.set(0)
             bitmapFailCounter.set(0)
             lastCriticalEventMs.clear()
@@ -158,6 +187,11 @@ class VisionAiMetricsTracker(
                 for (i in 0 until inferenceCount) sum += inferenceSamples[i]
                 sum / inferenceCount
             }
+            val avgPreFilter = if (preFilterCount == 0) 0L else {
+                var sum = 0L
+                for (i in 0 until preFilterCount) sum += preFilterMicrosSamples[i]
+                sum / preFilterCount
+            }
             val fps = computeEffectiveFpsLocked()
             return VisionAiMetricsSnapshot(
                 mode = currentMode,
@@ -169,7 +203,10 @@ class VisionAiMetricsTracker(
                 error3Count = error3Counter.get(),
                 bitmapFailCount = bitmapFailCounter.get(),
                 totalProcessedFrames = totalFrames.get(),
-                initError = currentInitError
+                initError = currentInitError,
+                avgPreFilterMicros = avgPreFilter,
+                skippedStaticFrames = skippedStaticCounter.get(),
+                skippedTextOnlyFrames = skippedTextOnlyCounter.get()
             )
         }
     }

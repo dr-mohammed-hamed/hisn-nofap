@@ -736,7 +736,10 @@ class TelemetryAndGatewayTest {
             error3Count = 2,
             bitmapFailCount = 1,
             totalProcessedFrames = 42L,
-            initError = "Bad|Pipe`Tick\nLine"
+            initError = "Bad|Pipe`Tick\nLine",
+            avgPreFilterMicros = 1250L,
+            skippedStaticFrames = 9L,
+            skippedTextOnlyFrames = 4L
         )
         val section = AiTelemetryReporter.formatVisionAiSnapshotSection(snapshot)
         assertTrue(section.contains("## 11.5 Vision AI Engine Snapshot"))
@@ -745,6 +748,7 @@ class TelemetryAndGatewayTest {
         assertTrue(section.contains("`35 ms` / `78 ms`"))
         assertTrue(section.contains("`2.45 fps` (`42` frames)"))
         assertTrue(section.contains("`380 ms`"))
+        assertTrue(section.contains("`1.25 ms` / `9` / `4`"))
         assertTrue(section.contains("`2` / `1`"))
         assertFalse(section.contains("Bad|Pipe"))
         assertTrue(section.contains("Bad/Pipe'Tick Line"))

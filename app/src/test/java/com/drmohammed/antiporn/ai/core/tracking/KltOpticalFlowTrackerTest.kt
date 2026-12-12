@@ -618,4 +618,106 @@ class KltOpticalFlowTrackerTest {
             measuredDeltaY >= 30f
         )
     }
+
+    @Test
+    fun testCleanSourceNewTrack_bornMatchedWithZeroAgeAndCompactedImmediatelyWhenKilled() {
+        val fullTile = TrackedModestyBox.createRectF(0f, 0f, 1f, 1f)
+        val box = TrackedModestyBox.createRectF(0.2f, 0.2f, 0.6f, 0.6f)
+
+        // Newly detected track on clean source must start with ageFrames = 0 and wasMatchedInCurrentAnchor = true
+        tracker.updateAnchorsCrossTile(
+            detections = listOf(box),
+            tileNormRect = fullTile,
+            frameWidth = 1080,
+            frameHeight = 2400,
+            timestampMs = 1000L,
+            isCleanSource = true
+        )
+        assertEquals(1, tracker.getActiveTrackCount())
+        val initial = tracker.getActiveTracks()[0]
+        assertEquals("Brand-new clean track must NOT be aged in its creation frame", 0, initial.ageFrames)
+        assertTrue(initial.wasMatchedInCurrentAnchor)
+        assertFalse(tracker.hasUnmatchedCleanTracks())
+
+        // Miss #1 -> ageFrames becomes 2 (alive for 1-frame hysteresis)
+        tracker.updateAnchorsCrossTile(
+            detections = emptyList(),
+            tileNormRect = fullTile,
+            frameWidth = 1080,
+            frameHeight = 2400,
+            timestampMs = 1380L,
+            isCleanSource = true
+        )
+        assertEquals(1, tracker.getActiveTrackCount())
+        assertEquals(2, tracker.getActiveTracks()[0].ageFrames)
+        assertTrue(tracker.hasUnmatchedCleanTracks())
+
+        // Miss #2 -> ageFrames reaches 4, confidence = 0f -> MUST be compacted immediately (no 2.5s zombie!)
+        tracker.updateAnchorsCrossTile(
+            detections = emptyList(),
+            tileNormRect = fullTile,
+            frameWidth = 1080,
+            frameHeight = 2400,
+            timestampMs = 1760L,
+            isCleanSource = true
+        )
+        assertEquals("Dead confidence=0f track must be removed immediately without waiting for TTL", 0, tracker.getActiveTrackCount())
+        assertFalse(tracker.hasUnmatchedCleanTracks())
+    }
+
+    @Test
+    fun testRenewHealthyTrackTimestamps_preventsTtlExpiryOnStaticScreens() {
+        val fullTile = TrackedModestyBox.createRectF(0f, 0f, 1f, 1f)
+        val box = TrackedModestyBox.createRectF(0.2f, 0.2f, 0.6f, 0.6f)
+        tracker.updateAnchorsCrossTile(
+            detections = listOf(box),
+            tileNormRect = fullTile,
+            frameWidth = 416,
+            frameHeight = 924,
+            timestampMs = 1000L,
+            isCleanSource = true
+        )
+
+        // Renew during static skip at T=3000 (well beyond initial T=1000 + maxTtlMs=500)
+        tracker.renewHealthyTrackTimestamps(3000L)
+        assertEquals(3000L, tracker.getActiveTracks()[0].lastAnchorTimestampMs)
+
+        // Single miss at T=3400 (2400ms after initial T=1000, but 400ms <= 500ms after renewal) survives hysteresis
+        tracker.updateAnchorsCrossTile(
+            detections = emptyList(),
+            tileNormRect = fullTile,
+            frameWidth = 416,
+            frameHeight = 924,
+            timestampMs = 3400L,
+            isCleanSource = true
+        )
+        assertEquals(1, tracker.getActiveTrackCount())
+    }
+
+    @Test
+    fun testUpdateAnchorsCrossTile_preservesVirtualPyramidDimensionsForRawBox() {
+        val virtualW = 416
+        val virtualH = 924
+        val buf = createSyntheticScrollingRgbaBuffer(virtualW, virtualH, scrollOffsetY = 0)
+        val box = TrackedModestyBox.createRectF(0.5f, 0.5f, 0.8f, 0.8f)
+
+        // Prime KLT pyramid at virtual 416x924
+        tracker.initOrUpdateAnchors(listOf(box), virtualW, virtualH, 1000L)
+        tracker.update(buf.duplicate(), virtualW, virtualH, virtualW * 4, 4, 1016L)
+
+        // Even if an anchor call supplies physical 1080x2400 dimensions, rawBoundingBox must stay in 416x924 space
+        tracker.updateAnchorsCrossTile(
+            detections = listOf(box),
+            tileNormRect = TrackedModestyBox.createRectF(0f, 0f, 1f, 1f),
+            frameWidth = 1080,
+            frameHeight = 2400,
+            timestampMs = 1400L,
+            isCleanSource = true
+        )
+        val raw = tracker.getActiveTracks()[0].rawBoundingBox
+        assertEquals(0.5f * virtualW, raw.left, 2f)
+        assertEquals(0.5f * virtualH, raw.top, 2f)
+        assertEquals(0.8f * virtualW, raw.right, 2f)
+        assertEquals(0.8f * virtualH, raw.bottom, 2f)
+    }
 }

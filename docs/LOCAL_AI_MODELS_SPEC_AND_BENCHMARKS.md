@@ -41,16 +41,18 @@ flowchart TD
         LNF --> OVERLAY
     end
 
-    subgraph DeepPath ["3. مسار الاستدلال الشبكي الدوري (Periodic Neural Inference)"]
-        COORD["AiInferenceCoordinator<br/>(مجدول زمني: 200ms بنظام الشرائح المتناوبة)"]
-        TILER["3-Tile Slicing Engine<br/>شرائح 416x416 بتداخل 162px"]
-        HALALIFY["Halalify v2 (YOLO26n-P2 Engine)<br/>تنسور [1, 7, 14365] - كشف الإناث"]
+    subgraph DeepPath ["3. مسار الاستدلال الشبكي الذكي (Smart Atomic ROI & Neural Inference)"]
+        COORD["AiInferenceCoordinator<br/>(أندرويد 14+: تبطيء تكيفي 380ms-900ms | أندرويد 10-13: 200ms)"]
+        ACT["BitmapFrameActivityDetector (أندرويد 14+)<br/>شبكة 20x24 RGB + نبضة أمان 4s + تحقق 1.5s"]
+        ROI["VisualRoiPreFilter (Dual Histogram)<br/>RGB333 + 32-Bin Luma + قصّ Zero-Copy"]
+        HALALIFY["Halalify v2 (YOLO26n-P2 Engine)<br/>تنسور [1, 7, 14365] - كشف الإناث عبر detectRegion"]
         NUDENET["NudeNet v3 YOLOv8n ONNX<br/>تنسور [1, 22, 2100] - كشف العري"]
-        TTC["Time-Travel Compensator<br/>تعويض إزاحة المتجه التراكمي (dtX, dtY)"]
+        TTC["Time-Travel Compensator & 2D Mapper<br/>تعويض الإزاحة (dtX, dtY) + حدود Split-Screen"]
 
         FD -->|نبضة الفحص الدوري| COORD
-        COORD --> TILER
-        TILER --> HALALIFY
+        COORD -->|API 34+ Double-Buffer| ACT
+        ACT -->|إطار متحرك أو نبضة تحقق| ROI
+        ROI -->|مناطق الصور فقط| HALALIFY
         COORD -.->|مسار الطوارئ الوقائي| NUDENET
         HALALIFY --> TTC
         NUDENET --> TTC
@@ -316,4 +318,6 @@ y_{\max} &= cy_i + \frac{h_i}{2} = (\text{raw3}_i \times 0.5) + \text{raw1}_i
 2. **عزل `nudenet_320.onnx` كدرع وقائي مستقل:**  
    إبقاؤه معطلاً افتراضياً في مسار فحص الشاشة الاعتيادي، وتشغيله فقط عند رصد مؤشرات اشتباه حرج أو عبر جدولة مستقلة تماماً بذاكرة معزولة لمنع الـ Data Race ومنافسة المعالج مع Halalify.
 3. **تدوير الذاكرة وإعادة استخدام الـ Bitmaps:**  
-   حظر أي استدعاء لـ `Bitmap.createBitmap()` أو تخصيص كائنات `RectF` داخل حلقة الـ 60 FPS السريعة، والاعتماد الحصري على مصفوفات الذاكرة المحجوزة مسبقاً (`Scratch Object Pools`) للقضاء التام على ضغط مجمع النفايات (Zero GC Churn).
+   حظر أي استدعاء لـ `Bitmap.createBitmap()` أو تخصيص كائنات `RectF` داخل حلقة الـ 60 FPS السريعة، والاعتماد الحصري على مصفوفات الذاكرة المحجوزة مسبقاً (`Scratch Object Pools`)، مع تطبيق التخزين المؤقت المزدوج الآمن (`Double-Buffering`) في `StandaloneVisionAiDelegate` والقص المباشر بدون نسخ (`detectRegion`) في `HalalifyGenderDetector` للقضاء التام على ضغط مجمع النفايات (Zero GC Churn).
+4. **بوابة السكون ومرشّح مناطق الصور الذري (Android 14+ Standalone Pipeline):**  
+   في مسار `CleanBitmapInferenceHandler` على أندرويد 14+، يُمرّر كل إطار أولاً عبر `BitmapFrameActivityDetector` (شبكة `20×24` RGB بدون تحديث المرجع على الإطارات المتخطاة لرصد التدرجات البطيئة وتغيرات الألوان المتساوية الإضاءة، مع نبضة أمان كل `4s` وتبطيء تكيفي لوتيرة الالتقاط من `380ms` إلى `900ms` عند السكون المستمر وتجديد طوابع KLT للحفاظ على التعتيم)، ثم عبر `VisualRoiPreFilter` (مخطط مزدوج `RGB333` + `32-Bin Luma` لحماية البورتريه الرمادي ومنخفض التباين مع الفشل الآمن للنوافذ الصغيرة) لاستخراج مناطق الصور فقط وتنفيذ مسح ذري فوري في نفس اللقطة مع التأكيد عبر YOLO قبل إسقاط أي تعتيم نشط وجدولة تحقق تأكيدي زمني بعد `1.5s`.

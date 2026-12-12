@@ -36,4 +36,19 @@ class StandaloneVisionAiDelegateTest {
         assertEquals(Pair(416, 416), StandaloneVisionAiDelegate.computeScaledDimensions(416, 416, 416))
         assertEquals(Pair(924, 519), StandaloneVisionAiDelegate.computeScaledDimensions(1920, 1080, 924))
     }
+
+    @Test
+    fun testSelectAvailableSlotIndex_doubleBufferSelection() {
+        assertEquals(0, StandaloneVisionAiDelegate.selectAvailableSlotIndex(booleanArrayOf(false, false)))
+        assertEquals(1, StandaloneVisionAiDelegate.selectAvailableSlotIndex(booleanArrayOf(true, false)))
+        assertEquals(0, StandaloneVisionAiDelegate.selectAvailableSlotIndex(booleanArrayOf(false, true)))
+        assertEquals(-1, StandaloneVisionAiDelegate.selectAvailableSlotIndex(booleanArrayOf(true, true)))
+    }
+
+    @Test
+    fun testSelectAvailableSlotIndex_withSlotArrayRespectsInUseWhenSlotsNull() {
+        val slots = arrayOfNulls<android.graphics.Bitmap>(2)
+        assertEquals(1, StandaloneVisionAiDelegate.selectAvailableSlotIndex(booleanArrayOf(true, false), slots))
+        assertEquals(-1, StandaloneVisionAiDelegate.selectAvailableSlotIndex(booleanArrayOf(true, true), slots))
+    }
 }
