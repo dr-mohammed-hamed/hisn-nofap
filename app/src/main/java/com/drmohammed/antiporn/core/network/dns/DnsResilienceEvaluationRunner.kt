@@ -8,6 +8,7 @@ import com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
 import com.drmohammed.antiporn.shields.DnsShield
+import com.drmohammed.antiporn.core.network.DataSaverGuard
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import kotlinx.coroutines.CancellationException
@@ -21,6 +22,10 @@ import timber.log.Timber
 internal object DnsResilienceEvaluationRunner {
 
     private const val TAG = "AntiPorn_DnsResEval"
+
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var tls443DetailedProbeOverride: ((Network) -> DnsResilienceProbeClient.Tls443ProbeResult)? = null
     private const val PROBE_COOLDOWN_MS = 15_000L
     private const val STAGE_A_PROBE_BUDGET_MS = 8_000L
     private const val LEVEL2_VALIDATION_GRACE_MS = 6_000L
@@ -148,11 +153,12 @@ internal object DnsResilienceEvaluationRunner {
         val tls443ProbeResult = if (isCaptive) {
             DnsResilienceProbeClient.Tls443ProbeResult(reachable = true, matchedEndpoint = "captive_portal")
         } else {
-            DnsResilienceProbeClient.verifyPhysicalInternetAndDohReachableDetailed(
-                network = network,
-                families = families,
-                internetProbeOverride = DnsResilienceManager.internetProbeOverride
-            )
+            tls443DetailedProbeOverride?.invoke(network)
+                ?: DnsResilienceProbeClient.verifyPhysicalInternetAndDohReachableDetailed(
+                    network = network,
+                    families = families,
+                    internetProbeOverride = DnsResilienceManager.internetProbeOverride
+                )
         }
         val hasInternet = tls443ProbeResult.reachable
 
@@ -160,6 +166,22 @@ internal object DnsResilienceEvaluationRunner {
         if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) return
 
         if (!hasInternet) {
+            val isEaccesByDataSaver = DataSaverGuard.isAppBlockedByDataSaver(context) &&
+                DataSaverGuard.isSocketEaccesError(tls443ProbeResult.failureSummary)
+            if (isEaccesByDataSaver) {
+                Timber.tag(TAG).w(
+                    "TLS 443 probes rejected with EACCES under Data Saver on net=$netId ($resolvedTransport); skipping offline misclassification"
+                )
+                BlackBoxRecorder.recordNetwork(
+                    context = context,
+                    action = "DNS_PROBE_BLOCKED_BY_DATA_SAVER",
+                    isSuccess = false,
+                    details = "net=$netId, transport=$resolvedTransport, trigger=$triggerReason",
+                    error = tls443ProbeResult.failureSummary
+                )
+                DataSaverGuard.notifyDataSaverBlocking(context, fellBackToPrivateDns = false)
+                return
+            }
             handleOfflineNetwork(
                 context = context,
                 network = network,

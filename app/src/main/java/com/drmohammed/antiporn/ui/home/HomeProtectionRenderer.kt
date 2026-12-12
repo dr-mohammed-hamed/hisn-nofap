@@ -28,7 +28,9 @@ internal class HomeProtectionRenderer(
     private val lifecycleOwner: LifecycleOwner,
     private val isAddedProvider: () -> Boolean,
     private val contextProvider: () -> Context?,
-    private val bindingProvider: () -> FragmentHomeBinding?
+    private val bindingProvider: () -> FragmentHomeBinding?,
+    private val onFixDataSaverClick: () -> Unit = {},
+    private val onFixBatteryClick: () -> Unit = {}
 ) {
     private var dnsStatusNoticeJob: Job? = null
 
@@ -46,9 +48,11 @@ internal class HomeProtectionRenderer(
                 binding.btnEnforceNow.setText(R.string.btn_enforcing)
             }
             is ProtectionUiState.Error -> {
+                binding.btnEnforceNow.visibility = View.VISIBLE
                 binding.btnEnforceNow.isEnabled = !isApplying
                 binding.btnEnforceNow.setText(if (isApplying) R.string.btn_enforcing else R.string.btn_enforce_now)
                 binding.cardHomeNotice.visibility = View.VISIBLE
+                binding.btnHomeNoticeAction.visibility = View.GONE
                 binding.tvHomeNoticeTitle.text = ctx.getString(R.string.status_need_enforce_title)
                 binding.tvHomeNoticeDesc.text = state.message
                 applyHeroShieldInactive(ctx, binding)
@@ -70,6 +74,8 @@ internal class HomeProtectionRenderer(
         if (!state.isDeviceOwner) {
             binding.cardAdbHelp.visibility = View.VISIBLE
             binding.cardHomeNotice.visibility = View.VISIBLE
+            binding.btnEnforceNow.visibility = View.VISIBLE
+            binding.btnHomeNoticeAction.visibility = View.GONE
             binding.tvHomeNoticeTitle.text = ctx.getString(R.string.status_no_device_owner_title)
             binding.tvHomeNoticeDesc.text = ctx.getString(R.string.status_no_device_owner_desc)
             binding.btnEnforceNow.setText(if (canEnforce) R.string.btn_activate_device_owner_now else R.string.btn_enforcing)
@@ -91,6 +97,8 @@ internal class HomeProtectionRenderer(
             binding.frameHeroShieldGlow.setBackgroundResource(R.drawable.bg_hero_shield_glow)
         } else {
             binding.cardHomeNotice.visibility = View.VISIBLE
+            binding.btnEnforceNow.visibility = View.VISIBLE
+            binding.btnHomeNoticeAction.visibility = View.GONE
             val failingShield = ProtectionEngine.shields.firstOrNull { !isHealthy(state.shields[it.id]) }
             val failingStatus = failingShield?.let { state.shields[it.id] }
             val shieldTitle = failingShield?.let { ctx.getString(it.titleResId) }
@@ -120,6 +128,16 @@ internal class HomeProtectionRenderer(
             } else {
                 null
             }
+            val isDataSaverBlocked = if (allActive && noticeState == UnaffiliatedDnsNoticeState.NONE) {
+                com.drmohammed.antiporn.core.network.DataSaverGuard.isAppBlockedByDataSaver(appCtx)
+            } else {
+                false
+            }
+            val isBatteryUnexempt = if (allActive && noticeState == UnaffiliatedDnsNoticeState.NONE && !isDataSaverBlocked) {
+                !com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isIgnoringBatteryOptimizations(appCtx)
+            } else {
+                false
+            }
             withContext(Dispatchers.Main) {
                 val b = bindingProvider()
                 val uiCtx = contextProvider()
@@ -128,7 +146,15 @@ internal class HomeProtectionRenderer(
                     b.btnEnforceNow.setText(R.string.btn_grant_emergency_vpn_consent)
                 }
                 if (allActive) {
-                    applyNoticeState(uiCtx, b, noticeState, cloneSummary, currentGlobalHost)
+                    applyNoticeState(
+                        uiCtx,
+                        b,
+                        noticeState,
+                        cloneSummary,
+                        currentGlobalHost,
+                        isDataSaverBlocked,
+                        isBatteryUnexempt
+                    )
                 }
             }
         }
@@ -139,23 +165,54 @@ internal class HomeProtectionRenderer(
         binding: FragmentHomeBinding,
         noticeState: UnaffiliatedDnsNoticeState,
         cloneSummary: String?,
-        currentGlobalHost: String?
+        currentGlobalHost: String?,
+        isDataSaverBlocked: Boolean,
+        isBatteryUnexempt: Boolean
     ) {
         when (noticeState) {
             UnaffiliatedDnsNoticeState.EMERGENCY_VPN_ACTIVE -> {
                 binding.cardHomeNotice.visibility = View.VISIBLE
+                binding.btnEnforceNow.visibility = View.VISIBLE
+                binding.btnHomeNoticeAction.visibility = View.GONE
                 val resolvedSummary = cloneSummary ?: ctx.getString(R.string.profile_empty_container_hint)
                 binding.tvHomeNoticeTitle.text = ctx.getString(R.string.dialog_cloned_app_resolution_title)
                 binding.tvHomeNoticeDesc.text = ctx.getString(R.string.shield_dns_emergency_vpn_active_notice, resolvedSummary)
             }
             UnaffiliatedDnsNoticeState.DOT_LOCKED_NO_CUSTOMIZE -> {
                 binding.cardHomeNotice.visibility = View.VISIBLE
+                binding.btnEnforceNow.visibility = View.VISIBLE
+                binding.btnHomeNoticeAction.visibility = View.GONE
                 val activeHost = currentGlobalHost?.takeIf { it.isNotBlank() } ?: DnsShield.DEFAULT_DNS_HOST
                 binding.tvHomeNoticeTitle.text = ctx.getString(R.string.dialog_cloned_app_resolution_title)
                 binding.tvHomeNoticeDesc.text = ctx.getString(R.string.shield_dns_unaffiliated_dot_locked_notice, activeHost)
             }
             UnaffiliatedDnsNoticeState.NONE -> {
-                binding.cardHomeNotice.visibility = View.GONE
+                when {
+                    isDataSaverBlocked -> {
+                        binding.cardHomeNotice.visibility = View.VISIBLE
+                        binding.btnEnforceNow.visibility = View.GONE
+                        binding.tvHomeNoticeTitle.text = ctx.getString(R.string.home_notice_data_saver_title)
+                        binding.tvHomeNoticeDesc.text = ctx.getString(R.string.home_notice_data_saver_desc)
+                        binding.btnHomeNoticeAction.visibility = View.VISIBLE
+                        binding.btnHomeNoticeAction.setText(R.string.btn_fix_data_saver_now)
+                        binding.btnHomeNoticeAction.setOnClickListener { onFixDataSaverClick() }
+                    }
+                    isBatteryUnexempt -> {
+                        binding.cardHomeNotice.visibility = View.VISIBLE
+                        binding.btnEnforceNow.visibility = View.GONE
+                        binding.tvHomeNoticeTitle.text = ctx.getString(R.string.home_notice_battery_title)
+                        binding.tvHomeNoticeDesc.text = ctx.getString(R.string.home_notice_battery_desc)
+                        binding.btnHomeNoticeAction.visibility = View.VISIBLE
+                        binding.btnHomeNoticeAction.setText(R.string.btn_fix_battery_now)
+                        binding.btnHomeNoticeAction.setOnClickListener { onFixBatteryClick() }
+                    }
+                    else -> {
+                        binding.cardHomeNotice.visibility = View.GONE
+                        binding.btnEnforceNow.visibility = View.VISIBLE
+                        binding.btnHomeNoticeAction.visibility = View.GONE
+                        binding.btnHomeNoticeAction.setOnClickListener(null)
+                    }
+                }
             }
         }
     }

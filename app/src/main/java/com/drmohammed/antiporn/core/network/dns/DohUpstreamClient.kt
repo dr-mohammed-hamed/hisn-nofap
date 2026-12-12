@@ -28,7 +28,8 @@ class DohUpstreamClient(
         }
     },
     private val linkFamiliesProvider: (() -> LinkIpFamilies)? = null,
-    private val exchangeExecutor: (suspend (endpoint: DohEndpoint, rawPayload: ByteArray, timeoutMs: Int) -> ByteArray?)? = null
+    private val exchangeExecutor: (suspend (endpoint: DohEndpoint, rawPayload: ByteArray, timeoutMs: Int) -> ByteArray?)? = null,
+    private val onProtectOrEaccesFailure: ((reason: String) -> Unit)? = null
 ) {
 
     data class DohEndpoint(
@@ -232,6 +233,12 @@ class DohUpstreamClient(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                val msg = e.message.orEmpty()
+                if (msg.contains("VpnService.protect() failed", ignoreCase = true)) {
+                    onProtectOrEaccesFailure?.invoke("vpn_protect_false")
+                } else if (com.drmohammed.antiporn.core.network.DataSaverGuard.isSocketEaccesError(msg)) {
+                    onProtectOrEaccesFailure?.invoke("socket_eacces")
+                }
                 recordFailure(endpoint, e.message ?: e.javaClass.simpleName, attemptGen, e)
                 null
             }

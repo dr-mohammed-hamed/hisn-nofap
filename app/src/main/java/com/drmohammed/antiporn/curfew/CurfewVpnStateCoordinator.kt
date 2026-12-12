@@ -205,7 +205,10 @@ internal object CurfewVpnStateCoordinator {
             if (isBlackoutActive(context)) {
                 return VpnMode.CURFEW_BLACKHOLE
             }
-            if (CurfewVpnDnsBridge.hasUnclearableHostilePrivateDns(context)) {
+            if (CurfewVpnDnsBridge.hasUnclearableHostilePrivateDns(context) ||
+                com.drmohammed.antiporn.core.network.DataSaverGuard
+                    .isAutoFallbackSuppressedWhileDataSaverActive(context)
+            ) {
                 false
             } else {
                 DnsResilienceManager.ensureHydrated(context)

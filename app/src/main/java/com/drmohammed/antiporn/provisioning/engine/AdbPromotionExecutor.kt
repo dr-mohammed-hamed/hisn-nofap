@@ -324,9 +324,54 @@ internal object AdbPromotionExecutor {
             )
         }
         BlackBoxRecorder.recordPairing(appContext, "ADB_GET_USAGE_STATS_GRANT", isSuccess = true)
-        runShellStep("Whitelist package in deviceidle") {
-            val res = shellExecutor("dumpsys deviceidle whitelist +${appContext.packageName}")
-            if (!res.isSuccess) Timber.tag(TAG).w("Whitelist package in deviceidle failed (exit=${res.exitCode}): ${sanitizeUserFacingError(res.combinedOutput(), 200)}")
+        runShellStep("Whitelist package in deviceidle and verify") {
+            val addRes = shellExecutor("dumpsys deviceidle whitelist +${appContext.packageName}")
+            val listRes = shellExecutor("dumpsys deviceidle whitelist")
+            val verified = listRes.combinedOutput().contains(appContext.packageName)
+            if (!addRes.isSuccess || !verified) {
+                Timber.tag(TAG).w(
+                    "Deviceidle whitelist unverified (addExit=${addRes.exitCode}, verified=$verified): ${sanitizeUserFacingError(addRes.combinedOutput(), 200)}"
+                )
+            }
+            BlackBoxRecorder.recordPairing(
+                appContext,
+                "ADB_DEVICEIDLE_WHITELIST",
+                isSuccess = verified,
+                details = "pkg=${appContext.packageName}, addExit=${addRes.exitCode}, verified=$verified",
+                error = if (verified) null else sanitizeUserFacingError(addRes.combinedOutput(), 200).ifBlank { "not_found_in_whitelist" }
+            )
+        }
+        runShellStep("Whitelist app UID in netpolicy restrict-background-whitelist and verify") {
+            val appUid = runCatching { appContext.applicationInfo.uid }.getOrDefault(-1)
+            if (appUid > 0) {
+                val addRes = shellExecutor("cmd netpolicy add restrict-background-whitelist $appUid")
+                val listRes = shellExecutor("cmd netpolicy list restrict-background-whitelist")
+                val tokens = listRes.combinedOutput()
+                    .split(Regex("\\s+|,|\\(|\\)"))
+                    .filter { it.isNotBlank() }
+                val verified = tokens.contains(appUid.toString())
+                if (!addRes.isSuccess || !verified) {
+                    Timber.tag(TAG).w(
+                        "Netpolicy Data Saver whitelist unverified (uid=$appUid, addExit=${addRes.exitCode}, verified=$verified): ${sanitizeUserFacingError(addRes.combinedOutput(), 200)}"
+                    )
+                }
+                BlackBoxRecorder.recordPairing(
+                    appContext,
+                    "ADB_NETPOLICY_DATA_SAVER_WHITELIST",
+                    isSuccess = verified,
+                    details = "uid=$appUid, addExit=${addRes.exitCode}, verified=$verified",
+                    error = if (verified) null else sanitizeUserFacingError(addRes.combinedOutput(), 200).ifBlank { "uid_not_in_netpolicy_list" }
+                )
+            } else {
+                Timber.tag(TAG).w("Skipping netpolicy whitelist: invalid applicationInfo.uid=$appUid")
+                BlackBoxRecorder.recordPairing(
+                    appContext,
+                    "ADB_NETPOLICY_DATA_SAVER_WHITELIST",
+                    isSuccess = false,
+                    details = "uid=$appUid",
+                    error = "invalid_app_uid"
+                )
+            }
         }
         if (sdkVersion >= Build.VERSION_CODES.P) {
             runShellStep("Allow RUN_ANY_IN_BACKGROUND appop") {

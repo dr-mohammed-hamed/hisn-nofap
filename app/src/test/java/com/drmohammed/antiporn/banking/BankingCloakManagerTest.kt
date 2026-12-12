@@ -58,6 +58,7 @@ class BankingCloakManagerTest {
 
     @After
     fun tearDown() {
+        com.drmohammed.antiporn.telemetry.BlackBoxRecorder.awaitPendingWritesBlocking()
         com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress = false
         BankingCloakManager.resetForTesting()
         AccessibilitySelfActivator.enableSilently(dummyContext, forceUncloak = true)

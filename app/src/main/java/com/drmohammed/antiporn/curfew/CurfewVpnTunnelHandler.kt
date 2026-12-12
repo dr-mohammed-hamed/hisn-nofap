@@ -81,7 +81,9 @@ internal object CurfewVpnTunnelHandler {
 
         var appliedBypassedPackages: Set<String>? = null
         if (targetMode == VpnMode.CURFEW_BLACKHOLE) {
-            val bypassedPackages = EffectiveRestrictionResolver.resolve(appContext).effectiveVpnBypassPackages
+            val baseBypassed = EffectiveRestrictionResolver.resolve(appContext).effectiveVpnBypassPackages
+            val bankingBypassed = com.drmohammed.antiporn.banking.BankingVpnBypassManager.getActiveBypassPackagesSet(appContext)
+            val bypassedPackages = baseBypassed + bankingBypassed
             appliedBypassedPackages = bypassedPackages
             syncAlwaysOnBlackhole(appContext, service.packageName, bypassedPackages, lastBypassedPackages)
             for (pkg in bypassedPackages) {
@@ -95,6 +97,7 @@ internal object CurfewVpnTunnelHandler {
         } else {
             syncAlwaysOnDnsMode(appContext, targetMode)
             val temporaryDnsBypassed = TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(appContext) +
+                com.drmohammed.antiporn.banking.BankingVpnBypassManager.getActiveBypassPackagesSet(appContext) +
                 com.drmohammed.antiporn.shields.KspDnsBypassManager.getActiveBypassPackagesSet(appContext)
             appliedBypassedPackages = temporaryDnsBypassed
             for (pkg in temporaryDnsBypassed) {

@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -14,6 +15,7 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.banking.BankingShortcutHelper
+import com.drmohammed.antiporn.banking.DeveloperOptionsDisabler
 import com.drmohammed.antiporn.databinding.BottomSheetBankingAppsBinding
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
@@ -79,17 +81,54 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
         binding.rvBankingApps.layoutManager = LinearLayoutManager(ctx)
         binding.rvBankingApps.adapter = adapter
 
+        binding.btnDisableDevOptions.setOnClickListener {
+            val currentCtx = context ?: return@setOnClickListener
+            val currentAppCtx = currentCtx.applicationContext ?: currentCtx
+            binding.btnDisableDevOptions.isEnabled = false
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    val silentOutcome = withContext(Dispatchers.IO) {
+                        DeveloperOptionsDisabler.tryDisableSilently(currentAppCtx)
+                    }
+                    val stillEnabled = withContext(Dispatchers.IO) {
+                        BankingCloakManager.isDeveloperOptionsEnabled(currentAppCtx)
+                    }
+                    if (!isAdded || _binding == null) return@launch
+                    val hostCtx = context ?: return@launch
+                    binding.cardBankingDevOptsWarning.visibility = if (stillEnabled) View.VISIBLE else View.GONE
+                    if (!stillEnabled || silentOutcome == DeveloperOptionsDisabler.DisableOutcome.DISABLED_SILENTLY) {
+                        Toast.makeText(hostCtx, R.string.toast_dev_options_disabled_success, Toast.LENGTH_SHORT).show()
+                    } else {
+                        val opened = DeveloperOptionsDisabler.openDeveloperSettings(hostCtx)
+                        com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordBanking(
+                            currentAppCtx,
+                            "DEV_OPTIONS_FALLBACK_SETTINGS",
+                            isSuccess = opened,
+                            details = "opened=$opened"
+                        )
+                    }
+                } finally {
+                    if (isAdded && _binding != null) {
+                        binding.btnDisableDevOptions.isEnabled = true
+                    }
+                }
+            }
+        }
+
         viewLifecycleOwner.lifecycleScope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 val isA11yActiveOrEnabled = HisnAccessibilityService.instance != null ||
                     AccessibilitySelfActivator.isServiceEnabledInSettings(appCtx)
                 val canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(appCtx)
                 val installedApps = BankingAppRegistry.getInstalledBankingApps(appCtx)
-                Triple(isA11yActiveOrEnabled, canWriteSecure, installedApps)
+                val devOptsEnabled = BankingCloakManager.isDeveloperOptionsEnabled(appCtx)
+                Pair(Triple(isA11yActiveOrEnabled, canWriteSecure, installedApps), devOptsEnabled)
             }
             if (!isAdded || _binding == null) return@launch
 
-            val (isA11yActiveOrEnabled, canWriteSecure, installedApps) = loaded
+            val (isA11yActiveOrEnabled, canWriteSecure, installedApps) = loaded.first
+            val devOptsEnabled = loaded.second
+            binding.cardBankingDevOptsWarning.visibility = if (devOptsEnabled) View.VISIBLE else View.GONE
             bindBankingModeHint(isA11yActiveOrEnabled, canWriteSecure)
 
             if (installedApps.isEmpty()) {
@@ -100,6 +139,18 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                 binding.rvBankingApps.visibility = View.VISIBLE
                 adapter.submitList(installedApps)
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val appCtx = context?.applicationContext ?: return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val devOptsEnabled = withContext(Dispatchers.IO) {
+                BankingCloakManager.isDeveloperOptionsEnabled(appCtx)
+            }
+            if (!isAdded || _binding == null) return@launch
+            binding.cardBankingDevOptsWarning.visibility = if (devOptsEnabled) View.VISIBLE else View.GONE
         }
     }
 

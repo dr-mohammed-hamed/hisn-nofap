@@ -255,6 +255,9 @@ object AiTelemetryReporter {
         val (crashEvents, crashReadError) = queryEventsSafely("crash") {
             diagDao.getDiagnosticEventsBlocking(5, BlackBoxRecorder.TAG_CRASH).map { it.toDto() }
         }
+        val (bankingEvents, _) = queryEventsSafely("banking") {
+            diagDao.getDiagnosticEventsBlocking(15, BlackBoxRecorder.TAG_BANKING).map { it.toDto() }
+        }
 
         val totalEventsCount = try {
             diagDao.getEventsCountBlocking()
@@ -393,6 +396,10 @@ object AiTelemetryReporter {
         sb.appendLine("| **RAM (Available / Total)** | `${env.availableMemoryMb} MB / ${env.totalMemoryMb} MB` |")
         sb.appendLine("| **Device Owner (DO) Active** | `${if (env.isDeviceOwner) "[YES]" else "[NO]"}` |")
         sb.appendLine("| **Device Admin (DA) Active** | `${if (env.isAdminActive) "[YES]" else "[NO]"}` |")
+        val devOptionsEnabled = runCatching {
+            com.drmohammed.antiporn.banking.BankingCloakManager.isDeveloperOptionsEnabled(appContext)
+        }.getOrDefault(false)
+        sb.appendLine("| **Developer Options / ADB Enabled** | `${if (devOptionsEnabled) "[YES]" else "[NO]"}` |")
         val isDeviceAdminBound = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
             com.drmohammed.antiporn.HisnDeviceAdminService.isBound
         } else {
@@ -600,6 +607,16 @@ object AiTelemetryReporter {
             }
         } else {
             sb.appendLine("[INFO] *No Waqfa or Accessibility interception events recorded yet.*")
+        }
+        if (bankingEvents.isNotEmpty()) {
+            sb.appendLine()
+            sb.appendLine("### Banking Cloak & Safe Launch Events")
+            sb.appendLine("| Timestamp | Action | Status | Details / Error |")
+            sb.appendLine("| :--- | :--- | :---: | :--- |")
+            for (ev in bankingEvents.take(15)) {
+                val status = if (ev.isSuccess) "[OK]" else "[FAIL]"
+                sb.appendLine("| `${sanitizeMarkdownCell(ev.formattedTime())}` | `${sanitizeMarkdownCell(ev.actionName)}` | $status | ${formatEventDetails(ev)} |")
+            }
         }
         sb.appendLine()
 

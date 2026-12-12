@@ -39,9 +39,11 @@ import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationServic
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
 
@@ -417,6 +419,50 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             }
         }
 
+        supportFragmentManager.setFragmentResultListener(REQ_POST_PROVISION_DISABLE_DEV, this) { _, bundle ->
+            val positive = bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) ==
+                ConfirmActionDialogFragment.BUTTON_POSITIVE
+            if (positive) {
+                val appCtx = applicationContext ?: this
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val silentOutcome = com.drmohammed.antiporn.banking.DeveloperOptionsDisabler
+                        .tryDisableSilently(appCtx)
+                    withContext(Dispatchers.Main) {
+                        if (!isFinishing && !isDestroyed) {
+                            when (silentOutcome) {
+                                com.drmohammed.antiporn.banking.DeveloperOptionsDisabler.DisableOutcome.DISABLED_SILENTLY -> {
+                                    Toast.makeText(
+                                        this@ProvisioningWizardActivity,
+                                        R.string.toast_dev_options_disabled_success,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    navigateToMainAfterProvisioning()
+                                }
+                                com.drmohammed.antiporn.banking.DeveloperOptionsDisabler.DisableOutcome.ALREADY_DISABLED -> {
+                                    navigateToMainAfterProvisioning()
+                                }
+                                else -> {
+                                    // Launch MainActivity underneath and System Developer Settings on top
+                                    // so the user lands directly in Developer Options and returns to MainActivity.
+                                    navigateToMainAfterProvisioning()
+                                    val opened = com.drmohammed.antiporn.banking.DeveloperOptionsDisabler
+                                        .openDeveloperSettings(appCtx)
+                                    BlackBoxRecorder.recordBanking(
+                                        appCtx,
+                                        "DEV_OPTIONS_FALLBACK_SETTINGS",
+                                        isSuccess = opened,
+                                        details = "opened=$opened"
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                navigateToMainAfterProvisioning()
+            }
+        }
+
         supportFragmentManager.setFragmentResultListener(
             SplitScreenGuideDialogHelper.REQ_SPLIT_SCREEN_GUIDE,
             this
@@ -768,6 +814,23 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         AdbShellValidation.cancelFreezeRecoveryNotification(this)
         AdbPairingNotificationService.stop(this)
         Toast.makeText(this, R.string.toast_provisioning_success, Toast.LENGTH_LONG).show()
+        if (com.drmohammed.antiporn.banking.BankingCloakManager.isDeveloperOptionsEnabled(this)) {
+            supportFragmentManager.showSafely(TAG_POST_PROVISION_DISABLE_DEV) {
+                ConfirmActionDialogFragment.newInstance(
+                    requestKey = REQ_POST_PROVISION_DISABLE_DEV,
+                    titleRes = R.string.dialog_post_provision_dev_opts_title,
+                    messageText = getString(R.string.dialog_post_provision_dev_opts_msg),
+                    positiveRes = R.string.btn_disable_dev_options_now,
+                    negativeRes = R.string.btn_later
+                )
+            }
+        } else {
+            navigateToMainAfterProvisioning()
+        }
+    }
+
+    private fun navigateToMainAfterProvisioning() {
+        if (isFinishing || isDestroyed) return
         startActivity(Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
         })
@@ -791,6 +854,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         private const val DANGER_ACTION_PAIR = "danger_action_pair"
         private const val REQ_ENABLE_DEV_OPTIONS = "req_wizard_enable_dev_options"
         private const val TAG_ENABLE_DEV_OPTIONS = "tag_wizard_enable_dev_options"
+        private const val REQ_POST_PROVISION_DISABLE_DEV = "req_post_provision_disable_dev"
+        private const val TAG_POST_PROVISION_DISABLE_DEV = "tag_post_provision_disable_dev"
         const val EXTRA_REQUIRE_DANGER_ACK = "extra_require_danger_ack"
         const val EXTRA_BLOCKING_USERS_JSON = "extra_blocking_users_json"
         const val EXTRA_OEM_PERMISSION_TYPE = "extra_oem_permission_type"

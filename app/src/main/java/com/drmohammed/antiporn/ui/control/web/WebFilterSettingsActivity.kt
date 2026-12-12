@@ -195,6 +195,11 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 finish()
             }
         }
+        supportFragmentManager.setFragmentResultListener(REQ_DATA_SAVER_GUARD, this) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                com.drmohammed.antiporn.core.network.DataSaverGuard.openUnrestrictedDataSettings(this)
+            }
+        }
     }
 
     private fun setupListeners() = with(binding) {
@@ -252,6 +257,10 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         btnDisableFullSystemFromWarning.setOnClickListener { viewModel.setFullSystemFiltering(false) }
         switchFullSystemFilter.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUiUpdate) return@setOnCheckedChangeListener
+            if (isChecked && isBlockedByDataSaverForLocalVpn()) {
+                resetSwitchUnchecked(switchFullSystemFilter)
+                return@setOnCheckedChangeListener
+            }
             val state = viewModel.uiState.value
             if (isChecked && !state.isRemote && !ensureVpnConsentOrPrompt(VpnConsentSource.FULL_SYSTEM)) {
                 resetSwitchUnchecked(switchFullSystemFilter)
@@ -270,6 +279,10 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             val state = viewModel.uiState.value
             val needsLocalVpn = com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
                 .requiresLocalVpnForAdBlocking(isChecked, state.dnsHost)
+            if (isChecked && needsLocalVpn && isBlockedByDataSaverForLocalVpn()) {
+                resetSwitchUnchecked(switchBlockAds)
+                return@setOnCheckedChangeListener
+            }
             if (needsLocalVpn && !state.isRemote && !ensureVpnConsentOrPrompt(VpnConsentSource.AD_BLOCKING)) {
                 resetSwitchUnchecked(switchBlockAds)
                 return@setOnCheckedChangeListener
@@ -279,6 +292,10 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         }
         switchLocalVpnFallback.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUiUpdate) return@setOnCheckedChangeListener
+            if (isChecked && isBlockedByDataSaverForLocalVpn()) {
+                resetSwitchUnchecked(switchLocalVpnFallback)
+                return@setOnCheckedChangeListener
+            }
             if (isChecked && !viewModel.uiState.value.isRemote && !ensureVpnConsentOrPrompt(VpnConsentSource.LOCAL_VPN_FALLBACK)) {
                 resetSwitchUnchecked(switchLocalVpnFallback)
                 return@setOnCheckedChangeListener
@@ -288,6 +305,21 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         }
         btnResolveSecondaryProfile.setOnClickListener { if (!viewModel.uiState.value.isRemote) openSelectiveProfileResolutionFromWebFilter() }
         btnSaveWebFilterChanges.setOnClickListener { viewModel.saveChanges() }
+    }
+
+    private fun isBlockedByDataSaverForLocalVpn(): Boolean {
+        if (viewModel.uiState.value.isRemote) return false
+        if (!com.drmohammed.antiporn.core.network.DataSaverGuard.isAppBlockedByDataSaver(this)) return false
+        supportFragmentManager.showSafely(TAG_DATA_SAVER_GUARD) {
+            ConfirmActionDialogFragment.newInstance(
+                requestKey = REQ_DATA_SAVER_GUARD,
+                titleRes = R.string.dialog_data_saver_local_vpn_title,
+                messageText = getString(R.string.dialog_data_saver_local_vpn_msg),
+                positiveRes = R.string.btn_fix_data_saver_now,
+                negativeRes = R.string.btn_cancel
+            )
+        }
+        return true
     }
 
     private fun requestBatteryExemptionForLocalVpnIfNeeded() {
@@ -570,5 +602,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         private const val TAG_DISCARD_CHANGES = "tag_wf_discard_changes"
         private const val REQ_ALERT = "req_wf_alert"
         private const val TAG_ALERT = "tag_wf_alert"
+        private const val REQ_DATA_SAVER_GUARD = "req_web_filter_data_saver_guard"
+        private const val TAG_DATA_SAVER_GUARD = "tag_web_filter_data_saver_guard"
     }
 }

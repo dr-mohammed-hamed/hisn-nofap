@@ -381,6 +381,30 @@ class DotUpstreamClientTest {
         assertFalse("After resetState(), backoff must start cleanly at 30s again", client.isCircuitOpen())
     }
 
+    @Test
+    fun testSocketEaccesInvokesSelfHealCallbackImmediately() = runBlocking {
+        val reasons = mutableListOf<String>()
+        val fakeClock = AtomicLong(1_000L)
+        val client = DotUpstreamClient(
+            vpnService = VpnService(),
+            clockMs = { fakeClock.get() },
+            connectionFactory = { _, _, _ ->
+                throw java.net.SocketException("Binding socket to network 100 failed: EACCES")
+            },
+            onProtectOrEaccesFailure = { reasons += it },
+            udpBootstrapQuery = { _, req, _ ->
+                buildDnsAnswerPayload(readTxId(req, 0), "eacces.example.org", ttlSeconds = 60)
+            }
+        )
+
+        val rawQuery = buildMinimalQuery(txId = 0x5151.toShort())
+        repeat(3) {
+            assertNull(client.query("eacces.example.org", rawQuery, 300))
+        }
+        assertTrue("Expected at least 3 EACCES callbacks, got ${reasons.size}", reasons.size >= 3)
+        assertTrue(reasons.all { it == "socket_eacces" })
+    }
+
     private fun readTxId(bytes: ByteArray, offset: Int): Short =
         (((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)).toShort()
 

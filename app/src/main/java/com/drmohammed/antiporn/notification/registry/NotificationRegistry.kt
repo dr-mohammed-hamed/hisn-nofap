@@ -180,6 +180,9 @@ object NotificationRegistry {
     /** High-priority prompt requesting one-time consent to activate Local DNS VPN fallback when Private DNS stalls. */
     const val EVENT_DNS_FALLBACK_CONSENT_ID = 9106
 
+    /** High-priority alert when Android Data Saver or OEM data restriction blocks Hisn sockets (EACCES). */
+    const val EVENT_DATA_SAVER_BLOCKED_ID = 9107
+
     /** Base ID for broadcast announcement notifications. */
     const val EVENT_BROADCAST_ANNOUNCEMENT_BASE_ID = 9800
 
@@ -198,5 +201,6 @@ object NotificationRegistry {
     const val REQUEST_CODE_DNS_FALLBACK_CONSENT = 9909
     const val REQUEST_CODE_OTA_USER_ACTION = 9910
     const val REQUEST_CODE_OTA_MANUAL_FALLBACK = 9911
+    const val REQUEST_CODE_DATA_SAVER_SETTINGS = 9912
 
 }

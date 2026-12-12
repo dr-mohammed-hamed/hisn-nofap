@@ -9,6 +9,7 @@ import com.drmohammed.antiporn.R
 
 internal class FakeProvisioningContext : ContextWrapper(null) {
     private val prefsByName = mutableMapOf<String, FakeSharedPreferences>()
+    var fakeAppUid: Int = 10247
 
     private val fakeResources: Resources by lazy {
         @Suppress("DEPRECATION")
@@ -20,6 +21,8 @@ internal class FakeProvisioningContext : ContextWrapper(null) {
 
     override fun getApplicationContext(): Context = this
     override fun getPackageName(): String = "com.drmohammed.antiporn"
+    override fun getApplicationInfo(): android.content.pm.ApplicationInfo =
+        android.content.pm.ApplicationInfo().apply { uid = fakeAppUid }
     override fun getPackageManager(): PackageManager? = null
     override fun getSystemService(name: String): Any? = null
     override fun getResources(): Resources = fakeResources

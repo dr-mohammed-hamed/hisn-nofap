@@ -2020,4 +2020,91 @@ class AdbPromotionExecutorHardeningTest {
             executedCommands.any { it.contains("RUN_ANY_IN_BACKGROUND") }
         )
     }
+
+    @Test
+    fun testPostGrantRunsNetpolicyAddAndListWithAppUid() = runBlocking {
+        val testUid = 10247
+        context.fakeAppUid = testUid
+        val executedCommands = mutableListOf<String>()
+        val result = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                executedCommands += cmd
+                when {
+                    cmd.startsWith("getprop ") -> shellOk("34")
+                    cmd.startsWith("settings get ") -> shellOk("1")
+                    cmd == "dumpsys deviceidle whitelist" -> shellOk("user,${context.packageName},$testUid")
+                    cmd == "cmd netpolicy list restrict-background-whitelist" -> shellOk("Restrict background whitelisted UIDs: $testUid")
+                    cmd.startsWith("dpm ") -> shellOk("Success: Device owner set to package com.drmohammed.antiporn")
+                    else -> shellOk("")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 34 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> PromotionResult.Success },
+            packageFreezeRunner = { _, _, _ -> PromotionResult.Success }
+        )
+
+        assertEquals(PromotionResult.Success, result)
+        assertTrue(
+            "Expected dumpsys deviceidle whitelist +pkg command",
+            executedCommands.contains("dumpsys deviceidle whitelist +${context.packageName}")
+        )
+        assertTrue(
+            "Expected dumpsys deviceidle whitelist verification command",
+            executedCommands.contains("dumpsys deviceidle whitelist")
+        )
+        assertTrue(
+            "Expected cmd netpolicy add restrict-background-whitelist $testUid",
+            executedCommands.contains("cmd netpolicy add restrict-background-whitelist $testUid")
+        )
+        assertTrue(
+            "Expected cmd netpolicy list restrict-background-whitelist verification",
+            executedCommands.contains("cmd netpolicy list restrict-background-whitelist")
+        )
+    }
+
+    @Test
+    fun testPostGrantContinuesWhenNetpolicyCommandFails() = runBlocking {
+        val testUid = 10311
+        context.fakeAppUid = testUid
+        val executedCommands = mutableListOf<String>()
+        val result = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                executedCommands += cmd
+                when {
+                    cmd.startsWith("getprop ") -> shellOk("35")
+                    cmd.startsWith("settings get ") -> shellOk("1")
+                    cmd.startsWith("cmd netpolicy") -> shellFail("", "SecurityException: netpolicy denied", 1)
+                    cmd.startsWith("dpm ") -> shellOk("Success: Device owner set to package com.drmohammed.antiporn")
+                    else -> shellOk("")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 35 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> PromotionResult.Success },
+            packageFreezeRunner = { _, _, _ -> PromotionResult.Success }
+        )
+
+        assertEquals(PromotionResult.Success, result)
+        assertTrue(
+            "Expected cmd netpolicy add to be attempted",
+            executedCommands.contains("cmd netpolicy add restrict-background-whitelist $testUid")
+        )
+    }
 }

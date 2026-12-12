@@ -1368,4 +1368,53 @@ class DnsResilienceManagerTest {
         assertFalse("Network must NOT be marked exhausted when validated", DnsResilienceManager.isExhaustedDotOnNetwork(fakeContext, cellId))
         assertEquals(DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT, DnsResilienceManager.getActiveMode())
     }
+
+    @Test
+    fun testProbeBlockedByDataSaverEaccesDoesNotTriggerOfflineOrFallback() = kotlinx.coroutines.runBlocking {
+        val wifiNet = createMockNetwork(604)
+        var level3Activated = false
+        var dotProbed = false
+
+        try {
+            DnsResilienceManager.resetStateSync()
+            DnsResilienceNetworkRouter.reset()
+            com.drmohammed.antiporn.core.network.DataSaverGuard.restrictStatusOverride = {
+                android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+            }
+            DnsResilienceEvaluationRunner.tls443DetailedProbeOverride = {
+                DnsResilienceProbeClient.Tls443ProbeResult(
+                    reachable = false,
+                    failureSummary = "1.1.1.3:SocketException(Binding socket to network 100 failed: EACCES)"
+                )
+            }
+            DnsResilienceManager.policyHostProvider = { "family.cloudflare-dns.com" }
+            DnsResilienceManager.curfewOrVpnActiveChecker = { false }
+            DnsResilienceManager.physicalTransportProvider = { _, _ -> "WIFI" }
+            DnsResilienceManager.activeNetworkProvider = { wifiNet }
+            DnsResilienceManager.allPhysicalNetworksProvider = { listOf(wifiNet) }
+            DnsResilienceManager.isNetworkValidatedChecker = { false }
+            DnsResilienceManager.dotProbeOverride = { _, _ ->
+                dotProbed = true
+                false
+            }
+            DnsResilienceManager.level3ActivationOverride = { _, _ ->
+                level3Activated = true
+                true
+            }
+
+            DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(
+                fakeContext,
+                wifiNet,
+                "WIFI",
+                "test_data_saver_eacces"
+            )
+
+            assertFalse("DoT probe must not run when TLS 443 failed due to Data Saver EACCES", dotProbed)
+            assertFalse("Level 3 fallback must not activate on Data Saver EACCES", level3Activated)
+            assertEquals(DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT, DnsResilienceManager.getActiveMode())
+        } finally {
+            DnsResilienceEvaluationRunner.tls443DetailedProbeOverride = null
+            com.drmohammed.antiporn.core.network.DataSaverGuard.resetForTesting()
+        }
+    }
 }

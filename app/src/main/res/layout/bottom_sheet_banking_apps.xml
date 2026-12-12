@@ -72,6 +72,61 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- Developer Options Warning Banner (Banking Apps Compatibility) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardBankingDevOptsWarning"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:visibility="gone"
+        app:cardBackgroundColor="@color/status_orange_bg"
+        app:cardCornerRadius="14dp"
+        app:cardElevation="0dp"
+        app:strokeColor="@color/status_orange"
+        app:strokeWidth="1dp"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp">
+
+            <TextView
+                android:id="@+id/tvBankingDevOptsWarningTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fontFamily="@font/tajawal"
+                android:text="@string/banking_dev_opts_warning_title"
+                android:textColor="@color/status_orange"
+                android:textSize="13.5sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvBankingDevOptsWarningDesc"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:fontFamily="@font/tajawal"
+                android:lineSpacingExtra="2dp"
+                android:text="@string/banking_dev_opts_warning_msg"
+                android:textColor="?attr/colorOnSurface"
+                android:textSize="12.5sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDisableDevOptions"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:minHeight="48dp"
+                android:text="@string/btn_disable_dev_options_now"
+                android:textSize="13sp"
+                app:cornerRadius="10dp" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
     <!-- Dynamic Banking Mode Status Hint -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardBankingModeHint"

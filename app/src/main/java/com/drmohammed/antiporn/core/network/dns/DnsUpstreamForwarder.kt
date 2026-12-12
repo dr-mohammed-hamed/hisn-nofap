@@ -7,6 +7,7 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.SystemClock
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.network.DataSaverGuard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -19,6 +20,7 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -31,7 +33,9 @@ class DnsUpstreamForwarder(
     private val lruCache: DnsLruCache = DnsLruCache(512),
     private val udpQueryExecutor: ((ipAddress: String, rawPayload: ByteArray, timeoutMs: Int) -> ByteArray?)? = null,
     private val dotQueryExecutor: ((host: String, rawPayload: ByteArray, timeoutMs: Int) -> ByteArray?)? = null,
-    private val dohQueryExecutor: ((rawPayload: ByteArray, timeoutMs: Int) -> ByteArray?)? = null
+    private val dohQueryExecutor: ((rawPayload: ByteArray, timeoutMs: Int) -> ByteArray?)? = null,
+    private val onTunnelSelfHealRequested: ((reason: String) -> Unit)? = null,
+    private val onUpstreamQuerySucceeded: (() -> Unit)? = null
 ) {
 
     companion object {
@@ -41,6 +45,7 @@ class DnsUpstreamForwarder(
         private const val TIER1_UDP_TIMEOUT_MS = 650
         private const val TIER2_UDP_TIMEOUT_MS = 800
         private const val TIER3_UDP_TIMEOUT_MS = 1_200
+        private const val PROTECT_SELF_HEAL_THRESHOLD = 3
 
         // Tier 1: Cloudflare Family (Strict adult filtering with YouTube comments preserved)
         const val PRIMARY_SAFE_DNS_IPV4 = "1.1.1.3"
@@ -64,6 +69,7 @@ class DnsUpstreamForwarder(
 
     private val queryPermits = Semaphore(32)
     private val networkGeneration = AtomicLong(0L)
+    private val consecutiveProtectFailures = AtomicInteger(0)
     private val activeUdpSockets = ConcurrentHashMap.newKeySet<DatagramSocket>()
     private val monotonicClockMs: () -> Long = {
         try {
@@ -72,10 +78,18 @@ class DnsUpstreamForwarder(
             System.nanoTime() / 1_000_000L
         }
     }
-    private val dotClient = DotUpstreamClient(vpnService, monotonicClockMs) { serverIp, query, timeoutMs ->
+    private val dotClient = DotUpstreamClient(
+        vpnService = vpnService,
+        clockMs = monotonicClockMs,
+        onProtectOrEaccesFailure = ::handleUpstreamTunnelFailure
+    ) { serverIp, query, timeoutMs ->
         sendUdpQuery(serverIp, query, timeoutMs)
     }
-    private val dohClient = DohUpstreamClient(vpnService, monotonicClockMs)
+    private val dohClient = DohUpstreamClient(
+        vpnService = vpnService,
+        clockMs = monotonicClockMs,
+        onProtectOrEaccesFailure = ::handleUpstreamTunnelFailure
+    )
 
     @Volatile
     private var customDnsHost: String? = null
@@ -98,6 +112,7 @@ class DnsUpstreamForwarder(
 
     fun clearCache() {
         networkGeneration.incrementAndGet()
+        consecutiveProtectFailures.set(0)
         lruCache.clear()
         dotClient.clearAll()
         dohClient.clearAll()
@@ -106,10 +121,19 @@ class DnsUpstreamForwarder(
 
     fun onNetworkChanged() {
         networkGeneration.incrementAndGet()
+        consecutiveProtectFailures.set(0)
         lruCache.clear()
         dotClient.onNetworkChanged()
         dohClient.onNetworkChanged()
         closeAllActiveUdpSockets()
+    }
+
+    private fun handleUpstreamTunnelFailure(reason: String) {
+        val count = consecutiveProtectFailures.incrementAndGet()
+        if (reason == "socket_eacces" || count >= PROTECT_SELF_HEAL_THRESHOLD) {
+            consecutiveProtectFailures.set(0)
+            onTunnelSelfHealRequested?.invoke(reason)
+        }
     }
 
     private fun closeAllActiveUdpSockets() {
@@ -209,6 +233,10 @@ class DnsUpstreamForwarder(
             }
 
             val fittedReply = reply?.let { DnsWireValidator.fitDnsResponseToMtu(it, maxResponsePayloadBytes) }
+            if (fittedReply != null) {
+                consecutiveProtectFailures.set(0)
+                onUpstreamQuerySucceeded?.invoke()
+            }
             if (fittedReply != null &&
                 !usedTier3 &&
                 DnsWireValidator.isCacheableDnsResponse(fittedReply)
@@ -395,6 +423,7 @@ class DnsUpstreamForwarder(
 
             if (!vpnService.protect(activeSocket)) {
                 Timber.tag(TAG).w("VpnService.protect() failed for UDP socket")
+                handleUpstreamTunnelFailure("udp_protect_false")
                 return null
             }
             if (bindNetwork != null) {
@@ -427,6 +456,9 @@ class DnsUpstreamForwarder(
             throw e
         } catch (e: Exception) {
             Timber.tag(TAG).d(e, "UDP DNS query failed")
+            if (DataSaverGuard.isSocketEaccesError(e.message)) {
+                handleUpstreamTunnelFailure("socket_eacces")
+            }
             null
         } finally {
             cancelHandle?.dispose()

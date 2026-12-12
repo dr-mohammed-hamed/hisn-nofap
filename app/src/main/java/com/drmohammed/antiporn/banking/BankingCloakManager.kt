@@ -24,6 +24,7 @@ import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
+import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +131,7 @@ object BankingCloakManager {
         accessibilityActiveCheckOverride = null
         viewUriIntentFactory = { uri -> Intent(Intent.ACTION_VIEW, uri) }
         TelecomZeroRatedBypassManager.resetForTesting()
+        BankingVpnBypassManager.resetForTesting()
     }
 
     /**
@@ -185,7 +187,8 @@ object BankingCloakManager {
 
     fun isCloaked(context: Context): Boolean =
         AccessibilitySelfActivator.isCloaked(context) ||
-            TelecomZeroRatedBypassManager.isBypassActive(context)
+            TelecomZeroRatedBypassManager.isBypassActive(context) ||
+            BankingVpnBypassManager.isBypassActive(context)
 
     /**
      * يتحقق مما إذا كانت الحزمة تنتمي لقائمة الحزم المستثناة العابرة.
@@ -247,9 +250,16 @@ object BankingCloakManager {
         }
 
         dismissOverlaysSafely()
-        if (isDeveloperOptionsEnabled(appContext)) {
+        val devEnabled = isDeveloperOptionsEnabled(appContext)
+        if (devEnabled) {
             Timber.tag(TAG).d("Developer options or ADB enabled on device")
         }
+        BlackBoxRecorder.recordBanking(
+            context = appContext,
+            action = "BANKING_LAUNCH_SAFE",
+            isSuccess = true,
+            details = "pkg=$targetPackage, devOpts=$devEnabled"
+        )
 
         try {
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -258,16 +268,25 @@ object BankingCloakManager {
         }
 
         val needsZeroRatedBypass = BankingAppRegistry.isZeroRatedTelecom(targetPackage)
+        val needsBankingVpnBypass = !needsZeroRatedBypass &&
+            com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.isServiceOrTunnelActive()
         val needsAccessibilityCloak = !OnDemandA11yController.isStandbyHealthy(appContext) &&
             (isAccessibilityActive(appContext) || AccessibilitySelfActivator.isCloaked(appContext))
 
-        if (!needsAccessibilityCloak && !needsZeroRatedBypass) {
+        if (!needsAccessibilityCloak && !needsZeroRatedBypass && !needsBankingVpnBypass) {
             OnDemandA11yController.cancelPendingStandby()
             Timber.tag(TAG).i("Accessibility is inactive or in OnDemand standby; launching banking app $targetPackage directly without cloaking")
             return startActivityDirect(context, launchIntent, appContext, targetPackage)
         }
 
-        if (!engageSmartCloakSession(appContext, targetPackage, needsAccessibilityCloak, needsZeroRatedBypass)) {
+        if (!engageSmartCloakSession(
+                appContext = appContext,
+                targetPackage = targetPackage,
+                cloakAccessibility = needsAccessibilityCloak,
+                activateZeroRatedBypass = needsZeroRatedBypass,
+                activateBankingVpnBypass = needsBankingVpnBypass
+            )
+        ) {
             return false
         }
 
@@ -313,9 +332,11 @@ object BankingCloakManager {
         val isInstalled = isAllowedTarget && resolveLaunchIntent(appContext, targetPackage) != null
         val a11yActive = isAccessibilityActive(appContext)
         val needsZeroRatedBypass = isInstalled && BankingAppRegistry.isZeroRatedTelecom(targetPackage)
+        val needsBankingVpnBypass = isInstalled && !needsZeroRatedBypass &&
+            com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.isServiceOrTunnelActive()
         val needsA11yCloak = isInstalled && a11yActive && !AccessibilitySelfActivator.isCloaked(appContext)
 
-        if (!isInstalled || (!a11yActive && !needsZeroRatedBypass)) {
+        if (!isInstalled || (!a11yActive && !needsZeroRatedBypass && !needsBankingVpnBypass)) {
             Timber.tag(TAG).i(
                 "Launching URI directly without cloak (allowed=$isAllowedTarget, installed=$isInstalled, a11yActive=$a11yActive)"
             )
@@ -323,17 +344,26 @@ object BankingCloakManager {
         }
 
         dismissOverlaysSafely()
-        if (isDeveloperOptionsEnabled(appContext)) {
+        val devEnabled = isDeveloperOptionsEnabled(appContext)
+        if (devEnabled) {
             Timber.tag(TAG).d("Developer options or ADB enabled on device")
         }
+        BlackBoxRecorder.recordBanking(
+            context = appContext,
+            action = "BANKING_LAUNCH_SAFE",
+            isSuccess = true,
+            details = "pkg=$targetPackage, devOpts=$devEnabled"
+        )
 
-        val needsBypassActivation = needsZeroRatedBypass && !TelecomZeroRatedBypassManager.isBypassActive(appContext)
+        val needsBypassActivation = (needsZeroRatedBypass && !TelecomZeroRatedBypassManager.isBypassActive(appContext)) ||
+            (needsBankingVpnBypass && !BankingVpnBypassManager.isBypassActive(appContext))
         if (needsA11yCloak || needsBypassActivation) {
             if (!engageSmartCloakSession(
                     appContext = appContext,
                     targetPackage = targetPackage,
                     cloakAccessibility = needsA11yCloak,
-                    activateZeroRatedBypass = needsZeroRatedBypass
+                    activateZeroRatedBypass = needsZeroRatedBypass,
+                    activateBankingVpnBypass = needsBankingVpnBypass
                 )
             ) {
                 return false
@@ -341,6 +371,11 @@ object BankingCloakManager {
         } else {
             if (!needsZeroRatedBypass) {
                 TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = true)
+            }
+            if (needsBankingVpnBypass) {
+                BankingVpnBypassManager.refreshExpiry(appContext, CLOAK_TIMEOUT_MS)
+            } else {
+                BankingVpnBypassManager.clear(appContext, reconcileVpn = true)
             }
             activeTargetPackage = targetPackage
             persistActiveTargetPackage(appContext, targetPackage)
@@ -428,7 +463,8 @@ object BankingCloakManager {
         appContext: Context,
         targetPackage: String,
         cloakAccessibility: Boolean,
-        activateZeroRatedBypass: Boolean
+        activateZeroRatedBypass: Boolean,
+        activateBankingVpnBypass: Boolean = false
     ): Boolean {
         OnDemandA11yController.cancelPendingStandby()
         activeTargetPackage = targetPackage
@@ -438,6 +474,13 @@ object BankingCloakManager {
             val cloaked = disableCleanlyAction(appContext, CLOAK_TIMEOUT_MS)
             if (!cloaked) {
                 Timber.tag(TAG).e("Banking cloak activation failed for target: $targetPackage; aborting launch")
+                BlackBoxRecorder.recordBanking(
+                    context = appContext,
+                    action = "BANKING_CLOAK_ENGAGED",
+                    isSuccess = false,
+                    details = "pkg=$targetPackage, a11y=$cloakAccessibility, zeroRated=$activateZeroRatedBypass, vpnBypass=$activateBankingVpnBypass",
+                    error = "disableCleanly_failed"
+                )
                 cloakGeneration++
                 cloakGraceUntilElapsedMs = 0L
                 cancelPendingLaunch()
@@ -456,11 +499,23 @@ object BankingCloakManager {
             TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = true)
         }
 
+        if (activateBankingVpnBypass) {
+            BankingVpnBypassManager.activate(appContext, targetPackage, CLOAK_TIMEOUT_MS)
+        } else {
+            BankingVpnBypassManager.clear(appContext, reconcileVpn = true)
+        }
+
         showCloakActiveNotification(
             appContext,
             isA11yCloaked = cloakAccessibility || AccessibilitySelfActivator.isCloaked(appContext)
         )
         scheduleRestoreAlarm(appContext)
+        BlackBoxRecorder.recordBanking(
+            context = appContext,
+            action = "BANKING_CLOAK_ENGAGED",
+            isSuccess = true,
+            details = "pkg=$targetPackage, a11y=$cloakAccessibility, zeroRated=$activateZeroRatedBypass, vpnBypass=$activateBankingVpnBypass"
+        )
         return true
     }
 
@@ -566,6 +621,7 @@ object BankingCloakManager {
             cloakGraceUntilElapsedMs = 0L
             AccessibilitySelfActivator.refreshCloakExpiry(context, CLOAK_TIMEOUT_MS)
             TelecomZeroRatedBypassManager.refreshExpiry(context, CLOAK_TIMEOUT_MS)
+            BankingVpnBypassManager.refreshExpiry(context, CLOAK_TIMEOUT_MS)
             scheduleRestoreAlarm(context, CLOAK_TIMEOUT_MS)
             return
         }
@@ -602,6 +658,7 @@ object BankingCloakManager {
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
         AccessibilitySelfActivator.clearCloakState(appContext)
         TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = false)
+        BankingVpnBypassManager.clear(appContext, reconcileVpn = false)
         activeTargetPackage = INSTAPAY_PACKAGE
         clearPersistedActiveTargetPackage(appContext)
         Timber.tag(TAG).i("Cleared BankingCloak state, alarms, and notifications during teardown")
@@ -626,6 +683,7 @@ object BankingCloakManager {
 
         val result = AccessibilityPolicyCoordinator.reconcile(appContext, forceUncloak = true)
         TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = true)
+        BankingVpnBypassManager.clear(appContext, reconcileVpn = true)
         activeTargetPackage = INSTAPAY_PACKAGE
         clearPersistedActiveTargetPackage(appContext)
 
@@ -634,6 +692,13 @@ object BankingCloakManager {
         } else {
             cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
         }
+
+        BlackBoxRecorder.recordBanking(
+            context = appContext,
+            action = "BANKING_CLOAK_RESTORED",
+            isSuccess = true,
+            details = "result=${result::class.java.simpleName}"
+        )
 
         Timber.tag(TAG).i("Safe banking session concluded; reconcile result=$result")
     }
@@ -653,6 +718,7 @@ object BankingCloakManager {
             cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
             AccessibilitySelfActivator.clearCloakState(appContext)
             TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = true)
+            BankingVpnBypassManager.clear(appContext, reconcileVpn = true)
             activeTargetPackage = INSTAPAY_PACKAGE
             clearPersistedActiveTargetPackage(appContext)
         }

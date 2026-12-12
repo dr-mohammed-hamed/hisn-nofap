@@ -2487,4 +2487,25 @@
     <string name="enforcement_status_blacklisted">محظور بالقائمة السوداء المخصصة</string>
     <string name="enforcement_status_frozen">تم التنفيذ: التطبيق مجمد على جهاز المكفول</string>
     <string name="enforcement_status_pending_sync">بانتظار اتصال جهاز المكفول لتطبيق القرار…</string>
+
+    <!-- Data Saver & Network Resilience Alerts -->
+    <string name="notif_data_saver_blocked_title">موفر البيانات يحظر اتصال حِصْن</string>
+    <string name="notif_data_saver_fallback_msg">تم التحويل مؤقتاً إلى DNS النظام الخاص لحماية اتصالك بالإنترنت. اضغط للسماح بالبيانات غير المقيدة لحِصْن (وفي أجهزة شاومي HyperOS راجع أيضاً «تقييد استخدام البيانات» داخل معلومات التطبيق).</string>
+    <string name="notif_data_saver_strict_lock_msg">موفر البيانات يمنع حِصْن من الاتصال أثناء وجود قفل حماية نشط. اضغط للسماح بالبيانات غير المقيدة (وفي أجهزة شاومي HyperOS فعّل Wi-Fi وبيانات الهاتف في «تقييد استخدام البيانات»).</string>
+    <string name="home_notice_data_saver_title">تقييد بيانات الخلفية مفعّل على حِصْن</string>
+    <string name="home_notice_data_saver_desc">موفر البيانات يحظر اتصال حِصْن وقد يقطع الإنترنت عند تشغيل الفلترة المحلية. فعّل «البيانات غير المقيدة» لحِصْن، وعلى أجهزة شاومي HyperOS تأكد أيضاً من تفعيل Wi-Fi والبيانات في «تقييد استخدام البيانات».</string>
+    <string name="btn_fix_data_saver_now">السماح بالبيانات غير المقيدة</string>
+    <string name="home_notice_battery_title">استثناء البطارية غير مفعّل</string>
+    <string name="home_notice_battery_desc">قد يوقف النظام خدمة الحماية في الخلفية أو عند إغلاق التطبيقات الحديثة. اضغط لاستثناء حِصْن من تحسين البطارية.</string>
+    <string name="btn_fix_battery_now">استثناء من البطارية الآن</string>
+    <string name="dialog_data_saver_local_vpn_title">موفر البيانات يحظر الفلترة المحلية</string>
+    <string name="dialog_data_saver_local_vpn_msg">تفعيل نفق الـ DNS المحلي بينما موفر البيانات يحظر تطبيق حِصْن سيؤدي لانقطاع الإنترنت. فعّل «استخدام البيانات غير المقيدة» أولاً (وعلى أجهزة شاومي HyperOS تأكد أيضاً من «تقييد استخدام البيانات» في معلومات التطبيق).</string>
+    <string name="dialog_post_provision_dev_opts_title">إغلاق خيارات المطورين لتطبيقات البنوك</string>
+    <string name="dialog_post_provision_dev_opts_msg">تم التفعيل بنجاح! بقاء «خيارات المطورين» أو «تصحيح USB» مفعّلاً يجعل أغلب تطبيقات البنوك (مثل InstaPay) ترفض الفتح. هل تريد إغلاقها الآن؟</string>
+    <string name="banking_dev_opts_warning_title">خيارات المطورين مفعّلة على الجهاز</string>
+    <string name="banking_dev_opts_warning_msg">أغلب تطبيقات البنوك والمحافظ ترفض الفتح أثناء تفعيل خيارات المطورين أو تصحيح USB. أغلقها أولاً لتعمل البنوك بسلاسة.</string>
+    <string name="btn_disable_dev_options_now">إغلاق خيارات المطورين الآن</string>
+    <string name="toast_dev_options_disabled_success">تم إغلاق خيارات المطورين بنجاح</string>
+    <string name="btn_later">لاحقاً</string>
+    <string name="btn_cancel">إلغاء</string>
 </resources>

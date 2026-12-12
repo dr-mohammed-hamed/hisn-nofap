@@ -97,7 +97,8 @@ internal object AlwaysOnVpnPolicyBridge {
         var changed = false
         var dpmOk = true
         try {
-            val bypassedPackages = EffectiveRestrictionResolver.resolve(context).effectiveVpnBypassPackages
+            val bypassedPackages = EffectiveRestrictionResolver.resolve(context).effectiveVpnBypassPackages +
+                com.drmohammed.antiporn.banking.BankingVpnBypassManager.getActiveBypassPackagesSet(context)
             val bypassChanged = lastAppliedBypassedPackages != bypassedPackages
             if (alwaysOnPkg != context.packageName || !isLockdown || bypassChanged) {
                 val res = SafeDpmGateway.setAlwaysOnVpnPackageBlocking(context, context.packageName, true, bypassedPackages)
@@ -140,6 +141,33 @@ internal object AlwaysOnVpnPolicyBridge {
         return changed to dpmOk
     }
 
+    internal fun computeMergedLockdownBypassPackages(
+        baseBypassed: Set<String>,
+        bankingBypassed: Set<String>
+    ): Set<String> = baseBypassed + bankingBypassed
+
+    fun syncLockdownAllowlistForBankingBypass(context: Context): Boolean {
+        if (ProtectionTransitionGuard.isTeardownInProgress || !SafeDpmGateway.isDeviceOwner(context)) return false
+        val isLockdown = SafeDpmGateway.isAlwaysOnVpnLockdownEnabledBlocking(context, recordSuccess = false).getOrNull() == true
+        if (!isLockdown) return true
+        val alwaysOnPkg = SafeDpmGateway.getAlwaysOnVpnPackageBlocking(context, recordSuccess = false).getOrNull() ?: return false
+        val mergedBypass = computeMergedLockdownBypassPackages(
+            EffectiveRestrictionResolver.resolve(context).effectiveVpnBypassPackages,
+            com.drmohammed.antiporn.banking.BankingVpnBypassManager.getActiveBypassPackagesSet(context)
+        )
+        if (lastAppliedBypassedPackages == mergedBypass) return true
+        val res = SafeDpmGateway.setAlwaysOnVpnPackageBlocking(
+            context = context,
+            vpnPackage = alwaysOnPkg,
+            lockdown = true,
+            bypassedPackages = mergedBypass
+        )
+        if (res.isSuccess) {
+            lastAppliedBypassedPackages = mergedBypass
+        }
+        return res.isSuccess
+    }
+
     fun applyLocalVpnDnsPolicy(
         context: Context,
         shieldId: String,
@@ -149,7 +177,12 @@ internal object AlwaysOnVpnPolicyBridge {
     ): ShieldResult {
         if (!AlwaysOnVpnConsentHelper.isVpnConsentGranted(context) && SafeDpmGateway.isDeviceOwner(context)) {
             val lockdown = requiredMode == CurfewBlackholeVpnService.VpnMode.CURFEW_BLACKHOLE
-            val bypassed = if (lockdown) EffectiveRestrictionResolver.resolve(context).effectiveVpnBypassPackages else null
+            val bypassed = if (lockdown) {
+                EffectiveRestrictionResolver.resolve(context).effectiveVpnBypassPackages +
+                    com.drmohammed.antiporn.banking.BankingVpnBypassManager.getActiveBypassPackagesSet(context)
+            } else {
+                null
+            }
             AlwaysOnVpnConsentHelper.resolveTargetAlwaysOnPackage(context, requiredMode)?.let { targetPkg ->
                 val currentPkg = SafeDpmGateway.getAlwaysOnVpnPackageBlocking(context, recordSuccess = false).getOrNull()
                 val currentLockdown = SafeDpmGateway.isAlwaysOnVpnLockdownEnabledBlocking(context, recordSuccess = false).getOrNull() == true

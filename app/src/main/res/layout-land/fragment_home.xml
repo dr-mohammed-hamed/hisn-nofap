@@ -553,6 +553,18 @@
                             android:textSize="12.5sp" />
 
                         <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnHomeNoticeAction"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:minHeight="48dp"
+                            android:text="@string/btn_fix_data_saver_now"
+                            android:textSize="13sp"
+                            android:visibility="gone"
+                            app:cornerRadius="12dp" />
+
+                        <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnEnforceNow"
                             style="@style/Widget.Material3.Button"
                             android:layout_width="match_parent"

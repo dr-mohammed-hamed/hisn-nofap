@@ -351,4 +351,49 @@ class DnsUpstreamForwarderTest {
         buf.putInt(ttlSeconds.toInt()); buf.putShort(4); buf.put(ipv4)
         return out
     }
+
+    @Test
+    fun testThreeProtectFailuresTriggerTunnelSelfHealAndResetCounter() = runBlocking {
+        val triggeredReasons = mutableListOf<String>()
+        val failingProtectVpn = object : VpnService() {
+            override fun protect(socket: java.net.DatagramSocket?): Boolean = false
+            override fun protect(socket: java.net.Socket?): Boolean = false
+        }
+        val forwarder = DnsUpstreamForwarder(
+            vpnService = failingProtectVpn,
+            dotQueryExecutor = { _, _, _ -> null },
+            dohQueryExecutor = { _, _ -> null },
+            onTunnelSelfHealRequested = { triggeredReasons += it }
+        )
+
+        val query = buildDnsAnswerPayload(txId = 0x3344.toShort(), ttlSeconds = 60)
+        // Each resolve attempts multiple Tier 1 + Tier 2 UDP servers, hitting protect()==false >= 3 times
+        forwarder.resolve("example.com", 1, 0x3344.toShort(), query, maxQueryAgeMs = 1_500L)
+
+        assertTrue(
+            "Expected tunnel self-heal callback to fire after 3 consecutive protect() failures",
+            triggeredReasons.isNotEmpty()
+        )
+        assertTrue(
+            "Expected protect failure reasons, got: $triggeredReasons",
+            triggeredReasons.all { it == "udp_protect_false" || it == "vpn_protect_false" }
+        )
+    }
+
+    @Test
+    fun testUpstreamQuerySuccessInvokesOnUpstreamQuerySucceededCallback() = runBlocking {
+        var successCount = 0
+        val expectedReply = buildDnsAnswerPayload(txId = 0x4455.toShort(), ttlSeconds = 60)
+        val forwarder = DnsUpstreamForwarder(
+            vpnService = VpnService(),
+            dotQueryExecutor = { _, _, _ -> expectedReply },
+            dohQueryExecutor = { _, _ -> null },
+            onUpstreamQuerySucceeded = { successCount++ }
+        )
+
+        val query = buildDnsAnswerPayload(txId = 0x4455.toShort(), ttlSeconds = 60)
+        val reply = forwarder.resolve("success.example.com", 1, 0x4455.toShort(), query, maxQueryAgeMs = 1_500L)
+        assertNotNull(reply)
+        assertEquals(1, successCount)
+    }
 }

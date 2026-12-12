@@ -725,6 +725,21 @@ class TelemetryAndGatewayTest {
     }
 
     @Test
+    fun testBlackBoxTagBankingConstantAndHelperDoesNotThrow() {
+        assertEquals("BANKING", BlackBoxRecorder.TAG_BANKING)
+        val dummyContext = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+        }
+        BlackBoxRecorder.recordBanking(
+            context = dummyContext,
+            action = "BANKING_LAUNCH_SAFE",
+            isSuccess = true,
+            details = "pkg=com.egyptianbanks.instapay"
+        )
+        BlackBoxRecorder.awaitPendingWritesBlocking()
+    }
+
+    @Test
     fun testAiTelemetryReporter_formatVisionAiSnapshotSection_rendersSanitizedTable() {
         val snapshot = com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot(
             mode = "STANDALONE_A11Y",

@@ -50,6 +50,7 @@ object BlackBoxRecorder {
     const val TAG_OTA = "OTA"
     const val TAG_OTA_WORKER_LEGACY = "OTA_WORKER"
     const val TAG_VISION_AI = "VISION_AI"
+    const val TAG_BANKING = "BANKING"
 
     private const val HEALTH_PREFS_NAME = "antiporn_blackbox_health_prefs"
     private const val KEY_LAST_HEALTHY_SHIELD_CHECK_MS = "last_healthy_shield_check_ms"
@@ -152,6 +153,17 @@ object BlackBoxRecorder {
         executionTimeMs: Long = 0L
     ) {
         record(context, TAG_CURFEW, action, isSuccess, executionTimeMs, error, details)
+    }
+
+    fun recordBanking(
+        context: Context,
+        action: String,
+        isSuccess: Boolean = true,
+        details: String? = null,
+        error: String? = null,
+        executionTimeMs: Long = 0L
+    ) {
+        record(context, TAG_BANKING, action, isSuccess, executionTimeMs, error, details)
     }
 
     fun recordCloudSync(

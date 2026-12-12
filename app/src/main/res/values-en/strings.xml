@@ -2200,4 +2200,25 @@
     <string name="enforcement_status_blacklisted">Blocked by custom blacklist</string>
     <string name="enforcement_status_frozen">Applied: App frozen on ward\'s device</string>
     <string name="enforcement_status_pending_sync">Waiting for ward\'s device to apply…</string>
+
+    <!-- Data Saver & Network Resilience Alerts -->
+    <string name="notif_data_saver_blocked_title">Data Saver is blocking Hisn</string>
+    <string name="notif_data_saver_fallback_msg">Temporarily switched to Private DNS to keep your internet working. Tap to allow Unrestricted Data for Hisn (on Xiaomi HyperOS, also check \"Restrict data usage\" in App Info).</string>
+    <string name="notif_data_saver_strict_lock_msg">Data Saver is blocking Hisn while a strict protection lock is active. Tap to allow Unrestricted Data (on Xiaomi HyperOS, also allow Wi-Fi &amp; Mobile Data under \"Restrict data usage\").</string>
+    <string name="home_notice_data_saver_title">Background data is restricted for Hisn</string>
+    <string name="home_notice_data_saver_desc">Data Saver is blocking Hisn and can break internet when Local DNS filtering is active. Enable \"Unrestricted data usage\" for Hisn, and on Xiaomi HyperOS also verify \"Restrict data usage\" in App Info.</string>
+    <string name="btn_fix_data_saver_now">Allow unrestricted data</string>
+    <string name="home_notice_battery_title">Battery exemption is not enabled</string>
+    <string name="home_notice_battery_desc">The system may kill protection in the background or on swipe-up clean. Tap to exempt Hisn from battery optimization.</string>
+    <string name="btn_fix_battery_now">Exempt battery now</string>
+    <string name="dialog_data_saver_local_vpn_title">Data Saver blocks Local VPN filtering</string>
+    <string name="dialog_data_saver_local_vpn_msg">Enabling the Local DNS tunnel while Data Saver blocks Hisn will cut off internet access. Enable \"Unrestricted data usage\" first (on Xiaomi HyperOS, also check \"Restrict data usage\" in App Info).</string>
+    <string name="dialog_post_provision_dev_opts_title">Disable Developer Options for banking apps</string>
+    <string name="dialog_post_provision_dev_opts_msg">Provisioning succeeded! Leaving Developer Options or USB Debugging enabled causes most banking apps (such as InstaPay) to refuse to open. Disable them now?</string>
+    <string name="banking_dev_opts_warning_title">Developer Options are enabled</string>
+    <string name="banking_dev_opts_warning_msg">Most banking apps and wallets refuse to open while Developer Options or USB Debugging are enabled. Turn them off first.</string>
+    <string name="btn_disable_dev_options_now">Turn off Developer Options</string>
+    <string name="toast_dev_options_disabled_success">Developer Options turned off</string>
+    <string name="btn_later">Later</string>
+    <string name="btn_cancel">Cancel</string>
 </resources>

@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.core.network.dns
 
 import android.net.VpnService
 import android.os.SystemClock
+import com.drmohammed.antiporn.core.network.DataSaverGuard
 import com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import kotlinx.coroutines.CancellationException
@@ -38,6 +39,7 @@ internal class DotUpstreamClient(
         }
     },
     private val connectionFactory: ((targetIp: InetAddress, cleanHost: String, timeoutMs: Int) -> DotConnection)? = null,
+    private val onProtectOrEaccesFailure: ((reason: String) -> Unit)? = null,
     private val udpBootstrapQuery: suspend (serverIp: String, rawQuery: ByteArray, timeoutMs: Int) -> ByteArray?
 ) {
 
@@ -269,6 +271,9 @@ internal class DotUpstreamClient(
                 }
             } catch (e: IOException) {
                 Timber.tag(TAG).d(e, "DoT upstream I/O failure (reused=$wasReused)")
+                if (DataSaverGuard.isSocketEaccesError(e.message)) {
+                    onProtectOrEaccesFailure?.invoke("socket_eacces")
+                }
                 val isCurrentGen = generation == pool.currentGeneration()
                 val remainingAfterError = deadlineMs - clockMs()
                 if (isCurrentGen && wasReused && !forceFresh && remainingAfterError >= MIN_RETRY_BUDGET_MS) {
@@ -333,6 +338,7 @@ internal class DotUpstreamClient(
         tcp.tcpNoDelay = true
         if (!vpnService.protect(tcp)) {
             Timber.tag(TAG).w("VpnService.protect() failed for DoT TCP socket")
+            onProtectOrEaccesFailure?.invoke("vpn_protect_false")
             throw IOException("VpnService.protect() returned false")
         }
 

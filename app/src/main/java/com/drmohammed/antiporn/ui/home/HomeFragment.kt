@@ -122,7 +122,13 @@ class HomeFragment : Fragment() {
             lifecycleOwner = viewLifecycleOwner,
             isAddedProvider = { isAdded },
             contextProvider = { context },
-            bindingProvider = { _binding }
+            bindingProvider = { _binding },
+            onFixDataSaverClick = {
+                context?.let { com.drmohammed.antiporn.core.network.DataSaverGuard.openUnrestrictedDataSettings(it) }
+            },
+            onFixBatteryClick = {
+                activity?.let { com.drmohammed.antiporn.core.util.BatteryExemptionHelper.requestExemptionIfNeeded(it) }
+            }
         )
         fortressesViewBinder = HomeFortressesViewBinder(
             contextProvider = { context },
@@ -181,6 +187,8 @@ class HomeFragment : Fragment() {
         homeViewModel.refreshScreenTimeSummary()
         homeViewModel.tickNap()
         updateSmartBanners()
+        val currentState = homeViewModel.uiState.value
+        protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
     }
 
     override fun onStop() {

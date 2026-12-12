@@ -536,4 +536,19 @@ interface SafeDpmPolicyBridge : SafeDpmBaseGateway {
             dpm.setAutoTimeZoneEnabled(admin, enabled)
         }
     }
+
+    fun setGlobalSettingBlocking(
+        context: Context,
+        setting: String,
+        value: String,
+        tag: String = BlackBoxRecorder.TAG_DPM
+    ): DpmExecutionResult<Unit> = executeBlocking(
+        context = context,
+        tag = tag,
+        actionName = "setGlobalSettingBlocking",
+        metadata = "setting=$setting"
+    ) { dpm, admin ->
+        @Suppress("DEPRECATION")
+        dpm.setGlobalSetting(admin, setting, value)
+    }
 }

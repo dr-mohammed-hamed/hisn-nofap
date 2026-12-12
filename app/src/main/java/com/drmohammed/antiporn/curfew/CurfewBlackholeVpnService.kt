@@ -144,6 +144,8 @@ class CurfewBlackholeVpnService : VpnService() {
     @Volatile
     private var lastCachePolicySignature: String? = null
 
+    private val selfHealCoordinator = CurfewVpnSelfHealCoordinator(clockMs = ::monotonicNowMs)
+
     private var dnsForwarder: DnsUpstreamForwarder? = null
     private var dnsTunnelWorker: DnsTunnelWorker? = null
 
@@ -170,7 +172,11 @@ class CurfewBlackholeVpnService : VpnService() {
             CurfewVpnStateCoordinator.isStartPending = false
         }
 
-        val forwarder = DnsUpstreamForwarder(vpnService = this)
+        val forwarder = DnsUpstreamForwarder(
+            vpnService = this,
+            onTunnelSelfHealRequested = ::handleTunnelSelfHealRequest,
+            onUpstreamQuerySucceeded = { selfHealCoordinator.onUpstreamQuerySucceeded() }
+        )
         dnsForwarder = forwarder
         dnsTunnelWorker = DnsTunnelWorker(
             forwarder = forwarder,
@@ -394,15 +400,20 @@ class CurfewBlackholeVpnService : VpnService() {
             }
 
             if (!forceRebuild && vpnInterface != null && currentMode == targetMode) {
+                val bankingBypass = com.drmohammed.antiporn.banking.BankingVpnBypassManager
+                    .getActiveBypassPackagesSet(appContext)
                 if (targetMode == VpnMode.CURFEW_BLACKHOLE) {
-                    if (EffectiveRestrictionResolver.resolve(appContext).effectiveVpnBypassPackages == lastBypassedPackages) {
+                    val expectedBlackholeBypass =
+                        EffectiveRestrictionResolver.resolve(appContext).effectiveVpnBypassPackages + bankingBypass
+                    if (expectedBlackholeBypass == lastBypassedPackages) {
                         CurfewVpnStateCoordinator.completeTunnelWaiters(true)
                         return@withLock
                     }
                 } else if (dnsWorkerJob?.isActive == true) {
                     val currentHasIpv6 = PhysicalNetworkResolver.detectActivePhysicalLinkFamilies(appContext).hasIpv6
                     val expectedDnsBypass = TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(appContext) +
-                        com.drmohammed.antiporn.shields.KspDnsBypassManager.getActiveBypassPackagesSet(appContext)
+                        com.drmohammed.antiporn.shields.KspDnsBypassManager.getActiveBypassPackagesSet(appContext) +
+                        bankingBypass
                     if (lastAppliedHasIpv6 == currentHasIpv6 && lastBypassedPackages == expectedDnsBypass) {
                         CurfewVpnStateCoordinator.completeTunnelWaiters(true)
                         return@withLock
@@ -457,6 +468,8 @@ class CurfewBlackholeVpnService : VpnService() {
                     refreshBlockedUrlsCache()
                     if (targetMode == VpnMode.DNS_FILTERING_ONLY) {
                         startDnsFilteringLoop(newVpnInterface)
+                    } else {
+                        selfHealCoordinator.resetOnModeExit()
                     }
 
                     var tunnelActivated = false
@@ -577,6 +590,18 @@ class CurfewBlackholeVpnService : VpnService() {
                 Timber.tag(TAG).w(e, "Error stopping DNS worker loop")
             }
         }
+    }
+
+    private fun handleTunnelSelfHealRequest(reason: String) {
+        val appContext = applicationContext ?: this
+        if (isServiceDestroyed || isServiceRevoked || currentMode != VpnMode.DNS_FILTERING_ONLY) return
+        selfHealCoordinator.handleTunnelSelfHealRequest(
+            appContext = appContext,
+            reason = reason,
+            serviceScope = serviceScope,
+            onScheduleForceRebuild = { commandChannel.trySend(VpnCommand.StartOrUpdate(forceRebuild = true)) },
+            onStopAfterPrivateDnsFallback = { commandChannel.trySend(VpnCommand.StopIfAllowed(startId = lastStartId)) }
+        )
     }
 
     private fun startDnsFilteringLoop(pfd: ParcelFileDescriptor) {
