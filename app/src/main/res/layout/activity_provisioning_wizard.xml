@@ -970,7 +970,7 @@
                     app:boxCornerRadiusTopStart="12dp">
 
                     <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/etPairingCode"
+                        android:id="@+id/etPairingCode" android:saveEnabled="false"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center"
@@ -1002,7 +1002,7 @@
                     android:orientation="vertical"
                     android:visibility="gone">
 
-                    <TextView
+                    <TextView android:id="@+id/manualPortHelper"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:lineSpacingExtra="2dp"
@@ -1054,7 +1054,7 @@
                             app:boxCornerRadiusTopStart="12dp">
 
                             <com.google.android.material.textfield.TextInputEditText
-                                android:id="@+id/etManualConnectPort"
+                                android:id="@+id/etManualConnectPort" android:saveEnabled="false"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:gravity="center"
@@ -1062,7 +1062,7 @@
                                 android:imeOptions="actionDone"
                                 android:importantForAutofill="no"
                                 android:inputType="number"
-                                android:maxLength="5"
+                                android:maxLength="20"
                                 android:maxLines="1"
                                 android:textColor="?attr/colorOnSurface"
                                 android:textDirection="ltr"
@@ -1296,7 +1296,7 @@
                     </LinearLayout>
 
                     <!-- High Contrast 6-Digit Code Input -->
-                    <com.google.android.material.textfield.TextInputLayout
+                    <com.google.android.material.textfield.TextInputLayout android:id="@+id/tilSplitPairingCode"
                         style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -1307,7 +1307,7 @@
                         app:boxCornerRadiusTopStart="14dp">
 
                         <com.google.android.material.textfield.TextInputEditText
-                            android:id="@+id/etSplitPairingCode"
+                            android:id="@+id/etSplitPairingCode" android:saveEnabled="false"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:gravity="center"
@@ -1339,7 +1339,7 @@
                         android:orientation="vertical"
                         android:visibility="gone">
 
-                        <TextView
+                        <TextView android:id="@+id/splitManualPortHelper"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:lineSpacingExtra="2dp"
@@ -1391,7 +1391,7 @@
                                 app:boxCornerRadiusTopStart="12dp">
 
                                 <com.google.android.material.textfield.TextInputEditText
-                                    android:id="@+id/etSplitManualConnectPort"
+                                    android:id="@+id/etSplitManualConnectPort" android:saveEnabled="false"
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:gravity="center"
@@ -1399,7 +1399,7 @@
                                     android:imeOptions="actionDone"
                                     android:importantForAutofill="no"
                                     android:inputType="number"
-                                    android:maxLength="5"
+                                    android:maxLength="20"
                                     android:maxLines="1"
                                     android:textColor="?attr/colorOnSurface"
                                     android:textDirection="ltr"

@@ -73,6 +73,10 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var tvSplitRadarStatus: TextView
     private lateinit var ivSplitRadarIcon: ImageView
     private lateinit var etSplitPairingCode: TextInputEditText
+    private lateinit var tilSplitPairingCode: TextInputLayout
+    private lateinit var tilPairingCode: TextInputLayout
+    private lateinit var manualHelper: TextView
+    private lateinit var splitManualHelper: TextView
     private lateinit var btnSplitToggleManualPorts: MaterialButton
     private lateinit var layoutSplitManualPorts: View
     private lateinit var tilSplitManualPairingPort: TextInputLayout
@@ -113,6 +117,7 @@ internal class ProvisioningWizardViewBinder {
     private var cardLegacyPureSite: View? = null
     private var btnOpenPureSite: View? = null
     private var isSyncingInputs = false
+    private var wasConnectRecovery = false
 
     fun bindViews(
         activity: AppCompatActivity,
@@ -163,6 +168,10 @@ internal class ProvisioningWizardViewBinder {
         tvSplitRadarStatus = activity.findViewById(R.id.tvSplitRadarStatus)
         ivSplitRadarIcon = activity.findViewById(R.id.ivSplitRadarIcon)
         etSplitPairingCode = activity.findViewById(R.id.etSplitPairingCode)
+        tilSplitPairingCode = activity.findViewById(R.id.tilSplitPairingCode)
+        tilPairingCode = activity.findViewById(R.id.tilPairingCode)
+        manualHelper = activity.findViewById(R.id.manualPortHelper)
+        splitManualHelper = activity.findViewById(R.id.splitManualPortHelper)
         btnSplitToggleManualPorts = activity.findViewById(R.id.btnSplitToggleManualPorts)
         layoutSplitManualPorts = activity.findViewById(R.id.layoutSplitManualPorts)
         tilSplitManualPairingPort = activity.findViewById(R.id.tilSplitManualPairingPort)
@@ -243,14 +252,15 @@ internal class ProvisioningWizardViewBinder {
         onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit
     ) {
         val rawPairing = PairingCodeReceiver.sanitizePairingCode(etManualPairingPort.text?.toString())
-        val rawConnect = PairingCodeReceiver.sanitizePairingCode(etManualConnectPort.text?.toString())
+        val inputConnect = etManualConnectPort.text?.toString().orEmpty()
+        val rawConnect = inputConnect.map { ch -> Character.digit(ch, 10).let { if (it >= 0) ('0'.code + it).toChar() else ch } }.joinToString("")
         val pairingPort = rawPairing.toIntOrNull()
-        val connectPort = rawConnect.toIntOrNull()
+        val connectPort = rawConnect.takeIf { it.length in 1..5 && it.all { ch -> ch in '0'..'9' } }?.toIntOrNull()
 
         val pairingErr = if (rawPairing.isNotEmpty() && pairingPort !in 1..65535) {
             context.getString(R.string.provisioning_manual_port_invalid_range)
         } else null
-        val connectErr = if (rawConnect.isNotEmpty() && connectPort !in 1..65535) {
+        val connectErr = if (rawConnect.isNotEmpty() && (connectPort == null || connectPort !in 1..65535)) {
             context.getString(R.string.provisioning_manual_port_invalid_range)
         } else null
         tilManualPairingPort.error = pairingErr
@@ -349,21 +359,46 @@ internal class ProvisioningWizardViewBinder {
     }
 
     fun renderPromotionUi(context: Context, state: ProvisioningWizardUiState) {
+        if (state.isConnectRecovery != wasConnectRecovery && state.manualConnectPort == null) {
+            etManualConnectPort.setText("")
+        }
+        wasConnectRecovery = state.isConnectRecovery
         val textRes = when {
             state.isPromoting && state.isCleaningSecondaryUsers -> R.string.provisioning_cleaning_and_activating
             state.isPromoting -> R.string.provisioning_in_progress_title
+            state.resumeConnectDiscoveryAttempt != null -> R.string.provisioning_connect_recovery_action
+            state.isConnectRecovery -> R.string.provisioning_connect_recovery_action
             else -> R.string.provisioning_btn_pair_and_activate
         }
         btnPairAndActivate.setText(textRes)
         btnSplitPairAndActivate.setText(textRes)
 
-        val showManualToggle = (state.isAutoDiscoveryExhausted && state.discoveredPairingPort <= 0) || state.isManualPortExpanded
+        val showManualToggle = !state.isConnectRecovery && state.resumeConnectDiscoveryAttempt == null && ((state.isAutoDiscoveryExhausted && state.discoveredPairingPort <= 0) || state.isManualPortExpanded)
         val toggleVis = if (showManualToggle) View.VISIBLE else View.GONE
-        val inputsVis = if (state.isManualPortExpanded) View.VISIBLE else View.GONE
+        val inputsVis = if (state.isManualPortExpanded && state.resumeConnectDiscoveryAttempt == null) View.VISIBLE else View.GONE
         btnToggleManualPorts.visibility = toggleVis
         btnSplitToggleManualPorts.visibility = toggleVis
         layoutManualPorts.visibility = inputsVis
         layoutSplitManualPorts.visibility = inputsVis
+        val connectHint = context.getString(
+            if (state.isConnectRecovery) R.string.provisioning_connect_recovery_hint
+            else R.string.provisioning_manual_connect_port_hint
+        )
+        tilManualConnectPort.hint = connectHint
+        tilSplitManualConnectPort.hint = connectHint
+        val pairingVisibility = if (state.isConnectRecovery || state.resumeConnectDiscoveryAttempt != null) View.GONE else View.VISIBLE
+        tilPairingCode.visibility = pairingVisibility
+        tilSplitPairingCode.visibility = pairingVisibility
+        tilManualPairingPort.visibility = pairingVisibility
+        tilSplitManualPairingPort.visibility = pairingVisibility
+        if (state.isConnectRecovery || state.resumeConnectDiscoveryAttempt != null) {
+            if (!etPairingCode.text.isNullOrEmpty()) etPairingCode.setText("")
+            manualHelper.setText(R.string.provisioning_connect_recovery_help)
+            splitManualHelper.setText(R.string.provisioning_connect_recovery_help)
+        } else {
+            manualHelper.setText(R.string.provisioning_manual_port_helper)
+            splitManualHelper.setText(R.string.provisioning_manual_port_helper)
+        }
 
         cardStuckNotificationFallback.visibility =
             if (state.shouldSuggestSplitScreenFallback()) View.VISIBLE else View.GONE
@@ -397,6 +432,13 @@ internal class ProvisioningWizardViewBinder {
         val colorOrange = ContextCompat.getColor(context, R.color.status_orange)
         val effectivePort = state.effectivePairingPort()
         val (text, color) = when {
+            state.isConnectRecovery -> context.getString(R.string.provisioning_connect_recovery_hint) to colorOrange
+            state.resumeConnectDiscoveryAttempt != null -> {
+                context.getString(R.string.provisioning_connect_discovery_resume) to colorOrange
+            }
+            state.connectDiscoveryAttempt in 1..2 && !state.isConnectRecovery -> {
+                context.getString(R.string.provisioning_connect_discovery_attempt, state.connectDiscoveryAttempt) to colorOrange
+            }
             state.discoveredPairingPort in 1..65535 -> {
                 context.getString(R.string.provisioning_radar_port_found, state.discoveredPairingPort) to colorGreen
             }
@@ -460,7 +502,11 @@ internal class ProvisioningWizardViewBinder {
             btnSplitPairAndActivate.isEnabled = false
             return
         }
-        val isValid = currentPairingCode().length == 6 &&
+        val isValid = if (state.resumeConnectDiscoveryAttempt != null) {
+            isWifiValid
+        } else if (state.isConnectRecovery) {
+            state.manualConnectPort != null && isWifiValid
+        } else currentPairingCode().length == 6 &&
             state.effectivePairingPort() > 0 &&
             isWifiValid
         btnPairAndActivate.isEnabled = isValid

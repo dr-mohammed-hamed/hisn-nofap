@@ -19,6 +19,60 @@ import org.junit.Test
 
 class ProvisioningWizardViewModelTest {
 
+    @Test
+    fun `interrupted discovery waits for user and resumes the saved attempt once`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope)
+            var observedAttempt = 0
+            vm.resumeConnectDiscoveryAction = { attempt ->
+                observedAttempt = attempt
+                PromotionResult.Success
+            }
+            vm.offerConnectDiscoveryResume(2)
+            assertEquals(0, observedAttempt)
+            assertEquals(2, vm.uiState.value.resumeConnectDiscoveryAttempt)
+            vm.retryAlreadyPaired()
+            assertEquals(2, observedAttempt)
+            assertNull(vm.uiState.value.resumeConnectDiscoveryAttempt)
+            assertEquals(ProvisioningWizardEvent.PromotionSucceeded, vm.events.first())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `failed resume allows new pairing and clears progress`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope)
+            vm.resumeConnectDiscoveryAction = { PromotionResult.Failure("Missing key") }
+            vm.offerConnectDiscoveryResume(2)
+            vm.setConnectDiscoveryAttempt(2)
+            vm.retryAlreadyPaired()
+            assertNull(vm.uiState.value.resumeConnectDiscoveryAttempt)
+            assertFalse(vm.uiState.value.isConnectRecovery)
+            assertEquals(0, vm.uiState.value.connectDiscoveryAttempt)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `expiry releases manual recovery and clears its port`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope)
+            vm.enterConnectRecovery()
+            vm.updateManualPorts(null, 41234)
+            vm.exitConnectRecovery()
+            assertFalse(vm.uiState.value.isConnectRecovery)
+            assertNull(vm.uiState.value.manualConnectPort)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun createViewModel(
         scope: CoroutineScope,
         pairAction: suspend (Int, Int, String) -> PromotionResult = { _, _, _ -> PromotionResult.Success },
@@ -50,6 +104,23 @@ class ProvisioningWizardViewModelTest {
     }
 
     @Test
+    fun `confirmed connect service loss clears stale port while partial updates preserve it`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope)
+            vm.updateDiscoveredPorts(37000, 41000)
+            vm.updateDiscoveredPorts(37000, 0)
+            assertEquals(41000, vm.uiState.value.discoveredConnectPort)
+            vm.updateDiscoveredPorts(37000, 0, connectServiceLost = true)
+            assertEquals(0, vm.uiState.value.discoveredConnectPort)
+            vm.updateDiscoveredPorts(37000, 42000)
+            assertEquals(42000, vm.uiState.value.discoveredConnectPort)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `startPairingAndPromotion emits PromotionSucceeded and clears promoting flag`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
@@ -57,7 +128,7 @@ class ProvisioningWizardViewModelTest {
                 scope = scope,
                 pairAction = { pairing, connect, code ->
                     assertEquals(37000, pairing)
-                    assertEquals(41000, connect)
+                    assertEquals("Automatic discovery must allow fallback", 0, connect)
                     assertEquals("123456", code)
                     PromotionResult.Success
                 }
@@ -187,6 +258,12 @@ class ProvisioningWizardViewModelTest {
             assertFalse(vm.uiState.value.isAutoDiscoveryExhausted)
             assertEquals(39000, vm.uiState.value.effectivePairingPort())
             assertEquals(38123, vm.uiState.value.manualPairingPort)
+
+            vm.updateDiscoveredPorts(39000, 41000)
+            vm.updateManualPorts(38123, 41234)
+            vm.startPairingAndPromotion("123456")
+            assertEquals(41234, observedConnect)
+            assertEquals(ProvisioningWizardEvent.PromotionSucceeded, vm.events.first())
         } finally {
             scope.cancel()
         }

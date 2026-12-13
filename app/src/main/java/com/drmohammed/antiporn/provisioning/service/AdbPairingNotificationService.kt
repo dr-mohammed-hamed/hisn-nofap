@@ -177,7 +177,7 @@ class AdbPairingNotificationService : Service() {
         val dispatchCtx = OutcomeDispatchContext(this, promptState, port, connectPort, ::stopForegroundAndSelf)
         serviceScope.launch {
             try {
-                val result = DeviceOwnerPromoter.pairAndPromote(this@AdbPairingNotificationService, port, connectPort, code)
+                val result = DeviceOwnerPromoter.pairAndPromote(this@AdbPairingNotificationService, port, 0, code)
                 AdbPairingOutcomeDispatcher.dispatchResult(dispatchCtx, result)
             } catch (t: Throwable) {
                 if (t is CancellationException) {
@@ -284,7 +284,7 @@ class AdbPairingNotificationService : Service() {
                 Timber.tag(TAG).i("Connect service lost via mDNS. Resetting connect port.")
                 postMdnsEventOnMain {
                     val snapshot = promptState.onConnectServiceLost(DeviceOwnerPromoter.isPromotionActive)
-                    AdbPairingOutcomeDispatcher.dispatchServiceLost(this, snapshot, syncCompanionPortsFromState())
+                    AdbPairingOutcomeDispatcher.dispatchServiceLost(this, snapshot, syncCompanionPortsFromState(), connectServiceLost = true)
                 }
             }
         ).also { it.startDiscovery() }
@@ -316,7 +316,7 @@ class AdbPairingNotificationService : Service() {
                 context = this,
                 action = "MDNS_PORTS_DISCOVERED",
                 isSuccess = true,
-                details = "pairPort=${discovered.first}, connPort=${discovered.second}"
+                details = "pairAvailable=${discovered.first > 0}, connectAvailable=${discovered.second > 0}"
             )
         }
         return ports
@@ -380,6 +380,8 @@ class AdbPairingNotificationService : Service() {
     }
 
     companion object {
+        fun discoveredConnectCandidates(): List<Pair<Int, String?>> =
+            activeInstance?.get()?.mdnsDiscovery?.connectCandidates().orEmpty()
         private const val TAG = "AntiPorn_PairingSvc"
         const val CHANNEL_ID_GUIDE = "provisioning_guide_silent_v1"
         const val CHANNEL_ID_HEADS_UP = "provisioning_pairing_heads_up_v2"
@@ -388,6 +390,18 @@ class AdbPairingNotificationService : Service() {
         const val SUCCESS_NOTIFICATION_ID = 9903
 
         @Volatile var capturedPairingPort: Int = 0
+        fun reportConnectDiscoveryAttempt(attempt: Int) {
+            if (attempt !in 1..2) return
+            val svc = activeInstance?.get() ?: return
+            svc.mainHandler.post {
+                if (!svc.isServiceDestroyed && !svc.isStopping && activeInstance?.get() === svc && svc.promptState.isPromoting && DeviceOwnerPromoter.isPromotionActive) {
+                    (svc.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.notify(
+                        PAIRING_PROMPT_NOTIFICATION_ID,
+                        AdbPairingNotificationFactory.buildInProgressNotification(svc, attempt)
+                    )
+                }
+            }
+        }
         @Volatile var capturedConnectPort: Int = 0
         @Volatile var unsubmittedPortCaptureCount: Int = 0
         @Volatile var pendingStickyOutcome: StickyOutcomePayload? = null
@@ -402,6 +416,7 @@ class AdbPairingNotificationService : Service() {
         const val ACTION_PORTS_DISCOVERED = "com.drmohammed.antiporn.PORTS_DISCOVERED"
         const val EXTRA_PAIRING_PORT = "extra_pairing_port"
         const val EXTRA_CONNECT_PORT = "extra_connect_port"
+        const val EXTRA_CONNECT_SERVICE_LOST = "extra_connect_service_lost"
         const val EXTRA_UNSUBMITTED_CAPTURE_COUNT = "extra_unsubmitted_capture_count"
         const val EXTRA_SUPPRESS_REPROMPT = "extra_suppress_reprompt"
 

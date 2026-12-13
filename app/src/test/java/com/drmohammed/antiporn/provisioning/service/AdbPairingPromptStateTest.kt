@@ -146,7 +146,7 @@ class AdbPairingPromptStateTest {
     }
 
     @Test
-    fun testOnConnectServiceLost_resetsWhenIdleAndPreservesWhilePromoting() {
+    fun testOnConnectServiceLost_resetsWhenIdleAndWhilePromoting() {
         val state = AdbPairingPromptState()
         state.onPairingPortDiscovered(37123)
         state.onConnectPortDiscovered(38111)
@@ -160,8 +160,9 @@ class AdbPairingPromptStateTest {
         state.onConnectPortDiscovered(38222)
         assertTrue(state.tryBeginPromotion())
         val lostWhilePromoting = state.onConnectServiceLost()
-        assertEquals(38222, lostWhilePromoting.connectPort)
-        assertEquals(38222, state.capturedConnectPort)
-        assertFalse(lostWhilePromoting.shouldBroadcast)
+        assertEquals(0, lostWhilePromoting.connectPort)
+        assertEquals(0, state.capturedConnectPort)
+        assertTrue(lostWhilePromoting.shouldBroadcast)
+        assertFalse(lostWhilePromoting.shouldCancelPrompt)
     }
 }

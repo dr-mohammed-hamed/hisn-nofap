@@ -1,0 +1,8 @@
+<resources>
+    <string name="provisioning_connect_discovery_resume">Connection port discovery was interrupted. Tap Continue activation to resume.</string>
+    <string name="provisioning_connect_recovery_notification">Paired. Tap to enter the connection port and continue activation.</string>
+    <string name="provisioning_connect_discovery_attempt">Paired. Looking for the connection port, attempt %1$d of 2</string>
+    <string name="provisioning_connect_recovery_action">Continue activation</string>
+    <string name="provisioning_connect_recovery_hint">Connection port</string>
+    <string name="provisioning_connect_recovery_help">Pairing succeeded. Enter the number after the colon in “IP address and port” on the main Wireless debugging page, then continue activation.</string>
+</resources>

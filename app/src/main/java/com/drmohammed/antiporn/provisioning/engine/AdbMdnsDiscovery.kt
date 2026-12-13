@@ -6,6 +6,7 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import timber.log.Timber
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -187,6 +188,11 @@ class AdbMdnsDiscovery(
     @Volatile private var isStopped = false
 
     private val discoveryEpoch = AtomicLong(0L)
+    private val activeConnectServices = mutableSetOf<String>()
+    private val connectServicePorts = linkedMapOf<String, Pair<Int, String?>>()
+
+    @Synchronized
+    fun connectCandidates(): List<Pair<Int, String?>> = connectServicePorts.values.toList()
     @Volatile private var activePairingListener: NsdManager.DiscoveryListener? = null
     @Volatile private var activeConnectListener: NsdManager.DiscoveryListener? = null
 
@@ -270,13 +276,17 @@ class AdbMdnsDiscovery(
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                 if (isStopped || discoveryEpoch.get() != epoch || serviceInfo.serviceType?.contains(marker) != true) return
+                val serviceKey = "${serviceInfo.serviceName}_${serviceInfo.serviceType}"
+                if (!isPairing) synchronized(this@AdbMdnsDiscovery) {
+                    if (!isStopped && discoveryEpoch.get() == epoch) activeConnectServices.add(serviceKey)
+                }
                 if (isPairing) Timber.tag(TAG).d("mDNS Service found: ${serviceInfo.serviceName} (${serviceInfo.serviceType})")
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                     registerModernServiceInfoCallback(serviceInfo, isPairing, epoch)
                 } else {
                     resolveCoordinator.enqueue(ResolveRequest(serviceInfo, epoch) { port, host ->
                         if (isPairing) handleDiscoveredPairingPort(port, host, epoch)
-                        else handleDiscoveredConnectPort(port, host, api34Plus = false, epoch = epoch)
+                        else handleDiscoveredConnectPort(port, host, api34Plus = false, epoch = epoch, serviceKey = serviceKey)
                     })
                 }
             }
@@ -286,6 +296,10 @@ class AdbMdnsDiscovery(
                 Timber.tag(TAG).d("mDNS $label service lost: ${serviceInfo.serviceName}")
                 val alreadyReported = unregisterCallbackByKey("${serviceInfo.serviceName}_${serviceInfo.serviceType}")
                 if (isStopped || discoveryEpoch.get() != epoch || alreadyReported) return
+                if (!isPairing) {
+                    handleConnectServiceLost("${serviceInfo.serviceName}_${serviceInfo.serviceType}", epoch)
+                    return
+                }
                 synchronized(this@AdbMdnsDiscovery) {
                     if (isStopped || discoveryEpoch.get() != epoch) return
                     if (isPairing) {
@@ -308,6 +322,7 @@ class AdbMdnsDiscovery(
 
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
                 Timber.tag(TAG).e("mDNS $label discovery start failed with error: $errorCode")
+                BlackBoxRecorder.recordPairing(appContext, "MDNS_DISCOVERY_START_FAILED", isSuccess = false, details = "channel=$label, code=$errorCode")
                 if (discoveryEpoch.get() == epoch) {
                     updateChannel(isPairing, active = false, pending = false)
                 }
@@ -370,29 +385,49 @@ class AdbMdnsDiscovery(
                     if (isPortActuallyListening(port, host)) {
                         synchronized(this) {
                             if (isStopped || discoveryEpoch.get() != epoch) return@execute
-                            Timber.tag(TAG).i("Captured verified active Pairing Port: $port (host=$host)")
+                            Timber.tag(TAG).i("Captured verified active pairing port")
                             lastDiscoveredPairingHost = host
                             lastDiscoveredHost = host?.takeIf { it.isNotBlank() } ?: lastDiscoveredConnectHost
                         }
                         onPairingPortDiscovered(port)
                     } else {
-                        Timber.tag(TAG).w("Discarded stale cached Pairing Port: $port (nothing listening on loopback or $host)")
+                        Timber.tag(TAG).w("Discarded stale pairing port")
                     }
                 } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Port probe task failed for pairing port $port")
+                    Timber.tag(TAG).w("Pairing port probe failed: ${e.javaClass.simpleName}")
                 }
             }
         }
     }
 
-    private fun handleDiscoveredConnectPort(port: Int, host: String?, api34Plus: Boolean, epoch: Long) {
+    private fun handleDiscoveredConnectPort(port: Int, host: String?, api34Plus: Boolean, epoch: Long, serviceKey: String) {
         synchronized(this) {
-            if (isStopped || discoveryEpoch.get() != epoch) return
-            Timber.tag(TAG).i("Captured dynamic Connect Port${if (api34Plus) " (API 34+)" else ""}: $port (host=$host)")
+            if (isStopped || discoveryEpoch.get() != epoch || serviceKey !in activeConnectServices) return
+            connectServicePorts.remove(serviceKey)
+            connectServicePorts[serviceKey] = port to host
+            Timber.tag(TAG).i("Captured dynamic connect port${if (api34Plus) " (API 34+)" else ""}")
             lastDiscoveredConnectHost = host
             lastDiscoveredHost = host?.takeIf { it.isNotBlank() } ?: lastDiscoveredPairingHost
         }
         onConnectPortDiscovered(port)
+    }
+
+    private fun handleConnectServiceLost(serviceKey: String, epoch: Long) {
+        val fallback = synchronized(this) {
+            if (isStopped || discoveryEpoch.get() != epoch) return
+            activeConnectServices.remove(serviceKey)
+            connectServicePorts.remove(serviceKey) ?: return
+            val candidate = connectServicePorts.values.lastOrNull()
+            if (candidate != null) {
+                lastDiscoveredConnectHost = candidate.second
+                lastDiscoveredHost = candidate.second?.takeIf { it.isNotBlank() } ?: lastDiscoveredPairingHost
+            } else {
+                lastDiscoveredConnectHost = null
+                lastDiscoveredHost = lastDiscoveredPairingHost
+            }
+            candidate
+        }
+        if (fallback == null) onConnectServiceLost() else onConnectPortDiscovered(fallback.first)
     }
 
     private fun unregisterCallbackByKey(serviceKey: String): Boolean {
@@ -429,13 +464,17 @@ class AdbMdnsDiscovery(
                 val host = updatedInfo.hostAddresses.firstOrNull()?.hostAddress ?: updatedInfo.host?.hostAddress
                 if (port in 1..65535) {
                     if (isPairing) handleDiscoveredPairingPort(port, host, epoch)
-                    else handleDiscoveredConnectPort(port, host, api34Plus = true, epoch = epoch)
+                    else handleDiscoveredConnectPort(port, host, api34Plus = true, epoch = epoch, serviceKey = serviceKey)
                 }
             }
 
             override fun onServiceLost() {
                 if (isStopped || discoveryEpoch.get() != epoch || !lostFlag.compareAndSet(false, true)) return
                 Timber.tag(TAG).d("mDNS ${if (isPairing) "Pairing" else "Connect"} service lost (API 34+): ${serviceInfo.serviceName}")
+                if (!isPairing) {
+                    handleConnectServiceLost(serviceKey, epoch)
+                    return
+                }
                 synchronized(this@AdbMdnsDiscovery) {
                     if (isStopped || discoveryEpoch.get() != epoch) return
                     if (isPairing) {
@@ -451,6 +490,7 @@ class AdbMdnsDiscovery(
 
             override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
                 Timber.tag(TAG).w("registerServiceInfoCallback failed for ${serviceInfo.serviceName}: error $errorCode")
+                BlackBoxRecorder.recordPairing(appContext, "MDNS_CALLBACK_REGISTRATION_FAILED", isSuccess = false, details = "channel=${if (isPairing) "pairing" else "connect"}, code=$errorCode")
                 detachCallback(serviceKey, this)
             }
 
@@ -548,6 +588,8 @@ class AdbMdnsDiscovery(
             wasPairingActive = isPairingDiscoveryActive
             wasConnectActive = isConnectDiscoveryActive
             resolveCoordinator.stopAndClear()
+            activeConnectServices.clear()
+            connectServicePorts.clear()
             lastDiscoveredPairingHost = null
             lastDiscoveredConnectHost = null
             lastDiscoveredHost = null
@@ -625,7 +667,7 @@ class AdbMdnsDiscovery(
                 } catch (_: IOException) {
                     false
                 } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Unexpected error probing $candidateHost:$port")
+                    Timber.tag(TAG).w("Port probe failed: ${e.javaClass.simpleName}")
                     false
                 }
                 if (reachable) return true

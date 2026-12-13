@@ -36,6 +36,7 @@ import com.drmohammed.antiporn.provisioning.engine.ProvisioningNotificationHealt
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningWifiWatcher
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
+import com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -79,6 +80,9 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     private val provisioningReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
+                DeviceOwnerPromoter.ACTION_CONNECT_DISCOVERY_ATTEMPT -> {
+                    viewModel.setConnectDiscoveryAttempt(intent.getIntExtra(DeviceOwnerPromoter.EXTRA_CONNECT_DISCOVERY_ATTEMPT, 0))
+                }
                 AdbPairingNotificationService.ACTION_PORTS_DISCOVERED -> {
                     val pairingPort = intent.getIntExtra(AdbPairingNotificationService.EXTRA_PAIRING_PORT, 0)
                     val connPort = intent.getIntExtra(AdbPairingNotificationService.EXTRA_CONNECT_PORT, 0)
@@ -89,10 +93,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                     viewModel.updateDiscoveredPorts(
                         pairingPort = pairingPort,
                         connectPort = connPort,
-                        unsubmittedCaptureCount = unsubmittedCount.takeIf { it >= 0 }
+                        unsubmittedCaptureCount = unsubmittedCount.takeIf { it >= 0 },
+                        connectServiceLost = intent.getBooleanExtra(AdbPairingNotificationService.EXTRA_CONNECT_SERVICE_LOST, false)
                     )
                 }
                 PairingCodeReceiver.ACTION_PROVISIONING_RESULT -> {
+                    viewModel.setConnectDiscoveryAttempt(0)
                     if (isFinishing || isDestroyed) return
                     if (intent.getBooleanExtra(PairingCodeReceiver.EXTRA_SUCCESS, false)) {
                         viewModel.setPendingBlockingUsersJson(null)
@@ -108,6 +114,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                             intent.getStringExtra(PairingCodeReceiver.EXTRA_BLOCKING_ACCOUNTS_JSON)
                         )
                         val error = intent.getStringExtra(PairingCodeReceiver.EXTRA_ERROR_MESSAGE)
+                        if (intent.getBooleanExtra(PairingCodeReceiver.EXTRA_CONNECT_PORT_RECOVERY, false)) {
+                            viewModel.enterConnectRecovery()
+                            return
+                        }
                         viewModel.onExternalBroadcastFailureWithOutcome(
                             blockingUsers, oemType, accountsPayload, error
                         )
@@ -140,18 +150,11 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             handleMultiWindowChange(true)
         }
         if (savedInstanceState != null) {
-            val restoredConnPort = savedInstanceState.getInt(KEY_DISCOVERED_CONNECT_PORT, 0)
-            if (restoredConnPort > 0) viewModel.updateConnectPort(restoredConnPort)
             if (savedInstanceState.getBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, false)) {
                 viewModel.setAutoDiscoveryExhausted(true)
             }
             if (savedInstanceState.getBoolean(KEY_MANUAL_PORT_EXPANDED, false)) {
                 viewModel.setManualPortExpanded(true)
-            }
-            val savedManualPairing = savedInstanceState.getInt(KEY_MANUAL_PAIRING_PORT, 0).takeIf { it > 0 }
-            val savedManualConnect = savedInstanceState.getInt(KEY_MANUAL_CONNECT_PORT, 0).takeIf { it > 0 }
-            if (savedManualPairing != null || savedManualConnect != null) {
-                viewModel.updateManualPorts(savedManualPairing, savedManualConnect)
             }
             recoveryCoordinator.restoreState(savedInstanceState)
             outcomeDialogs.restoreState(savedInstanceState, this, ::executeRetryAlreadyPaired)
@@ -200,11 +203,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         state.pendingBlockingUsersJson?.let {
             outState.putString(KEY_PENDING_BLOCKING_USERS_JSON, it)
         }
-        if (state.discoveredConnectPort > 0) outState.putInt(KEY_DISCOVERED_CONNECT_PORT, state.discoveredConnectPort)
         outState.putBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, state.isAutoDiscoveryExhausted)
         outState.putBoolean(KEY_MANUAL_PORT_EXPANDED, state.isManualPortExpanded)
-        state.manualPairingPort?.let { outState.putInt(KEY_MANUAL_PAIRING_PORT, it) }
-        state.manualConnectPort?.let { outState.putInt(KEY_MANUAL_CONNECT_PORT, it) }
         outcomeDialogs.saveState(outState)
         recoveryCoordinator.saveState(outState)
     }
@@ -247,7 +247,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 onToggleManualPorts = {
                     viewModel.setManualPortExpanded(!viewModel.uiState.value.isManualPortExpanded)
                 },
-                onPairAndActivate = ::onPairAndActivateClicked
+                onPairAndActivate = { code ->
+                    if (viewModel.uiState.value.isConnectRecovery || viewModel.uiState.value.resumeConnectDiscoveryAttempt != null) executeRetryAlreadyPaired()
+                    else onPairAndActivateClicked(code)
+                }
             )
         )
     }
@@ -344,7 +347,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             context = this,
             action = "PAIR_SUBMITTED",
             isSuccess = true,
-            details = "codeLen=${code.length}, pairPort=${state.effectivePairingPort()}, connPort=${state.effectiveConnectPort()}"
+            details = "pairPortAvailable=${state.effectivePairingPort() > 0}, connectPortAvailable=${state.effectiveConnectPort() > 0}"
         )
         AdbPairingNotificationService.resetUnsubmittedCaptureCount()
         viewModel.startPairingAndPromotion(code)
@@ -608,9 +611,21 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        if (!viewModel.uiState.value.isPromoting &&
+            !DeviceOwnerPromoter.isPromotionActive && !ProtectionEngine.isDeviceOwner(this)
+        ) {
+            viewModel.setConnectDiscoveryAttempt(0)
+            when (ConnectRecoveryStore.readStage(this)) {
+                ConnectRecoveryStore.Stage.MANUAL_REQUIRED -> if (!viewModel.uiState.value.isConnectRecovery) viewModel.enterConnectRecovery()
+                ConnectRecoveryStore.Stage.FIRST_PENDING -> viewModel.offerConnectDiscoveryResume(1)
+                ConnectRecoveryStore.Stage.SECOND_PENDING -> viewModel.offerConnectDiscoveryResume(2)
+                null -> viewModel.exitConnectRecovery()
+            }
+        }
         val filter = IntentFilter().apply {
             addAction(AdbPairingNotificationService.ACTION_PORTS_DISCOVERED)
             addAction(PairingCodeReceiver.ACTION_PROVISIONING_RESULT)
+            addAction(DeviceOwnerPromoter.ACTION_CONNECT_DISCOVERY_ATTEMPT)
         }
         ContextCompat.registerReceiver(this, provisioningReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         val needsRecoveryAdb = recoveryCoordinator.hasPendingFreezeRecovery ||
@@ -642,7 +657,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         }
         viewModel.updateDiscoveredPorts(
             AdbPairingNotificationService.capturedPairingPort,
-            AdbPairingNotificationService.capturedConnectPort
+            AdbPairingNotificationService.capturedConnectPort,
+            connectServiceLost = AdbPairingNotificationService.capturedConnectPort <= 0
         )
         viewModel.updateUnsubmittedPortCaptureCount(
             AdbPairingNotificationService.unsubmittedPortCaptureCount

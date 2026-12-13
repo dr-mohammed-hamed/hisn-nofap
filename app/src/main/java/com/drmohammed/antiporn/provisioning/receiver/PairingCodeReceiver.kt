@@ -31,7 +31,7 @@ class PairingCodeReceiver : BroadcastReceiver() {
         val connectPort = intent.getIntExtra(EXTRA_CONNECT_PORT, 0).takeIf { it > 0 }
             ?: AdbPairingNotificationService.capturedConnectPort
 
-        Timber.tag(TAG).i("PairingCodeReceiver received payload: len=${pairingCode.length}, pairingPort=$pairingPort")
+        Timber.tag(TAG).i("PairingCodeReceiver received payload: codeLength=${pairingCode.length}, pairingPortAvailable=${pairingPort > 0}")
 
         val serviceIntent = Intent(context, AdbPairingNotificationService::class.java).apply {
             action = AdbPairingNotificationService.ACTION_SUBMIT_PAIRING_CODE
@@ -64,6 +64,7 @@ class PairingCodeReceiver : BroadcastReceiver() {
         const val ACTION_PROVISIONING_RESULT = "com.drmohammed.antiporn.ACTION_PROVISIONING_RESULT"
         const val EXTRA_SUCCESS = "extra_success"
         const val EXTRA_ERROR_MESSAGE = "extra_error_message"
+        const val EXTRA_CONNECT_PORT_RECOVERY = "extra_connect_port_recovery"
         const val EXTRA_BLOCKING_USERS_JSON = "extra_blocking_users_json"
         const val EXTRA_OEM_PERMISSION_TYPE = "extra_oem_permission_type"
         const val EXTRA_BLOCKING_ACCOUNTS_JSON = "extra_blocking_accounts_json"

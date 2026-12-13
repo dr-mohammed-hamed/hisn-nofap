@@ -1938,7 +1938,7 @@ class AdbPromotionExecutorHardeningTest {
     }
 
     @Test
-    fun pairingPromptState_externalPromotionPreservesPortsOnServiceLost() {
+    fun pairingPromptState_externalPromotionClearsLostConnectPort() {
         val state = AdbPairingPromptState()
         state.onPairingPortDiscovered(37111)
         state.onConnectPortDiscovered(41222)
@@ -1947,10 +1947,11 @@ class AdbPromotionExecutorHardeningTest {
         val connectLost = state.onConnectServiceLost(isExternalPromotionActive = true)
 
         assertEquals(37111, pairingLost.pairingPort)
-        assertEquals(41222, connectLost.connectPort)
+        assertEquals(0, connectLost.connectPort)
         assertFalse(pairingLost.shouldBroadcast)
-        assertFalse(connectLost.shouldBroadcast)
-        assertEquals(37111 to 41222, state.currentPorts())
+        assertTrue(connectLost.shouldBroadcast)
+        assertFalse(connectLost.shouldCancelPrompt)
+        assertEquals(37111 to 0, state.currentPorts())
     }
 
     @Test

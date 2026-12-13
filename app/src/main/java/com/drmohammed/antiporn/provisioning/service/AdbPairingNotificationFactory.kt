@@ -79,11 +79,11 @@ internal object AdbPairingNotificationFactory {
             .build()
     }
 
-    fun buildInProgressNotification(context: Context): Notification {
+    fun buildInProgressNotification(context: Context, discoveryAttempt: Int? = null): Notification {
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
             .setContentTitle(context.getString(R.string.provisioning_in_progress_title))
-            .setContentText(context.getString(R.string.provisioning_in_progress_desc))
+            .setContentText(if (discoveryAttempt != null && discoveryAttempt in 1..2) context.getString(R.string.provisioning_connect_discovery_attempt, discoveryAttempt) else context.getString(R.string.provisioning_in_progress_desc))
             .setOngoing(true)
             .build()
     }

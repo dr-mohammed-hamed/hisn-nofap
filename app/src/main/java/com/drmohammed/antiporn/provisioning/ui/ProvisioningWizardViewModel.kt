@@ -8,6 +8,7 @@ import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
 import com.drmohammed.antiporn.provisioning.engine.PromotionResult
+import com.drmohammed.antiporn.provisioning.engine.PromotionFailureReason
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -32,6 +33,9 @@ data class ProvisioningWizardUiState(
     val manualConnectPort: Int? = null,
     val isAutoDiscoveryExhausted: Boolean = false,
     val isManualPortExpanded: Boolean = false,
+    val isConnectRecovery: Boolean = false,
+    val connectDiscoveryAttempt: Int = 0,
+    val resumeConnectDiscoveryAttempt: Int? = null,
     val isPromoting: Boolean = false,
     val isCleaningSecondaryUsers: Boolean = false,
     val pendingBlockingUsersJson: String? = null,
@@ -101,6 +105,11 @@ class ProvisioningWizardViewModel(
     }
 
     @VisibleForTesting
+    internal var resumeConnectDiscoveryAction: suspend (Int) -> PromotionResult = { attempt ->
+        DeviceOwnerPromoter.promoteIfAlreadyPaired(getApplication(), 0, resumeAttempt = attempt)
+    }
+
+    @VisibleForTesting
     internal var isPromotionActiveCheck: () -> Boolean = { DeviceOwnerPromoter.isPromotionActive }
 
     private val _uiState = MutableStateFlow(ProvisioningWizardUiState())
@@ -112,12 +121,13 @@ class ProvisioningWizardViewModel(
     fun updateDiscoveredPorts(
         pairingPort: Int,
         connectPort: Int,
-        unsubmittedCaptureCount: Int? = null
+        unsubmittedCaptureCount: Int? = null,
+        connectServiceLost: Boolean = false
     ) {
         _uiState.update { current ->
             current.copy(
                 discoveredPairingPort = pairingPort,
-                discoveredConnectPort = if (connectPort > 0) connectPort else current.discoveredConnectPort,
+                discoveredConnectPort = if (connectPort > 0) connectPort else if (connectServiceLost) 0 else current.discoveredConnectPort,
                 isAutoDiscoveryExhausted = if (pairingPort > 0) false else current.isAutoDiscoveryExhausted,
                 unsubmittedPortCaptureCount = unsubmittedCaptureCount ?: current.unsubmittedPortCaptureCount
             )
@@ -138,6 +148,27 @@ class ProvisioningWizardViewModel(
 
     fun setManualPortExpanded(expanded: Boolean) {
         _uiState.update { it.copy(isManualPortExpanded = expanded) }
+    }
+
+    fun exitConnectRecovery() {
+        _uiState.update {
+            if (!it.isConnectRecovery && it.resumeConnectDiscoveryAttempt == null) it
+            else it.copy(isConnectRecovery = false, resumeConnectDiscoveryAttempt = null,
+                isManualPortExpanded = false, manualConnectPort = null, connectDiscoveryAttempt = 0)
+        }
+    }
+
+    fun enterConnectRecovery() {
+        _uiState.update { it.copy(isConnectRecovery = true, resumeConnectDiscoveryAttempt = null, connectDiscoveryAttempt = 0, isManualPortExpanded = true, manualConnectPort = null, discoveredConnectPort = 0) }
+    }
+
+    fun offerConnectDiscoveryResume(attempt: Int) {
+        if (attempt !in 1..2 || _uiState.value.isPromoting || isPromotionActiveCheck()) return
+        _uiState.update { it.copy(resumeConnectDiscoveryAttempt = attempt, isConnectRecovery = false, discoveredConnectPort = 0, manualConnectPort = null) }
+    }
+
+    fun setConnectDiscoveryAttempt(attempt: Int) {
+        if (attempt in 0..2) _uiState.update { it.copy(connectDiscoveryAttempt = attempt) }
     }
 
     fun updateManualPorts(pairingPort: Int?, connectPort: Int?) {
@@ -164,7 +195,7 @@ class ProvisioningWizardViewModel(
             Timber.tag(TAG).i("Ignoring concurrent failure broadcast while local promotion is active")
             return
         }
-        _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false) }
+        _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false, connectDiscoveryAttempt = 0) }
         workScope.launch {
             if (blockingUsers.isNotEmpty()) {
                 _uiState.update { it.copy(pendingBlockingUsersJson = BlockingSecondaryUser.listToJson(blockingUsers)) }
@@ -192,7 +223,7 @@ class ProvisioningWizardViewModel(
             Timber.tag(TAG).i("Ignoring concurrent external failure broadcast (hasOutcome=$hasOutcome) while local promotion is active")
             return
         }
-        _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false) }
+        _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false, connectDiscoveryAttempt = 0) }
         workScope.launch {
             when {
                 blockingUsers.isNotEmpty() -> {
@@ -214,11 +245,14 @@ class ProvisioningWizardViewModel(
      */
     fun retryAlreadyPaired() {
         if (_uiState.value.isPromoting || isPromotionActiveCheck()) return
+        val resumeAttempt = _uiState.value.resumeConnectDiscoveryAttempt
+        if (_uiState.value.isConnectRecovery && _uiState.value.manualConnectPort == null) return
         val connectPort = _uiState.value.effectiveConnectPort().takeIf { it > 0 }
             ?: AdbPairingNotificationService.capturedConnectPort
         _uiState.update {
             it.copy(
                 isPromoting = true,
+                resumeConnectDiscoveryAttempt = null,
                 isCleaningSecondaryUsers = false,
                 unsubmittedPortCaptureCount = 0
             )
@@ -226,15 +260,20 @@ class ProvisioningWizardViewModel(
         workScope.launch {
             try {
                 val result = withContext(ioDispatcher + NonCancellable) {
-                    promoteIfAlreadyPairedAction(connectPort)
+                    if (resumeAttempt != null) resumeConnectDiscoveryAction(resumeAttempt)
+                    else promoteIfAlreadyPairedAction(connectPort)
                 }
                 handlePromotionResult(result)
+                if (result is PromotionResult.Failure && result.reason != PromotionFailureReason.CONNECT_PORT_TIMEOUT) {
+                    exitConnectRecovery()
+                }
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 Timber.tag(TAG).e(t, "Unexpected error during already-paired retry")
+                exitConnectRecovery()
                 _events.send(ProvisioningWizardEvent.UnexpectedError(t.javaClass.simpleName, t.message))
             } finally {
-                _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false) }
+                _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false, connectDiscoveryAttempt = 0) }
             }
         }
     }
@@ -251,7 +290,10 @@ class ProvisioningWizardViewModel(
             )
         }
         val pairingPort = state.effectivePairingPort()
-        val connectPort = state.effectiveConnectPort()
+        // Zero lets the engine use live discovery and retry alternate candidates.
+        val connectPort = if (state.isManualPortExpanded || state.discoveredConnectPort <= 0) {
+            state.manualConnectPort ?: 0
+        } else 0
 
         workScope.launch {
             try {
@@ -264,7 +306,7 @@ class ProvisioningWizardViewModel(
                 Timber.tag(TAG).e(t, "Unexpected error in wizard activation")
                 _events.send(ProvisioningWizardEvent.UnexpectedError(t.javaClass.simpleName, t.message))
             } finally {
-                _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false) }
+                _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false, connectDiscoveryAttempt = 0) }
             }
         }
     }
@@ -295,7 +337,7 @@ class ProvisioningWizardViewModel(
                 Timber.tag(TAG).e(t, "Unexpected error during secondary user removal and activation")
                 _events.send(ProvisioningWizardEvent.UnexpectedError(t.javaClass.simpleName, t.message))
             } finally {
-                _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false) }
+                _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false, connectDiscoveryAttempt = 0) }
             }
         }
     }
@@ -328,7 +370,8 @@ class ProvisioningWizardViewModel(
                 )
             }
             is PromotionResult.Failure -> {
-                _events.send(ProvisioningWizardEvent.PromotionFailed(result.message))
+                if (result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT) enterConnectRecovery()
+                else _events.send(ProvisioningWizardEvent.PromotionFailed(result.message))
             }
         }
     }

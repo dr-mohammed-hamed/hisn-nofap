@@ -11,6 +11,7 @@ import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
 import com.drmohammed.antiporn.provisioning.engine.PromotionResult
+import com.drmohammed.antiporn.provisioning.engine.PromotionFailureReason
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningNotificationHealthChecker
@@ -44,7 +45,7 @@ internal object AdbPairingOutcomeDispatcher {
     private val telemetryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun dispatchPortSnapshot(context: Context, snapshot: PortPromptSnapshot, ports: Pair<Int, Int>) {
-        Timber.tag(TAG).i("Port state updated: pairing=${ports.first}, connect=${ports.second}")
+        Timber.tag(TAG).i("Port state updated: pairingAvailable=${ports.first > 0}, connectAvailable=${ports.second > 0}")
         broadcastPorts(context, ports.first, ports.second, snapshot.unsubmittedPortCaptureCount)
         if (snapshot.shouldPrompt) {
             notifyPairingPrompt(context, snapshot.pairingPort, snapshot.connectPort, alertOnce = false)
@@ -55,15 +56,15 @@ internal object AdbPairingOutcomeDispatcher {
                     context = appCtx,
                     action = "PAIRING_PORT_CAPTURED",
                     isSuccess = true,
-                    details = "port=${snapshot.pairingPort}, notif=${diag.readinessTag()}, postPerm=${diag.isPostNotificationsGranted}, chImp=${diag.channelImportance ?: -1}, attempt=${snapshot.unsubmittedPortCaptureCount}"
+                    details = "portAvailable=${snapshot.pairingPort > 0}, notif=${diag.readinessTag()}, postPerm=${diag.isPostNotificationsGranted}, chImp=${diag.channelImportance ?: -1}, attempt=${snapshot.unsubmittedPortCaptureCount}"
                 )
             }
         }
     }
 
-    fun dispatchServiceLost(context: Context, snapshot: ServiceLostSnapshot, ports: Pair<Int, Int>) {
+    fun dispatchServiceLost(context: Context, snapshot: ServiceLostSnapshot, ports: Pair<Int, Int>, connectServiceLost: Boolean = false) {
         if (snapshot.shouldBroadcast) {
-            broadcastPorts(context, ports.first, ports.second)
+            broadcastPorts(context, ports.first, ports.second, connectServiceLost = connectServiceLost)
         }
         if (snapshot.shouldCancelPrompt) {
             cancelPairingPromptNotification(context)
@@ -101,14 +102,14 @@ internal object AdbPairingOutcomeDispatcher {
     }
 
     fun dispatchInvalidPairingInput(context: Context, rawCodeNull: Boolean, codeLength: Int, port: Int, ports: Pair<Int, Int>) {
-        Timber.tag(TAG).w("ACTION_SUBMIT_PAIRING_CODE invalid code: len=$codeLength, port=$port")
-        BlackBoxRecorder.recordPairing(context, "REMOTE_INPUT_EMPTY_OR_INVALID", isSuccess = false, details = "rawCodeNull=$rawCodeNull, port=$port")
+        Timber.tag(TAG).w("ACTION_SUBMIT_PAIRING_CODE invalid code: len=$codeLength, portAvailable=${port > 0}")
+        BlackBoxRecorder.recordPairing(context, "REMOTE_INPUT_EMPTY_OR_INVALID", isSuccess = false, details = "rawCodeNull=$rawCodeNull, portAvailable=${port > 0}")
         notifyPairingPrompt(context, ports.first, ports.second, alertOnce = true)
     }
 
     fun dispatchAckRequiredBlocked(context: Context, port: Int, ports: Pair<Int, Int>) {
         Timber.tag(TAG).w("Submission blocked: Danger acknowledgment required but missing or expired")
-        BlackBoxRecorder.recordPairing(context, "SUBMISSION_BLOCKED_NO_ACK", isSuccess = false, details = "port=$port")
+        BlackBoxRecorder.recordPairing(context, "SUBMISSION_BLOCKED_NO_ACK", isSuccess = false, details = "portAvailable=${port > 0}")
         sendResultBroadcast(context, success = false, errorMessage = context.getString(R.string.provisioning_error_ack_required))
         notifyPairingPrompt(context, ports.first, ports.second, alertOnce = true)
     }
@@ -126,7 +127,7 @@ internal object AdbPairingOutcomeDispatcher {
                     Timber.tag(TAG).i("Ignoring concurrent lock rejection because another promotion is active")
                     return
                 }
-                dispatchFailure(dispatchCtx, result.message)
+                dispatchFailure(dispatchCtx, result.message, result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT)
             }
         }
     }
@@ -306,12 +307,12 @@ internal object AdbPairingOutcomeDispatcher {
         }
     }
 
-    private suspend fun dispatchFailure(dispatchCtx: OutcomeDispatchContext, message: String) {
+    private suspend fun dispatchFailure(dispatchCtx: OutcomeDispatchContext, message: String, connectRecovery: Boolean = false) {
         val context = dispatchCtx.context
         dispatchCtx.promptState.markStickyOutcome(dispatchCtx.pairingPort)
         val effectiveConnectPort = dispatchCtx.connectPort.takeIf { it > 0 } ?: dispatchCtx.promptState.capturedConnectPort
         Timber.tag(TAG).e("Promotion failed: $message")
-        sendResultBroadcast(context, success = false, errorMessage = message, connectPort = effectiveConnectPort)
+        sendResultBroadcast(context, success = false, errorMessage = message, connectPort = if (connectRecovery) 0 else effectiveConnectPort, connectRecovery = connectRecovery)
 
         val appContext = context.applicationContext ?: context
         val stranded = try {
@@ -346,7 +347,10 @@ internal object AdbPairingOutcomeDispatcher {
         } else {
             notificationManager(context)?.notify(
                 AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
-                AdbPairingNotificationFactory.buildFailureNotification(context, message)
+                AdbPairingNotificationFactory.buildFailureNotification(
+                    context,
+                    if (connectRecovery) context.getString(R.string.provisioning_connect_recovery_notification) else message
+                )
             )
         }
     }
@@ -355,23 +359,26 @@ internal object AdbPairingOutcomeDispatcher {
         context: Context,
         pairingPort: Int,
         connectPort: Int,
-        unsubmittedCaptureCount: Int? = null
+        unsubmittedCaptureCount: Int? = null,
+        connectServiceLost: Boolean = false
     ) {
         context.sendBroadcast(Intent(AdbPairingNotificationService.ACTION_PORTS_DISCOVERED).apply {
             setPackage(context.packageName)
             putExtra(AdbPairingNotificationService.EXTRA_PAIRING_PORT, pairingPort)
             putExtra(AdbPairingNotificationService.EXTRA_CONNECT_PORT, connectPort)
+            putExtra(AdbPairingNotificationService.EXTRA_CONNECT_SERVICE_LOST, connectServiceLost)
             if (unsubmittedCaptureCount != null) {
                 putExtra(AdbPairingNotificationService.EXTRA_UNSUBMITTED_CAPTURE_COUNT, unsubmittedCaptureCount)
             }
         })
     }
 
-    private fun sendResultBroadcast(context: Context, success: Boolean, errorMessage: String? = null, connectPort: Int = 0) {
+    private fun sendResultBroadcast(context: Context, success: Boolean, errorMessage: String? = null, connectPort: Int = 0, connectRecovery: Boolean = false) {
         context.sendBroadcast(Intent(PairingCodeReceiver.ACTION_PROVISIONING_RESULT).apply {
             setPackage(context.packageName)
             putExtra(PairingCodeReceiver.EXTRA_SUCCESS, success)
             if (errorMessage != null) putExtra(PairingCodeReceiver.EXTRA_ERROR_MESSAGE, errorMessage)
+            if (connectRecovery) putExtra(PairingCodeReceiver.EXTRA_CONNECT_PORT_RECOVERY, true)
             if (connectPort > 0) putExtra(AdbPairingNotificationService.EXTRA_CONNECT_PORT, connectPort)
         })
     }

@@ -1,0 +1,8 @@
+<resources>
+    <string name="provisioning_connect_discovery_resume">انقطع البحث عن منفذ الاتصال. اضغط استكمال التفعيل لإعادة المحاولة.</string>
+    <string name="provisioning_connect_recovery_notification">تم الاقتران. اضغط لإدخال منفذ الاتصال واستكمال التفعيل.</string>
+    <string name="provisioning_connect_discovery_attempt">تم الاقتران. جارٍ البحث عن منفذ الاتصال %1$d من 2</string>
+    <string name="provisioning_connect_recovery_action">استكمال التفعيل</string>
+    <string name="provisioning_connect_recovery_hint">منفذ الاتصال</string>
+    <string name="provisioning_connect_recovery_help">تم الاقتران. أدخل رقم المنفذ بعد النقطتين في «عنوان IP والمنفذ» بصفحة تصحيح الأخطاء اللاسلكي الرئيسية، ثم اضغط استكمال التفعيل.</string>
+</resources>

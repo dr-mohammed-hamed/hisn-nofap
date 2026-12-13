@@ -127,14 +127,6 @@ internal class AdbPairingPromptState {
     }
 
     fun onConnectServiceLost(isExternalPromotionActive: Boolean = false): ServiceLostSnapshot = synchronized(lock) {
-        if (isPromoting || isExternalPromotionActive) {
-            return@synchronized ServiceLostSnapshot(
-                pairingPort = capturedPairingPort,
-                connectPort = capturedConnectPort,
-                shouldCancelPrompt = false,
-                shouldBroadcast = false
-            )
-        }
         capturedConnectPort = 0
         ServiceLostSnapshot(
             pairingPort = capturedPairingPort,
