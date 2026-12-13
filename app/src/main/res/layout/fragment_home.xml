@@ -583,6 +583,10 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <include
+                android:id="@+id/wifiNotice"
+                layout="@layout/home_wifi_notice" />
+
             <!-- ADB Setup Warning (Only if NOT device owner) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardAdbHelp"

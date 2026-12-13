@@ -12,6 +12,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -23,6 +24,8 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
+import com.drmohammed.antiporn.core.network.DataSaverGuard
+import com.drmohammed.antiporn.core.network.dns.WifiRecoveryNotice
 import com.drmohammed.antiporn.curfew.CurfewForegroundWatcher
 import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
 import com.drmohammed.antiporn.data.repository.PolicyRepository
@@ -30,11 +33,13 @@ import com.drmohammed.antiporn.databinding.FragmentHomeBinding
 import com.drmohammed.antiporn.notification.repository.NotificationRepository
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.shields.DnsShield
+import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
 import com.drmohammed.antiporn.ui.common.SecondaryProfileResolutionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.guide.AppGuideActivity
 import com.drmohammed.antiporn.ui.notification.NotificationCenterActivity
 import com.drmohammed.antiporn.ui.shields.ActiveShieldsBottomSheet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -203,6 +208,43 @@ class HomeFragment : Fragment() {
                     homeViewModel.uiState.collect { state -> render(state) }
                 }
                 launch {
+                    WifiRecoveryNotice.incident.collect { incident ->
+                        val issue = incident?.issue
+                        val card = binding.wifiNotice
+                        card.root.isVisible = issue != null
+                        card.settingsButton.isVisible = issue == WifiRecoveryNotice.Issue.DATA_SAVER
+                        if (incident != null) {
+                            val cellular = incident.transport == "CELLULAR"
+                            card.message.setText(when (incident.issue) {
+                                WifiRecoveryNotice.Issue.DATA_SAVER ->
+                                    if (cellular) R.string.cellular_recovery_data_saver else R.string.wifi_recovery_data_saver
+                                WifiRecoveryNotice.Issue.RESTRICTED ->
+                                    if (cellular) R.string.cellular_recovery_restricted else R.string.wifi_recovery_restricted
+                                WifiRecoveryNotice.Issue.UNCERTAIN ->
+                                    if (cellular) R.string.cellular_recovery_uncertain else R.string.wifi_recovery_uncertain
+                            })
+                        }
+                        card.retryButton.setOnClickListener { button ->
+                            button.isEnabled = false
+                            val app = button.context.applicationContext
+                            viewLifecycleOwner.lifecycleScope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { WifiRecoveryNotice.retry(app, incident) }
+                                    kotlinx.coroutines.delay(2_000)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Timber.tag(TAG).w(e, "Network retry failed")
+                                } finally {
+                                    button.isEnabled = true
+                                }
+                            }
+                        }
+                        val current = homeViewModel.uiState.value
+                        protectionRenderer?.render(current.protectionState, current.isApplying)
+                    }
+                }
+                launch {
                     homeViewModel.homeScreenTimeState.collect { screenTimeViewBinder?.render(it) }
                 }
                 launch {
@@ -234,6 +276,30 @@ class HomeFragment : Fragment() {
     }
 
     private fun setupListeners() {
+        binding.wifiNotice.settingsButton.setOnClickListener {
+            DataSaverGuard.openUnrestrictedDataSettings(it.context)
+        }
+        binding.wifiNotice.reportButton.setOnClickListener { button ->
+            val appContext = button.context.applicationContext
+            button.isEnabled = false
+            viewLifecycleOwner.lifecycleScope.launch {
+                try {
+                    val file = withContext(Dispatchers.IO) {
+                        AiTelemetryReporter.exportReportToFile(appContext)
+                    }
+                    if (isAdded && isResumed) {
+                        startActivity(AiTelemetryReporter.createShareFileIntent(appContext, file))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Could not share network diagnostic report")
+                    Toast.makeText(appContext, R.string.error_share_report_failed, Toast.LENGTH_SHORT).show()
+                } finally {
+                    button.isEnabled = true
+                }
+            }
+        }
         binding.btnAppGuide.setOnClickListener {
             val now = SystemClock.elapsedRealtime()
             if (now - lastGuideClickTime < 500L) return@setOnClickListener

@@ -262,6 +262,17 @@ class NetworkWatchdog {
                         }
                     }
 
+                    override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+                        if (!isRegistered) return
+                        val transport = statesByNetwork[network.toString()]?.transport ?: return
+                        val reason = if (blocked) "net_blocked" else "net_unblocked"
+                        try {
+                            onDetailedNetworkTransition?.invoke(reason, network, transport)
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).w(e, "Failed to relay network restriction change")
+                        }
+                    }
+
                     override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
                         if (!isRegistered) return
                         try {
@@ -282,6 +293,11 @@ class NetworkWatchdog {
                                 val dnsServerName = linkProperties.privateDnsServerName
                                 val currentDnsState = isPrivateDns to dnsServerName
                                 val previousDnsState = privateDnsStatesByNetwork.put(netKey, currentDnsState)
+                                if (previousDnsState != null && previousDnsState != currentDnsState) {
+                                    onDetailedNetworkTransition?.invoke(
+                                        "net_private_dns_changed", network, statesByNetwork[netKey]?.transport
+                                    )
+                                }
                                 if (previousDnsState == null || previousDnsState != currentDnsState) {
                                     BlackBoxRecorder.recordNetwork(
                                         context = appContext,
@@ -303,6 +319,7 @@ class NetworkWatchdog {
                             linkSignaturesByNetwork.remove(netKey)
                             privateDnsStatesByNetwork.remove(netKey)
                             val removed = statesByNetwork.remove(netKey) ?: return
+                            onDetailedNetworkTransition?.invoke("net_lost:${removed.transport}", network, removed.transport)
 
                             Timber.tag(TAG).i(
                                 "Network connection lost: transport=%s, wasValidated=%s, net=%s",
@@ -317,7 +334,6 @@ class NetworkWatchdog {
                                 details = "transport=${removed.transport}, wasValidated=${removed.isValidated}, net=$netKey"
                             )
                             onNetworkChanged?.invoke("net_lost:${removed.transport}")
-                            onDetailedNetworkTransition?.invoke("net_lost:${removed.transport}", network, removed.transport)
                         } catch (e: Exception) {
                             Timber.tag(TAG).e(e, "Error handling onLost for network=$network")
                         }

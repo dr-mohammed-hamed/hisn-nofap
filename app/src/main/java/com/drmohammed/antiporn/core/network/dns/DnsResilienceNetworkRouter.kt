@@ -6,6 +6,7 @@ import android.net.Network
 import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -32,6 +33,18 @@ internal class DnsResilienceNetworkRouter(
         const val EXHAUSTED_CONSENT_BACKOFF_MS = 5L * 60_000L
         val SAME_NET_RECOVERY_DELAYS_MS = longArrayOf(15L * 60_000L, 60L * 60_000L)
         val OFFLINE_REPROBE_DELAYS_MS = longArrayOf(20_000L, 60_000L)
+        internal val cellularBudget = CellularRecoveryPolicy()
+        private val blockedNetworks: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        fun isBlocked(netId: String): Boolean = netId in blockedNetworks
+
+        internal fun updateBlocked(netId: String, blocked: Boolean): Boolean =
+            if (blocked) blockedNetworks.add(netId) else blockedNetworks.remove(netId)
+
+        internal fun retryDelay(transport: String, attempts: Int): Long? =
+            OFFLINE_REPROBE_DELAYS_MS.getOrNull(attempts)
+                ?: if ((transport == "WIFI" || transport == "CELLULAR") &&
+                    attempts == OFFLINE_REPROBE_DELAYS_MS.size) 120_000L else null
 
         val recoveryAttemptCountByNet = ConcurrentHashMap<String, Int>()
         internal val offlineReprobeAttemptsByNet = ConcurrentHashMap<String, Int>()
@@ -86,6 +99,8 @@ internal class DnsResilienceNetworkRouter(
         }
 
         fun clearAllStateForNetwork(netId: String) {
+            blockedNetworks.remove(netId)
+            WifiRecoveryNotice.clear(netId)
             recoveryAttemptCountByNet.remove(netId)
             offlineReprobeAttemptsByNet.remove(netId)
             primaryBlockedOnNetIds.remove(netId)
@@ -95,6 +110,9 @@ internal class DnsResilienceNetworkRouter(
         }
 
         fun reset() {
+            cellularBudget.reset()
+            blockedNetworks.clear()
+            WifiRecoveryNotice.clear()
             recoveryAttemptCountByNet.clear()
             offlineReprobeAttemptsByNet.clear()
             primaryBlockedOnNetIds.clear()
@@ -123,6 +141,7 @@ internal class DnsResilienceNetworkRouter(
 
     private val pendingJobsLock = Any()
     private val pendingEvaluationJobs = ConcurrentHashMap<String, Job>()
+    private val pendingDueTimes = mutableMapOf<String, Long>()
 
     @Volatile
     private var lastImmediateDriftEscalatedNetId: String? = null
@@ -131,6 +150,7 @@ internal class DnsResilienceNetworkRouter(
         synchronized(pendingJobsLock) {
             pendingEvaluationJobs.values.forEach { it.cancel() }
             pendingEvaluationJobs.clear()
+            pendingDueTimes.clear()
         }
         lastImmediateDriftEscalatedNetId = null
         reset()
@@ -138,6 +158,7 @@ internal class DnsResilienceNetworkRouter(
 
     fun cancelForNetwork(netId: String) {
         synchronized(pendingJobsLock) {
+            pendingDueTimes.remove(netId)
             pendingEvaluationJobs.remove(netId)?.cancel()
         }
     }
@@ -270,12 +291,42 @@ internal class DnsResilienceNetworkRouter(
         restorePrimary: (String) -> Unit
     ) {
         val netId = network?.let(DnsResilienceManager::resolveNetworkId)
+        if (netId != null) {
+            when (transitionType) {
+                "net_blocked" -> {
+                    updateBlocked(netId, true)
+                    return
+                }
+                "net_private_dns_changed" -> if ((transport != "WIFI" && transport != "CELLULAR") ||
+                    !offlineReprobeAttemptsByNet.containsKey(netId)) return
+                "wifi_manual_retry" -> if (transport != "WIFI") return
+                "cellular_manual_retry" -> if (transport != "CELLULAR") return
+            }
+        }
         val snap = DnsResilienceManager.getRuntimeSnapshot()
         Timber.tag(TAG).d(
             "onNetworkChanged: transition=$transitionType, net=$netId, transport=$transport, mode=${snap.mode}, prot=${snap.protectedNetworkId}"
         )
 
+        if (transitionType.startsWith("net_validated") || transitionType.startsWith("net_available")) {
+            WifiRecoveryNotice.incident.value?.let { notice ->
+                val noticeId = DnsResilienceManager.resolveNetworkId(notice.network)
+                if (noticeId != netId && !isTargetNetworkPrimaryOrSolePhysical(context, notice.network)) {
+                    WifiRecoveryNotice.clear(noticeId)
+                }
+            }
+        }
         val isLostOrValidated = transitionType.startsWith("net_lost") || transitionType.startsWith("net_validated")
+        if (netId != null && isLostOrValidated) {
+            cancelForNetwork(netId)
+            WifiRecoveryNotice.clear(netId)
+            offlineReprobeAttemptsByNet.remove(netId)
+            if (transitionType.startsWith("net_lost")) blockedNetworks.remove(netId)
+        }
+        val retryRequested = transitionType == "wifi_manual_retry" || transitionType == "cellular_manual_retry" ||
+            transitionType == "net_unblocked" ||
+            transitionType == "net_private_dns_changed"
+        if (retryRequested && (snap.isRestoringPrimary || snap.mode != DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT)) return
         val isProtectedNetValidated = snap.mode != DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT &&
             netId == snap.protectedNetworkId &&
             transitionType.startsWith("net_validated")
@@ -363,21 +414,31 @@ internal class DnsResilienceNetworkRouter(
             }
             return
         }
-        if (transitionType.startsWith("net_unvalidated") || transitionType.startsWith("net_available")) {
-            if (!isTargetNetworkPrimaryOrSolePhysical(context, network)) return
-            schedulePendingEvaluation(key, UNVALIDATED_DEBOUNCE_MS) {
+        if (retryRequested || transitionType.startsWith("net_unvalidated") || transitionType.startsWith("net_available")) {
+            if (!retryRequested && !isTargetNetworkPrimaryOrSolePhysical(context, network)) return
+            val debounce = if (retryRequested) 0L else UNVALIDATED_DEBOUNCE_MS
+            val wait = maxOf(debounce, DnsResilienceManager.remainingCooldownMs(key))
+            val manual = transitionType.endsWith("_manual_retry")
+            schedulePendingEvaluation(key, wait, keepEarlier = !manual) {
                 val cm = DnsResilienceManager.getConnectivityManager(context)
                 val currentTransport = DnsResilienceManager.resolvePhysicalTransportLabel(context, cm, network)
                     ?: if (DnsResilienceManager.physicalTransportProvider == null && cm != null) return@schedulePendingEvaluation else transport
+                if (DnsResilienceManager.isNetworkValidated(cm, network)) {
+                    WifiRecoveryNotice.clear(key)
+                    return@schedulePendingEvaluation
+                }
+                if (manual && currentTransport != transport) {
+                    WifiRecoveryNotice.clear(key)
+                    return@schedulePendingEvaluation
+                }
                 if (currentTransport in DnsResilienceManager.SUPPORTED_TRANSPORTS &&
-                    !DnsResilienceManager.isNetworkValidated(cm, network) &&
                     isTargetNetworkPrimaryOrSolePhysical(context, network)
                 ) {
                     DnsResilienceManager.evaluateNetworkUnvalidatedOrDotError(
                         context,
                         network,
                         currentTransport,
-                        "${currentTransport.lowercase()}_unvalidated_timeout_10s"
+                        if (retryRequested) transitionType else "${currentTransport.lowercase()}_unvalidated_timeout_10s"
                     )
                 }
             }
@@ -386,7 +447,8 @@ internal class DnsResilienceNetworkRouter(
 
     fun scheduleOfflineReprobe(context: Context, network: Network, netId: String, transport: String) {
         val current = offlineReprobeAttemptsByNet[netId] ?: 0
-        if (current >= OFFLINE_REPROBE_DELAYS_MS.size) {
+        val delayMs = retryDelay(transport, current)
+        if (delayMs == null) {
             Timber.tag(TAG).d("Offline reprobe budget exhausted for $netId ($transport); stopping")
             return
         }
@@ -396,9 +458,8 @@ internal class DnsResilienceNetworkRouter(
             Timber.tag(TAG).d("Skipping async offline reprobe launch under test delayOverride for $netId (attempt=$attempt)")
             return
         }
-        val delayMs = OFFLINE_REPROBE_DELAYS_MS[attempt - 1]
         Timber.tag(TAG).i("Scheduling offline reprobe #$attempt in ${delayMs}ms for $netId ($transport)")
-        schedulePendingEvaluation(netId, delayMs) {
+        schedulePendingEvaluation(netId, delayMs, keepEarlier = true) {
             val snap = DnsResilienceManager.getRuntimeSnapshot()
             if (snap.mode != DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT || snap.isRestoringPrimary) {
                 return@schedulePendingEvaluation
@@ -420,13 +481,19 @@ internal class DnsResilienceNetworkRouter(
         }
     }
 
-    private fun schedulePendingEvaluation(key: String, delayMs: Long, block: suspend () -> Unit) {
+    private fun schedulePendingEvaluation(key: String, delayMs: Long, keepEarlier: Boolean = false, block: suspend () -> Unit) {
         synchronized(pendingJobsLock) {
+            val due = getElapsedRealtime() + delayMs
+            if (keepEarlier && (pendingDueTimes[key] ?: Long.MAX_VALUE) <= due) return
             pendingEvaluationJobs.remove(key)?.cancel()
-            val job = scope.launch {
+            val job = scope.launch(start = CoroutineStart.LAZY) {
                 try {
                     val override = DnsResilienceManager.delayOverride
                     if (override != null) override.invoke(delayMs) else delay(delayMs)
+                    synchronized(pendingJobsLock) {
+                        if (pendingEvaluationJobs[key] !== coroutineContext[Job]) return@launch
+                        pendingDueTimes.remove(key)
+                    }
                     block()
                 } catch (e: CancellationException) {
                     throw e
@@ -435,7 +502,13 @@ internal class DnsResilienceNetworkRouter(
                 }
             }
             pendingEvaluationJobs[key] = job
-            job.invokeOnCompletion { pendingEvaluationJobs.remove(key, job) }
+            pendingDueTimes[key] = due
+            job.invokeOnCompletion {
+                synchronized(pendingJobsLock) {
+                    if (pendingEvaluationJobs.remove(key, job)) pendingDueTimes.remove(key)
+                }
+            }
+            job.start()
         }
     }
 

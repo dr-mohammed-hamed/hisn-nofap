@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.ui.home
 
 import android.content.Context
+import android.net.ConnectivityManager
 import android.provider.Settings
 import android.view.View
 import androidx.core.content.ContextCompat
@@ -10,6 +11,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
 import com.drmohammed.antiporn.core.model.ShieldStatus
+import com.drmohammed.antiporn.core.network.dns.WifiRecoveryNotice
 import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
 import com.drmohammed.antiporn.curfew.UnaffiliatedDnsNoticeState
 import com.drmohammed.antiporn.databinding.FragmentHomeBinding
@@ -129,7 +131,11 @@ internal class HomeProtectionRenderer(
                 null
             }
             val isDataSaverBlocked = if (allActive && noticeState == UnaffiliatedDnsNoticeState.NONE) {
-                com.drmohammed.antiporn.core.network.DataSaverGuard.isAppBlockedByDataSaver(appCtx)
+                WifiRecoveryNotice.state.value == null &&
+                    com.drmohammed.antiporn.core.network.DataSaverGuard.isAppBlockedByDataSaver(appCtx) &&
+                    runCatching {
+                        appCtx.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+                    }.getOrDefault(false)
             } else {
                 false
             }

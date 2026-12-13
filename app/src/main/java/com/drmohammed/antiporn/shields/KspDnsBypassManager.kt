@@ -68,7 +68,7 @@ object KspDnsBypassManager {
             bypassExpiresAtMs = expiresAt
             persistState(appContext, expiresAt)
             Timber.tag(TAG).i(
-                "Activated temporary Knox DNS bypass for %s (durationMs=%d)",
+                "Activated temporary Knox DNS bypass for %s (durationMs=%s)",
                 KNOX_LICENSE_BYPASS_PACKAGES,
                 safeDuration
             )

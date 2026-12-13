@@ -38,6 +38,9 @@ internal object DnsResilienceEvaluationRunner {
     )
 
     internal interface HostCallbacks {
+        fun allowsStandaloneDns(context: Context): Boolean =
+            DataSaverGuard.evaluateAutoFallbackPermission(context) ==
+                DataSaverGuard.AutoFallbackDecision.ALLOW_STANDALONE_PRIVATE_DNS
         fun currentEpoch(): Long
         fun getSnapshot(): DnsResilienceManager.ResilienceRuntimeSnapshot
         fun isInCooldown(netId: String, nowMs: Long): Boolean
@@ -118,16 +121,7 @@ internal object DnsResilienceEvaluationRunner {
             return
         }
 
-        val isCurfewOrVpnActive = DnsResilienceManager.curfewOrVpnActiveChecker?.invoke(context) ?: try {
-            CurfewEnforcer.isEffectiveBlockActive(context) ||
-                CurfewBlackholeVpnService.isBlackoutActive(context) ||
-                CurfewBlackholeVpnService.isTunnelHealthy(CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Timber.tag(TAG).w(e, "Failed checking Curfew/VPN pre-condition in resilience evaluation; fail-safe skipping")
-            true
-        }
-        if (isCurfewOrVpnActive) {
+        if (protectionBusy(context)) {
             Timber.tag(TAG).d("Curfew or non-idle VPN is active; DnsResilienceManager will not intervene.")
             return
         }
@@ -141,6 +135,19 @@ internal object DnsResilienceEvaluationRunner {
             return
         }
 
+        val isCaptive = DnsResilienceManager.isNetworkCaptivePortal(cm, network)
+        val cellularRound = if (resolvedTransport == "CELLULAR" && !isCaptive) {
+            // An explicit consent decision must still be evaluated after automatic retries run out.
+            val manual = triggerReason == "cellular_manual_retry"
+            val approved = triggerReason == "manual_fallback_consent_approved"
+            DnsResilienceNetworkRouter.cellularBudget.claim(netId, now, manual, approved) ?: run {
+                if (!manual && !approved) {
+                    WifiRecoveryNotice.show(network, WifiRecoveryNotice.Issue.UNCERTAIN, resolvedTransport)
+                    recordNetworkSafe(context, "DNS_CELLULAR_BUDGET_EXHAUSTED", false, "net=$netId")
+                }
+                return
+            }
+        } else null
         if (DnsResilienceNetworkRouter.consumeSameNetRecoveredAndBlockIfRepeated(netId)) {
             Timber.tag(TAG).w("Primary DoT failed again after same-network recovery on $netId; locking primaryBlockedOnNetIds")
         }
@@ -149,7 +156,6 @@ internal object DnsResilienceEvaluationRunner {
         Timber.tag(TAG).w("Evaluating $resolvedTransport resilience for net=$netId (trigger=$triggerReason, activeMode=${initialSnap.mode})")
 
         val families = DnsResilienceProbeClient.detectLinkFamilies(cm, network)
-        val isCaptive = DnsResilienceManager.isNetworkCaptivePortal(cm, network)
         val tls443ProbeResult = if (isCaptive) {
             DnsResilienceProbeClient.Tls443ProbeResult(reachable = true, matchedEndpoint = "captive_portal")
         } else {
@@ -166,21 +172,69 @@ internal object DnsResilienceEvaluationRunner {
         if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) return
 
         if (!hasInternet) {
-            val isEaccesByDataSaver = DataSaverGuard.isAppBlockedByDataSaver(context) &&
-                DataSaverGuard.isSocketEaccesError(tls443ProbeResult.failureSummary)
-            if (isEaccesByDataSaver) {
-                Timber.tag(TAG).w(
-                    "TLS 443 probes rejected with EACCES under Data Saver on net=$netId ($resolvedTransport); skipping offline misclassification"
-                )
-                BlackBoxRecorder.recordNetwork(
-                    context = context,
-                    action = "DNS_PROBE_BLOCKED_BY_DATA_SAVER",
-                    isSuccess = false,
-                    details = "net=$netId, transport=$resolvedTransport, trigger=$triggerReason",
-                    error = tls443ProbeResult.failureSummary
-                )
-                DataSaverGuard.notifyDataSaverBlocking(context, fellBackToPrivateDns = false)
+            fun stale() = isAbortedByStateOrDisconnect(host, entryEpoch, cm, network) ||
+                !DnsResilienceManager.isTargetNetworkPrimaryOrSolePhysical(context, network) ||
+                (!isDpmHostNotServingTrigger && DnsResilienceManager.isNetworkValidated(cm, network)) ||
+                protectionBusy(context)
+            if (stale()) return
+            val supportsDiagnostics = resolvedTransport == "WIFI" || resolvedTransport == "CELLULAR"
+            val restricted = tls443ProbeResult.allPermissionDenied || DnsResilienceNetworkRouter.isBlocked(netId)
+            if (restricted) {
+                val saver = DataSaverGuard.isAppBlockedByDataSaver(context) && try {
+                    cm?.getNetworkCapabilities(network)?.hasCapability(
+                        android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED
+                    ) == false
+                } catch (_: RuntimeException) { false }
+                if (supportsDiagnostics) WifiRecoveryNotice.show(network,
+                    if (saver) WifiRecoveryNotice.Issue.DATA_SAVER else WifiRecoveryNotice.Issue.RESTRICTED, resolvedTransport)
+                host.scheduleOfflineReprobe(context, network, netId, resolvedTransport)
+                recordNetworkSafe(context, if (saver) "DNS_PROBE_BLOCKED_BY_DATA_SAVER" else "DNS_PROBE_RESTRICTED",
+                    false, "net=$netId, transport=$resolvedTransport, trigger=$triggerReason")
+                if (saver) DataSaverGuard.notifyDataSaverBlocking(context, fellBackToPrivateDns = false)
                 return
+            }
+            if (supportsDiagnostics) {
+                val started = DnsResilienceManager.getElapsedRealtime()
+                val probes = WifiDotDiagnostics.probe(network, targetPolicyHost, families, cellularRound)
+                if (stale()) return
+                val primary = probes[targetPolicyHost]
+                val healthy = primary?.reachable == true && primary.systemDnsResolved
+                recordNetworkSafe(context, "DNS_${resolvedTransport}_DOT_CHECK", healthy,
+                    "net=$netId, transport=$resolvedTransport, completed=${probes.size}, " +
+                        "attempt=${DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[netId] ?: 0}, " +
+                        "primary=${primary?.reachable}, system=${primary?.systemDnsResolved}, " +
+                        "durationMs=${DnsResilienceManager.getElapsedRealtime() - started}, " +
+                        "mixedDenied=${tls443ProbeResult.anyPermissionDenied}, err=${tls443ProbeResult.failureSummary}")
+                if (DnsResilienceNetworkRouter.isBlocked(netId)) {
+                    WifiRecoveryNotice.show(network, WifiRecoveryNotice.Issue.RESTRICTED, resolvedTransport)
+                    host.scheduleOfflineReprobe(context, network, netId, resolvedTransport)
+                    return
+                }
+                if (!healthy && primary != null) {
+                    val stage = tryStageAAlternateDot(context, cm, network, netId, resolvedTransport,
+                        targetPolicyHost, triggerReason, families, entryEpoch, host, probes)
+                    if (stage.handled) return
+                    if (stale()) {
+                        // A late validation or priority change must not orphan the applied override.
+                        if (stage.attemptedLevel2Override && !isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) {
+                            host.scheduleSameNetworkPrimaryRecovery(context, network, netId, targetPolicyHost, triggerReason)
+                        }
+                        return
+                    }
+                    if (stage.attemptedLevel2Override) {
+                        host.rollbackToPrimarySync(context, netId, resolvedTransport, "${resolvedTransport.lowercase()}_alternate_unvalidated")
+                        host.scheduleOfflineReprobe(context, network, netId, resolvedTransport)
+                        WifiRecoveryNotice.show(network, WifiRecoveryNotice.Issue.UNCERTAIN, resolvedTransport)
+                        return
+                    }
+                }
+                if ((DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[netId] ?: 0) > 0) {
+                    WifiRecoveryNotice.show(network, WifiRecoveryNotice.Issue.UNCERTAIN, resolvedTransport)
+                }
+                if (healthy || primary == null) {
+                    host.scheduleOfflineReprobe(context, network, netId, resolvedTransport)
+                    return
+                }
             }
             handleOfflineNetwork(
                 context = context,
@@ -282,7 +336,8 @@ internal object DnsResilienceEvaluationRunner {
         triggerReason: String,
         families: LinkIpFamilies,
         entryEpoch: Long,
-        host: HostCallbacks
+        host: HostCallbacks,
+        checked: Map<String, DnsResilienceProbeClient.DotProbeResult>? = null
     ): StageAResult {
         var totalProbeElapsedMs = 0L
         var attemptedLevel2Override = false
@@ -298,7 +353,8 @@ internal object DnsResilienceEvaluationRunner {
                 break
             }
             val probeStartMs = DnsResilienceManager.getElapsedRealtime()
-            val candidateProbe = DnsResilienceProbeClient.probeDotHostDetailed(
+            val candidateProbe = if (checked != null) checked[candidate] ?: continue
+            else DnsResilienceProbeClient.probeDotHostDetailed(
                 network = network,
                 host = candidate,
                 families = families,
@@ -309,6 +365,12 @@ internal object DnsResilienceEvaluationRunner {
                 if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) {
                     return StageAResult(handled = true, attemptedLevel2Override = attemptedLevel2Override)
                 }
+                if (resolvedTransport == "CELLULAR" && !cellularAlternativeAllowed(context, targetPolicyHost, host)) break
+                if ((checked != null || resolvedTransport == "CELLULAR") &&
+                    (protectionBusy(context) || DnsResilienceNetworkRouter.isBlocked(netId) ||
+                        !DnsResilienceManager.isTargetNetworkPrimaryOrSolePhysical(context, network) ||
+                        (!triggerReason.startsWith("dpm_host_not_serving:") &&
+                            DnsResilienceManager.isNetworkValidated(cm, network)))) break
                 Timber.tag(TAG).i("Alternate Family DoT $candidate works on $resolvedTransport $netId; activating Level 2")
                 host.activateLevel2(context, candidate, netId, resolvedTransport)
                 attemptedLevel2Override = true
@@ -347,13 +409,15 @@ internal object DnsResilienceEvaluationRunner {
                         isSuccess = true,
                         details = "net=$netId, transport=$resolvedTransport, primary=$targetPolicyHost, fallback=$candidate"
                     )
+                    WifiRecoveryNotice.clear(netId)
                     host.scheduleSameNetworkPrimaryRecovery(context, network, netId, targetPolicyHost, triggerReason)
                     return StageAResult(handled = true, attemptedLevel2Override = attemptedLevel2Override)
                 }
                 Timber.tag(TAG).w("$resolvedTransport $netId unvalidated after 6s under alternate DoT $candidate; trying next candidate")
             }
         }
-        if (attemptedLevel2Override) {
+        // The diagnostic-only path owns its rollback. Keep persisted and actual DNS aligned until then.
+        if (attemptedLevel2Override && checked == null) {
             host.clearLevel2StateWithoutDpm(context)
         }
         return StageAResult(handled = false, attemptedLevel2Override = attemptedLevel2Override)
@@ -463,13 +527,16 @@ internal object DnsResilienceEvaluationRunner {
             return
         }
 
+        if (resolvedTransport == "CELLULAR" && (protectionBusy(context) ||
+                DnsResilienceNetworkRouter.isBlocked(netId) ||
+                !DnsResilienceManager.isTargetNetworkPrimaryOrSolePhysical(context, network) ||
+                isAbortedByStateOrDisconnect(host, entryEpoch, cm, network))) {
+            if (attemptedLevel2Override && !ProtectionTransitionGuard.isTeardownInProgress) {
+                host.applyDnsShieldSafely(context)
+            }
+            return
+        }
         host.activateLevel3(context, netId, resolvedTransport, resolvedTriggerClass)
-        recordNetworkSafe(
-            context = context,
-            action = "DNS_FAILOVER_LOCAL_VPN_DOH",
-            isSuccess = true,
-            details = "net=$netId, transport=$resolvedTransport, triggerClass=$resolvedTriggerClass, reason=$triggerReason, dohPort=443"
-        )
 
         val result = DnsResilienceManager.level3ActivationOverride?.invoke(context, targetPolicyHost)
             ?: ProtectionTransitionGuard.runInternalTransition {
@@ -491,10 +558,18 @@ internal object DnsResilienceEvaluationRunner {
 
         if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) return
 
+        recordNetworkSafe(
+            context = context,
+            action = "DNS_FAILOVER_LOCAL_VPN_DOH",
+            isSuccess = result,
+            details = "net=$netId, transport=$resolvedTransport, triggerClass=$resolvedTriggerClass, " +
+                "reason=$triggerReason, dohPort=443, applied=$result, validated=${DnsResilienceManager.isNetworkValidated(cm, network)}"
+        )
         if (!result) {
             Timber.tag(TAG).e("Level 3 VPN activation failed; rolling back to PRIMARY_STRICT_DOT")
             host.rollbackToPrimarySync(context, netId, resolvedTransport, "level3_activation_failed")
         } else {
+            WifiRecoveryNotice.clear(netId)
             Timber.tag(TAG).i("Level 3 Local VPN DNS + DoH 443 activated for $resolvedTransport $netId")
             if (resolvedTriggerClass != DnsResilienceManager.FailoverTriggerClass.OS_DOT_VALIDATION_QUIRK) {
                 host.scheduleSameNetworkPrimaryRecovery(context, network, netId, targetPolicyHost, triggerReason)
@@ -515,6 +590,24 @@ internal object DnsResilienceEvaluationRunner {
         } == true
     }
 
+    private fun cellularAlternativeAllowed(context: Context, primary: String, host: HostCallbacks): Boolean {
+        if (DnsResilienceProbeClient.ALTERNATE_FAMILY_PRESETS.none { it.equals(primary, true) }) return false
+        return host.allowsStandaloneDns(context) && resolvePolicyHost(context).equals(primary, true)
+    }
+
+    private fun protectionBusy(context: Context): Boolean = try {
+        DnsResilienceManager.curfewOrVpnActiveChecker?.invoke(context) ?: (
+            CurfewEnforcer.isEffectiveBlockActive(context) ||
+                CurfewBlackholeVpnService.isBlackoutActive(context) ||
+                CurfewBlackholeVpnService.isTunnelHealthy(CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY)
+            )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Timber.tag(TAG).w(e, "Failed checking Curfew/VPN pre-condition in resilience evaluation")
+        true
+    }
+
     private fun handleOfflineNetwork(
         context: Context,
         network: Network,
@@ -527,7 +620,8 @@ internal object DnsResilienceEvaluationRunner {
         failureSummary: String?,
         host: HostCallbacks
     ) {
-        Timber.tag(TAG).w("Network $netId ($resolvedTransport) has NO physical internet. Preserving PRIMARY_STRICT_DOT. err=${failureSummary ?: "none"}")
+        Timber.tag(TAG).w("Network $netId ($resolvedTransport) reachability uncertain. Preserving PRIMARY_STRICT_DOT.")
+        host.scheduleOfflineReprobe(context, network, netId, resolvedTransport)
         recordNetworkSafe(
             context = context,
             action = "DNS_RESILIENCE_PROBE",
@@ -538,7 +632,6 @@ internal object DnsResilienceEvaluationRunner {
         if (isDo && !DnsResilienceManager.isLocalVpnDohResilienceActiveForBlocked853()) {
             CurfewVpnDnsBridge.preArmStandaloneDotFailClosed(context, targetPolicyHost)
         }
-        host.scheduleOfflineReprobe(context, network, netId, resolvedTransport)
     }
 
     private fun recordProbeTelemetry(

@@ -278,6 +278,62 @@ internal object AlwaysOnVpnPolicyBridge {
         return ShieldResult(shieldId, false, context.getString(R.string.card_dns_inactive), CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_ERROR_FAILURE_SETTING)
     }
 
+    internal fun releaseLocalDnsAfterStrictReady(
+        stillRequired: () -> Boolean,
+        prepare: () -> Boolean,
+        strictReady: () -> Boolean,
+        clearOwnAlwaysOn: () -> Boolean,
+        release: () -> Boolean,
+        onVerificationFailedAfterRelease: () -> Unit = {}
+    ): Boolean {
+        if (!stillRequired() || !prepare() || !stillRequired() || !strictReady()) return false
+        if (!clearOwnAlwaysOn() || !stillRequired() || !strictReady()) return false
+        if (!release()) return false
+        if (stillRequired() && strictReady()) return true
+        onVerificationFailedAfterRelease()
+        return false
+    }
+
+    private fun handOverLocalDns(context: Context): Boolean {
+        val target = DnsShield.getEffectiveDnsHost(context)
+        if (target.isBlank()) return false
+        fun strictReady() =
+            PrivateDnsSettingsBridge.readGlobalSetting(context, "private_dns_mode") == "hostname" &&
+                PrivateDnsSettingsBridge.readGlobalSetting(context, "private_dns_specifier")
+                    ?.equals(target, ignoreCase = true) == true
+        val released = releaseLocalDnsAfterStrictReady(
+            stillRequired = {
+                !ProtectionTransitionGuard.isTeardownInProgress &&
+                    !DnsResilienceManager.isLocalVpnDohResilienceActiveForBlocked853() &&
+                    CurfewBlackholeVpnService.evaluateRequiredMode(
+                        context, CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY
+                    ) == CurfewBlackholeVpnService.VpnMode.IDLE &&
+                    DnsShield.getEffectiveDnsHost(context).equals(target, ignoreCase = true)
+            },
+            prepare = {
+                StandaloneDotEnforcer.preArmStandaloneDotFailClosed(context, target) ||
+                    restoreDnsShieldOnCurfewRelease(context)
+            },
+            strictReady = ::strictReady,
+            clearOwnAlwaysOn = {
+                val current = SafeDpmGateway.getAlwaysOnVpnPackageBlocking(context, recordSuccess = false)
+                current.isSuccess && (current.getOrNull() != context.packageName ||
+                    SafeDpmGateway.setAlwaysOnVpnPackageBlocking(context, null, false).isSuccess)
+            },
+            release = { CurfewBlackholeVpnService.forceReleaseVpnAndAwait(context, 2000L) },
+            onVerificationFailedAfterRelease = {
+                if (!ProtectionTransitionGuard.isTeardownInProgress) {
+                    CurfewConfig.setDnsRestorePending(context, true)
+                    com.drmohammed.antiporn.watchdog.ProtectionWatchdogRuntime.scheduleCheck()
+                }
+            }
+        )
+        if (!released) return false
+        val restored = restoreDnsShieldOnCurfewRelease(context) && strictReady()
+        if (!restored) CurfewConfig.setDnsRestorePending(context, true)
+        return restored
+    }
+
     fun reconcileNonBlackholeVpnAndDns(
         context: Context,
         requiredMode: CurfewBlackholeVpnService.VpnMode,
@@ -285,6 +341,8 @@ internal object AlwaysOnVpnPolicyBridge {
         isLockdown: Boolean
     ): Boolean {
         return try {
+            if (requiredMode == CurfewBlackholeVpnService.VpnMode.CURFEW_BLACKHOLE ||
+                ProtectionTransitionGuard.isTeardownInProgress) return false
             var allOk = true
             lastAppliedBypassedPackages = null
             if (requiredMode == CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY) {
@@ -311,6 +369,11 @@ internal object AlwaysOnVpnPolicyBridge {
                         }
                     }
                 }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                CurfewBlackholeVpnService.currentMode == CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY &&
+                CurfewBlackholeVpnService.isServiceOrTunnelActive() && SafeDpmGateway.isDeviceOwner(context)
+            ) {
+                return handOverLocalDns(context)
             } else {
                 if (alwaysOnPkg == context.packageName || (alwaysOnPkg == null && isLockdown)) {
                     val vpnRes = SafeDpmGateway.setAlwaysOnVpnPackageBlocking(context, null, false)
@@ -324,7 +387,7 @@ internal object AlwaysOnVpnPolicyBridge {
                 }
                 var vpnWasTornDown = false
                 if (CurfewBlackholeVpnService.isServiceOrTunnelActive()) {
-                    CurfewBlackholeVpnService.forceReleaseVpnAndAwait(context, 2000L)
+                    if (!CurfewBlackholeVpnService.forceReleaseVpnAndAwait(context, 2000L)) return false
                     vpnWasTornDown = true
                 }
                 if (vpnWasTornDown || !DnsShieldPolicyEvaluator.isStandaloneDnsShieldActive(context)) {

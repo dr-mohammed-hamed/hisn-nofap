@@ -91,6 +91,9 @@ object DnsResilienceManager {
 
     private val stateLock = Any()
     private val stateEpoch = AtomicLong(0L)
+    private var cellularHandoff: Job? = null
+    @Volatile private var interruptedRestore = false
+    private var lastRestoreRetryMs = -PROBE_COOLDOWN_MS
 
     @Volatile private var activeMode: DnsResilienceMode = DnsResilienceMode.PRIMARY_STRICT_DOT
     @Volatile private var overrideDotHost: String? = null
@@ -269,6 +272,7 @@ object DnsResilienceManager {
                     protectedNetworkId = loaded.protectedNetworkId
                     protectedTransport = loaded.protectedTransport
                     failoverTriggerClass = loaded.triggerClass
+                    interruptedRestore = loaded.isRestoringPrimary
                 }
                 isHydrated = true
             }
@@ -281,9 +285,16 @@ object DnsResilienceManager {
         evaluationMutex.withLock {
             val current = getRuntimeSnapshot()
             if (current.mode == DnsResilienceMode.PRIMARY_STRICT_DOT) return@withLock
+            if (interruptedRestore) {
+                val reason = "startup_pending_restore"
+                if (beginRestorePrimaryTransition(context, reason)) {
+                    restorePrimaryStrictDotLockedAsyncBody(context, reason, stateEpoch.get())
+                }
+                return@withLock
+            }
             DnsResilienceStore.reconcileStartup(context, current) { reason ->
                 if (beginRestorePrimaryTransition(context, reason)) {
-                    restorePrimaryStrictDotLockedAsyncBody(context, reason)
+                    restorePrimaryStrictDotLockedAsyncBody(context, reason, stateEpoch.get())
                 }
             }
         }
@@ -303,6 +314,10 @@ object DnsResilienceManager {
             lastProbeElapsedMs = -PROBE_COOLDOWN_MS
             lastProbedNetworkId = null
             networkRouter.cancelAll()
+            cellularHandoff?.cancel()
+            cellularHandoff = null
+            interruptedRestore = false
+            lastRestoreRetryMs = -PROBE_COOLDOWN_MS
             curfewOrVpnActiveChecker = null
             isWifiValidatedChecker = null
             isWifiCaptivePortalChecker = null
@@ -463,14 +478,22 @@ object DnsResilienceManager {
         if (beginRestorePrimaryTransition(context, "external_vpn_coexistence_revoked")) {
             synchronized(stateLock) {
                 isRestoringPrimary = false
+                DnsResilienceStore.clearPersistedState(context)
             }
         }
     }
 
+    internal fun remainingCooldownMs(netId: String): Long = synchronized(stateLock) {
+        if (lastProbedNetworkId != netId && protectedNetworkId != netId) return@synchronized 0L
+        (PROBE_COOLDOWN_MS - (getElapsedRealtime() - lastProbeElapsedMs)).coerceIn(0L, PROBE_COOLDOWN_MS)
+    }
+
     fun evaluateNetworkUnvalidatedOrDotError(context: Context, network: Network, transport: String, triggerReason: String) {
+        val requestedEpoch = stateEpoch.get()
         resilienceScope.launch {
             try {
                 evaluationMutex.withLock {
+                    if (stateEpoch.get() != requestedEpoch) return@withLock
                     DnsResilienceEvaluationRunner.evaluate(context, network, transport, triggerReason, evalCallbacks)
                 }
             } catch (e: CancellationException) {
@@ -491,10 +514,15 @@ object DnsResilienceManager {
         context: Context,
         network: Network,
         transport: String = "WIFI",
-        triggerReason: String
+        triggerReason: String,
+        standaloneDnsAllowed: Boolean? = null
     ) {
+        val callbacks = if (standaloneDnsAllowed == null) evalCallbacks else
+            object : DnsResilienceEvaluationRunner.HostCallbacks by evalCallbacks {
+                override fun allowsStandaloneDns(context: Context): Boolean = standaloneDnsAllowed
+            }
         evaluationMutex.withLock {
-            DnsResilienceEvaluationRunner.evaluate(context, network, transport, triggerReason, evalCallbacks)
+            DnsResilienceEvaluationRunner.evaluate(context, network, transport, triggerReason, callbacks)
         }
     }
 
@@ -651,6 +679,31 @@ object DnsResilienceManager {
 
     fun onNetworkChanged(context: Context, transitionType: String, network: Network?, transport: String?) {
         ensureHydrated(context)
+        // Android also reports an initial unblocked state. Only a transition should retry a restore.
+        if (transitionType == "net_unblocked" &&
+            (network == null || !DnsResilienceNetworkRouter.updateBlocked(resolveNetworkId(network), false))
+        ) return
+        if (interruptedRestore && activeMode == DnsResilienceMode.PRIMARY_STRICT_DOT &&
+            network != null && transport in SUPPORTED_TRANSPORTS &&
+            (transitionType.startsWith("net_validated") || transitionType.startsWith("net_available") ||
+                transitionType.endsWith("_manual_retry") || transitionType == "net_unblocked")
+        ) {
+            val requestedEpoch = stateEpoch.get()
+            resilienceScope.launch {
+                evaluationMutex.withLock {
+                    if (!isTargetNetworkPrimaryOrSolePhysical(context, network)) return@withLock
+                    synchronized(stateLock) {
+                        val now = getElapsedRealtime()
+                        if (stateEpoch.get() != requestedEpoch || isRestoringPrimary || !interruptedRestore ||
+                            activeMode != DnsResilienceMode.PRIMARY_STRICT_DOT ||
+                            now - lastRestoreRetryMs < PROBE_COOLDOWN_MS) return@withLock
+                        lastRestoreRetryMs = now
+                        isRestoringPrimary = true
+                    }
+                    restorePrimaryStrictDotLockedAsyncBody(context, "retry:$transitionType", requestedEpoch)
+                }
+            }
+        }
         networkRouter.onNetworkChanged(
             context = context,
             transitionType = transitionType,
@@ -660,9 +713,58 @@ object DnsResilienceManager {
                 scheduleCaptivePortalPrimaryRecovery(context, validatedNet, netId)
             },
             restorePrimary = { reason ->
-                restorePrimaryStrictDot(context, reason)
+                if (reason.startsWith("protected_net_lost:CELLULAR:") &&
+                    isLocalVpnFallbackActive() && failoverTriggerClass != FailoverTriggerClass.CAPTIVE_PORTAL
+                ) {
+                    startCellularHandoff(context, reason.substringAfterLast(':'), reason)
+                } else {
+                    restorePrimaryStrictDot(context, reason)
+                }
             }
         )
+    }
+
+    private fun startCellularHandoff(context: Context, oldId: String, reason: String) {
+        synchronized(stateLock) {
+            if (protectedNetworkId != oldId || cellularHandoff?.isActive == true) return
+            val epoch = stateEpoch.incrementAndGet()
+            val started = getElapsedRealtime()
+            fun current() = stateEpoch.get() == epoch && protectedNetworkId == oldId && isLocalVpnFallbackActive()
+            cellularHandoff = resilienceScope.launch {
+                val next = try {
+                    CellularHandoff.awaitReplacement(context, oldId, started, ::current)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Cellular handoff unavailable")
+                    null
+                }
+                evaluationMutex.withLock {
+                    if (!current() || ProtectionTransitionGuard.isTeardownInProgress) return@withLock
+                    val confirmed = next != null && try {
+                        CellularHandoff.eligible(context) && CellularHandoff.candidate(context, oldId) == next &&
+                            CellularHandoff.verified(next) && getElapsedRealtime() - started < CellularHandoff.WINDOW_MS
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) { false }
+                    if (confirmed && next != null) {
+                        val id = resolveNetworkId(next)
+                        synchronized(stateLock) {
+                            if (!current()) return@withLock
+                            stateEpoch.incrementAndGet()
+                            protectedNetworkId = id
+                            cellularHandoff = null
+                            DnsResilienceStore.persistSnapshot(context, getRuntimeSnapshot())
+                        }
+                        DnsResilienceStore.recordNetworkSafe(context, "DNS_CELLULAR_HANDOFF", true, "from=$oldId, to=$id")
+                        scheduleSameNetworkPrimaryRecovery(context, next, id,
+                            DnsResilienceEvaluationRunner.resolvePolicyHost(context), "cellular_handoff")
+                    } else if (current()) {
+                        restorePrimaryStrictDot(context, reason)
+                    }
+                }
+            }
+        }
     }
 
     private fun beginRestorePrimaryTransition(context: Context, reason: String): Boolean {
@@ -670,7 +772,9 @@ object DnsResilienceManager {
         val prevNet: String?
         val prevTransport: String?
         synchronized(stateLock) {
-            if (activeMode == DnsResilienceMode.PRIMARY_STRICT_DOT && !isRestoringPrimary) return false
+            if (activeMode == DnsResilienceMode.PRIMARY_STRICT_DOT || isRestoringPrimary) return false
+            interruptedRestore = false
+            cellularHandoff = null
             stateEpoch.incrementAndGet()
             prevMode = activeMode
             prevNet = protectedNetworkId
@@ -684,29 +788,49 @@ object DnsResilienceManager {
             if (prevNet != null) networkRouter.cancelForNetwork(prevNet)
             DnsResilienceNetworkRouter.cancelRecoveryJobs()
         }
-        DnsResilienceStore.clearPersistedState(context)
-        DnsResilienceStore.recordNetworkSafe(context, "DNS_RESILIENCE_RESTORE", true, "reason=$reason, prevMode=$prevMode, prevNet=$prevNet, prevTransport=$prevTransport")
+        Timber.tag(TAG).i("Starting DNS restore: $reason, prevMode=$prevMode, prevNet=$prevNet, prevTransport=$prevTransport")
         return true
     }
 
     @VisibleForTesting
     internal fun restorePrimaryStrictDot(context: Context, reason: String = "net_lost") {
         if (!beginRestorePrimaryTransition(context, reason)) return
+        val epoch = stateEpoch.get()
         resilienceScope.launch {
             try {
-                evaluationMutex.withLock { restorePrimaryStrictDotLockedAsyncBody(context, reason) }
+                evaluationMutex.withLock { restorePrimaryStrictDotLockedAsyncBody(context, reason, epoch) }
             } catch (e: CancellationException) {
-                synchronized(stateLock) { isRestoringPrimary = false }
                 throw e
             } catch (e: Exception) {
-                synchronized(stateLock) { isRestoringPrimary = false }
                 Timber.tag(TAG).w(e, "Unhandled error restoring PRIMARY_STRICT_DOT ($reason)")
+            } finally {
+                synchronized(stateLock) { if (epoch == stateEpoch.get()) isRestoringPrimary = false }
             }
         }
     }
 
-    private fun restorePrimaryStrictDotLockedAsyncBody(context: Context, reason: String) {
-        DnsResilienceStore.executePrimaryRestore(context, reason) { synchronized(stateLock) { isRestoringPrimary = false } }
+    private fun restorePrimaryStrictDotLockedAsyncBody(context: Context, reason: String, epoch: Long) {
+        if (epoch != stateEpoch.get() || !isRestoringPrimary) return
+        try {
+            synchronized(stateLock) {
+                if (epoch != stateEpoch.get()) return
+                DnsResilienceStore.loadSnapshot(context)?.let { previous ->
+                    DnsResilienceStore.persistSnapshot(context, previous.copy(isRestoringPrimary = true))
+                }
+            }
+            if (epoch != stateEpoch.get() || ProtectionTransitionGuard.isTeardownInProgress) return
+            val result = DnsResilienceStore.executePrimaryRestore(context, reason)
+            synchronized(stateLock) {
+                if (epoch != stateEpoch.get()) return
+                interruptedRestore = result != DnsResilienceStore.RestoreResult.APPLIED
+                if (!interruptedRestore) DnsResilienceStore.clearPersistedState(context)
+            }
+            val ok = result == DnsResilienceStore.RestoreResult.APPLIED
+            DnsResilienceStore.recordNetworkSafe(context, if (ok) "DNS_RESILIENCE_RESTORE" else "DNS_RESTORE_PENDING",
+                ok, "reason=$reason, result=$result")
+        } finally {
+            synchronized(stateLock) { if (epoch == stateEpoch.get()) isRestoringPrimary = false }
+        }
     }
 
     private fun rollbackToPrimarySync(context: Context, netId: String, transport: String, reason: String) {

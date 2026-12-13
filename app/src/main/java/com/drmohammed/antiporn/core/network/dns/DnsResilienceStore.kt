@@ -19,6 +19,12 @@ internal object DnsResilienceStore {
     private const val TAG = "AntiPorn_DnsResStore"
     private const val PREFS_NAME = "antiporn_dns_resilience_prefs"
     private const val KEY_ACTIVE_MODE = "active_mode"
+    private const val KEY_RESTORE_PENDING = "restore_pending"
+    private const val KEY_BOOT = "snapshot_boot"
+
+    private fun boot(context: Context): Int = try {
+        android.provider.Settings.Global.getInt(context.contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+    } catch (_: RuntimeException) { -1 }
     private const val KEY_OVERRIDE_DOT_HOST = "override_dot_host"
     private const val KEY_PROTECTED_NETWORK_ID = "protected_network_id"
     private const val KEY_PROTECTED_TRANSPORT = "protected_transport"
@@ -44,7 +50,7 @@ internal object DnsResilienceStore {
                 protectedNetworkId = loadedNetId,
                 protectedTransport = loadedTransport,
                 triggerClass = parsedTrigger,
-                isRestoringPrimary = false
+                isRestoringPrimary = prefs.getBoolean(KEY_RESTORE_PENDING, false)
             )
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to load persisted DNS resilience snapshot")
@@ -63,6 +69,8 @@ internal object DnsResilienceStore {
                 editor.clear()
             } else {
                 editor.putString(KEY_ACTIVE_MODE, snapshot.mode.name)
+                editor.putBoolean(KEY_RESTORE_PENDING, snapshot.isRestoringPrimary)
+                editor.putInt(KEY_BOOT, boot(context))
                 if (snapshot.overrideDotHost != null) {
                     editor.putString(KEY_OVERRIDE_DOT_HOST, snapshot.overrideDotHost)
                 } else {
@@ -110,9 +118,16 @@ internal object DnsResilienceStore {
     ) {
         val cm = DnsResilienceManager.getConnectivityManager(context)
         val targetId = current.protectedNetworkId
-        val stillExists = targetId != null &&
+        val sameBoot = try {
+            val saved = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getInt(KEY_BOOT, -1)
+            saved >= 0 && saved == boot(context)
+        } catch (_: RuntimeException) { false }
+        val stillExists = sameBoot && targetId != null &&
             DnsResilienceManager.getAllPhysicalNetworks(context, cm).any {
-                DnsResilienceManager.resolveNetworkId(it) == targetId
+                DnsResilienceManager.resolveNetworkId(it) == targetId &&
+                    DnsResilienceManager.resolvePhysicalTransportLabel(context, cm, it) == current.protectedTransport &&
+                    DnsResilienceManager.isTargetNetworkPrimaryOrSolePhysical(context, it)
             }
         if (stillExists) {
             Timber.tag(TAG).i("Startup reconciliation preserved ${current.mode} on net=$targetId")
@@ -129,17 +144,24 @@ internal object DnsResilienceStore {
         }
     }
 
-    fun executePrimaryRestore(context: Context, reason: String, onFinally: () -> Unit) {
+    enum class RestoreResult { APPLIED, PENDING_SYNC, FAILED }
+
+    fun executePrimaryRestore(context: Context, reason: String): RestoreResult {
+        var result = RestoreResult.FAILED
         ProtectionTransitionGuard.runInternalTransition {
             try {
-                CurfewVpnDnsBridge.reconcileNonBlackholeVpnAndDns(context)
-                Timber.tag(TAG).i("Cleanly restored PRIMARY_STRICT_DOT ($reason)")
+                if (CurfewVpnDnsBridge.reconcileNonBlackholeVpnAndDns(context)) {
+                    result = if (com.drmohammed.antiporn.curfew.CurfewConfig.isPendingDpmPrivateDnsSync(context) ||
+                        com.drmohammed.antiporn.curfew.CurfewConfig.isDnsRestorePending(context)
+                    ) RestoreResult.PENDING_SYNC else RestoreResult.APPLIED
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Error restoring PRIMARY_STRICT_DOT ($reason)")
-            } finally {
-                onFinally()
             }
         }
+        return result
     }
 
     fun applyDnsShieldSafely(context: Context, override: ((Context) -> Unit)?): Boolean {

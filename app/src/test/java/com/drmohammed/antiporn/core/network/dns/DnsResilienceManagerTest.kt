@@ -57,6 +57,7 @@ class DnsResilienceManagerTest {
 
     @After
     fun tearDown() {
+        DnsResilienceEvaluationRunner.tls443DetailedProbeOverride = null
         DnsResilienceManager.resetStateSync()
         com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.resetForTest()
     }
@@ -631,6 +632,7 @@ class DnsResilienceManagerTest {
         DnsResilienceManager.internetProbeOverride = { false }
 
         var level3Called = false
+        DnsResilienceManager.dotProbeOverride = { _, _ -> false }
         DnsResilienceManager.level3ActivationOverride = { _, _ ->
             level3Called = true
             true
@@ -1237,7 +1239,7 @@ class DnsResilienceManagerTest {
     }
 
     @Test
-    fun testOfflineReprobeAttempts_boundedToMax2AndClearedOnLifecycleEvents() = kotlinx.coroutines.runBlocking {
+    fun testOfflineReprobeAttempts_boundedToMax3AndClearedOnLifecycleEvents() = kotlinx.coroutines.runBlocking {
         val cellNet = createMockNetwork(602)
         val cellId = DnsResilienceManager.resolveNetworkId(cellNet)
         DnsResilienceManager.resetStateSync()
@@ -1250,6 +1252,7 @@ class DnsResilienceManagerTest {
         DnsResilienceManager.delayOverride = { }
 
         // First offline evaluation schedules attempt #1
+        DnsResilienceManager.dotProbeOverride = { _, _ -> false }
         DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(
             fakeContext,
             cellNet,
@@ -1258,7 +1261,7 @@ class DnsResilienceManagerTest {
         )
         assertEquals(1, DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[cellId])
 
-        // Verify router bounds attempts to OFFLINE_REPROBE_DELAYS_MS.size (max 2)
+        // Cellular adds a final retry at 120 seconds.
         val router = DnsResilienceNetworkRouter(
             scope = this,
             cooldownMs = 15_000L,
@@ -1267,9 +1270,11 @@ class DnsResilienceManagerTest {
         router.scheduleOfflineReprobe(fakeContext, cellNet, cellId, "CELLULAR")
         assertEquals(2, DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[cellId])
         router.scheduleOfflineReprobe(fakeContext, cellNet, cellId, "CELLULAR")
+        assertEquals(3, DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[cellId])
+        router.scheduleOfflineReprobe(fakeContext, cellNet, cellId, "CELLULAR")
         assertEquals(
-            "Offline reprobe attempts must be bounded to max 2",
-            2,
+            "Offline reprobe attempts must be bounded to max 3",
+            3,
             DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[cellId]
         )
 
@@ -1370,7 +1375,7 @@ class DnsResilienceManagerTest {
     }
 
     @Test
-    fun testProbeBlockedByDataSaverEaccesDoesNotTriggerOfflineOrFallback() = kotlinx.coroutines.runBlocking {
+    fun permissionDeniedWithoutMeteringEvidenceStaysNeutralAndRetries() = kotlinx.coroutines.runBlocking {
         val wifiNet = createMockNetwork(604)
         var level3Activated = false
         var dotProbed = false
@@ -1382,11 +1387,10 @@ class DnsResilienceManagerTest {
                 android.net.ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
             }
             DnsResilienceEvaluationRunner.tls443DetailedProbeOverride = {
-                DnsResilienceProbeClient.Tls443ProbeResult(
-                    reachable = false,
-                    failureSummary = "1.1.1.3:SocketException(Binding socket to network 100 failed: EACCES)"
-                )
+                val error = java.net.SocketException("Binding socket to network 100 failed: EACCES")
+                ProbeFailureClassifier.aggregate(listOf("1.1.1.3" to ProbeFailureClassifier.classify(error)))
             }
+            DnsResilienceManager.delayOverride = {}
             DnsResilienceManager.policyHostProvider = { "family.cloudflare-dns.com" }
             DnsResilienceManager.curfewOrVpnActiveChecker = { false }
             DnsResilienceManager.physicalTransportProvider = { _, _ -> "WIFI" }
@@ -1411,10 +1415,263 @@ class DnsResilienceManagerTest {
 
             assertFalse("DoT probe must not run when TLS 443 failed due to Data Saver EACCES", dotProbed)
             assertFalse("Level 3 fallback must not activate on Data Saver EACCES", level3Activated)
+            assertEquals(WifiRecoveryNotice.Issue.RESTRICTED, WifiRecoveryNotice.state.value)
+            assertEquals(1, DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[DnsResilienceManager.resolveNetworkId(wifiNet)])
             assertEquals(DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT, DnsResilienceManager.getActiveMode())
         } finally {
             DnsResilienceEvaluationRunner.tls443DetailedProbeOverride = null
             com.drmohammed.antiporn.core.network.DataSaverGuard.resetForTesting()
         }
+    }
+
+    private fun report72Network(): Network {
+        val wifi = createMockNetwork(101)
+        DnsResilienceManager.resetStateSync()
+        DnsResilienceManager.curfewOrVpnActiveChecker = { false }
+        DnsResilienceManager.isNetworkValidatedChecker = { false }
+        DnsResilienceManager.isDeviceOwnerChecker = { false }
+        DnsResilienceManager.policyHostProvider = { "family.cloudflare-dns.com" }
+        DnsResilienceManager.physicalTransportProvider = { _, _ -> "WIFI" }
+        DnsResilienceManager.activeNetworkProvider = { wifi }
+        DnsResilienceManager.allPhysicalNetworksProvider = { listOf(wifi) }
+        DnsResilienceManager.delayOverride = {}
+        DnsResilienceManager.level3ActivationOverride = { _, _ -> error("Unexpected VPN") }
+        DnsResilienceEvaluationRunner.tls443DetailedProbeOverride = {
+            ProbeFailureClassifier.aggregate(listOf("1.1.1.3", "94.140.14.15", "76.76.2.11", "8.8.8.8").map {
+                it to ProbeFailureClassifier.classify(java.net.ConnectException("failed to connect to /$it (port 443)"))
+            })
+        }
+        return wifi
+    }
+
+    @Test
+    fun pendingRestorePreservesLastProtectedHostUntilCommit() {
+        val ctx = createPrefsContext()
+        val previous = DnsResilienceManager.ResilienceRuntimeSnapshot(
+            DnsResilienceManager.DnsResilienceMode.FALLBACK_STRICT_DOT,
+            "family.adguard-dns.com", "195", "CELLULAR",
+            DnsResilienceManager.FailoverTriggerClass.PORT_853_BLOCKED, true
+        )
+        DnsResilienceStore.persistSnapshot(ctx, previous)
+        assertEquals(previous, DnsResilienceStore.loadSnapshot(ctx))
+        DnsResilienceStore.clearPersistedState(ctx)
+        assertEquals(DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT, DnsResilienceStore.loadSnapshot(ctx)?.mode)
+        assertEquals(false, DnsResilienceStore.loadSnapshot(ctx)?.isRestoringPrimary)
+    }
+
+    @Test
+    fun consentAfterManualRetryStillActivatesVpnAndClearsNoticeWithAutomaticBudgetExhausted() = kotlinx.coroutines.runBlocking {
+        val cell = createMockNetwork(195)
+        DnsResilienceManager.resetStateSync()
+        DnsResilienceManager.curfewOrVpnActiveChecker = { false }
+        DnsResilienceManager.physicalTransportProvider = { _, _ -> "CELLULAR" }
+        DnsResilienceManager.activeNetworkProvider = { cell }
+        DnsResilienceManager.allPhysicalNetworksProvider = { listOf(cell) }
+        DnsResilienceManager.isNetworkValidatedChecker = { false }
+        DnsResilienceManager.policyHostProvider = { "family.cloudflare-dns.com" }
+        DnsResilienceManager.delayOverride = {}
+        DnsResilienceManager.localVpnFallbackEnabledChecker = { true }
+        DnsResilienceManager.isDeviceOwnerChecker = { true }
+        DnsResilienceManager.binaryFilterInitOverride = { true }
+        DnsResilienceManager.level3ActivationOverride = { _, _ -> true }
+        DnsResilienceManager.internetProbeOverride = { true }
+        DnsResilienceManager.dotProbeOverride = { _, _ -> false }
+        val now = DnsResilienceManager.getElapsedRealtime()
+        listOf("191", "194", "195", "195").forEach {
+            DnsResilienceNetworkRouter.cellularBudget.claim(it, now, manual = false)
+        }
+        val id = DnsResilienceManager.resolveNetworkId(cell)
+        assertTrue(DnsResilienceNetworkRouter.cellularBudget.claim(id, now, manual = true) != null)
+        WifiRecoveryNotice.show(cell, WifiRecoveryNotice.Issue.RESTRICTED, "CELLULAR")
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(
+            createPrefsContext(), cell, "CELLULAR", "manual_fallback_consent_approved"
+        )
+        assertTrue(DnsResilienceManager.isLocalVpnFallbackActive())
+        assertNull(WifiRecoveryNotice.incident.value)
+    }
+
+    @Test
+    fun report24Cell203FailedTlsChecksDoNotActivateVpnOrChangeHealthyDot() = kotlinx.coroutines.runBlocking {
+        val cell = createMockNetwork(203)
+        DnsResilienceManager.resetStateSync()
+        DnsResilienceManager.curfewOrVpnActiveChecker = { false }
+        DnsResilienceManager.isNetworkValidatedChecker = { false }
+        DnsResilienceManager.physicalTransportProvider = { _, _ -> "CELLULAR" }
+        DnsResilienceManager.activeNetworkProvider = { cell }
+        DnsResilienceManager.allPhysicalNetworksProvider = { listOf(cell) }
+        DnsResilienceManager.policyHostProvider = { "family.cloudflare-dns.com" }
+        DnsResilienceManager.delayOverride = {}
+        DnsResilienceManager.level3ActivationOverride = { _, _ -> error("Unexpected VPN") }
+        DnsResilienceManager.applyDnsShieldOverride = { error("Unexpected write") }
+        DnsResilienceEvaluationRunner.tls443DetailedProbeOverride = {
+            ProbeFailureClassifier.aggregate(List(4) { "test-$it" to ProbeFailure.TLS })
+        }
+        val checks = java.util.concurrent.CopyOnWriteArrayList<String>()
+        DnsResilienceManager.dotProbeOverride = { _, host -> checks.add(host); true }
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(fakeContext, cell, "CELLULAR", "cellular_unvalidated_timeout_10s")
+        assertEquals(listOf("family.cloudflare-dns.com"), checks)
+        assertEquals(1, DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[DnsResilienceManager.resolveNetworkId(cell)])
+    }
+
+    @Test
+    fun cellularDiagnosticsRotateTwoAlternatesAndAvoidCustomHostSubstitution() {
+        val cell = createMockNetwork(203)
+        val primary = "family.cloudflare-dns.com"
+        val families = LinkIpFamilies(hasIpv4 = true, hasIpv6 = false)
+        DnsResilienceManager.dotProbeOverride = { _, _ -> false }
+        val first = WifiDotDiagnostics.probe(cell, primary, families, 0).keys.toList()
+        val next = WifiDotDiagnostics.probe(cell, primary, families, 1).keys.toList()
+        assertEquals(primary, first.first())
+        assertEquals(primary, next.first())
+        assertEquals(3, first.size)
+        assertEquals(3, next.size)
+        assertTrue(first[1] != next[1])
+        val custom = "custom.example.com"
+        assertEquals(listOf(custom), WifiDotDiagnostics.probe(cell, custom, families, 2).keys.toList())
+    }
+
+    @Test
+    fun report24BudgetSurvivesCellularNetworkChangesAndAllowsManualRetry() {
+        val policy = CellularRecoveryPolicy()
+        for ((index, id) in listOf("195", "195", "199", "203").withIndex()) {
+            assertTrue(policy.claim(id, index * 30_000L, manual = false) != null)
+        }
+        assertNull(policy.claim("204", 120_000L, manual = false))
+        assertTrue(policy.claim("204", 120_000L, manual = true) != null)
+        assertNull(policy.claim("204", 121_000L, manual = true))
+        assertNull(policy.claim("205", 299_999L, manual = false))
+        assertTrue(policy.claim("205", 300_000L, manual = false) != null)
+    }
+
+    @Test
+    fun wifi443FailureWithWorkingPrimaryLeavesSettingsUntouched() = kotlinx.coroutines.runBlocking {
+        val wifi = report72Network()
+        DnsResilienceManager.dotProbeOverride = { _, _ -> true }
+        DnsResilienceManager.applyDnsShieldOverride = { error("Unexpected write") }
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(fakeContext, wifi, "WIFI", "wifi_unvalidated_timeout_10s")
+        assertEquals(1, DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[DnsResilienceManager.resolveNetworkId(wifi)])
+        assertNull(WifiRecoveryNotice.state.value)
+    }
+
+    @Test
+    fun wifi443FailureCanRecoverViaValidatedFamilyDot() = kotlinx.coroutines.runBlocking {
+        val wifi = report72Network()
+        var writes = 0
+        DnsResilienceManager.dotProbeOverride = { _, host -> host != "family.cloudflare-dns.com" }
+        DnsResilienceManager.applyDnsShieldOverride = { writes++ }
+        DnsResilienceManager.isNetworkValidatedChecker = { writes > 0 }
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(createPrefsContext(), wifi, "WIFI", "wifi_unvalidated_timeout_10s")
+        assertEquals(1, writes)
+        assertEquals(DnsResilienceManager.DnsResilienceMode.FALLBACK_STRICT_DOT, DnsResilienceManager.getActiveMode())
+        assertNull(WifiRecoveryNotice.state.value)
+    }
+
+    @Test
+    fun wifiRecoveryDropsResultsWhenCurfewStartsDuringProbe() = kotlinx.coroutines.runBlocking {
+        val wifi = report72Network()
+        val blocked = java.util.concurrent.atomic.AtomicBoolean()
+        DnsResilienceManager.curfewOrVpnActiveChecker = { blocked.get() }
+        DnsResilienceManager.dotProbeOverride = { _, host ->
+            blocked.set(true)
+            host != "family.cloudflare-dns.com"
+        }
+        DnsResilienceManager.applyDnsShieldOverride = { error("Stale write") }
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(fakeContext, wifi, "WIFI", "wifi_unvalidated_timeout_10s")
+        assertTrue(blocked.get())
+        assertTrue(DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet.isEmpty())
+        assertNull(WifiRecoveryNotice.state.value)
+    }
+
+    @Test
+    fun wifiLateValidationKeepsAppliedAlternateTracked() = kotlinx.coroutines.runBlocking {
+        val wifi = report72Network()
+        var applied = false
+        var checksAfterApply = 0
+        DnsResilienceManager.dotProbeOverride = { _, host -> host == "family-filter-dns.cleanbrowsing.org" }
+        DnsResilienceManager.applyDnsShieldOverride = { applied = true }
+        // The final Stage A check fails, then validation arrives just before rollback.
+        DnsResilienceManager.isNetworkValidatedChecker = { applied && ++checksAfterApply >= 2 }
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(createPrefsContext(), wifi, "WIFI", "wifi_unvalidated_timeout_10s")
+        assertTrue(checksAfterApply >= 2)
+        assertEquals("family-filter-dns.cleanbrowsing.org", DnsResilienceManager.getRuntimeSnapshot().overrideDotHost)
+        assertTrue(DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet.isEmpty())
+    }
+
+    @Test
+    fun wifiUnvalidatedAlternateRestoresPrimaryAndSchedulesReprobe() = kotlinx.coroutines.runBlocking {
+        val wifi = report72Network()
+        val writes = mutableListOf<DnsResilienceManager.DnsResilienceMode>()
+        DnsResilienceManager.dotProbeOverride = { _, host -> host == "family-filter-dns.cleanbrowsing.org" }
+        DnsResilienceManager.applyDnsShieldOverride = { writes.add(DnsResilienceManager.getActiveMode()) }
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(createPrefsContext(), wifi, "WIFI", "wifi_unvalidated_timeout_10s")
+        assertEquals(listOf(DnsResilienceManager.DnsResilienceMode.FALLBACK_STRICT_DOT,
+            DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT), writes)
+        assertEquals(1, DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[DnsResilienceManager.resolveNetworkId(wifi)])
+    }
+
+    @Test
+    fun cellularBlockedDuringAlternateValidationReappliesPrimary() = kotlinx.coroutines.runBlocking {
+        val cell = createMockNetwork(199)
+        val context = createPrefsContext()
+        DnsResilienceManager.resetStateSync()
+        DnsResilienceManager.curfewOrVpnActiveChecker = { false }
+        DnsResilienceManager.physicalTransportProvider = { _, _ -> "CELLULAR" }
+        DnsResilienceManager.activeNetworkProvider = { cell }
+        DnsResilienceManager.allPhysicalNetworksProvider = { listOf(cell) }
+        DnsResilienceManager.isNetworkValidatedChecker = { false }
+        DnsResilienceManager.localVpnFallbackEnabledChecker = { true }
+        DnsResilienceManager.isDeviceOwnerChecker = { true }
+        DnsResilienceManager.binaryFilterInitOverride = { true }
+        DnsResilienceManager.policyHostProvider = { "family.cloudflare-dns.com" }
+        DnsResilienceManager.internetProbeOverride = { true }
+        DnsResilienceManager.dotProbeOverride = { _, host -> host != "family.cloudflare-dns.com" }
+        DnsResilienceManager.level3ActivationOverride = { _, _ -> error("Blocked network") }
+        val writes = mutableListOf<DnsResilienceManager.DnsResilienceMode>()
+        DnsResilienceManager.applyDnsShieldOverride = { writes.add(DnsResilienceManager.getActiveMode()) }
+        DnsResilienceManager.delayOverride = {
+            DnsResilienceManager.onNetworkChanged(context, "net_blocked", cell, "CELLULAR")
+        }
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(
+            context, cell, "CELLULAR", "cellular_manual_retry", standaloneDnsAllowed = true
+        )
+        assertEquals(listOf(DnsResilienceManager.DnsResilienceMode.FALLBACK_STRICT_DOT,
+            DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT), writes)
+    }
+
+    @Test
+    fun validatedWifiDismissesNoticeForStillConnectedCellularNetwork() {
+        val cell = createMockNetwork(195)
+        val wifi = createMockNetwork(201)
+        DnsResilienceManager.physicalTransportProvider = { _, net -> if (net === wifi) "WIFI" else "CELLULAR" }
+        DnsResilienceManager.allPhysicalNetworksProvider = { listOf(cell, wifi) }
+        DnsResilienceManager.activeNetworkProvider = { wifi }
+        DnsResilienceManager.isNetworkValidatedChecker = { it === wifi }
+        WifiRecoveryNotice.show(cell, WifiRecoveryNotice.Issue.UNCERTAIN, "CELLULAR")
+        DnsResilienceManager.onNetworkChanged(fakeContext, "net_validated:WIFI", wifi, "WIFI")
+        assertNull(WifiRecoveryNotice.incident.value)
+    }
+
+    @Test
+    fun cellularConsentAndManualRetriesAreThrottledIndependently() {
+        val policy = CellularRecoveryPolicy()
+        assertEquals(0, policy.claim("195", 0L, manual = true))
+        assertEquals(1, policy.claim("195", 1L, manual = false, consentApproved = true))
+        assertNull(policy.claim("195", 2L, manual = false, consentApproved = true))
+        assertNull(policy.claim("195", 3L, manual = true))
+        assertEquals(2, policy.claim("195", 15_001L, manual = false, consentApproved = true))
+    }
+
+    @Test
+    fun wifiUnknownFailureShowsNoticeAfterRetryAndClearsOnValidation() = kotlinx.coroutines.runBlocking {
+        val wifi = report72Network()
+        val id = DnsResilienceManager.resolveNetworkId(wifi)
+        DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[id] = 1
+        DnsResilienceManager.dotProbeOverride = { _, _ -> false }
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(fakeContext, wifi, "WIFI", "wifi_offline_reprobe_1")
+        assertEquals(WifiRecoveryNotice.Issue.UNCERTAIN, WifiRecoveryNotice.state.value)
+        assertEquals(2, DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[id])
+        DnsResilienceManager.onNetworkChanged(fakeContext, "net_validated:WIFI", wifi, "WIFI")
+        assertNull(WifiRecoveryNotice.state.value)
+        assertNull(DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[id])
     }
 }

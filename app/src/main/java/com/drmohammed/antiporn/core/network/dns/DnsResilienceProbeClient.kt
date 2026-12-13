@@ -70,7 +70,9 @@ internal object DnsResilienceProbeClient {
     internal data class Tls443ProbeResult(
         val reachable: Boolean,
         val matchedEndpoint: String? = null,
-        val failureSummary: String? = null
+        val failureSummary: String? = null,
+        val allPermissionDenied: Boolean = false,
+        val anyPermissionDenied: Boolean = false
     )
 
     private val ANTI_SPOOF_TLS443_ENDPOINTS = listOf(
@@ -176,39 +178,41 @@ internal object DnsResilienceProbeClient {
             families.hasIpv6 && families.hasIpv4 -> ANTI_SPOOF_TLS443_ENDPOINTS
             else -> ANTI_SPOOF_TLS443_ENDPOINTS.filterNot { it.isIpv6 }
         }
-        val errors = mutableListOf<String>()
+        val errors = mutableListOf<Pair<String, ProbeFailure>>()
         for (endpoint in orderedEndpoints) {
-            val (ok, err) = verifyTls443EndpointDetailed(network, endpoint)
-            if (ok) {
+            val failure = verifyTls443EndpointDetailed(network, endpoint)
+            if (failure == null) {
                 Timber.tag(TAG).d("Anti-Spoof TLS 443 probe succeeded via ${endpoint.ip}:443 (${endpoint.sniHost})")
                 return Tls443ProbeResult(reachable = true, matchedEndpoint = endpoint.ip)
             }
-            if (err != null) errors.add(err)
+            errors.add(endpoint.ip to failure)
         }
-        return Tls443ProbeResult(
-            reachable = false,
-            failureSummary = errors.take(4).joinToString("; ").ifBlank { null }
-        )
+        return ProbeFailureClassifier.aggregate(errors)
     }
 
-    private fun verifyTls443EndpointDetailed(network: Network, endpoint: DohTlsProbeEndpoint): Pair<Boolean, String?> {
+    private fun verifyTls443EndpointDetailed(network: Network, endpoint: DohTlsProbeEndpoint): ProbeFailure? {
         var rawSocket: Socket? = null
         return try {
             val addr = InetAddress.getByName(endpoint.ip)
             rawSocket = network.socketFactory.createSocket()
             rawSocket.soTimeout = ANTI_SPOOF_TIMEOUT_MS
             rawSocket.connect(InetSocketAddress(addr, 443), ANTI_SPOOF_TIMEOUT_MS)
-            val ok = verifyTls443OnSocket(rawSocket, endpoint.sniHost)
-            if (ok) true to null else false to "${endpoint.ip}:TlsVerifyFalse"
+            if (verifyTls443OrThrow(rawSocket, endpoint.sniHost)) null else ProbeFailure.TLS
         } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Anti-Spoof TLS 443 probe failed for ${endpoint.ip}")
-            false to "${endpoint.ip}:${e.javaClass.simpleName}(${e.message?.take(40)})"
+            ProbeFailureClassifier.classify(e)
         } finally {
             closeQuietly(rawSocket)
         }
     }
 
-    fun verifyTls443OnSocket(rawSocket: Socket, sniHost: String): Boolean {
+    fun verifyTls443OnSocket(rawSocket: Socket, sniHost: String): Boolean = try {
+        verifyTls443OrThrow(rawSocket, sniHost)
+    } catch (e: Exception) {
+        if (e is java.util.concurrent.CancellationException) throw e
+        false
+    }
+
+    private fun verifyTls443OrThrow(rawSocket: Socket, sniHost: String): Boolean {
         var sslSocket: SSLSocket? = null
         val deadlineMs = clockMs() + ANTI_SPOOF_TIMEOUT_MS
         return try {
@@ -227,9 +231,6 @@ internal object DnsResilienceProbeClient {
             runHandshakeWithWatchdog(wrapped, rawSocket, remaining.toLong())
 
             HttpsURLConnection.getDefaultHostnameVerifier().verify(sniHost, wrapped.session)
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "TLS 443 verification failed for $sniHost")
-            false
         } finally {
             closeQuietly(sslSocket)
         }

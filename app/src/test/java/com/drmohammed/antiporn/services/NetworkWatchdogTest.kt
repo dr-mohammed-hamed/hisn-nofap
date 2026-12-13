@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.services
 
 import com.drmohammed.antiporn.curfew.NetworkChangeCoalescer
+import com.drmohammed.antiporn.core.network.dns.DnsResilienceNetworkRouter
 import com.drmohammed.antiporn.curfew.PhysicalNetworkChangeTracker
 import com.drmohammed.antiporn.services.NetworkWatchdog.Companion.NetworkStateSnapshot
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +23,35 @@ import java.util.concurrent.atomic.AtomicLong
  * Unit tests for [NetworkWatchdog], [PhysicalNetworkChangeTracker], and [NetworkChangeCoalescer].
  */
 class NetworkWatchdogTest {
+
+    @Test
+    fun wifiAndCellularHaveThreeReprobesOnly() {
+        assertEquals(20_000L, DnsResilienceNetworkRouter.retryDelay("WIFI", 0))
+        assertEquals(60_000L, DnsResilienceNetworkRouter.retryDelay("WIFI", 1))
+        assertEquals(120_000L, DnsResilienceNetworkRouter.retryDelay("WIFI", 2))
+        assertNull(DnsResilienceNetworkRouter.retryDelay("WIFI", 3))
+        assertEquals(120_000L, DnsResilienceNetworkRouter.retryDelay("CELLULAR", 2))
+        assertNull(DnsResilienceNetworkRouter.retryDelay("CELLULAR", 3))
+        assertNull(DnsResilienceNetworkRouter.retryDelay("ETHERNET", 2))
+    }
+
+    @Test
+    fun onlyActualUnblockTransitionsTriggerRecoveryAndNetworkLossClearsRestriction() {
+        val key = "watchdog-test-101"
+        try {
+            assertFalse(DnsResilienceNetworkRouter.updateBlocked(key, false))
+            assertTrue(DnsResilienceNetworkRouter.updateBlocked(key, true))
+            assertTrue(DnsResilienceNetworkRouter.isBlocked(key))
+            assertFalse(DnsResilienceNetworkRouter.isBlocked("watchdog-test-102"))
+            assertTrue(DnsResilienceNetworkRouter.updateBlocked(key, false))
+            assertFalse(DnsResilienceNetworkRouter.updateBlocked(key, false))
+            DnsResilienceNetworkRouter.updateBlocked(key, true)
+            DnsResilienceNetworkRouter.clearAllStateForNetwork(key)
+            assertFalse(DnsResilienceNetworkRouter.isBlocked(key))
+        } finally {
+            DnsResilienceNetworkRouter.clearAllStateForNetwork(key)
+        }
+    }
 
     // -------------------------------------------------------------------------
     // NetworkWatchdog.classifyCapabilityTransition

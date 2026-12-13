@@ -83,7 +83,7 @@ class KspFeedbackService : KeyedAppStatesService() {
 
             val cappedStates = if (kspStates.size > MAX_STATES_PER_BATCH) {
                 Timber.tag(TAG).w(
-                    "Truncating KSP feedback batch from %d to %d states",
+                    "Truncating KSP feedback batch from %s to %s states",
                     kspStates.size,
                     MAX_STATES_PER_BATCH
                 )

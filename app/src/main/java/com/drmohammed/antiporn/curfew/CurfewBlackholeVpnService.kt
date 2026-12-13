@@ -85,12 +85,18 @@ class CurfewBlackholeVpnService : VpnService() {
     private val failClosedArmedOnStop = AtomicBoolean(false)
 
     private var physicalNetworkMonitor: PhysicalNetworkMonitor? = null
+    @Volatile private var boundPhysicalNetwork: android.net.Network? = null
+
+    internal fun hasFreshFilteredReply(network: android.net.Network): Boolean =
+        !isServiceDestroyed && !isServiceRevoked && boundPhysicalNetwork == network &&
+            dnsForwarder?.hasFreshFilteredReply() == true
     private val networkChangeCoalescer = NetworkChangeCoalescer(
         scope = serviceScope,
         clockMs = ::monotonicNowMs,
         coalesceMs = NetworkChangeCoalescer.DEFAULT_COALESCE_MS,
         isDestroyed = { isServiceDestroyed || isServiceRevoked },
         onFlush = { reason ->
+            boundPhysicalNetwork = null
             dnsForwarder?.onNetworkChanged()
             Timber.tag(TAG).i("Flushed DNS cache, DoT pool & circuit breaker on network change ($reason)")
             val appContext = applicationContext ?: this@CurfewBlackholeVpnService
@@ -102,7 +108,13 @@ class CurfewBlackholeVpnService : VpnService() {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
                     try {
                         PhysicalNetworkResolver.resolveActivePhysicalNetwork(appContext)?.let { activeNet ->
-                            setUnderlyingNetworks(arrayOf(activeNet))
+                            if (setUnderlyingNetworks(arrayOf(activeNet))) {
+                                // Only responses from the new binding may confirm a cellular handoff.
+                                dnsForwarder?.onNetworkChanged()
+                                boundPhysicalNetwork = activeNet
+                            } else {
+                                Timber.tag(TAG).w("VPN underlying network update rejected")
+                            }
                         }
                     } catch (e: Exception) {
                         Timber.tag(TAG).w(e, "Failed updating underlying networks on network change")

@@ -119,6 +119,10 @@ class DnsUpstreamForwarder(
         closeAllActiveUdpSockets()
     }
 
+    private val lastFilteredGeneration = java.util.concurrent.atomic.AtomicLong(-1L)
+
+    fun hasFreshFilteredReply(): Boolean = lastFilteredGeneration.get() == networkGeneration.get()
+
     fun onNetworkChanged() {
         networkGeneration.incrementAndGet()
         consecutiveProtectFailures.set(0)
@@ -241,6 +245,7 @@ class DnsUpstreamForwarder(
                 !usedTier3 &&
                 DnsWireValidator.isCacheableDnsResponse(fittedReply)
             ) {
+                if (!isAborted()) lastFilteredGeneration.set(startGen)
                 val ttl = DnsWireValidator.extractTtl(fittedReply)
                 if (ttl > 0L) {
                     lruCache.putIfGenerationMatches(
