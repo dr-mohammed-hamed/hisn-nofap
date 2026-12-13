@@ -56,6 +56,11 @@ fun BottomSheetDialogFragment.configureLandscapeFriendlySheet(enableImeResize: B
 /**
  * Applies navigation bar, display cutout, and (on API 35+ Edge-to-Edge) IME insets to [rootView]
  * while preserving its initial XML padding values.
+ *
+ * Pre-API 35, when [includeIme] is true, the host [BottomSheetDialog] window is resized above the
+ * software keyboard via `SOFT_INPUT_ADJUST_RESIZE`, so bottom bar padding is zeroed while the IME
+ * is visible to avoid double-counting. On API 35+ Edge-to-Edge, `SOFT_INPUT_ADJUST_RESIZE` does
+ * not resize the window, so `maxOf(bars.bottom, ime.bottom)` is applied.
  */
 fun applyBottomSheetInsets(
     rootView: View,

@@ -1,10 +1,15 @@
 package com.drmohammed.antiporn.ui.control.web
 
+import android.content.Context
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import androidx.core.os.bundleOf
+import androidx.core.view.doOnNextLayout
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -15,6 +20,7 @@ import com.drmohammed.antiporn.core.network.DnsFilteringValidator
 import com.drmohammed.antiporn.databinding.BottomSheetDnsPickerBinding
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
+import com.drmohammed.antiporn.ui.common.isCompactViewportForIme
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
@@ -38,6 +44,7 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
 
     private val validationViewModel: DnsPickerValidationViewModel by viewModel()
     private var selectedOption: DnsOption = DnsOption.CLOUDFLARE
+    private var customHostInput: String = ""
     private var isValidating: Boolean = false
 
     override fun onCreateView(
@@ -53,16 +60,24 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
         super.onViewCreated(view, savedInstanceState)
 
         configureLandscapeFriendlySheet(enableImeResize = true)
-        applyBottomSheetInsets(view, includeIme = true)
+        applyBottomSheetInsets(view, includeIme = true) { imeVisible ->
+            if (_binding == null) return@applyBottomSheetInsets
+            binding.tvDnsPickerDesc.isVisible = !(isCompactViewportForIme() && imeVisible)
+            if (imeVisible && selectedOption == DnsOption.CUSTOM) {
+                scrollCustomDnsIntoView()
+            }
+        }
 
         if (savedInstanceState != null) {
             val savedOrdinal = savedInstanceState.getInt(STATE_SELECTED_OPTION, DnsOption.CLOUDFLARE.ordinal)
             selectedOption = DnsOption.entries.getOrElse(savedOrdinal) { DnsOption.CLOUDFLARE }
-            binding.etCustomDnsHost.setText(savedInstanceState.getString(STATE_CUSTOM_HOST).orEmpty())
+            customHostInput = savedInstanceState.getString(STATE_CUSTOM_HOST).orEmpty()
+            binding.etCustomDnsHost.setText(customHostInput)
         } else {
             val initialHost = arguments?.getString(ARG_CURRENT_DNS_HOST)?.trim().orEmpty()
             selectedOption = resolveOptionForHost(initialHost)
             if (selectedOption == DnsOption.CUSTOM) {
+                customHostInput = initialHost
                 binding.etCustomDnsHost.setText(initialHost)
             }
         }
@@ -71,6 +86,9 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
         observeValidationViewModel()
         setValidatingState(validationViewModel.isValidating.value)
         renderSelectionState()
+        if (selectedOption == DnsOption.CUSTOM) {
+            scrollCustomDnsIntoView()
+        }
     }
 
     private fun observeValidationViewModel() {
@@ -135,9 +153,12 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_SELECTED_OPTION, selectedOption.ordinal)
-        if (_binding != null) {
-            outState.putString(STATE_CUSTOM_HOST, binding.etCustomDnsHost.text?.toString().orEmpty())
+        val currentHost = if (_binding != null) {
+            binding.etCustomDnsHost.text?.toString().orEmpty()
+        } else {
+            customHostInput
         }
+        outState.putString(STATE_CUSTOM_HOST, currentHost)
     }
 
     private fun resolveOptionForHost(host: String): DnsOption {
@@ -157,8 +178,25 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
         binding.cardDnsControlD.setOnClickListener { selectOption(DnsOption.CONTROLD) }
         binding.cardDnsCustom.setOnClickListener { selectOption(DnsOption.CUSTOM) }
 
-        binding.etCustomDnsHost.doAfterTextChanged {
+        binding.etCustomDnsHost.doAfterTextChanged { text ->
+            customHostInput = text?.toString().orEmpty()
             binding.tilCustomDnsHost.error = null
+        }
+
+        binding.etCustomDnsHost.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                scrollCustomDnsIntoView()
+            }
+        }
+
+        binding.etCustomDnsHost.setOnEditorActionListener { v, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                hideKeyboard(v)
+                v.clearFocus()
+                true
+            } else {
+                false
+            }
         }
 
         binding.btnConfirmDns.setOnClickListener {
@@ -171,8 +209,27 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
         selectedOption = option
         if (option != DnsOption.CUSTOM) {
             binding.tilCustomDnsHost.error = null
+            binding.etCustomDnsHost.clearFocus()
+            hideKeyboard(binding.etCustomDnsHost)
         }
         renderSelectionState()
+        if (option == DnsOption.CUSTOM) {
+            scrollCustomDnsIntoView()
+        }
+    }
+
+    private fun hideKeyboard(view: View) {
+        val imm = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        view.windowToken?.let { token -> imm?.hideSoftInputFromWindow(token, 0) }
+    }
+
+    private fun scrollCustomDnsIntoView() {
+        binding.scrollDnsOptions.doOnNextLayout {
+            if (_binding != null && isAdded && selectedOption == DnsOption.CUSTOM) {
+                binding.scrollDnsOptions.smoothScrollTo(0, binding.cardDnsCustom.bottom)
+            }
+        }
+        binding.scrollDnsOptions.requestLayout()
     }
 
     private fun renderSelectionState() {
