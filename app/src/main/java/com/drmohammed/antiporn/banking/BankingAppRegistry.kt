@@ -30,6 +30,28 @@ data class InstalledBankingApp(
 object BankingAppRegistry {
 
     private const val TAG = "AntiPorn_BankingRegistry"
+    private const val PURE_BANKING_CACHE_TTL_MS = 10_000L
+
+    @Volatile
+    private var cachedPureBankingPackages: Set<String>? = null
+
+    @Volatile
+    private var cachedPureBankingAtElapsedMs: Long = 0L
+
+    @androidx.annotation.VisibleForTesting
+    fun resetForTesting() {
+        cachedPureBankingPackages = null
+        cachedPureBankingAtElapsedMs = 0L
+    }
+
+    private fun safeElapsedRealtimeMs(): Long {
+        return try {
+            com.drmohammed.antiporn.core.time.TrustedTimeProvider.elapsedRealtimeProvider()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed reading elapsedRealtime; falling back to nanoTime")
+            System.nanoTime() / 1_000_000L
+        }
+    }
 
     /**
      * القائمة البيضاء الثابتة للحزم البنكية والمحافظ الرقمية المعتمدة (مصر والدول العربية).
@@ -283,6 +305,50 @@ object BankingAppRegistry {
     fun isAllowed(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return false
         return packageName.trim().lowercase() in ALLOWED_PACKAGES_LOWERCASE
+    }
+
+    /**
+     * Returns installed packages from [ALLOWED_BANKING_PACKAGES] whose category is
+     * [BankingAppCategory.BANKING] (excluding [BankingAppCategory.ZERO_RATED_TELECOM]),
+     * without loading app labels or icons. Cached for a short TTL.
+     */
+    @Synchronized
+    fun getInstalledPureBankingPackages(context: Context): Set<String> {
+        val nowMs = safeElapsedRealtimeMs()
+        val cached = cachedPureBankingPackages
+        if (cached != null && nowMs - cachedPureBankingAtElapsedMs in 0 until PURE_BANKING_CACHE_TTL_MS) {
+            return cached
+        }
+
+        val appContext = context.applicationContext ?: context
+        val pm = try {
+            appContext.packageManager
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Unable to access PackageManager for pure banking query")
+            null
+        } ?: return emptySet()
+
+        val result = LinkedHashSet<String>()
+        var hadTransientError = false
+        for (pkg in ALLOWED_BANKING_PACKAGES) {
+            if (getCategory(pkg) != BankingAppCategory.BANKING) continue
+            try {
+                if (pm.getLaunchIntentForPackage(pkg) != null) {
+                    result.add(pkg)
+                }
+            } catch (e: PackageManager.NameNotFoundException) {
+                // Not installed on this device, skip silently
+            } catch (e: Exception) {
+                hadTransientError = true
+                Timber.tag(TAG).w(e, "Error querying launch intent for pure banking package: $pkg")
+            }
+        }
+        val immutableResult = result.toSet()
+        if (!hadTransientError || immutableResult.isNotEmpty()) {
+            cachedPureBankingPackages = immutableResult
+            cachedPureBankingAtElapsedMs = nowMs
+        }
+        return immutableResult
     }
 
     /**

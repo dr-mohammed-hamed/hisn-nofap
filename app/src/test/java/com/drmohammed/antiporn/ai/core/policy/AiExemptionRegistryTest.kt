@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ai.core.policy
 
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -45,5 +46,27 @@ class AiExemptionRegistryTest {
     fun unknownProductivity_isNotTarget_butNotExempt() {
         assertFalse(AiExemptionRegistry.isTarget("com.example.notes"))
         assertFalse(AiExemptionRegistry.isExempt("com.example.notes"))
+    }
+
+    @Test
+    fun isVisionAiTargetForPolicy_respectsPolicyAndExemptions() {
+        val ownPkg = "com.drmohammed.antiporn"
+        val enabledPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            isScreenAiEnabledGlobally = true,
+            excludedAiScanPackages = setOf("com.android.chrome"),
+            customAiScanPackages = setOf("com.custom.viewer")
+        )
+
+        assertFalse(AiExemptionRegistry.isVisionAiTargetForPolicy(ownPkg, ownPkg, enabledPolicy))
+        assertFalse(AiExemptionRegistry.isVisionAiTargetForPolicy("com.egyptianbanks.instapay", ownPkg, enabledPolicy))
+        assertFalse(AiExemptionRegistry.isVisionAiTargetForPolicy("com.oppo.launcher", ownPkg, enabledPolicy))
+        assertFalse(AiExemptionRegistry.isVisionAiTargetForPolicy("com.android.calculator2", ownPkg, enabledPolicy))
+        assertFalse(AiExemptionRegistry.isVisionAiTargetForPolicy("com.android.chrome", ownPkg, enabledPolicy))
+        assertTrue(AiExemptionRegistry.isVisionAiTargetForPolicy("com.google.android.youtube", ownPkg, enabledPolicy))
+        assertTrue(AiExemptionRegistry.isVisionAiTargetForPolicy("com.custom.viewer", ownPkg, enabledPolicy))
+
+        val disabledPolicy = enabledPolicy.copy(isScreenAiEnabledGlobally = false)
+        assertFalse(AiExemptionRegistry.isVisionAiTargetForPolicy("com.google.android.youtube", ownPkg, disabledPolicy))
+        assertFalse(AiExemptionRegistry.isVisionAiTargetForPolicy("com.custom.viewer", ownPkg, disabledPolicy))
     }
 }

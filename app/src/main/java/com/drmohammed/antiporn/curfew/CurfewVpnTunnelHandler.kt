@@ -6,7 +6,9 @@ import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.banking.TelecomZeroRatedBypassManager
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.network.PhysicalNetworkResolver
 import com.drmohammed.antiporn.core.network.dns.LinkIpFamilies
@@ -96,9 +98,11 @@ internal object CurfewVpnTunnelHandler {
             }
         } else {
             syncAlwaysOnDnsMode(appContext, targetMode)
+            val autoPureBankingDnsBypassed = resolveAutomaticPureBankingDnsExclusions(appContext)
             val temporaryDnsBypassed = TelecomZeroRatedBypassManager.getActiveBypassPackagesSet(appContext) +
                 com.drmohammed.antiporn.banking.BankingVpnBypassManager.getActiveBypassPackagesSet(appContext) +
-                com.drmohammed.antiporn.shields.KspDnsBypassManager.getActiveBypassPackagesSet(appContext)
+                com.drmohammed.antiporn.shields.KspDnsBypassManager.getActiveBypassPackagesSet(appContext) +
+                autoPureBankingDnsBypassed
             appliedBypassedPackages = temporaryDnsBypassed
             for (pkg in temporaryDnsBypassed) {
                 if (pkg == service.packageName) continue
@@ -112,6 +116,30 @@ internal object CurfewVpnTunnelHandler {
         }
 
         return TunnelConfigResult(builder, appliedBypassedPackages, hasIpv6 = hasIpv6)
+    }
+
+    internal fun resolveAutomaticPureBankingDnsExclusions(appContext: Context): Set<String> {
+        val isEmergencyActive = try {
+            EffectiveRestrictionResolver.resolve(appContext).activeFortress?.isEmergency == true
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed resolving Emergency Fortress state; failing closed for automatic banking DNS exclusion")
+            true
+        }
+        if (isEmergencyActive) return emptySet()
+
+        val blacklistLower = try {
+            PolicyRepository.getInstance(appContext)
+                .getCurrentPolicy()
+                .customBlacklistPackages
+                .map { it.trim().lowercase() }
+                .toSet()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed reading customBlacklistPackages; failing closed for automatic banking DNS exclusion")
+            return emptySet()
+        }
+
+        return BankingAppRegistry.getInstalledPureBankingPackages(appContext)
+            .filterTo(LinkedHashSet()) { pkg -> pkg.trim().lowercase() !in blacklistLower }
     }
 
     private fun resolveActiveNetworkMetered(appContext: Context): Boolean {

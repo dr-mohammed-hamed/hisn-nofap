@@ -12,7 +12,7 @@ import android.provider.Settings
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
-import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
+import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
@@ -29,6 +29,7 @@ internal data class OnDemandDeps(
     var canWriteSecure: ((Context) -> Boolean)? = null,
     var hasUsageStats: ((Context) -> Boolean)? = null,
     var visionAiActive: (() -> Boolean)? = null,
+    var sdkInt: (() -> Int)? = null,
     var accessibilityRequired: ((DevicePolicyBundle) -> Boolean)? = null,
     var launcherCheck: ((Context, String?) -> Boolean)? = null,
     var bankingCheck: ((String?) -> Boolean)? = null,
@@ -54,7 +55,8 @@ object OnDemandA11yController {
     private const val BOOT_COUNT_CACHE_TTL_MS = 60_000L
     private const val WAKE_TRIGGER_TTL_MS = 10_000L
     internal const val STANDBY_IDLE_DELAY_MS = 15_000L
-    internal const val STANDBY_LAUNCHER_IDLE_DELAY_MS = 2_000L
+    internal const val STANDBY_LAUNCHER_IDLE_DELAY_MS = 600L
+    internal const val STANDBY_LAUNCHER_VISION_AI_IDLE_DELAY_MS = 1_500L
     internal const val STANDBY_BANKING_IMMEDIATE_DELAY_MS = 0L
 
     @VisibleForTesting @Volatile internal var deps = OnDemandDeps()
@@ -281,8 +283,6 @@ object OnDemandA11yController {
         val c = app(context)
         val canWrite = deps.canWriteSecure?.invoke(c) ?: AccessibilitySelfActivator.canWriteSecureSettings(c)
         if (!canWrite || !hasUsageAccess(c)) return false
-        val ai = deps.visionAiActive?.invoke() ?: (HisnAccessibilityService.isStandaloneAiActive || ScreenAiProjectionService.isRunning)
-        if (ai) return false
         return deps.accessibilityRequired?.invoke(bundle) ?: AccessibilityPolicyCoordinator.isAccessibilityRequired(bundle)
     }
 
@@ -297,7 +297,11 @@ object OnDemandA11yController {
         val w = bundle.waqfaConfig
         if (w.isEnabled && w.useInstantAccessibilityMode && w.targetPackages.contains(pkg)) return true
         if (bundle.pageShieldConfig.isEnabled && bundle.pageShieldConfig.hasActiveRulesForPackage(pkg)) return true
-        if (bundle.isScreenAiEnabledGlobally) return true
+        val sdkInt = deps.sdkInt?.invoke() ?: Build.VERSION.SDK_INT
+        if (bundle.isScreenAiEnabledGlobally &&
+            sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            AiExemptionRegistry.isVisionAiTargetForPolicy(pkg, c.packageName, bundle)
+        ) return true
         return WordShieldScopeResolver.isPackageTargeted(c, bundle.wordShieldConfig, pkg)
     }
 
@@ -317,7 +321,10 @@ object OnDemandA11yController {
         val isBanking = deps.bankingCheck?.invoke(packageName) ?: BankingAppRegistry.isAllowed(packageName)
         if (isBanking) return STANDBY_BANKING_IMMEDIATE_DELAY_MS
         val isLauncher = deps.launcherCheck?.invoke(c, packageName) ?: LauncherPackageCache.isDefaultLauncher(c, packageName)
-        if (isLauncher) return STANDBY_LAUNCHER_IDLE_DELAY_MS
+        if (isLauncher) {
+            val visionAiActive = deps.visionAiActive?.invoke() ?: HisnAccessibilityService.isStandaloneAiActive
+            return if (visionAiActive) STANDBY_LAUNCHER_VISION_AI_IDLE_DELAY_MS else STANDBY_LAUNCHER_IDLE_DELAY_MS
+        }
         return STANDBY_IDLE_DELAY_MS
     }
 
@@ -361,22 +368,24 @@ object OnDemandA11yController {
             !isBanking &&
             fg != c.packageName
         ) return
-        synchronized(standbyLock) {
+        val (shouldWakeWatcher, loggedFg) = synchronized(standbyLock) {
             if (expectedGen != standbyGeneration) return
             persist(c, true)
+            if (!disable(c)) {
+                clearStandbyState(c)
+                return
+            }
+            if (expectedGen != standbyGeneration) {
+                clearStandbyState(c)
+                enable(c)
+                return
+            }
+            true to fg
         }
-        if (!disable(c)) {
-            clearStandbyState(c)
-            return
+        if (shouldWakeWatcher) {
+            wake(c)
+            record(c, "ON_DEMAND_STANDBY_ENTER", true, "pkg=$loggedFg")
         }
-        val superseded = synchronized(standbyLock) { expectedGen != standbyGeneration }
-        if (superseded) {
-            clearStandbyState(c)
-            enable(c)
-            return
-        }
-        wake(c)
-        record(c, "ON_DEMAND_STANDBY_ENTER", true, "pkg=$fg")
     }
 
     fun onForegroundObservedByA11y(context: Context, packageName: String) {
@@ -387,18 +396,25 @@ object OnDemandA11yController {
 
     fun onForegroundObservedByUsageStats(context: Context, packageName: String) {
         val c = app(context)
-        if (!isStandbyDormant(c)) return
-        val bundle = policy(c)
-        if (!requiresAccessibilityForPackage(c, bundle, packageName)) return
-        lastWakeTrigger.set(packageName to monotonicNowMs())
-        val enabled = enable(c)
-        if (!enabled) {
-            // Keep the latch so a later usage event retries instead of stranding protection.
-            record(c, "ON_DEMAND_STANDBY_WAKE", false, "pkg=$packageName; enable failed")
-            return
+        val woke = synchronized(standbyLock) {
+            if (!isStandbyDormant(c)) return
+            val bundle = policy(c)
+            if (!requiresAccessibilityForPackage(c, bundle, packageName)) return
+            lastWakeTrigger.set(packageName to monotonicNowMs())
+            val enabled = enable(c)
+            if (!enabled) {
+                // Keep the latch so a later usage event retries instead of stranding protection.
+                false
+            } else {
+                clearStandbyState(c)
+                true
+            }
         }
-        clearStandbyState(c)
-        record(c, "ON_DEMAND_STANDBY_WAKE", true, "pkg=$packageName")
+        if (woke) {
+            record(c, "ON_DEMAND_STANDBY_WAKE", true, "pkg=$packageName")
+        } else {
+            record(c, "ON_DEMAND_STANDBY_WAKE", false, "pkg=$packageName; enable failed")
+        }
     }
 
     @VisibleForTesting

@@ -686,6 +686,61 @@ class BankingCloakManagerTest {
         assertEquals(2, reconcileCalls)
     }
 
+    @Test
+    fun testLaunchSafely_stopsVisionProjectionWhenRunning_evenWhenA11yInactive() {
+        val instapayPkg = "com.egyptianbanks.instapay"
+        val prefs = InMemorySharedPreferences()
+        val ctx = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(instapayPkg)
+        }
+        var stopProjectionCalls = 0
+        BankingCloakManager.accessibilityActiveCheckOverride = { false }
+        BankingCloakManager.projectionRunningCheckOverride = { true }
+        BankingCloakManager.stopProjectionAction = { stopProjectionCalls++ }
+
+        val launched = BankingCloakManager.launchSafely(ctx, instapayPkg)
+
+        assertTrue(launched)
+        assertEquals(1, stopProjectionCalls)
+        assertTrue(BankingCloakManager.isCloaked(ctx))
+        assertTrue(BankingCloakManager.MIN_VISION_PROJECTION_SETTLING_DELAY_MS >= 450L)
+
+        // Leaving banking app after grace window restores protection and clears projection-paused flag
+        fakeElapsedMs += 5_000L
+        BankingCloakManager.projectionRunningCheckOverride = { false }
+        BankingCloakManager.onForegroundPackageChanged(ctx, "com.android.chrome")
+        assertFalse(BankingCloakManager.isCloaked(ctx))
+    }
+
+    @Test
+    fun testLaunchUriWithCloakIfNeeded_stopsVisionProjectionWhenRunning() {
+        val instapayPkg = "com.egyptianbanks.instapay"
+        val prefs = InMemorySharedPreferences()
+        val ctx = DummyBankingContext(sharedPrefs = prefs).apply {
+            installedPackages.add(instapayPkg)
+        }
+        var stopProjectionCalls = 0
+        BankingCloakManager.accessibilityActiveCheckOverride = { false }
+        BankingCloakManager.projectionRunningCheckOverride = { true }
+        BankingCloakManager.stopProjectionAction = { stopProjectionCalls++ }
+        BankingCloakManager.viewUriIntentFactory = { uri ->
+            FakeIntent(Intent.ACTION_VIEW).apply { setData(uri) }
+        }
+
+        val launched = BankingCloakManager.launchUriWithCloakIfNeeded(
+            context = ctx,
+            uri = TestUri("https", "ipn.eg"),
+            targetPackage = instapayPkg
+        )
+
+        assertTrue(launched)
+        assertEquals(1, stopProjectionCalls)
+        assertTrue(BankingCloakManager.isCloaked(ctx))
+
+        BankingCloakManager.clearForTeardown(ctx)
+        assertFalse(BankingCloakManager.isCloaked(ctx))
+    }
+
     // =========================================================================
     // Test Doubles & Mocks
     // =========================================================================

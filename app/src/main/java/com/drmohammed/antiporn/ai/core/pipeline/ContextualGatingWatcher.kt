@@ -163,7 +163,9 @@ class ContextualGatingWatcher(
                     try { root?.recycle() } catch (_: Exception) {}
                     winPkg != null && isTargetPackage(winPkg)
                 }
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed inspecting accessibility windows for multi-window gating")
+            }
         }
 
         if (pkg != currentForegroundPackage || (hasVisibleTargetWindow && !isTargetAppForeground)) {
@@ -247,22 +249,12 @@ class ContextualGatingWatcher(
     }
 
     private fun isTargetPackage(pkg: String): Boolean {
-        if (pkg == context.packageName) return false
-        if (AiExemptionRegistry.isExempt(pkg)) return false
-
         val policy = try {
             com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(context).getCurrentPolicy()
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to load policy for AI gating target check")
             null
         }
-
-        if (policy != null) {
-            if (!policy.isScreenAiEnabledGlobally) return false
-            if (policy.excludedAiScanPackages.contains(pkg)) return false
-            if (policy.customAiScanPackages.contains(pkg)) return true
-        }
-
-        return AiExemptionRegistry.isTarget(pkg)
+        return AiExemptionRegistry.isVisionAiTargetForPolicy(pkg, context.packageName, policy)
     }
 }

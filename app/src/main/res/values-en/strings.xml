@@ -527,6 +527,7 @@
     <!-- Settings Tab Strings -->
     <string name="settings_ai_title">Screen AI Inspection</string>
     <string name="settings_ai_desc">Detect and blur sensitive content in real-time on device</string>
+    <string name="settings_ai_experimental_banking_note">Experimental: May conflict with banking apps (e.g., InstaPay); use the Banking Apps menu if needed.</string>
     <string name="settings_ota_title">App Updates</string>
     <string name="settings_ota_desc">Check for new Hisn updates</string>
     <string name="settings_google_title">Google Account</string>
@@ -1331,6 +1332,8 @@
     <string name="notif_banking_cloak_active_manual_msg">Accessibility is temporarily paused for your banking session. Tap here to open Accessibility Settings and re-enable it when finished.</string>
     <string name="notif_banking_manual_restore_title">Re-enable Accessibility Protection</string>
     <string name="notif_banking_manual_restore_msg">Your banking session has ended. Tap here to open Accessibility Settings and re-enable Hisn protection.</string>
+    <string name="notif_banking_vision_ai_resume_title">Resume Vision Guard AI</string>
+    <string name="notif_banking_vision_ai_resume_msg">Safe banking session ended. Tap here to resume Vision Guard AI.</string>
     <string name="bottom_sheet_do_title">Device Owner Authority</string>
     <string name="bottom_sheet_do_subtitle">Sovereign authority management &amp; safe teardown</string>
     <string name="card_do_status_active_title">Authority Active &amp; Protected</string>
@@ -1389,6 +1392,7 @@
     <string name="notif_remote_usage_access_required_msg">Waqfa requires Usage Access permission to monitor target apps. Tap here to open Settings.</string>
     <string name="guardian_vision_ai_title">Vision Guard AI</string>
     <string name="guardian_vision_ai_desc">Enable on-device real-time modesty inspection on the ward device</string>
+    <string name="guardian_vision_ai_banking_note">Experimental: May conflict with banking apps; opening them from the Banking Apps menu is recommended.</string>
     <string name="guardian_alert_a11y_tamper_title">Alert: Accessibility Service Disabled on Ward Device</string>
     <string name="guardian_alert_a11y_tamper_msg">The ward disabled the Accessibility Service required for active protections. Please review the device and re-enable it.</string>
     <string name="guardian_alert_a11y_pending_qr_title">Waiting for Manual Accessibility Activation</string>
@@ -1452,6 +1456,7 @@
     <string name="banking_mode_hint_a11y_off">InstaPay and banking apps now work directly from your home screen without needing this menu.</string>
     <string name="banking_mode_hint_a11y_on_adb">Protection will pause momentarily when opening your bank and automatically resume as soon as you leave.</string>
     <string name="banking_mode_hint_a11y_on_qr">Accessibility will turn off cleanly to open your bank, and you will need one tap from the notification to re-enable the shield afterwards.</string>
+    <string name="banking_mode_hint_vision_ai_active">Vision Guard AI is currently active and may conflict with direct banking launch; opening from here will pause it temporarily.</string>
 
     <!-- Universal Private Space & Secure Folder Danger Modal -->
     <string name="dialog_danger_private_space_title">Critical Warning: Permanent Data Loss Risk</string>

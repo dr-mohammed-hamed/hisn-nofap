@@ -226,6 +226,18 @@
                                 android:text="@string/settings_ai_desc"
                                 android:textColor="?attr/colorOutline"
                                 android:textSize="12sp" />
+
+                            <TextView
+                                android:id="@+id/tvAiBankingWarningNote"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:fontFamily="@font/tajawal"
+                                android:lineSpacingExtra="2dp"
+                                android:text="@string/settings_ai_experimental_banking_note"
+                                android:textAlignment="viewStart"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textSize="11.5sp" />
                         </LinearLayout>
 
                         <!-- Toggle Switch -->

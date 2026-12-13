@@ -617,8 +617,18 @@ internal class PolicyEnforcementHandler(
 
     private fun reconcileAccessibilityAndCapabilities(bundle: DevicePolicyBundle) {
         if (AccessibilityPolicyCoordinator.isAccessibilityRequired(bundle)) {
-            com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
-                .clearStandbyState(appContext)
+            val standbyHealthyAndEligible =
+                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.isStandbyHealthy(appContext) &&
+                    com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.isEligibleForOnDemand(appContext, bundle)
+            val currentFg = com.drmohammed.antiporn.waqfa.engine.WaqfaForegroundWatcher
+                .getInstance(appContext).lastForegroundPackage
+            val fgNeedsA11y = !currentFg.isNullOrBlank() &&
+                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                    .requiresAccessibilityForPackage(appContext, bundle, currentFg)
+            if (!standbyHealthyAndEligible || fgNeedsA11y) {
+                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                    .clearStandbyState(appContext)
+            }
         }
         val reconcileResult = AccessibilityPolicyCoordinator.reconcile(appContext, bundle)
 

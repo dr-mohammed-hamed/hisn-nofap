@@ -1119,6 +1119,7 @@
     <!-- Settings Tab Strings -->
     <string name="settings_ai_title">فحص الشاشة بالذكاء الاصطناعي</string>
     <string name="settings_ai_desc">كشف وتعتيم المحتوى الحساس فوراً على شاشة الجهاز دون إرسال أي بيانات للخارج</string>
+    <string name="settings_ai_experimental_banking_note">ميزة تجريبية: قد تتعارض مع تطبيقات البنوك (مثل إنستاباي)؛ استخدم ركن تطبيقات البنوك عند الحاجة.</string>
     <string name="settings_ota_title">تحديثات التطبيق</string>
     <string name="settings_ota_desc">التحقق من وجود إصدارات جديدة لنظام الحصن</string>
     <string name="settings_google_title">ربط الحساب السحابي</string>
@@ -1607,6 +1608,8 @@
     <string name="notif_banking_cloak_active_manual_msg">تم إيقاف خدمة الوصول مؤقتاً لحماية معاملاتك البنكية. اضغط هنا لفتح إعدادات إمكانية الوصول وإعادة تفعيلها عند الانتهاء.</string>
     <string name="notif_banking_manual_restore_title">أعِد تفعيل خدمة الوصول</string>
     <string name="notif_banking_manual_restore_msg">انتهت جلستك البنكية. اضغط هنا لفتح إعدادات إمكانية الوصول وإعادة تفعيل حماية حصن.</string>
+    <string name="notif_banking_vision_ai_resume_title">استئناف حارس غض البصر</string>
+    <string name="notif_banking_vision_ai_resume_msg">تم إنهاء الجلسة البنكية الآمنة. اضغط هنا لإعادة تشغيل محرك غض البصر.</string>
     <string name="bottom_sheet_do_title">صلاحية مسؤول الجهاز</string>
     <string name="bottom_sheet_do_subtitle">إدارة الصلاحية السيادية والتفكيك الآمن</string>
     <string name="card_do_status_active_title">الصلاحية نشطة ومحمية</string>
@@ -1665,6 +1668,7 @@
     <string name="notif_remote_usage_access_required_msg">يتطلب نظام «وَقْفَة» منح إذن الوصول لبيانات الاستخدام لمراقبة التطبيقات المستهدفة. اضغط هنا لفتح الإعدادات.</string>
     <string name="guardian_vision_ai_title">حارس غض البصر (الذكاء الاصطناعي)</string>
     <string name="guardian_vision_ai_desc">تفعيل الفحص الذكي اللحظي لحفظ العورات على جهاز المكفول</string>
+    <string name="guardian_vision_ai_banking_note">ميزة تجريبية: قد تتعارض مع تطبيقات البنوك، ويُنصح بفتحها من ركن تطبيقات البنوك.</string>
     <string name="guardian_alert_a11y_tamper_title">تنبيه: تم إيقاف خدمة الوصول على جهاز المكفول</string>
     <string name="guardian_alert_a11y_tamper_msg">قام المكفول بتعطيل خدمة إمكانية الوصول المطلوبة لتشغيل الحماية المفعّلة. يرجى متابعة الجهاز وإعادة تفعيلها.</string>
     <string name="guardian_alert_a11y_pending_qr_title">بانتظار تفعيل خدمة الوصول يدوياً</string>
@@ -1728,6 +1732,7 @@
     <string name="banking_mode_hint_a11y_off">إنستاباي وتطبيقات البنوك تعمل الآن مباشرة من الشاشة الرئيسية دون الحاجة لهذه القائمة.</string>
     <string name="banking_mode_hint_a11y_on_adb">سيتم إيقاف الحماية لحظياً عند فتح البنك وإعادتها تلقائياً فور خروجك.</string>
     <string name="banking_mode_hint_a11y_on_qr">سيتم إيقاف خدمة الوصول نظيفاً لفتح البنك، وستحتاج ضغطة واحدة من الإشعار لإعادة تفعيل الدرع بعد الانتهاء.</string>
+    <string name="banking_mode_hint_vision_ai_active">محرك غض البصر نشط حالياً وقد يتعارض مع الفتح المباشر للبنوك؛ عند فتح البنك من هنا سيتوقف مؤقتاً ويعود بعد الانتهاء.</string>
 
     <!-- Universal Private Space & Secure Folder Danger Modal -->
     <string name="dialog_danger_private_space_title">تنبيه شديد الخطورة: احتمال فقدان بيانات دائم</string>

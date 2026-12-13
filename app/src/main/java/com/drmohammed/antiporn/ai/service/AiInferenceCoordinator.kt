@@ -613,34 +613,46 @@ class AiInferenceCoordinator(
             if (worker != null && worker.isAlive && handler != null) {
                 // Keep already-posted bitmap runnables queued so they observe isRunning=false
                 // and release their double-buffer bitmap slots in finally before shutdown.
-                handler.post {
-                    cleanBitmapHandler.resetPipelineState()
-                    try {
-                        if (::halalifyDetector.isInitialized) halalifyDetector.close()
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).e(e, "Error closing halalify")
-                    }
-                    bitmapPool.recycleAll()
+                val posted = handler.post {
+                    runCleanupSafely()
                     try {
                         worker.quitSafely()
                     } catch (e: Exception) {
                         Timber.tag(TAG).d("Non-critical: %s", e.message)
                     }
                 }
-            } else {
-                cleanBitmapHandler.resetPipelineState()
-                try {
-                    if (::halalifyDetector.isInitialized) halalifyDetector.close()
-                } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Error closing halalify")
+                if (!posted) {
+                    cleanupExecutor.execute { runCleanupSafely() }
                 }
-                bitmapPool.recycleAll()
+            } else {
+                cleanupExecutor.execute { runCleanupSafely() }
             }
+        }
+    }
+
+    private fun runCleanupSafely() {
+        try {
+            cleanBitmapHandler.resetPipelineState()
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Error resetting cleanBitmapHandler pipeline state")
+        }
+        try {
+            if (::halalifyDetector.isInitialized) halalifyDetector.close()
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Error closing halalify")
+        }
+        try {
+            bitmapPool.recycleAll()
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Error recycling bitmapPool")
         }
     }
 
     companion object {
         private const val TAG = "AiInferenceCoord"
+        private val cleanupExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "AiCoordinatorCleanup").apply { isDaemon = true }
+        }
         const val ANCHOR_INTERVAL_MS = 200L
         const val BASE_ADAPTIVE_INTERVAL_MS = 380L
         const val CONSTRAINED_ADAPTIVE_INTERVAL_MS = 550L

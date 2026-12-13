@@ -481,7 +481,8 @@ class MainActivity : AppCompatActivity(),
 
         val policyRepo = PolicyRepository.getInstance(applicationContext)
         val currentPolicy = policyRepo.getCurrentPolicy()
-        if (currentPolicy.isSupervised && !currentPolicy.isSelfControlAllowed) {
+        val isResumingAlreadyEnabledPolicy = enable && currentPolicy.isScreenAiEnabledGlobally
+        if (currentPolicy.isSupervised && !currentPolicy.isSelfControlAllowed && !isResumingAlreadyEnabledPolicy) {
             Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
             refreshSettingsAiUi()
             return
@@ -494,11 +495,15 @@ class MainActivity : AppCompatActivity(),
 
         lifecycleScope.launch {
             if (enable) {
-                val savedPolicy = policyRepo.mergeAndSaveSelfPolicyPatch { latest ->
-                    latest.copy(
-                        isScreenAiEnabledGlobally = true,
-                        screenAiSchemaVersion = DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION
-                    )
+                val savedPolicy = if (isResumingAlreadyEnabledPolicy) {
+                    currentPolicy
+                } else {
+                    policyRepo.mergeAndSaveSelfPolicyPatch { latest ->
+                        latest.copy(
+                            isScreenAiEnabledGlobally = true,
+                            screenAiSchemaVersion = DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION
+                        )
+                    }
                 }
                 if (isFinishing || isDestroyed) return@launch
                 if (savedPolicy == null) {

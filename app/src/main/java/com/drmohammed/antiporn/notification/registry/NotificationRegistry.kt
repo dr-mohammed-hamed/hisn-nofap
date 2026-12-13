@@ -183,6 +183,9 @@ object NotificationRegistry {
     /** High-priority alert when Android Data Saver or OEM data restriction blocks Hisn sockets (EACCES). */
     const val EVENT_DATA_SAVER_BLOCKED_ID = 9107
 
+    /** High-priority 1-tap prompt to resume MediaProjection Vision Guard AI after a banking session (Android 11-13). */
+    const val EVENT_BANKING_VISION_AI_RESUME_ID = 9108
+
     /** Base ID for broadcast announcement notifications. */
     const val EVENT_BROADCAST_ANNOUNCEMENT_BASE_ID = 9800
 
@@ -202,5 +205,6 @@ object NotificationRegistry {
     const val REQUEST_CODE_OTA_USER_ACTION = 9910
     const val REQUEST_CODE_OTA_MANUAL_FALLBACK = 9911
     const val REQUEST_CODE_DATA_SAVER_SETTINGS = 9912
+    const val REQUEST_CODE_BANKING_VISION_AI_RESUME = 9913
 
 }

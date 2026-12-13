@@ -1,5 +1,7 @@
 package com.drmohammed.antiporn.ai.core.policy
 
+import com.drmohammed.antiporn.banking.BankingAppRegistry
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import java.util.Locale
 
@@ -116,6 +118,25 @@ object AiExemptionRegistry {
     fun isExempt(packageName: String): Boolean {
         if (isTarget(packageName)) return false
         return STRICT_SYSTEM_EXEMPT.contains(packageName.lowercase(Locale.ROOT))
+    }
+
+    /**
+     * المصدر الموحد (SSOT) لتحديد ما إذا كانت الحزمة هدفاً لفحص Vision AI وفق السياسة الحالية.
+     */
+    fun isVisionAiTargetForPolicy(
+        packageName: String,
+        ownPackage: String,
+        policy: DevicePolicyBundle?
+    ): Boolean {
+        if (packageName == ownPackage) return false
+        if (BankingAppRegistry.isAllowed(packageName)) return false
+        if (isExempt(packageName)) return false
+        if (policy != null) {
+            if (!policy.isScreenAiEnabledGlobally) return false
+            if (policy.excludedAiScanPackages.contains(packageName)) return false
+            if (policy.customAiScanPackages.contains(packageName)) return true
+        }
+        return isTarget(packageName)
     }
 
     /**

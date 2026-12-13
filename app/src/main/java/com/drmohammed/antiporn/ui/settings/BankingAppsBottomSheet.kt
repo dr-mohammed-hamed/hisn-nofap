@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.banking.BankingShortcutHelper
@@ -146,17 +147,32 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
         super.onResume()
         val appCtx = context?.applicationContext ?: return
         viewLifecycleOwner.lifecycleScope.launch {
-            val devOptsEnabled = withContext(Dispatchers.IO) {
-                BankingCloakManager.isDeveloperOptionsEnabled(appCtx)
+            val status = withContext(Dispatchers.IO) {
+                val devOptsEnabled = BankingCloakManager.isDeveloperOptionsEnabled(appCtx)
+                val isA11yActiveOrEnabled = HisnAccessibilityService.instance != null ||
+                    AccessibilitySelfActivator.isServiceEnabledInSettings(appCtx)
+                val canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(appCtx)
+                Triple(devOptsEnabled, isA11yActiveOrEnabled, canWriteSecure)
             }
             if (!isAdded || _binding == null) return@launch
+            val (devOptsEnabled, isA11yActiveOrEnabled, canWriteSecure) = status
             binding.cardBankingDevOptsWarning.visibility = if (devOptsEnabled) View.VISIBLE else View.GONE
+            bindBankingModeHint(isA11yActiveOrEnabled, canWriteSecure)
         }
     }
 
     private fun bindBankingModeHint(isA11yActiveOrEnabled: Boolean, canWriteSecure: Boolean) {
         val ctx = context ?: return
+        val isVisionAiRunning = HisnAccessibilityService.isStandaloneAiActive || ScreenAiProjectionService.isRunning
         when {
+            isVisionAiRunning -> {
+                val amber = ContextCompat.getColor(ctx, R.color.status_orange)
+                val amberBg = ContextCompat.getColor(ctx, R.color.status_orange_bg)
+                binding.tvBankingModeHint.setText(R.string.banking_mode_hint_vision_ai_active)
+                binding.tvBankingModeHint.setTextColor(amber)
+                binding.cardBankingModeHint.setCardBackgroundColor(amberBg)
+                binding.cardBankingModeHint.strokeColor = amber
+            }
             !isA11yActiveOrEnabled -> {
                 val green = ContextCompat.getColor(ctx, R.color.status_green)
                 val greenBg = ContextCompat.getColor(ctx, R.color.status_green_bg)

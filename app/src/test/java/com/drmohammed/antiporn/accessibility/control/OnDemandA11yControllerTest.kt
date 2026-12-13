@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.accessibility.control
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.os.Build
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy
 import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
@@ -94,6 +95,7 @@ class OnDemandA11yControllerTest {
         OnDemandA11yController.deps = OnDemandDeps(
             canWriteSecure = { true },
             hasUsageStats = { true },
+            sdkInt = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
             accessibilityRequired = { true },
             launcherCheck = { _, pkg -> pkg == LAUNCHER },
             bankingCheck = { pkg -> pkg == BANKING },
@@ -336,7 +338,57 @@ class OnDemandA11yControllerTest {
     @Test
     fun launcherUsesFastStandbyDelayForDirectBankingLaunch() {
         OnDemandA11yController.onForegroundObservedByA11y(context, LAUNCHER)
-        assertEquals(2_000L, scheduler.lastDelayMs)
+        assertEquals(600L, scheduler.lastDelayMs)
+
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(visionAiActive = { true })
+        OnDemandA11yController.onForegroundObservedByA11y(context, LAUNCHER)
+        assertEquals(1_500L, scheduler.lastDelayMs)
+    }
+
+    @Test
+    fun standby_entersOnLauncherAndBankingEvenWhenVisionAiActive() {
+        policy = policy.copy(isScreenAiEnabledGlobally = true)
+        var disableCalls = 0
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            visionAiActive = { true },
+            foregroundProvider = { LAUNCHER },
+            disable = {
+                disableCalls++
+                true
+            }
+        )
+
+        enterStandby()
+
+        assertEquals(1, disableCalls)
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
+
+        OnDemandA11yController.clearStandbyState(context)
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { BANKING }
+        )
+        OnDemandA11yController.onForegroundObservedByA11y(context, BANKING)
+        assertEquals(0L, scheduler.lastDelayMs)
+        scheduler.runPending()
+
+        assertEquals(2, disableCalls)
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
+    }
+
+    @Test
+    fun requiresAccessibilityForPackage_screenAiGlobal_targetsVisionAiPackagesAndExemptsSafeApps() {
+        policy = policy.copy(
+            isScreenAiEnabledGlobally = true,
+            customAiScanPackages = setOf("com.custom.scanner")
+        )
+
+        assertFalse(requires(BANKING))
+        assertFalse(requires(LAUNCHER))
+        assertFalse(requires("com.android.calculator2"))
+        assertFalse(requires(HISN))
+        assertTrue(requires("com.android.chrome"))
+        assertTrue(requires("com.google.android.youtube"))
+        assertTrue(requires("com.custom.scanner"))
     }
 
     @Test

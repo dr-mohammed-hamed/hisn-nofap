@@ -237,4 +237,135 @@ class BankingAppRegistryTest {
             assertEquals(BankingAppCategory.BANKING, BankingAppRegistry.getCategory(pkg))
         }
     }
+
+    @Test
+    fun testGetInstalledPureBankingPackages_excludesZeroRatedTelecomAndCachesWithinTtl() {
+        BankingAppRegistry.resetForTesting()
+        var queryCount = 0
+        val installed = setOf(
+            "com.egyptianbanks.instapay",
+            "com.cibeg.ddc1.digitalbanking.live",
+            "com.emeint.android.myservices", // ZERO_RATED_TELECOM -> must be excluded
+            "com.android.chrome" // non-banking -> must be excluded
+        )
+        val pm = object : android.content.pm.PackageManager() {
+            override fun getLaunchIntentForPackage(packageName: String): android.content.Intent? {
+                queryCount++
+                return if (packageName in installed) android.content.Intent() else null
+            }
+            override fun getPackageInfo(packageName: String, flags: Int) = throw NameNotFoundException()
+            override fun getPackageInfo(packageName: String, flags: PackageInfoFlags) = throw NameNotFoundException()
+            override fun getPackageInfo(versionedPackage: android.content.pm.VersionedPackage, flags: Int) = throw NameNotFoundException()
+            override fun getPackageGids(packageName: String) = throw NameNotFoundException()
+            override fun getPackageGids(packageName: String, flags: Int) = throw NameNotFoundException()
+            override fun getPackageUid(packageName: String, flags: Int) = throw NameNotFoundException()
+            override fun currentToCanonicalPackageNames(packageNames: Array<out String>) = emptyArray<String>()
+            override fun canonicalToCurrentPackageNames(packageNames: Array<out String>) = emptyArray<String>()
+            override fun getLeanbackLaunchIntentForPackage(packageName: String): android.content.Intent? = null
+            override fun getPermissionInfo(permName: String, flags: Int) = throw NameNotFoundException()
+            override fun queryPermissionsByGroup(permissionGroup: String?, flags: Int) = emptyList<android.content.pm.PermissionInfo>()
+            override fun getPermissionGroupInfo(groupName: String, flags: Int) = throw NameNotFoundException()
+            override fun getAllPermissionGroups(flags: Int) = emptyList<android.content.pm.PermissionGroupInfo>()
+            override fun getApplicationInfo(packageName: String, flags: Int) = throw NameNotFoundException()
+            override fun getActivityInfo(component: android.content.ComponentName, flags: Int) = throw NameNotFoundException()
+            override fun getReceiverInfo(component: android.content.ComponentName, flags: Int) = throw NameNotFoundException()
+            override fun getServiceInfo(component: android.content.ComponentName, flags: Int) = throw NameNotFoundException()
+            override fun getProviderInfo(component: android.content.ComponentName, flags: Int) = throw NameNotFoundException()
+            override fun getInstalledPackages(flags: Int) = emptyList<android.content.pm.PackageInfo>()
+            override fun getPackagesHoldingPermissions(permissions: Array<out String>, flags: Int) = emptyList<android.content.pm.PackageInfo>()
+            override fun checkPermission(permName: String, packageName: String) = PERMISSION_DENIED
+            override fun isPermissionRevokedByPolicy(permName: String, packageName: String) = false
+            override fun addPermission(info: android.content.pm.PermissionInfo) = false
+            override fun addPermissionAsync(info: android.content.pm.PermissionInfo) = false
+            override fun removePermission(permName: String) {}
+            override fun checkSignatures(packageName1: String, packageName2: String) = SIGNATURE_NO_MATCH
+            override fun checkSignatures(uid1: Int, uid2: Int) = SIGNATURE_NO_MATCH
+            override fun getPackagesForUid(uid: Int): Array<String>? = null
+            override fun getNameForUid(uid: Int): String? = null
+            override fun getInstalledApplications(flags: Int) = emptyList<android.content.pm.ApplicationInfo>()
+            override fun isInstantApp() = false
+            override fun isInstantApp(packageName: String) = false
+            override fun getInstantAppCookieMaxBytes() = 0
+            override fun getInstantAppCookie() = byteArrayOf()
+            override fun clearInstantAppCookie() {}
+            override fun updateInstantAppCookie(cookie: ByteArray?) {}
+            override fun getSystemSharedLibraryNames(): Array<String>? = null
+            override fun getSharedLibraries(flags: Int) = emptyList<android.content.pm.SharedLibraryInfo>()
+            override fun getChangedPackages(sequenceNumber: Int): android.content.pm.ChangedPackages? = null
+            override fun getSystemAvailableFeatures() = emptyArray<android.content.pm.FeatureInfo>()
+            override fun hasSystemFeature(featureName: String) = false
+            override fun hasSystemFeature(featureName: String, version: Int) = false
+            override fun resolveActivity(intent: android.content.Intent, flags: Int): android.content.pm.ResolveInfo? = null
+            override fun queryIntentActivities(intent: android.content.Intent, flags: Int) = emptyList<android.content.pm.ResolveInfo>()
+            override fun queryIntentActivityOptions(caller: android.content.ComponentName?, specifics: Array<out android.content.Intent>?, intent: android.content.Intent, flags: Int) = emptyList<android.content.pm.ResolveInfo>()
+            override fun queryBroadcastReceivers(intent: android.content.Intent, flags: Int) = emptyList<android.content.pm.ResolveInfo>()
+            override fun resolveService(intent: android.content.Intent, flags: Int): android.content.pm.ResolveInfo? = null
+            override fun queryIntentServices(intent: android.content.Intent, flags: Int) = emptyList<android.content.pm.ResolveInfo>()
+            override fun queryIntentContentProviders(intent: android.content.Intent, flags: Int) = emptyList<android.content.pm.ResolveInfo>()
+            override fun resolveContentProvider(authority: String, flags: Int): android.content.pm.ProviderInfo? = null
+            override fun queryContentProviders(processName: String?, uid: Int, flags: Int) = emptyList<android.content.pm.ProviderInfo>()
+            override fun getInstrumentationInfo(className: android.content.ComponentName, flags: Int) = throw NameNotFoundException()
+            override fun queryInstrumentation(targetPackage: String, flags: Int) = emptyList<android.content.pm.InstrumentationInfo>()
+            override fun getDrawable(packageName: String, resid: Int, appInfo: android.content.pm.ApplicationInfo?): android.graphics.drawable.Drawable? = null
+            override fun getActivityIcon(activityName: android.content.ComponentName) = throw NameNotFoundException()
+            override fun getActivityIcon(intent: android.content.Intent) = throw NameNotFoundException()
+            override fun getActivityBanner(activityName: android.content.ComponentName): android.graphics.drawable.Drawable? = null
+            override fun getActivityBanner(intent: android.content.Intent): android.graphics.drawable.Drawable? = null
+            override fun getDefaultActivityIcon() = throw UnsupportedOperationException()
+            override fun getApplicationIcon(info: android.content.pm.ApplicationInfo) = throw UnsupportedOperationException()
+            override fun getApplicationIcon(packageName: String) = throw NameNotFoundException()
+            override fun getApplicationBanner(info: android.content.pm.ApplicationInfo): android.graphics.drawable.Drawable? = null
+            override fun getApplicationBanner(packageName: String): android.graphics.drawable.Drawable? = null
+            override fun getActivityLogo(activityName: android.content.ComponentName): android.graphics.drawable.Drawable? = null
+            override fun getActivityLogo(intent: android.content.Intent): android.graphics.drawable.Drawable? = null
+            override fun getApplicationLogo(info: android.content.pm.ApplicationInfo): android.graphics.drawable.Drawable? = null
+            override fun getApplicationLogo(packageName: String): android.graphics.drawable.Drawable? = null
+            override fun getUserBadgedIcon(drawable: android.graphics.drawable.Drawable, user: android.os.UserHandle) = drawable
+            override fun getUserBadgedDrawableForDensity(drawable: android.graphics.drawable.Drawable, user: android.os.UserHandle, badgeLocation: android.graphics.Rect?, badgeDensity: Int) = drawable
+            override fun getUserBadgedLabel(label: CharSequence, user: android.os.UserHandle) = label
+            override fun getText(packageName: String, resid: Int, appInfo: android.content.pm.ApplicationInfo?): CharSequence? = null
+            override fun getXml(packageName: String, resid: Int, appInfo: android.content.pm.ApplicationInfo?): android.content.res.XmlResourceParser? = null
+            override fun getApplicationLabel(info: android.content.pm.ApplicationInfo) = ""
+            override fun getResourcesForActivity(activityName: android.content.ComponentName) = throw NameNotFoundException()
+            override fun getResourcesForApplication(app: android.content.pm.ApplicationInfo) = throw NameNotFoundException()
+            override fun getResourcesForApplication(packageName: String) = throw NameNotFoundException()
+            override fun verifyPendingInstall(id: Int, verificationCode: Int) {}
+            override fun extendVerificationTimeout(id: Int, verificationCodeAtTimeout: Int, millisecondsToDelay: Long) {}
+            override fun setInstallerPackageName(targetPackage: String, installerPackageName: String?) {}
+            override fun getInstallerPackageName(packageName: String): String? = null
+            override fun addPackageToPreferred(packageName: String) {}
+            override fun removePackageFromPreferred(packageName: String) {}
+            override fun getPreferredPackages(flags: Int) = emptyList<android.content.pm.PackageInfo>()
+            override fun addPreferredActivity(filter: android.content.IntentFilter, match: Int, set: Array<out android.content.ComponentName>?, activity: android.content.ComponentName) {}
+            override fun clearPackagePreferredActivities(packageName: String) {}
+            override fun getPreferredActivities(outFilters: MutableList<android.content.IntentFilter>, outActivities: MutableList<android.content.ComponentName>, packageName: String?) = 0
+            override fun setComponentEnabledSetting(componentName: android.content.ComponentName, newState: Int, flags: Int) {}
+            override fun getComponentEnabledSetting(componentName: android.content.ComponentName) = COMPONENT_ENABLED_STATE_DEFAULT
+            override fun setApplicationEnabledSetting(packageName: String, newState: Int, flags: Int) {}
+            override fun getApplicationEnabledSetting(packageName: String) = COMPONENT_ENABLED_STATE_DEFAULT
+            override fun isSafeMode() = false
+            override fun setApplicationCategoryHint(packageName: String, categoryHint: Int) {}
+            override fun getPackageInstaller() = throw UnsupportedOperationException()
+            override fun canRequestPackageInstalls() = false
+        }
+        val context = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getPackageManager(): android.content.pm.PackageManager = pm
+        }
+
+        val first = BankingAppRegistry.getInstalledPureBankingPackages(context)
+        assertEquals(
+            setOf("com.egyptianbanks.instapay", "com.cibeg.ddc1.digitalbanking.live"),
+            first
+        )
+        val countAfterFirst = queryCount
+        assertTrue(countAfterFirst > 0)
+
+        // Second call within TTL must hit cache without querying PackageManager again
+        val second = BankingAppRegistry.getInstalledPureBankingPackages(context)
+        assertEquals(first, second)
+        assertEquals(countAfterFirst, queryCount)
+
+        BankingAppRegistry.resetForTesting()
+    }
 }

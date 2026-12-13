@@ -567,4 +567,13 @@ class CurfewHardeningTest {
         assertFalse(CurfewVpnTunnelHandler.shouldConfigureIpv6Tunnel(false))
         assertTrue(CurfewVpnTunnelHandler.shouldConfigureIpv6Tunnel(true))
     }
+
+    @Test
+    fun testCurfewVpnTunnelHandler_resolveAutomaticPureBankingDnsExclusions_failsClosedWithoutPolicy() {
+        val ctx = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+        }
+        val exclusions = CurfewVpnTunnelHandler.resolveAutomaticPureBankingDnsExclusions(ctx)
+        assertTrue("Must fail closed to emptySet when policy/resolver unavailable", exclusions.isEmpty())
+    }
 }

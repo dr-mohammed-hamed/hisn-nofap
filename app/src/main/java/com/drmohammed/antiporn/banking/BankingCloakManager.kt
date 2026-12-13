@@ -51,6 +51,7 @@ object BankingCloakManager {
     const val CLOAK_TIMEOUT_MS = 180_000L // 3 minutes
     const val DEFAULT_SETTLING_DELAY_MS = 250L // الثابت القياسي للواجهات
     const val MIN_CLOAK_SETTLING_DELAY_MS = 350L // الحد الأدنى الفعلي لضمان اكتمال فصل الخدمة في أندرويد
+    const val MIN_VISION_PROJECTION_SETTLING_DELAY_MS = 450L // مهلة إضافية لإغلاق MediaProjection بأمان قبل ظهور البنك
     const val ACTION_RESTORE_BANKING_CLOAK = "com.drmohammed.antiporn.action.RESTORE_BANKING_CLOAK"
     const val ACTION_OPEN_A11Y_AFTER_BANKING = "com.drmohammed.antiporn.action.OPEN_A11Y_AFTER_BANKING"
     private const val RESTORE_ALARM_REQUEST_CODE = 4001
@@ -59,6 +60,8 @@ object BankingCloakManager {
     private const val CLOAK_LAUNCH_GRACE_MS = 2_500L
     private const val CLOAK_PREFS_NAME = "hisn_banking_cloak_prefs"
     private const val KEY_ACTIVE_TARGET_PACKAGE = "active_target_package"
+    private const val KEY_VISION_PROJECTION_STOPPED_FOR_BANKING = "vision_projection_stopped_for_banking"
+    private const val KEY_VISION_PROJECTION_BOOT_COUNT = "vision_projection_boot_count"
     private val fallbackMonoOriginNanos: Long = System.nanoTime()
     private val cloakIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -83,6 +86,14 @@ object BankingCloakManager {
     @VisibleForTesting
     @Volatile
     internal var accessibilityActiveCheckOverride: ((Context) -> Boolean)? = null
+
+    @VisibleForTesting
+    @Volatile
+    internal var projectionRunningCheckOverride: ((Context) -> Boolean)? = null
+
+    @VisibleForTesting
+    @Volatile
+    internal var stopProjectionAction: ((Context) -> Unit)? = null
 
     @VisibleForTesting
     @Volatile
@@ -129,6 +140,8 @@ object BankingCloakManager {
             AccessibilitySelfActivator.disableCleanly(ctx, isTemporaryCloak = true, cloakDurationMs = durationMs)
         }
         accessibilityActiveCheckOverride = null
+        projectionRunningCheckOverride = null
+        stopProjectionAction = null
         viewUriIntentFactory = { uri -> Intent(Intent.ACTION_VIEW, uri) }
         TelecomZeroRatedBypassManager.resetForTesting()
         BankingVpnBypassManager.resetForTesting()
@@ -188,7 +201,8 @@ object BankingCloakManager {
     fun isCloaked(context: Context): Boolean =
         AccessibilitySelfActivator.isCloaked(context) ||
             TelecomZeroRatedBypassManager.isBypassActive(context) ||
-            BankingVpnBypassManager.isBypassActive(context)
+            BankingVpnBypassManager.isBypassActive(context) ||
+            isVisionProjectionPausedForBanking(context)
 
     /**
      * يتحقق مما إذا كانت الحزمة تنتمي لقائمة الحزم المستثناة العابرة.
@@ -272,8 +286,9 @@ object BankingCloakManager {
             com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.isServiceOrTunnelActive()
         val needsAccessibilityCloak = !OnDemandA11yController.isStandbyHealthy(appContext) &&
             (isAccessibilityActive(appContext) || AccessibilitySelfActivator.isCloaked(appContext))
+        val needsVisionProjectionStop = isVisionProjectionRunning(appContext)
 
-        if (!needsAccessibilityCloak && !needsZeroRatedBypass && !needsBankingVpnBypass) {
+        if (!needsAccessibilityCloak && !needsZeroRatedBypass && !needsBankingVpnBypass && !needsVisionProjectionStop) {
             OnDemandA11yController.cancelPendingStandby()
             Timber.tag(TAG).i("Accessibility is inactive or in OnDemand standby; launching banking app $targetPackage directly without cloaking")
             return startActivityDirect(context, launchIntent, appContext, targetPackage)
@@ -284,10 +299,17 @@ object BankingCloakManager {
                 targetPackage = targetPackage,
                 cloakAccessibility = needsAccessibilityCloak,
                 activateZeroRatedBypass = needsZeroRatedBypass,
-                activateBankingVpnBypass = needsBankingVpnBypass
+                activateBankingVpnBypass = needsBankingVpnBypass,
+                stopVisionProjection = needsVisionProjectionStop
             )
         ) {
             return false
+        }
+
+        val effectiveSettlingDelay = if (needsVisionProjectionStop) {
+            maxOf(settlingDelayMs, MIN_VISION_PROJECTION_SETTLING_DELAY_MS)
+        } else {
+            settlingDelayMs
         }
 
         return dispatchActivityLaunch(
@@ -295,7 +317,7 @@ object BankingCloakManager {
             appContext = appContext,
             intent = launchIntent,
             targetPackage = targetPackage,
-            settlingDelayMs = settlingDelayMs
+            settlingDelayMs = effectiveSettlingDelay
         )
     }
 
@@ -335,8 +357,9 @@ object BankingCloakManager {
         val needsBankingVpnBypass = isInstalled && !needsZeroRatedBypass &&
             com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.isServiceOrTunnelActive()
         val needsA11yCloak = isInstalled && a11yActive && !AccessibilitySelfActivator.isCloaked(appContext)
+        val needsVisionProjectionStop = isInstalled && isVisionProjectionRunning(appContext)
 
-        if (!isInstalled || (!a11yActive && !needsZeroRatedBypass && !needsBankingVpnBypass)) {
+        if (!isInstalled || (!a11yActive && !needsZeroRatedBypass && !needsBankingVpnBypass && !needsVisionProjectionStop)) {
             Timber.tag(TAG).i(
                 "Launching URI directly without cloak (allowed=$isAllowedTarget, installed=$isInstalled, a11yActive=$a11yActive)"
             )
@@ -357,13 +380,14 @@ object BankingCloakManager {
 
         val needsBypassActivation = (needsZeroRatedBypass && !TelecomZeroRatedBypassManager.isBypassActive(appContext)) ||
             (needsBankingVpnBypass && !BankingVpnBypassManager.isBypassActive(appContext))
-        if (needsA11yCloak || needsBypassActivation) {
+        if (needsA11yCloak || needsBypassActivation || needsVisionProjectionStop) {
             if (!engageSmartCloakSession(
                     appContext = appContext,
                     targetPackage = targetPackage,
                     cloakAccessibility = needsA11yCloak,
                     activateZeroRatedBypass = needsZeroRatedBypass,
-                    activateBankingVpnBypass = needsBankingVpnBypass
+                    activateBankingVpnBypass = needsBankingVpnBypass,
+                    stopVisionProjection = needsVisionProjectionStop
                 )
             ) {
                 return false
@@ -383,12 +407,18 @@ object BankingCloakManager {
             scheduleRestoreAlarm(appContext)
         }
 
+        val effectiveSettlingDelay = if (needsVisionProjectionStop) {
+            maxOf(settlingDelayMs, MIN_VISION_PROJECTION_SETTLING_DELAY_MS)
+        } else {
+            settlingDelayMs
+        }
+
         return dispatchActivityLaunch(
             context = context,
             appContext = appContext,
             intent = viewIntent,
             targetPackage = targetPackage,
-            settlingDelayMs = settlingDelayMs
+            settlingDelayMs = effectiveSettlingDelay
         )
     }
 
@@ -464,8 +494,10 @@ object BankingCloakManager {
         targetPackage: String,
         cloakAccessibility: Boolean,
         activateZeroRatedBypass: Boolean,
-        activateBankingVpnBypass: Boolean = false
+        activateBankingVpnBypass: Boolean = false,
+        stopVisionProjection: Boolean = false
     ): Boolean {
+        cloakGraceUntilElapsedMs = safeElapsedRealtime() + CLOAK_LAUNCH_GRACE_MS
         OnDemandA11yController.cancelPendingStandby()
         activeTargetPackage = targetPackage
         persistActiveTargetPackage(appContext, targetPackage)
@@ -478,7 +510,7 @@ object BankingCloakManager {
                     context = appContext,
                     action = "BANKING_CLOAK_ENGAGED",
                     isSuccess = false,
-                    details = "pkg=$targetPackage, a11y=$cloakAccessibility, zeroRated=$activateZeroRatedBypass, vpnBypass=$activateBankingVpnBypass",
+                    details = "pkg=$targetPackage, a11y=$cloakAccessibility, zeroRated=$activateZeroRatedBypass, vpnBypass=$activateBankingVpnBypass, stopProjection=$stopVisionProjection",
                     error = "disableCleanly_failed"
                 )
                 cloakGeneration++
@@ -491,6 +523,19 @@ object BankingCloakManager {
                 return false
             }
             Timber.tag(TAG).i("Accessibility banking cloak activated for target: $targetPackage")
+        }
+
+        if (stopVisionProjection) {
+            persistVisionProjectionPausedForBanking(appContext, true)
+            stopVisionProjectionService(appContext)
+            try {
+                com.drmohammed.antiporn.waqfa.engine.WaqfaForegroundWatcher
+                    .getInstance(appContext)
+                    .ensureRunningAndSyncScreenState()
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed waking WaqfaForegroundWatcher after stopping Vision AI projection")
+            }
+            Timber.tag(TAG).i("Stopped ScreenAiProjectionService for banking target: $targetPackage")
         }
 
         if (activateZeroRatedBypass) {
@@ -507,7 +552,8 @@ object BankingCloakManager {
 
         showCloakActiveNotification(
             appContext,
-            isA11yCloaked = cloakAccessibility || AccessibilitySelfActivator.isCloaked(appContext)
+            isA11yCloaked = cloakAccessibility || AccessibilitySelfActivator.isCloaked(appContext),
+            isZeroRatedBypass = activateZeroRatedBypass
         )
         scheduleRestoreAlarm(appContext)
         BlackBoxRecorder.recordBanking(
@@ -609,6 +655,7 @@ object BankingCloakManager {
     /**
      * يتم استدعاؤها عند تغير التطبيق المتواجد في الواجهة (من خلال ForegroundAppEventBus أو Fallback Watcher).
      */
+    @Synchronized
     fun onForegroundPackageChanged(
         context: Context,
         newForegroundPackage: String,
@@ -656,6 +703,8 @@ object BankingCloakManager {
         cancelRestoreAlarm(appContext)
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
+        cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_VISION_AI_RESUME_ID)
+        persistVisionProjectionPausedForBanking(appContext, false)
         AccessibilitySelfActivator.clearCloakState(appContext)
         TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = false)
         BankingVpnBypassManager.clear(appContext, reconcileVpn = false)
@@ -681,6 +730,7 @@ object BankingCloakManager {
         cancelRestoreAlarm(appContext)
         cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
 
+        val wasProjectionPaused = consumeVisionProjectionPausedForBanking(appContext)
         val result = AccessibilityPolicyCoordinator.reconcile(appContext, forceUncloak = true)
         TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = true)
         BankingVpnBypassManager.clear(appContext, reconcileVpn = true)
@@ -692,6 +742,7 @@ object BankingCloakManager {
         } else {
             cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
         }
+        maybeShowVisionAiResumeNotification(appContext, wasProjectionPaused)
 
         BlackBoxRecorder.recordBanking(
             context = appContext,
@@ -709,6 +760,7 @@ object BankingCloakManager {
      */
     fun handleOpenAccessibilityAfterBanking(context: Context) {
         val appContext = context.applicationContext ?: context
+        val wasProjectionPaused: Boolean
         synchronized(this) {
             cloakGeneration++
             cloakGraceUntilElapsedMs = 0L
@@ -716,12 +768,14 @@ object BankingCloakManager {
             cancelRestoreAlarm(appContext)
             cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_CLOAK_ACTIVE_ID)
             cancelNotification(appContext, NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID)
+            wasProjectionPaused = consumeVisionProjectionPausedForBanking(appContext)
             AccessibilitySelfActivator.clearCloakState(appContext)
             TelecomZeroRatedBypassManager.clear(appContext, reconcileVpn = true)
             BankingVpnBypassManager.clear(appContext, reconcileVpn = true)
             activeTargetPackage = INSTAPAY_PACKAGE
             clearPersistedActiveTargetPackage(appContext)
         }
+        maybeShowVisionAiResumeNotification(appContext, wasProjectionPaused)
 
         cloakIoScope.launch {
             val outcome = AccessibilityActivationGate.ensureActivatedOrRequireManual(
@@ -789,7 +843,8 @@ object BankingCloakManager {
 
     private fun showCloakActiveNotification(
         appContext: Context,
-        isA11yCloaked: Boolean = AccessibilitySelfActivator.isCloaked(appContext)
+        isA11yCloaked: Boolean = AccessibilitySelfActivator.isCloaked(appContext),
+        isZeroRatedBypass: Boolean = TelecomZeroRatedBypassManager.isBypassActive(appContext)
     ) {
         try {
             val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
@@ -820,14 +875,15 @@ object BankingCloakManager {
             }
 
             val localizedCtx = appContext.withAppLocale()
+            val showZeroRatedCopy = !isA11yCloaked && isZeroRatedBypass
             val title = localizedCtx.getString(
-                if (isA11yCloaked) R.string.notif_banking_cloak_active_title
-                else R.string.notif_zero_rated_bypass_active_title
+                if (showZeroRatedCopy) R.string.notif_zero_rated_bypass_active_title
+                else R.string.notif_banking_cloak_active_title
             )
             val message = localizedCtx.getString(
-                if (!isA11yCloaked) {
+                if (showZeroRatedCopy) {
                     R.string.notif_zero_rated_bypass_active_msg
-                } else if (canAutoRestore) {
+                } else if (!isA11yCloaked || canAutoRestore) {
                     R.string.notif_banking_cloak_active_auto_msg
                 } else {
                     R.string.notif_banking_cloak_active_manual_msg
@@ -884,6 +940,131 @@ object BankingCloakManager {
             manager.notify(NotificationRegistry.EVENT_BANKING_MANUAL_RESTORE_ID, notification)
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Could not show manual restore banking notification")
+        }
+    }
+
+    private fun isVisionProjectionRunning(appContext: Context): Boolean {
+        return projectionRunningCheckOverride?.invoke(appContext)
+            ?: com.drmohammed.antiporn.ai.service.ScreenAiProjectionService.isRunning
+    }
+
+    private fun stopVisionProjectionService(appContext: Context) {
+        val customAction = stopProjectionAction
+        if (customAction != null) {
+            customAction.invoke(appContext)
+            return
+        }
+        try {
+            appContext.stopService(
+                Intent(appContext, com.drmohammed.antiporn.ai.service.ScreenAiProjectionService::class.java)
+            )
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed stopping ScreenAiProjectionService for banking")
+        }
+    }
+
+    private fun currentBootCount(appContext: Context): Int {
+        return try {
+            val resolver = appContext.contentResolver ?: return -1
+            Settings.Global.getInt(resolver, Settings.Global.BOOT_COUNT, -1)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not read Settings.Global.BOOT_COUNT")
+            -1
+        }
+    }
+
+    private fun persistVisionProjectionPausedForBanking(appContext: Context, paused: Boolean) {
+        try {
+            val editor = appContext.getSharedPreferences(CLOAK_PREFS_NAME, Context.MODE_PRIVATE).edit()
+            if (paused) {
+                editor
+                    .putBoolean(KEY_VISION_PROJECTION_STOPPED_FOR_BANKING, true)
+                    .putInt(KEY_VISION_PROJECTION_BOOT_COUNT, currentBootCount(appContext))
+            } else {
+                editor
+                    .putBoolean(KEY_VISION_PROJECTION_STOPPED_FOR_BANKING, false)
+                    .putInt(KEY_VISION_PROJECTION_BOOT_COUNT, -1)
+            }
+            editor.apply()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not persist vision projection paused state")
+        }
+    }
+
+    private fun isVisionProjectionPausedForBanking(context: Context): Boolean {
+        val appContext = context.applicationContext ?: context
+        return try {
+            val prefs = appContext.getSharedPreferences(CLOAK_PREFS_NAME, Context.MODE_PRIVATE)
+            val flagged = prefs.getBoolean(KEY_VISION_PROJECTION_STOPPED_FOR_BANKING, false)
+            if (!flagged) return false
+            val savedBoot = prefs.getInt(KEY_VISION_PROJECTION_BOOT_COUNT, -1)
+            val currBoot = currentBootCount(appContext)
+            if (savedBoot != -1 && currBoot != -1 && savedBoot != currBoot) {
+                Timber.tag(TAG).i("Clearing stale vision projection banking flag after reboot (savedBoot=$savedBoot, currBoot=$currBoot)")
+                persistVisionProjectionPausedForBanking(appContext, false)
+                return false
+            }
+            true
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not read vision projection paused state")
+            false
+        }
+    }
+
+    private fun consumeVisionProjectionPausedForBanking(appContext: Context): Boolean {
+        val wasPaused = isVisionProjectionPausedForBanking(appContext)
+        if (wasPaused) {
+            persistVisionProjectionPausedForBanking(appContext, false)
+        }
+        return wasPaused
+    }
+
+    private fun maybeShowVisionAiResumeNotification(appContext: Context, wasProjectionPaused: Boolean) {
+        if (!wasProjectionPaused) return
+        val isAiGloballyEnabled = try {
+            com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appContext)
+                .getCurrentPolicy()
+                .isScreenAiEnabledGlobally
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not query PolicyRepository for Vision AI resume notification")
+            true
+        }
+        if (!isAiGloballyEnabled) return
+        showVisionAiResumeNotification(appContext)
+    }
+
+    private fun showVisionAiResumeNotification(appContext: Context) {
+        try {
+            val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            val resumeIntent = Intent(appContext, com.drmohammed.antiporn.MainActivity::class.java).apply {
+                putExtra("EXTRA_REQUEST_AI_TOGGLE", true)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val pendingIntent = PendingIntent.getActivity(
+                appContext,
+                NotificationRegistry.REQUEST_CODE_BANKING_VISION_AI_RESUME,
+                resumeIntent,
+                flags
+            )
+
+            val localizedCtx = appContext.withAppLocale()
+            val title = localizedCtx.getString(R.string.notif_banking_vision_ai_resume_title)
+            val message = localizedCtx.getString(R.string.notif_banking_vision_ai_resume_msg)
+
+            val notification = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
+                .setSmallIcon(R.drawable.ic_shield_device_owner)
+                .setContentTitle(title)
+                .setContentText(message)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+                .setAutoCancel(true)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setContentIntent(pendingIntent)
+                .build()
+
+            manager.notify(NotificationRegistry.EVENT_BANKING_VISION_AI_RESUME_ID, notification)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Could not show Vision AI resume banking notification")
         }
     }
 
