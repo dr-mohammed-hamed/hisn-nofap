@@ -207,4 +207,228 @@ class BatteryExemptionHelperTest {
         BatteryExemptionHelper.sdkIntOverride = Build.VERSION_CODES.Q
         assertFalse(BatteryExemptionHelper.hasRecentOStopExit(fakeAppContext))
     }
+
+    @Test
+    fun shouldShowHomeBatteryNotice_returnsFalseWhenBackgroundExemptionNotNeeded() {
+        BatteryExemptionHelper.isIgnoringOverride = { false }
+        assertFalse(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = fakeAppContext,
+                needsBackgroundExemption = false,
+                isSupervised = false
+            )
+        )
+    }
+
+    @Test
+    fun shouldShowHomeBatteryNotice_returnsFalseAndClearsSuppressionWhenExempt() {
+        var now = 1_000_000L
+        BatteryExemptionHelper.clockOverride = { now }
+        BatteryExemptionHelper.isIgnoringOverride = { false }
+
+        BatteryExemptionHelper.markHomeNoticeAcknowledged(fakeAppContext, isSupervised = true)
+        BatteryExemptionHelper.recordExemptionAttemptNoOp(fakeAppContext, manufacturer = "Google")
+        assertFalse(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = fakeAppContext,
+                needsBackgroundExemption = true,
+                isSupervised = true
+            )
+        )
+
+        // Device becomes exempt -> shouldShowHomeBatteryNotice returns false and clears suppression + noop count
+        BatteryExemptionHelper.isIgnoringOverride = { true }
+        assertFalse(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = fakeAppContext,
+                needsBackgroundExemption = true,
+                isSupervised = true
+            )
+        )
+
+        // Device loses exemption again -> notice should be shown immediately and noop count reset
+        BatteryExemptionHelper.isIgnoringOverride = { false }
+        assertTrue(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = fakeAppContext,
+                needsBackgroundExemption = true,
+                isSupervised = true
+            )
+        )
+        assertFalse(BatteryExemptionHelper.recordExemptionAttemptNoOp(fakeAppContext, manufacturer = "Google"))
+    }
+
+    @Test
+    fun recordExemptionAttemptNoOp_triggersOnFirstAttemptForAggressiveOem_andSecondForStandardOem() {
+        for (oem in listOf("realme", "OPPO", "Xiaomi")) {
+            val ctx = createIsolatedContext()
+            assertTrue(
+                "Expected 1st no-op to trigger manual guidance for $oem",
+                BatteryExemptionHelper.recordExemptionAttemptNoOp(ctx, manufacturer = oem)
+            )
+        }
+
+        for (oem in listOf("Google", "samsung")) {
+            val ctx = createIsolatedContext()
+            assertFalse(
+                "Expected 1st no-op NOT to trigger manual guidance for $oem",
+                BatteryExemptionHelper.recordExemptionAttemptNoOp(ctx, manufacturer = oem)
+            )
+            assertTrue(
+                "Expected 2nd no-op to trigger manual guidance for $oem",
+                BatteryExemptionHelper.recordExemptionAttemptNoOp(ctx, manufacturer = oem)
+            )
+        }
+    }
+
+    @Test
+    fun markHomeNoticeAcknowledged_permanentlySuppressesWhenUnsupervised_andSuppresses24hWhenSupervised() {
+        var now = 10_000_000L
+        BatteryExemptionHelper.clockOverride = { now }
+        BatteryExemptionHelper.isIgnoringOverride = { false }
+
+        // Unsupervised: permanent dismissal
+        val unsupervisedCtx = createIsolatedContext()
+        assertTrue(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = unsupervisedCtx,
+                needsBackgroundExemption = true,
+                isSupervised = false
+            )
+        )
+        BatteryExemptionHelper.markHomeNoticeAcknowledged(unsupervisedCtx, isSupervised = false)
+        assertFalse(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = unsupervisedCtx,
+                needsBackgroundExemption = true,
+                isSupervised = false
+            )
+        )
+        now += BatteryExemptionHelper.SUPERVISED_NOTICE_SUPPRESSION_MS * 10
+        assertFalse(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = unsupervisedCtx,
+                needsBackgroundExemption = true,
+                isSupervised = false
+            )
+        )
+
+        // Supervised: 24h suppression using clockOverride
+        val supervisedCtx = createIsolatedContext()
+        now = 20_000_000L
+        assertTrue(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = supervisedCtx,
+                needsBackgroundExemption = true,
+                isSupervised = true
+            )
+        )
+        BatteryExemptionHelper.markHomeNoticeAcknowledged(supervisedCtx, isSupervised = true)
+
+        // Just before 24h -> still suppressed
+        now += BatteryExemptionHelper.SUPERVISED_NOTICE_SUPPRESSION_MS - 1L
+        assertFalse(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = supervisedCtx,
+                needsBackgroundExemption = true,
+                isSupervised = true
+            )
+        )
+
+        // At/after 24h -> shown again
+        now += 1L
+        assertTrue(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = supervisedCtx,
+                needsBackgroundExemption = true,
+                isSupervised = true
+            )
+        )
+    }
+
+    @Test
+    fun buildExemptionIntent_returnsNullBelowApi23() {
+        BatteryExemptionHelper.sdkIntOverride = Build.VERSION_CODES.LOLLIPOP_MR1
+        assertEquals(null, BatteryExemptionHelper.buildExemptionIntent(fakeAppContext))
+    }
+
+    @Test
+    fun shouldShowHomeBatteryNotice_clearsPermanentDismissalWhenExempt_andHandlesModeSwitchAndClockRollback() {
+        var now = 50_000_000L
+        BatteryExemptionHelper.clockOverride = { now }
+        BatteryExemptionHelper.isIgnoringOverride = { false }
+
+        // Unsupervised permanent dismissal
+        BatteryExemptionHelper.markHomeNoticeAcknowledged(fakeAppContext, isSupervised = false)
+        assertFalse(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = fakeAppContext,
+                needsBackgroundExemption = true,
+                isSupervised = false
+            )
+        )
+
+        // Switching to supervised mode shows notice despite prior unsupervised permanent dismissal
+        assertTrue(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = fakeAppContext,
+                needsBackgroundExemption = true,
+                isSupervised = true
+            )
+        )
+
+        // Becoming exempt clears permanent dismissal
+        BatteryExemptionHelper.isIgnoringOverride = { true }
+        assertFalse(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = fakeAppContext,
+                needsBackgroundExemption = true,
+                isSupervised = false
+            )
+        )
+        BatteryExemptionHelper.isIgnoringOverride = { false }
+        assertTrue(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = fakeAppContext,
+                needsBackgroundExemption = true,
+                isSupervised = false
+            )
+        )
+
+        // Wall-clock rollback > 24h should not keep notice suppressed indefinitely
+        BatteryExemptionHelper.markHomeNoticeAcknowledged(fakeAppContext, isSupervised = true)
+        now -= 10_000L
+        assertTrue(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = fakeAppContext,
+                needsBackgroundExemption = true,
+                isSupervised = true
+            )
+        )
+    }
+
+    @Test
+    fun oemHelpers_respectManufacturerOverrideAndNullSafeInput() {
+        BatteryExemptionHelper.manufacturerOverride = "Xiaomi"
+        assertTrue(BatteryExemptionHelper.isAggressiveOemRom())
+        assertFalse(BatteryExemptionHelper.isColorOsFamily())
+
+        BatteryExemptionHelper.manufacturerOverride = "realme"
+        assertTrue(BatteryExemptionHelper.isAggressiveOemRom())
+        assertTrue(BatteryExemptionHelper.isColorOsFamily())
+
+        assertFalse(BatteryExemptionHelper.isAggressiveOemRom(null))
+        assertFalse(BatteryExemptionHelper.isColorOsFamily(null))
+    }
+
+    private fun createIsolatedContext(): ContextWrapper {
+        val localPrefs = ConcurrentHashMap<String, InMemorySharedPreferences>()
+        return object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences {
+                return localPrefs.getOrPut(name ?: "default") { InMemorySharedPreferences() }
+            }
+        }
+    }
 }

@@ -26,6 +26,7 @@ import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
 import com.drmohammed.antiporn.core.network.DataSaverGuard
 import com.drmohammed.antiporn.core.network.dns.WifiRecoveryNotice
+import com.drmohammed.antiporn.core.util.BatteryExemptionHelper
 import com.drmohammed.antiporn.curfew.CurfewForegroundWatcher
 import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
 import com.drmohammed.antiporn.data.repository.PolicyRepository
@@ -42,6 +43,7 @@ import com.drmohammed.antiporn.ui.shields.ActiveShieldsBottomSheet
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
@@ -76,10 +78,42 @@ class HomeFragment : Fragment() {
     private var lastBellClickTime = 0L
     private var lastGuideClickTime = 0L
     private var lastProvisioningClickTime = 0L
+    private var lastBatteryFixClickTime = 0L
     private var wasStopped = false
     private var a11yBannerJob: Job? = null
     private var a11yClickJob: Job? = null
+    private var batteryExemptionResultJob: Job? = null
     private var lastBannerProtectionState: Any? = null
+
+    private val batteryExemptionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { _ ->
+        if (!isAdded || _binding == null || view == null) return@registerForActivityResult
+        val ctx = context ?: return@registerForActivityResult
+        val appCtx = ctx.applicationContext ?: ctx
+        batteryExemptionResultJob?.cancel()
+        batteryExemptionResultJob = viewLifecycleOwner.lifecycleScope.launch {
+            delay(300L)
+            if (!isAdded || _binding == null) return@launch
+            val isExempt = withContext(Dispatchers.IO) {
+                BatteryExemptionHelper.isIgnoringBatteryOptimizations(appCtx)
+            }
+            if (isExempt) {
+                BatteryExemptionHelper.clearHomeNoticeSuppression(appCtx)
+                val currentState = homeViewModel.uiState.value
+                protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
+            } else {
+                val isSupervised = withContext(Dispatchers.IO) {
+                    runCatching { PolicyRepository.getInstance(appCtx).getCurrentPolicy().isSupervised }
+                        .getOrDefault(false)
+                }
+                val shouldShowGuidance = BatteryExemptionHelper.recordExemptionAttemptNoOp(appCtx)
+                if (shouldShowGuidance) {
+                    showBatteryManualGuidanceDialog(isSupervised)
+                }
+            }
+        }
+    }
 
     private val vpnConsentLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -132,7 +166,7 @@ class HomeFragment : Fragment() {
                 context?.let { com.drmohammed.antiporn.core.network.DataSaverGuard.openUnrestrictedDataSettings(it) }
             },
             onFixBatteryClick = {
-                activity?.let { com.drmohammed.antiporn.core.util.BatteryExemptionHelper.requestExemptionIfNeeded(it) }
+                handleFixBatteryClick()
             }
         )
         fortressesViewBinder = HomeFortressesViewBinder(
@@ -181,6 +215,16 @@ class HomeFragment : Fragment() {
                     }
                 }
             }
+        }
+        childFragmentManager.setFragmentResultListener(
+            BatteryManualGuidanceDialogFragment.REQUEST_KEY,
+            viewLifecycleOwner
+        ) { _, bundle ->
+            val appCtx = context?.applicationContext ?: return@setFragmentResultListener
+            val isSupervised = bundle.getBoolean(BatteryManualGuidanceDialogFragment.ARG_IS_SUPERVISED, false)
+            BatteryExemptionHelper.markHomeNoticeAcknowledged(appCtx, isSupervised = isSupervised)
+            val currentState = homeViewModel.uiState.value
+            protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
         }
     }
 
@@ -555,7 +599,63 @@ class HomeFragment : Fragment() {
         }
     }
 
+    private fun handleFixBatteryClick() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastBatteryFixClickTime < 800L) return
+        lastBatteryFixClickTime = now
+        if (batteryExemptionResultJob?.isActive == true) return
+
+        val ctx = context ?: return
+        val act = activity
+        if (act != null && (act.isFinishing || act.isDestroyed)) return
+        val appCtx = ctx.applicationContext ?: ctx
+        if (BatteryExemptionHelper.isIgnoringBatteryOptimizations(appCtx)) {
+            BatteryExemptionHelper.clearHomeNoticeSuppression(appCtx)
+            val currentState = homeViewModel.uiState.value
+            protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
+            return
+        }
+        BatteryExemptionHelper.launchExemptionOverride?.let { override ->
+            if (act != null && !override(act)) {
+                launchBatteryManualGuidanceDialog(appCtx)
+            }
+            return
+        }
+        val intent = BatteryExemptionHelper.buildExemptionIntent(appCtx)
+        if (intent == null) {
+            launchBatteryManualGuidanceDialog(appCtx)
+            return
+        }
+        try {
+            batteryExemptionLauncher.launch(intent)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "batteryExemptionLauncher failed; showing manual battery guidance")
+            launchBatteryManualGuidanceDialog(appCtx)
+        }
+    }
+
+    private fun launchBatteryManualGuidanceDialog(appCtx: Context) {
+        if (!isAdded || _binding == null || view == null) return
+        batteryExemptionResultJob?.cancel()
+        batteryExemptionResultJob = viewLifecycleOwner.lifecycleScope.launch {
+            val isSupervised = withContext(Dispatchers.IO) {
+                runCatching { PolicyRepository.getInstance(appCtx).getCurrentPolicy().isSupervised }
+                    .getOrDefault(false)
+            }
+            showBatteryManualGuidanceDialog(isSupervised)
+        }
+    }
+
+    private fun showBatteryManualGuidanceDialog(isSupervised: Boolean) {
+        if (!isAdded || _binding == null || activity?.isFinishing == true || activity?.isDestroyed == true) return
+        childFragmentManager.showSafely(BatteryManualGuidanceDialogFragment.TAG) {
+            BatteryManualGuidanceDialogFragment.newInstance(isSupervised)
+        }
+    }
+
     override fun onDestroyView() {
+        batteryExemptionResultJob?.cancel()
+        batteryExemptionResultJob = null
         a11yBannerJob?.cancel()
         a11yBannerJob = null
         a11yClickJob?.cancel()

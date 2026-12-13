@@ -22,6 +22,11 @@ object BatteryExemptionHelper {
     private const val PREFS_NAME = "hisn_battery_exemption_prefs"
     private const val KEY_PENDING_REMOTE_PROMPT = "pending_remote_battery_prompt"
     private const val KEY_COLOROS_OSTOP_GUIDANCE_DISMISSED = "coloros_ostop_guidance_dismissed"
+    private const val KEY_HOME_NOTICE_DISMISSED_PERMANENT = "home_battery_notice_dismissed_permanent"
+    private const val KEY_HOME_NOTICE_SUPPRESSED_UNTIL = "home_battery_notice_suppressed_until"
+    private const val KEY_HOME_EXEMPTION_NOOP_COUNT = "home_battery_exemption_noop_count"
+
+    const val SUPERVISED_NOTICE_SUPPRESSION_MS = 24L * 60L * 60L * 1000L
 
     private val COLOROS_FAMILY_MANUFACTURERS = setOf(
         "oppo", "realme", "oneplus"
@@ -35,13 +40,13 @@ object BatteryExemptionHelper {
         "tecno", "infinix", "itel"
     )
 
-    fun isAggressiveOemRom(manufacturer: String = Build.MANUFACTURER): Boolean {
-        val normalized = manufacturer.trim().lowercase(java.util.Locale.ROOT)
+    fun isAggressiveOemRom(manufacturer: String? = manufacturerOverride ?: Build.MANUFACTURER): Boolean {
+        val normalized = (manufacturer ?: "").trim().lowercase(java.util.Locale.ROOT)
         return AGGRESSIVE_OEM_MANUFACTURERS.any { normalized.contains(it) }
     }
 
-    fun isColorOsFamily(manufacturer: String = Build.MANUFACTURER): Boolean {
-        val normalized = manufacturer.trim().lowercase(java.util.Locale.ROOT)
+    fun isColorOsFamily(manufacturer: String? = manufacturerOverride ?: Build.MANUFACTURER): Boolean {
+        val normalized = (manufacturer ?: "").trim().lowercase(java.util.Locale.ROOT)
         return COLOROS_FAMILY_MANUFACTURERS.any { normalized.contains(it) }
     }
 
@@ -60,7 +65,15 @@ object BatteryExemptionHelper {
     @VisibleForTesting
     internal var recentOStopExitOverride: ((Context) -> Boolean)? = null
 
+    @VisibleForTesting
+    internal var clockOverride: (() -> Long)? = null
+
     private fun currentSdkInt(): Int = sdkIntOverride ?: Build.VERSION.SDK_INT
+
+    private fun nowMs(): Long = clockOverride?.invoke() ?: System.currentTimeMillis()
+
+    private fun prefs(context: Context) =
+        (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     fun isIgnoringBatteryOptimizations(context: Context): Boolean {
         isIgnoringOverride?.let { return it(context) }
@@ -71,6 +84,14 @@ object BatteryExemptionHelper {
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed querying PowerManager.isIgnoringBatteryOptimizations")
             false
+        }
+    }
+
+    @SuppressLint("BatteryLife")
+    fun buildExemptionIntent(context: Context): Intent? {
+        if (currentSdkInt() < Build.VERSION_CODES.M) return null
+        return Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+            data = Uri.parse("package:${context.packageName}")
         }
     }
 
@@ -88,9 +109,7 @@ object BatteryExemptionHelper {
         launchExemptionOverride?.let { return it(activity) }
 
         return runCatching {
-            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:${activity.packageName}")
-            }
+            val intent = buildExemptionIntent(activity) ?: return false
             activity.startActivity(intent)
             true
         }.onFailure { e ->
@@ -177,6 +196,63 @@ object BatteryExemptionHelper {
         return hasRecentOStopExit(context)
     }
 
+    fun shouldShowHomeBatteryNotice(
+        context: Context,
+        needsBackgroundExemption: Boolean,
+        isSupervised: Boolean,
+        nowMs: Long = this.nowMs()
+    ): Boolean {
+        if (!needsBackgroundExemption) return false
+        if (isIgnoringBatteryOptimizations(context)) {
+            clearHomeNoticeSuppression(context)
+            return false
+        }
+        val sharedPrefs = prefs(context)
+        if (!isSupervised && sharedPrefs.getBoolean(KEY_HOME_NOTICE_DISMISSED_PERMANENT, false)) {
+            return false
+        }
+        val suppressedUntil = sharedPrefs.getLong(KEY_HOME_NOTICE_SUPPRESSED_UNTIL, 0L)
+        if (suppressedUntil > nowMs && suppressedUntil - nowMs <= SUPERVISED_NOTICE_SUPPRESSION_MS) {
+            return false
+        }
+        return true
+    }
+
+    fun recordExemptionAttemptNoOp(
+        context: Context,
+        manufacturer: String = manufacturerOverride ?: Build.MANUFACTURER
+    ): Boolean {
+        val sharedPrefs = prefs(context)
+        val newCount = sharedPrefs.getInt(KEY_HOME_EXEMPTION_NOOP_COUNT, 0) + 1
+        sharedPrefs.edit()
+            .putInt(KEY_HOME_EXEMPTION_NOOP_COUNT, newCount)
+            .apply()
+        val threshold = if (isAggressiveOemRom(manufacturer)) 1 else 2
+        return newCount >= threshold
+    }
+
+    fun markHomeNoticeAcknowledged(
+        context: Context,
+        isSupervised: Boolean,
+        nowMs: Long = this.nowMs()
+    ) {
+        val editor = prefs(context).edit()
+        if (isSupervised) {
+            editor.putLong(KEY_HOME_NOTICE_SUPPRESSED_UNTIL, nowMs + SUPERVISED_NOTICE_SUPPRESSION_MS)
+        } else {
+            editor.putBoolean(KEY_HOME_NOTICE_DISMISSED_PERMANENT, true)
+        }
+        editor.apply()
+    }
+
+    fun clearHomeNoticeSuppression(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_HOME_NOTICE_DISMISSED_PERMANENT)
+            .remove(KEY_HOME_NOTICE_SUPPRESSED_UNTIL)
+            .remove(KEY_HOME_EXEMPTION_NOOP_COUNT)
+            .apply()
+    }
+
     @VisibleForTesting
     internal fun resetForTesting() {
         isIgnoringOverride = null
@@ -184,5 +260,6 @@ object BatteryExemptionHelper {
         launchExemptionOverride = null
         manufacturerOverride = null
         recentOStopExitOverride = null
+        clockOverride = null
     }
 }

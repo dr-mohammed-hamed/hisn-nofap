@@ -140,7 +140,30 @@ internal class HomeProtectionRenderer(
                 false
             }
             val isBatteryUnexempt = if (allActive && noticeState == UnaffiliatedDnsNoticeState.NONE && !isDataSaverBlocked) {
-                !com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isIgnoringBatteryOptimizations(appCtx)
+                try {
+                    val policy = com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appCtx).getCurrentPolicy()
+                    val needsLocalVpn = policy.isFullSystemFilteringEnabled ||
+                        policy.isLocalVpnFallbackEnabled ||
+                        com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.requiresLocalVpnForAdBlocking(
+                            policy.isAdBlockingEnabled,
+                            policy.dnsHost
+                        ) ||
+                        com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.evaluateRequiredMode(appCtx) !=
+                            com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE
+                    val needsBackgroundExemption = policy.isBackgroundKeepAliveEnabled ||
+                        needsLocalVpn ||
+                        com.drmohammed.antiporn.core.util.BatteryExemptionHelper.hasRecentOStopExit(appCtx)
+                    com.drmohammed.antiporn.core.util.BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                        appCtx,
+                        needsBackgroundExemption = needsBackgroundExemption,
+                        isSupervised = policy.isSupervised
+                    )
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    timber.log.Timber.tag("HomeProtectionRenderer").w(e, "Failed to evaluate battery notice state")
+                    false
+                }
             } else {
                 false
             }
