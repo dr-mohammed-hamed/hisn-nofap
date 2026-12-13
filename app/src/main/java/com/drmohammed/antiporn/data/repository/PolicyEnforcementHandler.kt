@@ -682,6 +682,7 @@ internal class PolicyEnforcementHandler(
                     AccessibilityRequirementReason.VISION_AI -> appContext.getString(R.string.feature_name_vision_ai)
                     AccessibilityRequirementReason.WORD_SHIELD -> appContext.getString(R.string.feature_name_word_shield)
                     AccessibilityRequirementReason.CUSTOM_SHIELD -> appContext.getString(R.string.feature_name_custom_shield)
+                    AccessibilityRequirementReason.RECENTS_LOCK_GUARD -> appContext.getString(R.string.feature_name_recents_lock_guard)
                 }
             }.joinToString(separator)
 

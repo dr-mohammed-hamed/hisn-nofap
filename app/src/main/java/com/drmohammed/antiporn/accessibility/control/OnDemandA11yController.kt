@@ -289,11 +289,19 @@ object OnDemandA11yController {
     fun requiresAccessibilityForPackage(context: Context, bundle: DevicePolicyBundle, pkg: String?): Boolean {
         if (pkg.isNullOrBlank()) return false
         val c = app(context)
-        if (pkg == c.packageName || pkg == "com.android.systemui" || pkg == "android") return false
-        val launcher = deps.launcherCheck?.invoke(c, pkg) ?: LauncherPackageCache.isDefaultLauncher(c, pkg)
-        if (launcher) return false
+        if (pkg == c.packageName || pkg == "android") return false
         val banking = deps.bankingCheck?.invoke(pkg) ?: BankingAppRegistry.isAllowed(pkg)
         if (banking) return false
+        val launcher = deps.launcherCheck?.invoke(c, pkg) ?: LauncherPackageCache.isDefaultLauncher(c, pkg)
+        if (bundle.isRecentsLockGuardEnabled &&
+            (launcher ||
+                pkg == com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages.SYSTEM_UI_PACKAGE ||
+                com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages.OEM_SECURITY_PACKAGES.contains(pkg))
+        ) {
+            return true
+        }
+        if (pkg == "com.android.systemui") return false
+        if (launcher) return false
         val w = bundle.waqfaConfig
         if (w.isEnabled && w.useInstantAccessibilityMode && w.targetPackages.contains(pkg)) return true
         if (bundle.pageShieldConfig.isEnabled && bundle.pageShieldConfig.hasActiveRulesForPackage(pkg)) return true

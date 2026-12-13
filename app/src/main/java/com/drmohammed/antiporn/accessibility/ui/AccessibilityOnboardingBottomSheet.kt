@@ -53,6 +53,9 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
         val reason = arguments?.getString(ARG_REASON).orEmpty()
         val isFromGuardian = arguments?.getBoolean(ARG_IS_FROM_GUARDIAN, false) ?: false
 
+        if (!isFromGuardian && reason == REASON_RECENTS_LOCK_GUARD) {
+            binding.tvOnboardingTitle.text = getString(R.string.a11y_onboarding_recents_lock_guard_title)
+        }
         binding.tvOnboardingReason.text = resolveReasonText(reason, isFromGuardian)
 
         binding.btnOpenAccessibilitySettings.setOnClickListener {
@@ -106,6 +109,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
             REASON_VISION_AI -> getString(R.string.a11y_onboarding_reason_vision_ai)
             REASON_WORD_SHIELD -> getString(R.string.a11y_onboarding_reason_word_shield)
             REASON_CUSTOM_SHIELD -> getString(R.string.a11y_onboarding_reason_custom_shield)
+            REASON_RECENTS_LOCK_GUARD -> getString(R.string.a11y_onboarding_recents_lock_guard_desc)
             else -> getString(R.string.a11y_onboarding_reason_general)
         }
     }
@@ -198,6 +202,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
         const val REASON_VISION_AI = "VISION_AI"
         const val REASON_WORD_SHIELD = "WORD_SHIELD"
         const val REASON_CUSTOM_SHIELD = "CUSTOM_SHIELD"
+        const val REASON_RECENTS_LOCK_GUARD = "RECENTS_LOCK_GUARD"
         const val REASON_GUARDIAN = "GUARDIAN"
         const val REASON_GENERAL = "GENERAL"
 
@@ -228,6 +233,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
                 reasons.contains(AccessibilityRequirementReason.VISION_AI) -> REASON_VISION_AI
                 reasons.contains(AccessibilityRequirementReason.WORD_SHIELD) -> REASON_WORD_SHIELD
                 reasons.contains(AccessibilityRequirementReason.CUSTOM_SHIELD) -> REASON_CUSTOM_SHIELD
+                reasons.contains(AccessibilityRequirementReason.RECENTS_LOCK_GUARD) -> REASON_RECENTS_LOCK_GUARD
                 else -> REASON_GENERAL
             }
         }

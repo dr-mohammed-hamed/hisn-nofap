@@ -329,6 +329,7 @@ object AiTelemetryReporter {
             sb.appendLine("| **Ad Blocking Active** | `${if (currentPolicy.isAdBlockingEnabled) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **Local DNS VPN Fallback Enabled** | `${if (currentPolicy.isLocalVpnFallbackEnabled) "[YES]" else "[NO]"}` |")
             sb.appendLine("| **Background Keep-Alive (Persistent FGS)** | `${if (currentPolicy.isBackgroundKeepAliveEnabled) "[YES]" else "[NO]"}` |")
+            sb.appendLine("| **Recents Lock Guard (Anti-Unlock A11y)** | `${if (currentPolicy.isRecentsLockGuardEnabled) "[YES]" else "[NO]"}` |")
             val resilienceGuard = com.drmohammed.antiporn.curfew.VpnProcessResilienceGuard.evaluate(appContext)
             val adBlockRuntimeMode = when {
                 !currentPolicy.isAdBlockingEnabled -> "OFF"

@@ -931,4 +931,19 @@ class DevicePolicyBundleTest {
         val fromJson = requireNotNull(DevicePolicyBundle.fromJsonOrNull(bundle.toJson()))
         assertTrue(fromJson.isTetheringBlocked)
     }
+
+    @Test
+    fun recentsLockGuardEnabled_defaultsFalseAndRoundTripsThroughMapAndJson() {
+        assertFalse(DevicePolicyBundle.defaultPolicy().isRecentsLockGuardEnabled)
+        assertFalse(requireNotNull(DevicePolicyBundle.fromJsonOrNull("{}")).isRecentsLockGuardEnabled)
+        assertFalse(DevicePolicyBundle.fromMap(emptyMap()).isRecentsLockGuardEnabled)
+
+        val bundle = DevicePolicyBundle(isRecentsLockGuardEnabled = true)
+        val map = bundle.toMap()
+        assertEquals(true, map["isRecentsLockGuardEnabled"])
+        assertTrue(DevicePolicyBundle.fromMap(map).isRecentsLockGuardEnabled)
+
+        val fromJson = requireNotNull(DevicePolicyBundle.fromJsonOrNull(bundle.toJson()))
+        assertTrue(fromJson.isRecentsLockGuardEnabled)
+    }
 }

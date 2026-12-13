@@ -446,4 +446,29 @@ class OnDemandA11yControllerTest {
         assertFalse(OnDemandA11yController.ensureStandbyWatcherAlive(context))
         assertFalse(OnDemandA11yController.isStandbyDormant(context))
     }
+
+    @Test
+    fun requiresAccessibilityForPackage_returnsTrueForLauncherAndSecurityCenterWhenRecentsLockGuardEnabled() {
+        policy = policy.copy(isRecentsLockGuardEnabled = true)
+        assertTrue(requires(LAUNCHER))
+        assertTrue(requires("com.android.systemui"))
+        assertTrue(requires("com.miui.securitycenter"))
+        assertTrue(requires("com.oplus.athena"))
+        assertTrue(requires("com.samsung.android.lool"))
+        assertFalse(requires("com.android.chrome"))
+    }
+
+    @Test
+    fun requiresAccessibilityForPackage_stillReturnsFalseForBankingAppsWhenRecentsLockGuardEnabled() {
+        policy = policy.copy(isRecentsLockGuardEnabled = true)
+        assertFalse(requires(BANKING))
+    }
+
+    @Test
+    fun requiresAccessibilityForPackage_returnsFalseForLauncherWhenRecentsLockGuardDisabled() {
+        policy = policy.copy(isRecentsLockGuardEnabled = false)
+        assertFalse(requires(LAUNCHER))
+        assertFalse(requires("com.android.systemui"))
+        assertFalse(requires("com.miui.securitycenter"))
+    }
 }

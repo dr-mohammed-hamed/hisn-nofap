@@ -670,6 +670,7 @@ class PolicyRepository(
                 isDualAppsAllowed = current.isDualAppsAllowed,
                 isGalaxyStoreVisible = current.isGalaxyStoreVisible,
                 isBackgroundKeepAliveEnabled = current.isBackgroundKeepAliveEnabled,
+                isRecentsLockGuardEnabled = current.isRecentsLockGuardEnabled,
                 isTetheringBlocked = current.isTetheringBlocked,
                 timeZoneId = current.timeZoneId
             )

@@ -17,6 +17,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
+import com.drmohammed.antiporn.banking.SafeBankingLauncherActivity
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.IslamicTimeZoneRegistry
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -61,6 +64,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private var isClearAppDataAllowed = true
     private var isDualAppsAllowed = true
     private var isBackgroundKeepAliveEnabled = false
+    private var isRecentsLockGuardEnabled = false
     private var isTetheringBlocked = false
     private var selectedTimeZoneId = CurfewConfig.DEFAULT_TIMEZONE_ID
 
@@ -78,12 +82,15 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var btnOpenGalaxyStore: MaterialButton
     private lateinit var btnPinGalaxyStoreShortcut: MaterialButton
     private lateinit var switchBackgroundKeepAlive: MaterialSwitch
+    private lateinit var switchRecentsLockGuard: MaterialSwitch
+    private lateinit var btnOpenBankingCornerHint: View
     private lateinit var switchBlockTethering: MaterialSwitch
     private lateinit var tvBackgroundKeepAliveOemHint: TextView
     private lateinit var btnSaveOtherSettingsChanges: MaterialButton
 
     private var isSaving = false
     private var tetheringConfirmDialog: AlertDialog? = null
+    private var recentsLockGuardConfirmDialog: AlertDialog? = null
     private var isDangerZoneBusy = false
     private var isProgrammaticUpdate = false
     private var lastAutoDetectClickTime = 0L
@@ -201,6 +208,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         outState.putBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
         outState.putBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
         outState.putBoolean(STATE_BACKGROUND_KEEP_ALIVE, isBackgroundKeepAliveEnabled)
+        outState.putBoolean(STATE_RECENTS_LOCK_GUARD, isRecentsLockGuardEnabled)
         outState.putBoolean(STATE_TETHERING_BLOCKED, isTetheringBlocked)
         outState.putString(STATE_TIMEZONE_ID, selectedTimeZoneId)
     }
@@ -210,6 +218,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         isClearAppDataAllowed = state.getBoolean(STATE_CLEAR_APP_DATA_ALLOWED, isClearAppDataAllowed)
         isDualAppsAllowed = state.getBoolean(STATE_DUAL_APPS_ALLOWED, isDualAppsAllowed)
         isBackgroundKeepAliveEnabled = state.getBoolean(STATE_BACKGROUND_KEEP_ALIVE, isBackgroundKeepAliveEnabled)
+        isRecentsLockGuardEnabled = state.getBoolean(STATE_RECENTS_LOCK_GUARD, isRecentsLockGuardEnabled)
         isTetheringBlocked = state.getBoolean(STATE_TETHERING_BLOCKED, isTetheringBlocked)
         selectedTimeZoneId = state.getString(STATE_TIMEZONE_ID, selectedTimeZoneId).orEmpty().ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
         applyDraftToViews()
@@ -303,6 +312,8 @@ class OtherSettingsActivity : AppCompatActivity() {
             }
         }
         switchBackgroundKeepAlive = findViewById<MaterialSwitch>(R.id.switchBackgroundKeepAlive).apply { isSaveEnabled = false }
+        switchRecentsLockGuard = findViewById<MaterialSwitch>(R.id.switchRecentsLockGuard).apply { isSaveEnabled = false }
+        btnOpenBankingCornerHint = findViewById(R.id.btnOpenBankingCornerHint)
         tvBackgroundKeepAliveOemHint = findViewById(R.id.tvBackgroundKeepAliveOemHint)
         btnSaveOtherSettingsChanges = findViewById(R.id.btnSaveOtherSettingsChanges)
 
@@ -315,6 +326,7 @@ class OtherSettingsActivity : AppCompatActivity() {
             !isRemote &&
             com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isAggressiveOemRom()
         tvBackgroundKeepAliveOemHint.visibility = if (showHint) View.VISIBLE else View.GONE
+        btnOpenBankingCornerHint.visibility = if (isRecentsLockGuardEnabled && !isRemote) View.VISIBLE else View.GONE
     }
 
     private fun shouldShowDualAppsToggle(): Boolean {
@@ -328,6 +340,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         isClearAppDataAllowed = initialPolicy.isClearAppDataAllowed
         isDualAppsAllowed = initialPolicy.isDualAppsAllowed
         isBackgroundKeepAliveEnabled = initialPolicy.isBackgroundKeepAliveEnabled
+        isRecentsLockGuardEnabled = initialPolicy.isRecentsLockGuardEnabled
         isTetheringBlocked = initialPolicy.isTetheringBlocked
         selectedTimeZoneId = initialPolicy.timeZoneId.ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
         applyDraftToViews()
@@ -339,6 +352,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchAllowAppsDataClearing.isChecked = isClearAppDataAllowed
         switchAllowDualApps.isChecked = isDualAppsAllowed
         switchBackgroundKeepAlive.isChecked = isBackgroundKeepAliveEnabled
+        switchRecentsLockGuard.isChecked = isRecentsLockGuardEnabled
         switchBlockTethering.isChecked = isTetheringBlocked
         updateBackgroundKeepAliveOemHint()
         updateTimezoneViews()
@@ -386,6 +400,21 @@ class OtherSettingsActivity : AppCompatActivity() {
             }
             updateBackgroundKeepAliveOemHint()
             updateSaveButtonState()
+        }
+
+        switchRecentsLockGuard.setOnCheckedChangeListener { _, isChecked ->
+            if (isProgrammaticUpdate) return@setOnCheckedChangeListener
+            if (isChecked && !isRecentsLockGuardEnabled) {
+                showRecentsLockGuardConfirmDialog()
+            } else {
+                isRecentsLockGuardEnabled = isChecked
+                updateBackgroundKeepAliveOemHint()
+                updateSaveButtonState()
+            }
+        }
+
+        btnOpenBankingCornerHint.setOnClickListener {
+            startActivity(Intent(this, SafeBankingLauncherActivity::class.java))
         }
 
         btnOpenGalaxyStore.setOnClickListener {
@@ -519,6 +548,42 @@ class OtherSettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun showRecentsLockGuardConfirmDialog() {
+        if (isFinishing || isDestroyed || recentsLockGuardConfirmDialog?.isShowing == true) return
+        val revertSwitch = {
+            isProgrammaticUpdate = true
+            switchRecentsLockGuard.isChecked = false
+            isProgrammaticUpdate = false
+            isRecentsLockGuardEnabled = false
+            updateBackgroundKeepAliveOemHint()
+            updateSaveButtonState()
+        }
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.dialog_recents_lock_guard_title)
+            .setMessage(R.string.dialog_recents_lock_guard_msg)
+            .setPositiveButton(R.string.btn_confirm_recents_lock_guard) { _, _ ->
+                isProgrammaticUpdate = true
+                switchRecentsLockGuard.isChecked = true
+                isProgrammaticUpdate = false
+                isRecentsLockGuardEnabled = true
+                updateBackgroundKeepAliveOemHint()
+                updateSaveButtonState()
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                revertSwitch()
+            }
+            .setOnCancelListener {
+                revertSwitch()
+            }
+        if (!isRemote) {
+            builder.setNeutralButton(R.string.btn_open_banking_corner_from_guard) { _, _ ->
+                revertSwitch()
+                startActivity(Intent(this, SafeBankingLauncherActivity::class.java))
+            }
+        }
+        recentsLockGuardConfirmDialog = builder.show()
+    }
+
     private fun updateTimezoneViews() {
         val option = IslamicTimeZoneRegistry.findByIanaId(selectedTimeZoneId)
         val cityName = option.majorCities.split("/").firstOrNull()?.trim() ?: option.majorCities
@@ -531,6 +596,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                 isClearAppDataAllowed != initialPolicy.isClearAppDataAllowed ||
                 isDualAppsAllowed != initialPolicy.isDualAppsAllowed ||
                 isBackgroundKeepAliveEnabled != initialPolicy.isBackgroundKeepAliveEnabled ||
+                isRecentsLockGuardEnabled != initialPolicy.isRecentsLockGuardEnabled ||
                 isTetheringBlocked != initialPolicy.isTetheringBlocked ||
                 selectedTimeZoneId != initialPolicy.timeZoneId
     }
@@ -541,6 +607,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchAllowAppsDataClearing.isEnabled = switchesEnabled
         switchAllowDualApps.isEnabled = switchesEnabled
         switchBackgroundKeepAlive.isEnabled = switchesEnabled
+        switchRecentsLockGuard.isEnabled = switchesEnabled
         switchBlockTethering.isEnabled = switchesEnabled
         val dirty = hasUnsavedChanges()
         val canSave = dirty && switchesEnabled
@@ -559,6 +626,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         val draftClearAppDataAllowed = isClearAppDataAllowed
         val draftDualAppsAllowed = isDualAppsAllowed
         val draftBackgroundKeepAlive = isBackgroundKeepAliveEnabled
+        val draftRecentsLockGuard = isRecentsLockGuardEnabled
         val draftTetheringBlocked = isTetheringBlocked
         val draftTimeZoneId = selectedTimeZoneId
         val app = applicationContext
@@ -585,6 +653,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                                     isDualAppsAllowed = draftDualAppsAllowed,
                                     isGalaxyStoreVisible = latest.isGalaxyStoreVisible,
                                     isBackgroundKeepAliveEnabled = draftBackgroundKeepAlive,
+                                    isRecentsLockGuardEnabled = draftRecentsLockGuard,
                                     isTetheringBlocked = draftTetheringBlocked,
                                     timeZoneId = draftTimeZoneId,
                                     version = latest.version + 1,
@@ -600,6 +669,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                                 isDualAppsAllowed = draftDualAppsAllowed,
                                 isGalaxyStoreVisible = latest.isGalaxyStoreVisible,
                                 isBackgroundKeepAliveEnabled = draftBackgroundKeepAlive,
+                                isRecentsLockGuardEnabled = draftRecentsLockGuard,
                                 isTetheringBlocked = draftTetheringBlocked,
                                 timeZoneId = draftTimeZoneId
                             )
@@ -609,27 +679,49 @@ class OtherSettingsActivity : AppCompatActivity() {
                     }
                 }
 
+                val isOwner = if (finalSavedPolicy != null && !isRemote) {
+                    com.drmohammed.antiporn.core.engine.ProtectionEngine.isDeviceOwner(app)
+                } else {
+                    false
+                }
+                val needsA11yOnboarding = if (finalSavedPolicy != null && !isRemote && finalSavedPolicy.isRecentsLockGuardEnabled) {
+                    !AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(app)
+                } else {
+                    false
+                }
+
                 withContext(Dispatchers.Main) {
                     if (isFinishing || isDestroyed) return@withContext
                     isSaving = false
                     dangerZoneBinding?.refresh?.invoke()
                     if (finalSavedPolicy != null) {
                         if (!isRemote) {
-                            val isOwner = withContext(Dispatchers.IO) {
-                                com.drmohammed.antiporn.core.engine.ProtectionEngine.isDeviceOwner(this@OtherSettingsActivity)
-                            }
                             val excludeFromRecents = com.drmohammed.antiporn.core.util.RecentsExclusionController
                                 .shouldExcludeFromRecents(
                                     isDeviceOwner = isOwner,
                                     isTeardownInProgress = com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress,
-                                    isBackgroundKeepAliveEnabled = finalSavedPolicy.isBackgroundKeepAliveEnabled
+                                    isBackgroundKeepAliveEnabled = finalSavedPolicy.isBackgroundKeepAliveEnabled,
+                                    isRecentsLockGuardEnabled = finalSavedPolicy.isRecentsLockGuardEnabled
                                 )
                             com.drmohammed.antiporn.core.util.RecentsExclusionController
                                 .syncTaskExclusion(this@OtherSettingsActivity, excludeFromRecents)
                         }
                         val successRes = if (isRemote) R.string.toast_guardian_policy_saved else R.string.toast_self_policy_saved
                         Toast.makeText(applicationContext, successRes, Toast.LENGTH_SHORT).show()
-                        setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_UPDATED_POLICY_JSON, finalSavedPolicy.toJson()))
+                        val updatedJson = finalSavedPolicy.toJson()
+                        setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_UPDATED_POLICY_JSON, updatedJson))
+                        if (needsA11yOnboarding && !supportFragmentManager.isStateSaved) {
+                            initialPolicy = finalSavedPolicy
+                            hasPendingResultOk = true
+                            pendingResultPolicyJson = updatedJson
+                            bindInitialPolicy()
+                            updateSaveButtonState()
+                            AccessibilityOnboardingBottomSheet.showIfNotShowing(
+                                supportFragmentManager,
+                                AccessibilityOnboardingBottomSheet.REASON_RECENTS_LOCK_GUARD
+                            )
+                            return@withContext
+                        }
                         backPressedCallback.isEnabled = false
                         finish()
                     } else {
@@ -670,6 +762,8 @@ class OtherSettingsActivity : AppCompatActivity() {
     override fun onDestroy() {
         tetheringConfirmDialog?.dismiss()
         tetheringConfirmDialog = null
+        recentsLockGuardConfirmDialog?.dismiss()
+        recentsLockGuardConfirmDialog = null
         teardownUiHelper.dismiss()
         super.onDestroy()
     }
@@ -691,6 +785,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         private const val STATE_CLEAR_APP_DATA_ALLOWED = "state_clear_app_data_allowed"
         private const val STATE_DUAL_APPS_ALLOWED = "state_dual_apps_allowed"
         private const val STATE_BACKGROUND_KEEP_ALIVE = "state_background_keep_alive"
+        private const val STATE_RECENTS_LOCK_GUARD = "state_recents_lock_guard"
         private const val STATE_TETHERING_BLOCKED = "state_tethering_blocked"
         private const val STATE_TIMEZONE_ID = "state_timezone_id"
     }

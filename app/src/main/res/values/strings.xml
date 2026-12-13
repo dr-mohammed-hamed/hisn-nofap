@@ -1521,6 +1521,16 @@
     <string name="switch_background_keep_alive">استمرار التطبيق في الخلفية</string>
     <string name="desc_background_keep_alive">يُفضّل تفعيله إذا لاحظت أن خدمات تطبيق حصن تتوقف بمفردها في الخلفية. يُظهر إشعاراً صامتاً مستمراً لمنع النظام من إيقاف الحماية ويطلب استثناء تحسين البطارية.</string>
     <string name="desc_background_keep_alive_oem_hint">ملاحظة لأجهزة شاومي وغيرها: إذا استمر النظام بإيقاف التطبيق، يُنصح بتفعيل «التشغيل التلقائي» وضبط موفر البطارية للتطبيق على «بلا قيود».</string>
+    <string name="feature_name_recents_lock_guard">حماية قفل التطبيقات الأخيرة</string>
+    <string name="switch_recents_lock_guard">حماية قفل التطبيق في الخلفية</string>
+    <string name="desc_recents_lock_guard">يمنع إزالة القفل من بطاقة حِصْن في التطبيقات الأخيرة أو تطبيق الحماية حتى لا يقتله النظام. قد يؤثر على تطبيقات البنوك (مثل InstaPay)، لذا يُفضّل فتحها من «ركن البنوك».</string>
+    <string name="dialog_recents_lock_guard_title">تفعيل حماية قفل التطبيقات الأخيرة</string>
+    <string name="dialog_recents_lock_guard_msg">قبل التفعيل:\n1. افتح التطبيقات الأخيرة واقفل بطاقة «حِصْن» بأيقونة القفل (أو من تطبيق الحماية ← قفل التطبيقات).\n2. بعد التفعيل، سيمنع حِصْن إزالة هذا القفل تلقائياً عبر خدمة إمكانية الوصول.\n\nتنبيه لتطبيقات البنوك:\nتفعيل هذه الميزة قد يجعل بعض تطبيقات البنوك (مثل InstaPay) ترفض العمل مباشرة. لفتحها بسلاسة، استخدم «ركن البنوك» داخل حِصْن.</string>
+    <string name="btn_confirm_recents_lock_guard">فهمت، تفعيل الحماية</string>
+    <string name="btn_open_banking_corner_from_guard">فتح ركن البنوك</string>
+    <string name="recents_lock_guard_blocked_toast">حماية حِصْن: لا يمكن إزالة قفل التطبيق من الخلفية</string>
+    <string name="a11y_onboarding_recents_lock_guard_title">تفعيل حماية قفل الخلفية</string>
+    <string name="a11y_onboarding_recents_lock_guard_desc">يحتاج حِصْن لصلاحية إمكانية الوصول لمنع إزالة القفل عن التطبيق في التطبيقات الأخيرة وتطبيق الحماية.</string>
     <string name="switch_block_tethering">منع نقطة الاتصال ومشاركة الإنترنت</string>
     <string name="desc_block_tethering">إيقاف ومنع تشغيل نقطة الاتصال (Hotspot) ومشاركة الإنترنت للأجهزة الأخرى عبر Wi-Fi أو USB أو البلوتوث بالكامل بصلاحية مالك الجهاز.</string>
     <string name="dialog_block_tethering_confirm_title">تأكيد منع نقطة الاتصال</string>

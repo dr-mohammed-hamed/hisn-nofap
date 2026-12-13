@@ -37,4 +37,16 @@ class RecentsExclusionControllerTest {
             )
         )
     }
+
+    @Test
+    fun shouldExcludeFromRecents_returnsFalseWhenRecentsLockGuardIsEnabled() {
+        assertFalse(
+            RecentsExclusionController.shouldExcludeFromRecents(
+                isDeviceOwner = true,
+                isTeardownInProgress = false,
+                isBackgroundKeepAliveEnabled = true,
+                isRecentsLockGuardEnabled = true
+            )
+        )
+    }
 }

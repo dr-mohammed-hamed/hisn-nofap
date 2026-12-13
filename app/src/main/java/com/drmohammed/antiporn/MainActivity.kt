@@ -365,12 +365,13 @@ class MainActivity : AppCompatActivity(),
             if (isDeviceOwner) {
                 PolicyRepository.getInstance(this@MainActivity).retryPendingGuardianTeardownIfNeeded()
                 val stillDeviceOwner = ProtectionEngine.isDeviceOwner(this@MainActivity)
+                val currentPolicy = PolicyRepository.getInstance(this@MainActivity).getCurrentPolicy()
                 val excludeFromRecents = com.drmohammed.antiporn.core.util.RecentsExclusionController
                     .shouldExcludeFromRecents(
                         isDeviceOwner = stillDeviceOwner,
                         isTeardownInProgress = com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress,
-                        isBackgroundKeepAliveEnabled = PolicyRepository.getInstance(this@MainActivity)
-                            .getCurrentPolicy().isBackgroundKeepAliveEnabled
+                        isBackgroundKeepAliveEnabled = currentPolicy.isBackgroundKeepAliveEnabled,
+                        isRecentsLockGuardEnabled = currentPolicy.isRecentsLockGuardEnabled
                     )
                 withContext(Dispatchers.Main) {
                     if (!isFinishing && !isDestroyed) {
@@ -425,7 +426,8 @@ class MainActivity : AppCompatActivity(),
                             .shouldExcludeFromRecents(
                                 isDeviceOwner = isOwner,
                                 isTeardownInProgress = com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress,
-                                isBackgroundKeepAliveEnabled = policy.isBackgroundKeepAliveEnabled
+                                isBackgroundKeepAliveEnabled = policy.isBackgroundKeepAliveEnabled,
+                                isRecentsLockGuardEnabled = policy.isRecentsLockGuardEnabled
                             )
                         if (!isFinishing && !isDestroyed) {
                             com.drmohammed.antiporn.core.util.RecentsExclusionController

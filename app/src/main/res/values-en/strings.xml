@@ -1180,6 +1180,16 @@
     <string name="switch_background_keep_alive">Keep App Running in Background</string>
     <string name="desc_background_keep_alive">Recommended if you notice Hisn services stopping on their own in the background. Keeps a persistent silent notification to prevent OS background kills and requests battery optimization exemption.</string>
     <string name="desc_background_keep_alive_oem_hint">OEM note (Xiaomi/MIUI &amp; similar): if the system still stops Hisn in the background, enable Autostart and set the app battery saver mode to "No restrictions".</string>
+    <string name="feature_name_recents_lock_guard">Recents Lock Guard</string>
+    <string name="switch_recents_lock_guard">Protect App Lock in Recents</string>
+    <string name="desc_recents_lock_guard">Blocks removing the Recents lock on Hisn so your phone cannot kill it in the background. May affect banking apps (such as InstaPay); open them via Banking Corner instead.</string>
+    <string name="dialog_recents_lock_guard_title">Enable Recents Lock Guard</string>
+    <string name="dialog_recents_lock_guard_msg">Before enabling:\n1. Open Recent Apps and lock the Hisn card with the padlock icon (or via Security → Lock apps).\n2. Once enabled, Hisn will block attempts to remove this lock using Accessibility.\n\nBanking Apps Notice:\nThis feature may cause some banking apps (such as InstaPay) to block direct launch. Open them smoothly through Hisn\'s Banking Corner.</string>
+    <string name="btn_confirm_recents_lock_guard">I Understand, Enable</string>
+    <string name="btn_open_banking_corner_from_guard">Open Banking Corner</string>
+    <string name="recents_lock_guard_blocked_toast">Hisn Protection: Unlocking Hisn from background is blocked</string>
+    <string name="a11y_onboarding_recents_lock_guard_title">Enable Recents Lock Guard</string>
+    <string name="a11y_onboarding_recents_lock_guard_desc">Hisn needs Accessibility permission to block removing the padlock on Hisn in Recent Apps and OEM Security managers.</string>
     <string name="switch_block_tethering">Block Hotspot &amp; Internet Sharing</string>
     <string name="desc_block_tethering">Completely disables Mobile Hotspot and sharing internet to other devices via Wi-Fi, USB, or Bluetooth using Device Owner.</string>
     <string name="dialog_block_tethering_confirm_title">Disable Hotspot &amp; Tethering?</string>

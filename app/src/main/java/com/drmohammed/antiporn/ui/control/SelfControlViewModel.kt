@@ -518,6 +518,11 @@ class SelfControlViewModel(
                     baseline.isBackgroundKeepAliveEnabled,
                     draft.isBackgroundKeepAliveEnabled
                 ),
+                isRecentsLockGuardEnabled = pick(
+                    latest.isRecentsLockGuardEnabled,
+                    baseline.isRecentsLockGuardEnabled,
+                    draft.isRecentsLockGuardEnabled
+                ),
                 isTetheringBlocked = pick(
                     latest.isTetheringBlocked,
                     baseline.isTetheringBlocked,

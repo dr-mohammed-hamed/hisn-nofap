@@ -158,6 +158,7 @@ class PolicySanitizationTest {
             isDualAppsAllowed = true,
             isGalaxyStoreVisible = false,
             isBackgroundKeepAliveEnabled = false,
+            isRecentsLockGuardEnabled = false,
             isTetheringBlocked = false,
             timeZoneId = "Africa/Cairo"
         )
@@ -168,6 +169,7 @@ class PolicySanitizationTest {
             isDualAppsAllowed = false,
             isGalaxyStoreVisible = true,
             isBackgroundKeepAliveEnabled = true,
+            isRecentsLockGuardEnabled = true,
             isTetheringBlocked = true,
             timeZoneId = "Asia/Riyadh"
         )
@@ -179,6 +181,7 @@ class PolicySanitizationTest {
         assertFalse(sanitized.isDualAppsAllowed)
         assertTrue(sanitized.isGalaxyStoreVisible)
         assertTrue(sanitized.isBackgroundKeepAliveEnabled)
+        assertTrue(sanitized.isRecentsLockGuardEnabled)
         assertTrue(sanitized.isTetheringBlocked)
         assertEquals("Asia/Riyadh", sanitized.timeZoneId)
     }
@@ -196,6 +199,7 @@ class PolicySanitizationTest {
             isDualAppsAllowed = false,
             isGalaxyStoreVisible = true,
             isBackgroundKeepAliveEnabled = true,
+            isRecentsLockGuardEnabled = true,
             isTetheringBlocked = true,
             timeZoneId = "Asia/Riyadh"
         )
@@ -206,6 +210,7 @@ class PolicySanitizationTest {
             isDualAppsAllowed = true,
             isGalaxyStoreVisible = false,
             isBackgroundKeepAliveEnabled = false,
+            isRecentsLockGuardEnabled = false,
             isTetheringBlocked = false,
             timeZoneId = "Africa/Cairo"
         )
@@ -217,8 +222,16 @@ class PolicySanitizationTest {
         assertFalse(sanitized.isDualAppsAllowed)
         assertTrue(sanitized.isGalaxyStoreVisible)
         assertTrue(sanitized.isBackgroundKeepAliveEnabled)
+        assertTrue(sanitized.isRecentsLockGuardEnabled)
         assertTrue(sanitized.isTetheringBlocked)
         assertEquals("Asia/Riyadh", sanitized.timeZoneId)
+
+        val currentDisabled = current.copy(isRecentsLockGuardEnabled = false)
+        val sanitizedEnableAttempt = repository.sanitizeSupervisedSelfPolicy(
+            currentDisabled.copy(isRecentsLockGuardEnabled = true),
+            currentDisabled
+        )
+        assertFalse(sanitizedEnableAttempt.isRecentsLockGuardEnabled)
     }
 
     @Test

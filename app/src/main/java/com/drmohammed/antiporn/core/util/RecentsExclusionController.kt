@@ -17,9 +17,13 @@ object RecentsExclusionController {
     fun shouldExcludeFromRecents(
         isDeviceOwner: Boolean,
         isTeardownInProgress: Boolean,
-        isBackgroundKeepAliveEnabled: Boolean
+        isBackgroundKeepAliveEnabled: Boolean,
+        isRecentsLockGuardEnabled: Boolean = false
     ): Boolean {
-        return isDeviceOwner && !isTeardownInProgress && isBackgroundKeepAliveEnabled
+        return isDeviceOwner &&
+            !isTeardownInProgress &&
+            isBackgroundKeepAliveEnabled &&
+            !isRecentsLockGuardEnabled
     }
 
     fun syncTaskExclusion(activity: Activity, exclude: Boolean) {

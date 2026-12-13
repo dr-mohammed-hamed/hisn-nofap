@@ -416,6 +416,7 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.isDualAppsAllowed != current.isDualAppsAllowed ||
             cloudPolicy.isGalaxyStoreVisible != current.isGalaxyStoreVisible ||
             cloudPolicy.isBackgroundKeepAliveEnabled != current.isBackgroundKeepAliveEnabled ||
+            cloudPolicy.isRecentsLockGuardEnabled != current.isRecentsLockGuardEnabled ||
             cloudPolicy.isTetheringBlocked != current.isTetheringBlocked ||
             cloudPolicy.timeZoneId != current.timeZoneId ||
             cloudPolicy.dnsHost != current.dnsHost ||

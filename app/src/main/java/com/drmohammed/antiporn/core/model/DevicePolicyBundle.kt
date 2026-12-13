@@ -54,6 +54,7 @@ data class DevicePolicyBundle(
     val isDualAppsAllowed: Boolean = true,
     val isGalaxyStoreVisible: Boolean = false,
     val isBackgroundKeepAliveEnabled: Boolean = false,
+    val isRecentsLockGuardEnabled: Boolean = false,
     val isTetheringBlocked: Boolean = false,
     val timeZoneId: String = com.drmohammed.antiporn.curfew.CurfewConfig.getDefaultFallbackTimeZone(),
     val lastHeartbeat: Long = 0L,
@@ -178,6 +179,7 @@ data class DevicePolicyBundle(
             "isDualAppsAllowed" to isDualAppsAllowed,
             "isGalaxyStoreVisible" to isGalaxyStoreVisible,
             "isBackgroundKeepAliveEnabled" to isBackgroundKeepAliveEnabled,
+            "isRecentsLockGuardEnabled" to isRecentsLockGuardEnabled,
             "isTetheringBlocked" to isTetheringBlocked,
             "timeZoneId" to timeZoneId,
             "lastHeartbeat" to lastHeartbeat,
@@ -276,6 +278,7 @@ data class DevicePolicyBundle(
         json.put("isDualAppsAllowed", isDualAppsAllowed)
         json.put("isGalaxyStoreVisible", isGalaxyStoreVisible)
         json.put("isBackgroundKeepAliveEnabled", isBackgroundKeepAliveEnabled)
+        json.put("isRecentsLockGuardEnabled", isRecentsLockGuardEnabled)
         json.put("isTetheringBlocked", isTetheringBlocked)
         json.put("timeZoneId", timeZoneId)
         json.put("lastHeartbeat", lastHeartbeat)
@@ -377,6 +380,7 @@ data class DevicePolicyBundle(
             isDualAppsAllowed = true,
             isGalaxyStoreVisible = false,
             isBackgroundKeepAliveEnabled = false,
+            isRecentsLockGuardEnabled = false,
             isTetheringBlocked = false,
             timeZoneId = com.drmohammed.antiporn.curfew.CurfewConfig.getDefaultFallbackTimeZone()
         )
@@ -454,6 +458,7 @@ data class DevicePolicyBundle(
             val isDualAppsAllowed = (map["isDualAppsAllowed"] as? Boolean) ?: true
             val isGalaxyStoreVisible = (map["isGalaxyStoreVisible"] as? Boolean) ?: false
             val isBackgroundKeepAliveEnabled = (map["isBackgroundKeepAliveEnabled"] as? Boolean) ?: false
+            val isRecentsLockGuardEnabled = (map["isRecentsLockGuardEnabled"] as? Boolean) ?: false
             val isTetheringBlocked = (map["isTetheringBlocked"] as? Boolean) ?: false
             val timeZoneId = (map["timeZoneId"] as? String)?.takeIf { it.isNotBlank() } ?: com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_TIMEZONE_ID
             val lastHeartbeat = (map["lastHeartbeat"] as? Number)?.toLong() ?: 0L
@@ -546,6 +551,7 @@ data class DevicePolicyBundle(
                 isDualAppsAllowed = isDualAppsAllowed,
                 isGalaxyStoreVisible = isGalaxyStoreVisible,
                 isBackgroundKeepAliveEnabled = isBackgroundKeepAliveEnabled,
+                isRecentsLockGuardEnabled = isRecentsLockGuardEnabled,
                 isTetheringBlocked = isTetheringBlocked,
                 timeZoneId = timeZoneId, lastHeartbeat = lastHeartbeat,
                 breakoutStatus = breakoutStatus,
@@ -658,6 +664,7 @@ data class DevicePolicyBundle(
                 val isDualAppsAllowed = json.optBoolean("isDualAppsAllowed", true)
                 val isGalaxyStoreVisible = json.optBoolean("isGalaxyStoreVisible", false)
                 val isBackgroundKeepAliveEnabled = json.optBoolean("isBackgroundKeepAliveEnabled", false)
+                val isRecentsLockGuardEnabled = json.optBoolean("isRecentsLockGuardEnabled", false)
                 val isTetheringBlocked = json.optBoolean("isTetheringBlocked", false)
                 val timeZoneId = json.optNonBlankStringOrNull("timeZoneId") ?: com.drmohammed.antiporn.curfew.CurfewConfig.DEFAULT_TIMEZONE_ID
                 val lastHeartbeat = json.optLong("lastHeartbeat", 0L)
@@ -767,6 +774,7 @@ data class DevicePolicyBundle(
                     isDualAppsAllowed = isDualAppsAllowed,
                 isGalaxyStoreVisible = isGalaxyStoreVisible,
                 isBackgroundKeepAliveEnabled = isBackgroundKeepAliveEnabled,
+                isRecentsLockGuardEnabled = isRecentsLockGuardEnabled,
                 isTetheringBlocked = isTetheringBlocked,
                     timeZoneId = timeZoneId, lastHeartbeat = lastHeartbeat,
                     breakoutStatus = breakoutStatus,

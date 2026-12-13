@@ -486,4 +486,21 @@ class AccessibilityPolicyCoordinatorTest {
                 .contains(AccessibilityRequirementReason.APP_TIMER)
         )
     }
+
+    @Test
+    fun getRequiredReasons_includesRecentsLockGuardWhenEnabled() {
+        val disabled = DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = false)
+        assertFalse(
+            AccessibilityPolicyCoordinator.getRequiredReasons(disabled, sdkInt = 34)
+                .contains(AccessibilityRequirementReason.RECENTS_LOCK_GUARD)
+        )
+        assertFalse(AccessibilityPolicyCoordinator.isAccessibilityRequired(disabled, sdkInt = 34))
+
+        val enabled = DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true)
+        assertTrue(
+            AccessibilityPolicyCoordinator.getRequiredReasons(enabled, sdkInt = 34)
+                .contains(AccessibilityRequirementReason.RECENTS_LOCK_GUARD)
+        )
+        assertTrue(AccessibilityPolicyCoordinator.isAccessibilityRequired(enabled, sdkInt = 34))
+    }
 }

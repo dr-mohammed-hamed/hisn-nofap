@@ -21,7 +21,8 @@ enum class AccessibilityRequirementReason {
     APP_TIMER,
     VISION_AI,
     WORD_SHIELD,
-    CUSTOM_SHIELD
+    CUSTOM_SHIELD,
+    RECENTS_LOCK_GUARD
 }
 
 /**
@@ -81,6 +82,9 @@ object AccessibilityPolicyCoordinator {
         }
         if (policy.isScreenAiEnabledGlobally && sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             reasons.add(AccessibilityRequirementReason.VISION_AI)
+        }
+        if (policy.isRecentsLockGuardEnabled) {
+            reasons.add(AccessibilityRequirementReason.RECENTS_LOCK_GUARD)
         }
         reasons.addAll(AccessibilityModuleRegistry.collectRequiredReasons(policy, sdkInt))
         return reasons

@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.accessibility.core
 
 import android.content.Context
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardModule
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.pageshield.engine.PageShieldAccessibilityHook
@@ -42,6 +43,7 @@ object AccessibilityCoreBootstrap {
             if (!modulesRegistered) {
                 AccessibilityModuleRegistry.register(PageShieldAccessibilityHook.getInstance())
                 AccessibilityModuleRegistry.register(WordShieldAccessibilityModule.getInstance())
+                AccessibilityModuleRegistry.register(RecentsLockGuardModule.getInstance())
                 modulesRegistered = true
             }
         }
