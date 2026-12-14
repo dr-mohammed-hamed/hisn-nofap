@@ -16,6 +16,8 @@ import com.drmohammed.antiporn.accessibility.core.AccessibilityCoreBootstrap
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
 import com.drmohammed.antiporn.accessibility.core.StandaloneVisionAiDelegate
 import com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter
+import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardModule
+import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
@@ -50,9 +52,19 @@ class HisnAccessibilityService : AccessibilityService() {
     var currentForegroundPackage: String? = null
         private set
 
+    @Volatile
+    private var transientSystemUiActive: Boolean = false
+
+    private fun resolveCapabilityPackage(): String? =
+        if (transientSystemUiActive && RecentsLockGuardModule.getInstance().isGuardActive()) {
+            RecentsLockGuardPackages.SYSTEM_UI_PACKAGE
+        } else {
+            currentForegroundPackage
+        }
+
     fun refreshCapabilities() {
         try {
-            AccessibilityCapabilitiesManager.syncServiceInfo(this) { currentForegroundPackage }
+            AccessibilityCapabilitiesManager.syncServiceInfo(this) { resolveCapabilityPackage() }
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Error refreshing service capabilities")
         }
@@ -153,12 +165,26 @@ class HisnAccessibilityService : AccessibilityService() {
             }
             AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
                 if (evt.isPassword) return
+                restoreFromTransientSystemUiIfNeeded(evt)
                 visionAiDelegate.onViewScrolled()
                 AccessibilityModuleRegistry.dispatchEvent(this, evt)
             }
             else -> {
                 if (isSensitiveEvent(evt)) return
+                restoreFromTransientSystemUiIfNeeded(evt)
                 AccessibilityModuleRegistry.dispatchEvent(this, evt)
+            }
+        }
+    }
+
+    private fun restoreFromTransientSystemUiIfNeeded(evt: AccessibilityEvent) {
+        if (!transientSystemUiActive) return
+        val pkg = evt.packageName?.toString()
+        if (pkg.isNullOrBlank() || pkg == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE) return
+        AccessibilityCapabilitiesManager.withCapabilityLock {
+            if (transientSystemUiActive) {
+                transientSystemUiActive = false
+                AccessibilityCapabilitiesManager.syncServiceInfo(this) { resolveCapabilityPackage() }
             }
         }
     }
@@ -197,9 +223,11 @@ class HisnAccessibilityService : AccessibilityService() {
             try {
                 val win = windows?.firstOrNull { it != null && it.isFocused && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
                 val root = win?.root
-                val pkg = root?.packageName?.toString()
-                AccessibilityTreeWalker.safeRecycle(root)
-                pkg
+                try {
+                    root?.packageName?.toString()
+                } finally {
+                    AccessibilityTreeWalker.safeRecycle(root)
+                }
             } catch (e: Exception) {
                 Timber.tag(TAG).d(e, "Failed resolving foreground package from focused window")
                 null
@@ -207,8 +235,23 @@ class HisnAccessibilityService : AccessibilityService() {
         } ?: return
         val className = event.className?.toString()
 
-        // 1. فلترة النوافذ العابرة ولوحات المفاتيح وواجهة النظام
+        // 1. فلترة النوافذ العابرة ولوحات المفاتيح وواجهة النظام (مع تمرير SystemUI وPopupWindow لحارس قفل التطبيقات الحديثة فقط)
         if (windowFilter.isTransientOrIgnored(packageName, className)) {
+            val isSysUi = packageName == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE
+            if (isSysUi || className?.contains("PopupWindow") == true) {
+                val guard = RecentsLockGuardModule.getInstance()
+                if (isSysUi && guard.isGuardActive()) {
+                    AccessibilityCapabilitiesManager.withCapabilityLock {
+                        transientSystemUiActive = true
+                        AccessibilityCapabilitiesManager.syncServiceInfo(this) { resolveCapabilityPackage() }
+                    }
+                }
+                try {
+                    guard.onForegroundChanged(this, packageName, className, event, alreadyBlockedByHigherPriority = false)
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Failed dispatching transient window to RecentsLockGuardModule")
+                }
+            }
             return
         }
 
@@ -218,8 +261,9 @@ class HisnAccessibilityService : AccessibilityService() {
 
         // 3. تحديث الحزمة النشطة ومزامنة قدرات الخدمة بشكل ذري
         AccessibilityCapabilitiesManager.withCapabilityLock {
+            transientSystemUiActive = false
             currentForegroundPackage = packageName
-            AccessibilityCapabilitiesManager.syncServiceInfo(this) { currentForegroundPackage }
+            AccessibilityCapabilitiesManager.syncServiceInfo(this) { resolveCapabilityPackage() }
         }
 
         // 4. عدم فحص أحداث حقول كلمات المرور عبر الوحدات المسجلة
@@ -261,6 +305,7 @@ class HisnAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         Timber.tag(TAG).w("HisnAccessibilityService unbinding from system")
+        transientSystemUiActive = false
         OnDemandA11yController.cancelPendingStandby()
         // فصل نوافذ التعتيم المرتبطة بهذه النسخة لمنع ثغرة النافذة الميتة
         com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager.notifyServiceDestroyed(this)

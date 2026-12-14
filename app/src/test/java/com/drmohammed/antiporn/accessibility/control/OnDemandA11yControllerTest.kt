@@ -451,11 +451,33 @@ class OnDemandA11yControllerTest {
     fun requiresAccessibilityForPackage_returnsTrueForLauncherAndSecurityCenterWhenRecentsLockGuardEnabled() {
         policy = policy.copy(isRecentsLockGuardEnabled = true)
         assertTrue(requires(LAUNCHER))
+        assertTrue(requires("com.android.launcher"))
         assertTrue(requires("com.android.systemui"))
         assertTrue(requires("com.miui.securitycenter"))
         assertTrue(requires("com.oplus.athena"))
+        assertTrue(requires("com.coloros.phonemanager"))
+        assertTrue(requires("com.android.settings"))
         assertTrue(requires("com.samsung.android.lool"))
         assertFalse(requires("com.android.chrome"))
+    }
+
+    @Test
+    fun enterIfIdle_skipsStandbyForNormalAppWhenRecentsLockGuardEnabled_butKeepsBankingImmediate() {
+        policy = policy.copy(isRecentsLockGuardEnabled = true)
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { "com.android.chrome" }
+        )
+        OnDemandA11yController.onForegroundObservedByA11y(context, "com.android.chrome")
+        scheduler.runPending()
+        assertFalse(OnDemandA11yController.isStandbyDormant(context))
+
+        OnDemandA11yController.deps = OnDemandA11yController.deps.copy(
+            foregroundProvider = { BANKING }
+        )
+        OnDemandA11yController.onForegroundObservedByA11y(context, BANKING)
+        assertEquals(0L, scheduler.lastDelayMs)
+        scheduler.runPending()
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
     }
 
     @Test

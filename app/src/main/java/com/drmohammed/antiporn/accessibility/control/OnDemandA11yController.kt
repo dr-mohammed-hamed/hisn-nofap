@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
+import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages
 import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
@@ -294,9 +295,8 @@ object OnDemandA11yController {
         if (banking) return false
         val launcher = deps.launcherCheck?.invoke(c, pkg) ?: LauncherPackageCache.isDefaultLauncher(c, pkg)
         if (bundle.isRecentsLockGuardEnabled &&
-            (launcher ||
-                pkg == com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages.SYSTEM_UI_PACKAGE ||
-                com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages.OEM_SECURITY_PACKAGES.contains(pkg))
+            (RecentsLockGuardPackages.isLauncherOrRecentsPackage(pkg, launcher) ||
+                RecentsLockGuardPackages.isSecurityOrSettingsPackage(pkg))
         ) {
             return true
         }
@@ -368,6 +368,7 @@ object OnDemandA11yController {
         if (requiresAccessibilityForPackage(c, bundle, fg) || cloaked(c)) return
         val isLauncher = deps.launcherCheck?.invoke(c, fg) ?: LauncherPackageCache.isDefaultLauncher(c, fg)
         val isBanking = deps.bankingCheck?.invoke(fg) ?: BankingAppRegistry.isAllowed(fg)
+        if (bundle.isRecentsLockGuardEnabled && !isBanking) return
         // فقط في وضع WordShield الشامل (ALL_APPS) لا نُدخل الخدمة في السبات أثناء استخدام تطبيقات غير مستثناة،
         // أما على الشاشة الرئيسية والبنوك أو في وضع SMART_AUTO وPageShield وWaqfa فيسمح بالدخول في السبات بأمان.
         if (bundle.wordShieldConfig.isEffectivelyActive() &&
@@ -399,6 +400,12 @@ object OnDemandA11yController {
     fun onForegroundObservedByA11y(context: Context, packageName: String) {
         val c = app(context)
         lastObservedForegroundPkg = packageName
+        val bundle = policy(c)
+        val isBanking = deps.bankingCheck?.invoke(packageName) ?: BankingAppRegistry.isAllowed(packageName)
+        if (bundle.isRecentsLockGuardEnabled && !isBanking) {
+            cancelPendingStandby()
+            return
+        }
         scheduleIdle(c, computeIdleDelayMs(c, packageName))
     }
 

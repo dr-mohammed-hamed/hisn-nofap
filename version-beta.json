@@ -1,12 +1,12 @@
 {
-    "versionCode":  63,
-    "versionName":  "1.99.7-beta.3",
+    "versionCode":  64,
+    "versionName":  "1.99.7-beta.4",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.7-beta.3-b63.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.3-b63.apk",
-    "fileSizeBytes":  36854998,
-    "sha256ApkHash":  "45520d1ac8c6d6ba0bfc9173dccdf6e72c1823d07ba2b7040045218af56ed29d",
+    "apkFileName":  "antiporn-beta-v1.99.7-beta.4-b64.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.4-b64.apk",
+    "fileSizeBytes":  36900110,
+    "sha256ApkHash":  "f0a67de1d10a0bf8545886f2dc6af62d5dff4d98420ab23a741d834ba5a7c9dd",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.7-beta.3 (بناء 63): تجاوز VPN مؤقت للتطبيقات البنكية، حارس موفر البيانات والتعافي الذاتي لنفق VPN، تعطيل خيارات المطور للتطبيقات البنكية، ومسار الذكاء الاصطناعي الذكي ROI مع تحسينات الأداء والاستقرار.",
-    "releaseDate":  "2026-12-12"
+    "releaseNotes":  "إصدار تجريبي 1.99.7-beta.4 (بناء 64): إضافة درع حماية قفل التطبيقات الأخيرة (Recents Lock Guard)، تعزيز وضع التخفي البنكي واستقرار OnDemand A11y، تحسينات إشعار البطارية وإرشادات الشركات المصنعة، وتحسين التمرير والهوامش في أندرويد 15+.",
+    "releaseDate":  "2026-12-13"
 }
