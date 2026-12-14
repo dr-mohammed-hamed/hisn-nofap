@@ -170,23 +170,37 @@ class MainActivity : AppCompatActivity(),
             ?: throw IllegalStateException("NavigationBarView missing from activity_main layout")
 
         val isRailMode = binding.navigationRailView != null
-        ViewCompat.setOnApplyWindowInsetsListener(binding.layoutMainRoot) { root, windowInsets ->
+        ViewCompat.setOnApplyWindowInsetsListener(navBar) { view, windowInsets ->
             val insets = windowInsets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             if (isRailMode) {
-                val isRtl = ViewCompat.getLayoutDirection(root) == ViewCompat.LAYOUT_DIRECTION_RTL ||
+                val isRtl = ViewCompat.getLayoutDirection(view) == ViewCompat.LAYOUT_DIRECTION_RTL ||
                     resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
                 if (isRtl) {
-                    navBar.setPadding(0, insets.top, insets.right, insets.bottom)
-                    viewPager.setPadding(insets.left, insets.top, 0, insets.bottom)
+                    view.setPadding(0, insets.top, insets.right, insets.bottom)
                 } else {
-                    navBar.setPadding(insets.left, insets.top, 0, insets.bottom)
-                    viewPager.setPadding(0, insets.top, insets.right, insets.bottom)
+                    view.setPadding(insets.left, insets.top, 0, insets.bottom)
                 }
             } else {
-                viewPager.setPadding(insets.left, insets.top, insets.right, 0)
-                navBar.setPadding(insets.left, 0, insets.right, insets.bottom)
+                view.setPadding(insets.left, 0, insets.right, insets.bottom)
+            }
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(viewPager) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            if (isRailMode) {
+                val isRtl = ViewCompat.getLayoutDirection(view) == ViewCompat.LAYOUT_DIRECTION_RTL ||
+                    resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+                if (isRtl) {
+                    view.setPadding(insets.left, insets.top, 0, insets.bottom)
+                } else {
+                    view.setPadding(0, insets.top, insets.right, insets.bottom)
+                }
+            } else {
+                view.setPadding(insets.left, insets.top, insets.right, 0)
             }
             WindowInsetsCompat.Builder(windowInsets)
                 .setInsets(
@@ -195,6 +209,7 @@ class MainActivity : AppCompatActivity(),
                 )
                 .build()
         }
+        ViewCompat.requestApplyInsets(binding.layoutMainRoot)
 
         viewPager.adapter = MainPagerAdapter(this)
         viewPager.offscreenPageLimit = 4
