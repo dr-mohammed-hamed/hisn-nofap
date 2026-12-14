@@ -39,12 +39,22 @@ object RecentsLockGuardMatcher {
 
     private val ARABIC_DIACRITICS_REGEX = Regex("[\\u064B-\\u065F\\u0670\\u0640]")
 
-    // Normalized anchors (lowercase, Arabic diacritics stripped, alef forms unified)
-    private val HISN_ANCHORS = listOf(
-        "حصن",
-        "hisn",
+    // Word-boundary regex for short "حصن" / "hisn" anchors so unrelated words like "محصن" or "حصني" do not match
+    private val HISN_WORD_BOUNDARY_REGEX = Regex("(?<![\\p{L}\\p{N}_])(?:حصن|hisn)(?![\\p{L}\\p{N}_])")
+
+    // Longer identifier anchors where substring matching is unambiguous
+    private val HISN_SUBSTRING_ANCHORS = listOf(
         "antiporn",
         "com.drmohammed.antiporn"
+    )
+
+    // Phrases that collide with "حصن" / "hisn" (e.g. Hisn al-Muslim) and must never trigger the guard
+    private val EXCLUDED_ANCHOR_PHRASES = listOf(
+        "حصن المسلم",
+        "اذكار حصن",
+        "hisn al",
+        "hisnul",
+        "حصن مسلم"
     )
 
     // Strict unlock/unpin text & contentDescription tokens (normalized AR + EN across MIUI, One UI, ColorOS, EMUI, Funtouch, XOS)
@@ -90,25 +100,34 @@ object RecentsLockGuardMatcher {
         "app info"
     )
 
-    // Dedicated Recents lock-menu action viewIds (popup menu buttons across MIUI, ColorOS, One UI)
+    // Dedicated Recents lock-menu action viewIds (explicit popup menu buttons across MIUI, ColorOS, One UI)
     private val LAUNCHER_LOCK_MENU_VIEW_IDS = listOf(
         "menu_item_lock",
-        "task_lock",
-        "recents_lock",
         "btn_lock",
-        "keep_open",
-        "lock_task",
-        "task_view_lock",
         "action_lock"
     )
 
-    // Ambiguous lock icon viewIds that can also appear as static locked-state badges on Recents cards;
+    // Ambiguous lock icon / task-lock viewIds that can also appear as static locked-state badges on Recents cards;
     // require clickability so casual Recents scrolling past a locked Hisn card never triggers a false positive.
     private val LAUNCHER_CLICKABLE_LOCK_VIEW_IDS = listOf(
         "iv_lock",
         "lock_icon",
         "img_lock",
-        "icon_lock"
+        "icon_lock",
+        "task_lock",
+        "recents_lock",
+        "keep_open",
+        "lock_task",
+        "task_view_lock"
+    )
+
+    // Subset of lock-manager markers that OEMs host directly inside a Launcher package
+    // (excludes generic Home screen cleaner widgets and AppLock shortcuts)
+    private val LAUNCHER_HOSTED_LOCK_MANAGER_MARKERS = listOf(
+        "التطبيقات المؤمنة",
+        "تامين التطبيقات",
+        "ادارة التطبيقات المقفلة",
+        "locked apps"
     )
 
     // OEM Security Center / Phone Manager screens that control locked apps or background killing (normalized)
@@ -138,6 +157,17 @@ object RecentsLockGuardMatcher {
         "memory cleanup"
     )
 
+    // Safe Android Settings Accessibility pages that may display "حصن" + "التشغيل التلقائي" / "خدمات" without being an OEM lock screen
+    private val SAFE_ACCESSIBILITY_SETTINGS_MARKERS = listOf(
+        "امكانية الوصول",
+        "الخدمات التي تم تنزيلها",
+        "التطبيقات التي تم تنزيلها",
+        "accessibility",
+        "downloaded apps",
+        "downloaded services",
+        "installed services"
+    )
+
     fun evaluate(
         packageName: String,
         isDefaultLauncher: Boolean,
@@ -155,6 +185,19 @@ object RecentsLockGuardMatcher {
             return RecentsGuardMatchResult(RecentsGuardMatchType.NONE)
         }
 
+        if (packageName == RecentsLockGuardPackages.SETTINGS_PACKAGE) {
+            for (node in nodes) {
+                val combinedText = buildNormalizedLabel(node.text, node.contentDescription)
+                if (containsAny(combinedText, SAFE_ACCESSIBILITY_SETTINGS_MARKERS)) {
+                    return RecentsGuardMatchResult(RecentsGuardMatchType.NONE)
+                }
+            }
+        }
+
+        val isLauncherHostedLockManagerCandidate =
+            !isOemSecurity && isLauncherOrSysUi && packageName != RecentsLockGuardPackages.SYSTEM_UI_PACKAGE
+        val canMatchOemSecurity = isOemSecurity || isLauncherHostedLockManagerCandidate
+
         var hasHisnAnchor = recentHisnAnchorActive
         var matchedUnlockSignal: String? = null
         var matchedManageSignal: String? = null
@@ -165,7 +208,7 @@ object RecentsLockGuardMatcher {
             val combinedText = buildNormalizedLabel(node.text, node.contentDescription)
             val viewId = node.viewIdResourceName.lowercase()
 
-            if (!hasHisnAnchor && containsAny(combinedText, HISN_ANCHORS)) {
+            if (!hasHisnAnchor && matchesHisnAnchor(combinedText)) {
                 val anchorValid = isOemSecurity ||
                     (node.isInActiveWindow && isNodeCenteredHorizontally(node, screenWidthPx))
                 if (anchorValid) {
@@ -204,8 +247,13 @@ object RecentsLockGuardMatcher {
                 }
             }
 
-            if ((isOemSecurity || isLauncherOrSysUi) && matchedSecurityMarker == null) {
-                val markerHit = firstMatch(combinedText, SECURITY_SCREEN_MARKERS)
+            if (canMatchOemSecurity && matchedSecurityMarker == null) {
+                val markers = if (isOemSecurity) {
+                    SECURITY_SCREEN_MARKERS
+                } else {
+                    LAUNCHER_HOSTED_LOCK_MANAGER_MARKERS
+                }
+                val markerHit = firstMatch(combinedText, markers)
                 if (markerHit != null) {
                     matchedSecurityMarker = "screen:$markerHit"
                 }
@@ -223,7 +271,7 @@ object RecentsLockGuardMatcher {
                     matchedSignal = "$matchedManageSignal+$matchedSiblingMenuSignal"
                 )
             }
-            if (hasHisnAnchor && (isOemSecurity || isLauncherOrSysUi) && matchedSecurityMarker != null) {
+            if (hasHisnAnchor && canMatchOemSecurity && matchedSecurityMarker != null) {
                 return RecentsGuardMatchResult(
                     matchType = RecentsGuardMatchType.OEM_SECURITY_LOCK_MANAGER,
                     matchedSignal = matchedSecurityMarker
@@ -235,6 +283,35 @@ object RecentsLockGuardMatcher {
     }
 
     /**
+     * Returns true if [text] or [contentDescription] matches a normalized Hisn anchor token.
+     */
+    fun isPotentialHisnAnchor(text: String, contentDescription: String): Boolean {
+        val combinedText = buildNormalizedLabel(text, contentDescription)
+        return matchesHisnAnchor(combinedText)
+    }
+
+    /**
+     * Returns true if [nodes] contain any unlock action, Recents menu item, or OEM security marker
+     * that warrants inspecting background application windows for the target card.
+     */
+    fun hasUnlockOrMenuSignal(nodes: List<GuardNodeSnapshot>): Boolean {
+        for (node in nodes) {
+            val combinedText = buildNormalizedLabel(node.text, node.contentDescription)
+            val viewId = node.viewIdResourceName.lowercase()
+            if (firstMatch(combinedText, UNLOCK_ACTION_TOKENS) != null ||
+                firstMatch(viewId, LAUNCHER_LOCK_MENU_VIEW_IDS) != null ||
+                (node.isClickable && firstMatch(viewId, LAUNCHER_CLICKABLE_LOCK_VIEW_IDS) != null) ||
+                firstMatch(combinedText, RECENTS_MANAGE_TOKENS) != null ||
+                firstMatch(combinedText, RECENTS_MENU_SIBLING_TOKENS) != null ||
+                firstMatch(combinedText, SECURITY_SCREEN_MARKERS) != null
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
      * Returns true if [nodes] contain a Hisn anchor that is horizontally centered (or has unknown bounds),
      * preventing peeking neighboring Recents cards from falsely refreshing the anchor TTL.
      */
@@ -242,7 +319,7 @@ object RecentsLockGuardMatcher {
         for (node in nodes) {
             if (!node.isInActiveWindow) continue
             val combinedText = buildNormalizedLabel(node.text, node.contentDescription)
-            if (containsAny(combinedText, HISN_ANCHORS) && isNodeCenteredHorizontally(node, screenWidthPx)) {
+            if (matchesHisnAnchor(combinedText) && isNodeCenteredHorizontally(node, screenWidthPx)) {
                 return true
             }
         }
@@ -270,6 +347,19 @@ object RecentsLockGuardMatcher {
             .replace('آ', 'ا')
     }
 
+    internal fun matchesHisnAnchor(normalizedLabel: String): Boolean {
+        if (normalizedLabel.isBlank() || normalizedLabel.length > MAX_ANCHOR_LABEL_LENGTH) {
+            return false
+        }
+        if (EXCLUDED_ANCHOR_PHRASES.any { normalizedLabel.contains(it) }) {
+            return false
+        }
+        if (HISN_WORD_BOUNDARY_REGEX.containsMatchIn(normalizedLabel)) {
+            return true
+        }
+        return HISN_SUBSTRING_ANCHORS.any { normalizedLabel.contains(it) }
+    }
+
     private fun containsAny(haystack: String, needles: List<String>): Boolean =
         firstMatch(haystack, needles) != null
 
@@ -281,6 +371,7 @@ object RecentsLockGuardMatcher {
         return null
     }
 
+    private const val MAX_ANCHOR_LABEL_LENGTH = 48
     private const val CENTER_BAND_MIN_PERCENT = 15
     private const val CENTER_BAND_MAX_PERCENT = 85
 }

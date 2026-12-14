@@ -7,6 +7,7 @@ import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import timber.log.Timber
+import java.lang.ref.WeakReference
 
 /**
  * Computes and synchronizes [AccessibilityServiceInfo] eventTypes and flags based on the union
@@ -24,6 +25,11 @@ object AccessibilityCapabilitiesManager {
     const val BASE_FLAGS = AccessibilityServiceInfo.DEFAULT
 
     private const val NOTIFICATION_TIMEOUT_MS = 80L
+
+    private var cachedServiceRef: WeakReference<AccessibilityService>? = null
+    private var cachedEventTypes: Int = 0
+    private var cachedFlags: Int = 0
+    private var cachedTimeoutMs: Long = -1L
 
     @Volatile
     @VisibleForTesting
@@ -70,16 +76,67 @@ object AccessibilityCapabilitiesManager {
     }
 
     /**
+     * Clears the cached capability state for [service] (or unconditionally when [service] is null).
+     */
+    fun invalidateCache(service: AccessibilityService? = null) {
+        synchronized(capabilityLock) {
+            val current = cachedServiceRef?.get()
+            if (service == null || current === service || current == null) {
+                cachedServiceRef = null
+                cachedEventTypes = 0
+                cachedFlags = 0
+                cachedTimeoutMs = -1L
+            }
+        }
+    }
+
+    /**
+     * Returns whether [AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS] is currently
+     * enabled on [service], using the in-memory cache when available to avoid Binder IPC.
+     */
+    fun isInteractiveWindowsEnabled(service: AccessibilityService): Boolean {
+        return synchronized(capabilityLock) {
+            if (cachedServiceRef?.get() === service) {
+                (cachedFlags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) != 0
+            } else {
+                try {
+                    ((service.serviceInfo?.flags ?: 0) and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) != 0
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+    }
+
+    /**
      * Atomically resolves the current foreground package via [foregroundPackageProvider] and updates
      * [service]'s [AccessibilityServiceInfo] under [capabilityLock].
      *
      * @return true if `serviceInfo` was updated, false if already up to date or an error occurred.
      */
     fun syncServiceInfo(service: AccessibilityService, foregroundPackageProvider: () -> String?): Boolean {
-        return syncServiceInfo(
+        return syncServiceInfoInternal(
+            service = service,
             foregroundPackageProvider = foregroundPackageProvider,
             serviceInfoGetter = { service.serviceInfo },
-            serviceInfoSetter = { info -> service.serviceInfo = info }
+            serviceInfoSetter = { info -> service.serviceInfo = info },
+            serviceInfoFactory = { AccessibilityServiceInfo() }
+        )
+    }
+
+    internal fun syncServiceInfo(
+        service: AccessibilityService,
+        foregroundPackageProvider: () -> String?,
+        serviceInfoGetter: () -> AccessibilityServiceInfo?,
+        serviceInfoSetter: (AccessibilityServiceInfo) -> Unit,
+        serviceInfoFactory: () -> AccessibilityServiceInfo = { AccessibilityServiceInfo() }
+    ): Boolean {
+        return syncServiceInfoInternal(
+            service = service,
+            foregroundPackageProvider = foregroundPackageProvider,
+            serviceInfoGetter = serviceInfoGetter,
+            serviceInfoSetter = serviceInfoSetter,
+            serviceInfoFactory = serviceInfoFactory
         )
     }
 
@@ -103,17 +160,47 @@ object AccessibilityCapabilitiesManager {
         serviceInfoSetter: (AccessibilityServiceInfo) -> Unit,
         serviceInfoFactory: () -> AccessibilityServiceInfo = { AccessibilityServiceInfo() }
     ): Boolean {
+        return syncServiceInfoInternal(
+            service = null,
+            foregroundPackageProvider = foregroundPackageProvider,
+            serviceInfoGetter = serviceInfoGetter,
+            serviceInfoSetter = serviceInfoSetter,
+            serviceInfoFactory = serviceInfoFactory
+        )
+    }
+
+    private fun syncServiceInfoInternal(
+        service: AccessibilityService?,
+        foregroundPackageProvider: () -> String?,
+        serviceInfoGetter: () -> AccessibilityServiceInfo?,
+        serviceInfoSetter: (AccessibilityServiceInfo) -> Unit,
+        serviceInfoFactory: () -> AccessibilityServiceInfo
+    ): Boolean {
         return synchronized(capabilityLock) {
             var resolvedPackage: String? = null
             try {
                 resolvedPackage = foregroundPackageProvider()
                 val (desiredEvents, desiredFlags) = computeDesiredCapabilities(resolvedPackage)
+                if (service != null &&
+                    cachedServiceRef?.get() === service &&
+                    cachedEventTypes == desiredEvents &&
+                    cachedFlags == desiredFlags &&
+                    cachedTimeoutMs == NOTIFICATION_TIMEOUT_MS
+                ) {
+                    return@synchronized false
+                }
                 val currentInfo = serviceInfoGetter()
                 if (currentInfo != null &&
                     currentInfo.eventTypes == desiredEvents &&
                     currentInfo.flags == desiredFlags &&
                     currentInfo.notificationTimeout == NOTIFICATION_TIMEOUT_MS
                 ) {
+                    if (service != null) {
+                        cachedServiceRef = WeakReference(service)
+                        cachedEventTypes = desiredEvents
+                        cachedFlags = desiredFlags
+                        cachedTimeoutMs = NOTIFICATION_TIMEOUT_MS
+                    }
                     return@synchronized false
                 }
                 val infoToApply = currentInfo ?: serviceInfoFactory()
@@ -121,6 +208,12 @@ object AccessibilityCapabilitiesManager {
                 infoToApply.flags = desiredFlags
                 infoToApply.notificationTimeout = NOTIFICATION_TIMEOUT_MS
                 serviceInfoSetter(infoToApply)
+                if (service != null) {
+                    cachedServiceRef = WeakReference(service)
+                    cachedEventTypes = desiredEvents
+                    cachedFlags = desiredFlags
+                    cachedTimeoutMs = NOTIFICATION_TIMEOUT_MS
+                }
                 Timber.tag(TAG).d(
                     "Synced serviceInfo for pkg=%s: eventTypes=0x%x flags=0x%x",
                     resolvedPackage,
@@ -129,6 +222,9 @@ object AccessibilityCapabilitiesManager {
                 )
                 true
             } catch (e: Exception) {
+                if (service != null) {
+                    invalidateCache(service)
+                }
                 Timber.tag(TAG).w(e, "Failed syncing AccessibilityServiceInfo for pkg=%s", resolvedPackage)
                 false
             }

@@ -1,7 +1,9 @@
 package com.drmohammed.antiporn.accessibility.guard
 
+import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityEvent
+import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -111,5 +113,108 @@ class RecentsLockGuardModuleTest {
 
         module.onServiceDisconnected()
         assertEquals(0, module.requiredEventTypes("com.custom.launcher"))
+    }
+
+    @Test
+    fun hasRecentHisnAnchor_respectsTtlWindow() {
+        assertFalse(module.hasRecentHisnAnchor())
+
+        val nowMs = System.nanoTime() / 1_000_000L
+        module.setLastHisnAnchorElapsedForTesting(nowMs)
+        assertTrue(module.hasRecentHisnAnchor())
+
+        module.setLastHisnAnchorElapsedForTesting(nowMs - 5_000L)
+        assertFalse(module.hasRecentHisnAnchor())
+    }
+
+    @Test
+    fun scanGeneration_cancelsPendingScanWhenBankingAppEntersForegroundOrServiceDisconnects() {
+        module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
+        val capturedRunnables = mutableListOf<Runnable>()
+        module.scanExecutorOverride = { runnable -> capturedRunnables.add(runnable) }
+
+        val fakeService = object : AccessibilityService() {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+            override fun onInterrupt() {}
+        }
+
+        val dispatchResult = module.onForegroundChanged(
+            service = fakeService,
+            packageName = "com.miui.securitycenter",
+            className = null,
+            event = null,
+            alreadyBlockedByHigherPriority = false
+        )
+        assertEquals(ModuleDispatchResult.OBSERVED, dispatchResult)
+        assertEquals(1, capturedRunnables.size)
+        assertTrue(module.hasPendingScanForTesting())
+        val genBeforeBanking = module.currentScanGenerationForTesting()
+
+        val bankingResult = module.onForegroundChanged(
+            service = fakeService,
+            packageName = "com.egyptianbanks.instapay",
+            className = null,
+            event = null,
+            alreadyBlockedByHigherPriority = false
+        )
+        assertEquals(ModuleDispatchResult.IGNORED, bankingResult)
+        assertFalse(module.hasPendingScanForTesting())
+        assertTrue(module.currentScanGenerationForTesting() > genBeforeBanking)
+
+        // Running the stale runnable from before banking app entered must safely no-op
+        capturedRunnables.first().run()
+
+        // Schedule another scan and verify onServiceDisconnected increments scanGeneration and clears pending scan
+        module.onForegroundChanged(
+            service = fakeService,
+            packageName = "com.miui.securitycenter",
+            className = null,
+            event = null,
+            alreadyBlockedByHigherPriority = false
+        )
+        assertTrue(module.hasPendingScanForTesting())
+        val genBeforeDisconnect = module.currentScanGenerationForTesting()
+
+        module.onServiceDisconnected()
+        assertFalse(module.hasPendingScanForTesting())
+        assertTrue(module.currentScanGenerationForTesting() > genBeforeDisconnect)
+    }
+
+    @Test
+    fun onForegroundChanged_ignoresOwnPackageAndKeyguardLockedState() {
+        module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
+        val capturedRunnables = mutableListOf<Runnable>()
+        module.scanExecutorOverride = { runnable -> capturedRunnables.add(runnable) }
+
+        val fakeOwnService = object : AccessibilityService() {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+            override fun onInterrupt() {}
+        }
+
+        val ownPackageResult = module.onForegroundChanged(
+            service = fakeOwnService,
+            packageName = "com.drmohammed.antiporn",
+            className = "com.drmohammed.antiporn.ui.control.other.OtherSettingsActivity",
+            event = null,
+            alreadyBlockedByHigherPriority = false
+        )
+        assertEquals(ModuleDispatchResult.IGNORED, ownPackageResult)
+        assertFalse(module.hasPendingScanForTesting())
+        assertTrue(capturedRunnables.isEmpty())
+
+        module.keyguardLockedOverrideForTesting = true
+        val keyguardResult = module.onForegroundChanged(
+            service = fakeOwnService,
+            packageName = "com.android.systemui",
+            className = "com.android.systemui.keyguard.KeyguardViewMediator",
+            event = null,
+            alreadyBlockedByHigherPriority = false
+        )
+        assertEquals(ModuleDispatchResult.IGNORED, keyguardResult)
+        assertFalse(module.hasPendingScanForTesting())
+        assertTrue(capturedRunnables.isEmpty())
     }
 }

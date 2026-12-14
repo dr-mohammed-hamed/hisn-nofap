@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.accessibility.core
 
+import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.view.accessibility.AccessibilityEvent
 import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason
@@ -17,14 +18,28 @@ class AccessibilityCapabilitiesManagerTest {
 
     @Before
     fun setUp() {
+        AccessibilityCapabilitiesManager.invalidateCache()
         AccessibilityModuleRegistry.clearForTesting()
         AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = { false }
     }
 
     @After
     fun tearDown() {
+        AccessibilityCapabilitiesManager.invalidateCache()
         AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = null
         AccessibilityModuleRegistry.clearForTesting()
+    }
+
+    private class FakeAccessibilityService : AccessibilityService() {
+        override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+        override fun onInterrupt() = Unit
+    }
+
+    private fun allocateFakeService(): AccessibilityService {
+        val field = Unsafe::class.java.getDeclaredField("theUnsafe")
+        field.isAccessible = true
+        val unsafe = field.get(null) as Unsafe
+        return unsafe.allocateInstance(FakeAccessibilityService::class.java) as AccessibilityService
     }
 
     private fun allocateServiceInfo(
@@ -280,5 +295,135 @@ class AccessibilityCapabilitiesManagerTest {
 
         assertTrue(updated)
         assertEquals(AccessibilityCapabilitiesManager.BASE_EVENT_TYPES or extraEvents, appliedInfo?.eventTypes)
+    }
+
+    @Test
+    fun syncServiceInfo_withServiceCachesAndSkipsBinderIpcWhenUnchanged() {
+        val service = allocateFakeService()
+        var currentInfo: AccessibilityServiceInfo? = allocateServiceInfo()
+        var getterCalls = 0
+        var setterCalls = 0
+        val getter: () -> AccessibilityServiceInfo? = {
+            getterCalls++
+            currentInfo
+        }
+        val setter: (AccessibilityServiceInfo) -> Unit = { info ->
+            setterCalls++
+            currentInfo = info
+        }
+
+        val firstSync = AccessibilityCapabilitiesManager.syncServiceInfo(
+            service = service,
+            foregroundPackageProvider = { null },
+            serviceInfoGetter = getter,
+            serviceInfoSetter = setter
+        )
+        assertTrue(firstSync)
+        assertEquals(1, getterCalls)
+        assertEquals(1, setterCalls)
+
+        val secondSync = AccessibilityCapabilitiesManager.syncServiceInfo(
+            service = service,
+            foregroundPackageProvider = { null },
+            serviceInfoGetter = getter,
+            serviceInfoSetter = setter
+        )
+        assertFalse(secondSync)
+        assertEquals(1, getterCalls)
+        assertEquals(1, setterCalls)
+    }
+
+    @Test
+    fun invalidateCache_forcesRequeryOnNextSync() {
+        val service = allocateFakeService()
+        val otherService = allocateFakeService()
+        var currentInfo: AccessibilityServiceInfo? = allocateServiceInfo()
+        var getterCalls = 0
+        val getter: () -> AccessibilityServiceInfo? = {
+            getterCalls++
+            currentInfo
+        }
+        val setter: (AccessibilityServiceInfo) -> Unit = { info -> currentInfo = info }
+
+        assertTrue(
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = service,
+                foregroundPackageProvider = { null },
+                serviceInfoGetter = getter,
+                serviceInfoSetter = setter
+            )
+        )
+        assertEquals(1, getterCalls)
+
+        // Invalidating a different service leaves the cached entry intact.
+        AccessibilityCapabilitiesManager.invalidateCache(otherService)
+        assertFalse(
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = service,
+                foregroundPackageProvider = { null },
+                serviceInfoGetter = getter,
+                serviceInfoSetter = setter
+            )
+        )
+        assertEquals(1, getterCalls)
+
+        // Invalidating the matching service clears the cache.
+        AccessibilityCapabilitiesManager.invalidateCache(service)
+        assertFalse(
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = service,
+                foregroundPackageProvider = { null },
+                serviceInfoGetter = getter,
+                serviceInfoSetter = setter
+            )
+        )
+        assertEquals(2, getterCalls)
+
+        // Unconditional invalidation (null) also clears the cache.
+        AccessibilityCapabilitiesManager.invalidateCache()
+        assertFalse(
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = service,
+                foregroundPackageProvider = { null },
+                serviceInfoGetter = getter,
+                serviceInfoSetter = setter
+            )
+        )
+        assertEquals(3, getterCalls)
+    }
+
+    @Test
+    fun isInteractiveWindowsEnabled_usesCacheWhenWarmAndFallsBackSafely() {
+        val service = allocateFakeService()
+        var currentInfo: AccessibilityServiceInfo? = allocateServiceInfo()
+        val getter: () -> AccessibilityServiceInfo? = { currentInfo }
+        val setter: (AccessibilityServiceInfo) -> Unit = { info -> currentInfo = info }
+
+        // Warm cache without FLAG_RETRIEVE_INTERACTIVE_WINDOWS.
+        assertTrue(
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = service,
+                foregroundPackageProvider = { null },
+                serviceInfoGetter = getter,
+                serviceInfoSetter = setter
+            )
+        )
+        assertFalse(AccessibilityCapabilitiesManager.isInteractiveWindowsEnabled(service))
+
+        // Warm cache with FLAG_RETRIEVE_INTERACTIVE_WINDOWS via Vision AI active.
+        AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = { true }
+        assertTrue(
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = service,
+                foregroundPackageProvider = { null },
+                serviceInfoGetter = getter,
+                serviceInfoSetter = setter
+            )
+        )
+        assertTrue(AccessibilityCapabilitiesManager.isInteractiveWindowsEnabled(service))
+
+        // After invalidation, falls back to service.serviceInfo (which throws in JVM stub and returns false safely).
+        AccessibilityCapabilitiesManager.invalidateCache(service)
+        assertFalse(AccessibilityCapabilitiesManager.isInteractiveWindowsEnabled(service))
     }
 }

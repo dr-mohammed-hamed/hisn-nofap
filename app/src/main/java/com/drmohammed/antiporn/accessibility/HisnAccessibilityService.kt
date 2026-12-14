@@ -15,6 +15,7 @@ import com.drmohammed.antiporn.accessibility.core.AccessibilityCapabilitiesManag
 import com.drmohammed.antiporn.accessibility.core.AccessibilityCoreBootstrap
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
 import com.drmohammed.antiporn.accessibility.core.StandaloneVisionAiDelegate
+import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
 import com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardModule
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
+import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -81,6 +83,7 @@ class HisnAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         disconnectNotified.set(false)
+        AccessibilityCapabilitiesManager.invalidateCache(this)
 
         val policyRepo = try {
             PolicyRepository.getInstance(applicationContext)
@@ -238,9 +241,12 @@ class HisnAccessibilityService : AccessibilityService() {
         // 1. فلترة النوافذ العابرة ولوحات المفاتيح وواجهة النظام (مع تمرير SystemUI وPopupWindow لحارس قفل التطبيقات الحديثة فقط)
         if (windowFilter.isTransientOrIgnored(packageName, className)) {
             val isSysUi = packageName == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE
-            if (isSysUi || className?.contains("PopupWindow") == true) {
+            if (isSysUi) {
+                if (!shouldRouteSystemUiToRecentsGuard(className)) {
+                    return
+                }
                 val guard = RecentsLockGuardModule.getInstance()
-                if (isSysUi && guard.isGuardActive()) {
+                if (guard.isGuardActive()) {
                     AccessibilityCapabilitiesManager.withCapabilityLock {
                         transientSystemUiActive = true
                         AccessibilityCapabilitiesManager.syncServiceInfo(this) { resolveCapabilityPackage() }
@@ -251,12 +257,19 @@ class HisnAccessibilityService : AccessibilityService() {
                 } catch (e: Exception) {
                     Timber.tag(TAG).d(e, "Failed dispatching transient window to RecentsLockGuardModule")
                 }
+            } else if (className?.contains("PopupWindow") == true) {
+                try {
+                    RecentsLockGuardModule.getInstance()
+                        .onForegroundChanged(this, packageName, className, event, alreadyBlockedByHigherPriority = false)
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Failed dispatching transient window to RecentsLockGuardModule")
+                }
             }
             return
         }
 
         // 2. إرسال الحدث إلى الناقل المركزي لتغذية منظومة «وَقْفَة» و«الوقت المتاح» (مع دعم Split-Screen وPiP)
-        val visibleAppPackages = resolveVisibleApplicationPackages()
+        val visibleAppPackages = resolveVisibleApplicationPackages(packageName)
         eventBus.emitFromAccessibility(packageName, className, visibleAppPackages)
 
         // 3. تحديث الحزمة النشطة ومزامنة قدرات الخدمة بشكل ذري
@@ -276,9 +289,46 @@ class HisnAccessibilityService : AccessibilityService() {
         OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName)
     }
 
-    private fun resolveVisibleApplicationPackages(): Set<String> {
+    private fun shouldRouteSystemUiToRecentsGuard(className: String?): Boolean {
+        val lowerClass = className?.lowercase(Locale.ROOT)
+        if (lowerClass != null && SYSTEM_UI_IGNORED_CLASS_MARKERS.any { lowerClass.contains(it) }) {
+            return false
+        }
+        val fg = currentForegroundPackage
+        val isPopupLike = lowerClass != null &&
+            (lowerClass.contains("popup") || lowerClass.contains("menu") || lowerClass.contains("dialog"))
+        if (fg == packageName && !isPopupLike) {
+            return false
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
+        if (fg != null && RecentsLockGuardPackages.isLauncherOrRecentsPackage(
+                fg,
+                LauncherPackageCache.isDefaultLauncher(applicationContext, fg)
+            )
+        ) {
+            return true
+        }
+        if (RecentsLockGuardModule.getInstance().hasRecentHisnAnchor()) return true
+        if (lowerClass == null) return false
+        return SYSTEM_UI_RECENTS_CLASS_MARKERS.any { lowerClass.contains(it) }
+    }
+
+    private fun resolveVisibleApplicationPackages(primaryPackage: String): Set<String> {
+        if (!AccessibilityCapabilitiesManager.isInteractiveWindowsEnabled(this)) {
+            return emptySet()
+        }
         return try {
             val allWindows = windows ?: return emptySet()
+            var appWindowCount = 0
+            for (win in allWindows) {
+                if (win != null && win.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                    appWindowCount++
+                    if (appWindowCount >= 2) break
+                }
+            }
+            if (appWindowCount <= 1) {
+                return setOf(primaryPackage)
+            }
             val visible = linkedSetOf<String>()
             for (win in allWindows) {
                 if (win == null || win.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
@@ -306,6 +356,7 @@ class HisnAccessibilityService : AccessibilityService() {
     override fun onUnbind(intent: Intent?): Boolean {
         Timber.tag(TAG).w("HisnAccessibilityService unbinding from system")
         transientSystemUiActive = false
+        AccessibilityCapabilitiesManager.invalidateCache(this)
         OnDemandA11yController.cancelPendingStandby()
         // فصل نوافذ التعتيم المرتبطة بهذه النسخة لمنع ثغرة النافذة الميتة
         com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager.notifyServiceDestroyed(this)
@@ -327,6 +378,7 @@ class HisnAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        AccessibilityCapabilitiesManager.invalidateCache(this)
         Timber.tag(TAG).i("HisnAccessibilityService destroyed")
         OnDemandA11yController.cancelPendingStandby()
         com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager.notifyServiceDestroyed(this)
@@ -442,5 +494,26 @@ class HisnAccessibilityService : AccessibilityService() {
             // The engine handoff completes asynchronously; re-sync capabilities here.
             instance?.refreshCapabilities()
         }
+
+        private val SYSTEM_UI_IGNORED_CLASS_MARKERS = listOf(
+            "keyguard",
+            "notification",
+            "status_bar",
+            "statusbar",
+            "qs",
+            "shade"
+        )
+
+        private val SYSTEM_UI_RECENTS_CLASS_MARKERS = listOf(
+            "recents",
+            "overview",
+            "task",
+            "popup",
+            "menu",
+            "dialog",
+            "bottomsheet",
+            "listview",
+            "activity"
+        )
     }
 }

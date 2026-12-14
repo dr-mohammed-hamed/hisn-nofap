@@ -2,18 +2,21 @@ package com.drmohammed.antiporn.accessibility.guard
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.KeyguardManager
 import android.content.Context
 import android.graphics.Rect
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.widget.Toast
 import androidx.annotation.VisibleForTesting
-import java.lang.ref.WeakReference
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.core.HisnAccessibilityModule
@@ -25,6 +28,8 @@ import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import timber.log.Timber
+import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Event-driven [HisnAccessibilityModule] that prevents unlocking/unpinning Hisn in OS Recents
@@ -35,15 +40,17 @@ import timber.log.Timber
  */
 class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
 
+    private data class EventHint(val packageName: String, val className: String, val eventType: Int, val safeText: String, val contentDesc: String)
     private data class SnapshotCollection(
         val snapshots: List<GuardNodeSnapshot>,
-        val hasBackgroundWindow: Boolean
+        val hasBackgroundWindow: Boolean,
+        val traversedNodeCount: Int = 0,
+        val eventHintCount: Int = 0
     )
 
     override val moduleId: String = MODULE_ID
     override val priority: Int = PRIORITY
-    override val requirementReason: AccessibilityRequirementReason =
-        AccessibilityRequirementReason.RECENTS_LOCK_GUARD
+    override val requirementReason: AccessibilityRequirementReason = AccessibilityRequirementReason.RECENTS_LOCK_GUARD
     override val displayNameResId: Int = R.string.feature_name_recents_lock_guard
     override val onboardingReasonResId: Int = R.string.a11y_onboarding_recents_lock_guard_desc
 
@@ -53,15 +60,27 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
     @Volatile private var lastScanElapsedMs: Long = 0L
     @Volatile private var lastReactionElapsedMs: Long = 0L
     @Volatile private var lastHisnAnchorElapsedMs: Long = 0L
-    @Volatile private var pendingRescanRunnable: Runnable? = null
+    @Volatile private var pendingScanRunnable: Runnable? = null
+    @Volatile private var workerThread: HandlerThread? = null
+    @Volatile private var workerHandler: Handler? = null
+    private val workerLock = Any()
+    private val scanGeneration = AtomicLong(0L)
+
+    @VisibleForTesting internal var scanExecutorOverride: ((Runnable) -> Unit)? = null
+    @VisibleForTesting internal var keyguardLockedOverrideForTesting: Boolean? = null
 
     fun isGuardActive(): Boolean = isEnabled
 
-    override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int): Boolean =
-        policy.isRecentsLockGuardEnabled
+    fun hasRecentHisnAnchor(): Boolean {
+        val anchorMs = lastHisnAnchorElapsedMs
+        return anchorMs > 0L && (monotonicNowMs() - anchorMs) in 0L..HISN_ANCHOR_TTL_MS
+    }
+
+    override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int): Boolean = policy.isRecentsLockGuardEnabled
 
     override fun onPolicyUpdated(policy: DevicePolicyBundle) {
         isEnabled = policy.isRecentsLockGuardEnabled
+        if (!isEnabled) invalidatePendingScans()
     }
 
     override fun onServiceConnected(service: AccessibilityService) {
@@ -69,7 +88,7 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
     }
 
     override fun onServiceDisconnected() {
-        cancelPendingRescan()
+        invalidatePendingScans()
         cachedLauncherPackage = null
         lastScanElapsedMs = 0L
         lastReactionElapsedMs = 0L
@@ -88,34 +107,27 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
     }
 
     override fun requiredFlags(foregroundPackage: String?): Int {
-        if (!isEnabled || foregroundPackage.isNullOrBlank()) return 0
-        if (BankingAppRegistry.isAllowed(foregroundPackage)) return 0
+        if (!isEnabled || foregroundPackage.isNullOrBlank() || BankingAppRegistry.isAllowed(foregroundPackage)) return 0
         return if (isMonitoredPackage(foregroundPackage)) {
-            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
-                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         } else 0
     }
 
     override fun onForegroundChanged(
-        service: AccessibilityService,
-        packageName: String,
-        className: String?,
-        event: AccessibilityEvent?,
-        alreadyBlockedByHigherPriority: Boolean
-    ): ModuleDispatchResult = inspectAndProtect(service, packageName, event, alreadyBlockedByHigherPriority)
+        service: AccessibilityService, packageName: String, className: String?,
+        event: AccessibilityEvent?, alreadyBlockedByHigherPriority: Boolean
+    ): ModuleDispatchResult = inspectAndProtect(service, packageName, className, event, alreadyBlockedByHigherPriority)
 
     override fun onEvent(
-        service: AccessibilityService,
-        event: AccessibilityEvent,
-        alreadyBlockedByHigherPriority: Boolean
+        service: AccessibilityService, event: AccessibilityEvent, alreadyBlockedByHigherPriority: Boolean
     ): ModuleDispatchResult =
-        inspectAndProtect(service, event.packageName?.toString().orEmpty(), event, alreadyBlockedByHigherPriority)
+        inspectAndProtect(service, event.packageName?.toString().orEmpty(), null, event, alreadyBlockedByHigherPriority)
 
     private fun isMonitoredPackage(packageName: String): Boolean {
         if (RecentsLockGuardPackages.isSecurityOrSettingsPackage(packageName)) return true
         if (RecentsLockGuardPackages.isLauncherOrRecentsPackage(packageName, packageName == cachedLauncherPackage)) return true
         val ctx = appContextRef ?: return false
-        val isLauncher = LauncherPackageCache.isDefaultLauncher(ctx, packageName)
+        val isLauncher = isDefaultLauncherSafely(ctx, packageName)
         if (isLauncher) cachedLauncherPackage = packageName
         return isLauncher
     }
@@ -123,313 +135,340 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
     private fun inspectAndProtect(
         service: AccessibilityService,
         fallbackPackageName: String,
+        fallbackClassName: String?,
         event: AccessibilityEvent?,
         alreadyBlockedByHigherPriority: Boolean
     ): ModuleDispatchResult {
         if (!isEnabled || alreadyBlockedByHigherPriority || ProtectionTransitionGuard.isTeardownInProgress) {
+            invalidatePendingScans()
             return ModuleDispatchResult.IGNORED
         }
         val appCtx = service.applicationContext ?: service
         appContextRef = appCtx
-        if (AccessibilitySelfActivator.isCloaked(appCtx)) return ModuleDispatchResult.IGNORED
-
+        if (isCloakedSafely(appCtx) || isKeyguardLockedSafely(appCtx)) {
+            invalidatePendingScans()
+            return ModuleDispatchResult.IGNORED
+        }
+        val ownPackageName = safeOwnPackageName(appCtx)
         val pkg = event?.packageName?.toString()?.takeIf { it.isNotBlank() } ?: fallbackPackageName
-        if (pkg.isBlank() || BankingAppRegistry.isAllowed(pkg)) return ModuleDispatchResult.IGNORED
-
-        val isLauncher = LauncherPackageCache.isDefaultLauncher(appCtx, pkg)
+        if (pkg.isBlank() || (ownPackageName.isNotEmpty() && pkg == ownPackageName) || BankingAppRegistry.isAllowed(pkg)) {
+            invalidatePendingScans()
+            return ModuleDispatchResult.IGNORED
+        }
+        val eventType = event?.eventType ?: AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            val activeFg = HisnAccessibilityService.instance?.currentForegroundPackage
+            if (!activeFg.isNullOrBlank() &&
+                (activeFg == ownPackageName ||
+                    (!isDefaultLauncherSafely(appCtx, activeFg) &&
+                        !RecentsLockGuardPackages.isLauncherOrRecentsPackage(activeFg, false) &&
+                        !RecentsLockGuardPackages.isSecurityOrSettingsPackage(activeFg)))
+            ) {
+                invalidatePendingScans()
+                return ModuleDispatchResult.IGNORED
+            }
+        }
+        val isLauncher = isDefaultLauncherSafely(appCtx, pkg)
         if (isLauncher) cachedLauncherPackage = pkg
         val isSecurity = RecentsLockGuardPackages.isSecurityOrSettingsPackage(pkg)
         val isLauncherOrSysUi = RecentsLockGuardPackages.isLauncherOrRecentsPackage(pkg, isLauncher)
         if (!isLauncherOrSysUi && !isSecurity) {
-            if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                lastHisnAnchorElapsedMs = 0L
-            }
+            invalidatePendingScans()
+            if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) lastHisnAnchorElapsedMs = 0L
             return ModuleDispatchResult.IGNORED
         }
-
-        val isContentChangeOnly = event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-        val now = SystemClock.elapsedRealtime()
+        val hint = EventHint(
+            packageName = pkg,
+            className = if (event != null) safeEventClassName(event) else fallbackClassName.orEmpty(),
+            eventType = eventType,
+            safeText = if (event != null) AccessibilityTreeWalker.extractSafeEventText(event) else "",
+            contentDesc = if (event != null) safeEventContentDescription(event) else ""
+        )
+        val now = monotonicNowMs()
         val elapsedSinceLastScan = now - lastScanElapsedMs
-        if (isContentChangeOnly && elapsedSinceLastScan < SCAN_DEBOUNCE_MS) {
-            scheduleTrailingRescan(service, pkg, (SCAN_DEBOUNCE_MS - elapsedSinceLastScan).coerceAtLeast(16L))
-            return ModuleDispatchResult.OBSERVED
+        val delayMs = if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED && elapsedSinceLastScan < SCAN_DEBOUNCE_MS) {
+            (SCAN_DEBOUNCE_MS - elapsedSinceLastScan).coerceAtLeast(16L)
+        } else 0L
+        scheduleWorkerScan(service, hint, delayMs, now)
+        return ModuleDispatchResult.OBSERVED
+    }
+
+    private fun scheduleWorkerScan(service: AccessibilityService, hint: EventHint, delayMs: Long, nowMs: Long) {
+        val expectedGen = invalidatePendingScans()
+        if (delayMs == 0L) lastScanElapsedMs = nowMs
+        val serviceRef = WeakReference(service)
+        val runnable = Runnable {
+            pendingScanRunnable = null
+            executeScanOnWorker(serviceRef, hint, expectedGen)
         }
-        cancelPendingRescan()
+        pendingScanRunnable = runnable
+        scanExecutorOverride?.let { it.invoke(runnable); return }
+        val handler = getOrCreateWorkerHandler() ?: return
+        runCatching {
+            if (delayMs > 0L) handler.postDelayed(runnable, delayMs) else handler.post(runnable)
+        }.onFailure { e -> Timber.tag(TAG).d(e, "Failed scheduling Recents guard worker scan") }
+    }
+
+    private fun executeScanOnWorker(serviceRef: WeakReference<AccessibilityService>, hint: EventHint, expectedGen: Long) {
+        if (scanGeneration.get() != expectedGen || !isEnabled || ProtectionTransitionGuard.isTeardownInProgress) return
+        val activeService = serviceRef.get() ?: return
+        val currentInstance = HisnAccessibilityService.instance
+        if (currentInstance != null && currentInstance !== activeService) return
+
+        val appCtx = appContextRef ?: activeService.applicationContext ?: activeService
+        val ownPackageName = safeOwnPackageName(appCtx)
+        val fgPkg = HisnAccessibilityService.instance?.currentForegroundPackage
+        if (shouldAbortForCurrentState(appCtx, ownPackageName, fgPkg)) return
+
+        val now = monotonicNowMs()
         lastScanElapsedMs = now
+        val collection = collectSafeSnapshots(activeService, hint, appCtx, ownPackageName, fgPkg)
+        if (collection.snapshots.isEmpty()) return
 
-        val collection = collectSafeSnapshots(service, event)
-        if (collection.snapshots.isEmpty()) return ModuleDispatchResult.OBSERVED
-
-        val screenWidthPx = try {
-            appCtx.resources?.displayMetrics?.widthPixels ?: 0
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed reading displayMetrics.widthPixels")
-            0
+        val screenWidthPx = runCatching { appCtx.resources?.displayMetrics?.widthPixels ?: 0 }.getOrDefault(0)
+        val anchorCandidates = if (collection.traversedNodeCount > 0 && collection.eventHintCount > 0) {
+            collection.snapshots.drop(collection.eventHintCount)
+        } else {
+            collection.snapshots
         }
-        if (RecentsLockGuardMatcher.containsHisnAnchor(collection.snapshots, screenWidthPx)) {
+        if (RecentsLockGuardMatcher.containsHisnAnchor(anchorCandidates, screenWidthPx)) {
             lastHisnAnchorElapsedMs = now
         }
-        val recentAnchorActive = isLauncherOrSysUi &&
-            !collection.hasBackgroundWindow &&
-            lastHisnAnchorElapsedMs > 0L &&
-            (now - lastHisnAnchorElapsedMs) in 0L..HISN_ANCHOR_TTL_MS
+        val isLauncher = hint.packageName == cachedLauncherPackage || isDefaultLauncherSafely(appCtx, hint.packageName)
+        val isLauncherOrSysUi = RecentsLockGuardPackages.isLauncherOrRecentsPackage(hint.packageName, isLauncher)
+        val recentAnchorActive = isLauncherOrSysUi && !collection.hasBackgroundWindow && hasRecentHisnAnchor()
 
         val result = RecentsLockGuardMatcher.evaluate(
-            packageName = pkg,
-            isDefaultLauncher = isLauncher,
-            nodes = collection.snapshots,
-            recentHisnAnchorActive = recentAnchorActive,
-            screenWidthPx = screenWidthPx
+            hint.packageName, isLauncher, collection.snapshots, recentAnchorActive, screenWidthPx
         )
-        if (!result.shouldBlock) return ModuleDispatchResult.OBSERVED
+        if (!result.shouldBlock || now - lastReactionElapsedMs < REACTION_COOLDOWN_MS) return
 
-        if (now - lastReactionElapsedMs < REACTION_COOLDOWN_MS) return ModuleDispatchResult.ACTION_TAKEN
+        val latestFgPkg = HisnAccessibilityService.instance?.currentForegroundPackage
+        if (scanGeneration.get() != expectedGen || !isEnabled || ProtectionTransitionGuard.isTeardownInProgress ||
+            shouldAbortForCurrentState(appCtx, ownPackageName, latestFgPkg)
+        ) return
+
         lastReactionElapsedMs = now
-
         val acted = try {
-            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME) ||
-                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            activeService.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME) ||
+                activeService.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed performing global action to block Recents unlock")
             false
         }
         runCatching {
             Handler(Looper.getMainLooper()).post {
-                runCatching {
-                    Toast.makeText(appCtx, R.string.recents_lock_guard_blocked_toast, Toast.LENGTH_SHORT).show()
-                }.onFailure { e -> Timber.tag(TAG).d(e, "Failed posting Recents Lock Guard toast") }
+                runCatching { Toast.makeText(appCtx, R.string.recents_lock_guard_blocked_toast, Toast.LENGTH_SHORT).show() }
             }
-        }.onFailure { e -> Timber.tag(TAG).d(e, "Failed scheduling Recents Lock Guard toast") }
-        Timber.tag(TAG).i(
-            "Blocked Recents unlock attempt: pkg=%s type=%s signal=%s acted=%s",
-            pkg, result.matchType, result.matchedSignal, acted
-        )
+        }
+        Timber.tag(TAG).i("Blocked Recents unlock: pkg=%s type=%s signal=%s acted=%s", hint.packageName, result.matchType, result.matchedSignal, acted)
         runCatching {
-            BlackBoxRecorder.recordA11y(
-                appCtx,
-                action = "RECENTS_LOCK_GUARD_BLOCKED",
-                isSuccess = acted,
-                details = "pkg=$pkg, type=${result.matchType}, signal=${result.matchedSignal}"
-            )
-        }.onFailure { e -> Timber.tag(TAG).d(e, "Failed recording BlackBox A11y event") }
-        return ModuleDispatchResult.ACTION_TAKEN
+            BlackBoxRecorder.recordA11y(appCtx, action = "RECENTS_LOCK_GUARD_BLOCKED", isSuccess = acted, details = "pkg=${hint.packageName}, type=${result.matchType}, signal=${result.matchedSignal}")
+        }
     }
 
     private fun collectSafeSnapshots(
         service: AccessibilityService,
-        event: AccessibilityEvent?
+        hint: EventHint,
+        appCtx: Context,
+        ownPackageName: String,
+        fgPkg: String?
     ): SnapshotCollection {
         val snapshots = ArrayList<GuardNodeSnapshot>(48)
-        if (event != null) {
-            val safeEventText = AccessibilityTreeWalker.extractSafeEventText(event)
-            val eventDesc = try {
-                if (event.isPassword) "" else event.contentDescription?.toString().orEmpty()
-            } catch (e: Exception) {
-                Timber.tag(TAG).d(e, "Failed reading event contentDescription")
-                ""
-            }
-            val eventClass = try {
-                event.className?.toString().orEmpty()
-            } catch (e: Exception) {
-                Timber.tag(TAG).d(e, "Failed reading event className")
-                ""
-            }
-            if (safeEventText.isNotBlank() || eventDesc.isNotBlank()) {
-                snapshots.add(
-                    GuardNodeSnapshot(
-                        text = safeEventText,
-                        contentDescription = eventDesc,
-                        className = eventClass,
-                        isInActiveWindow = true
-                    )
-                )
-            }
+        val isOwnEventHint = ownPackageName.isNotEmpty() && (hint.packageName == ownPackageName || fgPkg == ownPackageName)
+        var eventHintCount = 0
+        if (!isOwnEventHint && (hint.safeText.isNotBlank() || hint.contentDesc.isNotBlank())) {
+            snapshots.add(GuardNodeSnapshot(hint.safeText, hint.contentDesc, className = hint.className, isInActiveWindow = true))
+            eventHintCount = 1
         }
-
-        val allWindows = try {
-            service.windows
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed reading interactive windows in RecentsLockGuardModule")
-            null
-        }
-
+        var traversedNodes = 0
+        val allWindows = try { service.windows } catch (_: Exception) { null }
         if (!allWindows.isNullOrEmpty()) {
-            val candidates = allWindows
-                .filterNotNull()
+            val candidates = allWindows.filterNotNull()
                 .filter { win ->
-                    val winType = safeWindowType(win)
-                    winType != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
-                        winType != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
+                    val wt = safeWindowType(win)
+                    wt != AccessibilityWindowInfo.TYPE_INPUT_METHOD && wt != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY
                 }
-                .sortedWith(
-                    compareByDescending<AccessibilityWindowInfo> { safeIsWindowActiveOrFocused(it) }
-                        .thenByDescending { safeWindowLayer(it) }
-                )
+                .sortedWith(compareByDescending<AccessibilityWindowInfo> { safeIsWindowActiveOrFocused(it) }.thenByDescending { safeWindowLayer(it) })
 
-            var activeNodesUsed = 0
-            var backgroundNodesUsed = 0
-            var hasBackgroundWindow = false
             val rect = Rect()
-
+            var activeNodesUsed = 0
             for (win in candidates) {
-                val isActiveWin = safeIsWindowActiveOrFocused(win)
-                val winType = safeWindowType(win)
-                if (winType == AccessibilityWindowInfo.TYPE_SYSTEM && !isActiveWin) continue
-
-                val remaining = if (isActiveWin) ACTIVE_WINDOW_MAX_NODES - activeNodesUsed
-                else BACKGROUND_WINDOW_MAX_NODES - backgroundNodesUsed
-                if (remaining <= 0) continue
-
-                val root = try { win.root } catch (e: Exception) {
-                    Timber.tag(TAG).d(e, "Failed reading window root in RecentsLockGuardModule")
-                    null
-                } ?: continue
-
-                try {
-                    val beforeSize = snapshots.size
-                    traverseIntoSnapshots(root, remaining, isActiveWin, rect, snapshots)
-                    val added = snapshots.size - beforeSize
-                    if (isActiveWin) {
-                        activeNodesUsed += added
-                    } else if (added > 0 && winType == AccessibilityWindowInfo.TYPE_APPLICATION) {
-                        backgroundNodesUsed += added
+                if (!safeIsWindowActiveOrFocused(win)) continue
+                val remaining = ACTIVE_WINDOW_MAX_NODES - activeNodesUsed
+                if (remaining <= 0) break
+                val added = traverseWindow(win, remaining, isActiveWin = true, rect, snapshots, appCtx, ownPackageName, fgPkg)
+                if (added == ABORT_SCAN) return SnapshotCollection(emptyList(), hasBackgroundWindow = false)
+                activeNodesUsed += added
+                traversedNodes += added
+            }
+            val shouldScanBackground = hint.className.contains("PopupWindow") || hint.className.contains("Menu") ||
+                hint.className.contains("Dialog") || RecentsLockGuardMatcher.hasUnlockOrMenuSignal(snapshots)
+            var hasBackgroundWindow = false
+            if (shouldScanBackground) {
+                var bgNodesUsed = 0
+                for (win in candidates) {
+                    if (safeIsWindowActiveOrFocused(win) || safeWindowType(win) != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                    val remaining = BACKGROUND_WINDOW_MAX_NODES - bgNodesUsed
+                    if (remaining <= 0) break
+                    val added = traverseWindow(win, remaining, isActiveWin = false, rect, snapshots, appCtx, ownPackageName, fgPkg)
+                    if (added > 0) {
+                        bgNodesUsed += added
+                        traversedNodes += added
                         hasBackgroundWindow = true
                     }
-                } finally {
-                    AccessibilityTreeWalker.safeRecycle(root)
                 }
             }
-            if (snapshots.isNotEmpty()) return SnapshotCollection(snapshots, hasBackgroundWindow)
+            if (snapshots.isNotEmpty()) {
+                return SnapshotCollection(snapshots, hasBackgroundWindow, traversedNodes, eventHintCount)
+            }
         }
-
-        val root = try { service.rootInActiveWindow } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed reading rootInActiveWindow in RecentsLockGuardModule")
-            null
-        } ?: return SnapshotCollection(snapshots, hasBackgroundWindow = false)
-
+        val root = try { service.rootInActiveWindow } catch (_: Exception) { null }
+            ?: return SnapshotCollection(snapshots, hasBackgroundWindow = false, traversedNodes, eventHintCount)
         try {
+            val rootPkg = try { root.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+            if (ownPackageName.isNotEmpty() && rootPkg == ownPackageName) {
+                return SnapshotCollection(emptyList(), hasBackgroundWindow = false)
+            }
+            if (!isRootPackageAllowedForGuard(appCtx, rootPkg, ownPackageName, fgPkg)) {
+                return SnapshotCollection(snapshots, hasBackgroundWindow = false, traversedNodes, eventHintCount)
+            }
+            val before = snapshots.size
             traverseIntoSnapshots(root, MAX_TREE_NODES, isInActiveWindow = true, Rect(), snapshots)
+            traversedNodes += (snapshots.size - before)
         } finally {
             AccessibilityTreeWalker.safeRecycle(root)
         }
-        return SnapshotCollection(snapshots, hasBackgroundWindow = false)
+        return SnapshotCollection(snapshots, hasBackgroundWindow = false, traversedNodes, eventHintCount)
     }
 
-    private fun traverseIntoSnapshots(
-        root: AccessibilityNodeInfo,
+    private fun traverseWindow(
+        win: AccessibilityWindowInfo,
         maxNodes: Int,
-        isInActiveWindow: Boolean,
+        isActiveWin: Boolean,
         scratchRect: Rect,
-        out: MutableList<GuardNodeSnapshot>
-    ) {
-        AccessibilityTreeWalker.traverse(
-            root = root,
-            maxDepth = MAX_TREE_DEPTH,
-            maxNodes = maxNodes,
-            skipSensitiveNodes = true
-        ) { node ->
-            val text = try { node.text?.toString().orEmpty() } catch (e: Exception) {
-                Timber.tag(TAG).d(e, "Failed reading node text")
-                ""
+        snapshots: MutableList<GuardNodeSnapshot>,
+        appCtx: Context,
+        ownPackageName: String,
+        fgPkg: String?
+    ): Int {
+        val root = try { win.root } catch (_: Exception) { null } ?: return 0
+        return try {
+            val rootPkg = try { root.packageName?.toString().orEmpty() } catch (_: Exception) { "" }
+            if (ownPackageName.isNotEmpty() && rootPkg == ownPackageName) {
+                return if (isActiveWin) ABORT_SCAN else 0
             }
-            val desc = try { node.contentDescription?.toString().orEmpty() } catch (e: Exception) {
-                Timber.tag(TAG).d(e, "Failed reading node contentDescription")
-                ""
+            if (!isRootPackageAllowedForGuard(appCtx, rootPkg, ownPackageName, fgPkg)) {
+                return 0
             }
-            val viewId = try { node.viewIdResourceName.orEmpty() } catch (e: Exception) {
-                Timber.tag(TAG).d(e, "Failed reading node viewIdResourceName")
-                ""
-            }
-            val className = try { node.className?.toString().orEmpty() } catch (e: Exception) {
-                Timber.tag(TAG).d(e, "Failed reading node className")
-                ""
-            }
-            val clickable = try { node.isClickable } catch (e: Exception) {
-                Timber.tag(TAG).d(e, "Failed reading node isClickable")
-                false
-            }
+            val before = snapshots.size
+            traverseIntoSnapshots(root, maxNodes, isActiveWin, scratchRect, snapshots)
+            snapshots.size - before
+        } finally { AccessibilityTreeWalker.safeRecycle(root) }
+    }
+
+    private fun traverseIntoSnapshots(root: AccessibilityNodeInfo, maxNodes: Int, isInActiveWindow: Boolean, scratchRect: Rect, out: MutableList<GuardNodeSnapshot>) {
+        AccessibilityTreeWalker.traverse(root = root, maxDepth = MAX_TREE_DEPTH, maxNodes = maxNodes, skipSensitiveNodes = true) { node ->
+            val text = try { node.text?.toString().orEmpty() } catch (_: Exception) { "" }
+            val desc = try { node.contentDescription?.toString().orEmpty() } catch (_: Exception) { "" }
+            val viewId = try { node.viewIdResourceName.orEmpty() } catch (_: Exception) { "" }
+            val className = try { node.className?.toString().orEmpty() } catch (_: Exception) { "" }
+            val clickable = try { node.isClickable } catch (_: Exception) { false }
             if (text.isNotBlank() || desc.isNotBlank() || viewId.isNotBlank()) {
-                val (cx, cy) = try {
-                    scratchRect.setEmpty()
-                    node.getBoundsInScreen(scratchRect)
-                    if (scratchRect.width() > 0 && scratchRect.height() > 0) {
-                        scratchRect.centerX() to scratchRect.centerY()
-                    } else -1 to -1
-                } catch (e: Exception) {
-                    Timber.tag(TAG).d(e, "Failed reading node bounds")
-                    -1 to -1
-                }
-                out.add(
-                    GuardNodeSnapshot(
-                        text = text,
-                        contentDescription = desc,
-                        viewIdResourceName = viewId,
-                        className = className,
-                        isClickable = clickable,
-                        isInActiveWindow = isInActiveWindow,
-                        centerX = cx,
-                        centerY = cy
-                    )
-                )
+                val (cx, cy) = if (RecentsLockGuardMatcher.isPotentialHisnAnchor(text, desc)) {
+                    try {
+                        scratchRect.setEmpty()
+                        node.getBoundsInScreen(scratchRect)
+                        if (scratchRect.width() > 0 && scratchRect.height() > 0) scratchRect.centerX() to scratchRect.centerY() else -1 to -1
+                    } catch (_: Exception) { -1 to -1 }
+                } else -1 to -1
+                out.add(GuardNodeSnapshot(text, desc, viewId, className, clickable, isInActiveWindow, cx, cy))
             }
             false
         }
     }
 
-    private fun safeWindowType(win: AccessibilityWindowInfo): Int = try {
-        win.type
-    } catch (e: Exception) {
-        Timber.tag(TAG).d(e, "Failed reading window type")
-        -1
+    private fun getOrCreateWorkerHandler(): Handler? {
+        workerHandler?.let { return it }
+        synchronized(workerLock) {
+            workerHandler?.let { return it }
+            return runCatching {
+                val ht = HandlerThread("HisnRecentsGuardWorker", Process.THREAD_PRIORITY_FOREGROUND)
+                ht.start()
+                Handler(ht.looper).also { workerThread = ht; workerHandler = it }
+            }.getOrNull()
+        }
     }
 
-    private fun safeIsWindowActiveOrFocused(win: AccessibilityWindowInfo): Boolean = try {
-        win.isActive || win.isFocused
-    } catch (e: Exception) {
-        Timber.tag(TAG).d(e, "Failed reading window active/focused state")
-        false
+    private fun invalidatePendingScans(): Long {
+        val gen = scanGeneration.incrementAndGet()
+        val runnable = pendingScanRunnable ?: return gen
+        pendingScanRunnable = null
+        runCatching { workerHandler?.removeCallbacks(runnable) }
+        return gen
     }
 
-    private fun safeWindowLayer(win: AccessibilityWindowInfo): Int = try {
-        win.layer
-    } catch (e: Exception) {
-        Timber.tag(TAG).d(e, "Failed reading window layer")
-        0
+    private fun shouldAbortForCurrentState(appCtx: Context, ownPackageName: String, fgPkg: String?): Boolean {
+        if (isCloakedSafely(appCtx) || isKeyguardLockedSafely(appCtx)) return true
+        if (ownPackageName.isNotEmpty() && fgPkg == ownPackageName) return true
+        if (BankingAppRegistry.isAllowed(fgPkg.orEmpty())) return true
+        if (!fgPkg.isNullOrBlank() && !isMonitoredOrLauncher(appCtx, fgPkg)) return true
+        return false
     }
 
-    private fun scheduleTrailingRescan(service: AccessibilityService, pkg: String, delayMs: Long) {
-        runCatching {
-            val handler = Handler(Looper.getMainLooper())
-            pendingRescanRunnable?.let { handler.removeCallbacks(it) }
-            val serviceRef = WeakReference(service)
-            val runnable = Runnable {
-                pendingRescanRunnable = null
-                val activeService = serviceRef.get() ?: return@Runnable
-                if (isEnabled) {
-                    inspectAndProtect(activeService, pkg, event = null, alreadyBlockedByHigherPriority = false)
-                }
-            }
-            pendingRescanRunnable = runnable
-            handler.postDelayed(runnable, delayMs)
-        }.onFailure { e -> Timber.tag(TAG).d(e, "Failed scheduling trailing Recents rescan") }
+    private fun isMonitoredOrLauncher(ctx: Context, pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        if (RecentsLockGuardPackages.isSecurityOrSettingsPackage(pkg)) return true
+        val isLauncher = pkg == cachedLauncherPackage || isDefaultLauncherSafely(ctx, pkg)
+        if (isLauncher) cachedLauncherPackage = pkg
+        return RecentsLockGuardPackages.isLauncherOrRecentsPackage(pkg, isLauncher)
     }
 
-    private fun cancelPendingRescan() {
-        val runnable = pendingRescanRunnable ?: return
-        pendingRescanRunnable = null
-        runCatching {
-            Handler(Looper.getMainLooper()).removeCallbacks(runnable)
-        }.onFailure { e -> Timber.tag(TAG).d(e, "Failed cancelling trailing Recents rescan") }
+    private fun isPackageAllowedForGuard(ctx: Context, pkg: String, ownPackageName: String): Boolean {
+        if (ownPackageName.isNotEmpty() && pkg == ownPackageName) return false
+        if (BankingAppRegistry.isAllowed(pkg)) return false
+        return isMonitoredOrLauncher(ctx, pkg)
     }
 
-    @VisibleForTesting
-    internal fun setCachedLauncherForTesting(launcherPkg: String?) {
-        cachedLauncherPackage = launcherPkg
+    private fun isRootPackageAllowedForGuard(
+        ctx: Context,
+        rootPkg: String,
+        ownPackageName: String,
+        fgPkg: String?
+    ): Boolean {
+        if (rootPkg.isNotBlank()) return isPackageAllowedForGuard(ctx, rootPkg, ownPackageName)
+        return !fgPkg.isNullOrBlank() &&
+            (ownPackageName.isEmpty() || fgPkg != ownPackageName) &&
+            isMonitoredOrLauncher(ctx, fgPkg)
     }
+
+    private fun safeOwnPackageName(ctx: Context): String = runCatching { ctx.packageName.orEmpty() }.getOrDefault("")
+
+    private fun isKeyguardLockedSafely(ctx: Context): Boolean =
+        keyguardLockedOverrideForTesting ?: runCatching {
+            (ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
+        }.getOrDefault(false)
+
+    private fun isCloakedSafely(ctx: Context): Boolean = runCatching { AccessibilitySelfActivator.isCloaked(ctx) }.getOrDefault(false)
+    private fun isDefaultLauncherSafely(ctx: Context, pkg: String): Boolean = runCatching { LauncherPackageCache.isDefaultLauncher(ctx, pkg) }.getOrDefault(false)
+    private fun monotonicNowMs(): Long = try { SystemClock.elapsedRealtime() } catch (_: Throwable) { System.nanoTime() / 1_000_000L }
+    private fun safeEventContentDescription(event: AccessibilityEvent): String = try { if (event.isPassword) "" else event.contentDescription?.toString().orEmpty() } catch (_: Exception) { "" }
+    private fun safeEventClassName(event: AccessibilityEvent): String = try { event.className?.toString().orEmpty() } catch (_: Exception) { "" }
+    private fun safeWindowType(win: AccessibilityWindowInfo): Int = try { win.type } catch (_: Exception) { -1 }
+    private fun safeIsWindowActiveOrFocused(win: AccessibilityWindowInfo): Boolean = try { win.isActive || win.isFocused } catch (_: Exception) { false }
+    private fun safeWindowLayer(win: AccessibilityWindowInfo): Int = try { win.layer } catch (_: Exception) { 0 }
+
+    @VisibleForTesting internal fun setCachedLauncherForTesting(launcherPkg: String?) { cachedLauncherPackage = launcherPkg }
+    @VisibleForTesting internal fun setLastHisnAnchorElapsedForTesting(elapsedMs: Long) { lastHisnAnchorElapsedMs = elapsedMs }
+    @VisibleForTesting internal fun currentScanGenerationForTesting(): Long = scanGeneration.get()
+    @VisibleForTesting internal fun hasPendingScanForTesting(): Boolean = pendingScanRunnable != null
+    @VisibleForTesting internal fun isKeyguardLockedForTesting(ctx: Context): Boolean = isKeyguardLockedSafely(ctx)
 
     @VisibleForTesting
     internal fun resetForTesting() {
-        cancelPendingRescan()
+        invalidatePendingScans()
+        scanExecutorOverride = null
+        keyguardLockedOverrideForTesting = null
         isEnabled = false
         appContextRef = null
         cachedLauncherPackage = null
@@ -449,13 +488,11 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         private const val MAX_TREE_NODES = 90
         private const val ACTIVE_WINDOW_MAX_NODES = 60
         private const val BACKGROUND_WINDOW_MAX_NODES = 60
+        private const val ABORT_SCAN = -1
 
-        @Volatile
-        private var instance: RecentsLockGuardModule? = null
+        @Volatile private var instance: RecentsLockGuardModule? = null
 
         fun getInstance(): RecentsLockGuardModule =
-            instance ?: synchronized(this) {
-                instance ?: RecentsLockGuardModule().also { instance = it }
-            }
+            instance ?: synchronized(this) { instance ?: RecentsLockGuardModule().also { instance = it } }
     }
 }
