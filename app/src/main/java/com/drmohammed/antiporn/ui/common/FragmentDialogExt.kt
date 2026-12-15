@@ -1,13 +1,38 @@
 package com.drmohammed.antiporn.ui.common
 
+import android.os.Handler
+import android.os.Looper
+import androidx.annotation.MainThread
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.FragmentManager
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
+
+private val pendingShowTags = WeakHashMap<FragmentManager, MutableSet<String>>()
+private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
 
 /**
- * Safely displays a [DialogFragment] only when state has not been saved and no fragment
- * with [tag] is already attached to this [FragmentManager].
+ * Safely displays a [DialogFragment] only when not destroyed, state has not been saved,
+ * and no fragment with [tag] is already attached or queued on this [FragmentManager].
  */
+@MainThread
 fun FragmentManager.showSafely(tag: String, factory: () -> DialogFragment) {
-    if (isStateSaved || findFragmentByTag(tag) != null) return
-    factory().show(this, tag)
+    check(Looper.myLooper() == Looper.getMainLooper()) { "showSafely must be called on the main thread" }
+    if (isDestroyed || isStateSaved || findFragmentByTag(tag) != null) return
+    val pending = pendingShowTags.getOrPut(this) { mutableSetOf() }
+    if (!pending.add(tag)) return
+    try {
+        factory().show(this, tag)
+    } catch (t: Throwable) {
+        pending.remove(tag)
+        if (pending.isEmpty()) pendingShowTags.remove(this)
+        throw t
+    }
+    val fmRef = WeakReference(this)
+    mainHandler.post {
+        fmRef.get()?.let { fm ->
+            pendingShowTags[fm]?.remove(tag)
+            if (pendingShowTags[fm]?.isEmpty() == true) pendingShowTags.remove(fm)
+        }
+    }
 }

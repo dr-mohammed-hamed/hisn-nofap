@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.annotation.VisibleForTesting
@@ -218,15 +219,29 @@ object BatteryExemptionHelper {
         return true
     }
 
+    private fun commitOrApply(editor: android.content.SharedPreferences.Editor) {
+        val isMainThread = try {
+            val mainLooper = Looper.getMainLooper()
+            mainLooper != null && Looper.myLooper() == mainLooper
+        } catch (_: RuntimeException) {
+            // JVM unit tests without Robolectric do not mock Looper; fall back to apply().
+            true
+        }
+        if (isMainThread) {
+            editor.apply()
+        } else {
+            @Suppress("UseKtx")
+            editor.commit()
+        }
+    }
+
     fun recordExemptionAttemptNoOp(
         context: Context,
         manufacturer: String = manufacturerOverride ?: Build.MANUFACTURER
     ): Boolean {
         val sharedPrefs = prefs(context)
         val newCount = sharedPrefs.getInt(KEY_HOME_EXEMPTION_NOOP_COUNT, 0) + 1
-        sharedPrefs.edit()
-            .putInt(KEY_HOME_EXEMPTION_NOOP_COUNT, newCount)
-            .apply()
+        commitOrApply(sharedPrefs.edit().putInt(KEY_HOME_EXEMPTION_NOOP_COUNT, newCount))
         val threshold = if (isAggressiveOemRom(manufacturer)) 1 else 2
         return newCount >= threshold
     }
@@ -242,15 +257,15 @@ object BatteryExemptionHelper {
         } else {
             editor.putBoolean(KEY_HOME_NOTICE_DISMISSED_PERMANENT, true)
         }
-        editor.apply()
+        commitOrApply(editor)
     }
 
     fun clearHomeNoticeSuppression(context: Context) {
-        prefs(context).edit()
+        val editor = prefs(context).edit()
             .remove(KEY_HOME_NOTICE_DISMISSED_PERMANENT)
             .remove(KEY_HOME_NOTICE_SUPPRESSED_UNTIL)
             .remove(KEY_HOME_EXEMPTION_NOOP_COUNT)
-            .apply()
+        commitOrApply(editor)
     }
 
     @VisibleForTesting

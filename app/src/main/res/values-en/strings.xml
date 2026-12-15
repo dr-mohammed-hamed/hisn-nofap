@@ -1190,6 +1190,8 @@
     <string name="btn_confirm_recents_lock_guard">I Understand, Enable</string>
     <string name="btn_how_it_works">How it works</string>
     <string name="btn_feature_guide_got_it">Got it</string>
+    <string name="guide_restricted_settings_title">Allow Restricted Settings</string>
+    <string name="guide_restricted_settings_msg">In App Info, tap the top-right menu (⋮), select \"Allow restricted settings\", then return and turn the service ON.</string>
     <string name="recents_lock_guard_blocked_toast">Hisn Protection: Unlocking Hisn from background is blocked</string>
     <string name="a11y_onboarding_recents_lock_guard_title">Enable Recents Lock Guard</string>
     <string name="a11y_onboarding_recents_lock_guard_desc">Hisn needs Accessibility permission to block removing the padlock on Hisn in Recent Apps and OEM Security managers.</string>
@@ -1476,7 +1478,7 @@
     <string name="a11y_onboarding_step2_desc">Find “Hisn” in Installed Services, switch it ON, and confirm activation.</string>
     <string name="a11y_onboarding_open_settings_btn">Open Accessibility Settings Now</string>
     <string name="a11y_onboarding_restricted_title">Seeing “Restricted setting”?</string>
-    <string name="a11y_onboarding_restricted_desc">On Android 13 and newer, Android may temporarily block the toggle. Tap “Open App Info” below, tap the 3-dot menu (⋮) at the top, choose “Allow restricted settings”, then return and turn the service ON.</string>
+    <string name="a11y_onboarding_restricted_desc">If the toggle is greyed out on Android 13+, open App Info, tap the top-right menu (⋮), and choose \"Allow restricted settings\".</string>
     <string name="a11y_onboarding_open_app_info_btn">Open App Info</string>
     <string name="a11y_onboarding_later_btn">Later</string>
     <string name="a11y_onboarding_enabled_success_toast">Accessibility Service enabled successfully! Protection is now active.</string>

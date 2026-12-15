@@ -1531,6 +1531,8 @@
     <string name="btn_confirm_recents_lock_guard">فهمت، تفعيل الحماية</string>
     <string name="btn_how_it_works">كيف تعمل؟</string>
     <string name="btn_feature_guide_got_it">حسناً</string>
+    <string name="guide_restricted_settings_title">السماح بالإعدادات المقيدة</string>
+    <string name="guide_restricted_settings_msg">في صفحة معلومات التطبيق، اضغط على القائمة (⋮) أعلى الشاشة ثم اختر «السماح بالإعدادات المقيدة»، ثم عُد لتفعيل الخدمة.</string>
     <string name="recents_lock_guard_blocked_toast">حماية حِصْن: لا يمكن إزالة قفل التطبيق من الخلفية</string>
     <string name="a11y_onboarding_recents_lock_guard_title">تفعيل حماية قفل الخلفية</string>
     <string name="a11y_onboarding_recents_lock_guard_desc">يحتاج حِصْن لصلاحية إمكانية الوصول لمنع إزالة القفل عن التطبيق في التطبيقات الأخيرة وتطبيق الحماية.</string>
@@ -1752,7 +1754,7 @@
     <string name="a11y_onboarding_step2_desc">ابحث عن «الحِصْن» داخل قائمة الخدمات المثبّتة، ثم قم بتفعيل المفتاح والموافقة على التشغيل.</string>
     <string name="a11y_onboarding_open_settings_btn">فتح إعدادات إمكانية الوصول الآن</string>
     <string name="a11y_onboarding_restricted_title">هل ظهرت رسالة «إعداد مقيد»؟</string>
-    <string name="a11y_onboarding_restricted_desc">في أندرويد 13 وما فوق، قد يحظر النظام الزر مؤقتاً. اضغط «فتح معلومات التطبيق» أدناه، ثم اضغط النقاط الثلاث (⋮) بالأعلى واختر «السماح بالإعدادات المقيدة»، ثم عُد لتفعيل الخدمة.</string>
+    <string name="a11y_onboarding_restricted_desc">إذا ظهرت الخدمة رمادية في أندرويد 13+، افتح معلومات التطبيق ثم القائمة (⋮) واختر «السماح بالإعدادات المقيدة».</string>
     <string name="a11y_onboarding_open_app_info_btn">فتح معلومات التطبيق</string>
     <string name="a11y_onboarding_later_btn">لاحقاً</string>
     <string name="a11y_onboarding_enabled_success_toast">تم تفعيل خدمة إمكانية الوصول بنجاح! الحماية نشطة الآن.</string>

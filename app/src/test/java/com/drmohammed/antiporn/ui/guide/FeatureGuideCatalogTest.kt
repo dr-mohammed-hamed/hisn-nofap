@@ -31,6 +31,18 @@ class FeatureGuideCatalogTest {
     }
 
     @Test
+    fun guideSpecs_haveExpectedSecondaryButtonsAndDistinctMediaSources() {
+        val specs = FeatureGuideCatalog.allSpecs()
+        assertEquals(FeatureGuideId.entries.size, specs.map { it.mediaSource }.distinct().size)
+
+        val splitSpec = FeatureGuideCatalog.getSpec(FeatureGuideId.SPLIT_SCREEN_PAIRING)
+        assertTrue(splitSpec.secondaryButtonRes != null && splitSpec.secondaryButtonRes != 0)
+
+        assertEquals(null, FeatureGuideCatalog.getSpec(FeatureGuideId.ANDROID13_RESTRICTED_SETTINGS).secondaryButtonRes)
+        assertEquals(null, FeatureGuideCatalog.getSpec(FeatureGuideId.BATTERY_UNRESTRICTED_AND_AUTOSTART).secondaryButtonRes)
+    }
+
+    @Test
     fun bottomSheetResultConstants_areDistinctAndNonBlank() {
         val actions = listOf(
             FeatureGuideBottomSheet.ACTION_CONFIRM,
@@ -39,5 +51,7 @@ class FeatureGuideCatalogTest {
         )
         assertEquals(3, actions.distinct().size)
         assertTrue(FeatureGuideBottomSheet.RESULT_ACTION.isNotBlank())
+        assertTrue(FeatureGuideBottomSheet.RESULT_PAYLOAD.isNotBlank())
+        assertTrue(FeatureGuideBottomSheet.RESULT_ACTION != FeatureGuideBottomSheet.RESULT_PAYLOAD)
     }
 }

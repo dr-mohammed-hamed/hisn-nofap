@@ -9,7 +9,10 @@ import com.drmohammed.antiporn.R
  * Adding a new guide only requires adding an entry here and registering its spec in [FeatureGuideCatalog].
  */
 enum class FeatureGuideId {
-    RECENTS_LOCK_GUARD
+    RECENTS_LOCK_GUARD,
+    ANDROID13_RESTRICTED_SETTINGS,
+    SPLIT_SCREEN_PAIRING,
+    BATTERY_UNRESTRICTED_AND_AUTOSTART
 }
 
 /**

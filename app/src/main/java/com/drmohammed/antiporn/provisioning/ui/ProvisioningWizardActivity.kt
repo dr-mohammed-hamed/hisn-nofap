@@ -40,6 +40,7 @@ import com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -470,7 +471,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             SplitScreenGuideDialogHelper.REQ_SPLIT_SCREEN_GUIDE,
             this
         ) { _, bundle ->
-            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_NEGATIVE) {
+            val action = bundle.getString(FeatureGuideBottomSheet.RESULT_ACTION)
+            if (action == FeatureGuideBottomSheet.ACTION_SECONDARY) {
                 if (!isDevOptionsEnabled()) showEnableDevOptionsDialog() else launchWirelessDebuggingScreen()
             }
         }
@@ -564,10 +566,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         }
         try {
             startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed opening developer options for wireless debugging")
             try {
                 startActivity(Intent(Settings.ACTION_SETTINGS).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
-            } catch (_: Exception) {
+            } catch (e2: Exception) {
+                Timber.tag(TAG).w(e2, "Failed opening fallback system settings")
                 Toast.makeText(this, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
             }
         }
@@ -799,7 +803,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     private fun isDevOptionsEnabled(): Boolean = try {
         Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
-    } catch (_: Exception) { false }
+    } catch (e: Exception) {
+        Timber.tag(TAG).w(e, "Failed reading DEVELOPMENT_SETTINGS_ENABLED")
+        false
+    }
 
     private fun showEnableDevOptionsDialog() {
         if (isFinishing || isDestroyed) return

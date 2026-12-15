@@ -5,7 +5,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.os.bundleOf
+import androidx.annotation.StringRes
 import com.drmohammed.antiporn.databinding.BottomSheetFeatureGuideBinding
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
@@ -51,23 +51,30 @@ class FeatureGuideBottomSheet : BottomSheetDialogFragment() {
         applyBottomSheetInsets(view, includeIme = false)
 
         val guideIdName = arguments?.getString(ARG_GUIDE_ID).orEmpty()
+        val modeName = arguments?.getString(ARG_MODE).orEmpty()
+        val requestKey = arguments?.getString(ARG_REQUEST_KEY).orEmpty()
         val guideId = runCatching { FeatureGuideId.valueOf(guideIdName) }
             .onFailure { Timber.tag(TAG).w(it, "Invalid guideId argument: %s", guideIdName) }
             .getOrNull() ?: run {
+            if (modeName == FeatureGuideMode.CONFIRM.name && requestKey.isNotBlank()) {
+                dispatchResult(requestKey, ACTION_CANCEL)
+            }
             dismissAllowingStateLoss()
             return
         }
-        val modeName = arguments?.getString(ARG_MODE).orEmpty()
         val mode = runCatching { FeatureGuideMode.valueOf(modeName) }
             .onFailure { Timber.tag(TAG).w(it, "Invalid mode argument: %s", modeName) }
             .getOrDefault(FeatureGuideMode.PREVIEW)
-        val requestKey = arguments?.getString(ARG_REQUEST_KEY).orEmpty()
         val extraNote = arguments?.getString(ARG_EXTRA_NOTE).orEmpty().trim()
         val showSecondary = arguments?.getBoolean(ARG_SHOW_SECONDARY, false) == true
+        val showCancel = arguments?.getBoolean(ARG_SHOW_CANCEL, true) != false
+        val messageOverrideRes = arguments?.getInt(ARG_MESSAGE_OVERRIDE_RES, 0)?.takeIf { it > 0 }
+        val confirmOverrideRes = arguments?.getInt(ARG_CONFIRM_OVERRIDE_RES, 0)?.takeIf { it > 0 }
+        val cancelOverrideRes = arguments?.getInt(ARG_CANCEL_OVERRIDE_RES, 0)?.takeIf { it > 0 }
 
         val spec = FeatureGuideCatalog.getSpec(guideId)
         binding.tvGuideTitle.setText(spec.titleRes)
-        binding.tvGuideMessage.setText(spec.messageRes)
+        binding.tvGuideMessage.text = resolveStringOverride(messageOverrideRes, spec.messageRes)
         binding.cardGuidePreview.visibility = View.VISIBLE
         binding.animatedGuideView.setOnLoadFailedListener {
             _binding?.cardGuidePreview?.visibility = View.GONE
@@ -82,15 +89,20 @@ class FeatureGuideBottomSheet : BottomSheetDialogFragment() {
         }
 
         if (mode == FeatureGuideMode.CONFIRM) {
-            binding.btnGuidePrimary.setText(spec.confirmButtonRes)
+            binding.btnGuidePrimary.text = resolveStringOverride(confirmOverrideRes, spec.confirmButtonRes)
             binding.btnGuidePrimary.setOnClickListener {
                 dispatchResult(requestKey, ACTION_CONFIRM)
                 dismissAllowingStateLoss()
             }
-            binding.btnGuideCancel.visibility = View.VISIBLE
-            binding.btnGuideCancel.setOnClickListener {
-                dispatchResult(requestKey, ACTION_CANCEL)
-                dismissAllowingStateLoss()
+            if (showCancel) {
+                binding.btnGuideCancel.visibility = View.VISIBLE
+                binding.btnGuideCancel.text = resolveStringOverride(cancelOverrideRes, android.R.string.cancel)
+                binding.btnGuideCancel.setOnClickListener {
+                    dispatchResult(requestKey, ACTION_CANCEL)
+                    dismissAllowingStateLoss()
+                }
+            } else {
+                binding.btnGuideCancel.visibility = View.GONE
             }
         } else {
             binding.btnGuidePrimary.setText(spec.previewCloseButtonRes)
@@ -139,18 +151,33 @@ class FeatureGuideBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun dispatchResult(requestKey: String, action: String) {
-        if (resultDispatched || requestKey.isBlank()) return
+        if (!isAdded || resultDispatched || requestKey.isBlank()) return
         resultDispatched = true
-        parentFragmentManager.setFragmentResult(
-            requestKey,
-            bundleOf(RESULT_ACTION to action)
-        )
+        val result = Bundle().apply {
+            putString(RESULT_ACTION, action)
+            arguments?.getBundle(ARG_RESULT_PAYLOAD)?.let { payload ->
+                putBundle(RESULT_PAYLOAD, Bundle(payload))
+            }
+        }
+        parentFragmentManager.setFragmentResult(requestKey, result)
+    }
+
+    private fun resolveStringOverride(@StringRes overrideRes: Int?, @StringRes fallbackRes: Int): String {
+        if (overrideRes != null) {
+            try {
+                return getString(overrideRes)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Invalid string override resId: %d", overrideRes)
+            }
+        }
+        return getString(fallbackRes)
     }
 
     companion object {
         private const val TAG = "FeatureGuideBottomSheet"
         private const val KEY_RESULT_DISPATCHED = "key_result_dispatched"
         const val RESULT_ACTION = "feature_guide_result_action"
+        const val RESULT_PAYLOAD = "feature_guide_result_payload"
         const val ACTION_CONFIRM = "confirm"
         const val ACTION_SECONDARY = "secondary"
         const val ACTION_CANCEL = "cancel"
@@ -160,22 +187,37 @@ class FeatureGuideBottomSheet : BottomSheetDialogFragment() {
         private const val ARG_REQUEST_KEY = "arg_request_key"
         private const val ARG_EXTRA_NOTE = "arg_extra_note"
         private const val ARG_SHOW_SECONDARY = "arg_show_secondary"
+        private const val ARG_SHOW_CANCEL = "arg_show_cancel"
+        private const val ARG_MESSAGE_OVERRIDE_RES = "arg_message_override_res"
+        private const val ARG_CONFIRM_OVERRIDE_RES = "arg_confirm_override_res"
+        private const val ARG_CANCEL_OVERRIDE_RES = "arg_cancel_override_res"
+        private const val ARG_RESULT_PAYLOAD = "arg_result_payload"
 
         fun newInstance(
             guideId: FeatureGuideId,
             mode: FeatureGuideMode,
             requestKey: String = "",
             extraNote: String? = null,
-            showSecondary: Boolean = false
+            showSecondary: Boolean = false,
+            showCancel: Boolean = true,
+            @StringRes messageOverrideRes: Int = 0,
+            @StringRes confirmOverrideRes: Int = 0,
+            @StringRes cancelOverrideRes: Int = 0,
+            resultPayload: Bundle? = null
         ): FeatureGuideBottomSheet {
             return FeatureGuideBottomSheet().apply {
-                arguments = bundleOf(
-                    ARG_GUIDE_ID to guideId.name,
-                    ARG_MODE to mode.name,
-                    ARG_REQUEST_KEY to requestKey,
-                    ARG_EXTRA_NOTE to extraNote.orEmpty(),
-                    ARG_SHOW_SECONDARY to showSecondary
-                )
+                arguments = Bundle().apply {
+                    putString(ARG_GUIDE_ID, guideId.name)
+                    putString(ARG_MODE, mode.name)
+                    putString(ARG_REQUEST_KEY, requestKey)
+                    putString(ARG_EXTRA_NOTE, extraNote.orEmpty())
+                    putBoolean(ARG_SHOW_SECONDARY, showSecondary)
+                    putBoolean(ARG_SHOW_CANCEL, showCancel)
+                    putInt(ARG_MESSAGE_OVERRIDE_RES, messageOverrideRes)
+                    putInt(ARG_CONFIRM_OVERRIDE_RES, confirmOverrideRes)
+                    putInt(ARG_CANCEL_OVERRIDE_RES, cancelOverrideRes)
+                    if (resultPayload != null) putBundle(ARG_RESULT_PAYLOAD, resultPayload)
+                }
             }
         }
     }

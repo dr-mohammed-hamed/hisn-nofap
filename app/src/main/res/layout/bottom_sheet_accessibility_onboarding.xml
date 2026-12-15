@@ -232,6 +232,21 @@
                     android:textSize="13sp"
                     android:textStyle="bold"
                     app:cornerRadius="10dp" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnRestrictedSettingsGuide"
+                    style="@style/Widget.Material3.Button.TextButton.Icon"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginTop="4dp"
+                    android:fontFamily="@font/tajawal"
+                    android:minHeight="48dp"
+                    android:text="@string/btn_how_it_works"
+                    android:textSize="13sp"
+                    app:icon="@drawable/ic_guide_book"
+                    app:iconGravity="textStart"
+                    app:iconSize="16dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

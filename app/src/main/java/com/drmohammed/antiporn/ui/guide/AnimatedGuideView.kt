@@ -39,6 +39,8 @@ class AnimatedGuideView @JvmOverloads constructor(
     private var loadJob: Job? = null
     private var currentSource: GuideMediaSource? = null
     private var isStarted: Boolean = false
+    private var hasFailedCurrentSource: Boolean = false
+    private var reducedMotionCached: Boolean = false
     private var onLoadFailedListener: (() -> Unit)? = null
 
     fun setOnLoadFailedListener(listener: (() -> Unit)?) {
@@ -51,23 +53,27 @@ class AnimatedGuideView @JvmOverloads constructor(
             return
         }
         currentSource = source
+        hasFailedCurrentSource = false
         loadJob?.cancel()
-        stopAnimation()
+        stopDrawable(drawable)
         setImageDrawable(null)
 
         val activeScope = ensureScope()
         val appCtx = context.applicationContext ?: context
         loadJob = activeScope.launch {
-            val decoded = withContext(Dispatchers.IO) {
-                decodeDrawableSafely(appCtx, source)
+            val (decoded, reducedMotion) = withContext(Dispatchers.IO) {
+                decodeDrawableSafely(appCtx, source) to isReducedMotionEnabled(appCtx)
             }
             if (currentSource != source) return@launch
+            reducedMotionCached = reducedMotion
             if (decoded != null) {
+                hasFailedCurrentSource = false
                 setImageDrawable(decoded)
-                if (isAttachedToWindowCompat() && isStarted && !isReducedMotionEnabled(appCtx)) {
+                if (isAttachedToWindowCompat() && isStarted && !reducedMotion) {
                     startDrawable(decoded)
                 }
             } else {
+                hasFailedCurrentSource = true
                 onLoadFailedListener?.invoke()
             }
         }
@@ -75,8 +81,9 @@ class AnimatedGuideView @JvmOverloads constructor(
 
     fun startAnimation() {
         isStarted = true
+        if (!isAttachedToWindowCompat()) return
         val current = drawable ?: return
-        if (!isReducedMotionEnabled(context)) {
+        if (!reducedMotionCached) {
             startDrawable(current)
         }
     }
@@ -94,6 +101,7 @@ class AnimatedGuideView @JvmOverloads constructor(
         stopAnimation()
         setImageDrawable(null)
         currentSource = null
+        hasFailedCurrentSource = false
         onLoadFailedListener = null
     }
 
@@ -101,9 +109,9 @@ class AnimatedGuideView @JvmOverloads constructor(
         super.onAttachedToWindow()
         ensureScope()
         val pendingSource = currentSource
-        if (pendingSource != null && drawable == null && loadJob?.isActive != true) {
+        if (pendingSource != null && drawable == null && !hasFailedCurrentSource && loadJob?.isActive != true) {
             setMediaSource(pendingSource)
-        } else if (isStarted && !isReducedMotionEnabled(context)) {
+        } else if (isStarted && !reducedMotionCached) {
             startDrawable(drawable)
         }
     }
@@ -138,23 +146,30 @@ class AnimatedGuideView @JvmOverloads constructor(
                             }
                         }
                     } else {
-                        @Suppress("DEPRECATION")
-                        ctx.resources.openRawResource(source.resId).use { stream ->
-                            val movie = Movie.decodeStream(stream)
-                            if (movie != null && movie.width() > 0 && movie.height() > 0) {
-                                MovieDrawable(movie)
-                            } else {
-                                ctx.resources.openRawResource(source.resId).use { fallbackStream ->
-                                    Drawable.createFromStream(fallbackStream, null)
-                                }
-                            }
-                        }
+                        decodeLegacyMovieDrawable(ctx, source.resId)
                     }
                 }
             }
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed decoding animated guide media: %s", source)
             null
+        } catch (oom: OutOfMemoryError) {
+            Timber.tag(TAG).e(oom, "OOM decoding animated guide media: %s", source)
+            null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun decodeLegacyMovieDrawable(ctx: Context, resId: Int): Drawable? {
+        val movie = ctx.resources.openRawResource(resId).use { stream ->
+            Movie.decodeStream(stream)
+        }
+        return if (movie != null && movie.width() > 0 && movie.height() > 0) {
+            MovieDrawable(movie)
+        } else {
+            ctx.resources.openRawResource(resId).use { fallbackStream ->
+                Drawable.createFromStream(fallbackStream, null)
+            }
         }
     }
 

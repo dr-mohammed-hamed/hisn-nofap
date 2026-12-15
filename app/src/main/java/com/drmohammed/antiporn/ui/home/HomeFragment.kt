@@ -96,20 +96,22 @@ class HomeFragment : Fragment() {
             delay(300L)
             if (!isAdded || _binding == null) return@launch
             val isExempt = withContext(Dispatchers.IO) {
-                BatteryExemptionHelper.isIgnoringBatteryOptimizations(appCtx)
+                val exempt = BatteryExemptionHelper.isIgnoringBatteryOptimizations(appCtx)
+                if (exempt) BatteryManualGuidanceHelper.clearSuppressionSafely(appCtx)
+                exempt
             }
+            if (!isAdded || _binding == null) return@launch
             if (isExempt) {
-                BatteryExemptionHelper.clearHomeNoticeSuppression(appCtx)
                 val currentState = homeViewModel.uiState.value
                 protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
             } else {
-                val isSupervised = withContext(Dispatchers.IO) {
-                    runCatching { PolicyRepository.getInstance(appCtx).getCurrentPolicy().isSupervised }
-                        .getOrDefault(false)
+                val (isSupervised, shouldShowGuidance) = withContext(Dispatchers.IO) {
+                    val supervised = BatteryManualGuidanceHelper.readIsSupervisedSafely(appCtx)
+                    val shouldShow = BatteryManualGuidanceHelper.recordNoOpAttemptSafely(appCtx)
+                    supervised to shouldShow
                 }
-                val shouldShowGuidance = BatteryExemptionHelper.recordExemptionAttemptNoOp(appCtx)
-                if (shouldShowGuidance) {
-                    showBatteryManualGuidanceDialog(isSupervised)
+                if (shouldShowGuidance && isAdded && _binding != null && !childFragmentManager.isStateSaved) {
+                    BatteryManualGuidanceHelper.show(this@HomeFragment, isSupervised)
                 }
             }
         }
@@ -217,14 +219,20 @@ class HomeFragment : Fragment() {
             }
         }
         childFragmentManager.setFragmentResultListener(
-            BatteryManualGuidanceDialogFragment.REQUEST_KEY,
+            BatteryManualGuidanceHelper.REQUEST_KEY,
             viewLifecycleOwner
         ) { _, bundle ->
+            val isSupervised = BatteryManualGuidanceHelper.extractConfirmedSupervised(bundle)
+                ?: return@setFragmentResultListener
             val appCtx = context?.applicationContext ?: return@setFragmentResultListener
-            val isSupervised = bundle.getBoolean(BatteryManualGuidanceDialogFragment.ARG_IS_SUPERVISED, false)
-            BatteryExemptionHelper.markHomeNoticeAcknowledged(appCtx, isSupervised = isSupervised)
-            val currentState = homeViewModel.uiState.value
-            protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
+            viewLifecycleOwner.lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    BatteryManualGuidanceHelper.markAcknowledgedSafely(appCtx, isSupervised = isSupervised)
+                }
+                if (!isAdded || _binding == null) return@launch
+                val currentState = homeViewModel.uiState.value
+                protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
+            }
         }
     }
 
@@ -609,47 +617,47 @@ class HomeFragment : Fragment() {
         val act = activity
         if (act != null && (act.isFinishing || act.isDestroyed)) return
         val appCtx = ctx.applicationContext ?: ctx
-        if (BatteryExemptionHelper.isIgnoringBatteryOptimizations(appCtx)) {
-            BatteryExemptionHelper.clearHomeNoticeSuppression(appCtx)
-            val currentState = homeViewModel.uiState.value
-            protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
-            return
-        }
-        BatteryExemptionHelper.launchExemptionOverride?.let { override ->
-            if (act != null && !override(act)) {
-                launchBatteryManualGuidanceDialog(appCtx)
-            }
-            return
-        }
-        val intent = BatteryExemptionHelper.buildExemptionIntent(appCtx)
-        if (intent == null) {
-            launchBatteryManualGuidanceDialog(appCtx)
-            return
-        }
-        try {
-            batteryExemptionLauncher.launch(intent)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "batteryExemptionLauncher failed; showing manual battery guidance")
-            launchBatteryManualGuidanceDialog(appCtx)
-        }
-    }
-
-    private fun launchBatteryManualGuidanceDialog(appCtx: Context) {
-        if (!isAdded || _binding == null || view == null) return
-        batteryExemptionResultJob?.cancel()
         batteryExemptionResultJob = viewLifecycleOwner.lifecycleScope.launch {
-            val isSupervised = withContext(Dispatchers.IO) {
-                runCatching { PolicyRepository.getInstance(appCtx).getCurrentPolicy().isSupervised }
-                    .getOrDefault(false)
+            val isExempt = withContext(Dispatchers.IO) {
+                val exempt = BatteryExemptionHelper.isIgnoringBatteryOptimizations(appCtx)
+                if (exempt) BatteryManualGuidanceHelper.clearSuppressionSafely(appCtx)
+                exempt
             }
-            showBatteryManualGuidanceDialog(isSupervised)
+            if (!isAdded || _binding == null) return@launch
+            if (isExempt) {
+                val currentState = homeViewModel.uiState.value
+                protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
+                return@launch
+            }
+            val currentAct = activity
+            if (currentAct != null && (currentAct.isFinishing || currentAct.isDestroyed)) return@launch
+            BatteryExemptionHelper.launchExemptionOverride?.let { override ->
+                if (currentAct != null && !override(currentAct)) {
+                    showManualGuidanceAfterPolicyCheck(appCtx)
+                }
+                return@launch
+            }
+            val intent = BatteryExemptionHelper.buildExemptionIntent(appCtx)
+            if (intent == null) {
+                showManualGuidanceAfterPolicyCheck(appCtx)
+                return@launch
+            }
+            try {
+                batteryExemptionLauncher.launch(intent)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "batteryExemptionLauncher failed; showing manual battery guidance")
+                showManualGuidanceAfterPolicyCheck(appCtx)
+            }
         }
     }
 
-    private fun showBatteryManualGuidanceDialog(isSupervised: Boolean) {
-        if (!isAdded || _binding == null || activity?.isFinishing == true || activity?.isDestroyed == true) return
-        childFragmentManager.showSafely(BatteryManualGuidanceDialogFragment.TAG) {
-            BatteryManualGuidanceDialogFragment.newInstance(isSupervised)
+    private suspend fun showManualGuidanceAfterPolicyCheck(appCtx: Context) {
+        if (!isAdded || _binding == null || view == null) return
+        val isSupervised = withContext(Dispatchers.IO) {
+            BatteryManualGuidanceHelper.readIsSupervisedSafely(appCtx)
+        }
+        if (isAdded && _binding != null && !childFragmentManager.isStateSaved) {
+            BatteryManualGuidanceHelper.show(this@HomeFragment, isSupervised)
         }
     }
 

@@ -6,8 +6,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.DialogFragment
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
-import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
+import com.drmohammed.antiporn.ui.guide.FeatureGuideId
+import com.drmohammed.antiporn.ui.guide.FeatureGuideMode
 
 /**
  * Manages the rotation-safe split-screen instruction dialog for devices where
@@ -39,18 +41,21 @@ object SplitScreenGuideDialogHelper {
             isSamsung = OemProvisioningHelper.isSamsung()
         )
         activity.supportFragmentManager.showSafely(TAG_SPLIT_SCREEN_GUIDE) {
-            ConfirmActionDialogFragment.newInstance(
+            FeatureGuideBottomSheet.newInstance(
+                guideId = FeatureGuideId.SPLIT_SCREEN_PAIRING,
+                mode = FeatureGuideMode.CONFIRM,
                 requestKey = REQ_SPLIT_SCREEN_GUIDE,
-                titleRes = R.string.provisioning_split_guide_title,
-                messageText = activity.getString(msgRes),
-                positiveRes = R.string.provisioning_split_guide_btn_ok,
-                negativeRes = R.string.provisioning_split_guide_btn_open_settings
+                showSecondary = true,
+                showCancel = false,
+                messageOverrideRes = msgRes
             )
         }
     }
 
     fun dismissIfShowing(activity: AppCompatActivity) {
         if (activity.isFinishing || activity.isDestroyed) return
+        runCatching { activity.supportFragmentManager.executePendingTransactions() }
+            .onFailure { timber.log.Timber.tag(TAG_SPLIT_SCREEN_GUIDE).w(it, "Failed executing pending transactions before dismiss") }
         val dialog = activity.supportFragmentManager.findFragmentByTag(TAG_SPLIT_SCREEN_GUIDE) as? DialogFragment
         dialog?.dismissAllowingStateLoss()
     }

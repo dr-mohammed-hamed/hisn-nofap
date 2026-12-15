@@ -4,12 +4,14 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
 import androidx.fragment.app.FragmentManager
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
@@ -17,6 +19,10 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementRea
 import com.drmohammed.antiporn.databinding.BottomSheetAccessibilityOnboardingBinding
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
+import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
+import com.drmohammed.antiporn.ui.guide.FeatureGuideId
+import com.drmohammed.antiporn.ui.guide.FeatureGuideMode
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -34,6 +40,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
     private val binding get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
     private var resumeCheckJob: Job? = null
     private var activationJob: Job? = null
+    private var lastGuideClickTime: Long = 0L
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -67,6 +74,18 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
             binding.btnOpenAppInfo.setOnClickListener {
                 openAppInfoSettings()
             }
+            binding.btnRestrictedSettingsGuide.setOnClickListener {
+                if (!isAdded || _binding == null) return@setOnClickListener
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastGuideClickTime < 500L) return@setOnClickListener
+                lastGuideClickTime = now
+                childFragmentManager.showSafely("tag_guide_restricted_settings") {
+                    FeatureGuideBottomSheet.newInstance(
+                        guideId = FeatureGuideId.ANDROID13_RESTRICTED_SETTINGS,
+                        mode = FeatureGuideMode.PREVIEW
+                    )
+                }
+            }
         } else {
             binding.cardRestrictedSettingsHelper.visibility = View.GONE
         }
@@ -92,7 +111,11 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
                 Timber.tag(TAG).w(e, "Failed checking accessibility protection status on resume")
                 false
             }
-            if (isNowProtected && isAdded && _binding != null) {
+            if (isNowProtected &&
+                isAdded &&
+                _binding != null &&
+                viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            ) {
                 dismissAllowingStateLoss()
             }
         }
@@ -249,7 +272,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
             reason: String,
             isFromGuardian: Boolean = false
         ): Boolean {
-            if (fragmentManager.isStateSaved) return false
+            if (fragmentManager.isDestroyed || fragmentManager.isStateSaved) return false
             if (fragmentManager.findFragmentByTag(TAG) != null) return false
             return try {
                 newInstance(reason = reason, isFromGuardian = isFromGuardian)
