@@ -498,16 +498,19 @@
                         android:textSize="12sp" />
 
                     <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnOpenBankingCornerHint"
-                        style="@style/Widget.Material3.Button.TextButton"
+                        android:id="@+id/btnRecentsLockGuardHowItWorks"
+                        style="@style/Widget.Material3.Button.TonalButton"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="4dp"
+                        android:layout_marginTop="8dp"
                         android:fontFamily="@font/tajawal"
                         android:minHeight="48dp"
-                        android:text="@string/btn_open_banking_corner_from_guard"
-                        android:textSize="13sp"
-                        android:visibility="gone" />
+                        android:paddingHorizontal="14dp"
+                        android:text="@string/btn_how_it_works"
+                        android:textSize="12sp"
+                        app:cornerRadius="12dp"
+                        app:icon="@drawable/ic_guide_book"
+                        app:iconSize="16dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

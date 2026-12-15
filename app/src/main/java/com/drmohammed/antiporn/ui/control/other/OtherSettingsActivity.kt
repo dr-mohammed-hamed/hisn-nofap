@@ -19,7 +19,6 @@ import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
-import com.drmohammed.antiporn.banking.SafeBankingLauncherActivity
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.IslamicTimeZoneRegistry
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -34,6 +33,9 @@ import com.drmohammed.antiporn.ui.accountability.GuardianRemoteTeardownUiHelper
 import com.drmohammed.antiporn.ui.accountability.RemoteTeardownDialogFragment
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
+import com.drmohammed.antiporn.ui.guide.FeatureGuideId
+import com.drmohammed.antiporn.ui.guide.FeatureGuideMode
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.google.android.material.appbar.MaterialToolbar
@@ -83,18 +85,18 @@ class OtherSettingsActivity : AppCompatActivity() {
     private lateinit var btnPinGalaxyStoreShortcut: MaterialButton
     private lateinit var switchBackgroundKeepAlive: MaterialSwitch
     private lateinit var switchRecentsLockGuard: MaterialSwitch
-    private lateinit var btnOpenBankingCornerHint: View
+    private lateinit var btnRecentsLockGuardHowItWorks: MaterialButton
     private lateinit var switchBlockTethering: MaterialSwitch
     private lateinit var tvBackgroundKeepAliveOemHint: TextView
     private lateinit var btnSaveOtherSettingsChanges: MaterialButton
 
     private var isSaving = false
     private var tetheringConfirmDialog: AlertDialog? = null
-    private var recentsLockGuardConfirmDialog: AlertDialog? = null
     private var isDangerZoneBusy = false
     private var isProgrammaticUpdate = false
     private var lastAutoDetectClickTime = 0L
     private var lastBatteryExemptionPromptTime = 0L
+    private var lastGuideClickTime = 0L
     private var hasPendingResultOk = false
     private var pendingResultPolicyJson: String? = null
     private var dangerZoneBinding: GuardianRemoteTeardownUiHelper.OtherSettingsDangerZoneBinding? = null
@@ -195,6 +197,22 @@ class OtherSettingsActivity : AppCompatActivity() {
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                 backPressedCallback.isEnabled = false
                 finish()
+            }
+        }
+
+        supportFragmentManager.setFragmentResultListener(REQ_RECENTS_LOCK_GUARD_GUIDE, this) { _, bundle ->
+            when (bundle.getString(FeatureGuideBottomSheet.RESULT_ACTION)) {
+                FeatureGuideBottomSheet.ACTION_CONFIRM -> {
+                    isProgrammaticUpdate = true
+                    switchRecentsLockGuard.isChecked = true
+                    isProgrammaticUpdate = false
+                    isRecentsLockGuardEnabled = true
+                    updateBackgroundKeepAliveOemHint()
+                    updateSaveButtonState()
+                }
+                FeatureGuideBottomSheet.ACTION_CANCEL -> {
+                    revertRecentsLockGuardSwitch()
+                }
             }
         }
     }
@@ -313,7 +331,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         }
         switchBackgroundKeepAlive = findViewById<MaterialSwitch>(R.id.switchBackgroundKeepAlive).apply { isSaveEnabled = false }
         switchRecentsLockGuard = findViewById<MaterialSwitch>(R.id.switchRecentsLockGuard).apply { isSaveEnabled = false }
-        btnOpenBankingCornerHint = findViewById(R.id.btnOpenBankingCornerHint)
+        btnRecentsLockGuardHowItWorks = findViewById(R.id.btnRecentsLockGuardHowItWorks)
         tvBackgroundKeepAliveOemHint = findViewById(R.id.tvBackgroundKeepAliveOemHint)
         btnSaveOtherSettingsChanges = findViewById(R.id.btnSaveOtherSettingsChanges)
 
@@ -326,7 +344,6 @@ class OtherSettingsActivity : AppCompatActivity() {
             !isRemote &&
             com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isAggressiveOemRom()
         tvBackgroundKeepAliveOemHint.visibility = if (showHint) View.VISIBLE else View.GONE
-        btnOpenBankingCornerHint.visibility = if (isRecentsLockGuardEnabled && !isRemote) View.VISIBLE else View.GONE
     }
 
     private fun shouldShowDualAppsToggle(): Boolean {
@@ -413,8 +430,11 @@ class OtherSettingsActivity : AppCompatActivity() {
             }
         }
 
-        btnOpenBankingCornerHint.setOnClickListener {
-            startActivity(Intent(this, SafeBankingLauncherActivity::class.java))
+        btnRecentsLockGuardHowItWorks.setOnClickListener {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastGuideClickTime < 600L) return@setOnClickListener
+            lastGuideClickTime = now
+            showRecentsLockGuardGuide(FeatureGuideMode.PREVIEW)
         }
 
         btnOpenGalaxyStore.setOnClickListener {
@@ -548,49 +568,39 @@ class OtherSettingsActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun revertRecentsLockGuardSwitch() {
+        isProgrammaticUpdate = true
+        switchRecentsLockGuard.isChecked = false
+        isProgrammaticUpdate = false
+        isRecentsLockGuardEnabled = false
+        updateBackgroundKeepAliveOemHint()
+        updateSaveButtonState()
+    }
+
     private fun showRecentsLockGuardConfirmDialog() {
-        if (isFinishing || isDestroyed || recentsLockGuardConfirmDialog?.isShowing == true) return
-        val revertSwitch = {
-            isProgrammaticUpdate = true
-            switchRecentsLockGuard.isChecked = false
-            isProgrammaticUpdate = false
-            isRecentsLockGuardEnabled = false
-            updateBackgroundKeepAliveOemHint()
-            updateSaveButtonState()
+        showRecentsLockGuardGuide(FeatureGuideMode.CONFIRM)
+    }
+
+    private fun showRecentsLockGuardGuide(mode: FeatureGuideMode) {
+        if (isFinishing || isDestroyed) return
+        val extraNote = if (!isRemote &&
+            !com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isAggressiveOemRom() &&
+            com.drmohammed.antiporn.core.engine.ProtectionEngine.isDeviceOwner(this)
+        ) {
+            getString(R.string.dialog_recents_lock_guard_non_aggressive_oem_note).trim()
+        } else {
+            null
         }
-        val dialogMessage = buildString {
-            append(getString(R.string.dialog_recents_lock_guard_msg))
-            if (!isRemote &&
-                !com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isAggressiveOemRom() &&
-                com.drmohammed.antiporn.core.engine.ProtectionEngine.isDeviceOwner(this@OtherSettingsActivity)
-            ) {
-                append(getString(R.string.dialog_recents_lock_guard_non_aggressive_oem_note))
-            }
+        if (supportFragmentManager.findFragmentByTag(TAG_RECENTS_LOCK_GUARD_GUIDE) != null) return
+        supportFragmentManager.showSafely(TAG_RECENTS_LOCK_GUARD_GUIDE) {
+            FeatureGuideBottomSheet.newInstance(
+                guideId = FeatureGuideId.RECENTS_LOCK_GUARD,
+                mode = mode,
+                requestKey = if (mode == FeatureGuideMode.CONFIRM) REQ_RECENTS_LOCK_GUARD_GUIDE else "",
+                extraNote = extraNote,
+                showSecondary = false
+            )
         }
-        val builder = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.dialog_recents_lock_guard_title)
-            .setMessage(dialogMessage)
-            .setPositiveButton(R.string.btn_confirm_recents_lock_guard) { _, _ ->
-                isProgrammaticUpdate = true
-                switchRecentsLockGuard.isChecked = true
-                isProgrammaticUpdate = false
-                isRecentsLockGuardEnabled = true
-                updateBackgroundKeepAliveOemHint()
-                updateSaveButtonState()
-            }
-            .setNegativeButton(android.R.string.cancel) { _, _ ->
-                revertSwitch()
-            }
-            .setOnCancelListener {
-                revertSwitch()
-            }
-        if (!isRemote) {
-            builder.setNeutralButton(R.string.btn_open_banking_corner_from_guard) { _, _ ->
-                revertSwitch()
-                startActivity(Intent(this, SafeBankingLauncherActivity::class.java))
-            }
-        }
-        recentsLockGuardConfirmDialog = builder.show()
     }
 
     private fun updateTimezoneViews() {
@@ -771,8 +781,6 @@ class OtherSettingsActivity : AppCompatActivity() {
     override fun onDestroy() {
         tetheringConfirmDialog?.dismiss()
         tetheringConfirmDialog = null
-        recentsLockGuardConfirmDialog?.dismiss()
-        recentsLockGuardConfirmDialog = null
         teardownUiHelper.dismiss()
         super.onDestroy()
     }
@@ -781,6 +789,8 @@ class OtherSettingsActivity : AppCompatActivity() {
         private const val TAG = "OtherSettings"
         private const val REQ_DISCARD_CHANGES = "req_other_discard_changes"
         private const val TAG_DISCARD_CHANGES = "tag_other_discard_changes"
+        private const val REQ_RECENTS_LOCK_GUARD_GUIDE = "req_recents_lock_guard_guide"
+        private const val TAG_RECENTS_LOCK_GUARD_GUIDE = "tag_recents_lock_guard_guide"
         const val EXTRA_IS_REMOTE = "extra_is_remote"
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_WARD_NAME = "extra_ward_name"
