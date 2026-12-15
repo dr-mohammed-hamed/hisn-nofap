@@ -51,18 +51,6 @@
                     tools:text="إنستاباي - InstaPay" />
 
                 <TextView
-                    android:id="@+id/tvBankingPackage"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:ellipsize="end"
-                    android:fontFamily="monospace"
-                    android:maxLines="1"
-                    android:textColor="?attr/colorOutline"
-                    android:textSize="11sp"
-                    tools:text="com.egyptianbanks.instapay" />
-
-                <TextView
                     android:id="@+id/tvZeroRatedBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
@@ -81,49 +69,38 @@
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Action Buttons -->
-        <androidx.constraintlayout.widget.ConstraintLayout
+        <!-- Action Row: Primary Safe Launch + Compact Pin-to-Home Icon Button -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp">
-
-            <androidx.constraintlayout.helper.widget.Flow
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                app:constraint_referenced_ids="btnPinShortcut,btnSafeLaunch"
-                app:flow_horizontalGap="8dp"
-                app:flow_horizontalStyle="spread"
-                app:flow_verticalGap="8dp"
-                app:flow_wrapMode="chain"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toTopOf="parent" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPinShortcut"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:fontFamily="@font/tajawal"
-                android:minHeight="48dp"
-                android:text="@string/btn_pin_shortcut"
-                android:textSize="12sp"
-                app:cornerRadius="10dp"
-                app:layout_constrainedWidth="true" />
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSafeLaunch"
                 style="@style/Widget.Material3.Button"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
                 android:fontFamily="@font/tajawal"
                 android:minHeight="48dp"
                 android:text="@string/btn_safe_launch"
-                android:textSize="12sp"
+                android:textSize="13sp"
+                app:cornerRadius="10dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPinShortcut"
+                style="@style/Widget.Material3.Button.IconButton.Filled.Tonal"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="8dp"
+                android:contentDescription="@string/btn_pin_shortcut"
                 app:cornerRadius="10dp"
-                app:layout_constrainedWidth="true" />
-        </androidx.constraintlayout.widget.ConstraintLayout>
+                app:icon="@drawable/ic_add_to_home_screen"
+                app:iconGravity="textStart"
+                app:iconPadding="0dp" />
+        </LinearLayout>
 
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

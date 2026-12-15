@@ -23,12 +23,37 @@ class IslamicTimeZoneRegistryTest {
 
     @Test
     fun testDisplayText_formatting() {
-        val options = IslamicTimeZoneRegistry.getAllOptions()
-        for (option in options) {
-            val expectedDisplay = "${option.getLiveOffsetLabel()} (${option.majorCities})"
-            assertEquals(expectedDisplay, option.displayText)
-            assertEquals(expectedDisplay, option.toString())
+        val originalLocale = java.util.Locale.getDefault()
+        try {
+            val options = IslamicTimeZoneRegistry.getAllOptions()
+            val localeCases = listOf(
+                java.util.Locale.forLanguageTag("ar") to false,
+                java.util.Locale.US to true,
+                java.util.Locale.UK to true
+            )
+            for ((locale, useEnglish) in localeCases) {
+                java.util.Locale.setDefault(locale)
+                for (option in options) {
+                    assertTrue(option.majorCitiesEn.isNotBlank())
+                    val expectedCities = if (useEnglish) option.majorCitiesEn else option.majorCities
+                    val expectedDisplay = "${option.getLiveOffsetLabel()} ($expectedCities)"
+                    assertEquals(expectedDisplay, option.displayText)
+                    assertEquals(expectedDisplay, option.toString())
+                }
+            }
+        } finally {
+            java.util.Locale.setDefault(originalLocale)
         }
+    }
+
+    @Test
+    fun displayText_andPrimaryCity_returnEnglishWhenRequestedAndArabicByDefault() {
+        val cairo = IslamicTimeZoneRegistry.findByIanaId("Africa/Cairo")
+        assertTrue(cairo.displayText(useEnglish = true).contains("Cairo"))
+        assertFalse(cairo.displayText(useEnglish = true).contains("القاهرة"))
+        assertTrue(cairo.displayText(useEnglish = false).contains("القاهرة"))
+        assertEquals("Cairo", cairo.primaryCity(useEnglish = true))
+        assertEquals("القاهرة", cairo.primaryCity(useEnglish = false))
     }
 
     @Test

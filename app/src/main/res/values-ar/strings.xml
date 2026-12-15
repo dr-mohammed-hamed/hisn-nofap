@@ -684,8 +684,8 @@
     <string name="provisioning_zero_account_banner_desc">يتجاوز حِصْن قيود الحسابات تلقائياً؛ حساباتك (Google وواتساب وتيليجرام) آمنة تماماً ولن تتأثر.</string>
 
     <string name="provisioning_legacy_title">هواتف أندرويد 7 إلى 10</string>
-    <string name="provisioning_legacy_desc">نظراً لأن أندرويد 10 فما دون لا يدعم التصحيح اللاسلكي برمز إقران، يمكنك التفعيل بنقرة واحدة عبر كابل USB من موقع PureSite دون حذف أي حساب.</string>
-    <string name="provisioning_btn_open_puresite">فتح موقع التثبيت PureSite</string>
+    <string name="provisioning_legacy_desc">نظراً لأن أندرويد 10 فما دون لا يدعم التصحيح اللاسلكي برمز إقران، يمكنك التفعيل بنقرة واحدة عبر كابل USB من موقع التثبيت (hisn.uk) دون حذف أي حساب.</string>
+    <string name="provisioning_btn_open_puresite">فتح موقع التثبيت</string>
 
     <string name="provisioning_step1_title">الخطوة 1: فحص الحسابات (إلزامي لأندرويد)</string>
 
@@ -789,11 +789,9 @@
     <string name="provisioning_stuck_fallback_desc">تم رصد منفذ الاقتران عدة مرات دون إتمام الإرسال. يمكنك استخدام تقسيم الشاشة لإدخال الرمز مباشرة هنا بسهولة.</string>
     <string name="provisioning_stuck_fallback_btn">التبديل إلى تقسيم الشاشة</string>
     <string name="provisioning_stuck_fallback_btn_dismiss">تجاهل</string>
-    <string name="provisioning_cable_quick_hint">التثبيت السريع بكابل عبر hisn.uk (من كمبيوتر أو موبايل آخر)</string>
-    <string name="provisioning_cable_quick_url">https://hisn.uk</string>
     <string name="provisioning_webadb_title">التفعيل البديل عبر هاتف آخر أو كمبيوتر (WebADB)</string>
     <string name="provisioning_webadb_desc">إذا واجهت أي صعوبة في الإقران اللاسلكي، يمكنك تفعيل الحماية فوراً وبنقرة واحدة عبر كابل USB من موقع التثبيت:</string>
-    <string name="provisioning_webadb_url">https://puresite.app/install</string>
+    <string name="provisioning_webadb_url">https://hisn.uk</string>
     <string name="provisioning_webadb_copy_link">نسخ رابط الموقع</string>
     <string name="provisioning_webadb_link_copied">تم نسخ رابط الموقع بنجاح</string>
     <string name="provisioning_error_samsung_secure_folder">يرجى نقل كافة الملفات الهامة خارج «المجلد الآمن» (Secure Folder) أو «المرسال المزدوج» في سامسونج ثم إزالتهما نهائياً قبل إعادة محاولة التفعيل لتجنب فقدان البيانات.</string>
@@ -1617,6 +1615,7 @@
     <string name="bottom_sheet_banking_subtitle">يوقف الحماية لحظياً أثناء استخدام البنك ثم يعيدها تلقائياً</string>
     <string name="btn_safe_launch">تشغيل آمن</string>
     <string name="btn_pin_shortcut">اختصار</string>
+    <string name="banking_pin_shortcut_cd">تثبيت اختصار %1$s على الشاشة الرئيسية</string>
     <string name="no_banking_apps_installed">لا توجد تطبيقات بنكية مثبتة</string>
     <string name="notif_banking_cloak_active_title">الوضع البنكي الآمن نشط</string>
     <string name="notif_banking_cloak_active_auto_msg">تم إيقاف خدمة الوصول مؤقتاً لحماية معاملاتك البنكية. اضغط هنا لاستعادة الحماية فوراً عند الانتهاء.</string>

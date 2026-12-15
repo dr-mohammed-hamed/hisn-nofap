@@ -152,8 +152,8 @@
     <string name="provisioning_zero_account_banner_desc">Hisn bypasses account restrictions automatically; your Google, WhatsApp, and Telegram accounts remain completely safe and untouched.</string>
 
     <string name="provisioning_legacy_title">Android 7 to 10 Devices</string>
-    <string name="provisioning_legacy_desc">Because Android 10 and below do not support on-device Wireless Debugging pairing, please connect your phone via USB cable to PureSite to activate in 1 click without removing accounts.</string>
-    <string name="provisioning_btn_open_puresite">Open PureSite Installer</string>
+    <string name="provisioning_legacy_desc">Because Android 10 and below do not support on-device Wireless Debugging pairing, please connect your phone via USB cable to our web installer (hisn.uk) to activate in 1 click without removing accounts.</string>
+    <string name="provisioning_btn_open_puresite">Open Web Installer</string>
     <string name="provisioning_step1_title">Step 1: Account Audit (Android Requirement)</string>
     <string name="provisioning_step1_ready">Device is ready for pairing (No active accounts)</string>
     <string name="provisioning_step1_success_title">Accounts verified and ready</string>
@@ -197,7 +197,7 @@
     <string name="provisioning_error_realme_permission_monitoring">Notice for Realme/Oppo devices:\nPlease go to Developer options and enable \'Disable permission monitoring\', then retry.</string>
     <string name="provisioning_webadb_title">Alternative Activation via Another Phone or PC (WebADB)</string>
     <string name="provisioning_webadb_desc">If you face any issues with wireless pairing, you can activate protection in 1-click via USB cable from our web tool:</string>
-    <string name="provisioning_webadb_url">https://puresite.app/install</string>
+    <string name="provisioning_webadb_url">https://hisn.uk</string>
     <string name="provisioning_webadb_copy_link">Copy Website Link</string>
     <string name="provisioning_webadb_link_copied">Website link copied successfully</string>
     <string name="provisioning_error_samsung_secure_folder">Please move all important files out of Samsung \'Secure Folder\' or \'Dual Messenger\', then remove them before retrying activation to avoid permanent data loss.</string>
@@ -244,8 +244,6 @@
     <string name="provisioning_stuck_fallback_desc">A pairing port was detected multiple times without submission. Switch to Split-Screen to enter the code directly here.</string>
     <string name="provisioning_stuck_fallback_btn">Switch to Split-Screen</string>
     <string name="provisioning_stuck_fallback_btn_dismiss">Dismiss</string>
-    <string name="provisioning_cable_quick_hint">Fast 1-click install via cable at hisn.uk (from PC or another phone)</string>
-    <string name="provisioning_cable_quick_url">https://hisn.uk</string>
 
     <!-- Provisioning Wi-Fi & Live Guide & OEM Strings -->
     <string name="provisioning_wifi_required_title">Wi-Fi Connection Required</string>
@@ -1341,6 +1339,7 @@
     <string name="bottom_sheet_banking_subtitle">Pauses protection during your banking session and restores it automatically</string>
     <string name="btn_safe_launch">Safe Launch</string>
     <string name="btn_pin_shortcut">Shortcut</string>
+    <string name="banking_pin_shortcut_cd">Pin %1$s shortcut to home screen</string>
     <string name="no_banking_apps_installed">No banking apps installed</string>
     <string name="notif_banking_cloak_active_title">Safe Banking Mode Active</string>
     <string name="notif_banking_cloak_active_auto_msg">Accessibility is temporarily paused for your banking session. Tap here to restore protection immediately when finished.</string>

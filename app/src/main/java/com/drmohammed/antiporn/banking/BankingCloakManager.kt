@@ -254,11 +254,7 @@ object BankingCloakManager {
         val appContext = context.applicationContext ?: context
         val launchIntent = resolveLaunchIntent(appContext, targetPackage)
         if (launchIntent == null) {
-            try {
-                Toast.makeText(appContext, R.string.banking_app_not_installed, Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Could not display Toast (headless/test environment)")
-            }
+            showToastOnMain(appContext, R.string.banking_app_not_installed)
             Timber.tag(TAG).w("Target banking package not installed or unlaunchable: $targetPackage")
             return false
         }
@@ -436,6 +432,26 @@ object BankingCloakManager {
             // Allow minimal JVM test Uri doubles that only override getScheme()
             e.message?.contains("not mocked", ignoreCase = true) == true ||
                 e.message?.contains("Stub", ignoreCase = true) == true
+        }
+    }
+
+    private fun showToastOnMain(appContext: Context, @androidx.annotation.StringRes resId: Int) {
+        val showAction = Runnable {
+            try {
+                Toast.makeText(appContext, resId, Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Could not display Toast (headless/test environment)")
+            }
+        }
+        val mainHandler = getMainHandlerOrNull()
+        if (mainHandler == null) {
+            showAction.run()
+            return
+        }
+        if (Looper.myLooper() == mainHandler.looper) {
+            showAction.run()
+        } else {
+            mainHandler.post(showAction)
         }
     }
 

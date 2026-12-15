@@ -1,32 +1,21 @@
 package com.drmohammed.antiporn.provisioning.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
-import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.widget.doAfterTextChanged
 import com.drmohammed.antiporn.R
-import com.drmohammed.antiporn.provisioning.engine.NotificationBlockReason
 import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
-import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
-import com.google.android.material.color.MaterialColors
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
-import timber.log.Timber
 
 internal data class WizardClickCallbacks(
     val onConnectWifi: () -> Unit,
@@ -93,7 +82,6 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var cardStuckNotificationFallback: View
     private lateinit var btnStuckUseSplitScreen: MaterialButton
     private lateinit var btnDismissStuckFallback: MaterialButton
-    private lateinit var tvCableQuickHint: TextView
 
     private lateinit var btnCopyWebAdbLink: MaterialButton
     private lateinit var btnOpenWebAdb: MaterialButton
@@ -116,7 +104,9 @@ internal class ProvisioningWizardViewBinder {
     private var layoutStepper: View? = null
     private var cardLegacyPureSite: View? = null
     private var btnOpenPureSite: View? = null
-    private var isSyncingInputs = false
+    private lateinit var inputSyncHelper: ProvisioningWizardInputSyncHelper
+    private lateinit var guidanceHelper: ProvisioningWizardGuidanceHelper
+    private lateinit var statusRenderer: ProvisioningWizardStatusRenderer
     private var wasConnectRecovery = false
 
     fun bindViews(
@@ -188,7 +178,6 @@ internal class ProvisioningWizardViewBinder {
         cardStuckNotificationFallback = activity.findViewById(R.id.cardStuckNotificationFallback)
         btnStuckUseSplitScreen = activity.findViewById(R.id.btnStuckUseSplitScreen)
         btnDismissStuckFallback = activity.findViewById(R.id.btnDismissStuckFallback)
-        tvCableQuickHint = activity.findViewById(R.id.tvCableQuickHint)
 
         cardStep2 = activity.findViewById(R.id.cardStep2)
         tvStep2Desc = activity.findViewById(R.id.tvStep2Desc)
@@ -211,71 +200,49 @@ internal class ProvisioningWizardViewBinder {
         cardLegacyPureSite = activity.findViewById(R.id.cardLegacyPureSite)
         btnOpenPureSite = activity.findViewById(R.id.btnOpenPureSite)
 
-        bindMirroredInput(etPairingCode, etSplitPairingCode) { onCodeChanged() }
-        bindMirroredInput(etManualPairingPort, etSplitManualPairingPort) {
-            emitManualPorts(activity, onManualPortsChanged)
-        }
-        bindMirroredInput(etManualConnectPort, etSplitManualConnectPort) {
-            emitManualPorts(activity, onManualPortsChanged)
-        }
-    }
-
-    private fun bindMirroredInput(
-        primary: TextInputEditText,
-        mirror: TextInputEditText,
-        onChanged: () -> Unit
-    ) {
-        primary.doAfterTextChanged {
-            if (isSyncingInputs) return@doAfterTextChanged
-            isSyncingInputs = true
-            try {
-                syncInputText(mirror, it?.toString().orEmpty())
-            } finally {
-                isSyncingInputs = false
-            }
-            onChanged()
-        }
-        mirror.doAfterTextChanged {
-            if (isSyncingInputs) return@doAfterTextChanged
-            isSyncingInputs = true
-            try {
-                syncInputText(primary, it?.toString().orEmpty())
-            } finally {
-                isSyncingInputs = false
-            }
-            onChanged()
-        }
-    }
-
-    private fun emitManualPorts(
-        context: Context,
-        onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit
-    ) {
-        val rawPairing = PairingCodeReceiver.sanitizePairingCode(etManualPairingPort.text?.toString())
-        val inputConnect = etManualConnectPort.text?.toString().orEmpty()
-        val rawConnect = inputConnect.map { ch -> Character.digit(ch, 10).let { if (it >= 0) ('0'.code + it).toChar() else ch } }.joinToString("")
-        val pairingPort = rawPairing.toIntOrNull()
-        val connectPort = rawConnect.takeIf { it.length in 1..5 && it.all { ch -> ch in '0'..'9' } }?.toIntOrNull()
-
-        val pairingErr = if (rawPairing.isNotEmpty() && pairingPort !in 1..65535) {
-            context.getString(R.string.provisioning_manual_port_invalid_range)
-        } else null
-        val connectErr = if (rawConnect.isNotEmpty() && (connectPort == null || connectPort !in 1..65535)) {
-            context.getString(R.string.provisioning_manual_port_invalid_range)
-        } else null
-        tilManualPairingPort.error = pairingErr
-        tilSplitManualPairingPort.error = pairingErr
-        tilManualConnectPort.error = connectErr
-        tilSplitManualConnectPort.error = connectErr
-
-        onManualPortsChanged(pairingPort, connectPort)
-    }
-
-    private fun syncInputText(target: TextInputEditText, value: String) {
-        if (target.text?.toString() != value) {
-            target.setText(value)
-            target.setSelection(value.length)
-        }
+        inputSyncHelper = ProvisioningWizardInputSyncHelper(
+            etPairingCode = etPairingCode,
+            etSplitPairingCode = etSplitPairingCode,
+            etManualPairingPort = etManualPairingPort,
+            etSplitManualPairingPort = etSplitManualPairingPort,
+            etManualConnectPort = etManualConnectPort,
+            etSplitManualConnectPort = etSplitManualConnectPort,
+            tilManualPairingPort = tilManualPairingPort,
+            tilSplitManualPairingPort = tilSplitManualPairingPort,
+            tilManualConnectPort = tilManualConnectPort,
+            tilSplitManualConnectPort = tilSplitManualConnectPort
+        )
+        guidanceHelper = ProvisioningWizardGuidanceHelper(
+            cardNotificationHealthWarning = cardNotificationHealthWarning,
+            tvNotifHealthTitle = tvNotifHealthTitle,
+            tvNotifHealthDesc = tvNotifHealthDesc,
+            cardNotificationTip = cardNotificationTip,
+            cardXiaomiSplitHint = cardXiaomiSplitHint,
+            cardOemWarning = cardOemWarning,
+            tvOemWarningTitle = tvOemWarningTitle,
+            tvOemWarningDesc = tvOemWarningDesc,
+            ivOemWarningIcon = ivOemWarningIcon,
+            cardOemPermissionWarning = cardOemPermissionWarning,
+            tvOemPermissionWarningTitle = tvOemPermissionWarningTitle,
+            tvOemPermissionWarningDesc = tvOemPermissionWarningDesc
+        )
+        statusRenderer = ProvisioningWizardStatusRenderer(
+            step1Circle = step1Circle,
+            step1Number = step1Number,
+            step1Check = step1Check,
+            step1Label = step1Label,
+            stepperLine1 = stepperLine1,
+            step2Circle = step2Circle,
+            step2Number = step2Number,
+            step2Label = step2Label,
+            cardStep2 = cardStep2,
+            cardStep3 = cardStep3,
+            tvRadarStatus = tvRadarStatus,
+            ivRadarIcon = ivRadarIcon,
+            tvSplitRadarStatus = tvSplitRadarStatus,
+            ivSplitRadarIcon = ivSplitRadarIcon
+        )
+        inputSyncHelper.bind(activity, onCodeChanged, onManualPortsChanged)
     }
 
     fun bindListeners(callbacks: WizardClickCallbacks) {
@@ -288,9 +255,8 @@ internal class ProvisioningWizardViewBinder {
         btnSplitReopenSettings.setOnClickListener { callbacks.onSplitScreenRequested() }
         btnStuckUseSplitScreen.setOnClickListener { callbacks.onSplitScreenRequested() }
         btnDismissStuckFallback.setOnClickListener { callbacks.onDismissSplitScreenEscalation() }
-        tvCableQuickHint.setOnClickListener { openExternalUrl(it.context, R.string.provisioning_cable_quick_url) }
-        btnCopyWebAdbLink.setOnClickListener { copyWebAdbLink(it.context) }
-        btnOpenWebAdb.setOnClickListener { openExternalUrl(it.context, R.string.provisioning_webadb_url) }
+        btnCopyWebAdbLink.setOnClickListener { guidanceHelper.copyWebAdbLink(it.context) }
+        btnOpenWebAdb.setOnClickListener { guidanceHelper.openExternalUrl(it.context, R.string.provisioning_webadb_url) }
         btnToggleManualPorts.setOnClickListener { callbacks.onToggleManualPorts() }
         btnSplitToggleManualPorts.setOnClickListener { callbacks.onToggleManualPorts() }
         btnPairAndActivate.setOnClickListener { callbacks.onPairAndActivate(currentPairingCode(isSplit = false)) }
@@ -308,28 +274,7 @@ internal class ProvisioningWizardViewBinder {
     }
 
     fun updateNotificationHealth(context: Context, readiness: NotificationReadiness) {
-        when (readiness) {
-            NotificationReadiness.Ready -> {
-                cardNotificationHealthWarning.visibility = View.GONE
-            }
-            is NotificationReadiness.Blocked -> {
-                val (titleRes, descRes) = when (readiness.reason) {
-                    NotificationBlockReason.POST_PERMISSION_DENIED ->
-                        R.string.provisioning_notif_health_perm_title to R.string.provisioning_notif_health_perm_desc
-                    NotificationBlockReason.APP_NOTIFICATIONS_DISABLED ->
-                        R.string.provisioning_notif_health_app_title to R.string.provisioning_notif_health_app_desc
-                    NotificationBlockReason.CHANNEL_BLOCKED ->
-                        R.string.provisioning_notif_health_channel_title to R.string.provisioning_notif_health_channel_desc
-                    NotificationBlockReason.CHANNEL_GROUP_BLOCKED ->
-                        R.string.provisioning_notif_health_group_title to R.string.provisioning_notif_health_group_desc
-                    NotificationBlockReason.HEADS_UP_DOWNGRADED ->
-                        R.string.provisioning_notif_health_headsup_title to R.string.provisioning_notif_health_headsup_desc
-                }
-                tvNotifHealthTitle.setText(titleRes)
-                tvNotifHealthDesc.setText(descRes)
-                cardNotificationHealthWarning.visibility = View.VISIBLE
-            }
-        }
+        guidanceHelper.updateNotificationHealth(readiness)
     }
 
     fun updateDevOptionsStatus(context: Context, devEnabled: Boolean, effectivePortFound: Boolean) {
@@ -339,23 +284,7 @@ internal class ProvisioningWizardViewBinder {
     }
 
     fun updateStepperUi(context: Context, portsDiscovered: Boolean) {
-        val colorPrimary = MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, ContextCompat.getColor(context, R.color.md_theme_light_primary))
-        val colorOnPrimary = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnPrimary, ContextCompat.getColor(context, R.color.white))
-        val colorOnSurfaceVariant = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurfaceVariant, ContextCompat.getColor(context, R.color.md_theme_light_onSurfaceVariant))
-        val colorOutlineVariant = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOutlineVariant, ContextCompat.getColor(context, R.color.md_theme_light_outlineVariant))
-        val colorGreen = ContextCompat.getColor(context, R.color.status_green)
-
-        step1Circle.setBackgroundResource(if (portsDiscovered) R.drawable.bg_stepper_circle_done else R.drawable.bg_stepper_circle_active)
-        step1Number.visibility = if (portsDiscovered) View.GONE else View.VISIBLE
-        step1Check.visibility = if (portsDiscovered) View.VISIBLE else View.GONE
-        step1Label.setTextColor(if (portsDiscovered) colorGreen else colorPrimary)
-        stepperLine1.setBackgroundColor(if (portsDiscovered) colorGreen else colorOutlineVariant)
-        cardStep2.strokeColor = if (portsDiscovered) colorGreen else colorPrimary
-
-        step2Circle.setBackgroundResource(if (portsDiscovered) R.drawable.bg_stepper_circle_active else R.drawable.bg_stepper_circle_inactive)
-        step2Number.setTextColor(if (portsDiscovered) colorOnPrimary else colorOnSurfaceVariant)
-        step2Label.setTextColor(if (portsDiscovered) colorPrimary else colorOnSurfaceVariant)
-        cardStep3.strokeColor = if (portsDiscovered) colorPrimary else colorOutlineVariant
+        statusRenderer.updateStepperUi(context, portsDiscovered)
     }
 
     fun renderPromotionUi(context: Context, state: ProvisioningWizardUiState) {
@@ -403,80 +332,18 @@ internal class ProvisioningWizardViewBinder {
         cardStuckNotificationFallback.visibility =
             if (state.shouldSuggestSplitScreenFallback()) View.VISIBLE else View.GONE
 
-        restoreManualPortFieldsIfNeeded(state)
+        inputSyncHelper.restoreManualPortFieldsIfNeeded(state)
         updateRadarUi(context, state)
     }
 
-    private fun restoreManualPortFieldsIfNeeded(state: ProvisioningWizardUiState) {
-        isSyncingInputs = true
-        try {
-            state.manualPairingPort?.toString()?.let { expected ->
-                if (!etManualPairingPort.isFocused && !etSplitManualPairingPort.isFocused) {
-                    syncInputText(etManualPairingPort, expected)
-                    syncInputText(etSplitManualPairingPort, expected)
-                }
-            }
-            state.manualConnectPort?.toString()?.let { expected ->
-                if (!etManualConnectPort.isFocused && !etSplitManualConnectPort.isFocused) {
-                    syncInputText(etManualConnectPort, expected)
-                    syncInputText(etSplitManualConnectPort, expected)
-                }
-            }
-        } finally {
-            isSyncingInputs = false
-        }
-    }
-
     fun updateRadarUi(context: Context, state: ProvisioningWizardUiState) {
-        val colorGreen = ContextCompat.getColor(context, R.color.status_green)
-        val colorOrange = ContextCompat.getColor(context, R.color.status_orange)
-        val effectivePort = state.effectivePairingPort()
-        val (text, color) = when {
-            state.isConnectRecovery -> context.getString(R.string.provisioning_connect_recovery_hint) to colorOrange
-            state.resumeConnectDiscoveryAttempt != null -> {
-                context.getString(R.string.provisioning_connect_discovery_resume) to colorOrange
-            }
-            state.connectDiscoveryAttempt in 1..2 && !state.isConnectRecovery -> {
-                context.getString(R.string.provisioning_connect_discovery_attempt, state.connectDiscoveryAttempt) to colorOrange
-            }
-            state.discoveredPairingPort in 1..65535 -> {
-                context.getString(R.string.provisioning_radar_port_found, state.discoveredPairingPort) to colorGreen
-            }
-            effectivePort in 1..65535 -> {
-                context.getString(R.string.provisioning_radar_port_manual, effectivePort) to colorGreen
-            }
-            else -> {
-                context.getString(R.string.provisioning_radar_waiting) to colorOrange
-            }
-        }
-        applyRadarStatus(tvRadarStatus, ivRadarIcon, text, color)
-        applyRadarStatus(tvSplitRadarStatus, ivSplitRadarIcon, text, color)
-        updateStepperUi(context, effectivePort > 0)
-    }
-
-    private fun applyRadarStatus(statusView: TextView, iconView: ImageView, text: CharSequence, color: Int) {
-        statusView.text = text
-        statusView.setTextColor(color)
-        iconView.setColorFilter(color)
+        statusRenderer.updateRadarUi(context, state)
     }
 
     fun updateMultiWindowUi(context: Context, isInMultiWindow: Boolean, state: ProvisioningWizardUiState) {
         layoutSplitScreenMode.visibility = if (isInMultiWindow) View.VISIBLE else View.GONE
         layoutStandardWizard.visibility = if (isInMultiWindow) View.GONE else View.VISIBLE
-        isSyncingInputs = true
-        try {
-            if (isInMultiWindow) {
-                syncInputText(etSplitPairingCode, etPairingCode.text?.toString().orEmpty())
-                syncInputText(etSplitManualPairingPort, etManualPairingPort.text?.toString().orEmpty())
-                syncInputText(etSplitManualConnectPort, etManualConnectPort.text?.toString().orEmpty())
-            } else {
-                syncInputText(etPairingCode, etSplitPairingCode.text?.toString().orEmpty())
-                syncInputText(etManualPairingPort, etSplitManualPairingPort.text?.toString().orEmpty())
-                syncInputText(etManualConnectPort, etSplitManualConnectPort.text?.toString().orEmpty())
-            }
-        } finally {
-            isSyncingInputs = false
-        }
+        inputSyncHelper.syncForMultiWindowMode(isInMultiWindow)
         updateRadarUi(context, state)
     }
 
@@ -514,36 +381,7 @@ internal class ProvisioningWizardViewBinder {
     }
 
     fun setupOemGuidance(context: Context) {
-        val isXiaomi = OemProvisioningHelper.isXiaomi()
-        cardXiaomiSplitHint.visibility = if (isXiaomi) View.VISIBLE else View.GONE
-        cardNotificationTip.visibility = if (isXiaomi) View.GONE else View.VISIBLE
-
-        val warnings = OemProvisioningHelper.getAllOemWarnings(context)
-        val primaryWarning = warnings.getOrNull(0)
-        if (primaryWarning != null) {
-            cardOemWarning.visibility = View.VISIBLE
-            tvOemWarningTitle.setText(primaryWarning.titleRes)
-            tvOemWarningDesc.setText(primaryWarning.descRes)
-            val tintColor = if (primaryWarning.isCritical) {
-                MaterialColors.getColor(context, androidx.appcompat.R.attr.colorError, ContextCompat.getColor(context, R.color.status_red))
-            } else {
-                MaterialColors.getColor(context, androidx.appcompat.R.attr.colorPrimary, ContextCompat.getColor(context, R.color.md_theme_light_primary))
-            }
-            cardOemWarning.strokeColor = tintColor
-            tvOemWarningTitle.setTextColor(tintColor)
-            ivOemWarningIcon?.setColorFilter(tintColor)
-        } else {
-            cardOemWarning.visibility = View.GONE
-        }
-
-        val secondaryWarning = warnings.getOrNull(1)
-        if (secondaryWarning != null) {
-            cardOemPermissionWarning.visibility = View.VISIBLE
-            tvOemPermissionWarningTitle.setText(secondaryWarning.titleRes)
-            tvOemPermissionWarningDesc.setText(secondaryWarning.descRes)
-        } else {
-            cardOemPermissionWarning.visibility = View.GONE
-        }
+        guidanceHelper.setupOemGuidance(context)
     }
 
     fun setupLegacyPureSite() {
@@ -552,27 +390,9 @@ internal class ProvisioningWizardViewBinder {
             cardStep2.visibility = View.GONE
             cardStep3.visibility = View.GONE
             cardLegacyPureSite?.visibility = View.VISIBLE
-            btnOpenPureSite?.setOnClickListener { openExternalUrl(it.context, R.string.provisioning_webadb_url) }
+            btnOpenPureSite?.setOnClickListener {
+                guidanceHelper.openExternalUrl(it.context, R.string.provisioning_webadb_url)
+            }
         }
-    }
-
-    private fun openExternalUrl(context: Context, @StringRes urlRes: Int) {
-        try {
-            context.startActivity(Intent(Intent.ACTION_VIEW, context.getString(urlRes).toUri()).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK
-            })
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed opening external URL for res=$urlRes")
-        }
-    }
-
-    private fun copyWebAdbLink(context: Context) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("WebADB Install URL", context.getString(R.string.provisioning_webadb_url)))
-        Toast.makeText(context, R.string.provisioning_webadb_link_copied, Toast.LENGTH_SHORT).show()
-    }
-
-    companion object {
-        private const val TAG = "AntiPorn_WizBinder"
     }
 }

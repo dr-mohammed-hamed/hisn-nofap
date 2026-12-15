@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -74,11 +77,7 @@ object BankingShortcutHelper {
         }
 
         if (launchIntent == null) {
-            try {
-                Toast.makeText(appContext, R.string.banking_app_not_installed, Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Toast failed")
-            }
+            showToastOnMain(appContext, R.string.banking_app_not_installed)
             return false
         }
 
@@ -90,11 +89,7 @@ object BankingShortcutHelper {
         }
 
         if (!isSupported) {
-            try {
-                Toast.makeText(appContext, R.string.shortcut_not_supported, Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Toast failed")
-            }
+            showToastOnMain(appContext, R.string.shortcut_not_supported)
             return false
         }
 
@@ -134,13 +129,32 @@ object BankingShortcutHelper {
             Timber.tag(TAG).w(e, "Error requesting pin shortcut for $targetPackage")
         }
 
-        try {
-            Toast.makeText(appContext, R.string.shortcut_pin_success, Toast.LENGTH_SHORT).show()
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Toast failed")
-        }
+        showToastOnMain(appContext, R.string.shortcut_pin_success)
 
         return true
+    }
+
+    private fun showToastOnMain(appContext: Context, @StringRes resId: Int) {
+        val showAction = Runnable {
+            try {
+                Toast.makeText(appContext, resId, Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Toast failed")
+            }
+        }
+        val mainLooper = try {
+            Looper.getMainLooper()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Main Looper unavailable")
+            null
+        }
+        if (mainLooper == null) {
+            showAction.run()
+        } else if (Looper.myLooper() == mainLooper) {
+            showAction.run()
+        } else {
+            Handler(mainLooper).post(showAction)
+        }
     }
 
     /**

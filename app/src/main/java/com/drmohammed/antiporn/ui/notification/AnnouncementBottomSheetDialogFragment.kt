@@ -31,6 +31,8 @@ class AnnouncementBottomSheetDialogFragment : BottomSheetDialogFragment() {
     private val binding: BottomSheetAnnouncementBinding
         get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
 
+    private var lastCopyClickTime = 0L
+
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -75,13 +77,24 @@ class AnnouncementBottomSheetDialogFragment : BottomSheetDialogFragment() {
                 binding.btnAnnouncementPrimaryAction.text = payload.ctaLabel
                     ?: getString(R.string.announcement_action_support_app)
                 binding.btnAnnouncementPrimaryAction.setOnClickListener { button ->
+                    val ctx = context ?: return@setOnClickListener
+                    if (!isAdded || isRemoving) return@setOnClickListener
                     button.isEnabled = false
-                    NotificationActionRouter.route(
-                        requireContext(),
-                        NotificationActionType.OPEN_WAQF_SUPPORT,
-                        null
-                    )
-                    dismissAllowingStateLoss()
+                    binding.btnAnnouncementCopyLink.isEnabled = false
+                    binding.btnAnnouncementClose.isEnabled = false
+                    runCatching {
+                        NotificationActionRouter.route(
+                            ctx,
+                            NotificationActionType.OPEN_WAQF_SUPPORT,
+                            null
+                        )
+                    }.onSuccess {
+                        dismissAllowingStateLoss()
+                    }.onFailure {
+                        button.isEnabled = true
+                        binding.btnAnnouncementCopyLink.isEnabled = true
+                        binding.btnAnnouncementClose.isEnabled = true
+                    }
                 }
                 binding.btnAnnouncementCopyLink.isVisible = false
             }
@@ -91,9 +104,13 @@ class AnnouncementBottomSheetDialogFragment : BottomSheetDialogFragment() {
                 binding.btnAnnouncementPrimaryAction.text = payload.ctaLabel
                     ?: getString(R.string.announcement_action_open_link)
                 binding.btnAnnouncementPrimaryAction.setOnClickListener { button ->
+                    val ctx = context ?: return@setOnClickListener
+                    if (!isAdded || isRemoving) return@setOnClickListener
                     button.isEnabled = false
+                    binding.btnAnnouncementCopyLink.isEnabled = false
+                    binding.btnAnnouncementClose.isEnabled = false
                     NotificationActionRouter.route(
-                        requireContext(),
+                        ctx,
                         NotificationActionType.OPEN_URL,
                         safeUrl
                     )
@@ -101,6 +118,9 @@ class AnnouncementBottomSheetDialogFragment : BottomSheetDialogFragment() {
                 }
                 binding.btnAnnouncementCopyLink.isVisible = true
                 binding.btnAnnouncementCopyLink.setOnClickListener {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastCopyClickTime < 800L) return@setOnClickListener
+                    lastCopyClickTime = now
                     copyUrlToClipboard(safeUrl)
                 }
             }
@@ -111,15 +131,20 @@ class AnnouncementBottomSheetDialogFragment : BottomSheetDialogFragment() {
             }
         }
 
+        binding.btnAnnouncementClose.isVisible = true
         binding.btnAnnouncementClose.setOnClickListener {
             dismissAllowingStateLoss()
         }
     }
 
     private fun copyUrlToClipboard(url: String) {
-        val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("url", url))
-        Toast.makeText(requireContext(), R.string.announcement_link_copied, Toast.LENGTH_SHORT).show()
+        val ctx = context ?: return
+        val appCtx = ctx.applicationContext ?: ctx
+        val clipboard = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(
+            ClipData.newPlainText(appCtx.getString(R.string.announcement_action_copy_link), url)
+        )
+        Toast.makeText(appCtx, R.string.announcement_link_copied, Toast.LENGTH_SHORT).show()
     }
 
     override fun onDestroyView() {
@@ -138,6 +163,7 @@ class AnnouncementBottomSheetDialogFragment : BottomSheetDialogFragment() {
         fun show(fragmentManager: FragmentManager, payloadJson: String?) {
             BroadcastAnnouncementPayload.fromJson(payloadJson) ?: return
             if (fragmentManager.isDestroyed || fragmentManager.isStateSaved) return
+            fragmentManager.executePendingTransactions()
             (fragmentManager.findFragmentByTag(TAG) as? androidx.fragment.app.DialogFragment)
                 ?.dismissAllowingStateLoss()
 

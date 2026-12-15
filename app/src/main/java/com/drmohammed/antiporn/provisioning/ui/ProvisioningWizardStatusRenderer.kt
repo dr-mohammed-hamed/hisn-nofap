@@ -1,0 +1,106 @@
+package com.drmohammed.antiporn.provisioning.ui
+
+import android.content.Context
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import com.drmohammed.antiporn.R
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
+
+/**
+ * Renders the 2-step provisioning progress stepper and port-discovery radar indicators
+ * across both standard and split-screen layouts.
+ */
+internal class ProvisioningWizardStatusRenderer(
+    private val step1Circle: FrameLayout,
+    private val step1Number: TextView,
+    private val step1Check: ImageView,
+    private val step1Label: TextView,
+    private val stepperLine1: View,
+    private val step2Circle: FrameLayout,
+    private val step2Number: TextView,
+    private val step2Label: TextView,
+    private val cardStep2: MaterialCardView,
+    private val cardStep3: MaterialCardView,
+    private val tvRadarStatus: TextView,
+    private val ivRadarIcon: ImageView,
+    private val tvSplitRadarStatus: TextView,
+    private val ivSplitRadarIcon: ImageView
+) {
+
+    fun updateStepperUi(context: Context, portsDiscovered: Boolean) {
+        val colorPrimary = MaterialColors.getColor(
+            context,
+            androidx.appcompat.R.attr.colorPrimary,
+            ContextCompat.getColor(context, R.color.md_theme_light_primary)
+        )
+        val colorOnPrimary = MaterialColors.getColor(
+            context,
+            com.google.android.material.R.attr.colorOnPrimary,
+            ContextCompat.getColor(context, R.color.white)
+        )
+        val colorOnSurfaceVariant = MaterialColors.getColor(
+            context,
+            com.google.android.material.R.attr.colorOnSurfaceVariant,
+            ContextCompat.getColor(context, R.color.md_theme_light_onSurfaceVariant)
+        )
+        val colorOutlineVariant = MaterialColors.getColor(
+            context,
+            com.google.android.material.R.attr.colorOutlineVariant,
+            ContextCompat.getColor(context, R.color.md_theme_light_outlineVariant)
+        )
+        val colorGreen = ContextCompat.getColor(context, R.color.status_green)
+
+        step1Circle.setBackgroundResource(
+            if (portsDiscovered) R.drawable.bg_stepper_circle_done else R.drawable.bg_stepper_circle_active
+        )
+        step1Number.visibility = if (portsDiscovered) View.GONE else View.VISIBLE
+        step1Check.visibility = if (portsDiscovered) View.VISIBLE else View.GONE
+        step1Label.setTextColor(if (portsDiscovered) colorGreen else colorPrimary)
+        stepperLine1.setBackgroundColor(if (portsDiscovered) colorGreen else colorOutlineVariant)
+        cardStep2.strokeColor = if (portsDiscovered) colorGreen else colorPrimary
+
+        step2Circle.setBackgroundResource(
+            if (portsDiscovered) R.drawable.bg_stepper_circle_active else R.drawable.bg_stepper_circle_inactive
+        )
+        step2Number.setTextColor(if (portsDiscovered) colorOnPrimary else colorOnSurfaceVariant)
+        step2Label.setTextColor(if (portsDiscovered) colorPrimary else colorOnSurfaceVariant)
+        cardStep3.strokeColor = if (portsDiscovered) colorPrimary else colorOutlineVariant
+    }
+
+    fun updateRadarUi(context: Context, state: ProvisioningWizardUiState) {
+        val colorGreen = ContextCompat.getColor(context, R.color.status_green)
+        val colorOrange = ContextCompat.getColor(context, R.color.status_orange)
+        val effectivePort = state.effectivePairingPort()
+        val (text, color) = when {
+            state.isConnectRecovery -> context.getString(R.string.provisioning_connect_recovery_hint) to colorOrange
+            state.resumeConnectDiscoveryAttempt != null -> {
+                context.getString(R.string.provisioning_connect_discovery_resume) to colorOrange
+            }
+            state.connectDiscoveryAttempt in 1..2 && !state.isConnectRecovery -> {
+                context.getString(R.string.provisioning_connect_discovery_attempt, state.connectDiscoveryAttempt) to colorOrange
+            }
+            state.discoveredPairingPort in 1..65535 -> {
+                context.getString(R.string.provisioning_radar_port_found, state.discoveredPairingPort) to colorGreen
+            }
+            effectivePort in 1..65535 -> {
+                context.getString(R.string.provisioning_radar_port_manual, effectivePort) to colorGreen
+            }
+            else -> {
+                context.getString(R.string.provisioning_radar_waiting) to colorOrange
+            }
+        }
+        applyRadarStatus(tvRadarStatus, ivRadarIcon, text, color)
+        applyRadarStatus(tvSplitRadarStatus, ivSplitRadarIcon, text, color)
+        updateStepperUi(context, effectivePort > 0)
+    }
+
+    private fun applyRadarStatus(statusView: TextView, iconView: ImageView, text: CharSequence, color: Int) {
+        statusView.text = text
+        statusView.setTextColor(color)
+        iconView.setColorFilter(color)
+    }
+}

@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.banking.BankingAppCategory
 import com.drmohammed.antiporn.banking.InstalledBankingApp
 import com.drmohammed.antiporn.databinding.ItemBankingAppBinding
@@ -40,7 +41,6 @@ class BankingAppsAdapter(
         fun bind(app: InstalledBankingApp) {
             binding.ivBankingAppIcon.setImageDrawable(app.icon)
             binding.tvBankingAppName.text = app.appName
-            binding.tvBankingPackage.text = app.packageName
             binding.tvZeroRatedBadge.visibility =
                 if (app.category == BankingAppCategory.ZERO_RATED_TELECOM) View.VISIBLE else View.GONE
 
@@ -48,6 +48,8 @@ class BankingAppsAdapter(
                 onLaunchClick(app)
             }
 
+            binding.btnPinShortcut.contentDescription =
+                binding.root.context.getString(R.string.banking_pin_shortcut_cd, app.appName)
             binding.btnPinShortcut.setOnClickListener {
                 onPinShortcutClick(app)
             }

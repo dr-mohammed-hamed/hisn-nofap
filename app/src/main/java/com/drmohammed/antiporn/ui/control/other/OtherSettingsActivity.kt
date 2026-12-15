@@ -521,7 +521,11 @@ class OtherSettingsActivity : AppCompatActivity() {
             if (now - lastAutoDetectClickTime < 800L) return@setOnClickListener
             lastAutoDetectClickTime = now
             val detected = IslamicTimeZoneRegistry.detectCurrentDeviceOption()
-            Toast.makeText(this, getString(R.string.timezone_detected_toast, detected.displayText), Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                getString(R.string.timezone_detected_toast, detected.displayText(isEnglishUiActive())),
+                Toast.LENGTH_SHORT
+            ).show()
             if (selectedTimeZoneId != detected.id) {
                 selectedTimeZoneId = detected.id
                 updateTimezoneViews()
@@ -603,11 +607,21 @@ class OtherSettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun isEnglishUiActive(): Boolean {
+        return when (com.drmohammed.antiporn.core.locale.AppLocaleManager.getSelectedLanguage(this)) {
+            com.drmohammed.antiporn.core.locale.AppLanguage.ENGLISH -> true
+            com.drmohammed.antiporn.core.locale.AppLanguage.ARABIC -> false
+            com.drmohammed.antiporn.core.locale.AppLanguage.SYSTEM ->
+                java.util.Locale.getDefault().language.equals("en", ignoreCase = true)
+        }
+    }
+
     private fun updateTimezoneViews() {
+        val useEnglish = isEnglishUiActive()
         val option = IslamicTimeZoneRegistry.findByIanaId(selectedTimeZoneId)
-        val cityName = option.majorCities.split("/").firstOrNull()?.trim() ?: option.majorCities
+        val cityName = option.primaryCity(useEnglish)
         tvTimezoneBadge.text = getString(R.string.guardian_timezone_badge_format, option.getLiveOffsetLabel(), cityName)
-        actvTimezonePicker.setText(option.displayText, false)
+        actvTimezonePicker.setText(option.displayText(useEnglish), false)
     }
 
     private fun hasUnsavedChanges(): Boolean {
