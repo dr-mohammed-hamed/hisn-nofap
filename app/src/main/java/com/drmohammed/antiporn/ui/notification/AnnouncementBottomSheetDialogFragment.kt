@@ -20,6 +20,7 @@ import com.drmohammed.antiporn.notification.router.NotificationActionRouter
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import timber.log.Timber
 
 /**
  * Material 3 BottomSheet presenting a developer broadcast announcement with optional
@@ -91,9 +92,12 @@ class AnnouncementBottomSheetDialogFragment : BottomSheetDialogFragment() {
                     }.onSuccess {
                         dismissAllowingStateLoss()
                     }.onFailure {
-                        button.isEnabled = true
-                        binding.btnAnnouncementCopyLink.isEnabled = true
-                        binding.btnAnnouncementClose.isEnabled = true
+                        Timber.tag(TAG).w(it, "Failed routing Waqf support action from announcement")
+                        if (_binding != null) {
+                            button.isEnabled = true
+                            binding.btnAnnouncementCopyLink.isEnabled = true
+                            binding.btnAnnouncementClose.isEnabled = true
+                        }
                     }
                 }
                 binding.btnAnnouncementCopyLink.isVisible = false
@@ -109,12 +113,22 @@ class AnnouncementBottomSheetDialogFragment : BottomSheetDialogFragment() {
                     button.isEnabled = false
                     binding.btnAnnouncementCopyLink.isEnabled = false
                     binding.btnAnnouncementClose.isEnabled = false
-                    NotificationActionRouter.route(
-                        ctx,
-                        NotificationActionType.OPEN_URL,
-                        safeUrl
-                    )
-                    dismissAllowingStateLoss()
+                    runCatching {
+                        NotificationActionRouter.route(
+                            ctx,
+                            NotificationActionType.OPEN_URL,
+                            safeUrl
+                        )
+                    }.onSuccess {
+                        dismissAllowingStateLoss()
+                    }.onFailure {
+                        Timber.tag(TAG).w(it, "Failed routing URL action from announcement")
+                        if (_binding != null) {
+                            button.isEnabled = true
+                            binding.btnAnnouncementCopyLink.isEnabled = true
+                            binding.btnAnnouncementClose.isEnabled = true
+                        }
+                    }
                 }
                 binding.btnAnnouncementCopyLink.isVisible = true
                 binding.btnAnnouncementCopyLink.setOnClickListener {
@@ -163,7 +177,8 @@ class AnnouncementBottomSheetDialogFragment : BottomSheetDialogFragment() {
         fun show(fragmentManager: FragmentManager, payloadJson: String?) {
             BroadcastAnnouncementPayload.fromJson(payloadJson) ?: return
             if (fragmentManager.isDestroyed || fragmentManager.isStateSaved) return
-            fragmentManager.executePendingTransactions()
+            runCatching { fragmentManager.executePendingTransactions() }
+                .onFailure { Timber.tag(TAG).w(it, "Failed executing pending transactions before showing announcement") }
             (fragmentManager.findFragmentByTag(TAG) as? androidx.fragment.app.DialogFragment)
                 ?.dismissAllowingStateLoss()
 

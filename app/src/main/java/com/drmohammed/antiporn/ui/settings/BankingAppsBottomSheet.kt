@@ -70,24 +70,29 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                 }
                 lastBankingLaunchClickTime = currentTime
                 actionJob = viewLifecycleOwner.lifecycleScope.launch {
-                    val launched = try {
+                    val launchOutcome = try {
                         withContext(Dispatchers.IO) {
-                            BankingCloakManager.launchSafely(
+                            val isInstalled = runCatching {
+                                appCtx.packageManager.getLaunchIntentForPackage(app.packageName) != null
+                            }.getOrDefault(false)
+                            val launched = BankingCloakManager.launchSafely(
                                 context = appCtx,
                                 targetPackage = app.packageName,
                                 settlingDelayMs = BankingCloakManager.DEFAULT_SETTLING_DELAY_MS
                             )
+                            launched to isInstalled
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
                         Timber.tag(TAG).e(e, "Failed launching banking app %s", app.packageName)
-                        false
+                        false to true
                     }
                     if (!isAdded || _binding == null) return@launch
+                    val (launched, wasInstalled) = launchOutcome
                     if (launched) {
                         dismissAllowingStateLoss()
-                    } else {
+                    } else if (wasInstalled) {
                         Toast.makeText(appCtx, R.string.toast_open_app_failed, Toast.LENGTH_SHORT).show()
                     }
                 }
@@ -164,8 +169,6 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                 }
             }
         }
-
-        loadInstalledApps(appCtx, adapter)
     }
 
     override fun onResume() {
