@@ -18,8 +18,10 @@ import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.waqfa.engine.WaqfaForegroundWatcher
+import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
 import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
 import timber.log.Timber
@@ -310,7 +312,13 @@ object OnDemandA11yController {
             sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
             AiExemptionRegistry.isVisionAiTargetForPolicy(pkg, c.packageName, bundle)
         ) return true
-        return WordShieldScopeResolver.isPackageTargeted(c, bundle.wordShieldConfig, pkg)
+        if (WordShieldScopeResolver.isPackageTargeted(c, bundle.wordShieldConfig, pkg)) return true
+        val hbConfig = bundle.hiddenBrowserShieldConfig
+        if (hbConfig.modeForPackage(pkg) != null) return true
+        if (hbConfig.hasAnyCustomTabsTarget() &&
+            (InstalledBrowsersCache.isInstalledBrowser(c, pkg) || pkg in AppPolicyRegistry.getTargetBrowserPackages())
+        ) return true
+        return false
     }
 
     private fun cloaked(c: Context) = deps.cloaked?.invoke(c) ?: AccessibilitySelfActivator.isCloaked(c)

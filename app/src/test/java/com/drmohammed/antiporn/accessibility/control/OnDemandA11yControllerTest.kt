@@ -199,6 +199,33 @@ class OnDemandA11yControllerTest {
     }
 
     @Test
+    fun requiresAccessibilityForPackage_hiddenBrowserShield_targetsHostAppsAndBrowsersOnlyWhenCustomTabsTargeted() {
+        policy = policy.copy(
+            hiddenBrowserShieldConfig = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig(
+                isEnabled = true,
+                appRules = mapOf(
+                    "com.whatsapp" to com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.WEBVIEW_ONLY
+                )
+            )
+        )
+        assertTrue(requires("com.whatsapp"))
+        assertFalse(requires("com.android.chrome"))
+        assertFalse(requires("com.other.app"))
+
+        policy = policy.copy(
+            hiddenBrowserShieldConfig = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig(
+                isEnabled = true,
+                appRules = mapOf(
+                    "com.whatsapp" to com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.CUSTOM_TABS_ONLY
+                )
+            )
+        )
+        assertTrue(requires("com.whatsapp"))
+        assertTrue(requires("com.android.chrome"))
+        assertFalse(requires("com.other.app"))
+    }
+
+    @Test
     fun isStandbyDormant_clearedAutomaticallyWhenBootCountChanges() {
         enterStandby()
         assertTrue(OnDemandA11yController.isStandbyDormant(context))

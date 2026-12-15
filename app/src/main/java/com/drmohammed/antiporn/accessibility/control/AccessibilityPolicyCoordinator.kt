@@ -21,6 +21,7 @@ enum class AccessibilityRequirementReason {
     APP_TIMER,
     VISION_AI,
     WORD_SHIELD,
+    HIDDEN_BROWSER_SHIELD,
     CUSTOM_SHIELD,
     RECENTS_LOCK_GUARD
 }
@@ -70,6 +71,9 @@ object AccessibilityPolicyCoordinator {
         }
         if (policy.wordShieldConfig.isEffectivelyActive()) {
             reasons.add(AccessibilityRequirementReason.WORD_SHIELD)
+        }
+        if (policy.hiddenBrowserShieldConfig.isEffectivelyActive()) {
+            reasons.add(AccessibilityRequirementReason.HIDDEN_BROWSER_SHIELD)
         }
         if (policy.waqfaConfig.isEnabled &&
             policy.waqfaConfig.targetPackages.isNotEmpty() &&

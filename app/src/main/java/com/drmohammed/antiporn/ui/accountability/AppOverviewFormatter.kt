@@ -23,6 +23,7 @@ internal object AppOverviewFormatter {
         ActiveFreezeReason.WAQFA -> context.getString(R.string.app_status_frozen_waqfa)
         ActiveFreezeReason.PAGE_SHIELD -> context.getString(R.string.app_status_frozen_page_shield)
         ActiveFreezeReason.WORD_SHIELD -> context.getString(R.string.app_status_frozen_word_shield)
+        ActiveFreezeReason.HIDDEN_BROWSER_SHIELD -> context.getString(R.string.app_status_frozen_hidden_browser)
         ActiveFreezeReason.CURFEW -> context.getString(R.string.app_status_frozen_curfew)
         ActiveFreezeReason.APPROVAL_LOCK -> context.getString(R.string.app_status_frozen_approval)
         ActiveFreezeReason.UNKNOWN_EXTERNAL -> context.getString(R.string.app_status_frozen_external)
@@ -48,6 +49,7 @@ internal object AppOverviewFormatter {
                 FreezeLeaseStore.SHIELD_WAQFA -> context.getString(R.string.app_badge_shield_waqfa)
                 FreezeLeaseStore.SHIELD_PAGE_SHIELD -> context.getString(R.string.feature_name_page_shield)
                 FreezeLeaseStore.SHIELD_WORD_SHIELD -> context.getString(R.string.feature_name_word_shield)
+                FreezeLeaseStore.SHIELD_HIDDEN_BROWSER -> context.getString(R.string.feature_name_hidden_browser)
                 else -> null
             }
         }

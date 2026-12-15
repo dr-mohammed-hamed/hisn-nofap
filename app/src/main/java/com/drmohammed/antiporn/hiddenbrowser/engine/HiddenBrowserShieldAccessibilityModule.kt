@@ -1,0 +1,412 @@
+package com.drmohammed.antiporn.hiddenbrowser.engine
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Context
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityEvent
+import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason
+import com.drmohammed.antiporn.accessibility.core.HisnAccessibilityModule
+import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
+import com.drmohammed.antiporn.accessibility.util.AccessibilityThrottle
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import timber.log.Timber
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Accessibility module for Hidden Browser Shield (`priority = 25`).
+ *
+ * Enforces per-app rules against both embedded WebViews and Chrome Custom Tabs launched from
+ * targeted host applications, while attributing Custom Tab sessions back to their host app.
+ */
+class HiddenBrowserShieldAccessibilityModule internal constructor(
+    private val activeServiceProvider: () -> AccessibilityService? = { HisnAccessibilityService.instance },
+    private val refreshCapabilitiesCallback: ((AccessibilityService) -> Unit)? = null,
+    private val clockMs: () -> Long = { defaultElapsedRealtime() },
+    private val eventPackageNameProvider: (AccessibilityEvent) -> String? = { it.packageName?.toString() },
+    private val eventWindowIdProvider: (AccessibilityEvent) -> Int = { it.windowId },
+    private val eventTypeProvider: (AccessibilityEvent) -> Int = { it.eventType },
+    private val browserPackageChecker: (Context?, String?) -> Boolean = { ctx, pkg ->
+        HiddenBrowserDetector.isBrowserPackage(ctx, pkg)
+    },
+    private val customTabClassChecker: (String?) -> Boolean = { className ->
+        HiddenBrowserDetector.isCustomTabClassName(className)
+    },
+    private val adActivityChecker: (String?) -> Boolean = { className ->
+        HiddenBrowserDetector.isExplicitAdActivity(className)
+    },
+    private val inAppBrowserActivityChecker: (String?) -> Boolean = { className ->
+        HiddenBrowserDetector.isExplicitInAppBrowserActivity(className)
+    },
+    private val webViewPresenceChecker: (AccessibilityService, Int, Int) -> Boolean = { service, w, h ->
+        HiddenBrowserDetector.isLargeVisibleWebViewPresent(service, w, h)
+    },
+    private val screenSizeProvider: (AccessibilityService) -> Pair<Int, Int> = { service ->
+        val dm = service.resources.displayMetrics
+        dm.widthPixels to dm.heightPixels
+    },
+    private val reactionExecutor: (
+        AccessibilityService,
+        String,
+        HiddenBrowserKind,
+        HiddenBrowserShieldConfig,
+        DevicePolicyBundle,
+        () -> Boolean
+    ) -> Unit = { service, hostPackage, kind, config, policy, isStillVisibleCheck ->
+        HiddenBrowserReactionExecutor.executeReaction(
+            service = service,
+            hostPackage = hostPackage,
+            browserKind = kind,
+            config = config,
+            policy = policy,
+            isStillVisibleCheck = isStillVisibleCheck
+        )
+    },
+    private val retryDispatcher: CoroutineDispatcher = Dispatchers.Default
+) : HisnAccessibilityModule {
+
+    override val moduleId: String = MODULE_ID
+    override val priority: Int = 25
+    override val requirementReason: AccessibilityRequirementReason = AccessibilityRequirementReason.HIDDEN_BROWSER_SHIELD
+    override val ignoreOwnPackage: Boolean = true
+    override val displayNameResId: Int = R.string.feature_name_hidden_browser_shield
+    override val onboardingReasonResId: Int = R.string.a11y_onboarding_reason_hidden_browser_shield
+
+    private data class ModuleState(
+        val policy: DevicePolicyBundle = DevicePolicyBundle.defaultPolicy(),
+        val config: HiddenBrowserShieldConfig = HiddenBrowserShieldConfig()
+    )
+
+    @Volatile private var state: ModuleState = ModuleState()
+    @Volatile private var appContextRef: Context? = null
+    @Volatile private var currentForegroundPackage: String? = null
+    @Volatile private var lastNonBrowserPackage: String? = null
+    @Volatile private var activeCustomTabWindowId: Int = -1
+    @Volatile private var activeCustomTabHostPackage: String? = null
+    private val retryLock = Any()
+    @Volatile private var retryJob: Job? = null
+
+    private val moduleScope = CoroutineScope(SupervisorJob() + retryDispatcher)
+    private val contentThrottle = AccessibilityThrottle(clockMs)
+    private val triggerThrottle = AccessibilityThrottle(clockMs)
+
+    override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int): Boolean =
+        policy.hiddenBrowserShieldConfig.isEffectivelyActive()
+
+    override fun requiredEventTypes(foregroundPackage: String?): Int {
+        return if (state.config.isWebViewTargeted(foregroundPackage)) {
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        } else {
+            0
+        }
+    }
+
+    override fun requiredFlags(foregroundPackage: String?): Int {
+        return if (state.config.isWebViewTargeted(foregroundPackage)) {
+            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        } else {
+            0
+        }
+    }
+
+    override fun onPolicyUpdated(policy: DevicePolicyBundle) {
+        val normalized = policy.hiddenBrowserShieldConfig.normalized()
+        state = ModuleState(policy = policy, config = normalized)
+        Timber.tag(TAG).i(
+            "HiddenBrowserShield policy updated: enabled=%b, rules=%d, reaction=%s",
+            normalized.isEnabled,
+            normalized.appRules.size,
+            normalized.reaction.name
+        )
+        val activeService = activeServiceProvider() ?: return
+        refreshCapabilitiesCallback?.invoke(activeService) ?: (activeService as? HisnAccessibilityService)?.refreshCapabilities()
+    }
+
+    override fun onServiceConnected(service: AccessibilityService) {
+        appContextRef = service.applicationContext
+        Timber.tag(TAG).d("HiddenBrowserShield module connected to AccessibilityService")
+    }
+
+    override fun onServiceDisconnected() {
+        cancelPendingRetry()
+        moduleScope.coroutineContext.cancelChildren()
+        currentForegroundPackage = null
+        lastNonBrowserPackage = null
+        activeCustomTabWindowId = -1
+        activeCustomTabHostPackage = null
+        contentThrottle.clear()
+        triggerThrottle.clear()
+    }
+
+    override fun onForegroundChanged(
+        service: AccessibilityService,
+        packageName: String,
+        className: String?,
+        event: AccessibilityEvent?,
+        alreadyBlockedByHigherPriority: Boolean
+    ): ModuleDispatchResult {
+        currentForegroundPackage = packageName
+        cancelPendingRetry()
+
+        val ctx = appContextRef ?: service.applicationContext
+        val currentState = state
+        val config = currentState.config
+        val policy = currentState.policy
+
+        if (!browserPackageChecker(ctx, packageName)) {
+            if (packageName !in TRANSIENT_SYSTEM_PACKAGES) {
+                lastNonBrowserPackage = packageName
+            }
+
+            if (alreadyBlockedByHigherPriority || !config.isWebViewTargeted(packageName)) {
+                return ModuleDispatchResult.IGNORED
+            }
+            if (adActivityChecker(className)) {
+                return ModuleDispatchResult.IGNORED
+            }
+            if (inAppBrowserActivityChecker(className)) {
+                return if (tryTriggerReaction(
+                        service = service,
+                        hostPackage = packageName,
+                        kind = HiddenBrowserKind.IN_APP_ACTIVITY,
+                        config = config,
+                        policy = policy,
+                        isStillVisibleCheck = { currentForegroundPackage == packageName }
+                    )
+                ) {
+                    ModuleDispatchResult.ACTION_TAKEN
+                } else {
+                    ModuleDispatchResult.OBSERVED
+                }
+            }
+
+            if (isWebViewVisible(service)) {
+                if (tryTriggerReaction(
+                        service = service,
+                        hostPackage = packageName,
+                        kind = HiddenBrowserKind.WEBVIEW,
+                        config = config,
+                        policy = policy,
+                        isStillVisibleCheck = {
+                            currentForegroundPackage == packageName && isWebViewVisible(service)
+                        }
+                    )
+                ) {
+                    return ModuleDispatchResult.ACTION_TAKEN
+                }
+                return ModuleDispatchResult.OBSERVED
+            }
+
+            scheduleDelayedWebViewRetry(service, packageName)
+            return ModuleDispatchResult.OBSERVED
+        }
+
+        // Foreground is a browser package: check if it is a Custom Tab launched from a targeted host.
+        if (alreadyBlockedByHigherPriority || !config.isEffectivelyActive()) {
+            activeCustomTabWindowId = -1
+            activeCustomTabHostPackage = null
+            return ModuleDispatchResult.IGNORED
+        }
+        if (!customTabClassChecker(className)) {
+            if (className != null) {
+                activeCustomTabWindowId = -1
+                activeCustomTabHostPackage = null
+            }
+            return ModuleDispatchResult.IGNORED
+        }
+
+        val eventWindowId = event?.let(eventWindowIdProvider) ?: -1
+        val hostPackage = resolveCustomTabHost(config, eventWindowId) ?: return ModuleDispatchResult.IGNORED
+
+        return if (tryTriggerReaction(
+                service = service,
+                hostPackage = hostPackage,
+                kind = HiddenBrowserKind.CUSTOM_TAB,
+                config = config,
+                policy = policy,
+                isStillVisibleCheck = {
+                    currentForegroundPackage == packageName &&
+                        browserPackageChecker(ctx, currentForegroundPackage)
+                }
+            )
+        ) {
+            ModuleDispatchResult.ACTION_TAKEN
+        } else {
+            ModuleDispatchResult.OBSERVED
+        }
+    }
+
+    override fun onEvent(
+        service: AccessibilityService,
+        event: AccessibilityEvent,
+        alreadyBlockedByHigherPriority: Boolean
+    ): ModuleDispatchResult {
+        if (alreadyBlockedByHigherPriority) return ModuleDispatchResult.IGNORED
+        if (eventTypeProvider(event) != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            return ModuleDispatchResult.IGNORED
+        }
+
+        val currentState = state
+        val config = currentState.config
+        val pkg = eventPackageNameProvider(event)
+        if (pkg.isNullOrBlank() || !config.isWebViewTargeted(pkg)) {
+            return ModuleDispatchResult.IGNORED
+        }
+        if (!contentThrottle.shouldAllow("content:$pkg", THROTTLE_INTERVAL_MS)) {
+            return ModuleDispatchResult.IGNORED
+        }
+        if (triggerThrottle.isInCooldown("trigger:$pkg", POST_TRIGGER_COOLDOWN_MS)) {
+            return ModuleDispatchResult.IGNORED
+        }
+
+        if (!isWebViewVisible(service)) {
+            return ModuleDispatchResult.OBSERVED
+        }
+
+        return if (tryTriggerReaction(
+                service = service,
+                hostPackage = pkg,
+                kind = HiddenBrowserKind.WEBVIEW,
+                config = config,
+                policy = currentState.policy,
+                isStillVisibleCheck = {
+                    currentForegroundPackage == pkg && isWebViewVisible(service)
+                }
+            )
+        ) {
+            ModuleDispatchResult.ACTION_TAKEN
+        } else {
+            ModuleDispatchResult.OBSERVED
+        }
+    }
+
+    private fun resolveCustomTabHost(
+        config: HiddenBrowserShieldConfig,
+        eventWindowId: Int
+    ): String? {
+        val lastHost = lastNonBrowserPackage
+        if (config.isCustomTabsTargeted(lastHost)) {
+            activeCustomTabWindowId = eventWindowId
+            activeCustomTabHostPackage = lastHost
+            return lastHost
+        }
+        if (
+            eventWindowId != -1 &&
+            eventWindowId == activeCustomTabWindowId &&
+            config.isCustomTabsTargeted(activeCustomTabHostPackage)
+        ) {
+            return activeCustomTabHostPackage
+        }
+        return null
+    }
+
+    private fun isWebViewVisible(service: AccessibilityService): Boolean {
+        val (width, height) = try {
+            screenSizeProvider(service)
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed resolving screen dimensions")
+            return false
+        }
+        return webViewPresenceChecker(service, width, height)
+    }
+
+    private fun scheduleDelayedWebViewRetry(service: AccessibilityService, packageName: String) {
+        synchronized(retryLock) {
+            retryJob?.cancel()
+            retryJob = moduleScope.launch {
+                delay(FOREGROUND_RETRY_DELAY_MS)
+                if (currentForegroundPackage != packageName) return@launch
+                val currentState = state
+                val config = currentState.config
+                if (!config.isWebViewTargeted(packageName)) return@launch
+                if (triggerThrottle.isInCooldown("trigger:$packageName", POST_TRIGGER_COOLDOWN_MS)) return@launch
+                if (isWebViewVisible(service)) {
+                    tryTriggerReaction(
+                        service = service,
+                        hostPackage = packageName,
+                        kind = HiddenBrowserKind.WEBVIEW,
+                        config = config,
+                        policy = currentState.policy,
+                        isStillVisibleCheck = {
+                            currentForegroundPackage == packageName && isWebViewVisible(service)
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    private fun cancelPendingRetry() {
+        synchronized(retryLock) {
+            retryJob?.cancel()
+            retryJob = null
+        }
+    }
+
+    private fun tryTriggerReaction(
+        service: AccessibilityService,
+        hostPackage: String,
+        kind: HiddenBrowserKind,
+        config: HiddenBrowserShieldConfig,
+        policy: DevicePolicyBundle,
+        isStillVisibleCheck: () -> Boolean
+    ): Boolean {
+        if (!triggerThrottle.shouldAllow("trigger:$hostPackage", POST_TRIGGER_COOLDOWN_MS)) {
+            return false
+        }
+        Timber.tag(TAG).i(
+            "HiddenBrowserShield triggered: host=%s, kind=%s, reaction=%s",
+            hostPackage,
+            kind.name,
+            config.reaction.name
+        )
+        reactionExecutor(service, hostPackage, kind, config, policy, isStillVisibleCheck)
+        return true
+    }
+
+    companion object {
+        private const val TAG = "AntiPorn_HiddenBrowserMod"
+        const val MODULE_ID = "hidden_browser_shield"
+        internal const val THROTTLE_INTERVAL_MS = 350L
+        internal const val POST_TRIGGER_COOLDOWN_MS = 1_500L
+        internal const val FOREGROUND_RETRY_DELAY_MS = 150L
+
+        private val TRANSIENT_SYSTEM_PACKAGES = setOf(
+            "android",
+            "com.android.systemui",
+            "com.google.android.permissioncontroller",
+            "com.android.permissioncontroller"
+        )
+
+        @Volatile
+        private var instance: HiddenBrowserShieldAccessibilityModule? = null
+
+        fun getInstance(): HiddenBrowserShieldAccessibilityModule =
+            instance ?: synchronized(this) {
+                instance ?: HiddenBrowserShieldAccessibilityModule().also { instance = it }
+            }
+
+        private val clockFallbackLogged = AtomicBoolean(false)
+
+        private fun defaultElapsedRealtime(): Long = try {
+            SystemClock.elapsedRealtime()
+        } catch (e: Throwable) {
+            if (clockFallbackLogged.compareAndSet(false, true)) {
+                Timber.tag(TAG).d(e, "SystemClock.elapsedRealtime unavailable; falling back to System.nanoTime")
+            }
+            System.nanoTime() / 1_000_000L
+        }
+    }
+}

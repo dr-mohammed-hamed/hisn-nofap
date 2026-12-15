@@ -23,6 +23,8 @@ import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
 import com.drmohammed.antiporn.curfew.WebFilterCapabilityResult
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.ActivityWebFilterSettingsBinding
+import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
+import com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserSummaryCardBinder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.SecondaryProfileResolutionDialogFragment
@@ -49,6 +51,18 @@ class WebFilterSettingsActivity : AppCompatActivity() {
 
     private var isProgrammaticUiUpdate = false
     private var pendingVpnConsentSource: VpnConsentSource? = null
+    private var latestLocalHiddenBrowserConfig: HiddenBrowserShieldConfig? = null
+
+    private val hiddenBrowserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val updatedPolicy = HiddenBrowserSummaryCardBinder.extractUpdatedPolicy(result.data)
+            if (updatedPolicy != null && viewModel.uiState.value.isRemote) {
+                viewModel.syncRemoteHiddenBrowserPolicy(updatedPolicy)
+            }
+        }
+    }
 
     private val vpnConsentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val source = pendingVpnConsentSource ?: VpnConsentSource.FULL_SYSTEM
@@ -158,6 +172,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             }
             viewModel.refreshUnaffiliatedStatusAsync()
         }
+        renderHiddenBrowserSummaryCard(viewModel.uiState.value)
     }
 
     private fun hasSelfControlAccess(): Boolean =
@@ -337,6 +352,14 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { viewModel.uiState.collect { renderState(it) } }
                 launch { viewModel.events.collect { handleEvent(it) } }
+                if (!viewModel.uiState.value.isRemote) {
+                    launch {
+                        policyRepository.currentPolicyFlow.collect { policy ->
+                            latestLocalHiddenBrowserConfig = policy.hiddenBrowserShieldConfig.normalized()
+                            renderHiddenBrowserSummaryCard(viewModel.uiState.value)
+                        }
+                    }
+                }
             }
         }
     }
@@ -419,12 +442,37 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         btnSaveWebFilterChanges.isEnabled = dirty && !state.isSaving
         btnSaveWebFilterChanges.alpha = if (dirty && !state.isSaving) 1.0f else 0.5f
         backPressedCallback.isEnabled = dirty || state.isSaving
+        renderHiddenBrowserSummaryCard(state)
         listOf(
             layoutDnsSummaryRow, btnChangeDns, switchBlockExternalVpn, switchBlockIncognito,
             switchBlockTelegramWeb, switchYouTubeRestricted, btnModeBlocklist, btnModeWhitelist,
             btnManageWebsites, btnDisableFullSystemFromWarning, switchFullSystemFilter,
             switchBlockAds, switchLocalVpnFallback, btnResolveSecondaryProfile
         ).forEach { it.isEnabled = !state.isSaving }
+    }
+
+    private fun renderHiddenBrowserSummaryCard(state: WebFilterUiState) {
+        val isLockedByGuardian = !state.isRemote &&
+            !SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.HIDDEN_BROWSER_SHIELD)
+        val config = if (state.isRemote) {
+            state.initialPolicy.hiddenBrowserShieldConfig.normalized()
+        } else {
+            latestLocalHiddenBrowserConfig ?: policyRepository.getCurrentPolicy().hiddenBrowserShieldConfig.normalized()
+        }
+        HiddenBrowserSummaryCardBinder.bind(
+            binding = binding.includeHiddenBrowserSummary,
+            config = config,
+            isLockedByGuardian = isLockedByGuardian,
+            onOpenSettings = {
+                val intent = HiddenBrowserSummaryCardBinder.createLaunchIntent(
+                    context = this,
+                    isRemote = state.isRemote,
+                    wardId = state.wardId,
+                    policy = state.initialPolicy
+                )
+                hiddenBrowserLauncher.launch(intent)
+            }
+        )
     }
 
     private fun renderEngineBanner(state: WebFilterUiState) = with(binding) {

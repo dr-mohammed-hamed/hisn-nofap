@@ -112,6 +112,19 @@ class WebFilterViewModel(
         return true
     }
 
+    fun syncRemoteHiddenBrowserPolicy(updatedPolicy: DevicePolicyBundle) {
+        val normalizedHb = updatedPolicy.hiddenBrowserShieldConfig.normalized()
+        _uiState.update { current ->
+            current.copy(
+                initialPolicy = current.initialPolicy.copy(
+                    hiddenBrowserShieldConfig = normalizedHb,
+                    version = updatedPolicy.version,
+                    updatedAt = updatedPolicy.updatedAt
+                )
+            )
+        }
+    }
+
     @VisibleForTesting
     internal interface SavedStateAccessor {
         fun getString(key: String, defaultValue: String): String

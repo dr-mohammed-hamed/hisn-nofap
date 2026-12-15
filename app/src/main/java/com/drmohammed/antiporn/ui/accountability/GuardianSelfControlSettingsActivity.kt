@@ -158,6 +158,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         binding.switchPermWaqfa.isChecked = policy.selfControlWaqfaAllowed
         binding.switchPermPageShield.isChecked = policy.selfControlPageShieldAllowed
         binding.switchPermWordShield.isChecked = policy.selfControlWordShieldAllowed
+        binding.switchPermHiddenBrowser.isChecked = policy.selfControlHiddenBrowserAllowed
         binding.switchPermNewApps.isChecked = policy.selfControlNewAppsAllowed
         binding.switchPermFortresses.isChecked = policy.selfControlFortressesAllowed
         binding.switchPermFortressUnlock.isChecked = policy.selfControlFortressUnlockAllowed
@@ -175,6 +176,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         binding.switchPermWaqfa.isEnabled = isMasterAllowed
         binding.switchPermPageShield.isEnabled = isMasterAllowed
         binding.switchPermWordShield.isEnabled = isMasterAllowed
+        binding.switchPermHiddenBrowser.isEnabled = isMasterAllowed
         binding.switchPermNewApps.isEnabled = isMasterAllowed
         binding.switchPermFortresses.isEnabled = isMasterAllowed
         binding.switchPermFortressUnlock.isEnabled = isMasterAllowed
@@ -186,6 +188,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         binding.cardPermWaqfa.isEnabled = isMasterAllowed
         binding.cardPermPageShield.isEnabled = isMasterAllowed
         binding.cardPermWordShield.isEnabled = isMasterAllowed
+        binding.cardPermHiddenBrowser.isEnabled = isMasterAllowed
         binding.cardPermNewApps.isEnabled = isMasterAllowed
         binding.cardPermFortresses.isEnabled = isMasterAllowed
         binding.cardPermFortressUnlock.isEnabled = isMasterAllowed
@@ -204,6 +207,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
             binding.switchPermWaqfa.isEnabled = false
             binding.switchPermPageShield.isEnabled = false
             binding.switchPermWordShield.isEnabled = false
+            binding.switchPermHiddenBrowser.isEnabled = false
             binding.switchPermNewApps.isEnabled = false
             binding.switchPermFortresses.isEnabled = false
             binding.switchPermFortressUnlock.isEnabled = false
@@ -215,6 +219,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
             binding.cardPermWaqfa.isEnabled = false
             binding.cardPermPageShield.isEnabled = false
             binding.cardPermWordShield.isEnabled = false
+            binding.cardPermHiddenBrowser.isEnabled = false
             binding.cardPermNewApps.isEnabled = false
             binding.cardPermFortresses.isEnabled = false
             binding.cardPermFortressUnlock.isEnabled = false
@@ -261,6 +266,12 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         binding.cardPermWordShield.setOnClickListener {
             if (!viewModel.uiState.value.isPushing && binding.switchPermWordShield.isEnabled) {
                 binding.switchPermWordShield.performClick()
+            }
+        }
+
+        binding.cardPermHiddenBrowser.setOnClickListener {
+            if (!viewModel.uiState.value.isPushing && binding.switchPermHiddenBrowser.isEnabled) {
+                binding.switchPermHiddenBrowser.performClick()
             }
         }
 
@@ -316,6 +327,11 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         binding.switchPermWordShield.setOnCheckedChangeListener { _, isChecked ->
             if (isBinding) return@setOnCheckedChangeListener
             viewModel.pushPolicyChange { it.copy(selfControlWordShieldAllowed = isChecked) }
+        }
+
+        binding.switchPermHiddenBrowser.setOnCheckedChangeListener { _, isChecked ->
+            if (isBinding) return@setOnCheckedChangeListener
+            viewModel.pushPolicyChange { it.copy(selfControlHiddenBrowserAllowed = isChecked) }
         }
 
         binding.switchPermNewApps.setOnCheckedChangeListener { _, isChecked ->

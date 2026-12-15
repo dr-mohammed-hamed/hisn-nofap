@@ -107,6 +107,10 @@ class PageShieldAlarmReceiver : BroadcastReceiver() {
                 context,
                 com.drmohammed.antiporn.core.freeze.FreezeLeaseStore.SHIELD_WORD_SHIELD,
                 packageName
+            ) || com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.isFrozenByShield(
+                context,
+                com.drmohammed.antiporn.core.freeze.FreezeLeaseStore.SHIELD_HIDDEN_BROWSER,
+                packageName
             ) || com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager.hasActiveExternalConstraint(context, packageName)
         }
     }

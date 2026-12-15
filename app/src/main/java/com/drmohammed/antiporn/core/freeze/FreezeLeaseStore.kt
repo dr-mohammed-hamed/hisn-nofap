@@ -29,6 +29,7 @@ object FreezeLeaseStore {
     const val SHIELD_WAQFA = "waqfa"
     const val SHIELD_PAGE_SHIELD = "page_shield"
     const val SHIELD_WORD_SHIELD = "word_shield"
+    const val SHIELD_HIDDEN_BROWSER = "hidden_browser_shield"
     const val SHIELD_APP_TIMER = "app_timer"
     const val SHIELD_APP_SCHEDULE = "app_schedule"
     const val SHIELD_SESSION_LIMIT = "session_limit"

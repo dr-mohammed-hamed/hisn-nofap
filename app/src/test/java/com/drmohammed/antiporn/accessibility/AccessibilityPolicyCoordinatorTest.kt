@@ -503,4 +503,33 @@ class AccessibilityPolicyCoordinatorTest {
         )
         assertTrue(AccessibilityPolicyCoordinator.isAccessibilityRequired(enabled, sdkInt = 34))
     }
+
+    @Test
+    fun getRequiredReasons_includesHiddenBrowserShieldOnlyWhenEffectivelyActive() {
+        val enabledEmpty = DevicePolicyBundle.defaultPolicy().copy(
+            hiddenBrowserShieldConfig = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig(
+                isEnabled = true,
+                appRules = emptyMap()
+            )
+        )
+        assertFalse(
+            AccessibilityPolicyCoordinator.getRequiredReasons(enabledEmpty, sdkInt = 34)
+                .contains(AccessibilityRequirementReason.HIDDEN_BROWSER_SHIELD)
+        )
+        assertFalse(AccessibilityPolicyCoordinator.isAccessibilityRequired(enabledEmpty, sdkInt = 34))
+
+        val active = DevicePolicyBundle.defaultPolicy().copy(
+            hiddenBrowserShieldConfig = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig(
+                isEnabled = true,
+                appRules = mapOf(
+                    "com.whatsapp" to com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.BOTH
+                )
+            )
+        )
+        assertTrue(
+            AccessibilityPolicyCoordinator.getRequiredReasons(active, sdkInt = 34)
+                .contains(AccessibilityRequirementReason.HIDDEN_BROWSER_SHIELD)
+        )
+        assertTrue(AccessibilityPolicyCoordinator.isAccessibilityRequired(active, sdkInt = 34))
+    }
 }

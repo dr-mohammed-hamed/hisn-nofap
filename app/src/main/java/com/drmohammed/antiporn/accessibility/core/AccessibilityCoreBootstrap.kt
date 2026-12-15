@@ -5,8 +5,10 @@ import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardModule
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserShieldAccessibilityModule
 import com.drmohammed.antiporn.pageshield.engine.PageShieldAccessibilityHook
 import com.drmohammed.antiporn.wordshield.engine.WordShieldAccessibilityModule
+import org.koin.core.context.GlobalContext
 import timber.log.Timber
 
 /**
@@ -43,6 +45,7 @@ object AccessibilityCoreBootstrap {
             if (!modulesRegistered) {
                 AccessibilityModuleRegistry.register(PageShieldAccessibilityHook.getInstance())
                 AccessibilityModuleRegistry.register(WordShieldAccessibilityModule.getInstance())
+                AccessibilityModuleRegistry.register(HiddenBrowserShieldAccessibilityModule.getInstance())
                 AccessibilityModuleRegistry.register(RecentsLockGuardModule.getInstance())
                 modulesRegistered = true
             }

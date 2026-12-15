@@ -435,6 +435,8 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.selfControlPageShieldAllowed != current.selfControlPageShieldAllowed ||
             cloudPolicy.wordShieldConfig != current.wordShieldConfig ||
             cloudPolicy.selfControlWordShieldAllowed != current.selfControlWordShieldAllowed ||
+            cloudPolicy.hiddenBrowserShieldConfig != current.hiddenBrowserShieldConfig ||
+            cloudPolicy.selfControlHiddenBrowserAllowed != current.selfControlHiddenBrowserAllowed ||
             isAppTimerSupervisoryDiff(cloudPolicy, current) ||
             isAppScheduleSupervisoryDiff(cloudPolicy, current) ||
             cloudPolicy.selfControlFortressesAllowed != current.selfControlFortressesAllowed ||

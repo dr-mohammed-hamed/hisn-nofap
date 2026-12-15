@@ -215,6 +215,21 @@ object ActiveShieldsEvaluator {
             )
         }
 
+        // 9.5. Hidden Browser Shield (درع المتصفحات المخفية)
+        if (shouldIncludeHiddenBrowserShield(policy, isA11yActive)) {
+            val targetCount = policy?.hiddenBrowserShieldConfig?.getTargetedPackages()?.size ?: 0
+            val desc = context.getString(R.string.hidden_browser_shield_active_desc, targetCount)
+            activeList.add(
+                ActiveShieldInfo(
+                    id = "hidden_browser_shield",
+                    title = context.getString(R.string.hidden_browser_shield_title),
+                    description = desc,
+                    iconRes = R.drawable.ic_shield_incognito,
+                    badgeText = badgeText
+                )
+            )
+        }
+
         // 10. Hotspot & Internet Tethering Block Shield (درع حظر نقطة الاتصال)
         val isTetheringRestricted = if (policy?.isTetheringBlocked == true) {
             com.drmohammed.antiporn.shields.TetheringRestrictionHelper.isActivelyRestricted(appContext)
@@ -252,6 +267,11 @@ object ActiveShieldsEvaluator {
         policy: DevicePolicyBundle?,
         isA11yActive: Boolean
     ): Boolean = policy?.wordShieldConfig?.isEffectivelyActive() == true && isA11yActive
+
+    internal fun shouldIncludeHiddenBrowserShield(
+        policy: DevicePolicyBundle?,
+        isA11yActive: Boolean
+    ): Boolean = policy?.hiddenBrowserShieldConfig?.isEffectivelyActive() == true && isA11yActive
 
     internal fun shouldIncludeTetheringShield(
         policy: DevicePolicyBundle?,

@@ -537,6 +537,7 @@ class PolicyRepository(
                         selfControlWaqfaAllowed = current.selfControlWaqfaAllowed,
                         selfControlPageShieldAllowed = current.selfControlPageShieldAllowed,
                         selfControlWordShieldAllowed = current.selfControlWordShieldAllowed,
+                        selfControlHiddenBrowserAllowed = current.selfControlHiddenBrowserAllowed,
                         selfControlNewAppsAllowed = current.selfControlNewAppsAllowed,
                         selfControlFortressesAllowed = current.selfControlFortressesAllowed,
                         selfControlFortressUnlockAllowed = current.selfControlFortressUnlockAllowed,
@@ -552,6 +553,7 @@ class PolicyRepository(
                     val newPolicy = sanitized.copy(
                         fortressesConfig = sanitized.fortressesConfig.normalized(),
                         wordShieldConfig = sanitized.wordShieldConfig.normalized(),
+                        hiddenBrowserShieldConfig = sanitized.hiddenBrowserShieldConfig.normalized(),
                         guardianPolicySnapshot = if (isSupervised) (current.guardianPolicySnapshot ?: current.toJson()) else null,
                         lastSelfModifiedAt = if (isSupervised) now else null,
                         version = current.version + 1,
@@ -730,6 +732,9 @@ class PolicyRepository(
         }
         if (!current.selfControlWordShieldAllowed) {
             sanitized = sanitized.copy(wordShieldConfig = current.wordShieldConfig)
+        }
+        if (!current.selfControlHiddenBrowserAllowed) {
+            sanitized = sanitized.copy(hiddenBrowserShieldConfig = current.hiddenBrowserShieldConfig)
         }
         if (!current.selfControlNewAppsAllowed) {
             val tightened = current.lockNewInstallsUntilApproved || sanitized.lockNewInstallsUntilApproved

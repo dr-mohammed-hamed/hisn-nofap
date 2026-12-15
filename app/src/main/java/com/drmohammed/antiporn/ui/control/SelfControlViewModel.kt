@@ -532,6 +532,7 @@ class SelfControlViewModel(
                 waqfaConfig = pick(latest.waqfaConfig, baseline.waqfaConfig, draft.waqfaConfig),
                 pageShieldConfig = pick(latest.pageShieldConfig, baseline.pageShieldConfig, draft.pageShieldConfig),
                 wordShieldConfig = pick(latest.wordShieldConfig, baseline.wordShieldConfig, draft.wordShieldConfig),
+                hiddenBrowserShieldConfig = pick(latest.hiddenBrowserShieldConfig, baseline.hiddenBrowserShieldConfig, draft.hiddenBrowserShieldConfig),
                 fortressesConfig = pick(latest.fortressesConfig, baseline.fortressesConfig, draft.fortressesConfig)
             )
         }

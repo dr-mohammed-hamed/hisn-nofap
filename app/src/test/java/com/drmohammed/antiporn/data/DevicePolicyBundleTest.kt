@@ -946,4 +946,34 @@ class DevicePolicyBundleTest {
         val fromJson = requireNotNull(DevicePolicyBundle.fromJsonOrNull(bundle.toJson()))
         assertTrue(fromJson.isRecentsLockGuardEnabled)
     }
+
+    @Test
+    fun hiddenBrowserShieldConfig_andSelfControlFlag_roundTripThroughMapAndJson() {
+        val defaultPolicy = DevicePolicyBundle.defaultPolicy()
+        assertFalse(defaultPolicy.hiddenBrowserShieldConfig.isEnabled)
+        assertTrue(defaultPolicy.hiddenBrowserShieldConfig.appRules.isEmpty())
+        assertTrue(defaultPolicy.selfControlHiddenBrowserAllowed)
+
+        val custom = DevicePolicyBundle(
+            selfControlHiddenBrowserAllowed = false,
+            hiddenBrowserShieldConfig = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig(
+                isEnabled = true,
+                appRules = mapOf(
+                    "com.whatsapp" to com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.BOTH,
+                    "org.telegram.messenger" to com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.WEBVIEW_ONLY
+                ),
+                reaction = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserReaction.EXIT_AND_FREEZE,
+                freezeDurationMinutes = 15,
+                targetFortressId = "fortress_1"
+            )
+        )
+
+        val fromMap = DevicePolicyBundle.fromMap(custom.toMap())
+        assertFalse(fromMap.selfControlHiddenBrowserAllowed)
+        assertEquals(custom.hiddenBrowserShieldConfig, fromMap.hiddenBrowserShieldConfig)
+
+        val fromJson = requireNotNull(DevicePolicyBundle.fromJsonOrNull(custom.toJson()))
+        assertFalse(fromJson.selfControlHiddenBrowserAllowed)
+        assertEquals(custom.hiddenBrowserShieldConfig, fromJson.hiddenBrowserShieldConfig)
+    }
 }

@@ -27,6 +27,7 @@ enum class ActiveFreezeReason {
     WAQFA,
     PAGE_SHIELD,
     WORD_SHIELD,
+    HIDDEN_BROWSER_SHIELD,
     CURFEW,
     APPROVAL_LOCK,
     UNKNOWN_EXTERNAL;
@@ -39,6 +40,7 @@ enum class ActiveFreezeReason {
             FreezeLeaseStore.SHIELD_WAQFA -> WAQFA
             FreezeLeaseStore.SHIELD_PAGE_SHIELD -> PAGE_SHIELD
             FreezeLeaseStore.SHIELD_WORD_SHIELD -> WORD_SHIELD
+            FreezeLeaseStore.SHIELD_HIDDEN_BROWSER -> HIDDEN_BROWSER_SHIELD
             else -> null
         }
     }
@@ -89,6 +91,7 @@ data class ManagedAppOverview(
     val hasPageShieldRules: Boolean,
     val pageShieldEnabledCount: Int,
     val isWordShieldFrozen: Boolean,
+    val isHiddenBrowserFrozen: Boolean = false,
     val isApprovalPending: Boolean,
     val isApprovalRejected: Boolean,
     val scheduleWindows: List<com.drmohammed.antiporn.core.model.AppScheduleWindow> = emptyList(),
@@ -102,7 +105,7 @@ data class ManagedAppOverview(
         get() = scheduleWindows.any { it.isEnabled && it.isValid() }
 
     val hasAnyShieldProtection: Boolean
-        get() = isProtected || isWaqfaTargeted || hasPageShieldRules || isAiScanActive || isWordShieldFrozen
+        get() = isProtected || isWaqfaTargeted || hasPageShieldRules || isAiScanActive || isWordShieldFrozen || isHiddenBrowserFrozen
 
     fun matchesFilter(filter: ManagedAppFilter): Boolean = when (filter) {
         ManagedAppFilter.ALL -> true

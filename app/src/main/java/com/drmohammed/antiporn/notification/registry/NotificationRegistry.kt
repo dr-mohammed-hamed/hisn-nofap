@@ -144,6 +144,12 @@ object NotificationRegistry {
     /** Word Shield unfreeze event notification ID. */
     const val EVENT_WORD_SHIELD_UNFROZEN_ID = 9004
 
+    /** Hidden Browser Shield freeze started event notification ID. */
+    const val EVENT_HIDDEN_BROWSER_FROZEN_ID = 9005
+
+    /** Hidden Browser Shield unfreeze event notification ID. */
+    const val EVENT_HIDDEN_BROWSER_UNFROZEN_ID = 9006
+
     /** Base ID for per-app daily quota warning notifications (5m / 1m). */
     const val NOTIF_APP_TIMER_WARN_BASE_ID = 9200
 

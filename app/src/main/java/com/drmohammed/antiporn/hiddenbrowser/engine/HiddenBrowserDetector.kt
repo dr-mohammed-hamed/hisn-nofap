@@ -1,0 +1,189 @@
+package com.drmohammed.antiporn.hiddenbrowser.engine
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.graphics.Rect
+import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
+import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
+import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
+import timber.log.Timber
+
+/**
+ * Pure, unit-testable detection engine for Hidden Browser Shield.
+ *
+ * Identifies:
+ * - Installed/known browser packages (for Custom Tabs attribution)
+ * - Chrome Custom Tab activity classes (while excluding standard tabbed browser UI)
+ * - Unambiguous dedicated in-app browser activity classes
+ * - Full-screen ad SDK activities (so ads are never misclassified as in-app browsers)
+ * - Large visible WebView/GeckoView/XWalkView nodes inside the accessibility hierarchy
+ */
+object HiddenBrowserDetector {
+
+    private const val TAG = "AntiPorn_HiddenBrowserDet"
+
+    private const val MAX_TRAVERSAL_DEPTH = 14
+    private const val MAX_TRAVERSAL_NODES = 200
+
+    private val STANDARD_BROWSER_ACTIVITY_MARKERS = listOf(
+        "chrometabbedactivity",
+        "tabbedmode",
+        "documentactivity"
+    )
+
+    private val CUSTOM_TAB_MARKERS = listOf(
+        "customtabactivity",
+        "translucentcustomtabactivity",
+        "separatetaskcustomtabactivity",
+        "customtabmainactivity",
+        "externalappbrowseractivity",
+        "chromecustomtabactivity",
+        "sbrowsercustomtabactivity",
+        "customtab"
+    )
+
+    private val EXPLICIT_AD_ACTIVITY_MARKERS = listOf(
+        "adactivity",
+        "applovinfullscreenactivity",
+        "interstitialadactivity",
+        "rewardedadactivity",
+        "unityads"
+    )
+
+    private val EXPLICIT_IN_APP_BROWSER_MARKERS = listOf(
+        "browserliteactivity",
+        "inappbrowseractivity",
+        "webviewbrowseractivity",
+        "internalbrowseractivity"
+    )
+
+    private val WEBVIEW_CLASS_MARKERS = listOf(
+        "webview",
+        "geckoview",
+        "xwalkview"
+    )
+
+    private val AD_VIEW_ID_MARKERS = listOf(
+        "ad_view",
+        "admob",
+        "banner",
+        "ads_",
+        "ad_container"
+    )
+
+    fun isBrowserPackage(context: Context?, packageName: String?): Boolean {
+        if (packageName.isNullOrBlank()) return false
+        if (context != null && InstalledBrowsersCache.isInstalledBrowser(context, packageName)) {
+            return true
+        }
+        return packageName in AppPolicyRegistry.getTargetBrowserPackages()
+    }
+
+    fun isCustomTabClassName(className: String?): Boolean {
+        if (className.isNullOrBlank()) return false
+        val normalized = className.lowercase()
+        val hasCustomTabMarker = CUSTOM_TAB_MARKERS.any { normalized.contains(it) }
+        if (!hasCustomTabMarker) return false
+        val isStandardTabbed = !normalized.contains("customtab") &&
+            STANDARD_BROWSER_ACTIVITY_MARKERS.any { normalized.contains(it) }
+        return !isStandardTabbed
+    }
+
+    fun isExplicitAdActivity(className: String?): Boolean {
+        if (className.isNullOrBlank()) return false
+        val normalized = className.lowercase()
+        return EXPLICIT_AD_ACTIVITY_MARKERS.any { normalized.contains(it) }
+    }
+
+    fun isExplicitInAppBrowserActivity(className: String?): Boolean {
+        if (className.isNullOrBlank()) return false
+        val normalized = className.lowercase()
+        return EXPLICIT_IN_APP_BROWSER_MARKERS.any { normalized.contains(it) }
+    }
+
+    fun isLargeVisibleWebViewPresent(
+        service: AccessibilityService,
+        screenWidth: Int,
+        screenHeight: Int
+    ): Boolean {
+        if (screenWidth <= 0 || screenHeight <= 0) return false
+        val root = try {
+            service.rootInActiveWindow
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed retrieving rootInActiveWindow")
+            null
+        } ?: return false
+
+        return try {
+            val bounds = Rect()
+            AccessibilityTreeWalker.traverse(
+                root = root,
+                maxDepth = MAX_TRAVERSAL_DEPTH,
+                maxNodes = MAX_TRAVERSAL_NODES,
+                skipSensitiveNodes = true
+            ) { node ->
+                val className = try {
+                    node.className?.toString()
+                } catch (_: Exception) {
+                    null
+                }
+                val viewId = try {
+                    node.viewIdResourceName
+                } catch (_: Exception) {
+                    null
+                }
+                val isVisible = try {
+                    node.isVisibleToUser
+                } catch (_: Exception) {
+                    false
+                }
+                try {
+                    node.getBoundsInScreen(bounds)
+                } catch (_: Exception) {
+                    return@traverse false
+                }
+                isQualifyingWebViewNode(
+                    className = className,
+                    viewId = viewId,
+                    isVisibleToUser = isVisible,
+                    bounds = bounds,
+                    screenWidth = screenWidth,
+                    screenHeight = screenHeight
+                )
+            }
+        } finally {
+            AccessibilityTreeWalker.safeRecycle(root)
+        }
+    }
+
+    internal fun isQualifyingWebViewNode(
+        className: String?,
+        viewId: String?,
+        isVisibleToUser: Boolean,
+        bounds: Rect,
+        screenWidth: Int,
+        screenHeight: Int
+    ): Boolean {
+        if (!isVisibleToUser || screenWidth <= 0 || screenHeight <= 0) return false
+        if (className.isNullOrBlank()) return false
+
+        val normalizedClass = className.lowercase()
+        if (WEBVIEW_CLASS_MARKERS.none { normalizedClass.contains(it) }) return false
+
+        if (!viewId.isNullOrBlank()) {
+            val normalizedId = viewId.lowercase()
+            if (AD_VIEW_ID_MARKERS.any { normalizedId.contains(it) }) return false
+        }
+
+        val interLeft = maxOf(0, bounds.left)
+        val interTop = maxOf(0, bounds.top)
+        val interRight = minOf(screenWidth, bounds.right)
+        val interBottom = minOf(screenHeight, bounds.bottom)
+        if (interRight <= interLeft || interBottom <= interTop) return false
+
+        val visW = (interRight - interLeft).toFloat() / screenWidth
+        val visH = (interBottom - interTop).toFloat() / screenHeight
+        val visArea = visW * visH
+        return (visW >= 0.70f && visH >= 0.55f) || (visArea >= 0.50f && visH >= 0.50f)
+    }
+}

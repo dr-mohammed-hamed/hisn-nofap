@@ -423,6 +423,7 @@ open class AccountabilityRepository(
                     "selfControlWaqfaAllowed" to true,
                     "selfControlPageShieldAllowed" to true,
                     "selfControlWordShieldAllowed" to true,
+                    "selfControlHiddenBrowserAllowed" to true,
                     "selfControlNewAppsAllowed" to true,
                     "selfControlFortressesAllowed" to true,
                     "selfControlFortressUnlockAllowed" to true,

@@ -123,6 +123,7 @@ val appModule = module {
     }
     single { com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus.getInstance(androidContext()) }
     single { com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter.getInstance(androidContext()) }
+    single { com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserShieldAccessibilityModule.getInstance() }
     single { com.drmohammed.antiporn.appmanager.domain.ManagedAppStateAggregator() }
     single { com.drmohammed.antiporn.ui.accountability.RemoteAppManagerDataLoader(get(), get(), get(), get()) }
     single { com.drmohammed.antiporn.ui.accountability.RemoteAppManagerSaveUseCase(get(), get(), get()) }
@@ -160,6 +161,7 @@ val appModule = module {
     viewModel { WaqfaSettingsViewModel(androidApplication(), get(), get()) }
     viewModel { com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsViewModel(androidApplication(), get()) }
+    viewModel { com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserShieldSettingsViewModel(androidApplication(), get(), get()) }
     viewModel { com.drmohammed.antiporn.assistant.ui.AssistantViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.analytics.ui.AppGroupsViewModel(androidApplication(), get(), get()) }
     viewModel { com.drmohammed.antiporn.analytics.ui.ScreenTimeAnalyticsViewModel(androidApplication(), get(), get()) }

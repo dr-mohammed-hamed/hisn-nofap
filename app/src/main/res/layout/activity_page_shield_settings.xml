@@ -185,6 +185,14 @@
                 android:layout_height="wrap_content"
                 android:nestedScrollingEnabled="false"
                 android:overScrollMode="never" />
+
+            <!-- 4. Hidden Browser Shield Summary Card -->
+            <include
+                android:id="@+id/includeHiddenBrowserSummary"
+                layout="@layout/view_hidden_browser_summary_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp" />
         </LinearLayout>
     </ScrollView>
 

@@ -117,6 +117,7 @@ class ManagedAppStateAggregator {
             val isCurfewVpnBypassed = isCurfewAllowed && pkg in input.draftCurfewVpnBypass
             val isProtected = pkg in input.draftProtectedApps
             val isWordFrozen = FreezeLeaseStore.SHIELD_WORD_SHIELD in activeOwners
+            val isHiddenBrowserFrozen = FreezeLeaseStore.SHIELD_HIDDEN_BROWSER in activeOwners
             val appScheduleWindows = input.draftAppSchedules[pkg].orEmpty().filter { it.isEnabled && it.isValid() }
             val guardianLockedWindows = if (input.isLocalMode && policy.isSupervised) {
                 (snapshotSchedules[pkg].orEmpty() + lockedSchedulesMap[pkg].orEmpty())
@@ -152,6 +153,7 @@ class ManagedAppStateAggregator {
                 hasPageShieldRules = pageCount > 0,
                 pageShieldEnabledCount = pageCount,
                 isWordShieldFrozen = isWordFrozen,
+                isHiddenBrowserFrozen = isHiddenBrowserFrozen,
                 isApprovalPending = isPending,
                 isApprovalRejected = isRejected,
                 scheduleWindows = appScheduleWindows,
@@ -236,6 +238,7 @@ class ManagedAppStateAggregator {
             FreezeLeaseStore.SHIELD_WAQFA in activeOwners -> ActiveFreezeReason.WAQFA
             FreezeLeaseStore.SHIELD_PAGE_SHIELD in activeOwners -> ActiveFreezeReason.PAGE_SHIELD
             FreezeLeaseStore.SHIELD_WORD_SHIELD in activeOwners -> ActiveFreezeReason.WORD_SHIELD
+            FreezeLeaseStore.SHIELD_HIDDEN_BROWSER in activeOwners -> ActiveFreezeReason.HIDDEN_BROWSER_SHIELD
             isApprovalPending || isApprovalRejected -> ActiveFreezeReason.APPROVAL_LOCK
             isCurfewActiveNow && pkg in curfewTargets && pkg !in draftCurfewWhitelist -> ActiveFreezeReason.CURFEW
             else -> ActiveFreezeReason.UNKNOWN_EXTERNAL

@@ -26,6 +26,7 @@ import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.engine.CurfewWindowOverrideStore
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
+import com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserReactionExecutor
 import com.drmohammed.antiporn.pageshield.engine.PageShieldReactionExecutor
 import com.drmohammed.antiporn.shields.SystemTamperShield
 import com.drmohammed.antiporn.waqfa.data.WaqfaRepository
@@ -132,6 +133,9 @@ internal object DeviceOwnerUnwindHelper {
         }
         runStepSafely("teardownPageShield") {
             PageShieldReactionExecutor.teardown(appContext)
+        }
+        runStepSafely("teardownHiddenBrowserShield") {
+            HiddenBrowserReactionExecutor.teardown(appContext)
         }
         runStepSafely("clearBankingCloak") {
             BankingCloakManager.clearForTeardown(appContext)

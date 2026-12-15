@@ -999,6 +999,14 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- 4b. Hidden Browser Shield Summary Card -->
+            <include
+                android:id="@+id/includeHiddenBrowserSummary"
+                layout="@layout/view_hidden_browser_summary_card"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="14dp" />
+
             <!-- 5. Trust Footer -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardTrustFooter"

@@ -72,4 +72,29 @@ class ActiveShieldsEvaluatorTest {
         assertFalse(ActiveShieldsEvaluator.shouldIncludeTetheringShield(enabledPolicy, isTetheringRestricted = false))
         assertTrue(ActiveShieldsEvaluator.shouldIncludeTetheringShield(enabledPolicy, isTetheringRestricted = true))
     }
+
+    @Test
+    fun testShouldIncludeHiddenBrowserShield_respectsEffectivelyActiveAndAccessibility() {
+        val defaultPolicy = DevicePolicyBundle.defaultPolicy()
+        val enabledNoApps = defaultPolicy.copy(
+            hiddenBrowserShieldConfig = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig(
+                isEnabled = true,
+                appRules = emptyMap()
+            )
+        )
+        val activePolicy = defaultPolicy.copy(
+            hiddenBrowserShieldConfig = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig(
+                isEnabled = true,
+                appRules = mapOf(
+                    "com.whatsapp" to com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode.BOTH
+                )
+            )
+        )
+
+        assertFalse(ActiveShieldsEvaluator.shouldIncludeHiddenBrowserShield(null, isA11yActive = true))
+        assertFalse(ActiveShieldsEvaluator.shouldIncludeHiddenBrowserShield(defaultPolicy, isA11yActive = true))
+        assertFalse(ActiveShieldsEvaluator.shouldIncludeHiddenBrowserShield(enabledNoApps, isA11yActive = true))
+        assertFalse(ActiveShieldsEvaluator.shouldIncludeHiddenBrowserShield(activePolicy, isA11yActive = false))
+        assertTrue(ActiveShieldsEvaluator.shouldIncludeHiddenBrowserShield(activePolicy, isA11yActive = true))
+    }
 }

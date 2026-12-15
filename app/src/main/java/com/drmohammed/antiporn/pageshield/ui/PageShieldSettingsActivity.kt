@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.View
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -20,6 +21,7 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationUiHelper
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.databinding.ActivityPageShieldSettingsBinding
+import com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserSummaryCardBinder
 import com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry
 import com.drmohammed.antiporn.pageshield.ui.adapter.PageShieldAppsAdapter
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
@@ -42,6 +44,17 @@ class PageShieldSettingsActivity : AppCompatActivity() {
     private var isBindingUi = false
     private var awaitingA11yReturn = false
     private val a11yActivationUiHelper = AccessibilityActivationUiHelper()
+
+    private val hiddenBrowserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val updatedPolicy = HiddenBrowserSummaryCardBinder.extractUpdatedPolicy(result.data)
+            if (updatedPolicy != null && viewModel.uiState.value.isRemote) {
+                viewModel.syncRemoteHiddenBrowserPolicy(updatedPolicy)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -274,6 +287,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
 
             renderEngineStatus(state)
             renderRemoteWarning(state)
+            renderHiddenBrowserSummaryCard(state)
 
             appsAdapter.submitData(
                 newApps = PageShieldRegistry.registeredApps,
@@ -285,6 +299,25 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         } finally {
             isBindingUi = false
         }
+    }
+
+    private fun renderHiddenBrowserSummaryCard(state: PageShieldSettingsUiState) {
+        val isLockedByGuardian = !state.isRemote &&
+            !SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.HIDDEN_BROWSER_SHIELD)
+        HiddenBrowserSummaryCardBinder.bind(
+            binding = binding.includeHiddenBrowserSummary,
+            config = state.hiddenBrowserConfig,
+            isLockedByGuardian = isLockedByGuardian,
+            onOpenSettings = {
+                val intent = HiddenBrowserSummaryCardBinder.createLaunchIntent(
+                    context = this,
+                    isRemote = state.isRemote,
+                    wardId = state.wardId,
+                    policy = viewModel.getPolicyForRemoteHandoff()
+                )
+                hiddenBrowserLauncher.launch(intent)
+            }
+        )
     }
 
     private fun renderEngineStatus(state: PageShieldSettingsUiState) {

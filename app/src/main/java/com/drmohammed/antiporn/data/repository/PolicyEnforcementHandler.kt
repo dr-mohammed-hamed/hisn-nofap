@@ -681,6 +681,7 @@ internal class PolicyEnforcementHandler(
                     AccessibilityRequirementReason.APP_TIMER -> appContext.getString(R.string.feature_name_app_timer)
                     AccessibilityRequirementReason.VISION_AI -> appContext.getString(R.string.feature_name_vision_ai)
                     AccessibilityRequirementReason.WORD_SHIELD -> appContext.getString(R.string.feature_name_word_shield)
+                    AccessibilityRequirementReason.HIDDEN_BROWSER_SHIELD -> appContext.getString(R.string.feature_name_hidden_browser_shield)
                     AccessibilityRequirementReason.CUSTOM_SHIELD -> appContext.getString(R.string.feature_name_custom_shield)
                     AccessibilityRequirementReason.RECENTS_LOCK_GUARD -> appContext.getString(R.string.feature_name_recents_lock_guard)
                 }

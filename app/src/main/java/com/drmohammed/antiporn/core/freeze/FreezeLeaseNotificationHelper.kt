@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.pageshield.engine.PageShieldNotificationHelper
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.waqfa.engine.WaqfaNotificationHelper
 import com.drmohammed.antiporn.wordshield.engine.WordShieldNotificationHelper
+import com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserNotificationHelper
 import timber.log.Timber
 
 /**
@@ -47,6 +48,8 @@ internal object FreezeLeaseNotificationHelper {
                 PageShieldNotificationHelper.postUnfreezeNotification(appContext, released.appName)
             FreezeLeaseStore.SHIELD_WORD_SHIELD ->
                 WordShieldNotificationHelper.postUnfreezeNotification(appContext, released.appName)
+            FreezeLeaseStore.SHIELD_HIDDEN_BROWSER ->
+                HiddenBrowserNotificationHelper.postUnfreezeNotification(appContext, released.appName)
             FreezeLeaseStore.SHIELD_APP_TIMER,
             FreezeLeaseStore.SHIELD_SESSION_LIMIT ->
                 postAppTimerUnfrozenNotification(appContext, released)
@@ -121,6 +124,8 @@ internal object FreezeLeaseNotificationHelper {
                 BlackBoxRecorder.recordPageShield(appContext, action = action, isSuccess = true, details = details)
             FreezeLeaseStore.SHIELD_WORD_SHIELD ->
                 BlackBoxRecorder.recordWordShield(appContext, action = action, isSuccess = true, details = details)
+            FreezeLeaseStore.SHIELD_HIDDEN_BROWSER ->
+                BlackBoxRecorder.recordHiddenBrowser(appContext, action = action, isSuccess = true, details = details)
             FreezeLeaseStore.SHIELD_APP_TIMER ->
                 BlackBoxRecorder.record(
                     context = appContext,

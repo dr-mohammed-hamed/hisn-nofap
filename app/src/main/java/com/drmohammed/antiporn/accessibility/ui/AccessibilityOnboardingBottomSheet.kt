@@ -108,6 +108,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
             REASON_APP_TIMER -> getString(R.string.a11y_onboarding_reason_app_timer)
             REASON_VISION_AI -> getString(R.string.a11y_onboarding_reason_vision_ai)
             REASON_WORD_SHIELD -> getString(R.string.a11y_onboarding_reason_word_shield)
+            REASON_HIDDEN_BROWSER_SHIELD -> getString(R.string.a11y_onboarding_reason_hidden_browser_shield)
             REASON_CUSTOM_SHIELD -> getString(R.string.a11y_onboarding_reason_custom_shield)
             REASON_RECENTS_LOCK_GUARD -> getString(R.string.a11y_onboarding_recents_lock_guard_desc)
             else -> getString(R.string.a11y_onboarding_reason_general)
@@ -201,6 +202,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
         const val REASON_APP_TIMER = "APP_TIMER"
         const val REASON_VISION_AI = "VISION_AI"
         const val REASON_WORD_SHIELD = "WORD_SHIELD"
+        const val REASON_HIDDEN_BROWSER_SHIELD = "HIDDEN_BROWSER_SHIELD"
         const val REASON_CUSTOM_SHIELD = "CUSTOM_SHIELD"
         const val REASON_RECENTS_LOCK_GUARD = "RECENTS_LOCK_GUARD"
         const val REASON_GUARDIAN = "GUARDIAN"
@@ -232,6 +234,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
                 reasons.contains(AccessibilityRequirementReason.APP_TIMER) -> REASON_APP_TIMER
                 reasons.contains(AccessibilityRequirementReason.VISION_AI) -> REASON_VISION_AI
                 reasons.contains(AccessibilityRequirementReason.WORD_SHIELD) -> REASON_WORD_SHIELD
+                reasons.contains(AccessibilityRequirementReason.HIDDEN_BROWSER_SHIELD) -> REASON_HIDDEN_BROWSER_SHIELD
                 reasons.contains(AccessibilityRequirementReason.CUSTOM_SHIELD) -> REASON_CUSTOM_SHIELD
                 reasons.contains(AccessibilityRequirementReason.RECENTS_LOCK_GUARD) -> REASON_RECENTS_LOCK_GUARD
                 else -> REASON_GENERAL

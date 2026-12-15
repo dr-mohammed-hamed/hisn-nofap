@@ -47,6 +47,7 @@ object BlackBoxRecorder {
     const val TAG_NETWORK = "NETWORK"
     const val TAG_PAGE_SHIELD = "PAGE_SHIELD"
     const val TAG_WORD_SHIELD = "WORD_SHIELD"
+    const val TAG_HIDDEN_BROWSER = "HIDDEN_BROWSER_SHIELD"
     const val TAG_OTA = "OTA"
     const val TAG_OTA_WORKER_LEGACY = "OTA_WORKER"
     const val TAG_VISION_AI = "VISION_AI"
@@ -290,6 +291,20 @@ object BlackBoxRecorder {
         error: String? = null
     ) {
         record(context, TAG_WORD_SHIELD, action, isSuccess, executionTimeMs, error, details)
+    }
+
+    /**
+     * Records a Hidden Browser Shield lifecycle or reaction event.
+     */
+    fun recordHiddenBrowser(
+        context: Context,
+        action: String,
+        isSuccess: Boolean = true,
+        executionTimeMs: Long = 0L,
+        details: String? = null,
+        error: String? = null
+    ) {
+        record(context, TAG_HIDDEN_BROWSER, action, isSuccess, executionTimeMs, error, details)
     }
 
     fun recordA11y(

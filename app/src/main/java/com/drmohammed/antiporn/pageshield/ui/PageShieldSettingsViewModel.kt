@@ -12,6 +12,8 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.fortress.model.FortressProfile
+import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
 import com.drmohammed.antiporn.pageshield.engine.PageShieldAccessibilityHook
 import com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy
 import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
@@ -55,7 +57,8 @@ data class PageShieldSettingsUiState(
     val canWriteSecureSettings: Boolean = false,
     val wardHasAccessibilityService: Boolean? = null,
     val wardCanWriteSecureSettings: Boolean? = null,
-    val lastReconcileResult: AccessibilityReconcileResult? = null
+    val lastReconcileResult: AccessibilityReconcileResult? = null,
+    val hiddenBrowserConfig: HiddenBrowserShieldConfig = HiddenBrowserShieldConfig()
 )
 
 class PageShieldSettingsViewModel(
@@ -113,13 +116,33 @@ class PageShieldSettingsViewModel(
                 wardId = wardId,
                 expandedPackages = allPackages,
                 wardHasAccessibilityService = policy.wardHasAccessibilityService,
-                wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings
+                wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings,
+                hiddenBrowserConfig = policy.hiddenBrowserShieldConfig.normalized()
             )
         }
 
         if (!isRemote) {
             refreshEngineStatus()
+            viewModelScope.launch {
+                policyRepository.currentPolicyFlow.collect { latest ->
+                    _uiState.update {
+                        it.copy(hiddenBrowserConfig = latest.hiddenBrowserShieldConfig.normalized())
+                    }
+                }
+            }
         }
+    }
+
+    fun getPolicyForRemoteHandoff(): DevicePolicyBundle? = initialPolicy
+
+    fun syncRemoteHiddenBrowserPolicy(updatedPolicy: DevicePolicyBundle) {
+        val normalizedHb = updatedPolicy.hiddenBrowserShieldConfig.normalized()
+        initialPolicy = (initialPolicy ?: updatedPolicy).copy(
+            hiddenBrowserShieldConfig = normalizedHb,
+            version = updatedPolicy.version,
+            updatedAt = updatedPolicy.updatedAt
+        )
+        _uiState.update { it.copy(hiddenBrowserConfig = normalizedHb) }
     }
 
     fun refreshEngineStatus() {
