@@ -700,6 +700,21 @@ class RecentsLockGuardMatcherTest {
     }
 
     @Test
+    fun isRecentsOrPopupContext_returnsTrueForRealmeRecentsOverviewViewIdsOnMenuButtonClick() {
+        assertTrue(
+            RecentsLockGuardMatcher.isRecentsOrPopupContext(
+                packageName = "com.oppo.launcher",
+                className = "android.widget.ImageButton",
+                nodes = listOf(
+                    GuardNodeSnapshot(viewIdResourceName = "com.oppo.launcher:id/overview_panel"),
+                    GuardNodeSnapshot(viewIdResourceName = "com.oppo.launcher:id/menu_button", contentDescription = "المزيد"),
+                    GuardNodeSnapshot(text = "حصن", viewIdResourceName = "com.oppo.launcher:id/title_view")
+                )
+            )
+        )
+    }
+
+    @Test
     fun blocksStrictLockManagerInAndroidSettings() {
         val result = RecentsLockGuardMatcher.evaluate(
             packageName = "com.android.settings",

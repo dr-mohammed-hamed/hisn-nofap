@@ -53,7 +53,8 @@ class RecentsLockGuardModuleTest {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
         val expected = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_VIEW_CLICKED or
-            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED or
+            AccessibilityEvent.TYPE_VIEW_SCROLLED
 
         val miuiEvents = module.requiredEventTypes("com.miui.securitycenter")
         assertEquals(expected, miuiEvents)
@@ -69,7 +70,8 @@ class RecentsLockGuardModuleTest {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
         val expected = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_VIEW_CLICKED or
-            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED or
+            AccessibilityEvent.TYPE_VIEW_SCROLLED
 
         assertEquals(expected, module.requiredEventTypes("com.android.launcher"))
         assertEquals(expected, module.requiredEventTypes("com.oplus.launcher"))
@@ -111,7 +113,8 @@ class RecentsLockGuardModuleTest {
         module.setCachedLauncherForTesting("com.custom.launcher")
         val expected = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
             AccessibilityEvent.TYPE_VIEW_CLICKED or
-            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED or
+            AccessibilityEvent.TYPE_VIEW_SCROLLED
         assertEquals(expected, module.requiredEventTypes("com.custom.launcher"))
 
         module.onServiceDisconnected()
@@ -126,7 +129,7 @@ class RecentsLockGuardModuleTest {
         module.setLastHisnAnchorElapsedForTesting(nowMs)
         assertTrue(module.hasRecentHisnAnchor())
 
-        module.setLastHisnAnchorElapsedForTesting(nowMs - 3_000L)
+        module.setLastHisnAnchorElapsedForTesting(nowMs - 11 * 60_000L)
         assertFalse(module.hasRecentHisnAnchor())
     }
 

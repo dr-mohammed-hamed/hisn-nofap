@@ -30,6 +30,9 @@ class RecentsLockGuardScannerTest {
 
         val carryoverHint = windowHint.copy(isClickCarryover = true)
         assertTrue(carryoverHint.isClickEvent)
+
+        val followUpHint = clickHint.copy(isFollowUpScan = true)
+        assertFalse(followUpHint.isClickEvent)
     }
 
     @Test

@@ -315,6 +315,10 @@ object RecentsLockGuardMatcher {
         "recents", "overview", "task", "popup", "menu", "dialog", "bottomsheet"
     )
 
+    private val RECENTS_CONTEXT_VIEW_ID_MARKERS = listOf(
+        "overview_panel", "recents_view", "clear_all", "btn_clear", "task_view", "menu_button", "snapshot"
+    )
+
     fun isRecentsOrPopupContext(
         packageName: String,
         className: String,
@@ -323,6 +327,12 @@ object RecentsLockGuardMatcher {
         if (packageName == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE) return true
         val lowerClass = className.lowercase(Locale.ROOT)
         if (RECENTS_CONTEXT_CLASS_MARKERS.any { lowerClass.contains(it) }) return true
+        for (node in nodes) {
+            val viewId = node.viewIdResourceName.lowercase(Locale.ROOT)
+            if (viewId.isNotBlank() && RECENTS_CONTEXT_VIEW_ID_MARKERS.any { viewId.contains(it) }) {
+                return true
+            }
+        }
         return hasUnlockOrMenuSignal(nodes)
     }
 

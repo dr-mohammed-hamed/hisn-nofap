@@ -96,7 +96,8 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         return if (isMonitoredPackage(foregroundPackage)) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
                 AccessibilityEvent.TYPE_VIEW_CLICKED or
-                AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
+                AccessibilityEvent.TYPE_VIEW_LONG_CLICKED or
+                AccessibilityEvent.TYPE_VIEW_SCROLLED
         } else 0
     }
 
@@ -192,6 +193,21 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
             return ModuleDispatchResult.IGNORED
         }
         val now = monotonicNowMs()
+        if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            if (!isLauncherOrSysUi) return ModuleDispatchResult.IGNORED
+            if (lastClickElapsedMs > 0L && (now - lastClickElapsedMs) in 0L..CLICK_CARRYOVER_MS) {
+                return ModuleDispatchResult.OBSERVED
+            }
+            val scrollHint = ScanEventHint(
+                packageName = pkg,
+                className = if (event != null) safeEventClassName(event) else fallbackClassName.orEmpty(),
+                eventType = eventType,
+                safeText = "",
+                contentDesc = ""
+            )
+            scheduleWorkerScan(service, scrollHint, SCROLL_SETTLE_DEBOUNCE_MS)
+            return ModuleDispatchResult.OBSERVED
+        }
         val clickedSnapshot = RecentsLockGuardScanner.extractClickedNodeSnapshot(event)
         val isRawClick = eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
             eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
@@ -211,7 +227,8 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
             safeText = if (event != null) AccessibilityTreeWalker.extractSafeEventText(event) else "",
             contentDesc = if (event != null) safeEventContentDescription(event) else "",
             clickedNodeSnapshot = effectiveClickedSnapshot,
-            isClickCarryover = carryClick
+            isClickCarryover = carryClick,
+            remainingFollowUpDelaysMs = if (isRawClick && isLauncherOrSysUi) POST_CLICK_FOLLOW_UP_DELAYS_MS else emptyList()
         )
         scheduleWorkerScan(service, hint, 0L)
         return ModuleDispatchResult.OBSERVED
@@ -273,10 +290,19 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         } else {
             collection.snapshots
         }
-        if (RecentsLockGuardMatcher.isRecentsOrPopupContext(hint.packageName, hint.className, anchorCandidates) &&
+        val inRecentsOrPopupContext = RecentsLockGuardMatcher.isRecentsOrPopupContext(
+            hint.packageName, hint.className, anchorCandidates
+        )
+        val hasCenteredHisnAnchor = inRecentsOrPopupContext &&
             RecentsLockGuardMatcher.containsHisnAnchor(anchorCandidates, screenWidthPx)
-        ) {
+        if (hasCenteredHisnAnchor) {
             lastHisnAnchorElapsedMs = scanStartMs
+        } else if ((!inRecentsOrPopupContext && hint.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) ||
+            (inRecentsOrPopupContext &&
+                !hint.isFollowUpScan &&
+                !RecentsLockGuardMatcher.hasUnlockOrMenuSignal(anchorCandidates))
+        ) {
+            lastHisnAnchorElapsedMs = 0L
         }
         val isLauncher = isCachedLauncherValid(hint.packageName) || isDefaultLauncherSafely(appCtx, hint.packageName)
         val isLauncherOrSysUi = RecentsLockGuardPackages.isLauncherOrRecentsPackage(hint.packageName, isLauncher)
@@ -291,7 +317,27 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
             isClickEvent = hint.isClickEvent
         )
         val inCooldown = lastReactionElapsedMs > 0L && (scanStartMs - lastReactionElapsedMs) in 0L until REACTION_COOLDOWN_MS
-        if (!result.shouldBlock || inCooldown) return
+        if (!result.shouldBlock || inCooldown) {
+            if (!result.shouldBlock && !inCooldown) {
+                val nextDelayMs = hint.remainingFollowUpDelaysMs.firstOrNull()
+                if (nextDelayMs != null &&
+                    isLauncherOrSysUi &&
+                    hasRecentHisnAnchor() &&
+                    scanGeneration.get() == expectedGen
+                ) {
+                    val followUpHint = hint.copy(
+                        safeText = "",
+                        contentDesc = "",
+                        clickedNodeSnapshot = null,
+                        isClickCarryover = false,
+                        isFollowUpScan = true,
+                        remainingFollowUpDelaysMs = hint.remainingFollowUpDelaysMs.drop(1)
+                    )
+                    scheduleWorkerScan(activeService, followUpHint, nextDelayMs)
+                }
+            }
+            return
+        }
 
         val latestFgPkg = HisnAccessibilityService.instance?.currentForegroundPackage
         if (scanGeneration.get() != expectedGen || !isEnabled || ProtectionTransitionGuard.isTeardownInProgress ||
@@ -480,9 +526,11 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         const val MODULE_ID = "recents_lock_guard"
         const val PRIORITY = 15
         private const val REACTION_COOLDOWN_MS = 800L
-        private const val HISN_ANCHOR_TTL_MS = 2_500L
+        private const val HISN_ANCHOR_TTL_MS = 10 * 60_000L
         private const val CLICK_CARRYOVER_MS = 350L
+        private const val SCROLL_SETTLE_DEBOUNCE_MS = 200L
         private const val LAUNCHER_CACHE_TTL_MS = 5 * 60_000L
+        private val POST_CLICK_FOLLOW_UP_DELAYS_MS = listOf(150L, 170L)
 
         @Volatile private var instance: RecentsLockGuardModule? = null
 

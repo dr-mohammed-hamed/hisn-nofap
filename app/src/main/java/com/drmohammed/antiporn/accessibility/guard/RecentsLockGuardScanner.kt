@@ -13,12 +13,16 @@ internal data class ScanEventHint(
     val safeText: String,
     val contentDesc: String,
     val clickedNodeSnapshot: GuardNodeSnapshot? = null,
-    val isClickCarryover: Boolean = false
+    val isClickCarryover: Boolean = false,
+    val isFollowUpScan: Boolean = false,
+    val remainingFollowUpDelaysMs: List<Long> = emptyList()
 ) {
     val isClickEvent: Boolean
-        get() = isClickCarryover ||
-            eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
-            eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
+        get() = !isFollowUpScan && (
+            isClickCarryover ||
+                eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+                eventType == AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
+            )
 }
 
 internal data class ScanSnapshotResult(
