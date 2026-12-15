@@ -14,7 +14,11 @@ package com.drmohammed.antiporn.wordshield.engine
 data class NormalizedWordInput(
     val normalizedText: String,
     val collapsedText: String,
-    val standaloneCollapsedTokens: Set<String>
+    val standaloneCollapsedTokens: Set<String>,
+    val deduplicatedCollapsedText: String = "",
+    val deobfuscatedStandaloneTokens: Set<String> = emptySet(),
+    val maxTwoDecodedCollapsedText: String = "",
+    val decodedNormalizedText: String = ""
 )
 
 /**
@@ -27,6 +31,8 @@ data class NormalizedWordInput(
  * - Lowercases Latin characters and collapses whitespace.
  */
 object WordTextNormalizer {
+
+    internal const val MAX_INPUT_SCAN_CHARS = 4_096
 
     /**
      * Normalizes a single configured blocked word/phrase into its boundary-preserving form
@@ -45,25 +51,51 @@ object WordTextNormalizer {
     }
 
     /**
+     * Normalizes a single configured blocked word/phrase into its boundary-preserving form,
+     * its collapsed form, and its run-length-collapsed form.
+     */
+    fun normalizePatternWithDedup(rawPattern: String): Triple<String, String, String> {
+        val (norm, collapsed) = normalizePattern(rawPattern)
+        return Triple(norm, collapsed, collapseRepeatedChars(collapsed))
+    }
+
+    /**
      * Normalizes raw input text into [NormalizedWordInput] in a single fast pass.
      */
     fun normalizeInput(rawInput: String): NormalizedWordInput {
         if (rawInput.isBlank()) {
             return NormalizedWordInput("", "", emptySet())
         }
+        val boundedInput = if (rawInput.length > MAX_INPUT_SCAN_CHARS) {
+            var end = MAX_INPUT_SCAN_CHARS
+            if (Character.isHighSurrogate(rawInput[end - 1])) end--
+            rawInput.substring(0, end)
+        } else {
+            rawInput
+        }
 
-        val normBuilder = StringBuilder(rawInput.length)
-        val collapsedBuilder = StringBuilder(rawInput.length)
+        val normBuilder = StringBuilder(boundedInput.length)
+        val decodedNormBuilder = StringBuilder(boundedInput.length)
+        val collapsedBuilder = StringBuilder(boundedInput.length)
+        val decodedCollapsedBuilder = StringBuilder(boundedInput.length)
         val standaloneTokens = HashSet<String>()
 
         val currentChunk = StringBuilder()
+        val currentSepSegment = StringBuilder()
         val singleCharRun = StringBuilder()
         var lastNormWasSpace = true
+
+        fun flushSepSegment() {
+            if (currentSepSegment.isEmpty()) return
+            decodedNormBuilder.append(decodeSafeLeetToken(currentSepSegment.toString()))
+            currentSepSegment.setLength(0)
+        }
 
         fun flushChunk() {
             if (currentChunk.isEmpty()) return
             val chunkStr = currentChunk.toString()
             standaloneTokens.add(chunkStr)
+            decodedCollapsedBuilder.append(decodeSafeLeetToken(chunkStr))
             if (chunkStr.length == 1) {
                 singleCharRun.append(chunkStr[0])
             } else {
@@ -75,22 +107,26 @@ object WordTextNormalizer {
             currentChunk.setLength(0)
         }
 
-        for (i in rawInput.indices) {
-            val ch = rawInput[i]
+        for (i in boundedInput.indices) {
+            val ch = boundedInput[i]
             if (isIgnorableChar(ch)) {
                 continue
             }
-            if (ch.isWhitespace()) {
+            if (isWordWhitespace(ch)) {
+                flushSepSegment()
                 flushChunk()
                 if (!lastNormWasSpace) {
                     normBuilder.append(' ')
+                    decodedNormBuilder.append(' ')
                     lastNormWasSpace = true
                 }
                 continue
             }
             if (isObfuscationSeparator(ch)) {
+                flushSepSegment()
                 if (!lastNormWasSpace) {
                     normBuilder.append(' ')
+                    decodedNormBuilder.append(' ')
                     lastNormWasSpace = true
                 }
                 continue
@@ -100,9 +136,11 @@ object WordTextNormalizer {
             normBuilder.append(normalizedChar)
             collapsedBuilder.append(normalizedChar)
             currentChunk.append(normalizedChar)
+            currentSepSegment.append(normalizedChar)
             lastNormWasSpace = false
         }
 
+        flushSepSegment()
         flushChunk()
         if (singleCharRun.length >= 2) {
             standaloneTokens.add(singleCharRun.toString())
@@ -111,11 +149,27 @@ object WordTextNormalizer {
         if (normBuilder.isNotEmpty() && normBuilder[normBuilder.length - 1] == ' ') {
             normBuilder.setLength(normBuilder.length - 1)
         }
+        if (decodedNormBuilder.isNotEmpty() && decodedNormBuilder[decodedNormBuilder.length - 1] == ' ') {
+            decodedNormBuilder.setLength(decodedNormBuilder.length - 1)
+        }
 
+        val deobfuscatedTokens = HashSet<String>(standaloneTokens.size * 2)
+        for (token in standaloneTokens) {
+            val decoded = decodeSafeLeetToken(token)
+            deobfuscatedTokens.add(decoded)
+            deobfuscatedTokens.add(collapseRepeatedChars(decoded))
+            deobfuscatedTokens.add(collapseToMaxTwo(decoded))
+        }
+
+        val decodedCollapsed = decodedCollapsedBuilder.toString()
         return NormalizedWordInput(
             normalizedText = normBuilder.toString(),
             collapsedText = collapsedBuilder.toString(),
-            standaloneCollapsedTokens = standaloneTokens
+            standaloneCollapsedTokens = standaloneTokens,
+            deduplicatedCollapsedText = collapseRepeatedChars(decodedCollapsed),
+            deobfuscatedStandaloneTokens = deobfuscatedTokens,
+            maxTwoDecodedCollapsedText = collapseToMaxTwo(decodedCollapsed),
+            decodedNormalizedText = decodedNormBuilder.toString()
         )
     }
 
@@ -125,7 +179,7 @@ object WordTextNormalizer {
         for (i in raw.indices) {
             val ch = raw[i]
             if (isIgnorableChar(ch)) continue
-            if (ch.isWhitespace() || isObfuscationSeparator(ch)) {
+            if (isWordWhitespace(ch) || isObfuscationSeparator(ch)) {
                 if (!lastWasSpace) {
                     sb.append(' ')
                     lastWasSpace = true
@@ -147,14 +201,24 @@ object WordTextNormalizer {
             code == 0x0670 || // Arabic Superscript Alef
             code in 0x06D6..0x06ED || // Arabic Quranic annotation signs
             code == 0x0640 || // Arabic Tatweel
+            code == 0x061C || // Arabic Letter Mark
+            code == 0x034F || // Combining Grapheme Joiner
             code in 0x200B..0x200F || // Zero-width space, ZWNJ, ZWJ, LRM, RLM
+            code in 0x202A..0x202E || // Directional embedding/override controls
+            code in 0x2066..0x2069 || // Directional isolate controls
             code == 0xFEFF || // BOM / ZWNBSP
             code == 0x2060 // Word Joiner
     }
 
+    internal fun isWordWhitespace(ch: Char): Boolean =
+        ch.isWhitespace() || ch == '\u00A0' || ch == '\u2007' || ch == '\u202F'
+
     internal fun isObfuscationSeparator(ch: Char): Boolean {
+        if (Character.isSurrogate(ch)) return true
+        val type = Character.getType(ch)
+        if (type == Character.OTHER_SYMBOL.toInt() || type == Character.MODIFIER_SYMBOL.toInt()) return true
         return when (ch) {
-            '.', '-', '_', '*', '/', ',', ':', ';', '!', '?', '(', ')', '[', ']', '"', '\'', '،', '؛', '؟' -> true
+            '.', '-', '_', '*', '/', ',', ':', ';', '!', '?', '(', ')', '[', ']', '"', '\'', '،', '؛', '؟', '~', '#', '+', '=', '&' -> true
             else -> false
         }
     }
@@ -165,6 +229,57 @@ object WordTextNormalizer {
             '\u0629' -> '\u0647' // ة -> ه
             '\u0649' -> '\u064A' // ى -> ي
             else -> ch.lowercaseChar()
+        }
+    }
+
+    internal fun decodeSafeLeetToken(token: String): String {
+        if (token.isEmpty() || !token.any { it.isLetter() }) return token
+        return buildString(token.length) {
+            for (i in token.indices) {
+                append(
+                    when (val ch = token[i]) {
+                        '0' -> 'o'
+                        '3' -> 'e'
+                        '4', '@' -> 'a'
+                        '5', '$' -> 's'
+                        '7' -> 't'
+                        '1' -> 'i'
+                        else -> ch
+                    }
+                )
+            }
+        }
+    }
+
+    internal fun collapseRepeatedChars(text: String): String {
+        if (text.length <= 1) return text
+        return buildString(text.length) {
+            var prev = '\u0000'
+            for (i in text.indices) {
+                val ch = text[i]
+                if (i == 0 || ch != prev) {
+                    append(ch)
+                    prev = ch
+                }
+            }
+        }
+    }
+
+    internal fun collapseToMaxTwo(text: String): String {
+        if (text.length <= 2) return text
+        return buildString(text.length) {
+            var prev = '\u0000'
+            var runLen = 0
+            for (i in text.indices) {
+                val ch = text[i]
+                if (i > 0 && ch == prev) {
+                    runLen++
+                } else {
+                    prev = ch
+                    runLen = 1
+                }
+                if (runLen <= 2) append(ch)
+            }
         }
     }
 }

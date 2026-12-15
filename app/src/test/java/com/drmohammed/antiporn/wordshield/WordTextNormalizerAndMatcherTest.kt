@@ -90,4 +90,100 @@ class WordTextNormalizerAndMatcherTest {
         assertTrue("Build took too long: ${buildElapsedMs}ms", buildElapsedMs < 2_000L)
         assertTrue("1000 queries took too long: ${queryElapsedMs}ms", queryElapsedMs < 1_000L)
     }
+
+    @Test
+    fun elongationObfuscation_catchesArabicAndLatinRepeatedChars() {
+        val matcher = WordAhoCorasickMatcher(listOf("facebook", "porn", "xnxx", "سكس"))
+
+        assertTrue(matcher.containsBlockedWord("facebooooook"))
+        assertTrue(matcher.containsBlockedWord("pooooorn"))
+        assertTrue(matcher.containsBlockedWord("xnxxxx"))
+        assertTrue(matcher.containsBlockedWord("سكسسسس"))
+        assertFalse(matcher.containsBlockedWord("xnx"))
+        assertFalse(matcher.containsBlockedWord("كسكس مغربي"))
+
+        val input = WordTextNormalizer.normalizeInput("f4ceb0000k 1000")
+        assertEquals("f4ceb0000k1000", input.collapsedText)
+        assertEquals("facebok10", input.deduplicatedCollapsedText)
+        assertEquals("facebook100", input.maxTwoDecodedCollapsedText)
+        assertTrue("facebook" in input.deobfuscatedStandaloneTokens)
+        assertTrue("1000" in input.deobfuscatedStandaloneTokens)
+        assertFalse("iooo" in input.deobfuscatedStandaloneTokens)
+    }
+
+    @Test
+    fun dedupAndUnicodeHardening_preventsBenignFalsePositivesAndEmojiBidiNbspBypasses() {
+        val matcher = WordAhoCorasickMatcher(listOf("nigger", "sex", "facebook", "سكس"))
+
+        // Double-letter root collapse must not match benign words
+        assertFalse(matcher.containsBlockedWord("Nigeria"))
+        assertFalse(matcher.containsBlockedWord("Nigerian history"))
+        assertTrue(matcher.containsBlockedWord("niggggger"))
+        assertTrue(matcher.containsBlockedWord("visitfacebooooook"))
+
+        // Emoji / surrogate, NBSP, and bidi directional isolate/override bypasses must be caught
+        assertTrue(matcher.containsBlockedWord("🔥sex🔥"))
+        assertTrue(matcher.containsBlockedWord("hello\u00A0sex\u00A0world"))
+        assertTrue(matcher.containsBlockedWord("f\u2066ace\u202Ebook"))
+        assertTrue(matcher.containsBlockedWord("س\u2066ك\u202Eس"))
+    }
+
+    @Test
+    fun leetspeakObfuscation_catchesMixedTokensWithoutTriggeringOnPureNumbers() {
+        val matcher = WordAhoCorasickMatcher(listOf("facebook", "porn", "sex", "east", "io"))
+
+        assertTrue(matcher.containsBlockedWord("f4ceb00k"))
+        assertTrue(matcher.containsBlockedWord("p0rn"))
+        assertTrue(matcher.containsBlockedWord("s3x"))
+        assertTrue(matcher.containsBlockedWord("f@cebook"))
+
+        assertFalse(matcher.containsBlockedWord("1000"))
+        assertFalse(matcher.containsBlockedWord("3457"))
+        assertFalse(matcher.containsBlockedWord("essex"))
+        assertFalse(matcher.containsBlockedWord("sussex"))
+    }
+
+    @Test
+    fun largeWordList_remainsFastWithDeobfuscationEnabled() {
+        val words = (1..5_000).map { "blockedword$it" }
+        val startBuildMs = System.currentTimeMillis()
+        val matcher = WordAhoCorasickMatcher(words)
+        val buildElapsedMs = System.currentTimeMillis() - startBuildMs
+
+        val startQueryMs = System.currentTimeMillis()
+        repeat(1_000) { idx ->
+            assertFalse(matcher.containsBlockedWord("completely benign sentence number $idx with 2026"))
+        }
+        assertTrue(matcher.containsBlockedWord("typing blockedword4999 in browser"))
+        assertTrue(matcher.containsBlockedWord("typing bl0ck3dwoooord2888 in browser"))
+        val queryElapsedMs = System.currentTimeMillis() - startQueryMs
+
+        assertTrue("Build took too long: ${buildElapsedMs}ms", buildElapsedMs < 2_000L)
+        assertTrue("1000 queries took too long: ${queryElapsedMs}ms", queryElapsedMs < 1_000L)
+    }
+
+    @Test
+    fun leetspeakWithSeparatorsSpacesNbspAndIgnorableControls_isCaughtSafely() {
+        val matcher = WordAhoCorasickMatcher(listOf("porn", "sex", "pornhub", "xvideos", "سكس"))
+
+        // Short tokens with Leet + separator / NBSP
+        assertTrue(matcher.containsBlockedWord("p0rn.com"))
+        assertTrue(matcher.containsBlockedWord("s3x-video"))
+        assertTrue(matcher.containsBlockedWord("hello\u00A0s3x\u00A0world"))
+        assertTrue(matcher.containsBlockedWord("hello\u00A0p0rn\u00A0world"))
+        assertFalse(matcher.containsBlockedWord("hello\u00A01000"))
+
+        // Space-separated Leet on non-dedup long words
+        assertTrue(matcher.containsBlockedWord("p 0 r n h u b"))
+        assertTrue(matcher.containsBlockedWord("visit x v 1 d e 0 s"))
+
+        // Arabic Letter Mark (U+061C) and Combining Grapheme Joiner (U+034F)
+        assertTrue(matcher.containsBlockedWord("س\u061Cك\u034Fس"))
+
+        // Surrogate-safe truncation at MAX_INPUT_SCAN_CHARS
+        val prefix = "a".repeat(WordTextNormalizer.MAX_INPUT_SCAN_CHARS - 1)
+        val inputWithSplitEmoji = "$prefix🔥"
+        val normalized = WordTextNormalizer.normalizeInput(inputWithSplitEmoji)
+        assertEquals(prefix, normalized.collapsedText)
+    }
 }

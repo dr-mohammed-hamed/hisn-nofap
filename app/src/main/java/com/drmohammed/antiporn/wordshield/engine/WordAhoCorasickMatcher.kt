@@ -18,11 +18,13 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
 
     private val nodes: List<TrieNode>
     private val shortTokens: Set<String>
+    private val dedupBoundaryTokens: Set<String>
     val isEmpty: Boolean
 
     init {
         val buildNodes = ArrayList<TrieNode>().apply { add(TrieNode()) }
         val shortSet = HashSet<String>()
+        val dedupSet = HashSet<String>()
         var hasAnyPattern = false
 
         fun insertPattern(pattern: String, isShort: Boolean) {
@@ -56,7 +58,7 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
 
         for (raw in rawBlockedWords) {
             if (raw.isBlank()) continue
-            val (norm, collapsed) = WordTextNormalizer.normalizePattern(raw)
+            val (norm, collapsed, dedupCollapsed) = WordTextNormalizer.normalizePatternWithDedup(raw)
             if (collapsed.isEmpty()) continue
             val isShort = collapsed.length <= SHORT_TOKEN_MAX_LENGTH
             if (isShort) {
@@ -66,6 +68,10 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
                 insertPattern(norm, isShort = false)
                 if (collapsed != norm) {
                     insertPattern(collapsed, isShort = false)
+                }
+                dedupSet.add(collapsed)
+                if (dedupCollapsed.length > SHORT_TOKEN_MAX_LENGTH && dedupCollapsed != collapsed) {
+                    dedupSet.add(dedupCollapsed)
                 }
             }
         }
@@ -114,6 +120,7 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
 
         nodes = buildNodes
         shortTokens = shortSet
+        dedupBoundaryTokens = dedupSet
         isEmpty = !hasAnyPattern
     }
 
@@ -132,6 +139,14 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
             return true
         }
 
+        // 1b. Check Leet-decoded boundary-preserving text (catches "p0rn.com", "s3x-video", "hello\u00A0s3x\u00A0world")
+        if (input.decodedNormalizedText.isNotEmpty() &&
+            input.decodedNormalizedText != input.normalizedText &&
+            scanText(input.decodedNormalizedText, allowShortBoundaryMatches = true)
+        ) {
+            return true
+        }
+
         // 2. Check standalone obfuscated chunks/single-char runs for short tokens (e.g., "s.e.x", "s e x")
         if (shortTokens.isNotEmpty()) {
             for (token in input.standaloneCollapsedTokens) {
@@ -144,6 +159,23 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
         // 3. Check collapsed text for longer obfuscated tokens/phrases (length >= 5)
         if (input.collapsedText != input.normalizedText &&
             scanText(input.collapsedText, allowShortBoundaryMatches = false)
+        ) {
+            return true
+        }
+
+        // 4. Check deobfuscated standalone tokens for short tokens and run-length-collapsed long tokens
+        if (shortTokens.isNotEmpty() || dedupBoundaryTokens.isNotEmpty()) {
+            for (token in input.deobfuscatedStandaloneTokens) {
+                if (token in shortTokens || token in dedupBoundaryTokens) {
+                    return true
+                }
+            }
+        }
+
+        // 5. Check max-2 run-length-collapsed Leet-decoded text for long patterns without collapsing internal double letters
+        if (input.maxTwoDecodedCollapsedText.isNotEmpty() &&
+            input.maxTwoDecodedCollapsedText != input.collapsedText &&
+            scanText(input.maxTwoDecodedCollapsedText, allowShortBoundaryMatches = false)
         ) {
             return true
         }

@@ -17,40 +17,57 @@ import com.drmohammed.antiporn.accessibility.util.AccessibilityThrottle
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
+import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Accessibility module for Word Shield (`priority = 20`).
- * Monitors typed text across browsers and apps locally in O(n) time with zero text logging.
+ * Monitors typed text, clicked suggestions/results, and semantic search bars in O(n) time
+ * with zero text logging.
  */
 class WordShieldAccessibilityModule internal constructor(
     private val activeServiceProvider: () -> AccessibilityService? = { HisnAccessibilityService.instance },
     private val refreshCapabilitiesCallback: ((AccessibilityService) -> Unit)? = null,
     private val clockMs: () -> Long = { defaultElapsedRealtime() },
-    private val eventPackageNameProvider: (AccessibilityEvent) -> String? = { it.packageName?.toString() },
-    private val eventWindowIdProvider: (AccessibilityEvent) -> Int = { it.windowId },
-    private val eventTypeProvider: (AccessibilityEvent) -> Int = { it.eventType },
-    private val isPasswordEventProvider: (AccessibilityEvent) -> Boolean = { it.isPassword },
+    private val eventPackageNameProvider: (AccessibilityEvent) -> String? = {
+        try { it.packageName?.toString() } catch (e: Exception) { Timber.tag(TAG).d(e, "Failed reading event.packageName"); null }
+    },
+    private val eventWindowIdProvider: (AccessibilityEvent) -> Int = {
+        try { it.windowId } catch (e: Exception) { Timber.tag(TAG).d(e, "Failed reading event.windowId"); -1 }
+    },
+    private val eventTypeProvider: (AccessibilityEvent) -> Int = {
+        try { it.eventType } catch (e: Exception) { Timber.tag(TAG).d(e, "Failed reading event.eventType"); 0 }
+    },
+    private val eventRemovedCountProvider: (AccessibilityEvent) -> Int = {
+        try { it.removedCount } catch (e: Exception) { Timber.tag(TAG).d(e, "Failed reading event.removedCount"); 0 }
+    },
+    private val eventAddedCountProvider: (AccessibilityEvent) -> Int = {
+        try { it.addedCount } catch (e: Exception) { Timber.tag(TAG).d(e, "Failed reading event.addedCount"); 0 }
+    },
+    private val isPasswordEventProvider: (AccessibilityEvent) -> Boolean = {
+        try { it.isPassword } catch (e: Exception) { Timber.tag(TAG).d(e, "Failed reading event.isPassword"); true }
+    },
     private val ownPackageProvider: (AccessibilityService) -> String = { it.applicationContext?.packageName ?: HISN_PACKAGE },
     private val selfSuppressionChecker: (String, Int) -> Boolean = { pkg, winId ->
         AccessibilityInputHelper.shouldSuppressSelfTriggeredEvent(pkg, winId)
     },
-    private val editableFocusChecker: (AccessibilityService) -> Boolean = {
-        AccessibilityInputHelper.hasEditableFocusedInput(it)
+    private val editableFocusChecker: (AccessibilityService, String) -> Boolean = { svc, pkg ->
+        AccessibilityInputHelper.hasEditableFocusedInput(svc, pkg)
     },
-    private val inputTextExtractor: (AccessibilityService, AccessibilityEvent?) -> String? = { service, event ->
-        AccessibilityInputHelper.extractInputText(service, event)
+    private val imeVisibleChecker: (AccessibilityService) -> Boolean = { AccessibilityInputHelper.isImeWindowVisible(it) },
+    private val inputTextExtractor: (AccessibilityService, AccessibilityEvent?, String) -> String? = { svc, ev, pkg ->
+        AccessibilityInputHelper.extractInputText(svc, ev, pkg)
     },
-    private val reactionExecutor: (AccessibilityService, AccessibilityEvent?, String, WordShieldConfig, DevicePolicyBundle) -> Unit = { service, event, pkg, config, policy ->
-        WordShieldReactionExecutor.executeReaction(service, event, pkg, config, policy)
+    private val clickExtractor: (AccessibilityEvent) -> WordShieldClickExtractor.ClickExtractionResult = {
+        WordShieldClickExtractor.extract(it)
     },
-    private val deepBrowserChecker: (Context?, String?) -> Boolean = { ctx, pkg ->
-        WordShieldScopeResolver.isDeepBrowserPackage(ctx, pkg)
+    private val reactionExecutor: (AccessibilityService, AccessibilityEvent?, String, WordShieldConfig, DevicePolicyBundle) -> Unit = { svc, ev, pkg, cfg, pol ->
+        WordShieldReactionExecutor.executeReaction(svc, ev, pkg, cfg, pol)
     },
-    private val urlBarExtractor: (AccessibilityService, String) -> String? = { service, pkg ->
-        BrowserUrlBarExtractor.extractUrlBarText(service, pkg)
-    },
+    private val deepBrowserChecker: (Context?, String?) -> Boolean = { ctx, pkg -> WordShieldScopeResolver.isDeepBrowserPackage(ctx, pkg) },
+    private val urlBarExtractor: (AccessibilityService, String) -> String? = { svc, pkg -> BrowserUrlBarExtractor.extractUrlBarText(svc, pkg) },
+    private val semanticQueryExtractor: (AccessibilityService, String) -> String? = { svc, pkg -> SemanticQueryExtractor.extractQueryText(svc, pkg) },
     private val trailingScheduler: ((Long, Runnable) -> Unit)? = null
 ) : HisnAccessibilityModule {
 
@@ -67,22 +84,39 @@ class WordShieldAccessibilityModule internal constructor(
         val matcher: WordAhoCorasickMatcher = WordAhoCorasickMatcher.EMPTY
     )
 
+    private data class NonEditableEraseSignature(
+        val pkg: String,
+        val length: Int,
+        val hash: Int,
+        val recordedAtMs: Long
+    )
+
+    private fun resolveAppContext(service: AccessibilityService): Context =
+        appContextRef ?: service.applicationContext ?: service
+
     @Volatile private var state: ModuleState = ModuleState()
     @Volatile private var appContextRef: Context? = null
     @Volatile private var currentForegroundPackage: String? = null
-    @Volatile private var lastTypedPackage: String? = null
-    @Volatile private var lastTypedText: String = ""
+    @Volatile private var lastNonEditableEraseSignature: NonEditableEraseSignature? = null
 
     private val matcherBuildLock = Any()
-    private val trailingLock = Any()
-    private var pendingTrailingRunnable: Runnable? = null
-    private var pendingTrailingPackage: String? = null
-    private val postWakeLock = Any()
-    private var pendingPostWakeRunnable: Runnable? = null
+    private val sessionLock = Any()
+    private val sessionTracker = WordInputSessionTracker()
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
+    private val trailingSlot by lazy { newDelayedSlot(keepExistingSamePkg = true) }
+    private val postWakeSlot by lazy { newDelayedSlot(keepExistingSamePkg = false) }
+    private val postSubmitSlot by lazy { newDelayedSlot(keepExistingSamePkg = true) }
     private val contentThrottle = AccessibilityThrottle(clockMs)
     private val triggerThrottle = AccessibilityThrottle(clockMs)
     private val urlBarThrottle = AccessibilityThrottle(clockMs)
+
+    private fun newDelayedSlot(keepExistingSamePkg: Boolean) = WordShieldDelayedSlot(
+        keepExistingSamePkg = keepExistingSamePkg,
+        mainHandlerProvider = { mainHandler },
+        customScheduler = trailingScheduler,
+        isStillRelevant = { svc, pkg -> activeServiceProvider() === svc && currentForegroundPackage == pkg },
+        onFire = { svc, pkg -> evaluateCurrentState(svc, null, pkg, allowUrlBar = true) }
+    )
 
     override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int): Boolean =
         policy.wordShieldConfig.isEffectivelyActive()
@@ -90,19 +124,19 @@ class WordShieldAccessibilityModule internal constructor(
     override fun requiredEventTypes(foregroundPackage: String?): Int {
         val ctx = appContextRef ?: activeServiceProvider()?.applicationContext
         if (!WordShieldScopeResolver.isPackageTargeted(ctx, state.config, foregroundPackage)) return 0
-        return AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        return AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED or
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
+            AccessibilityEvent.TYPE_VIEW_CLICKED
     }
 
     override fun requiredFlags(foregroundPackage: String?): Int {
         val ctx = appContextRef ?: activeServiceProvider()?.applicationContext
         if (!WordShieldScopeResolver.isPackageTargeted(ctx, state.config, foregroundPackage)) return 0
+        val base = AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+            AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
         return if (deepBrowserChecker(ctx, foregroundPackage)) {
-            AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
-                AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
-                AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
-        } else {
-            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-        }
+            base or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+        } else base
     }
 
     override fun onPolicyUpdated(policy: DevicePolicyBundle) {
@@ -114,6 +148,13 @@ class WordShieldAccessibilityModule internal constructor(
                 else WordAhoCorasickMatcher(normalizedConfig.blockedWords)
             } else current.matcher
             state = ModuleState(policy = policy, config = normalizedConfig, matcher = nextMatcher)
+        }
+        lastNonEditableEraseSignature = null
+        if (!normalizedConfig.isEffectivelyActive()) {
+            trailingSlot.cancel()
+            postWakeSlot.cancel()
+            postSubmitSlot.cancel()
+            synchronized(sessionLock) { sessionTracker.reset() }
         }
         Timber.tag(TAG).i(
             "WordShield policy updated: enabled=%b, wordCount=%d, reaction=%s",
@@ -129,11 +170,12 @@ class WordShieldAccessibilityModule internal constructor(
     }
 
     override fun onServiceDisconnected() {
-        cancelPendingTrailingCheck()
-        cancelPendingPostWakeScan()
+        trailingSlot.cancel()
+        postWakeSlot.cancel()
+        postSubmitSlot.cancel()
         currentForegroundPackage = null
-        lastTypedPackage = null
-        lastTypedText = ""
+        lastNonEditableEraseSignature = null
+        synchronized(sessionLock) { sessionTracker.reset() }
         contentThrottle.clear()
         triggerThrottle.clear()
         urlBarThrottle.clear()
@@ -146,11 +188,16 @@ class WordShieldAccessibilityModule internal constructor(
         event: AccessibilityEvent?,
         alreadyBlockedByHigherPriority: Boolean
     ): ModuleDispatchResult {
+        if (currentForegroundPackage != packageName) {
+            lastNonEditableEraseSignature = null
+        }
         currentForegroundPackage = packageName
-        cancelPendingTrailingCheck()
-        resetLastTypedIfPackageChanged(packageName)
+        trailingSlot.cancel()
+        postWakeSlot.cancel()
+        postSubmitSlot.cancel()
+        synchronized(sessionLock) { sessionTracker.onPackageChanged(packageName) }
         if (alreadyBlockedByHigherPriority || !state.config.isEffectivelyActive()) return ModuleDispatchResult.IGNORED
-        if (!WordShieldScopeResolver.isPackageTargeted(service.applicationContext, state.config, packageName)) {
+        if (!WordShieldScopeResolver.isPackageTargeted(resolveAppContext(service), state.config, packageName)) {
             return ModuleDispatchResult.IGNORED
         }
         return evaluateCurrentState(service, event, packageName, allowUrlBar = true)
@@ -165,58 +212,111 @@ class WordShieldAccessibilityModule internal constructor(
         if (alreadyBlockedByHigherPriority || !snapshot.config.isEffectivelyActive()) return ModuleDispatchResult.IGNORED
         val eventType = eventTypeProvider(event)
         if (eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED &&
-            eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+            eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            eventType != AccessibilityEvent.TYPE_VIEW_CLICKED
         ) return ModuleDispatchResult.IGNORED
 
         val pkg = eventPackageNameProvider(event)
         if (pkg.isNullOrBlank() || pkg == ownPackageProvider(service) || BankingAppRegistry.isAllowed(pkg) ||
-            !WordShieldScopeResolver.isPackageTargeted(service.applicationContext, snapshot.config, pkg)
+            !WordShieldScopeResolver.isPackageTargeted(resolveAppContext(service), snapshot.config, pkg)
         ) return ModuleDispatchResult.IGNORED
 
+        val prevPkg = currentForegroundPackage
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            prevPkg != null &&
+            prevPkg != pkg &&
+            !editableFocusChecker(service, pkg) &&
+            (editableFocusChecker(service, prevPkg) ||
+                synchronized(sessionLock) { sessionTracker.isInPostSubmitWindow(prevPkg, clockMs()) })
+        ) {
+            return ModuleDispatchResult.IGNORED
+        }
+
+        if (prevPkg != null && prevPkg != pkg) {
+            trailingSlot.cancel()
+            postWakeSlot.cancel()
+            postSubmitSlot.cancel()
+            lastNonEditableEraseSignature = null
+        }
         currentForegroundPackage = pkg
-        resetLastTypedIfPackageChanged(pkg)
+        synchronized(sessionLock) { sessionTracker.onPackageChanged(pkg) }
         if (selfSuppressionChecker(pkg, eventWindowIdProvider(event)) || isPasswordEventProvider(event)) {
             return ModuleDispatchResult.IGNORED
         }
 
+        if (eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            return handleClickEvent(service, event, pkg, snapshot)
+        }
         if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
             if (!contentThrottle.shouldAllow("content:$pkg", CONTENT_THROTTLE_MS)) {
-                scheduleTrailingCheck(service, pkg)
+                trailingSlot.schedule(service, pkg, TRAILING_CHECK_DELAY_MS)
                 return ModuleDispatchResult.IGNORED
             }
-            if (!editableFocusChecker(service)) {
-                return evaluateUnfocusedOrUrlBar(service, event, pkg, snapshot, throttleUrlBar = true)
+            val hasFocus = editableFocusChecker(service, pkg)
+            val isImeVisible = imeVisibleChecker(service)
+            val endedOrPostSubmit = synchronized(sessionLock) {
+                sessionTracker.hasEndedSession(pkg, hasFocus, isImeVisible) ||
+                    (!isImeVisible && sessionTracker.isInPostSubmitWindow(pkg, clockMs()))
             }
+            if (!hasFocus || endedOrPostSubmit) {
+                return evaluateUnfocusedOrPostSubmit(service, event, pkg, snapshot, throttleUrlBar = true)
+            }
+            if (triggerThrottle.isInCooldown("trigger:$pkg", POST_TRIGGER_COOLDOWN_MS)) return ModuleDispatchResult.IGNORED
+            return evaluateFocusedInputText(service, event, pkg, snapshot, hasFocus, isImeVisible)
         }
         if (triggerThrottle.isInCooldown("trigger:$pkg", POST_TRIGGER_COOLDOWN_MS)) return ModuleDispatchResult.IGNORED
-        return evaluateFocusedInputText(service, event, pkg, snapshot)
+        return evaluateFocusedInputText(service, event, pkg, snapshot, editableFocusChecker(service, pkg), imeVisibleChecker(service))
     }
 
-    private fun resetLastTypedIfPackageChanged(pkg: String) {
-        if (lastTypedPackage != null && lastTypedPackage != pkg) {
-            lastTypedPackage = null
-            lastTypedText = ""
+    private fun handleClickEvent(
+        service: AccessibilityService,
+        event: AccessibilityEvent,
+        pkg: String,
+        snapshot: ModuleState
+    ): ModuleDispatchResult {
+        if (triggerThrottle.isInCooldown("trigger:$pkg", POST_TRIGGER_COOLDOWN_MS)) return ModuleDispatchResult.IGNORED
+        val result = clickExtractor(event)
+        if (!result.isEditableTarget && result.extractedText.isNotBlank() &&
+            snapshot.matcher.containsBlockedWord(result.extractedText)
+        ) {
+            completeTrigger(service, event, pkg, snapshot)
+            return ModuleDispatchResult.ACTION_TAKEN
         }
+        return ModuleDispatchResult.OBSERVED
     }
 
     private fun evaluateFocusedInputText(
         service: AccessibilityService,
         event: AccessibilityEvent?,
         pkg: String,
-        snapshot: ModuleState
+        snapshot: ModuleState,
+        hasFocus: Boolean,
+        isImeVisible: Boolean
     ): ModuleDispatchResult {
-        val inputText = inputTextExtractor(service, event)
-        if (inputText.isNullOrBlank()) return ModuleDispatchResult.OBSERVED
-        lastTypedPackage = pkg
-        lastTypedText = inputText
+        val inputText = inputTextExtractor(service, event, pkg)
+        val removed = if (event != null) eventRemovedCountProvider(event) else 0
+        val added = if (event != null) eventAddedCountProvider(event) else 0
+        if (inputText.isNullOrBlank()) {
+            val isTextChangeEvent = event != null && eventTypeProvider(event) == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+            if (isTextChangeEvent || removed > 0) {
+                synchronized(sessionLock) {
+                    if (sessionTracker.currentActivePackage == pkg) {
+                        sessionTracker.onInputObserved(pkg, "", removed, added, hasFocus, isImeVisible)
+                    }
+                }
+            }
+            return ModuleDispatchResult.OBSERVED
+        }
+        lastNonEditableEraseSignature = null
+        synchronized(sessionLock) {
+            sessionTracker.onInputObserved(pkg, inputText, removed, added, hasFocus, isImeVisible)
+        }
         if (!snapshot.matcher.containsBlockedWord(inputText)) return ModuleDispatchResult.OBSERVED
-        lastTypedText = ""
-        cancelPendingTrailingCheck()
-        triggerReaction(service, event, pkg, snapshot.config, snapshot.policy)
+        completeTrigger(service, event, pkg, snapshot)
         return ModuleDispatchResult.ACTION_TAKEN
     }
 
-    private fun evaluateUnfocusedOrUrlBar(
+    private fun evaluateUnfocusedOrPostSubmit(
         service: AccessibilityService,
         event: AccessibilityEvent?,
         pkg: String,
@@ -224,34 +324,74 @@ class WordShieldAccessibilityModule internal constructor(
         throttleUrlBar: Boolean
     ): ModuleDispatchResult {
         if (triggerThrottle.isInCooldown("trigger:$pkg", POST_TRIGGER_COOLDOWN_MS)) return ModuleDispatchResult.IGNORED
-        if (lastTypedPackage == pkg && lastTypedText.isNotBlank()) {
-            val pendingText = lastTypedText
-            lastTypedText = ""
-            if (snapshot.matcher.containsBlockedWord(pendingText)) {
-                triggerReaction(service, event, pkg, snapshot.config, snapshot.policy)
-                return ModuleDispatchResult.ACTION_TAKEN
-            }
+        val pendingText = synchronized(sessionLock) { sessionTracker.onSessionEnded(pkg, clockMs()) }
+        if (pendingText.isNotBlank() && snapshot.matcher.containsBlockedWord(pendingText)) {
+            completeTrigger(service, event, pkg, snapshot)
+            return ModuleDispatchResult.ACTION_TAKEN
         }
         val urlBarAllowed = !throttleUrlBar || urlBarThrottle.shouldAllow("urlbar:$pkg", URL_BAR_THROTTLE_MS)
-        if (urlBarAllowed && checkUrlBarAndTrigger(service, event, pkg, snapshot)) {
+        if (urlBarAllowed && checkSemanticOrUrlBarMatch(service, pkg, snapshot)) {
+            completeTrigger(service, event, pkg, snapshot)
             return ModuleDispatchResult.ACTION_TAKEN
+        }
+        if (synchronized(sessionLock) { sessionTracker.isInPostSubmitWindow(pkg, clockMs()) }) {
+            postSubmitSlot.schedule(service, pkg, POST_SUBMIT_DELAY_MS)
         }
         return ModuleDispatchResult.IGNORED
     }
 
-    private fun checkUrlBarAndTrigger(
+    private fun checkSemanticOrUrlBarMatch(
         service: AccessibilityService,
-        event: AccessibilityEvent?,
         pkg: String,
         snapshot: ModuleState
     ): Boolean {
-        if (!deepBrowserChecker(service.applicationContext, pkg)) return false
-        val urlText = urlBarExtractor(service, pkg)
-        if (!urlText.isNullOrBlank() && snapshot.matcher.containsBlockedWord(urlText)) {
-            triggerReaction(service, event, pkg, snapshot.config, snapshot.policy)
+        if (deepBrowserChecker(resolveAppContext(service), pkg)) {
+            val urlText = urlBarExtractor(service, pkg)
+            if (!urlText.isNullOrBlank() && snapshot.matcher.containsBlockedWord(urlText)) {
+                if (shouldSuppressRepeatedNonEditableErase(pkg, snapshot.config, urlText)) {
+                    return false
+                }
+                recordNonEditableEraseIfNeeded(pkg, snapshot.config, urlText)
+                return true
+            }
+        }
+        val semanticText = semanticQueryExtractor(service, pkg)
+        if (!semanticText.isNullOrBlank() && snapshot.matcher.containsBlockedWord(semanticText)) {
+            if (shouldSuppressRepeatedNonEditableErase(pkg, snapshot.config, semanticText)) {
+                return false
+            }
+            recordNonEditableEraseIfNeeded(pkg, snapshot.config, semanticText)
             return true
         }
         return false
+    }
+
+    private fun shouldSuppressRepeatedNonEditableErase(
+        pkg: String,
+        config: WordShieldConfig,
+        matchedText: String
+    ): Boolean {
+        if (config.reaction != WordShieldReaction.ERASE_ONLY) return false
+        val sig = lastNonEditableEraseSignature ?: return false
+        if (clockMs() - sig.recordedAtMs !in 0L until NON_EDITABLE_ERASE_SUPPRESS_TTL_MS) return false
+        return sig.pkg == pkg && sig.length == matchedText.length && sig.hash == matchedText.hashCode()
+    }
+
+    private fun recordNonEditableEraseIfNeeded(
+        pkg: String,
+        config: WordShieldConfig,
+        matchedText: String
+    ) {
+        lastNonEditableEraseSignature = if (config.reaction == WordShieldReaction.ERASE_ONLY) {
+            NonEditableEraseSignature(
+                pkg = pkg,
+                length = matchedText.length,
+                hash = matchedText.hashCode(),
+                recordedAtMs = clockMs()
+            )
+        } else {
+            null
+        }
     }
 
     private fun evaluateCurrentState(
@@ -262,106 +402,51 @@ class WordShieldAccessibilityModule internal constructor(
     ): ModuleDispatchResult {
         val snapshot = state
         if (!snapshot.config.isEffectivelyActive() ||
-            !WordShieldScopeResolver.isPackageTargeted(service.applicationContext, snapshot.config, pkg) ||
+            !WordShieldScopeResolver.isPackageTargeted(resolveAppContext(service), snapshot.config, pkg) ||
             triggerThrottle.isInCooldown("trigger:$pkg", POST_TRIGGER_COOLDOWN_MS)
         ) return ModuleDispatchResult.IGNORED
 
-        if (editableFocusChecker(service)) {
-            val focusedResult = evaluateFocusedInputText(service, event, pkg, snapshot)
+        val hasFocus = editableFocusChecker(service, pkg)
+        val isImeVisible = imeVisibleChecker(service)
+        val inEndedOrPostSubmit = synchronized(sessionLock) {
+            sessionTracker.hasEndedSession(pkg, hasFocus, isImeVisible) ||
+                (!isImeVisible && sessionTracker.isInPostSubmitWindow(pkg, clockMs()))
+        }
+        if (hasFocus && !inEndedOrPostSubmit) {
+            val focusedResult = evaluateFocusedInputText(service, event, pkg, snapshot, hasFocus, isImeVisible)
             if (focusedResult == ModuleDispatchResult.ACTION_TAKEN) return focusedResult
-            if (allowUrlBar && checkUrlBarAndTrigger(service, event, pkg, snapshot)) return ModuleDispatchResult.ACTION_TAKEN
+            if (allowUrlBar && checkSemanticOrUrlBarMatch(service, pkg, snapshot)) {
+                completeTrigger(service, event, pkg, snapshot)
+                return ModuleDispatchResult.ACTION_TAKEN
+            }
             return ModuleDispatchResult.OBSERVED
         }
-        return if (allowUrlBar) evaluateUnfocusedOrUrlBar(service, event, pkg, snapshot, throttleUrlBar = false)
+        return if (allowUrlBar) evaluateUnfocusedOrPostSubmit(service, event, pkg, snapshot, throttleUrlBar = false)
         else ModuleDispatchResult.OBSERVED
     }
 
-    /**
-     * Schedules a bounded trailing check for [pkg]. Unlike a pure debounce, this keeps any
-     * already-pending timer for the same [pkg] so continuous rapid typing cannot starve checks.
-     * If [pkg] changed, the previous timer is replaced.
-     */
-    private fun scheduleTrailingCheck(service: AccessibilityService, pkg: String) {
-        val runnable = object : Runnable {
-            override fun run() {
-                synchronized(trailingLock) {
-                    if (pendingTrailingRunnable !== this) return
-                    pendingTrailingRunnable = null
-                    pendingTrailingPackage = null
-                }
-                if (activeServiceProvider() === service && currentForegroundPackage == pkg) {
-                    evaluateCurrentState(service, null, pkg, allowUrlBar = true)
-                }
-            }
-        }
-        synchronized(trailingLock) {
-            if (pendingTrailingRunnable != null && pendingTrailingPackage == pkg) {
-                return
-            }
-            clearPendingRunnableLocked()
-            pendingTrailingPackage = pkg
-            pendingTrailingRunnable = runnable
-            if (trailingScheduler != null) trailingScheduler.invoke(TRAILING_CHECK_DELAY_MS, runnable)
-            else mainHandler.postDelayed(runnable, TRAILING_CHECK_DELAY_MS)
-        }
-    }
-
-    /**
-     * Immediately evaluates [pkg] after an OnDemand wake-up and schedules a one-shot delayed
-     * safety scan at [POST_WAKE_SAFETY_DELAY_MS] to catch text typed or submitted into the
-     * Omnibox/search box during the Android binder connect window.
-     */
     fun schedulePostWakeSafetyScan(service: AccessibilityService, pkg: String) {
         if (pkg.isBlank()) return
         val snapshot = state
         if (!snapshot.config.isEffectivelyActive() ||
-            !WordShieldScopeResolver.isPackageTargeted(service.applicationContext, snapshot.config, pkg)
+            !WordShieldScopeResolver.isPackageTargeted(resolveAppContext(service), snapshot.config, pkg)
         ) return
-        if (currentForegroundPackage == null) {
-            currentForegroundPackage = pkg
-        }
+        if (currentForegroundPackage == null) currentForegroundPackage = pkg
         evaluateCurrentState(service, null, pkg, allowUrlBar = true)
-
-        val runnable = object : Runnable {
-            override fun run() {
-                synchronized(postWakeLock) {
-                    if (pendingPostWakeRunnable !== this) return
-                    pendingPostWakeRunnable = null
-                }
-                if (activeServiceProvider() === service && currentForegroundPackage == pkg) {
-                    evaluateCurrentState(service, null, pkg, allowUrlBar = true)
-                }
-            }
-        }
-        synchronized(postWakeLock) {
-            clearPendingPostWakeLocked()
-            pendingPostWakeRunnable = runnable
-            if (trailingScheduler != null) trailingScheduler.invoke(POST_WAKE_SAFETY_DELAY_MS, runnable)
-            else mainHandler.postDelayed(runnable, POST_WAKE_SAFETY_DELAY_MS)
-        }
+        postWakeSlot.schedule(service, pkg, POST_WAKE_SAFETY_DELAY_MS)
     }
 
-    private fun cancelPendingTrailingCheck() {
-        synchronized(trailingLock) { clearPendingRunnableLocked() }
-    }
-
-    private fun clearPendingRunnableLocked() {
-        pendingTrailingRunnable?.let { previous ->
-            if (trailingScheduler == null) mainHandler.removeCallbacks(previous)
-            pendingTrailingRunnable = null
-        }
-        pendingTrailingPackage = null
-    }
-
-    private fun cancelPendingPostWakeScan() {
-        synchronized(postWakeLock) { clearPendingPostWakeLocked() }
-    }
-
-    private fun clearPendingPostWakeLocked() {
-        pendingPostWakeRunnable?.let { previous ->
-            if (trailingScheduler == null) mainHandler.removeCallbacks(previous)
-            pendingPostWakeRunnable = null
-        }
+    private fun completeTrigger(
+        service: AccessibilityService,
+        event: AccessibilityEvent?,
+        pkg: String,
+        snapshot: ModuleState
+    ) {
+        synchronized(sessionLock) { sessionTracker.clearAfterTrigger() }
+        trailingSlot.cancel()
+        postWakeSlot.cancel()
+        postSubmitSlot.cancel()
+        triggerReaction(service, event, pkg, snapshot.config, snapshot.policy)
     }
 
     private fun triggerReaction(
@@ -371,6 +456,7 @@ class WordShieldAccessibilityModule internal constructor(
         config: WordShieldConfig,
         policy: DevicePolicyBundle
     ) {
+        if (!state.config.isEffectivelyActive()) return
         triggerThrottle.markAction("trigger:$pkg")
         Timber.tag(TAG).i("WordShield triggered reaction=%s for pkg=%s", config.reaction.name, pkg)
         reactionExecutor(service, event, pkg, config, policy)
@@ -383,8 +469,10 @@ class WordShieldAccessibilityModule internal constructor(
         internal const val CONTENT_THROTTLE_MS = 150L
         internal const val TRAILING_CHECK_DELAY_MS = 180L
         internal const val POST_WAKE_SAFETY_DELAY_MS = 350L
+        internal const val POST_SUBMIT_DELAY_MS = 400L
         internal const val URL_BAR_THROTTLE_MS = 300L
         internal const val POST_TRIGGER_COOLDOWN_MS = 500L
+        internal const val NON_EDITABLE_ERASE_SUPPRESS_TTL_MS = 15_000L
 
         private val clockFallbackLogged = AtomicBoolean(false)
         @Volatile private var instance: WordShieldAccessibilityModule? = null

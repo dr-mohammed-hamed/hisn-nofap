@@ -4,11 +4,16 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.accessibility.AccessibilityEvent
+import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
+import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
 import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
+import com.drmohammed.antiporn.core.freeze.UnsuspendSafetyGuard
+import com.drmohammed.antiporn.telemetry.DpmErrorType
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.fortress.engine.FortressActivationResult
 import com.drmohammed.antiporn.fortress.model.ActiveFortressSession
 import com.drmohammed.antiporn.fortress.model.FortressProfile
+import com.drmohammed.antiporn.telemetry.DpmExecutionResult
 import com.drmohammed.antiporn.wordshield.engine.WordShieldReactionExecutor
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
@@ -17,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -37,6 +43,7 @@ class WordShieldReactionExecutorTest {
             override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
             override fun onInterrupt() {}
             override fun getApplicationContext(): Context = object : ContextWrapper(null) {
+                override fun getApplicationContext(): Context = this
                 override fun getPackageName(): String = "com.drmohammed.antiporn"
             }
         }
@@ -86,7 +93,12 @@ class WordShieldReactionExecutorTest {
 
     @After
     fun tearDown() {
+        ProtectionTransitionGuard.isTeardownInProgress = false
         WordShieldReactionExecutor.resetOverridesForTesting()
+        UnsuspendSafetyGuard.activeLeasesProviderOverride = null
+        UnsuspendSafetyGuard.curfewBlockingOverride = null
+        UnsuspendSafetyGuard.approvalsProviderOverride = null
+        AppFreezeLeaseManager.immuneCheckOverride = null
     }
 
     @Test
@@ -122,7 +134,8 @@ class WordShieldReactionExecutorTest {
     }
 
     @Test
-    fun exitOnly_clearsInputAndGoesHomeWithoutFreezing() {
+    fun exitOnly_clearsInputAndGoesHomeWithoutFreezing() = runBlocking {
+        WordShieldReactionExecutor.isDeviceOwnerOverride = { false }
         val job = WordShieldReactionExecutor.executeReaction(
             service = dummyService(),
             event = null,
@@ -130,7 +143,7 @@ class WordShieldReactionExecutorTest {
             config = WordShieldConfig(isEnabled = true, blockedWords = listOf("test"), reaction = WordShieldReaction.EXIT_ONLY),
             policy = DevicePolicyBundle.defaultPolicy()
         )
-        assertNull(job)
+        job?.join()
         assertEquals(1, clearCalled)
         assertEquals(1, homeCalled)
         assertTrue(freezeCalls.isEmpty())
@@ -138,7 +151,7 @@ class WordShieldReactionExecutorTest {
     }
 
     @Test
-    fun exitAndFreeze_clearsGoesHomeFreezesAndPostsLocalNotification() {
+    fun exitAndFreeze_clearsGoesHomeFreezesAndPostsLocalNotification() = runBlocking {
         val job = WordShieldReactionExecutor.executeReaction(
             service = dummyService(),
             event = null,
@@ -151,7 +164,8 @@ class WordShieldReactionExecutorTest {
             ),
             policy = DevicePolicyBundle.defaultPolicy()
         )
-        assertNull(job)
+        assertNotNull(job)
+        job?.join()
         assertEquals(1, clearCalled)
         assertEquals(1, homeCalled)
         assertEquals(listOf("com.android.chrome" to 12), freezeCalls)
@@ -241,5 +255,222 @@ class WordShieldReactionExecutorTest {
         assertEquals(listOf("com.android.chrome" to 5), freezeCalls)
         assertEquals(listOf("com.android.chrome" to 5), notifCalls)
         assertTrue(recordedActions.any { it.startsWith("FORTRESS_ACTIVE_FALLBACK_FREEZE:") })
+    }
+
+    @Test
+    fun exitOnly_invokesPulseSuspensionForTargetPackage() {
+        val pulsedPackages = mutableListOf<String>()
+        WordShieldReactionExecutor.pulseSuspensionOverride = { _, pkg, _ ->
+            pulsedPackages.add(pkg)
+        }
+
+        WordShieldReactionExecutor.executeReaction(
+            service = dummyService(),
+            event = null,
+            packageName = "com.android.chrome",
+            config = WordShieldConfig(isEnabled = true, blockedWords = listOf("test"), reaction = WordShieldReaction.EXIT_ONLY),
+            policy = DevicePolicyBundle.defaultPolicy()
+        )
+
+        assertEquals(listOf("com.android.chrome"), pulsedPackages)
+    }
+
+    @Test
+    fun eraseOnly_doesNotInvokePulseSuspension() {
+        val pulsedPackages = mutableListOf<String>()
+        WordShieldReactionExecutor.pulseSuspensionOverride = { _, pkg, _ ->
+            pulsedPackages.add(pkg)
+        }
+
+        WordShieldReactionExecutor.executeReaction(
+            service = dummyService(),
+            event = null,
+            packageName = "com.android.chrome",
+            config = WordShieldConfig(isEnabled = true, blockedWords = listOf("test"), reaction = WordShieldReaction.ERASE_ONLY),
+            policy = DevicePolicyBundle.defaultPolicy()
+        )
+
+        assertTrue(pulsedPackages.isEmpty())
+    }
+
+    @Test
+    fun pulseSuspension_isSkippedWhenUnsuspendGuardBlocks() = runBlocking {
+        val suspendCalls = mutableListOf<Pair<String, Boolean>>()
+        WordShieldReactionExecutor.isDeviceOwnerOverride = { true }
+        WordShieldReactionExecutor.dpmSuspendOverride = { _, packages, suspended ->
+            suspendCalls.add(packages.first() to suspended)
+            DpmExecutionResult.Success(emptyArray(), 0L, "setPackagesSuspended")
+        }
+        UnsuspendSafetyGuard.activeLeasesProviderOverride = { _, _ -> emptyList() }
+        UnsuspendSafetyGuard.curfewBlockingOverride = { _, _ -> true }
+        UnsuspendSafetyGuard.approvalsProviderOverride = { emptyList() }
+
+        WordShieldReactionExecutor.executeReaction(
+            service = dummyService(),
+            event = null,
+            packageName = "com.android.chrome",
+            config = WordShieldConfig(isEnabled = true, blockedWords = listOf("test"), reaction = WordShieldReaction.EXIT_ONLY),
+            policy = DevicePolicyBundle.defaultPolicy()
+        )?.join()
+
+        assertTrue(suspendCalls.isEmpty())
+
+        // When guard allows, pulse executes suspend(true) followed by suspend(false)
+        UnsuspendSafetyGuard.curfewBlockingOverride = { _, _ -> false }
+        WordShieldReactionExecutor.executeReaction(
+            service = dummyService(),
+            event = null,
+            packageName = "com.android.chrome",
+            config = WordShieldConfig(isEnabled = true, blockedWords = listOf("test"), reaction = WordShieldReaction.EXIT_ONLY),
+            policy = DevicePolicyBundle.defaultPolicy()
+        )?.join()
+
+        assertEquals(
+            listOf("com.android.chrome" to true, "com.android.chrome" to false),
+            suspendCalls
+        )
+    }
+
+    @Test
+    fun pulseSuspension_skipsImmuneNotDeviceOwnerAndHandlesSuspendFailureOrPostSuspendLock() = runBlocking {
+        val suspendCalls = mutableListOf<Pair<String, Boolean>>()
+        UnsuspendSafetyGuard.activeLeasesProviderOverride = { _, _ -> emptyList() }
+        UnsuspendSafetyGuard.curfewBlockingOverride = { _, _ -> false }
+        UnsuspendSafetyGuard.approvalsProviderOverride = { emptyList() }
+        WordShieldReactionExecutor.dpmSuspendOverride = { _, packages, suspended ->
+            suspendCalls.add(packages.first() to suspended)
+            DpmExecutionResult.Success(emptyArray(), 0L, "setPackagesSuspended")
+        }
+
+        // 1. Immune package is never suspended
+        WordShieldReactionExecutor.isDeviceOwnerOverride = { true }
+        AppFreezeLeaseManager.immuneCheckOverride = { _, pkg -> pkg == "com.android.settings" }
+        WordShieldReactionExecutor.executeReaction(
+            service = dummyService(),
+            event = null,
+            packageName = "com.android.settings",
+            config = WordShieldConfig(isEnabled = true, blockedWords = listOf("test"), reaction = WordShieldReaction.EXIT_ONLY),
+            policy = DevicePolicyBundle.defaultPolicy()
+        )?.join()
+        assertTrue(suspendCalls.isEmpty())
+        AppFreezeLeaseManager.immuneCheckOverride = null
+
+        // 2. Non-DO skips pulse suspension
+        WordShieldReactionExecutor.isDeviceOwnerOverride = { false }
+        WordShieldReactionExecutor.executeReaction(
+            service = dummyService(),
+            event = null,
+            packageName = "com.android.chrome",
+            config = WordShieldConfig(isEnabled = true, blockedWords = listOf("test"), reaction = WordShieldReaction.EXIT_ONLY),
+            policy = DevicePolicyBundle.defaultPolicy()
+        )?.join()
+        assertTrue(suspendCalls.isEmpty())
+
+        // 3. Failed suspend(true) does not invoke suspend(false)
+        WordShieldReactionExecutor.isDeviceOwnerOverride = { true }
+        WordShieldReactionExecutor.dpmSuspendOverride = { _, packages, suspended ->
+            suspendCalls.add(packages.first() to suspended)
+            DpmExecutionResult.Failure(DpmErrorType.EXECUTION_FAILED, "failed", 0L, "setPackagesSuspended")
+        }
+        WordShieldReactionExecutor.executeReaction(
+            service = dummyService(),
+            event = null,
+            packageName = "com.android.chrome",
+            config = WordShieldConfig(isEnabled = true, blockedWords = listOf("test"), reaction = WordShieldReaction.EXIT_ONLY),
+            policy = DevicePolicyBundle.defaultPolicy()
+        )?.join()
+        assertEquals(listOf("com.android.chrome" to true), suspendCalls)
+
+        // 4. Post-suspend guard blocking skips suspend(false)
+        suspendCalls.clear()
+        var evalCount = 0
+        UnsuspendSafetyGuard.curfewBlockingOverride = { _, _ ->
+            evalCount++
+            evalCount >= 2
+        }
+        WordShieldReactionExecutor.dpmSuspendOverride = { _, packages, suspended ->
+            suspendCalls.add(packages.first() to suspended)
+            DpmExecutionResult.Success(emptyArray(), 0L, "setPackagesSuspended")
+        }
+        WordShieldReactionExecutor.executeReaction(
+            service = dummyService(),
+            event = null,
+            packageName = "com.android.chrome",
+            config = WordShieldConfig(isEnabled = true, blockedWords = listOf("test"), reaction = WordShieldReaction.EXIT_ONLY),
+            policy = DevicePolicyBundle.defaultPolicy()
+        )?.join()
+        assertEquals(listOf("com.android.chrome" to true), suspendCalls)
+    }
+
+    @Test
+    fun pulseSuspension_persistsPendingMarkerRetriesUnsuspendAndChecksLatestPolicyAndTeardown() = runBlocking {
+        val suspendCalls = mutableListOf<Pair<String, Boolean>>()
+        val pulseMarks = mutableListOf<Pair<String, Boolean>>()
+        UnsuspendSafetyGuard.activeLeasesProviderOverride = { _, _ -> emptyList() }
+        UnsuspendSafetyGuard.curfewBlockingOverride = { _, _ -> false }
+        UnsuspendSafetyGuard.approvalsProviderOverride = { emptyList() }
+        WordShieldReactionExecutor.isDeviceOwnerOverride = { true }
+        WordShieldReactionExecutor.pulseRetryDelayMsOverride = 0L
+        WordShieldReactionExecutor.pendingPulseTrackerOverride = { _, pkg, pending ->
+            pulseMarks.add(pkg to pending)
+        }
+
+        // 1. Transient unsuspend failure triggers bounded retry and clears pending marker once recovered
+        var unsuspendAttempt = 0
+        WordShieldReactionExecutor.dpmSuspendOverride = { _, packages, suspended ->
+            suspendCalls.add(packages.first() to suspended)
+            if (!suspended && unsuspendAttempt++ == 0) {
+                DpmExecutionResult.Failure(DpmErrorType.EXECUTION_FAILED, "transient", 0L, "setPackagesSuspended")
+            } else {
+                DpmExecutionResult.Success(emptyArray(), 0L, "setPackagesSuspended")
+            }
+        }
+        WordShieldReactionExecutor.executeReaction(
+            service = dummyService(),
+            event = null,
+            packageName = "com.android.chrome",
+            config = WordShieldConfig(isEnabled = true, blockedWords = listOf("test"), reaction = WordShieldReaction.EXIT_ONLY),
+            policy = DevicePolicyBundle.defaultPolicy()
+        )?.join()
+        assertEquals(
+            listOf("com.android.chrome" to true, "com.android.chrome" to false, "com.android.chrome" to false),
+            suspendCalls
+        )
+        assertEquals(listOf("com.android.chrome" to true, "com.android.chrome" to false), pulseMarks)
+
+        // 2. Policy updated to blacklist pkg mid-pulse prevents unsuspending despite non-blacklisted trigger policy
+        suspendCalls.clear()
+        pulseMarks.clear()
+        var policyReads = 0
+        WordShieldReactionExecutor.latestPolicyProviderOverride = {
+            policyReads++
+            if (policyReads == 1) DevicePolicyBundle.defaultPolicy()
+            else DevicePolicyBundle.defaultPolicy().copy(customBlacklistPackages = setOf("com.android.chrome"))
+        }
+        WordShieldReactionExecutor.dpmSuspendOverride = { _, packages, suspended ->
+            suspendCalls.add(packages.first() to suspended)
+            DpmExecutionResult.Success(emptyArray(), 0L, "setPackagesSuspended")
+        }
+        WordShieldReactionExecutor.executeReaction(
+            service = dummyService(),
+            event = null,
+            packageName = "com.android.chrome",
+            config = WordShieldConfig(isEnabled = true, blockedWords = listOf("test"), reaction = WordShieldReaction.EXIT_ONLY),
+            policy = DevicePolicyBundle.defaultPolicy()
+        )?.join()
+        assertEquals(listOf("com.android.chrome" to true), suspendCalls)
+        assertEquals(listOf("com.android.chrome" to true, "com.android.chrome" to false), pulseMarks)
+
+        // 3. Teardown flag set aborts before suspend
+        suspendCalls.clear()
+        ProtectionTransitionGuard.isTeardownInProgress = true
+        WordShieldReactionExecutor.executeReaction(
+            service = dummyService(),
+            event = null,
+            packageName = "com.android.chrome",
+            config = WordShieldConfig(isEnabled = true, blockedWords = listOf("test"), reaction = WordShieldReaction.EXIT_ONLY),
+            policy = DevicePolicyBundle.defaultPolicy()
+        )?.join()
+        assertTrue(suspendCalls.isEmpty())
     }
 }

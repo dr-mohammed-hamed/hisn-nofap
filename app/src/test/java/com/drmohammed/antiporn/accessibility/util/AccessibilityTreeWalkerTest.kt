@@ -221,4 +221,15 @@ class AccessibilityTreeWalkerTest {
         assertTrue(grandChild.recycled)
         assertFalse(child2.recycled)
     }
+
+    @Test
+    fun appendBounded_avoidsTrailingSpaceAndHighSurrogateSplit() {
+        val sbNearCap = StringBuilder("abcd")
+        AccessibilityTreeWalker.appendBounded(sbNearCap, "xyz", maxChars = 5)
+        assertEquals("abcd", sbNearCap.toString())
+
+        val sbSurrogate = StringBuilder()
+        AccessibilityTreeWalker.appendBounded(sbSurrogate, "ab🔥cd", maxChars = 3)
+        assertEquals("ab", sbSurrogate.toString())
+    }
 }

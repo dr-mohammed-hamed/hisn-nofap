@@ -6,6 +6,7 @@ import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
+import timber.log.Timber
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 
@@ -14,6 +15,8 @@ import java.nio.charset.StandardCharsets
  * without scanning the entire web page node tree.
  */
 object BrowserUrlBarExtractor {
+
+    private const val TAG = "AntiPorn_UrlBarExt"
 
     @VisibleForTesting
     internal val URL_BAR_VIEW_ID_SUFFIXES = listOf(
@@ -33,7 +36,8 @@ object BrowserUrlBarExtractor {
         if (packageName.isBlank()) return null
         val root = try {
             service.rootInActiveWindow
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading rootInActiveWindow")
             null
         } ?: return null
 
@@ -42,7 +46,8 @@ object BrowserUrlBarExtractor {
                 val viewId = "$packageName:id/$suffix"
                 val nodes = try {
                     root.findAccessibilityNodeInfosByViewId(viewId)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Failed finding nodes by viewId=%s", viewId)
                     null
                 }
                 if (nodes.isNullOrEmpty()) continue
@@ -61,16 +66,19 @@ object BrowserUrlBarExtractor {
     private fun extractFromNodes(nodes: List<AccessibilityNodeInfo>): String? {
         return try {
             for (node in nodes) {
+                if (AccessibilityTreeWalker.isSensitiveInputNode(node)) continue
                 val isHint = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && try {
                     node.isShowingHintText
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Failed reading isShowingHintText")
                     false
                 }
                 if (isHint) continue
 
                 val text = try {
                     node.text?.toString()
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Failed reading url bar node.text")
                     null
                 }
                 if (!text.isNullOrBlank()) {
@@ -85,7 +93,6 @@ object BrowserUrlBarExtractor {
         }
     }
 
-    @VisibleForTesting
     internal fun normalizeUrlForMatching(raw: String): String {
         val decoded = runCatching { Uri.decode(raw) }.getOrNull()
             ?: runCatching { URLDecoder.decode(raw, StandardCharsets.UTF_8.name()) }.getOrDefault(raw)

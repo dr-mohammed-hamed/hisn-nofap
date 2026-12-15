@@ -166,4 +166,30 @@ object AccessibilityTreeWalker {
 
         return visitNode(root, 0)
     }
+
+    /**
+     * Appends [piece] to [sb] separated by a single space while strictly respecting [maxChars].
+     */
+    internal fun appendBounded(sb: StringBuilder, piece: String?, maxChars: Int) {
+        if (piece.isNullOrBlank() || sb.length >= maxChars) return
+        val trimmed = piece.trim()
+        if (trimmed.isEmpty()) return
+        if (sb.isNotEmpty()) {
+            if (sb.length + 1 >= maxChars) return
+            sb.append(' ')
+        }
+        val remaining = maxChars - sb.length
+        if (remaining <= 0) return
+        if (trimmed.length <= remaining) {
+            sb.append(trimmed)
+        } else {
+            var end = remaining
+            if (end > 0 && Character.isHighSurrogate(trimmed[end - 1])) {
+                end--
+            }
+            if (end > 0) {
+                sb.append(trimmed, 0, end)
+            }
+        }
+    }
 }

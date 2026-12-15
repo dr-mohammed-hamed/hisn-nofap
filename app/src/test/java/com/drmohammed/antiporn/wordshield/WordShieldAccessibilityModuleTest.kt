@@ -9,7 +9,9 @@ import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import com.drmohammed.antiporn.wordshield.engine.WordShieldAccessibilityModule
+import com.drmohammed.antiporn.wordshield.engine.WordShieldClickExtractor
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
+import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,12 +25,19 @@ class WordShieldAccessibilityModuleTest {
     private var fakeClockMs = 1_000L
     private var fakePkg: String? = "com.android.chrome"
     private var fakeEventType: Int = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+    private var fakeRemovedCount: Int = 0
+    private var fakeAddedCount: Int = 0
     private var fakeIsPassword: Boolean = false
     private var fakeSelfSuppressed: Boolean = false
     private var fakeEditableFocus: Boolean = true
+    private var fakeEditableFocusByPkg: MutableMap<String, Boolean> = mutableMapOf()
+    private var fakeImeVisible: Boolean = true
     private var fakeExtractedText: String? = null
+    private var fakeClickResult: WordShieldClickExtractor.ClickExtractionResult =
+        WordShieldClickExtractor.ClickExtractionResult(isEditableTarget = false, extractedText = "")
     private var fakeDeepBrowser: Boolean = true
     private var fakeUrlBarText: String? = null
+    private var fakeSemanticQueryText: String? = null
     private var scheduledDelayMs: Long? = null
     private var scheduledRunnable: Runnable? = null
     private var scheduledCount: Int = 0
@@ -71,14 +80,19 @@ class WordShieldAccessibilityModuleTest {
             eventPackageNameProvider = { fakePkg },
             eventWindowIdProvider = { 42 },
             eventTypeProvider = { fakeEventType },
+            eventRemovedCountProvider = { fakeRemovedCount },
+            eventAddedCountProvider = { fakeAddedCount },
             isPasswordEventProvider = { fakeIsPassword },
             ownPackageProvider = { "com.drmohammed.antiporn" },
             selfSuppressionChecker = { _, _ -> fakeSelfSuppressed },
-            editableFocusChecker = { fakeEditableFocus },
-            inputTextExtractor = { _, _ -> fakeExtractedText },
+            editableFocusChecker = { _, pkg -> fakeEditableFocusByPkg[pkg] ?: fakeEditableFocus },
+            imeVisibleChecker = { fakeImeVisible },
+            inputTextExtractor = { _, _, _ -> fakeExtractedText },
+            clickExtractor = { fakeClickResult },
             reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
             deepBrowserChecker = { _, _ -> fakeDeepBrowser },
             urlBarExtractor = { _, _ -> fakeUrlBarText },
+            semanticQueryExtractor = { _, _ -> fakeSemanticQueryText },
             trailingScheduler = { delayMs, runnable ->
                 scheduledDelayMs = delayMs
                 scheduledRunnable = runnable
@@ -230,7 +244,8 @@ class WordShieldAccessibilityModuleTest {
 
         assertEquals(0, module.requiredFlags("com.cib.mobilebanking"))
         assertEquals(
-            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS,
+            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS or
+                AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS,
             module.requiredFlags("com.google.android.youtube")
         )
         assertEquals(
@@ -384,5 +399,382 @@ class WordShieldAccessibilityModuleTest {
         scheduledRunnable?.run()
 
         assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun requiredEventTypes_includesViewClickedForTargetedPackages() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        val eventTypes = module.requiredEventTypes("com.android.chrome")
+        assertTrue((eventTypes and AccessibilityEvent.TYPE_VIEW_CLICKED) != 0)
+        assertTrue((eventTypes and AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) != 0)
+        assertTrue((eventTypes and AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) != 0)
+    }
+
+    @Test
+    fun requiredFlags_includesReportViewIdsForNonBrowserTargetedApps() {
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            deepBrowserChecker = { _, _ -> false }
+        )
+        module.onPolicyUpdated(
+            DevicePolicyBundle.defaultPolicy().copy(
+                wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = listOf("facebook"))
+            )
+        )
+        val flags = module.requiredFlags("com.instagram.android")
+        assertTrue((flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS) != 0)
+        assertTrue((flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) != 0)
+    }
+
+    @Test
+    fun onEvent_viewClickedOnAutocompleteSuggestion_triggersImmediately() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        val event = allocateDummyEvent()
+
+        // User types partial safe prefix "face"
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        fakeExtractedText = "face"
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+        assertTrue(triggeredPackages.isEmpty())
+
+        // User taps autocomplete suggestion "facebook"
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_CLICKED
+        fakeClickResult = WordShieldClickExtractor.ClickExtractionResult(
+            isEditableTarget = false,
+            extractedText = "facebook"
+        )
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun onEvent_viewClickedOnSearchResultLater_triggersAcrossTargetedApp() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        val event = allocateDummyEvent()
+        fakePkg = "com.google.android.youtube"
+        fakeDeepBrowser = false
+
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_CLICKED
+        fakeClickResult = WordShieldClickExtractor.ClickExtractionResult(
+            isEditableTarget = false,
+            extractedText = "Watch facebook live video"
+        )
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        assertEquals(listOf("com.google.android.youtube"), triggeredPackages)
+    }
+
+    @Test
+    fun onEvent_viewClickedOnEditableField_isIgnored() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        val event = allocateDummyEvent()
+
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_CLICKED
+        fakeClickResult = WordShieldClickExtractor.ClickExtractionResult(
+            isEditableTarget = true,
+            extractedText = "facebook"
+        )
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+        assertTrue(triggeredPackages.isEmpty())
+    }
+
+    @Test
+    fun onEvent_composePostSubmitWithoutClick_caughtBySemanticQueryExtractor() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        val event = allocateDummyEvent()
+        fakePkg = "com.instagram.android"
+        fakeDeepBrowser = false
+
+        // Type partial prefix in editable box
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        fakeEditableFocus = true
+        fakeImeVisible = true
+        fakeExtractedText = "face"
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+
+        // Focus lost on submit without click; semantic extractor resolves submitted query
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeEditableFocus = false
+        fakeImeVisible = false
+        fakeExtractedText = null
+        fakeSemanticQueryText = "facebook"
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        assertEquals(listOf("com.instagram.android"), triggeredPackages)
+    }
+
+    @Test
+    fun onEvent_bulkClearOnSubmit_preservesTypedBlockedWord() {
+        val service = dummyService()
+        val module = createModule(enableWord = "initial", serviceProvider = { service })
+        val event = allocateDummyEvent()
+
+        // Type text while policy has different word
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        fakeExtractedText = "laterblocked"
+        fakeAddedCount = 12
+        fakeRemovedCount = 0
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+
+        // Policy updates and app programmatically wipes the input box on submit (bulk clear)
+        module.onPolicyUpdated(
+            DevicePolicyBundle.defaultPolicy().copy(
+                wordShieldConfig = WordShieldConfig(isEnabled = true, blockedWords = listOf("laterblocked"))
+            )
+        )
+        fakeExtractedText = ""
+        fakeAddedCount = 0
+        fakeRemovedCount = 12
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+
+        // Focus lost -> preserved buffered text is evaluated and triggers immediately
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeEditableFocus = false
+        fakeImeVisible = false
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun onEvent_delayedComposeResultsAfterImeClose_caughtByPostSubmitSlot() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        val event = allocateDummyEvent()
+        fakePkg = "com.instagram.android"
+        fakeDeepBrowser = false
+
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        fakeEditableFocus = true
+        fakeImeVisible = true
+        fakeExtractedText = "face"
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+
+        // IME closes on submit while Compose input retains focus and results haven't rendered yet
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeEditableFocus = true
+        fakeImeVisible = false
+        fakeSemanticQueryText = null
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+        assertEquals(WordShieldAccessibilityModule.POST_SUBMIT_DELAY_MS, scheduledDelayMs)
+
+        // First post-submit fire still doesn't have header -> keeps window open and reschedules
+        fakeClockMs = 1_400L
+        scheduledRunnable?.run()
+        assertTrue(triggeredPackages.isEmpty())
+        assertEquals(2, scheduledCount)
+
+        // Semantic header renders before 1,500ms post-submit window expires
+        fakeClockMs = 1_800L
+        fakeSemanticQueryText = "facebook"
+        scheduledRunnable?.run()
+        assertEquals(listOf("com.instagram.android"), triggeredPackages)
+    }
+
+    @Test
+    fun onEvent_splitScreenBackgroundContentChange_doesNotHijackActiveFocusedSession() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        val event = allocateDummyEvent()
+
+        // Chrome has focus and active partial input
+        fakePkg = "com.android.chrome"
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        fakeEditableFocusByPkg["com.android.chrome"] = true
+        fakeEditableFocusByPkg["com.google.android.youtube"] = false
+        fakeExtractedText = "face"
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+
+        // Background/split-screen YouTube emits content change while Chrome still holds focus
+        fakePkg = "com.google.android.youtube"
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+        assertTrue(triggeredPackages.isEmpty())
+
+        // Chrome completes blocked word -> attributes cleanly to Chrome
+        fakePkg = "com.android.chrome"
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        fakeExtractedText = "facebook"
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+    }
+
+    @Test
+    fun onEvent_eraseOnlyOnNonEditableHeader_doesNotLoopOnSameContent() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        module.onPolicyUpdated(
+            DevicePolicyBundle.defaultPolicy().copy(
+                wordShieldConfig = WordShieldConfig(
+                    isEnabled = true,
+                    blockedWords = listOf("facebook"),
+                    reaction = WordShieldReaction.ERASE_ONLY
+                )
+            )
+        )
+        val event = allocateDummyEvent()
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeEditableFocus = false
+        fakeImeVisible = false
+        fakeUrlBarText = "https://facebook.com"
+
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        assertEquals(1, triggeredPackages.size)
+
+        // After cooldown, identical non-editable header must not loop ERASE_ONLY infinitely
+        fakeClockMs = 2_000L
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+        assertEquals(1, triggeredPackages.size)
+    }
+
+    @Test
+    fun onPolicyUpdated_disablingWordShield_cancelsPendingSlotsAndResetsSession() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        val event = allocateDummyEvent()
+
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeExtractedText = "face"
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+
+        fakeClockMs = 1_050L
+        fakeExtractedText = "facebook"
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+        val pending = scheduledRunnable
+
+        module.onPolicyUpdated(
+            DevicePolicyBundle.defaultPolicy().copy(
+                wordShieldConfig = WordShieldConfig(isEnabled = false, blockedWords = listOf("facebook"))
+            )
+        )
+        fakeClockMs = 1_300L
+        pending?.run()
+        assertTrue(triggeredPackages.isEmpty())
+    }
+
+    @Test
+    fun onEvent_followUpContentChangeDuringPostSubmitWindow_keepsWindowAndCatchesDelayedResult() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        val event = allocateDummyEvent()
+        fakePkg = "com.instagram.android"
+        fakeDeepBrowser = false
+
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        fakeEditableFocus = true
+        fakeImeVisible = true
+        fakeExtractedText = "face"
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+
+        // IME closes on submit while Compose input retains focus
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeEditableFocus = true
+        fakeImeVisible = false
+        fakeSemanticQueryText = null
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+
+        // Follow-up content change arrives before postSubmitSlot fires and must NOT wipe postSubmitWindow
+        fakeClockMs = 1_200L
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+
+        // Once URL_BAR_THROTTLE_MS elapses (or postSubmitSlot fires), delayed result is caught
+        fakeClockMs = 1_350L
+        fakeSemanticQueryText = "facebook"
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        assertEquals(listOf("com.instagram.android"), triggeredPackages)
+    }
+
+    @Test
+    fun onEvent_eraseOnlyWithBothUrlBarAndSemanticText_doesNotLoopBetweenExtractors() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        module.onPolicyUpdated(
+            DevicePolicyBundle.defaultPolicy().copy(
+                wordShieldConfig = WordShieldConfig(
+                    isEnabled = true,
+                    blockedWords = listOf("facebook"),
+                    reaction = WordShieldReaction.ERASE_ONLY
+                )
+            )
+        )
+        val event = allocateDummyEvent()
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeEditableFocus = false
+        fakeImeVisible = false
+        fakeUrlBarText = "https://facebook.com"
+        fakeSemanticQueryText = "https://facebook.com Search Facebook"
+
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        assertEquals(1, triggeredPackages.size)
+
+        // After 500ms cooldown, suppressed URL bar must not fall through to semantic query and loop
+        fakeClockMs = 2_000L
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+        fakeClockMs = 3_000L
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+        assertEquals(1, triggeredPackages.size)
+    }
+
+    @Test
+    fun onEvent_eraseOnlyViewClickedTwice_triggersAgainAfterCooldown() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        module.onPolicyUpdated(
+            DevicePolicyBundle.defaultPolicy().copy(
+                wordShieldConfig = WordShieldConfig(
+                    isEnabled = true,
+                    blockedWords = listOf("facebook"),
+                    reaction = WordShieldReaction.ERASE_ONLY
+                )
+            )
+        )
+        val event = allocateDummyEvent()
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_CLICKED
+        fakeClickResult = WordShieldClickExtractor.ClickExtractionResult(
+            isEditableTarget = false,
+            extractedText = "facebook"
+        )
+
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        fakeClockMs = 2_000L
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        assertEquals(2, triggeredPackages.size)
+    }
+
+    @Test
+    fun onEvent_splitScreenContentChangeDuringPostSubmitWindow_doesNotHijackSession() {
+        val service = dummyService()
+        val module = createModule(enableWord = "facebook", serviceProvider = { service })
+        val event = allocateDummyEvent()
+        fakePkg = "com.instagram.android"
+        fakeDeepBrowser = false
+        fakeEditableFocusByPkg["com.instagram.android"] = true
+        fakeEditableFocusByPkg["com.google.android.youtube"] = false
+
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        fakeImeVisible = true
+        fakeExtractedText = "face"
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+
+        // Session ends -> post-submit window opens for Instagram
+        fakeEventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+        fakeEditableFocusByPkg["com.instagram.android"] = false
+        fakeImeVisible = false
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+
+        // Background YouTube emits content change -> must not hijack or cancel Instagram post-submit
+        fakeClockMs = 1_200L
+        fakePkg = "com.google.android.youtube"
+        assertEquals(ModuleDispatchResult.IGNORED, module.onEvent(service, event, false))
+
+        // Delayed Instagram result still caught
+        fakeClockMs = 1_400L
+        fakePkg = "com.instagram.android"
+        fakeSemanticQueryText = "facebook"
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
+        assertEquals(listOf("com.instagram.android"), triggeredPackages)
     }
 }
