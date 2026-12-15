@@ -1383,6 +1383,8 @@
     <string name="waqfa_btn_select_apps">اختيار التطبيقات</string>
     <string name="waqfa_reason_required_title">إلزامية كتابة السبب / الشعور</string>
     <string name="waqfa_reason_required_desc">منع الدخول للتطبيق إلا بعد كتابة وظيفة الدخول أو الشعور النفسي</string>
+    <string name="waqfa_progressive_delay_title">التصعيد التدريجي للتنفس</string>
+    <string name="waqfa_progressive_delay_desc">زيادة مدة التنفس تدريجياً مع تكرار محاولات فتح نفس التطبيق في اليوم (4 ث ← 7 ث ← 10 ث ← 15 ث)</string>
     <string name="waqfa_timeout_reaction_title">إجراء النظام عند انتهاء الوقت</string>
     <string name="waqfa_timeout_reaction_desc">الإجراء المتخذ فور انتهاء الدقائق المحددة للجلسة</string>
     <string name="waqfa_reaction_exit_only">إخراج للشاشة الرئيسية فقط</string>
@@ -2428,6 +2430,7 @@
     <!-- Waqfa Mindful Gate Redesign -->
     <string name="waqfa_breathing_title">خذ نفساً عميقاً...</string>
     <string name="waqfa_weekly_retreat_badge">تراجعتَ %1$d مرة هذا الأسبوع — أحسنت</string>
+    <string name="waqfa_daily_open_count_badge">محاولة الفتح رقم %1$d لهذا التطبيق اليوم</string>
     <string name="waqfa_retreat_primary_button">تراجع وحافظ على تركيزك</string>
     <string name="waqfa_continue_to_options_button">أحتاج فتح التطبيق لسبب محدد</string>
     <string name="waqfa_start_session_minutes_button">فتح التطبيق لمدة %1$d دقيقة</string>

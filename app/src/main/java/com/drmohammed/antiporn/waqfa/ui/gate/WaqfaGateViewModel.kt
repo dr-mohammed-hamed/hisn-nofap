@@ -7,10 +7,12 @@ import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.apptimer.data.AppTimerRepository
 import com.drmohammed.antiporn.apptimer.model.AppTimerRemainingProvider
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.waqfa.data.WaqfaDailyOpenStatsStore
 import com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore
 import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaIntentType
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,7 +45,10 @@ data class WaqfaGateUiState(
     val dailyLimitMinutes: Int? = null,
     val dailyRemainingMinutes: Int? = null,
     val isBreathingComplete: Boolean = false,
+    val isBreathingReady: Boolean = false,
     val breathingSecondsRemaining: Int = WaqfaGateViewModel.BREATHING_DURATION_SECONDS,
+    val breathingTotalSeconds: Int = WaqfaGateViewModel.BREATHING_DURATION_SECONDS,
+    val dailyOpenCount: Int = 0,
     val isDetailsRevealed: Boolean = false,
     val weeklyRetreatCount: Int = 0
 )
@@ -53,7 +58,8 @@ class WaqfaGateViewModel(
     private val sessionManager: WaqfaSessionManager? = WaqfaSessionManager.getInstance(application),
     private val policyRepository: PolicyRepository? = PolicyRepository.getInstance(application),
     private val appTimerRemainingProvider: AppTimerRemainingProvider? = AppTimerRepository.getInstance(application),
-    private val retreatStatsStore: WaqfaRetreatStatsStore? = WaqfaRetreatStatsStore(application)
+    private val retreatStatsStore: WaqfaRetreatStatsStore? = WaqfaRetreatStatsStore(application),
+    private val dailyOpenStatsStore: WaqfaDailyOpenStatsStore? = WaqfaDailyOpenStatsStore(application)
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(WaqfaGateUiState())
@@ -66,6 +72,7 @@ class WaqfaGateViewModel(
     private var submitJob: Job? = null
     private var initGeneration: Long = 0L
     private var isRetreating: Boolean = false
+    private var inFlightOpenPackage: String? = null
 
     @VisibleForTesting
     internal var breathingTickMs: Long = 1000L
@@ -81,6 +88,9 @@ class WaqfaGateViewModel(
 
     @VisibleForTesting
     internal var weeklyRetreatCountOverride: (suspend () -> Int)? = null
+
+    @VisibleForTesting
+    internal var recordDailyOpenOverride: (suspend (String) -> Int)? = null
 
     private val activeScope: CoroutineScope
         get() = coroutineScopeOverride ?: viewModelScope
@@ -130,20 +140,89 @@ class WaqfaGateViewModel(
                 dailyLimitMinutes = null,
                 dailyRemainingMinutes = null,
                 isBreathingComplete = false,
+                isBreathingReady = false,
+                breathingTotalSeconds = BREATHING_DURATION_SECONDS,
                 breathingSecondsRemaining = BREATHING_DURATION_SECONDS,
+                dailyOpenCount = 0,
                 isDetailsRevealed = false
             )
         }
 
-        startBreathingCountdown()
+        val skipDuplicateIncrement = forceReset && inFlightOpenPackage == packageName
+        if (!skipDuplicateIncrement) {
+            inFlightOpenPackage = packageName
+        }
+        breathingJob?.cancel()
+        val openRecorder = recordDailyOpenOverride
+        val openStore = dailyOpenStatsStore
+        breathingJob = activeScope.launch {
+            val openCount = if (skipDuplicateIncrement) {
+                if (openStore != null) {
+                    try {
+                        openStore.getTodayOpenCount(packageName)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Failed reading Waqfa daily open count")
+                        0
+                    }
+                } else {
+                    0
+                }
+            } else if (openRecorder != null || openStore != null) {
+                try {
+                    openRecorder?.invoke(packageName) ?: openStore?.recordOpenAttempt(packageName) ?: 0
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed recording Waqfa daily open attempt")
+                    0
+                }
+            } else {
+                0
+            }
+            if (inFlightOpenPackage == packageName) {
+                inFlightOpenPackage = null
+            }
+            if (initGeneration != generation) return@launch
+
+            val totalSeconds = computeBreathingDurationSeconds(openCount, config.isProgressiveDelayEnabled)
+            _uiState.update { current ->
+                if (initGeneration != generation || current.packageName != packageName) {
+                    current
+                } else {
+                    current.copy(
+                        dailyOpenCount = openCount,
+                        breathingTotalSeconds = totalSeconds,
+                        breathingSecondsRemaining = totalSeconds,
+                        isBreathingReady = true,
+                        isBreathingComplete = false
+                    )
+                }
+            }
+
+            for (remaining in totalSeconds downTo 1) {
+                if (initGeneration != generation) return@launch
+                _uiState.update { it.copy(breathingSecondsRemaining = remaining, isBreathingComplete = false) }
+                delay(breathingTickMs)
+            }
+            if (initGeneration == generation) {
+                _uiState.update { it.copy(breathingSecondsRemaining = 0, isBreathingComplete = true) }
+            }
+        }
 
         val store = retreatStatsStore
         val countLoader = weeklyRetreatCountOverride
         if (store != null || countLoader != null) {
             statsJob = activeScope.launch {
-                val count = runCatching { countLoader?.invoke() ?: store?.getWeeklyRetreatCount() ?: 0 }
-                    .onFailure { Timber.tag(TAG).w(it, "Failed loading weekly retreat count") }
-                    .getOrDefault(0)
+                val count = try {
+                    countLoader?.invoke() ?: store?.getWeeklyRetreatCount() ?: 0
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed loading weekly retreat count")
+                    0
+                }
                 _uiState.update { current ->
                     if (initGeneration != generation || current.packageName != packageName) {
                         current
@@ -171,17 +250,6 @@ class WaqfaGateViewModel(
                     }
                 }
             }
-        }
-    }
-
-    private fun startBreathingCountdown() {
-        breathingJob?.cancel()
-        breathingJob = activeScope.launch {
-            for (remaining in BREATHING_DURATION_SECONDS downTo 1) {
-                _uiState.update { it.copy(breathingSecondsRemaining = remaining, isBreathingComplete = false) }
-                delay(breathingTickMs)
-            }
-            _uiState.update { it.copy(breathingSecondsRemaining = 0, isBreathingComplete = true) }
         }
     }
 
@@ -293,5 +361,20 @@ class WaqfaGateViewModel(
     companion object {
         private const val TAG = "AntiPorn_WaqfaGateVM"
         const val BREATHING_DURATION_SECONDS = 4
+
+        internal fun computeBreathingDurationSeconds(
+            dailyOpenCount: Int,
+            isProgressiveDelayEnabled: Boolean
+        ): Int {
+            if (!isProgressiveDelayEnabled || dailyOpenCount <= 1) {
+                return BREATHING_DURATION_SECONDS
+            }
+            return when (dailyOpenCount) {
+                2 -> 7
+                3 -> 10
+                4 -> 12
+                else -> 15
+            }
+        }
     }
 }

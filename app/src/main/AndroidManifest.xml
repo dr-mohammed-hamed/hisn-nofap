@@ -190,6 +190,7 @@
             <intent-filter>
                 <action android:name="com.drmohammed.antiporn.waqfa.ACTION_SESSION_TIMEOUT" />
                 <action android:name="com.drmohammed.antiporn.waqfa.ACTION_COOLDOWN_EXPIRED" />
+                <action android:name="com.drmohammed.antiporn.waqfa.ACTION_IDLE_EXPIRED" />
             </intent-filter>
         </receiver>
 

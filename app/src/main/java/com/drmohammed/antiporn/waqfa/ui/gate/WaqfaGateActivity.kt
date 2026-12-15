@@ -219,6 +219,13 @@ class WaqfaGateActivity : AppCompatActivity() {
         lastRenderedBreathingComplete = state.isBreathingComplete
         lastRenderedDetailsRevealed = state.isDetailsRevealed
 
+        if (state.dailyOpenCount > 0) {
+            binding.tvDailyOpenCountBadge.visibility = View.VISIBLE
+            binding.tvDailyOpenCountBadge.text = getString(R.string.waqfa_daily_open_count_badge, state.dailyOpenCount)
+        } else {
+            binding.tvDailyOpenCountBadge.visibility = View.GONE
+        }
+
         if (state.weeklyRetreatCount > 0) {
             binding.tvWeeklyRetreatBadge.visibility = View.VISIBLE
             binding.tvWeeklyRetreatBadge.text = getString(R.string.waqfa_weekly_retreat_badge, state.weeklyRetreatCount)
@@ -231,8 +238,18 @@ class WaqfaGateActivity : AppCompatActivity() {
             binding.layoutDecisionPhase.visibility = View.GONE
             binding.btnRevealOptions.visibility = View.GONE
             binding.btnStartSession.visibility = View.GONE
-            binding.tvBreathingSeconds.text = state.breathingSecondsRemaining.toString()
-            breathingHelper.renderProgress(binding.progressBreathing, state.breathingSecondsRemaining)
+            if (state.isBreathingReady) {
+                binding.tvBreathingSeconds.text = state.breathingSecondsRemaining.toString()
+                breathingHelper.renderProgress(
+                    binding.progressBreathing,
+                    state.breathingSecondsRemaining,
+                    state.breathingTotalSeconds
+                )
+            } else {
+                breathingHelper.cancel()
+                binding.tvBreathingSeconds.text = ""
+                binding.progressBreathing.progress = 0
+            }
         } else {
             breathingHelper.cancel()
             binding.layoutBreathingPhase.visibility = View.GONE

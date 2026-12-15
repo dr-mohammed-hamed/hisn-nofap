@@ -17,12 +17,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * مدير دورة حياة جلسات «وَقْفَة» في الذاكرة (Waqfa Session Manager).
@@ -78,9 +80,13 @@ class WaqfaSessionManager(
             restored?.let { session ->
                 activeSession = session
                 WaqfaNotificationHelper.postOngoingSessionNotification(context, session)
-                if (!session.isOpenSession && !session.isPaused) {
-                    WaqfaAlarmScheduler.scheduleSessionTimeoutAlarm(context, session)
-                    WaqfaAlarmScheduler.schedulePreTimeoutWarningAlarm(context, session)
+                if (!session.isOpenSession) {
+                    if (session.isPaused) {
+                        WaqfaAlarmScheduler.schedulePausedIdleExpiryAlarm(context, session)
+                    } else {
+                        WaqfaAlarmScheduler.scheduleSessionTimeoutAlarm(context, session)
+                        WaqfaAlarmScheduler.schedulePreTimeoutWarningAlarm(context, session)
+                    }
                 }
                 Timber.tag(TAG).i("Restored active Waqfa session from DB for ${session.packageName} (isOpen=${session.isOpenSession}, isPaused=${session.isPaused})")
             }
@@ -166,29 +172,28 @@ class WaqfaSessionManager(
             }
         }
 
-        // 1. إنشاء الجلسة في المستودع وقاعدة البيانات
-        val newSession = repository.startSession(
-            packageName = packageName,
-            appName = appName,
-            intentType = intentType,
-            reasonOrFeeling = reasonOrFeeling,
-            durationMinutes = durationMinutes
-        )
+        // 1-4. تنفيذ الإنشاء في قاعدة البيانات وتحديث الذاكرة والمنبهات داخل سياق غير قابل للإلغاء لمنع عدم التزامن
+        withContext(NonCancellable) {
+            val newSession = repository.startSession(
+                packageName = packageName,
+                appName = appName,
+                intentType = intentType,
+                reasonOrFeeling = reasonOrFeeling,
+                durationMinutes = durationMinutes
+            )
 
-        // 2. تحديث الجلسة في الذاكرة
-        activeSession = newSession
+            activeSession = newSession
 
-        // 3. جدولة المنبهات فقط إذا لم تكن الجلسة مفتوحة
-        if (!newSession.isOpenSession) {
-            WaqfaAlarmScheduler.scheduleSessionTimeoutAlarm(context, newSession)
-            WaqfaAlarmScheduler.schedulePreTimeoutWarningAlarm(context, newSession)
+            if (!newSession.isOpenSession) {
+                WaqfaAlarmScheduler.scheduleSessionTimeoutAlarm(context, newSession)
+                WaqfaAlarmScheduler.schedulePreTimeoutWarningAlarm(context, newSession)
+            }
+
+            WaqfaNotificationHelper.postOngoingSessionNotification(context, newSession)
+
+            Timber.tag(TAG).i("Active session registered for %s (%dm)", packageName, newSession.durationMinutes)
+            newSession
         }
-
-        // 4. إطلاق إشعار العداد الحي (تصاعدي للمفتوحة أو تنازلي للمحددة)
-        WaqfaNotificationHelper.postOngoingSessionNotification(context, newSession)
-
-        Timber.tag(TAG).i("Active session registered for %s (%dm)", packageName, newSession.durationMinutes)
-        newSession
     }
 
     private fun isHomeLauncher(packageName: String): Boolean {
@@ -324,6 +329,7 @@ class WaqfaSessionManager(
         }
         activeSession = paused
         cancelSessionAlarmsAndWarning(paused.packageName)
+        WaqfaAlarmScheduler.schedulePausedIdleExpiryAlarm(context, paused)
         WaqfaNotificationHelper.postOngoingSessionNotification(context, paused)
         Timber.tag(TAG).i("Paused Waqfa session #%d (%s), remaining=%dms", paused.id, paused.packageName, paused.remainingActiveMs)
     }
@@ -352,6 +358,7 @@ class WaqfaSessionManager(
             return
         }
         activeSession = resumed
+        WaqfaAlarmScheduler.cancelPausedIdleExpiryAlarm(context, resumed.packageName)
         WaqfaAlarmScheduler.scheduleSessionTimeoutAlarm(context, resumed)
         WaqfaAlarmScheduler.schedulePreTimeoutWarningAlarm(context, resumed)
         WaqfaNotificationHelper.postOngoingSessionNotification(context, resumed)
@@ -361,10 +368,11 @@ class WaqfaSessionManager(
     private fun cancelSessionAlarmsAndWarning(packageName: String) {
         WaqfaAlarmScheduler.cancelSessionTimeoutAlarm(context, packageName)
         WaqfaAlarmScheduler.cancelPreTimeoutWarningAlarm(context, packageName)
+        WaqfaAlarmScheduler.cancelPausedIdleExpiryAlarm(context, packageName)
         WaqfaNotificationHelper.cancelPreTimeoutWarningNotification(context)
     }
 
-    private fun isPackageCurrentlyActiveOnScreen(packageName: String): Boolean {
+    internal fun isPackageCurrentlyActiveOnScreen(packageName: String): Boolean {
         val bus = ForegroundAppEventBus.getInstance(context)
         val isVisible = bus.activePackage.value == packageName ||
             bus.visiblePackages.value.contains(packageName)
@@ -431,17 +439,74 @@ class WaqfaSessionManager(
         }
     }
 
-    suspend fun cancelActiveSession(endAction: String = WaqfaSession.ACTION_USER_EARLY_EXIT) = mutex.withLock {
-        Timber.tag(TAG).i("Cancelling active session with action: %s", endAction)
+    suspend fun onPausedSessionIdleExpired(packageName: String, sessionId: Long) = mutex.withLock {
+        val current = activeSession
+        if (current != null && sessionId != 0L && current.packageName == packageName && current.id != sessionId) {
+            Timber.tag(TAG).d("Ignoring stale idle-expiry alarm #%d for %s; active is #%d", sessionId, packageName, current.id)
+            return@withLock
+        }
+        val targetSession = if (current != null && ((sessionId == 0L && current.packageName == packageName) || current.id == sessionId)) {
+            current
+        } else {
+            repository.getActiveSession(packageName)
+        } ?: return@withLock
+        if (sessionId != 0L && targetSession.id != sessionId) {
+            Timber.tag(TAG).d("Ignoring stale idle-expiry alarm #%d; DB active session is #%d", sessionId, targetSession.id)
+            return@withLock
+        }
+
+        if (targetSession.isOpenSession || !targetSession.isPaused) {
+            Timber.tag(TAG).d("Session for %s is not paused; ignoring idle-expiry alarm.", packageName)
+            return@withLock
+        }
+
+        val nowTrusted = TrustedTimeProvider.currentTimeMillis(context)
+        if (!targetSession.isIdleExpired(nowTrusted)) {
+            Timber.tag(TAG).d("Paused session for %s not yet idle-expired; rescheduling alarm.", packageName)
+            WaqfaAlarmScheduler.schedulePausedIdleExpiryAlarm(context, targetSession)
+            return@withLock
+        }
+
+        WaqfaNotificationHelper.cancelOngoingSessionNotification(context)
+        cancelSessionAlarmsAndWarning(targetSession.packageName)
+        runCatching { repository.endSession(targetSession.id, WaqfaSession.ACTION_IDLE_EXPIRED) }
+            .onFailure { Timber.tag(TAG).e(it, "Failed ending idle-expired session #%d", targetSession.id) }
+
+        if (activeSession?.id == targetSession.id) {
+            activeSession = null
+        }
+        Timber.tag(TAG).i("Closed paused Waqfa session #%d (%s) after 30m idle expiry.", targetSession.id, targetSession.packageName)
+    }
+
+    suspend fun cancelActiveSession(
+        endAction: String = WaqfaSession.ACTION_USER_EARLY_EXIT,
+        expectedPackageName: String? = null,
+        expectedSessionId: Long = 0L,
+        requirePaused: Boolean = false
+    ): Boolean = mutex.withLock {
+        val current = activeSession ?: return@withLock false
+        if (expectedPackageName != null && current.packageName != expectedPackageName) {
+            Timber.tag(TAG).d("Ignoring cancel for %s; active session is %s", expectedPackageName, current.packageName)
+            return@withLock false
+        }
+        if (expectedSessionId != 0L && current.id != expectedSessionId) {
+            Timber.tag(TAG).d("Ignoring stale cancel for session #%d; active is #%d", expectedSessionId, current.id)
+            return@withLock false
+        }
+        if (requirePaused && (current.isOpenSession || !current.isPaused)) {
+            Timber.tag(TAG).d("Ignoring paused-only cancel for #%d (isPaused=%b)", current.id, current.isPaused)
+            return@withLock false
+        }
+        Timber.tag(TAG).i("Cancelling active session #%d with action: %s", current.id, endAction)
         exitGraceJob?.cancel()
         exitGraceJob = null
 
-        val current = activeSession ?: return@withLock
         WaqfaNotificationHelper.cancelOngoingSessionNotification(context)
         cancelSessionAlarmsAndWarning(current.packageName)
         runCatching { repository.endSession(current.id, endAction) }
             .onFailure { Timber.tag(TAG).e(it, "Failed cancelling session #%d", current.id) }
         activeSession = null
+        true
     }
 
     /**

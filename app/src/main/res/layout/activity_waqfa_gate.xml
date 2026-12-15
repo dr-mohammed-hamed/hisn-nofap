@@ -71,6 +71,24 @@
                         android:textSize="14sp"
                         tools:text="أنت تحاول فتح: يوتيوب" />
 
+                    <!-- Daily Open Attempt Counter Badge -->
+                    <TextView
+                        android:id="@+id/tvDailyOpenCountBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_app_badge_amber"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="4dp"
+                        android:textColor="@color/shield_amber_calm"
+                        android:textSize="12sp"
+                        android:textStyle="bold"
+                        android:visibility="gone"
+                        tools:text="محاولة الفتح رقم 3 لهذا التطبيق اليوم"
+                        tools:visibility="visible" />
+
                     <!-- Optional Daily App Timer Remaining Quota Hint -->
                     <TextView
                         android:id="@+id/tvDailyTimerHint"

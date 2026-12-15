@@ -222,6 +222,11 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             viewModel.setReasonRequired(isChecked)
         }
 
+        binding.swProgressiveDelay.setOnCheckedChangeListener { _, isChecked ->
+            if (isBindingUi) return@setOnCheckedChangeListener
+            viewModel.setProgressiveDelayEnabled(isChecked)
+        }
+
         binding.rgTimeoutReaction.setOnCheckedChangeListener { _, checkedId ->
             if (isBindingUi) return@setOnCheckedChangeListener
             when (checkedId) {
@@ -425,6 +430,10 @@ class WaqfaSettingsActivity : AppCompatActivity() {
 
             if (binding.swReasonRequired.isChecked != config.isReasonRequired) {
                 binding.swReasonRequired.isChecked = config.isReasonRequired
+            }
+
+            if (binding.swProgressiveDelay.isChecked != config.isProgressiveDelayEnabled) {
+                binding.swProgressiveDelay.isChecked = config.isProgressiveDelayEnabled
             }
 
             when (config.timeoutReactionType) {

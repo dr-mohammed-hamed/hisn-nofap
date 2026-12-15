@@ -22,6 +22,8 @@ object WaqfaAlarmScheduler {
     const val ACTION_WAQFA_SESSION_WARNING = "com.drmohammed.antiporn.waqfa.ACTION_SESSION_WARNING"
     const val ACTION_WAQFA_EARLY_EXIT = "com.drmohammed.antiporn.waqfa.ACTION_EARLY_EXIT"
     const val ACTION_WAQFA_EXTEND_SESSION = "com.drmohammed.antiporn.waqfa.ACTION_EXTEND_SESSION"
+    const val ACTION_WAQFA_IDLE_EXPIRED = "com.drmohammed.antiporn.waqfa.ACTION_IDLE_EXPIRED"
+    const val ACTION_WAQFA_NOTIFICATION_DISMISSED = "com.drmohammed.antiporn.waqfa.ACTION_NOTIFICATION_DISMISSED"
 
     const val EXTRA_PACKAGE_NAME = "extra_package_name"
     const val EXTRA_APP_NAME = "extra_app_name"
@@ -136,6 +138,53 @@ object WaqfaAlarmScheduler {
             Timber.tag(TAG).d("Cancelled session timeout alarm for %s", packageName)
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error cancelling session timeout alarm for %s", packageName)
+        }
+    }
+
+    fun schedulePausedIdleExpiryAlarm(context: Context, session: WaqfaSession) {
+        val pausedAt = session.pausedAtTrustedMs ?: return
+        if (session.isOpenSession) return
+
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: run {
+            Timber.tag(TAG).e("AlarmManager not available for paused idle expiry")
+            return
+        }
+
+        val expireWallMs = pausedAt + WaqfaSession.DEFAULT_PAUSED_IDLE_EXPIRY_MS
+        val intent = Intent(context, WaqfaAlarmReceiver::class.java).apply {
+            action = ACTION_WAQFA_IDLE_EXPIRED
+            putExtra(EXTRA_PACKAGE_NAME, session.packageName)
+            putExtra(EXTRA_APP_NAME, session.appName)
+            putExtra(EXTRA_SESSION_ID, session.id)
+        }
+
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val reqCode = getRequestCodeForPackage(ACTION_WAQFA_IDLE_EXPIRED, session.packageName)
+        val pendingIntent = PendingIntent.getBroadcast(context, reqCode, intent, flags)
+
+        try {
+            val elapsedTrigger = TrustedTimeProvider.computeElapsedTrigger(expireWallMs)
+            setExactCompat(alarmManager, AlarmManager.ELAPSED_REALTIME_WAKEUP, elapsedTrigger, pendingIntent)
+            Timber.tag(TAG).i("Scheduled paused idle-expiry alarm for %s at elapsed=%d", session.packageName, elapsedTrigger)
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Failed scheduling paused idle-expiry alarm for %s", session.packageName)
+        }
+    }
+
+    fun cancelPausedIdleExpiryAlarm(context: Context, packageName: String) {
+        try {
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val intent = Intent(context, WaqfaAlarmReceiver::class.java).apply {
+                action = ACTION_WAQFA_IDLE_EXPIRED
+            }
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val reqCode = getRequestCodeForPackage(ACTION_WAQFA_IDLE_EXPIRED, packageName)
+            val pendingIntent = PendingIntent.getBroadcast(context, reqCode, intent, flags)
+            alarmManager.cancel(pendingIntent)
+            pendingIntent.cancel()
+            Timber.tag(TAG).d("Cancelled paused idle-expiry alarm for %s", packageName)
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Error cancelling paused idle-expiry alarm for %s", packageName)
         }
     }
 

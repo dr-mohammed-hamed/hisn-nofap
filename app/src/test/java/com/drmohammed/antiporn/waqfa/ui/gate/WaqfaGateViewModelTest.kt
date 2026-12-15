@@ -27,7 +27,8 @@ class WaqfaGateViewModelTest {
             sessionManager = null,
             policyRepository = null,
             appTimerRemainingProvider = null,
-            retreatStatsStore = null
+            retreatStatsStore = null,
+            dailyOpenStatsStore = null
         ).apply {
             coroutineScopeOverride = scope
             breathingTickMs = tickMs
@@ -196,6 +197,64 @@ class WaqfaGateViewModelTest {
             delay(150L)
 
             assertEquals(0, doneCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `computeBreathingDurationSeconds scales progressively when enabled`() {
+        assertEquals(4, WaqfaGateViewModel.computeBreathingDurationSeconds(1, true))
+        assertEquals(7, WaqfaGateViewModel.computeBreathingDurationSeconds(2, true))
+        assertEquals(10, WaqfaGateViewModel.computeBreathingDurationSeconds(3, true))
+        assertEquals(12, WaqfaGateViewModel.computeBreathingDurationSeconds(4, true))
+        assertEquals(15, WaqfaGateViewModel.computeBreathingDurationSeconds(5, true))
+        assertEquals(15, WaqfaGateViewModel.computeBreathingDurationSeconds(10, true))
+    }
+
+    @Test
+    fun `computeBreathingDurationSeconds stays fixed at 4 seconds when disabled`() {
+        assertEquals(4, WaqfaGateViewModel.computeBreathingDurationSeconds(1, false))
+        assertEquals(4, WaqfaGateViewModel.computeBreathingDurationSeconds(2, false))
+        assertEquals(4, WaqfaGateViewModel.computeBreathingDurationSeconds(5, false))
+        assertEquals(4, WaqfaGateViewModel.computeBreathingDurationSeconds(10, false))
+    }
+
+    @Test
+    fun `init exposes dailyOpenCount and applies progressive breathing duration`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope, tickMs = 500L)
+            vm.configLoaderOverride = { WaqfaConfig(isProgressiveDelayEnabled = true) }
+            vm.recordDailyOpenOverride = { 3 }
+
+            vm.init("com.example.app", "Example")
+
+            assertEquals(3, vm.uiState.value.dailyOpenCount)
+            assertEquals(10, vm.uiState.value.breathingTotalSeconds)
+            assertEquals(10, vm.uiState.value.breathingSecondsRemaining)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `init does not increment dailyOpenCount on rotation when forceReset is false`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var openCalls = 0
+            val vm = createViewModel(scope, tickMs = 500L)
+            vm.configLoaderOverride = { WaqfaConfig(isProgressiveDelayEnabled = true) }
+            vm.recordDailyOpenOverride = {
+                openCalls++
+                openCalls
+            }
+
+            vm.init("com.example.app", "Example", forceReset = false)
+            vm.init("com.example.app", "Example", forceReset = false)
+
+            assertEquals(1, openCalls)
+            assertEquals(1, vm.uiState.value.dailyOpenCount)
         } finally {
             scope.cancel()
         }

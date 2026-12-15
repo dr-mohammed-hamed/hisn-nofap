@@ -198,6 +198,10 @@ class WaqfaSettingsViewModel(
         _uiState.update { it.copy(config = it.config.copy(isReasonRequired = required)) }
     }
 
+    fun setProgressiveDelayEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(config = it.config.copy(isProgressiveDelayEnabled = enabled)) }
+    }
+
     fun setTimeoutReactionType(type: WaqfaTimeoutReactionType) {
         _uiState.update { it.copy(config = it.config.copy(timeoutReactionType = type)) }
     }

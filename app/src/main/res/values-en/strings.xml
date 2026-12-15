@@ -1073,6 +1073,8 @@
     <string name="waqfa_btn_select_apps">Select Apps</string>
     <string name="waqfa_reason_required_title">Require Reason / Feeling</string>
     <string name="waqfa_reason_required_desc">Prevent opening the app until an explicit purpose or emotion is entered</string>
+    <string name="waqfa_progressive_delay_title">Progressive Breathing Delay</string>
+    <string name="waqfa_progressive_delay_desc">Gradually increase breathing pause duration with repeated daily opens of the same app (4s -&gt; 7s -&gt; 10s -&gt; 15s)</string>
     <string name="waqfa_timeout_reaction_title">Action upon timeout</string>
     <string name="waqfa_timeout_reaction_desc">Action triggered as soon as the session time expires</string>
     <string name="waqfa_reaction_exit_only">Return to Home Screen only</string>
@@ -2141,6 +2143,7 @@
     <!-- Waqfa Mindful Gate Redesign -->
     <string name="waqfa_breathing_title">Take a deep breath...</string>
     <string name="waqfa_weekly_retreat_badge">You paused &amp; retreated %1$d times this week</string>
+    <string name="waqfa_daily_open_count_badge">Open attempt #%1$d for this app today</string>
     <string name="waqfa_retreat_primary_button">Retreat &amp; stay focused</string>
     <string name="waqfa_continue_to_options_button">I need to open the app</string>
     <string name="waqfa_start_session_minutes_button">Open app for %1$d min</string>

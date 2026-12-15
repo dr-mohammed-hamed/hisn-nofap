@@ -23,6 +23,7 @@ class WaqfaConfigTest {
         assertEquals(3, config.cooldownMinutes)
         assertFalse(config.allowOpenSession)
         assertTrue(config.allowCustomDuration)
+        assertTrue(config.isProgressiveDelayEnabled)
     }
 
     @Test
@@ -35,7 +36,8 @@ class WaqfaConfigTest {
             timeoutReactionType = WaqfaTimeoutReactionType.EXIT_AND_FREEZE,
             cooldownMinutes = 5,
             allowOpenSession = true,
-            allowCustomDuration = false
+            allowCustomDuration = false,
+            isProgressiveDelayEnabled = false
         )
 
         val map = original.toMap()
@@ -49,6 +51,7 @@ class WaqfaConfigTest {
         assertEquals(original.cooldownMinutes, restored.cooldownMinutes)
         assertEquals(original.allowOpenSession, restored.allowOpenSession)
         assertEquals(original.allowCustomDuration, restored.allowCustomDuration)
+        assertEquals(original.isProgressiveDelayEnabled, restored.isProgressiveDelayEnabled)
     }
 
     @Test
@@ -61,7 +64,8 @@ class WaqfaConfigTest {
             timeoutReactionType = WaqfaTimeoutReactionType.NOTIFY_ONLY,
             cooldownMinutes = 2,
             allowOpenSession = true,
-            allowCustomDuration = true
+            allowCustomDuration = true,
+            isProgressiveDelayEnabled = false
         )
 
         val json = original.toJson()
@@ -75,6 +79,7 @@ class WaqfaConfigTest {
         assertEquals(original.cooldownMinutes, restored.cooldownMinutes)
         assertEquals(original.allowOpenSession, restored.allowOpenSession)
         assertEquals(original.allowCustomDuration, restored.allowCustomDuration)
+        assertEquals(original.isProgressiveDelayEnabled, restored.isProgressiveDelayEnabled)
     }
 
     @Test
@@ -88,6 +93,7 @@ class WaqfaConfigTest {
         val fromEmptyJson = WaqfaConfig.fromJson(JSONObject())
         assertFalse(fromEmptyJson.isEnabled)
         assertEquals(WaqfaTimeoutReactionType.EXIT_ONLY, fromEmptyJson.timeoutReactionType)
+        assertTrue(fromEmptyJson.isProgressiveDelayEnabled)
     }
 
     @Test

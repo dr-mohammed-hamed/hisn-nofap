@@ -130,6 +130,7 @@ val appModule = module {
     single { com.drmohammed.antiporn.assistant.data.remote.AssistantApiClient(androidContext()) }
     single { com.drmohammed.antiporn.assistant.domain.AssistantRepository(androidContext(), get(), get()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore(androidContext()) }
+    single { com.drmohammed.antiporn.waqfa.data.WaqfaDailyOpenStatsStore(androidContext()) }
     single { com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs(androidContext()) }
     single {
         com.drmohammed.antiporn.analytics.engine.DeviceUnlockTracker(
@@ -157,7 +158,7 @@ val appModule = module {
     viewModel { SettingsViewModel(androidApplication(), get(), get(), get(), get(), get()) }
     viewModel { WaqfSupportViewModel(androidApplication(), get()) }
     viewModel { NotificationCenterViewModel(get()) }
-    viewModel { WaqfaGateViewModel(androidApplication(), get(), get(), get(), get()) }
+    viewModel { WaqfaGateViewModel(androidApplication(), get(), get(), get(), get(), get()) }
     viewModel { WaqfaSettingsViewModel(androidApplication(), get(), get()) }
     viewModel { com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsViewModel(androidApplication(), get()) }

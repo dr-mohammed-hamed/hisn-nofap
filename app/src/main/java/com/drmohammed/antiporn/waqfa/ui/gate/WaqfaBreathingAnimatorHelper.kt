@@ -18,23 +18,38 @@ internal class WaqfaBreathingAnimatorHelper {
 
     private var progressAnimator: ObjectAnimator? = null
     private var pulseAnimator: ObjectAnimator? = null
+    private var lastTotalSeconds: Int = -1
 
-    fun renderProgress(progressBar: CircularProgressIndicator, remainingSeconds: Int) {
+    fun renderProgress(
+        progressBar: CircularProgressIndicator,
+        remainingSeconds: Int,
+        totalSeconds: Int = WaqfaGateViewModel.BREATHING_DURATION_SECONDS
+    ) {
+        val safeTotal = totalSeconds.coerceAtLeast(1)
+        val maxProgress = safeTotal * 100
+        if (progressBar.max != maxProgress) {
+            progressBar.max = maxProgress
+        }
+
         if (!areSystemAnimatorsEnabled(progressBar.context)) {
             cancel()
-            val completedSteps = (WaqfaGateViewModel.BREATHING_DURATION_SECONDS - remainingSeconds).coerceIn(0, 4)
+            val completedSteps = (safeTotal - remainingSeconds).coerceIn(0, safeTotal)
             progressBar.progress = completedSteps * 100
             progressBar.scaleX = 1f
             progressBar.scaleY = 1f
             return
         }
 
+        if (progressAnimator != null && lastTotalSeconds != safeTotal) {
+            cancel()
+        }
+
         if (progressAnimator == null) {
-            val totalSec = WaqfaGateViewModel.BREATHING_DURATION_SECONDS
-            val clampedRemaining = remainingSeconds.coerceIn(1, totalSec)
-            val startProgress = (totalSec - clampedRemaining) * 100
+            lastTotalSeconds = safeTotal
+            val clampedRemaining = remainingSeconds.coerceIn(1, safeTotal)
+            val startProgress = (safeTotal - clampedRemaining) * 100
             progressBar.progress = startProgress
-            progressAnimator = ObjectAnimator.ofInt(progressBar, "progress", startProgress, totalSec * 100).apply {
+            progressAnimator = ObjectAnimator.ofInt(progressBar, "progress", startProgress, maxProgress).apply {
                 duration = clampedRemaining * 1000L
                 interpolator = LinearInterpolator()
                 start()
@@ -52,6 +67,7 @@ internal class WaqfaBreathingAnimatorHelper {
     }
 
     fun cancel() {
+        lastTotalSeconds = -1
         progressAnimator?.let { anim ->
             anim.removeAllListeners()
             anim.cancel()

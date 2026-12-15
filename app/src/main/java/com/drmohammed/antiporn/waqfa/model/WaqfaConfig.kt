@@ -16,7 +16,8 @@ data class WaqfaConfig(
     val cooldownMinutes: Int = DEFAULT_COOLDOWN_MINUTES,
     val allowOpenSession: Boolean = false,
     val allowCustomDuration: Boolean = true,
-    val useInstantAccessibilityMode: Boolean = false
+    val useInstantAccessibilityMode: Boolean = false,
+    val isProgressiveDelayEnabled: Boolean = true
 ) {
     fun toMap(): Map<String, Any?> = mapOf(
         "isEnabled" to isEnabled,
@@ -27,7 +28,8 @@ data class WaqfaConfig(
         "cooldownMinutes" to cooldownMinutes,
         "allowOpenSession" to allowOpenSession,
         "allowCustomDuration" to allowCustomDuration,
-        "useInstantAccessibilityMode" to useInstantAccessibilityMode
+        "useInstantAccessibilityMode" to useInstantAccessibilityMode,
+        "isProgressiveDelayEnabled" to isProgressiveDelayEnabled
     )
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -40,6 +42,7 @@ data class WaqfaConfig(
         put("allowOpenSession", allowOpenSession)
         put("allowCustomDuration", allowCustomDuration)
         put("useInstantAccessibilityMode", useInstantAccessibilityMode)
+        put("isProgressiveDelayEnabled", isProgressiveDelayEnabled)
     }
 
     companion object {
@@ -73,7 +76,8 @@ data class WaqfaConfig(
                 cooldownMinutes = cooldown,
                 allowOpenSession = typedMap["allowOpenSession"] as? Boolean ?: false,
                 allowCustomDuration = typedMap["allowCustomDuration"] as? Boolean ?: true,
-                useInstantAccessibilityMode = typedMap["useInstantAccessibilityMode"] as? Boolean ?: false
+                useInstantAccessibilityMode = typedMap["useInstantAccessibilityMode"] as? Boolean ?: false,
+                isProgressiveDelayEnabled = typedMap["isProgressiveDelayEnabled"] as? Boolean ?: true
             )
         }
 
@@ -110,7 +114,8 @@ data class WaqfaConfig(
                 cooldownMinutes = cooldown,
                 allowOpenSession = json.optBoolean("allowOpenSession", false),
                 allowCustomDuration = json.optBoolean("allowCustomDuration", true),
-                useInstantAccessibilityMode = json.optBoolean("useInstantAccessibilityMode", false)
+                useInstantAccessibilityMode = json.optBoolean("useInstantAccessibilityMode", false),
+                isProgressiveDelayEnabled = json.optBoolean("isProgressiveDelayEnabled", true)
             )
         }
     }

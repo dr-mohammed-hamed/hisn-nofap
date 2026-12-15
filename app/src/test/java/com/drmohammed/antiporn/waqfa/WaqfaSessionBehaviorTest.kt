@@ -525,4 +525,186 @@ class WaqfaSessionBehaviorTest {
         assertNotNull(session)
         assertFalse(session?.isPaused == true)
     }
+
+    @Test
+    fun `paused idle expiry constant remains 30 minutes`() {
+        assertEquals(30L * 60_000L, WaqfaSession.DEFAULT_PAUSED_IDLE_EXPIRY_MS)
+    }
+
+    @Test
+    fun `onPausedSessionIdleExpired closes session and clears activeSession after 30 minutes`() = runBlocking {
+        var elapsed = 100_000L
+        var wall = 1_700_000_000_000L
+        TrustedTimeProvider.elapsedRealtimeProvider = { elapsed }
+        TrustedTimeProvider.wallTimeProvider = { wall }
+        TrustedTimeProvider.resetForTesting()
+
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+        val targetPkg = "com.google.android.youtube"
+
+        val started = manager.startSession(
+            packageName = targetPkg,
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Study",
+            durationMinutes = 10
+        )
+
+        manager.onForegroundPackageChanged("com.other.app")
+        delay(200L)
+
+        elapsed += 31 * 60_000L
+        wall += 31 * 60_000L
+
+        manager.onPausedSessionIdleExpired(targetPkg, started.id)
+
+        assertNull(manager.getActiveSession())
+        val stored = dao.sessions.firstOrNull { it.id == started.id }
+        assertNotNull(stored)
+        assertEquals(0, stored?.isActive)
+        assertEquals(WaqfaSession.ACTION_IDLE_EXPIRED, stored?.endActionApplied)
+    }
+
+    @Test
+    fun `onPausedSessionIdleExpired ignores alarm fired before 30 minutes`() = runBlocking {
+        var elapsed = 100_000L
+        var wall = 1_700_000_000_000L
+        TrustedTimeProvider.elapsedRealtimeProvider = { elapsed }
+        TrustedTimeProvider.wallTimeProvider = { wall }
+        TrustedTimeProvider.resetForTesting()
+
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+        val targetPkg = "com.google.android.youtube"
+
+        val started = manager.startSession(
+            packageName = targetPkg,
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Study",
+            durationMinutes = 10
+        )
+
+        manager.onForegroundPackageChanged("com.other.app")
+        delay(200L)
+
+        elapsed += 10 * 60_000L
+        wall += 10 * 60_000L
+
+        manager.onPausedSessionIdleExpired(targetPkg, started.id)
+
+        val active = manager.getActiveSession()
+        assertNotNull(active)
+        assertTrue(active?.isPaused == true)
+    }
+
+    @Test
+    fun `onPausedSessionIdleExpired ignores alarm when session was resumed`() = runBlocking {
+        var elapsed = 100_000L
+        var wall = 1_700_000_000_000L
+        TrustedTimeProvider.elapsedRealtimeProvider = { elapsed }
+        TrustedTimeProvider.wallTimeProvider = { wall }
+        TrustedTimeProvider.resetForTesting()
+
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+        val targetPkg = "com.google.android.youtube"
+
+        val started = manager.startSession(
+            packageName = targetPkg,
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Study",
+            durationMinutes = 10
+        )
+
+        manager.onForegroundPackageChanged("com.other.app")
+        delay(200L)
+        manager.onForegroundPackageChanged(targetPkg)
+        delay(200L)
+
+        elapsed += 2 * 60_000L
+        wall += 2 * 60_000L
+
+        manager.onPausedSessionIdleExpired(targetPkg, started.id)
+
+        val active = manager.getActiveSession()
+        assertNotNull(active)
+        assertFalse(active?.isPaused == true)
+    }
+
+    @Test
+    fun `cancelActiveSession with requirePaused ignores resumed or mismatched session`() = runBlocking {
+        var elapsed = 100_000L
+        var wall = 1_700_000_000_000L
+        TrustedTimeProvider.elapsedRealtimeProvider = { elapsed }
+        TrustedTimeProvider.wallTimeProvider = { wall }
+        TrustedTimeProvider.resetForTesting()
+
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+        val targetPkg = "com.google.android.youtube"
+
+        val started = manager.startSession(
+            packageName = targetPkg,
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Study",
+            durationMinutes = 10
+        )
+
+        // Active (unpaused) session should not be cancelled by requirePaused = true
+        assertFalse(
+            manager.cancelActiveSession(
+                endAction = WaqfaSession.ACTION_USER_EARLY_EXIT,
+                expectedPackageName = targetPkg,
+                expectedSessionId = started.id,
+                requirePaused = true
+            )
+        )
+        assertNotNull(manager.getActiveSession())
+
+        // Pause the session
+        manager.onForegroundPackageChanged("com.other.app")
+        delay(200L)
+
+        // Mismatched sessionId or packageName should not cancel
+        assertFalse(
+            manager.cancelActiveSession(
+                endAction = WaqfaSession.ACTION_USER_EARLY_EXIT,
+                expectedPackageName = targetPkg,
+                expectedSessionId = started.id + 999L,
+                requirePaused = true
+            )
+        )
+        assertFalse(
+            manager.cancelActiveSession(
+                endAction = WaqfaSession.ACTION_USER_EARLY_EXIT,
+                expectedPackageName = "com.other.app",
+                expectedSessionId = started.id,
+                requirePaused = true
+            )
+        )
+        assertNotNull(manager.getActiveSession())
+
+        // Matching paused session should cancel cleanly
+        assertTrue(
+            manager.cancelActiveSession(
+                endAction = WaqfaSession.ACTION_USER_EARLY_EXIT,
+                expectedPackageName = targetPkg,
+                expectedSessionId = started.id,
+                requirePaused = true
+            )
+        )
+        assertNull(manager.getActiveSession())
+    }
 }

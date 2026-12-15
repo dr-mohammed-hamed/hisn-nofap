@@ -60,9 +60,28 @@ class WaqfaAlarmReceiver : BroadcastReceiver() {
                     }
 
                     WaqfaAlarmScheduler.ACTION_WAQFA_EARLY_EXIT -> {
-                        Timber.tag(TAG).i("Processing early exit requested from notification for %s", packageName)
-                        WaqfaSessionManager.getInstance(appContext).cancelActiveSession(WaqfaSession.ACTION_USER_EARLY_EXIT)
-                        WaqfaReactionExecutor.kickToHomeScreen(appContext)
+                        val sessionId = intent.getLongExtra(WaqfaAlarmScheduler.EXTRA_SESSION_ID, 0L)
+                        Timber.tag(TAG).i("Processing early exit requested from notification for %s (sessionId: %d)", packageName, sessionId)
+                        val manager = WaqfaSessionManager.getInstance(appContext)
+                        val cancelled = manager.cancelActiveSession(
+                            endAction = WaqfaSession.ACTION_USER_EARLY_EXIT,
+                            expectedPackageName = packageName,
+                            expectedSessionId = sessionId
+                        )
+                        if (cancelled && manager.isPackageCurrentlyActiveOnScreen(packageName)) {
+                            WaqfaReactionExecutor.kickToHomeScreen(appContext)
+                        }
+                    }
+
+                    WaqfaAlarmScheduler.ACTION_WAQFA_NOTIFICATION_DISMISSED -> {
+                        val sessionId = intent.getLongExtra(WaqfaAlarmScheduler.EXTRA_SESSION_ID, 0L)
+                        Timber.tag(TAG).i("Processing paused notification dismissed for %s (sessionId: %d)", packageName, sessionId)
+                        WaqfaSessionManager.getInstance(appContext).cancelActiveSession(
+                            endAction = WaqfaSession.ACTION_USER_EARLY_EXIT,
+                            expectedPackageName = packageName,
+                            expectedSessionId = sessionId,
+                            requirePaused = true
+                        )
                     }
 
                     WaqfaAlarmScheduler.ACTION_WAQFA_EXTEND_SESSION -> {
@@ -72,6 +91,12 @@ class WaqfaAlarmReceiver : BroadcastReceiver() {
                             val msgRes = if (success) R.string.waqfa_toast_extended_success else R.string.waqfa_toast_already_extended
                             Toast.makeText(appContext, appContext.getString(msgRes), Toast.LENGTH_SHORT).show()
                         }
+                    }
+
+                    WaqfaAlarmScheduler.ACTION_WAQFA_IDLE_EXPIRED -> {
+                        val sessionId = intent.getLongExtra(WaqfaAlarmScheduler.EXTRA_SESSION_ID, 0L)
+                        Timber.tag(TAG).i("Processing paused idle expiry for %s (sessionId: %d)", packageName, sessionId)
+                        WaqfaSessionManager.getInstance(appContext).onPausedSessionIdleExpired(packageName, sessionId)
                     }
 
                     else -> {

@@ -77,7 +77,7 @@ object WaqfaNotificationHelper {
                 .setSmallIcon(R.drawable.ic_shield_dns)
                 .setContentTitle(title)
                 .setContentText(msg)
-                .setOngoing(true)
+                .setOngoing(!isPaused)
                 .setUsesChronometer(!isPaused)
                 .setChronometerCountDown(!isOpen && !isPaused)
                 .setWhen(if (isPaused) 0L else timerBaseMs)
@@ -94,6 +94,21 @@ object WaqfaNotificationHelper {
 
             if (contentPendingIntent != null) {
                 builder.setContentIntent(contentPendingIntent)
+            }
+
+            if (isPaused) {
+                val dismissIntent = Intent(appContext, WaqfaAlarmReceiver::class.java).apply {
+                    action = WaqfaAlarmScheduler.ACTION_WAQFA_NOTIFICATION_DISMISSED
+                    putExtra(WaqfaAlarmScheduler.EXTRA_PACKAGE_NAME, session.packageName)
+                    putExtra(WaqfaAlarmScheduler.EXTRA_SESSION_ID, session.id)
+                }
+                val dismissPendingIntent = PendingIntent.getBroadcast(
+                    appContext,
+                    NotificationRegistry.NOTIF_WAQFA_ONGOING_ID + 11,
+                    dismissIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                builder.setDeleteIntent(dismissPendingIntent)
             }
 
             notificationManager.notify(NotificationRegistry.NOTIF_WAQFA_ONGOING_ID, builder.build())
