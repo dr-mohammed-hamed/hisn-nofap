@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.StrictMode
 import androidx.core.content.ContextCompat
 import androidx.work.Configuration
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -49,6 +50,7 @@ class AntiPornApplication : Application(), Configuration.Provider {
      * a shorter-lived lifecycle owner. All launched work must still finish deterministically.
      */
     internal val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var performanceMonitor: com.drmohammed.antiporn.telemetry.PerformanceBlackBoxMonitor? = null
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
@@ -58,9 +60,10 @@ class AntiPornApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
 
-        // Plant Timber tree for structured logging in debug builds
+        // Plant Timber tree and StrictMode regression guard in debug builds ONLY
         if (BuildConfig.DEBUG) {
             Timber.plant(Timber.DebugTree())
+            installDebugStrictMode()
         }
 
         // Initialize Koin Dependency Injection
@@ -75,6 +78,13 @@ class AntiPornApplication : Application(), Configuration.Provider {
 
         // 1. Install Global Crash Handler immediately before any subsystem initializes
         GlobalCrashHandler.install(this)
+
+        GlobalContext.getOrNull()
+            ?.getOrNull<com.drmohammed.antiporn.telemetry.PerformanceBlackBoxMonitor>()
+            ?.let { perfMonitor ->
+                performanceMonitor = perfMonitor
+                registerActivityLifecycleCallbacks(perfMonitor)
+            }
 
         // Initialize tamper-proof Trusted Time subsystem on cold boot
         TrustedTimeProvider.initialize(this)
@@ -248,5 +258,30 @@ class AntiPornApplication : Application(), Configuration.Provider {
         } catch (e: Exception) {
             Timber.w(e, "Failed checking freeze recovery state on application launch")
         }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        performanceMonitor?.onTrimMemory(level)
+    }
+
+    private fun installDebugStrictMode() {
+        // Log-only (never penaltyDeath) so intentional legacy synchronous reads in
+        // HisnRoomDatabase do not crash debug sessions while still surfacing regressions in Logcat.
+        StrictMode.setThreadPolicy(
+            StrictMode.ThreadPolicy.Builder()
+                .detectDiskReads()
+                .detectDiskWrites()
+                .detectNetwork()
+                .penaltyLog()
+                .build()
+        )
+        StrictMode.setVmPolicy(
+            StrictMode.VmPolicy.Builder()
+                .detectLeakedClosableObjects()
+                .detectActivityLeaks()
+                .penaltyLog()
+                .build()
+        )
     }
 }

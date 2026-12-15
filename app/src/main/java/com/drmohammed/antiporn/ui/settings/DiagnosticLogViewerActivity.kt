@@ -187,6 +187,7 @@ class DiagnosticLogViewerActivity : AppCompatActivity() {
         val filterSnapshot = currentFilter
         loadJob = lifecycleScope.launch(Dispatchers.IO) {
             try {
+                BlackBoxRecorder.awaitPendingWritesBlocking(timeoutMs = 500L)
                 val eventDao = HisnRoomDatabase.getInstance(applicationContext).diagnosticEventDao()
                 val tag = if (filterSnapshot.isNullOrBlank() || filterSnapshot == BlackBoxRecorder.CATEGORY_ALL) null else filterSnapshot
                 val entities = eventDao.getDiagnosticEvents(limit = 300, tag = tag)
@@ -289,6 +290,7 @@ class DiagnosticLogViewerActivity : AppCompatActivity() {
                 isClearing = true
                 lifecycleScope.launch(Dispatchers.IO) {
                     try {
+                        BlackBoxRecorder.awaitPendingWritesBlocking(timeoutMs = 500L)
                         val eventDao = HisnRoomDatabase.getInstance(applicationContext).diagnosticEventDao()
                         eventDao.clearAllEvents()
                         withContext(Dispatchers.Main) {
@@ -341,6 +343,7 @@ class DiagnosticLogViewerActivity : AppCompatActivity() {
             R.id.chipFilterDpm -> BlackBoxRecorder.TAG_DPM
             R.id.chipFilterPairing -> BlackBoxRecorder.TAG_PAIRING
             R.id.chipFilterNetwork -> BlackBoxRecorder.TAG_NETWORK
+            R.id.chipFilterPerf -> BlackBoxRecorder.TAG_PERF
             else -> null
         }
 
@@ -352,6 +355,7 @@ class DiagnosticLogViewerActivity : AppCompatActivity() {
             BlackBoxRecorder.TAG_DPM -> R.id.chipFilterDpm
             BlackBoxRecorder.TAG_PAIRING -> R.id.chipFilterPairing
             BlackBoxRecorder.TAG_NETWORK -> R.id.chipFilterNetwork
+            BlackBoxRecorder.TAG_PERF -> R.id.chipFilterPerf
             else -> null
         }
     }
@@ -443,6 +447,12 @@ class DiagnosticLogAdapter : ListAdapter<DiagnosticEventDto, DiagnosticLogAdapte
                         fgAttr = com.google.android.material.R.attr.colorOnPrimaryContainer,
                         fallbackBg = R.color.md_theme_light_primaryContainer,
                         fallbackFg = R.color.md_theme_light_onPrimaryContainer
+                    )
+                    BlackBoxRecorder.TAG_PERF -> TagBadgeColors(
+                        bgAttr = com.google.android.material.R.attr.colorTertiaryContainer,
+                        fgAttr = com.google.android.material.R.attr.colorOnTertiaryContainer,
+                        fallbackBg = R.color.md_theme_light_tertiaryContainer,
+                        fallbackFg = R.color.md_theme_light_onTertiaryContainer
                     )
                     else -> TagBadgeColors(
                         bgAttr = com.google.android.material.R.attr.colorSurfaceVariant,

@@ -258,6 +258,9 @@ object AiTelemetryReporter {
         val (bankingEvents, _) = queryEventsSafely("banking") {
             diagDao.getDiagnosticEventsBlocking(15, BlackBoxRecorder.TAG_BANKING).map { it.toDto() }
         }
+        val (perfEvents, perfReadError) = queryEventsSafely("perf") {
+            diagDao.getDiagnosticEventsBlocking(25, BlackBoxRecorder.TAG_PERF).map { it.toDto() }
+        }
 
         val totalEventsCount = try {
             diagDao.getEventsCountBlocking()
@@ -652,9 +655,17 @@ object AiTelemetryReporter {
         sb.appendLine("---")
         sb.append(formatVisionAiSnapshotSection(visionSnapshot))
 
-        // 12. AI Prompt & Diagnosis Guidance
+        appendEventSection(
+            sb = sb,
+            title = "## 12. Performance, Jank & Resource Pressure (الأداء وتقطيع الفريمات والذاكرة)",
+            emptyMessage = "[INFO] *No UI jank, slow accessibility events, or memory pressure alerts recorded.*",
+            readError = perfReadError,
+            events = perfEvents.take(25)
+        )
+
+        // 13. AI Prompt & Diagnosis Guidance
         sb.appendLine("---")
-        sb.appendLine("## 12. AI Diagnosis Instructions (تعليمات التحليل للذكاء الاصطناعي)")
+        sb.appendLine("## 13. AI Diagnosis Instructions (تعليمات التحليل للذكاء الاصطناعي)")
         sb.appendLine(
             """
 Please analyze the telemetry and black-box log above and provide an actionable diagnosis:
@@ -664,7 +675,8 @@ Please analyze the telemetry and black-box log above and provide an actionable d
 4. **Permissions & Security:** Identify any DPM failures, SecurityExceptions, or unexpected state transitions.
 5. **Waqfa & Accessibility Interceptions:** Check for interception latency spikes, engine transitions, or abnormal debounce rejections.
 6. **Network & Time Integrity:** Inspect network connectivity transitions (`NET_UNVALIDATED`, `NET_CAPTIVE_PORTAL`, `NET_LOST`) and SNTP sync/drift events for connectivity blocks or time tampering.
-7. **Actionable Recommendations:** Provide a surgical diagnosis and concrete code/configuration recommendations.
+7. **Performance, Jank & Memory Pressure:** Inspect `UI_FROZEN_FRAME`, `UI_JANK_BURST`, `MEMORY_PRESSURE`, `A11Y_SLOW_EVENT`, and `A11Y_EVENT_STORM` entries to pinpoint main-thread blockers, native heap spikes, or accessibility latency affecting foreground apps.
+8. **Actionable Recommendations:** Provide a surgical diagnosis and concrete code/configuration recommendations.
 """.trimIndent()
         )
 

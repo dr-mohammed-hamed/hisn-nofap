@@ -65,4 +65,10 @@
 -keep class io.github.rhythmcache.adb.** { *; }
 -keep class io.github.rhythmache.spake2.** { *; }
 
+# ====================================================================
+# Black Box & Crash Stack Trace Readability (SourceFile + Line Numbers)
+# ====================================================================
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+
 

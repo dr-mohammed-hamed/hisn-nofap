@@ -79,6 +79,7 @@ val appModule = module {
         }
     }
     single { com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator(androidContext()) }
+    single { com.drmohammed.antiporn.telemetry.PerformanceBlackBoxMonitor(androidContext()) }
     single { WaqfaRepository(get(), androidContext()) }
     single {
         WaqfaSessionManager(androidContext(), get()).also {

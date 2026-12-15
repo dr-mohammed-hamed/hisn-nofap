@@ -395,9 +395,16 @@ class TelemetryAndGatewayTest {
     }
 
     @Test
+    fun testPerfTagConstantMatchesExpectedWireName() {
+        assertEquals("PERF", BlackBoxRecorder.TAG_PERF)
+    }
+
+    @Test
     fun testDiagnosticLogViewer_networkChipMapping() {
         assertEquals(BlackBoxRecorder.TAG_NETWORK, DiagnosticLogViewerActivity.mapChipIdToTag(R.id.chipFilterNetwork))
         assertEquals(R.id.chipFilterNetwork, DiagnosticLogViewerActivity.mapTagToChipId(BlackBoxRecorder.TAG_NETWORK))
+        assertEquals(BlackBoxRecorder.TAG_PERF, DiagnosticLogViewerActivity.mapChipIdToTag(R.id.chipFilterPerf))
+        assertEquals(R.id.chipFilterPerf, DiagnosticLogViewerActivity.mapTagToChipId(BlackBoxRecorder.TAG_PERF))
         assertNull(DiagnosticLogViewerActivity.mapChipIdToTag(R.id.chipFilterAll))
     }
 

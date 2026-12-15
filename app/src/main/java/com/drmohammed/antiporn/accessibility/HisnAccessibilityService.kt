@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
@@ -23,11 +24,13 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.telemetry.PerformanceBlackBoxMonitor
 import com.drmohammed.antiporn.wordshield.engine.WordShieldAccessibilityModule
 import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import org.koin.core.context.GlobalContext
 import timber.log.Timber
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -56,6 +59,9 @@ class HisnAccessibilityService : AccessibilityService() {
 
     @Volatile
     private var transientSystemUiActive: Boolean = false
+
+    @Volatile
+    private var perfMonitor: PerformanceBlackBoxMonitor? = null
 
     private fun resolveCapabilityPackage(): String? =
         if (transientSystemUiActive && RecentsLockGuardModule.getInstance().isGuardActive()) {
@@ -158,25 +164,41 @@ class HisnAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val evt = event ?: return
+        val eventType = evt.eventType
+        if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
+            // تجاهل صريح: استعلام windows/root المتزامن يسبب ثقلاً أثناء حركات الـ Recents
+            return
+        }
+        if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && evt.isPassword) return
+        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED &&
+            isSensitiveEvent(evt)
+        ) {
+            return
+        }
 
-        when (evt.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                handleWindowStateChanged(evt)
+        val startElapsedMs = SystemClock.elapsedRealtime()
+        try {
+            when (eventType) {
+                AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                    handleWindowStateChanged(evt)
+                }
+                AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+                    restoreFromTransientSystemUiIfNeeded(evt)
+                    visionAiDelegate.onViewScrolled()
+                    AccessibilityModuleRegistry.dispatchEvent(this, evt)
+                }
+                else -> {
+                    restoreFromTransientSystemUiIfNeeded(evt)
+                    AccessibilityModuleRegistry.dispatchEvent(this, evt)
+                }
             }
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
-                // تجاهل صريح: استعلام windows/root المتزامن يسبب ثقلاً أثناء حركات الـ Recents
-            }
-            AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                if (evt.isPassword) return
-                restoreFromTransientSystemUiIfNeeded(evt)
-                visionAiDelegate.onViewScrolled()
-                AccessibilityModuleRegistry.dispatchEvent(this, evt)
-            }
-            else -> {
-                if (isSensitiveEvent(evt)) return
-                restoreFromTransientSystemUiIfNeeded(evt)
-                AccessibilityModuleRegistry.dispatchEvent(this, evt)
-            }
+        } finally {
+            val elapsedMs = SystemClock.elapsedRealtime() - startElapsedMs
+            val monitor = perfMonitor ?: GlobalContext.getOrNull()
+                ?.getOrNull<PerformanceBlackBoxMonitor>()
+                ?.also { perfMonitor = it }
+            monitor?.recordA11yEventTiming(evt.packageName?.toString(), eventType, elapsedMs)
         }
     }
 

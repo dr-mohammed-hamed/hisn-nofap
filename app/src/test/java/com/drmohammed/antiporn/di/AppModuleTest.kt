@@ -134,6 +134,7 @@ class AppModuleTest : KoinTest {
             com.drmohammed.antiporn.ui.accountability.RemoteAppManagerSaveUseCase::class,
             com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator::class,
             com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator::class,
+            com.drmohammed.antiporn.telemetry.PerformanceBlackBoxMonitor::class,
             com.drmohammed.antiporn.analytics.data.DeviceDailyMetricsDao::class,
             com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs::class,
             com.drmohammed.antiporn.analytics.engine.DeviceUnlockTracker::class,
@@ -153,7 +154,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(65, registeredTypes.size)
+        assertEquals(66, registeredTypes.size)
     }
 
     @Test
