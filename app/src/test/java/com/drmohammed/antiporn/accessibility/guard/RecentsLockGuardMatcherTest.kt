@@ -50,6 +50,20 @@ class RecentsLockGuardMatcherTest {
         )
         assertFalse(staticBadgeResult.shouldBlock)
 
+        val passiveClickableLockResult = RecentsLockGuardMatcher.evaluate(
+            packageName = "com.miui.home",
+            isDefaultLauncher = true,
+            nodes = listOf(
+                GuardNodeSnapshot(text = "حِصْن"),
+                GuardNodeSnapshot(
+                    viewIdResourceName = "com.miui.home:id/iv_lock",
+                    isClickable = true
+                )
+            ),
+            isClickEvent = false
+        )
+        assertFalse(passiveClickableLockResult.shouldBlock)
+
         val clickableLockResult = RecentsLockGuardMatcher.evaluate(
             packageName = "com.miui.home",
             isDefaultLauncher = true,
@@ -59,7 +73,8 @@ class RecentsLockGuardMatcherTest {
                     viewIdResourceName = "com.miui.home:id/iv_lock",
                     isClickable = true
                 )
-            )
+            ),
+            isClickEvent = true
         )
         assertTrue(clickableLockResult.shouldBlock)
         assertEquals(RecentsGuardMatchType.LAUNCHER_UNLOCK_MENU, clickableLockResult.matchType)
@@ -540,6 +555,34 @@ class RecentsLockGuardMatcherTest {
         )
         assertFalse(staticKeepOpen.shouldBlock)
 
+        val passiveClickableTaskLock = RecentsLockGuardMatcher.evaluate(
+            packageName = "com.miui.home",
+            isDefaultLauncher = true,
+            nodes = listOf(
+                GuardNodeSnapshot(text = "حِصْن"),
+                GuardNodeSnapshot(
+                    viewIdResourceName = "com.miui.home:id/task_lock",
+                    isClickable = true
+                )
+            ),
+            isClickEvent = false
+        )
+        assertFalse(passiveClickableTaskLock.shouldBlock)
+
+        val passiveClickableKeepOpen = RecentsLockGuardMatcher.evaluate(
+            packageName = "com.sec.android.app.launcher",
+            isDefaultLauncher = true,
+            nodes = listOf(
+                GuardNodeSnapshot(text = "حِصْن"),
+                GuardNodeSnapshot(
+                    viewIdResourceName = "com.sec.android.app.launcher:id/keep_open",
+                    isClickable = true
+                )
+            ),
+            isClickEvent = false
+        )
+        assertFalse(passiveClickableKeepOpen.shouldBlock)
+
         val clickableTaskLock = RecentsLockGuardMatcher.evaluate(
             packageName = "com.miui.home",
             isDefaultLauncher = true,
@@ -549,7 +592,8 @@ class RecentsLockGuardMatcherTest {
                     viewIdResourceName = "com.miui.home:id/task_lock",
                     isClickable = true
                 )
-            )
+            ),
+            isClickEvent = true
         )
         assertTrue(clickableTaskLock.shouldBlock)
         assertEquals(RecentsGuardMatchType.LAUNCHER_UNLOCK_MENU, clickableTaskLock.matchType)
@@ -563,9 +607,109 @@ class RecentsLockGuardMatcherTest {
                     viewIdResourceName = "com.sec.android.app.launcher:id/keep_open",
                     isClickable = true
                 )
-            )
+            ),
+            isClickEvent = true
         )
         assertTrue(clickableKeepOpen.shouldBlock)
         assertEquals(RecentsGuardMatchType.LAUNCHER_UNLOCK_MENU, clickableKeepOpen.matchType)
+    }
+
+    @Test
+    fun doesNotFalsePositiveInSettingsWhenHisnAnchorIsInBackgroundWindow() {
+        val result = RecentsLockGuardMatcher.evaluate(
+            packageName = "com.android.settings",
+            isDefaultLauncher = false,
+            nodes = listOf(
+                GuardNodeSnapshot(text = "تأمين التطبيقات", isInActiveWindow = true),
+                GuardNodeSnapshot(text = "حصن", isInActiveWindow = false)
+            )
+        )
+        assertFalse(result.shouldBlock)
+        assertEquals(RecentsGuardMatchType.NONE, result.matchType)
+    }
+
+    @Test
+    fun doesNotFalsePositiveInSettingsAppInfoOrBatteryScreenWithHisn() {
+        val result = RecentsLockGuardMatcher.evaluate(
+            packageName = "com.android.settings",
+            isDefaultLauncher = false,
+            nodes = listOf(
+                GuardNodeSnapshot(text = "حِصْن"),
+                GuardNodeSnapshot(text = "التشغيل التلقائي"),
+                GuardNodeSnapshot(text = "حدود استخدام الخلفية")
+            )
+        )
+        assertFalse(result.shouldBlock)
+        assertEquals(RecentsGuardMatchType.NONE, result.matchType)
+    }
+
+    @Test
+    fun doesNotFalsePositiveInSettingsHisnAccessibilityDetailScreen() {
+        val result = RecentsLockGuardMatcher.evaluate(
+            packageName = "com.android.settings",
+            isDefaultLauncher = false,
+            nodes = listOf(
+                GuardNodeSnapshot(text = "حِصْن"),
+                GuardNodeSnapshot(text = "استخدام الخدمة"),
+                GuardNodeSnapshot(text = "تأمين التطبيقات")
+            )
+        )
+        assertFalse(result.shouldBlock)
+        assertEquals(RecentsGuardMatchType.NONE, result.matchType)
+    }
+
+    @Test
+    fun isRecentsOrPopupContext_returnsFalseForPlainHomeScreenLauncher() {
+        val result = RecentsLockGuardMatcher.isRecentsOrPopupContext(
+            packageName = "com.miui.home",
+            className = "com.miui.home.launcher.Launcher",
+            nodes = listOf(
+                GuardNodeSnapshot(text = "حِصْن"),
+                GuardNodeSnapshot(text = "WhatsApp")
+            )
+        )
+        assertFalse(result)
+    }
+
+    @Test
+    fun isRecentsOrPopupContext_returnsTrueForRecentsActivityOrPopupWindow() {
+        val result = RecentsLockGuardMatcher.isRecentsOrPopupContext(
+            packageName = "com.miui.home",
+            className = "com.miui.home.recents.RecentsActivity",
+            nodes = emptyList()
+        )
+        assertTrue(result)
+    }
+
+    @Test
+    fun isRecentsOrPopupContext_returnsTrueForSystemUiAndMenuSignals() {
+        assertTrue(
+            RecentsLockGuardMatcher.isRecentsOrPopupContext(
+                packageName = RecentsLockGuardPackages.SYSTEM_UI_PACKAGE,
+                className = "android.widget.FrameLayout",
+                nodes = emptyList()
+            )
+        )
+        assertTrue(
+            RecentsLockGuardMatcher.isRecentsOrPopupContext(
+                packageName = "com.miui.home",
+                className = "android.widget.FrameLayout",
+                nodes = listOf(GuardNodeSnapshot(text = "Unlock"))
+            )
+        )
+    }
+
+    @Test
+    fun blocksStrictLockManagerInAndroidSettings() {
+        val result = RecentsLockGuardMatcher.evaluate(
+            packageName = "com.android.settings",
+            isDefaultLauncher = false,
+            nodes = listOf(
+                GuardNodeSnapshot(text = "التطبيقات المؤمنة"),
+                GuardNodeSnapshot(text = "حِصْن")
+            )
+        )
+        assertTrue(result.shouldBlock)
+        assertEquals(RecentsGuardMatchType.OEM_SECURITY_LOCK_MANAGER, result.matchType)
     }
 }

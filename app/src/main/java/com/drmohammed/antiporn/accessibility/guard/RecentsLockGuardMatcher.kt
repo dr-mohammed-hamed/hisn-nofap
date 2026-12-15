@@ -3,6 +3,8 @@ package com.drmohammed.antiporn.accessibility.guard
 /**
  * Pure snapshot of a single non-sensitive node extracted from an Accessibility tree or event.
  */
+import java.util.Locale
+
 data class GuardNodeSnapshot(
     val text: String = "",
     val contentDescription: String = "",
@@ -43,19 +45,10 @@ object RecentsLockGuardMatcher {
     private val HISN_WORD_BOUNDARY_REGEX = Regex("(?<![\\p{L}\\p{N}_])(?:حصن|hisn)(?![\\p{L}\\p{N}_])")
 
     // Longer identifier anchors where substring matching is unambiguous
-    private val HISN_SUBSTRING_ANCHORS = listOf(
-        "antiporn",
-        "com.drmohammed.antiporn"
-    )
+    private val HISN_SUBSTRING_ANCHORS = listOf("antiporn", "com.drmohammed.antiporn")
 
     // Phrases that collide with "حصن" / "hisn" (e.g. Hisn al-Muslim) and must never trigger the guard
-    private val EXCLUDED_ANCHOR_PHRASES = listOf(
-        "حصن المسلم",
-        "اذكار حصن",
-        "hisn al",
-        "hisnul",
-        "حصن مسلم"
-    )
+    private val EXCLUDED_ANCHOR_PHRASES = listOf("حصن المسلم", "اذكار حصن", "hisn al", "hisnul", "حصن مسلم")
 
     // Strict unlock/unpin text & contentDescription tokens (normalized AR + EN across MIUI, One UI, ColorOS, EMUI, Funtouch, XOS)
     private val UNLOCK_ACTION_TOKENS = listOf(
@@ -83,10 +76,7 @@ object RecentsLockGuardMatcher {
     )
 
     // "Manage" / "إدارة" in ColorOS/Realme Recents popup only triggers when paired with a sibling Recents menu item
-    private val RECENTS_MANAGE_TOKENS = listOf(
-        "ادارة",
-        "manage"
-    )
+    private val RECENTS_MANAGE_TOKENS = listOf("ادارة", "manage")
 
     private val RECENTS_MENU_SIBLING_TOKENS = listOf(
         "تقسيم الشاشة",
@@ -101,11 +91,7 @@ object RecentsLockGuardMatcher {
     )
 
     // Dedicated Recents lock-menu action viewIds (explicit popup menu buttons across MIUI, ColorOS, One UI)
-    private val LAUNCHER_LOCK_MENU_VIEW_IDS = listOf(
-        "menu_item_lock",
-        "btn_lock",
-        "action_lock"
-    )
+    private val LAUNCHER_LOCK_MENU_VIEW_IDS = listOf("menu_item_lock", "btn_lock", "action_lock")
 
     // Ambiguous lock icon / task-lock viewIds that can also appear as static locked-state badges on Recents cards;
     // require clickability so casual Recents scrolling past a locked Hisn card never triggers a false positive.
@@ -124,10 +110,7 @@ object RecentsLockGuardMatcher {
     // Subset of lock-manager markers that OEMs host directly inside a Launcher package
     // (excludes generic Home screen cleaner widgets and AppLock shortcuts)
     private val LAUNCHER_HOSTED_LOCK_MANAGER_MARKERS = listOf(
-        "التطبيقات المؤمنة",
-        "تامين التطبيقات",
-        "ادارة التطبيقات المقفلة",
-        "locked apps"
+        "التطبيقات المؤمنة", "تامين التطبيقات", "ادارة التطبيقات المقفلة", "locked apps"
     )
 
     // OEM Security Center / Phone Manager screens that control locked apps or background killing (normalized)
@@ -157,15 +140,32 @@ object RecentsLockGuardMatcher {
         "memory cleanup"
     )
 
-    // Safe Android Settings Accessibility pages that may display "حصن" + "التشغيل التلقائي" / "خدمات" without being an OEM lock screen
+    // Strict lock-manager markers allowed inside com.android.settings (excludes generic App Info / Battery / Autostart labels)
+    private val SETTINGS_STRICT_LOCK_MARKERS = listOf(
+        "التطبيقات المؤمنة", "تامين التطبيقات", "ادارة التطبيقات المقفلة",
+        "التجميد السريع للتطبيقات", "locked apps", "app quick freeze"
+    )
+
+    // Safe Android Settings pages (Accessibility detail, App Info, Battery, Permissions) that may display "حصن"
     private val SAFE_ACCESSIBILITY_SETTINGS_MARKERS = listOf(
         "امكانية الوصول",
         "الخدمات التي تم تنزيلها",
         "التطبيقات التي تم تنزيلها",
+        "معلومات التطبيق",
+        "استخدام الخدمة",
+        "الاذونات",
+        "الاشعارات",
+        "مساحة التخزين",
         "accessibility",
         "downloaded apps",
         "downloaded services",
-        "installed services"
+        "installed services",
+        "app info",
+        "use service",
+        "permissions",
+        "notifications",
+        "storage & cache",
+        "storage and cache"
     )
 
     fun evaluate(
@@ -173,7 +173,8 @@ object RecentsLockGuardMatcher {
         isDefaultLauncher: Boolean,
         nodes: List<GuardNodeSnapshot>,
         recentHisnAnchorActive: Boolean = false,
-        screenWidthPx: Int = 0
+        screenWidthPx: Int = 0,
+        isClickEvent: Boolean = false
     ): RecentsGuardMatchResult {
         if (packageName.isBlank() || nodes.isEmpty()) {
             return RecentsGuardMatchResult(RecentsGuardMatchType.NONE)
@@ -206,11 +207,10 @@ object RecentsLockGuardMatcher {
 
         for (node in nodes) {
             val combinedText = buildNormalizedLabel(node.text, node.contentDescription)
-            val viewId = node.viewIdResourceName.lowercase()
+            val viewId = node.viewIdResourceName.lowercase(Locale.ROOT)
 
-            if (!hasHisnAnchor && matchesHisnAnchor(combinedText)) {
-                val anchorValid = isOemSecurity ||
-                    (node.isInActiveWindow && isNodeCenteredHorizontally(node, screenWidthPx))
+            if (!hasHisnAnchor && node.isInActiveWindow && matchesHisnAnchor(combinedText)) {
+                val anchorValid = isOemSecurity || isNodeCenteredHorizontally(node, screenWidthPx)
                 if (anchorValid) {
                     hasHisnAnchor = true
                 }
@@ -225,7 +225,7 @@ object RecentsLockGuardMatcher {
                         val menuIdHit = firstMatch(viewId, LAUNCHER_LOCK_MENU_VIEW_IDS)
                         if (menuIdHit != null) {
                             matchedUnlockSignal = "id:$menuIdHit"
-                        } else if (node.isClickable) {
+                        } else if (isClickEvent && node.isClickable) {
                             val clickableIdHit = firstMatch(viewId, LAUNCHER_CLICKABLE_LOCK_VIEW_IDS)
                             if (clickableIdHit != null) {
                                 matchedUnlockSignal = "id:$clickableIdHit"
@@ -248,10 +248,10 @@ object RecentsLockGuardMatcher {
             }
 
             if (canMatchOemSecurity && matchedSecurityMarker == null) {
-                val markers = if (isOemSecurity) {
-                    SECURITY_SCREEN_MARKERS
-                } else {
-                    LAUNCHER_HOSTED_LOCK_MANAGER_MARKERS
+                val markers = when {
+                    packageName == RecentsLockGuardPackages.SETTINGS_PACKAGE -> SETTINGS_STRICT_LOCK_MARKERS
+                    isOemSecurity -> SECURITY_SCREEN_MARKERS
+                    else -> LAUNCHER_HOSTED_LOCK_MANAGER_MARKERS
                 }
                 val markerHit = firstMatch(combinedText, markers)
                 if (markerHit != null) {
@@ -297,7 +297,7 @@ object RecentsLockGuardMatcher {
     fun hasUnlockOrMenuSignal(nodes: List<GuardNodeSnapshot>): Boolean {
         for (node in nodes) {
             val combinedText = buildNormalizedLabel(node.text, node.contentDescription)
-            val viewId = node.viewIdResourceName.lowercase()
+            val viewId = node.viewIdResourceName.lowercase(Locale.ROOT)
             if (firstMatch(combinedText, UNLOCK_ACTION_TOKENS) != null ||
                 firstMatch(viewId, LAUNCHER_LOCK_MENU_VIEW_IDS) != null ||
                 (node.isClickable && firstMatch(viewId, LAUNCHER_CLICKABLE_LOCK_VIEW_IDS) != null) ||
@@ -309,6 +309,21 @@ object RecentsLockGuardMatcher {
             }
         }
         return false
+    }
+
+    private val RECENTS_CONTEXT_CLASS_MARKERS = listOf(
+        "recents", "overview", "task", "popup", "menu", "dialog", "bottomsheet"
+    )
+
+    fun isRecentsOrPopupContext(
+        packageName: String,
+        className: String,
+        nodes: List<GuardNodeSnapshot>
+    ): Boolean {
+        if (packageName == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE) return true
+        val lowerClass = className.lowercase(Locale.ROOT)
+        if (RECENTS_CONTEXT_CLASS_MARKERS.any { lowerClass.contains(it) }) return true
+        return hasUnlockOrMenuSignal(nodes)
     }
 
     /**
@@ -340,7 +355,7 @@ object RecentsLockGuardMatcher {
             else -> "$text $contentDescription"
         }
         if (raw.isBlank()) return ""
-        val withoutDiacritics = ARABIC_DIACRITICS_REGEX.replace(raw.trim().lowercase(), "")
+        val withoutDiacritics = ARABIC_DIACRITICS_REGEX.replace(raw.trim().lowercase(Locale.ROOT), "")
         return withoutDiacritics
             .replace('أ', 'ا')
             .replace('إ', 'ا')

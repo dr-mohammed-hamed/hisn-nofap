@@ -1185,6 +1185,7 @@
     <string name="desc_recents_lock_guard">Blocks removing the Recents lock on Hisn so your phone cannot kill it in the background. May affect banking apps (such as InstaPay); open them via Banking Corner instead.</string>
     <string name="dialog_recents_lock_guard_title">Enable Recents Lock Guard</string>
     <string name="dialog_recents_lock_guard_msg">Before enabling:\n1. Open Recent Apps and lock the Hisn card with the padlock icon (or via Security → Lock apps).\n2. Once enabled, Hisn will block attempts to remove this lock using Accessibility.\n\nBanking Apps Notice:\nThis feature may cause some banking apps (such as InstaPay) to block direct launch. Open them smoothly through Hisn\'s Banking Corner.</string>
+    <string name="dialog_recents_lock_guard_non_aggressive_oem_note">\n\nDevice Note:\nYour device is already protected natively via Device Owner. You usually do not need this option unless your system kills Hisn in the background.</string>
     <string name="btn_confirm_recents_lock_guard">I Understand, Enable</string>
     <string name="btn_open_banking_corner_from_guard">Open Banking Corner</string>
     <string name="recents_lock_guard_blocked_toast">Hisn Protection: Unlocking Hisn from background is blocked</string>

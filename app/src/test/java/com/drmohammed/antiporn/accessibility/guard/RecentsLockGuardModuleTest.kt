@@ -49,13 +49,15 @@ class RecentsLockGuardModuleTest {
     }
 
     @Test
-    fun requiredEventTypes_requestsContentAndClickEventsInSecurityCenterWhenEnabled() {
+    fun requiredEventTypes_requestsStateAndClickEventsWithoutContentChanged() {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
         val expected = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
-            AccessibilityEvent.TYPE_VIEW_CLICKED
+            AccessibilityEvent.TYPE_VIEW_CLICKED or
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
 
-        assertEquals(expected, module.requiredEventTypes("com.miui.securitycenter"))
+        val miuiEvents = module.requiredEventTypes("com.miui.securitycenter")
+        assertEquals(expected, miuiEvents)
+        assertEquals(0, miuiEvents and AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
         assertEquals(expected, module.requiredEventTypes("com.samsung.android.lool"))
 
         module.setCachedLauncherForTesting("com.miui.home")
@@ -66,8 +68,8 @@ class RecentsLockGuardModuleTest {
     fun requiredEventTypes_includesRealmeLauncherAndPhoneManager() {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
         val expected = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
-            AccessibilityEvent.TYPE_VIEW_CLICKED
+            AccessibilityEvent.TYPE_VIEW_CLICKED or
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
 
         assertEquals(expected, module.requiredEventTypes("com.android.launcher"))
         assertEquals(expected, module.requiredEventTypes("com.oplus.launcher"))
@@ -82,9 +84,10 @@ class RecentsLockGuardModuleTest {
         assertEquals(0, module.requiredFlags("com.miui.securitycenter"))
 
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
-        val expectedFlags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
-            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-        assertEquals(expectedFlags, module.requiredFlags("com.miui.securitycenter"))
+        val expectedFlags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        val miuiFlags = module.requiredFlags("com.miui.securitycenter")
+        assertEquals(expectedFlags, miuiFlags)
+        assertEquals(0, miuiFlags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS)
         assertEquals(expectedFlags, module.requiredFlags("com.android.launcher"))
         assertEquals(expectedFlags, module.requiredFlags("com.coloros.phonemanager"))
         assertEquals(expectedFlags, module.requiredFlags("com.android.systemui"))
@@ -107,8 +110,8 @@ class RecentsLockGuardModuleTest {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
         module.setCachedLauncherForTesting("com.custom.launcher")
         val expected = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or
-            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED or
-            AccessibilityEvent.TYPE_VIEW_CLICKED
+            AccessibilityEvent.TYPE_VIEW_CLICKED or
+            AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
         assertEquals(expected, module.requiredEventTypes("com.custom.launcher"))
 
         module.onServiceDisconnected()
@@ -123,7 +126,7 @@ class RecentsLockGuardModuleTest {
         module.setLastHisnAnchorElapsedForTesting(nowMs)
         assertTrue(module.hasRecentHisnAnchor())
 
-        module.setLastHisnAnchorElapsedForTesting(nowMs - 5_000L)
+        module.setLastHisnAnchorElapsedForTesting(nowMs - 3_000L)
         assertFalse(module.hasRecentHisnAnchor())
     }
 
@@ -216,5 +219,30 @@ class RecentsLockGuardModuleTest {
         assertEquals(ModuleDispatchResult.IGNORED, keyguardResult)
         assertFalse(module.hasPendingScanForTesting())
         assertTrue(capturedRunnables.isEmpty())
+    }
+
+    @Test
+    fun onForegroundChanged_clearsHisnAnchorWhenReturningToOwnPackage() {
+        module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
+        val nowMs = System.nanoTime() / 1_000_000L
+        module.setLastHisnAnchorElapsedForTesting(nowMs)
+        assertTrue(module.hasRecentHisnAnchor())
+
+        val fakeOwnService = object : AccessibilityService() {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+            override fun onInterrupt() {}
+        }
+
+        val result = module.onForegroundChanged(
+            service = fakeOwnService,
+            packageName = "com.drmohammed.antiporn",
+            className = "com.drmohammed.antiporn.ui.MainActivity",
+            event = null,
+            alreadyBlockedByHigherPriority = false
+        )
+        assertEquals(ModuleDispatchResult.IGNORED, result)
+        assertFalse(module.hasRecentHisnAnchor())
     }
 }

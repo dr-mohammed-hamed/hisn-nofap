@@ -208,6 +208,11 @@ class HisnAccessibilityService : AccessibilityService() {
 
     private fun isSensitiveEvent(evt: AccessibilityEvent): Boolean {
         if (evt.isPassword) return true
+        val type = evt.eventType
+        val mayCarrySensitiveInput = type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
+            type == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED ||
+            type == AccessibilityEvent.TYPE_VIEW_FOCUSED
+        if (!mayCarrySensitiveInput) return false
         val source = try {
             evt.source
         } catch (e: Exception) {
@@ -251,18 +256,20 @@ class HisnAccessibilityService : AccessibilityService() {
                         transientSystemUiActive = true
                         AccessibilityCapabilitiesManager.syncServiceInfo(this) { resolveCapabilityPackage() }
                     }
-                }
-                try {
-                    guard.onForegroundChanged(this, packageName, className, event, alreadyBlockedByHigherPriority = false)
-                } catch (e: Exception) {
-                    Timber.tag(TAG).d(e, "Failed dispatching transient window to RecentsLockGuardModule")
+                    try {
+                        guard.onForegroundChanged(this, packageName, className, event, alreadyBlockedByHigherPriority = false)
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Failed dispatching transient window to RecentsLockGuardModule")
+                    }
                 }
             } else if (className?.contains("PopupWindow") == true) {
-                try {
-                    RecentsLockGuardModule.getInstance()
-                        .onForegroundChanged(this, packageName, className, event, alreadyBlockedByHigherPriority = false)
-                } catch (e: Exception) {
-                    Timber.tag(TAG).d(e, "Failed dispatching transient window to RecentsLockGuardModule")
+                val guard = RecentsLockGuardModule.getInstance()
+                if (guard.isGuardActive()) {
+                    try {
+                        guard.onForegroundChanged(this, packageName, className, event, alreadyBlockedByHigherPriority = false)
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Failed dispatching transient window to RecentsLockGuardModule")
+                    }
                 }
             }
             return

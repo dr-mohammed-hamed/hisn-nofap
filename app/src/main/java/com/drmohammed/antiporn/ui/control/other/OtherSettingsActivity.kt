@@ -558,9 +558,18 @@ class OtherSettingsActivity : AppCompatActivity() {
             updateBackgroundKeepAliveOemHint()
             updateSaveButtonState()
         }
+        val dialogMessage = buildString {
+            append(getString(R.string.dialog_recents_lock_guard_msg))
+            if (!isRemote &&
+                !com.drmohammed.antiporn.core.util.BatteryExemptionHelper.isAggressiveOemRom() &&
+                com.drmohammed.antiporn.core.engine.ProtectionEngine.isDeviceOwner(this@OtherSettingsActivity)
+            ) {
+                append(getString(R.string.dialog_recents_lock_guard_non_aggressive_oem_note))
+            }
+        }
         val builder = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.dialog_recents_lock_guard_title)
-            .setMessage(R.string.dialog_recents_lock_guard_msg)
+            .setMessage(dialogMessage)
             .setPositiveButton(R.string.btn_confirm_recents_lock_guard) { _, _ ->
                 isProgrammaticUpdate = true
                 switchRecentsLockGuard.isChecked = true
