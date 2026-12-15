@@ -396,4 +396,39 @@ class DnsUpstreamForwarderTest {
         assertNotNull(reply)
         assertEquals(1, successCount)
     }
+
+    @Test
+    fun testCleanBrowsingPresetTriesEncryptedDohBeforePlainUdp53Fallback() = runBlocking {
+        val calls = mutableListOf<String>()
+        val noErrorReply = buildDnsAnswerPayload(txId = 0x5566.toShort(), ttlSeconds = 60L)
+        val forwarder = DnsUpstreamForwarder(
+            vpnService = object : VpnService() {},
+            lruCache = DnsLruCache(16),
+            dotQueryExecutor = { host, _, _ ->
+                calls.add("dot:$host")
+                null
+            },
+            dohQueryExecutor = { _, _ ->
+                calls.add("doh:443")
+                noErrorReply
+            },
+            udpQueryExecutor = { ip, _, _ ->
+                calls.add("udp:$ip")
+                null
+            }
+        ).apply {
+            setCustomDnsHost(DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST)
+        }
+
+        val query = buildMinimalQuery(0x5566.toShort())
+        val reply = requireNotNull(forwarder.resolve("example.com", 1, 0x5566.toShort(), query))
+        assertEquals(0, reply[3].toInt() and 0x0F)
+        assertEquals(
+            listOf(
+                "dot:${DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST}",
+                "doh:443"
+            ),
+            calls
+        )
+    }
 }

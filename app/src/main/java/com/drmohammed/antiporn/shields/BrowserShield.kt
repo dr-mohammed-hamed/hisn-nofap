@@ -40,35 +40,38 @@ object BrowserShield : ProtectionShield {
             putBoolean("BuiltInDnsClientEnabled", false)
             putString("DnsOverHttpsMode", "off")
 
-            val baseBlocked = if (policy.isTelegramWebBlocked) {
-                policy.customBlockedUrls + com.drmohammed.antiporn.core.network.dns.DnsPolicyEvaluator.TELEGRAM_WEB_DOMAINS
-            } else {
-                policy.customBlockedUrls
-            }
-
-            val (blocklist, allowlist) = when (policy.browserFilterMode) {
-                DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST ->
-                    baseBlocked.toTypedArray() to emptyArray()
-                DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY -> {
-                    val rawAllowed = policy.customAllowedUrls.map { BrowserUrlSanitizer.cleanForChromiumAllowlist(it) }
-                    val fullAllowlist = (rawAllowed +
-                            BrowserUrlSanitizer.CAPTIVE_PORTAL_EXEMPTIONS +
-                            BrowserUrlSanitizer.EDUCATIONAL_ALLOWLIST_RULES +
-                            BrowserUrlSanitizer.TECHNICAL_HELPER_EXEMPTIONS
-                    ).distinct()
-                    arrayOf("*", "chrome://flags*") to fullAllowlist.toTypedArray()
-                }
-                else ->
-                    if (policy.isTelegramWebBlocked) {
-                        com.drmohammed.antiporn.core.network.dns.DnsPolicyEvaluator.TELEGRAM_WEB_DOMAINS.toTypedArray() to emptyArray()
-                    } else {
-                        emptyArray<String>() to emptyArray()
-                    }
-            }
+            val (blocklist, allowlist) = resolveUrlFilterLists(policy)
             putStringArray("URLBlocklist", blocklist)
             putStringArray("URLBlacklist", blocklist)
             putStringArray("URLAllowlist", allowlist)
             putStringArray("URLWhitelist", allowlist)
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun resolveUrlFilterLists(policy: DevicePolicyBundle): Pair<Array<String>, Array<String>> {
+        val webProxyBlocked = com.drmohammed.antiporn.core.network.dns.WebProxyBypassRegistry.CHROMIUM_URL_BLOCKLIST_ENTRIES
+        val telegramBlocked = if (policy.isTelegramWebBlocked) {
+            com.drmohammed.antiporn.core.network.dns.DnsPolicyEvaluator.TELEGRAM_WEB_DOMAINS
+        } else {
+            emptySet()
+        }
+        val alwaysBlocked = (webProxyBlocked + telegramBlocked).distinct()
+
+        return when (policy.browserFilterMode) {
+            DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST ->
+                (policy.customBlockedUrls + alwaysBlocked).distinct().toTypedArray() to emptyArray()
+            DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY -> {
+                val rawAllowed = policy.customAllowedUrls.map { BrowserUrlSanitizer.cleanForChromiumAllowlist(it) }
+                val fullAllowlist = (rawAllowed +
+                        BrowserUrlSanitizer.CAPTIVE_PORTAL_EXEMPTIONS +
+                        BrowserUrlSanitizer.EDUCATIONAL_ALLOWLIST_RULES +
+                        BrowserUrlSanitizer.TECHNICAL_HELPER_EXEMPTIONS
+                ).distinct()
+                arrayOf("*", "chrome://flags*") to fullAllowlist.toTypedArray()
+            }
+            else ->
+                alwaysBlocked.toTypedArray() to emptyArray()
         }
     }
 

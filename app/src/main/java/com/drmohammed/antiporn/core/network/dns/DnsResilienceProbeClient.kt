@@ -40,7 +40,7 @@ internal object DnsResilienceProbeClient {
         DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST,
         DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST,
         DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST,
-        "family-filter-dns.cleanbrowsing.org"
+        DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST
     )
 
     val PRESET_BOOTSTRAP_IPV4 = mapOf(
@@ -49,7 +49,7 @@ internal object DnsResilienceProbeClient {
         DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST to listOf("76.76.2.11", "76.76.10.11"),
         DevicePolicyBundle.CONTROLD_FAMILY_DNS_HOST to listOf("76.76.2.11", "76.76.10.11"),
         "family.controld.com" to listOf("76.76.2.3", "76.76.10.3"),
-        "family-filter-dns.cleanbrowsing.org" to listOf("185.228.168.168", "185.228.169.168", "185.228.168.10")
+        DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST to listOf("185.228.168.168", "185.228.169.168")
     )
 
     val PRESET_BOOTSTRAP_IPV6 = mapOf(
@@ -58,7 +58,7 @@ internal object DnsResilienceProbeClient {
         DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST to listOf("2606:1a40::11", "2606:1a40:1::11"),
         DevicePolicyBundle.CONTROLD_FAMILY_DNS_HOST to listOf("2606:1a40::11", "2606:1a40:1::11"),
         "family.controld.com" to listOf("2606:1a40::3", "2606:1a40:1::3"),
-        "family-filter-dns.cleanbrowsing.org" to listOf("2a0d:2a00:1::", "2a0d:2a00:2::")
+        DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST to listOf("2a0d:2a00:1::", "2a0d:2a00:2::")
     )
 
     private data class DohTlsProbeEndpoint(

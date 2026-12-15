@@ -289,6 +289,31 @@ class WebFilterViewModelTest {
         assertEquals(LocalVpnReason.AD_BLOCKING, cloudflareState.localVpnReason)
     }
 
+    @Test
+    fun `saveChanges emits SaveFailed when supervised selfControlWebAllowed is revoked`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val initial = DevicePolicyBundle.defaultPolicy().copy(
+                isSupervised = true,
+                selfControlWebAllowed = true
+            )
+            val vm = createViewModel(scope).apply {
+                selfPolicyPatchSaver = { _ ->
+                    initial.copy(selfControlWebAllowed = false)
+                }
+            }
+            vm.initialize(false, "", initial)
+            vm.setIncognitoBlocked(false)
+            vm.saveChanges()
+
+            val event = vm.events.first()
+            assertEquals(WebFilterUiEvent.SaveFailed(isRemote = false), event)
+            assertFalse(vm.uiState.value.isSaving)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private class MapSavedStateAccessor : WebFilterViewModel.SavedStateAccessor {
         private val map = mutableMapOf<String, Any?>()
         override fun getString(key: String, defaultValue: String): String = (map[key] as? String) ?: defaultValue

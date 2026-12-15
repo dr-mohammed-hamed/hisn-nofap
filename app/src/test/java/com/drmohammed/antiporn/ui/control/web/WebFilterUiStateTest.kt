@@ -69,6 +69,15 @@ class WebFilterUiStateTest {
             DnsPreset.CLOUDFLARE,
             WebFilterUiState(dnsHost = "   ").selectedDnsPreset
         )
+
+        val cleanBrowsingState = WebFilterUiState(
+            dnsHost = DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST,
+            isAdBlocking = true
+        )
+        assertEquals(DnsPreset.CLEANBROWSING, cleanBrowsingState.selectedDnsPreset)
+        assertEquals(AdBlockDnsHint.NONE, cleanBrowsingState.adBlockDnsHint)
+        assertFalse(cleanBrowsingState.isAdsHandledNativelyByDns)
+        assertTrue(cleanBrowsingState.needsLocalVpnForAdBlocking)
     }
 
     @Test

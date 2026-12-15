@@ -59,7 +59,7 @@ object DnsFilteringValidator {
                lower == DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST.lowercase() ||
                lower == DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST.lowercase() ||
                lower == DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST.lowercase() ||
-               lower == "family-filter-dns.cleanbrowsing.org" ||
+               lower == DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST.lowercase() ||
                lower == "dns-family.adguard.com"
     }
 

@@ -13,7 +13,7 @@ import com.drmohammed.antiporn.core.util.BrowserUrlSanitizer
  * - Tier 2: Telegram Web Shield (t.me, web.telegram.org) when enabled.
  * - Tier 3: Custom Guardian/User Rules (Blocklist / Whitelist-only mode).
  * - Tier 4: Local Ads & Trackers Filter (BinaryDomainFilter ADS).
- * - Tier 5: Anti-Bypass DoH Canary & Apple Private Relay blocking.
+ * - Tier 5: Anti-Bypass DoH Canary, Apple Private Relay, & Web Proxy Portal blocking.
  * - Tier 6: YouTube Restricted Mode (SafeSearch VIP response) when enabled.
  */
 object DnsPolicyEvaluator {
@@ -25,6 +25,7 @@ object DnsPolicyEvaluator {
         object BlockTelegramWeb : PolicyAction()
         object BlockCustom : PolicyAction()
         object BlockDohBypass : PolicyAction()
+        object BlockWebProxyBypass : PolicyAction()
         object SynthesizeYouTubeRestricted : PolicyAction()
         object SynthesizeGoogleSafeSearch : PolicyAction()
     }
@@ -131,13 +132,25 @@ object DnsPolicyEvaluator {
 
         // Hoist binary filter lookup once for Tier 1 (Porn) and Tier 4 (Ads)
         val binaryResult = BinaryDomainFilter.checkDomainWithSubdomains(qName)
+        val normalizedPolicyDnsHost = policy.dnsHost.trim().lowercase().trimEnd('.')
+        val isConfiguredPolicyDnsHost = normalizedPolicyDnsHost.isNotBlank() && qName == normalizedPolicyDnsHost
 
         // Tier 1: Unbypassable Adult Content (BinaryDomainFilter PORN is immutable;
-        // PornKeywordMatcher overridable by explicit domain-level customAllowedUrls without skipping later tiers)
-        if (binaryResult == BinaryDomainFilter.FilterResult.BLOCKED_PORN) {
+        // PornKeywordMatcher overridable by explicit domain-level customAllowedUrls without skipping later tiers;
+        // configured policy.dnsHost is exempt so supervised/custom DoT resolvers cannot self-block)
+        if (!isConfiguredPolicyDnsHost && binaryResult == BinaryDomainFilter.FilterResult.BLOCKED_PORN) {
+            if (isDomainInSanitizedSet(qName, SANITIZED_DOH_BYPASS_DOMAINS)) {
+                return PolicyAction.BlockDohBypass
+            }
+            if (isDomainInSanitizedSet(qName, WebProxyBypassRegistry.SANITIZED_WEB_PROXY_DOMAINS)) {
+                return PolicyAction.BlockWebProxyBypass
+            }
             return PolicyAction.BlockPorn
         }
-        if (PornKeywordMatcher.isAdultDomain(qName) && !isDomainInSet(qName, policy.customAllowedUrls)) {
+        if (!isConfiguredPolicyDnsHost &&
+            PornKeywordMatcher.isAdultDomain(qName) &&
+            !isDomainInSet(qName, policy.customAllowedUrls)
+        ) {
             return PolicyAction.BlockPorn
         }
 
@@ -176,11 +189,14 @@ object DnsPolicyEvaluator {
             }
         }
 
-        // Tier 5: Anti-Bypass DoH Canary & Encrypted Relay Blocking (exempt active supervisor policy.dnsHost)
-        val normalizedPolicyDnsHost = policy.dnsHost.trim().lowercase().trimEnd('.')
-        val isConfiguredPolicyDnsHost = normalizedPolicyDnsHost.isNotBlank() && qName == normalizedPolicyDnsHost
+        // Tier 5: Anti-Bypass DoH Canary, Encrypted Relay & Web Proxy Portal Blocking (exempt active supervisor policy.dnsHost)
         if (!isConfiguredPolicyDnsHost && isDomainInSanitizedSet(qName, SANITIZED_DOH_BYPASS_DOMAINS)) {
             return PolicyAction.BlockDohBypass
+        }
+        if (!isConfiguredPolicyDnsHost &&
+            isDomainInSanitizedSet(qName, WebProxyBypassRegistry.SANITIZED_WEB_PROXY_DOMAINS)
+        ) {
+            return PolicyAction.BlockWebProxyBypass
         }
 
         // Tier 6: YouTube Restricted Mode & Google SafeSearch VIP Synthesis

@@ -24,6 +24,7 @@ enum class DnsPreset {
     CLOUDFLARE,
     ADGUARD,
     CONTROLD,
+    CLEANBROWSING,
     CUSTOM
 }
 
@@ -61,6 +62,7 @@ data class WebFilterUiState(
                 DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST.lowercase() -> DnsPreset.ADGUARD
                 DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST.lowercase(),
                 DevicePolicyBundle.CONTROLD_FAMILY_DNS_HOST.lowercase() -> DnsPreset.CONTROLD
+                DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST.lowercase() -> DnsPreset.CLEANBROWSING
                 else -> DnsPreset.CUSTOM
             }
         }
@@ -87,7 +89,7 @@ data class WebFilterUiState(
         get() = when (selectedDnsPreset) {
             DnsPreset.ADGUARD, DnsPreset.CONTROLD -> AdBlockDnsHint.CONFIRMED_BY_DNS
             DnsPreset.CUSTOM -> AdBlockDnsHint.POSSIBLE_CUSTOM_DNS
-            DnsPreset.CLOUDFLARE -> AdBlockDnsHint.NONE
+            DnsPreset.CLOUDFLARE, DnsPreset.CLEANBROWSING -> AdBlockDnsHint.NONE
         }
 
     val isAdsHandledNativelyByDns: Boolean

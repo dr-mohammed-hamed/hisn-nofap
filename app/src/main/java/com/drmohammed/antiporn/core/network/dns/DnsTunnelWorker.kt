@@ -147,63 +147,79 @@ class DnsTunnelWorker(
                         continue
                     }
                     Timber.tag(TAG).d("DNS Query received (ipVersion=${parsedQuery.ipVersion}, type=${parsedQuery.qType}, srcPort=${parsedQuery.srcPort})")
-                    val policy = policyProvider()
-                    val customBlocked = customBlockedProvider()
-                    val action = DnsPolicyEvaluator.evaluate(parsedQuery, policy, customBlocked)
+                    val action = try {
+                        val policy = policyProvider()
+                        val customBlocked = customBlockedProvider()
+                        DnsPolicyEvaluator.evaluate(parsedQuery, policy, customBlocked)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).e(e, "Failed evaluating DNS query (type=${parsedQuery.qType}); skipping packet")
+                        continue
+                    }
 
-                    when (action) {
-                        is DnsPolicyEvaluator.PolicyAction.BlockPorn,
-                        is DnsPolicyEvaluator.PolicyAction.BlockAds,
-                        is DnsPolicyEvaluator.PolicyAction.BlockTelegramWeb,
-                        is DnsPolicyEvaluator.PolicyAction.BlockCustom,
-                        is DnsPolicyEvaluator.PolicyAction.BlockDohBypass -> {
-                            val nxResponse = DnsPacketParser.buildNxDomainResponse(parsedQuery)
-                            writeToTun(outStream, nxResponse)
-                        }
-                        is DnsPolicyEvaluator.PolicyAction.SynthesizeYouTubeRestricted,
-                        is DnsPolicyEvaluator.PolicyAction.SynthesizeGoogleSafeSearch -> {
-                            val vipResponse = DnsPacketParser.buildSafeSearchVipResponse(parsedQuery)
-                            writeToTun(outStream, vipResponse)
-                        }
-                        is DnsPolicyEvaluator.PolicyAction.Pass -> {
-                            val currentInFlight = inFlightQueries.incrementAndGet()
-                            if (currentInFlight > MAX_IN_FLIGHT_QUERIES) {
-                                inFlightQueries.decrementAndGet()
-                                Timber.tag(TAG).w("Dropped excess DNS query (type=${parsedQuery.qType}, inFlight=$currentInFlight)")
-                                continue
+                    try {
+                        when (action) {
+                            is DnsPolicyEvaluator.PolicyAction.BlockPorn,
+                            is DnsPolicyEvaluator.PolicyAction.BlockAds,
+                            is DnsPolicyEvaluator.PolicyAction.BlockTelegramWeb,
+                            is DnsPolicyEvaluator.PolicyAction.BlockCustom,
+                            is DnsPolicyEvaluator.PolicyAction.BlockDohBypass,
+                            is DnsPolicyEvaluator.PolicyAction.BlockWebProxyBypass -> {
+                                val nxResponse = DnsPacketParser.buildNxDomainResponse(parsedQuery)
+                                writeToTun(outStream, nxResponse)
                             }
-                            val activeOut = outStream
-                            val enqueuedAtMs = monotonicNowMs()
-                            val maxPayloadBytes = selectMaxResponsePayloadBytes(parsedQuery.ipVersion)
-                            val workerJob = forwarderScope.launch {
-                                try {
-                                    val replyPayload = forwarder.resolve(
-                                        qName = parsedQuery.qName,
-                                        qType = parsedQuery.qType,
-                                        transactionId = parsedQuery.transactionId,
-                                        rawDnsPayload = parsedQuery.rawDnsPayload,
-                                        enqueuedAtMs = enqueuedAtMs,
-                                        maxQueryAgeMs = MAX_QUERY_AGE_MS,
-                                        maxResponsePayloadBytes = maxPayloadBytes
-                                    )
-                                    if (replyPayload != null && isActive && isRunningProvider()) {
-                                        val clientPacket = DnsPacketParser.wrapUpstreamDnsResponse(
-                                            clientIp = parsedQuery.srcIp,
-                                            serverIp = parsedQuery.dstIp,
-                                            clientPort = parsedQuery.srcPort,
-                                            serverPort = parsedQuery.dstPort,
-                                            dnsResponsePayload = replyPayload
-                                        )
-                                        writeToTun(activeOut, clientPacket)
-                                    }
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (e: Exception) {
-                                    Timber.tag(TAG).w("Upstream DNS query failed (type=${parsedQuery.qType}): ${e.message}")
+                            is DnsPolicyEvaluator.PolicyAction.SynthesizeYouTubeRestricted,
+                            is DnsPolicyEvaluator.PolicyAction.SynthesizeGoogleSafeSearch -> {
+                                val vipResponse = DnsPacketParser.buildSafeSearchVipResponse(parsedQuery)
+                                writeToTun(outStream, vipResponse)
+                            }
+                            is DnsPolicyEvaluator.PolicyAction.Pass -> {
+                                val currentInFlight = inFlightQueries.incrementAndGet()
+                                if (currentInFlight > MAX_IN_FLIGHT_QUERIES) {
+                                    inFlightQueries.decrementAndGet()
+                                    Timber.tag(TAG).w("Dropped excess DNS query (type=${parsedQuery.qType}, inFlight=$currentInFlight)")
+                                    continue
                                 }
+                                val activeOut = outStream
+                                val enqueuedAtMs = monotonicNowMs()
+                                val maxPayloadBytes = selectMaxResponsePayloadBytes(parsedQuery.ipVersion)
+                                val workerJob = forwarderScope.launch {
+                                    try {
+                                        val replyPayload = forwarder.resolve(
+                                            qName = parsedQuery.qName,
+                                            qType = parsedQuery.qType,
+                                            transactionId = parsedQuery.transactionId,
+                                            rawDnsPayload = parsedQuery.rawDnsPayload,
+                                            enqueuedAtMs = enqueuedAtMs,
+                                            maxQueryAgeMs = MAX_QUERY_AGE_MS,
+                                            maxResponsePayloadBytes = maxPayloadBytes
+                                        )
+                                        if (replyPayload != null && isActive && isRunningProvider()) {
+                                            val clientPacket = DnsPacketParser.wrapUpstreamDnsResponse(
+                                                clientIp = parsedQuery.srcIp,
+                                                serverIp = parsedQuery.dstIp,
+                                                clientPort = parsedQuery.srcPort,
+                                                serverPort = parsedQuery.dstPort,
+                                                dnsResponsePayload = replyPayload
+                                            )
+                                            writeToTun(activeOut, clientPacket)
+                                        }
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (e: Exception) {
+                                        Timber.tag(TAG).w(e, "Upstream DNS query failed (type=${parsedQuery.qType})")
+                                    }
+                                }
+                                workerJob.invokeOnCompletion { inFlightQueries.decrementAndGet() }
                             }
-                            workerJob.invokeOnCompletion { inFlightQueries.decrementAndGet() }
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: IOException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).e(e, "Unexpected error handling DNS action=$action; continuing TUN loop")
                     }
                 }
             } catch (e: CancellationException) {

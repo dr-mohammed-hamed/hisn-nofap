@@ -515,6 +515,7 @@
     <string name="dns_preset_cloudflare_title">Cloudflare Family (افتراضي)</string>
     <string name="dns_preset_controld_title">Control D (خفيف)</string>
     <string name="dns_preset_adguard_title">AdGuard Family</string>
+    <string name="dns_preset_cleanbrowsing_title">CleanBrowsing Family (ضد البروكسي)</string>
     <string name="dns_manual_input_label">أو أدخل عنوان خادم مخصص (DoT Hostname):</string>
 
     <string name="btn_dns_preset_controld">Control D (شامل)</string>
@@ -1835,6 +1836,7 @@
     <string name="web_dns_summary_cloudflare">Cloudflare Family • إباحية + يوتيوب</string>
     <string name="web_dns_summary_controld">Control D • إباحية + إعلانات + يوتيوب</string>
     <string name="web_dns_summary_adguard">AdGuard Family • إباحية + إعلانات</string>
+    <string name="web_dns_summary_cleanbrowsing">CleanBrowsing Family • إباحية + بروكسي + بحث آمن</string>
     <string name="web_dns_summary_custom_format">%1$s • مخصص</string>
     <string name="web_dns_speed_short_cloudflare">الأسرع (موصى به)</string>
     <string name="web_dns_speed_short_adguard">متوسطة</string>
@@ -1887,6 +1889,7 @@
     <string name="dns_speed_cloudflare">السرعة: الأسرع (موصى به)</string>
     <string name="dns_speed_adguard">السرعة: متوسطة</string>
     <string name="dns_speed_controld">السرعة: أبطأ قليلاً</string>
+    <string name="dns_speed_cleanbrowsing">السرعة: جيدة (حجب إضافي للبروكسي)</string>
     <string name="dns_picker_btn_confirm">اختيار</string>
     <string name="dns_picker_validating">جاري التحقق من الخادم...</string>
 

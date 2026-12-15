@@ -340,14 +340,22 @@ class WebFilterViewModel(
                 }
 
                 if (pushedPolicy != null) {
-                    _uiState.update {
-                        it.copy(
-                            isSaving = false,
-                            initialPolicy = pushedPolicy,
-                            isLocalVpnFallbackEnabled = pushedPolicy.isLocalVpnFallbackEnabled
-                        )
+                    val rejectedBySupervisor = !state.isRemote &&
+                        pushedPolicy.isSupervised &&
+                        !pushedPolicy.selfControlWebAllowed
+                    if (rejectedBySupervisor) {
+                        _uiState.update { it.copy(isSaving = false, initialPolicy = pushedPolicy) }
+                        _events.send(WebFilterUiEvent.SaveFailed(isRemote = false))
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                isSaving = false,
+                                initialPolicy = pushedPolicy,
+                                isLocalVpnFallbackEnabled = pushedPolicy.isLocalVpnFallbackEnabled
+                            )
+                        }
+                        _events.send(WebFilterUiEvent.SaveSuccess(pushedPolicy.toJson()))
                     }
-                    _events.send(WebFilterUiEvent.SaveSuccess(pushedPolicy.toJson()))
                 } else {
                     _uiState.update { it.copy(isSaving = false) }
                     _events.send(WebFilterUiEvent.SaveFailed(state.isRemote))

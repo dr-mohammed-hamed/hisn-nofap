@@ -56,7 +56,7 @@ class DnsUpstreamForwarder(
         const val OPENDNS_FAMILY_SECONDARY = "208.67.220.123" // OpenDNS FamilyShield Secondary
         const val ADGUARD_FAMILY_PRIMARY = "94.140.14.15" // AdGuard Family
         const val CLEANBROWSING_FAMILY_PRIMARY = "185.228.168.168" // CleanBrowsing Family
-        internal const val CLEANBROWSING_FAMILY_HOST = "family-filter-dns.cleanbrowsing.org"
+        internal const val CLEANBROWSING_FAMILY_HOST = DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST
 
         fun parseIpv4ToInetAddress(rawText: String): InetAddress? =
             DnsWireValidator.parseIpv4ToInetAddress(rawText)
@@ -342,28 +342,28 @@ class DnsUpstreamForwarder(
                 }
             }
 
-            // 2. Exact CleanBrowsing Family preset fallback
-            if (cleanHost == CLEANBROWSING_FAMILY_PRIMARY || cleanHost == CLEANBROWSING_FAMILY_HOST) {
-                val t = remainingTimeout(deadlineMs, startGen, TIER1_UDP_TIMEOUT_MS)
-                acceptOrSaveSoft(executeUdp(CLEANBROWSING_FAMILY_PRIMARY, rawPayload, timeoutMs = t))?.let { return it }
-            }
-
-            // 3. Exact AdGuard Family preset fallback
-            if (cleanHost == ADGUARD_FAMILY_PRIMARY || cleanHost == DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST.lowercase()) {
-                val t = remainingTimeout(deadlineMs, startGen, TIER1_UDP_TIMEOUT_MS)
-                acceptOrSaveSoft(executeUdp(ADGUARD_FAMILY_PRIMARY, rawPayload, timeoutMs = t))?.let { return it }
-            }
-
-            // 4. Default: Cloudflare Family (encrypted DoT first when default preset)
+            // 2. Default: Cloudflare Family (encrypted DoT first when default preset)
             if (isDefaultCloudflarePreset && normalizedQName != cloudflareHost) {
                 val t = remainingTimeout(deadlineMs, startGen, DOT_TIMEOUT_MS)
                 acceptOrSaveSoft(executeDot(DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST, rawPayload, timeoutMs = t))
                     ?.let { return it }
             }
 
-            // Tier 1B: DNS-over-HTTPS (Port 443) before plain UDP fallback
+            // Tier 1B: Encrypted DNS-over-HTTPS (Port 443) before plain UDP 53 preset fallbacks
             val tDoh = remainingTimeout(deadlineMs, startGen, DOH_TIMEOUT_MS)
             acceptOrSaveSoft(executeDoh(rawPayload, timeoutMs = tDoh, preferredHost = cleanHost))?.let { return it }
+
+            // 3. Exact CleanBrowsing Family plain-UDP preset fallback (only after DoT & DoH fail)
+            if (cleanHost == CLEANBROWSING_FAMILY_PRIMARY || cleanHost == CLEANBROWSING_FAMILY_HOST) {
+                val t = remainingTimeout(deadlineMs, startGen, TIER1_UDP_TIMEOUT_MS)
+                acceptOrSaveSoft(executeUdp(CLEANBROWSING_FAMILY_PRIMARY, rawPayload, timeoutMs = t))?.let { return it }
+            }
+
+            // 4. Exact AdGuard Family plain-UDP preset fallback (only after DoT & DoH fail)
+            if (cleanHost == ADGUARD_FAMILY_PRIMARY || cleanHost == DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST.lowercase()) {
+                val t = remainingTimeout(deadlineMs, startGen, TIER1_UDP_TIMEOUT_MS)
+                acceptOrSaveSoft(executeUdp(ADGUARD_FAMILY_PRIMARY, rawPayload, timeoutMs = t))?.let { return it }
+            }
         }
 
         val tPrimary = remainingTimeout(deadlineMs, startGen, TIER1_UDP_TIMEOUT_MS)

@@ -440,4 +440,60 @@ class DnsPolicyEvaluatorTest {
             DnsPolicyEvaluator.evaluate(mockQuery("google.co.uk"), policy, emptySet())
         )
     }
+
+    @Test
+    fun webProxyRootDomainAndSubdomainsReturnBlockWebProxyBypass() {
+        val policy = DevicePolicyBundle.defaultPolicy()
+        for (domain in listOf("croxyproxy.com", "www.proxysite.com", "sub.blockaway.net")) {
+            val action = DnsPolicyEvaluator.evaluate(mockQuery(domain), policy, emptySet())
+            assertEquals(
+                "Web proxy domain $domain must return BlockWebProxyBypass",
+                DnsPolicyEvaluator.PolicyAction.BlockWebProxyBypass,
+                action
+            )
+        }
+    }
+
+    @Test
+    fun benignNonProxyDomainsStillPass() {
+        val policy = DevicePolicyBundle.defaultPolicy()
+        val haproxyAction = DnsPolicyEvaluator.evaluate(mockQuery("haproxy.org"), policy, emptySet())
+        assertTrue(haproxyAction !is DnsPolicyEvaluator.PolicyAction.BlockWebProxyBypass)
+        assertEquals(DnsPolicyEvaluator.PolicyAction.Pass, haproxyAction)
+
+        val googleAction = DnsPolicyEvaluator.evaluate(mockQuery("google.com"), policy, emptySet())
+        assertTrue(googleAction !is DnsPolicyEvaluator.PolicyAction.BlockWebProxyBypass)
+    }
+
+    @Test
+    fun webProxyBlockingAppliesEvenWhenFullSystemFilteringAndAdBlockingAreFalse() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            isFullSystemFilteringEnabled = false,
+            isAdBlockingEnabled = false
+        )
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.BlockWebProxyBypass,
+            DnsPolicyEvaluator.evaluate(mockQuery("plainproxy.com"), policy, emptySet())
+        )
+    }
+
+    @Test
+    fun configuredFamilyAndCustomDnsHostsAreNeverBlockedByBinaryFilterOrTier1() {
+        val hosts = listOf(
+            DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST,
+            DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST,
+            DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST,
+            DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST,
+            "adult-filter-dns.cleanbrowsing.org",
+            "dns.quad9.net"
+        )
+        for (host in hosts) {
+            val policy = DevicePolicyBundle.defaultPolicy().copy(dnsHost = host)
+            assertEquals(
+                "Configured dnsHost $host must pass even with BinaryDomainFilter loaded",
+                DnsPolicyEvaluator.PolicyAction.Pass,
+                DnsPolicyEvaluator.evaluate(mockQuery(host), policy, emptySet())
+            )
+        }
+    }
 }

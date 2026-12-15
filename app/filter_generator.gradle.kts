@@ -9,9 +9,9 @@ import java.net.URI
 val generateDnsFilterBin by tasks.registering {
     group = "hisn"
     description = "Generates app/src/main/assets/hisn_dns_filter.bin using 64-bit FNV-1a with 256-bucket offset table, bit-0 tagging, and open-source lists with offline fallback"
+    val assetsDir = layout.projectDirectory.dir("src/main/assets").asFile
 
     doLast {
-        val assetsDir = file("src/main/assets")
         if (!assetsDir.exists()) {
             assetsDir.mkdirs()
         }
@@ -32,10 +32,11 @@ val generateDnsFilterBin by tasks.registering {
 
         fun fetchDomains(urlStr: String, isHosts: Boolean): Set<String> {
             val result = HashSet<String>()
+            var conn: HttpURLConnection? = null
             try {
                 println("🌐 Fetching blocklist from: $urlStr")
                 val url = URI.create(urlStr).toURL()
-                val conn = url.openConnection() as HttpURLConnection
+                conn = url.openConnection() as HttpURLConnection
                 conn.connectTimeout = 8000
                 conn.readTimeout = 20000
                 conn.instanceFollowRedirects = true
@@ -76,6 +77,8 @@ val generateDnsFilterBin by tasks.registering {
                 }
             } catch (e: Exception) {
                 println("   ⚠️ Failed fetching $urlStr: ${e.message} (Will use fallback)")
+            } finally {
+                conn?.disconnect()
             }
             return result
         }
@@ -166,15 +169,72 @@ val generateDnsFilterBin by tasks.registering {
             "adtech.de", "adtechus.com", "burstnet.com", "contextweb.com"
         )
 
+        // Offline fallback seed list of high-traffic Web Proxy portals
+        val seedWebProxyDomains = linkedSetOf(
+            "croxyproxy.com", "croxyproxy.rocks", "croxyproxy.net", "croxyproxy.org",
+            "blockaway.net", "youtubeunblocked.live", "proxysite.com", "proxysite.cloud",
+            "proxysite.one", "proxysite.pro", "plainproxy.com", "proxyium.com",
+            "proxyorb.com", "proxy-site.org", "kproxy.com", "4everproxy.com",
+            "filterbypass.me", "hidester.com", "hidemyass.com", "zend2.com",
+            "megaproxy.com", "anonymouse.org", "weboproxy.com", "proxify.com",
+            "zalmos.com", "newipnow.com", "genmirror.com", "atozproxy.com",
+            "freeproxy.win", "unblocksite.org", "unblockweb.co", "unblock-websites.com",
+            "steganos.com", "whoer.net", "vpnbook.com", "hide.me", "hidemy.name",
+            "proxysite.video", "proxyfreeonly.com", "stealthy.co", "blewpass.com",
+            "rammerhead.org", "holyubofficial.net", "titaniumnetwork.org",
+            "ultraviolet.network", "interstellar.network", "shadowbrowser.org",
+            "dogeunblocker.com"
+        )
+
+        // Never include Hisn-supported family DNS providers or their parent domains in the binary blocklist
+        val protectedFamilyDnsDomains = setOf(
+            "family.cloudflare-dns.com",
+            "cloudflare-dns.com",
+            "family.adguard-dns.com",
+            "adguard-dns.com",
+            "adguard.com",
+            "dns-family.adguard.com",
+            "family-filter-dns.cleanbrowsing.org",
+            "adult-filter-dns.cleanbrowsing.org",
+            "doh.cleanbrowsing.org",
+            "cleanbrowsing.org",
+            "freedns.controld.com",
+            "family.controld.com",
+            "controld.com",
+            "no-ads-porn.freedns.controld.com",
+            "no-ads-drugs-malware-porn-gambling-dating-typo.freedns.controld.com",
+            "dns.nextdns.io",
+            "nextdns.io"
+        )
+
+        fun isProtectedFamilyDnsOrParent(domain: String): Boolean =
+            protectedFamilyDnsDomains.any { protected ->
+                domain == protected ||
+                    domain.endsWith(".$protected") ||
+                    protected.endsWith(".$domain")
+            }
+
         val pornDomains = HashSet<String>(seedPornDomains)
         val adDomains = HashSet<String>(seedAdDomains)
 
         // Fetch live open-source lists
         val onlinePorn = fetchDomains("https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn-only/hosts", isHosts = true)
         val onlineAds = fetchDomains("https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt", isHosts = false)
+        val onlineBypassProxies = fetchDomains(
+            "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard/doh-vpn-proxy-bypass-onlydomains.txt",
+            isHosts = false
+        )
 
+        val webProxyDomains = HashSet<String>(seedWebProxyDomains)
+        webProxyDomains.addAll(onlineBypassProxies)
+        webProxyDomains.removeAll { isProtectedFamilyDnsOrParent(it) }
+        println("   -> Web Proxy / Bypass Domains (after safety exclusions): ${webProxyDomains.size}")
+
+        pornDomains.addAll(webProxyDomains)
         pornDomains.addAll(onlinePorn)
+        pornDomains.removeAll { isProtectedFamilyDnsOrParent(it) }
         adDomains.addAll(onlineAds)
+        adDomains.removeAll { isProtectedFamilyDnsOrParent(it) }
 
         println("🧹 Deduplicating subdomains...")
         val prunedPorn = pruneSubdomains(pornDomains)

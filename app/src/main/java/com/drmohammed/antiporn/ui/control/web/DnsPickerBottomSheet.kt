@@ -39,6 +39,7 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
         CLOUDFLARE,
         ADGUARD,
         CONTROLD,
+        CLEANBROWSING,
         CUSTOM
     }
 
@@ -168,6 +169,7 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
             clean == DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST.lowercase() -> DnsOption.ADGUARD
             clean == DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST.lowercase() ||
                 clean == DevicePolicyBundle.CONTROLD_FAMILY_DNS_HOST.lowercase() -> DnsOption.CONTROLD
+            clean == DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST.lowercase() -> DnsOption.CLEANBROWSING
             else -> DnsOption.CUSTOM
         }
     }
@@ -176,6 +178,7 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
         binding.cardDnsCloudflare.setOnClickListener { selectOption(DnsOption.CLOUDFLARE) }
         binding.cardDnsAdguard.setOnClickListener { selectOption(DnsOption.ADGUARD) }
         binding.cardDnsControlD.setOnClickListener { selectOption(DnsOption.CONTROLD) }
+        binding.cardDnsCleanBrowsing.setOnClickListener { selectOption(DnsOption.CLEANBROWSING) }
         binding.cardDnsCustom.setOnClickListener { selectOption(DnsOption.CUSTOM) }
 
         binding.etCustomDnsHost.doAfterTextChanged { text ->
@@ -205,7 +208,7 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun selectOption(option: DnsOption) {
-        if (isValidating) return
+        if (isValidating || validationViewModel.isValidating.value) return
         selectedOption = option
         if (option != DnsOption.CUSTOM) {
             binding.tilCustomDnsHost.error = null
@@ -236,6 +239,7 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
         binding.rbDnsCloudflare.isChecked = selectedOption == DnsOption.CLOUDFLARE
         binding.rbDnsAdguard.isChecked = selectedOption == DnsOption.ADGUARD
         binding.rbDnsControlD.isChecked = selectedOption == DnsOption.CONTROLD
+        binding.rbDnsCleanBrowsing.isChecked = selectedOption == DnsOption.CLEANBROWSING
         binding.rbDnsCustom.isChecked = selectedOption == DnsOption.CUSTOM
 
         val primaryColor = MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary)
@@ -248,6 +252,7 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
             binding.cardDnsCloudflare to (selectedOption == DnsOption.CLOUDFLARE),
             binding.cardDnsAdguard to (selectedOption == DnsOption.ADGUARD),
             binding.cardDnsControlD to (selectedOption == DnsOption.CONTROLD),
+            binding.cardDnsCleanBrowsing to (selectedOption == DnsOption.CLEANBROWSING),
             binding.cardDnsCustom to (selectedOption == DnsOption.CUSTOM)
         )
         for ((card, isSelected) in cards) {
@@ -259,12 +264,13 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun onConfirmClicked() {
-        if (isValidating) return
+        if (isValidating || validationViewModel.isValidating.value) return
 
         val presetHost = when (selectedOption) {
             DnsOption.CLOUDFLARE -> DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST
             DnsOption.ADGUARD -> DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST
             DnsOption.CONTROLD -> DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST
+            DnsOption.CLEANBROWSING -> DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST
             DnsOption.CUSTOM -> null
         }
 
@@ -285,6 +291,7 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
             return
         }
 
+        setValidatingState(true)
         validationViewModel.validateCustomHost(customHost)
     }
 
@@ -296,6 +303,7 @@ class DnsPickerBottomSheet : BottomSheetDialogFragment() {
         binding.cardDnsCloudflare.isEnabled = !validating
         binding.cardDnsAdguard.isEnabled = !validating
         binding.cardDnsControlD.isEnabled = !validating
+        binding.cardDnsCleanBrowsing.isEnabled = !validating
         binding.cardDnsCustom.isEnabled = !validating
         isCancelable = !validating
     }

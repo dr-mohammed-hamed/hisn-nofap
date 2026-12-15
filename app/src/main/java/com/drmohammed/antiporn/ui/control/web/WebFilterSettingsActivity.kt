@@ -47,10 +47,12 @@ class WebFilterSettingsActivity : AppCompatActivity() {
     private val viewModel: WebFilterViewModel by viewModel()
     private lateinit var binding: ActivityWebFilterSettingsBinding
 
-    private enum class VpnConsentSource { FULL_SYSTEM, AD_BLOCKING, LOCAL_VPN_FALLBACK, EXTERNAL_VPN_ALLOW }
+    private enum class VpnConsentSource { FULL_SYSTEM, AD_BLOCKING, LOCAL_VPN_FALLBACK, EXTERNAL_VPN_ALLOW, DNS_HOST_LOCAL_VPN }
 
     private var isProgrammaticUiUpdate = false
     private var pendingVpnConsentSource: VpnConsentSource? = null
+    private var pendingDnsHostForConsent: String? = null
+    private var pendingDnsValidatedForConsent: Boolean = false
     private var latestLocalHiddenBrowserConfig: HiddenBrowserShieldConfig? = null
 
     private val hiddenBrowserLauncher = registerForActivityResult(
@@ -66,7 +68,11 @@ class WebFilterSettingsActivity : AppCompatActivity() {
 
     private val vpnConsentLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val source = pendingVpnConsentSource ?: VpnConsentSource.FULL_SYSTEM
+        val pendingHost = pendingDnsHostForConsent
+        val pendingValidated = pendingDnsValidatedForConsent
         pendingVpnConsentSource = null
+        pendingDnsHostForConsent = null
+        pendingDnsValidatedForConsent = false
         if (isFinishing || isDestroyed || viewModel.uiState.value.isRemote) return@registerForActivityResult
         val granted = runCatching { VpnService.prepare(this) == null }.getOrDefault(false)
         when (source) {
@@ -98,6 +104,12 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                     }
                 } else {
                     viewModel.setBlockExternalVpn(true)
+                }
+            }
+            VpnConsentSource.DNS_HOST_LOCAL_VPN -> {
+                if (granted && !pendingHost.isNullOrBlank()) {
+                    viewModel.updateDnsHost(pendingHost, pendingValidated)
+                    requestBatteryExemptionForLocalVpnIfNeeded()
                 }
             }
         }
@@ -137,6 +149,8 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             if (it.containsKey(STATE_PENDING_VPN_CONSENT_SOURCE)) {
                 pendingVpnConsentSource = VpnConsentSource.entries.getOrNull(it.getInt(STATE_PENDING_VPN_CONSENT_SOURCE, -1))
             }
+            pendingDnsHostForConsent = it.getString(STATE_PENDING_DNS_HOST)
+            pendingDnsValidatedForConsent = it.getBoolean(STATE_PENDING_DNS_VALIDATED, false)
             if (newlyInitialized) viewModel.restoreFromSavedState(it)
         }
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
@@ -160,6 +174,10 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         super.onSaveInstanceState(outState)
         viewModel.writeToSavedState(outState)
         pendingVpnConsentSource?.let { outState.putInt(STATE_PENDING_VPN_CONSENT_SOURCE, it.ordinal) }
+        pendingDnsHostForConsent?.let {
+            outState.putString(STATE_PENDING_DNS_HOST, it)
+            outState.putBoolean(STATE_PENDING_DNS_VALIDATED, pendingDnsValidatedForConsent)
+        }
     }
 
     override fun onResume() {
@@ -182,7 +200,25 @@ class WebFilterSettingsActivity : AppCompatActivity() {
     private fun setupFragmentResultListeners() {
         supportFragmentManager.setFragmentResultListener(DnsPickerBottomSheet.REQUEST_KEY, this) { _, bundle ->
             val host = bundle.getString(DnsPickerBottomSheet.RESULT_DNS_HOST) ?: return@setFragmentResultListener
-            viewModel.updateDnsHost(host, bundle.getBoolean(DnsPickerBottomSheet.RESULT_VALIDATED, false))
+            val validated = bundle.getBoolean(DnsPickerBottomSheet.RESULT_VALIDATED, false)
+            val state = viewModel.uiState.value
+            val wasLocalVpnForAds = state.needsLocalVpnForAdBlocking
+            val willNeedLocalVpnForAds = com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
+                .requiresLocalVpnForAdBlocking(state.isAdBlocking, host)
+            if (!state.isRemote && !wasLocalVpnForAds && willNeedLocalVpnForAds) {
+                if (isBlockedByDataSaverForLocalVpn()) {
+                    return@setFragmentResultListener
+                }
+                pendingDnsHostForConsent = host
+                pendingDnsValidatedForConsent = validated
+                if (!ensureVpnConsentOrPrompt(VpnConsentSource.DNS_HOST_LOCAL_VPN)) {
+                    return@setFragmentResultListener
+                }
+                pendingDnsHostForConsent = null
+                pendingDnsValidatedForConsent = false
+                requestBatteryExemptionForLocalVpnIfNeeded()
+            }
+            viewModel.updateDnsHost(host, validated)
         }
         supportFragmentManager.setFragmentResultListener(WebsiteRulesBottomSheet.REQUEST_KEY, this) { _, bundle ->
             val blocked = bundle.getStringArrayList(WebsiteRulesBottomSheet.RESULT_BLOCKED_URLS)?.toSet() ?: emptySet()
@@ -356,6 +392,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                     launch {
                         policyRepository.currentPolicyFlow.collect { policy ->
                             latestLocalHiddenBrowserConfig = policy.hiddenBrowserShieldConfig.normalized()
+                            viewModel.syncRemoteHiddenBrowserPolicy(policy)
                             renderHiddenBrowserSummaryCard(viewModel.uiState.value)
                         }
                     }
@@ -370,6 +407,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             DnsPreset.CLOUDFLARE -> getString(R.string.web_dns_summary_cloudflare)
             DnsPreset.ADGUARD -> getString(R.string.web_dns_summary_adguard)
             DnsPreset.CONTROLD -> getString(R.string.web_dns_summary_controld)
+            DnsPreset.CLEANBROWSING -> getString(R.string.web_dns_summary_cleanbrowsing)
             DnsPreset.CUSTOM -> getString(R.string.web_dns_summary_custom_format, state.dnsHost)
         }
         tvDnsActiveHost.text = state.dnsHost.ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
@@ -390,6 +428,11 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 tvDnsActiveSpeed.visibility = View.VISIBLE
                 tvDnsActiveSpeed.setText(R.string.dns_speed_controld)
                 tvDnsActiveSpeed.setTextColor(getColor(R.color.status_orange))
+            }
+            DnsPreset.CLEANBROWSING -> {
+                tvDnsActiveSpeed.visibility = View.VISIBLE
+                tvDnsActiveSpeed.setText(R.string.dns_speed_cleanbrowsing)
+                tvDnsActiveSpeed.setTextColor(getColor(R.color.status_green))
             }
             DnsPreset.CUSTOM -> {
                 tvDnsActiveSpeed.visibility = View.GONE
@@ -447,7 +490,8 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             layoutDnsSummaryRow, btnChangeDns, switchBlockExternalVpn, switchBlockIncognito,
             switchBlockTelegramWeb, switchYouTubeRestricted, btnModeBlocklist, btnModeWhitelist,
             btnManageWebsites, btnDisableFullSystemFromWarning, switchFullSystemFilter,
-            switchBlockAds, switchLocalVpnFallback, btnResolveSecondaryProfile
+            switchBlockAds, switchLocalVpnFallback, btnResolveSecondaryProfile,
+            includeHiddenBrowserSummary.root
         ).forEach { it.isEnabled = !state.isSaving }
     }
 
@@ -644,6 +688,8 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         const val EXTRA_POLICY_JSON = "extra_policy_json"
         const val EXTRA_UPDATED_POLICY_JSON = "extra_updated_policy_json"
         private const val STATE_PENDING_VPN_CONSENT_SOURCE = "state_pending_vpn_consent_source"
+        private const val STATE_PENDING_DNS_HOST = "state_pending_dns_host"
+        private const val STATE_PENDING_DNS_VALIDATED = "state_pending_dns_validated"
         private const val REQ_CAPABILITY_BLOCKED = "req_wf_capability_blocked"
         private const val TAG_CAPABILITY_BLOCKED = "tag_wf_capability_blocked"
         private const val REQ_DISCARD_CHANGES = "req_wf_discard_changes"
