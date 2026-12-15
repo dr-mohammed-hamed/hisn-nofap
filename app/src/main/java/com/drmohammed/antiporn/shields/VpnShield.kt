@@ -99,7 +99,7 @@ object VpnShield : ProtectionShield {
                 if (!isVpnBlocked) {
                     ShieldStatus.Active(context.getString(R.string.shield_vpn_disabled_by_policy))
                 } else {
-                    ShieldStatus.NeedsEnforcement(context.getString(R.string.card_vpn_blocked))
+                    ShieldStatus.NeedsEnforcement(context.getString(R.string.card_vpn_needs_unblock))
                 }
             }
         } catch (e: Exception) {

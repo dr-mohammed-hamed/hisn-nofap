@@ -119,7 +119,7 @@
             android:textSize="13sp"
             android:visibility="gone"
             app:cornerRadius="14dp"
-            tools:text="فتح ركن البنوك"
+            tools:text="الدخول البنكي الآمن"
             tools:visibility="visible" />
 
         <!-- Cancel Action Button (Confirm mode only) -->

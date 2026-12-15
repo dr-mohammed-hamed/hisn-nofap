@@ -26,9 +26,9 @@
 
     <string name="section_details_title">تفاصيل دروع الحماية</string>
 
-    <string name="card_device_owner_title">صلاحية مسؤول الجهاز (Device Owner)</string>
+    <string name="card_device_owner_title">الحماية الكاملة للجهاز</string>
 
-    <string name="card_device_owner_active">مفعلة وتتحكم بالنظام بالكامل</string>
+    <string name="card_device_owner_active">مفعّلة وتحمي الجهاز بالكامل</string>
 
     <string name="card_device_owner_inactive">غير مفعلة (اضغط للتفعيل الذاتي)</string>
     <string name="toast_device_owner_already_active">صلاحية المالك نشطة ودرع حِصْن يعمل بأقصى كفاءة</string>
@@ -47,8 +47,8 @@
     <string name="toast_deactivation_cancelled">تم إلغاء طلب الحذف واستمرار الحماية</string>
     <string name="toast_deactivation_success">تم فك جميع القيود وإلغاء صلاحية مالك الجهاز بنجاح.</string>
     <string name="toast_deactivation_not_ready">مهلة الأمان لم تنتهِ بعد، يرجى الانتظار.</string>
-    <string name="toast_guardian_deactivation_alert">تنبيه: الخاضع للرقابة طلب إلغاء صلاحية مالك الجهاز!</string>
-    <string name="guardian_deactivation_alert_msg">طلب %1$s إلغاء صلاحية مالك الجهاز! متبقي: %2$s</string>
+    <string name="toast_guardian_deactivation_alert">تنبيه: طلب المُتابَع إيقاف الحماية الكاملة.</string>
+    <string name="guardian_deactivation_alert_msg">طلب %1$s إيقاف الحماية الكاملة! متبقي: %2$s</string>
     <string name="dialog_deactivation_cancel_confirm">هل أنت متأكد من إلغاء طلب إزالة الصلاحية والاستمرار في الحماية؟</string>
     <string name="dialog_deactivation_execute_confirm">انتهت مهلة الأمان المحددة. هل تريد فك جميع القيود وإلغاء صلاحية مالك الجهاز نهائياً الآن؟</string>
     <string name="btn_confirm_cancel_deactivation">نعم، إلغاء الطلب</string>
@@ -61,7 +61,7 @@
     <string name="remote_app_manager_ai_scan_switch">المسح الذكي بالذكاء الاصطناعي</string>
     <string name="remote_app_manager_ai_scan_disabled_hint">فحص الشاشة بـ AI معطل حالياً في الإعدادات العامة</string>
 
-    <string name="card_dns_title">درع فلترة الـ DNS وحظر الإباحية والإعلانات</string>
+    <string name="card_dns_title">درع تصفية الإنترنت والإعلانات</string>
 
     <string name="card_dns_default">family.cloudflare-dns.com (مفروض ومقفل)</string>
 
@@ -79,7 +79,8 @@
 
     <string name="card_vpn_title">إغلاق ثغرة الـ VPN وتطبيقات التجاوز</string>
 
-    <string name="card_vpn_blocked">ممنوع استخدام أو إعداد أي تطبيق VPN (DISALLOW_CONFIG_VPN)</string>
+    <string name="card_vpn_blocked">تطبيقات الـ VPN الخارجية محظورة.</string>
+    <string name="card_vpn_needs_unblock">يلزم إلغاء حظر تطبيقات الـ VPN الخارجية وفق السياسة الحالية.</string>
 
     <string name="card_vpn_unblocked">ثغرة الـ VPN غير مقفولة حالياً</string>
 
@@ -100,7 +101,7 @@
     <string name="card_developer_desc">مفتوح ومتاح دائماً لأعمال تطوير وبرمجة التطبيقات</string>
 
     <string name="card_adb_help_title">تفعيل الصلاحية العالية بدون كمبيوتر:</string>
-    <string name="card_adb_help_desc">يدعم التطبيق التفعيل الذاتي عبر التصحيح اللاسلكي المحلي دون الحاجة لكمبيوتر ودون حذف حساباتك.</string>
+    <string name="card_adb_help_desc">يدعم حِصْن التفعيل الذاتي لاسلكياً من الهاتف دون كمبيوتر ودون حذف حساباتك.</string>
     <string name="btn_open_provisioning_wizard">فتح معالج التفعيل الذاتي</string>
     <string name="card_adb_pc_toggle_hint">أو للتفعيل عبر كابل USB وأمر الكمبيوتر:</string>
     <string name="card_adb_help_cmd">adb shell dpm set-device-owner com.drmohammed.antiporn/.AdminReceiver</string>
@@ -110,7 +111,7 @@
 
     <string name="btn_enforcing">جاري تطبيق الإعدادات&#8230;</string>
 
-    <string name="toast_enforce_success">تم تفعيل درع الـ DNS المشفر (%1$s) وحظر الـ VPN وقفل التصفح المتخفي بنجاح!</string>
+    <string name="toast_enforce_success">تم تفعيل تصفية الإنترنت (%1$s) وحظر الـ VPN والتصفح المتخفي.</string>
 
     <string name="toast_enforce_status_code">تم تفعيل درع الـ DNS بنجاح</string>
     <string name="shield_dns_fallback_active">تم تفعيل درع الـ DNS بنجاح عبر مسار الحماية البديل</string>
@@ -125,7 +126,7 @@
 
     <string name="watchdog_notification_desc">تطبيق حصن نشط.</string>
 
-    <string name="admin_disable_warning">تحذير أمني: لا يمكن تعطيل حماية AntiPorn لمنع الالتفاف على المحتوى المحظور!</string>
+    <string name="admin_disable_warning">لا يمكن تعطيل حماية حِصْن لمنع تجاوز الحظر.</string>
 
     <string name="card_system_tamper_title">حماية النظام ومنع الالتفاف (Anti-Tamper)</string>
 
@@ -147,8 +148,8 @@
     <string name="shield_system_tamper_success">تم قفل التوقيت وحظر الفورمات وإلغاء التثبيت بنجاح</string>
 
     <string name="shield_dns_unsupported">ميزة Private DNS تتطلب أندرويد 10 (API 29) أو أحدث</string>
-    <string name="shield_dns_local_filter_active">فلترة DNS المحلية نشطة (Private DNS تلقائي مع تشفير DoT)</string>
-    <string name="shield_dns_resilience_doh_active">فلترة DNS المحلية نشطة (وضع الإنقاذ المشفّر DoH 443 + الفلتر الثنائي)</string>
+    <string name="shield_dns_local_filter_active">تصفية الإنترنت المحلية نشطة ومشفّرة</string>
+    <string name="shield_dns_resilience_doh_active">تصفية الإنترنت المحلية نشطة (الوضع الاحتياطي المشفّر)</string>
     <string name="shield_dns_local_filter_unaffiliated_notice">درع فلترة المواقع وحماية DNS نشط عبر (%1$s). ملاحظة: لتخصيص خادم DNS أو فلاتر إضافية، يتطلب نظام أندرويد إيقاف التطبيقات المزدوجة أو المجلد الآمن مؤقتاً.</string>
     <string name="shield_dns_unaffiliated_users_notice">درع DNS نشط ومحمي عبر (%1$s). لتغيير الخادم النظامي إلى (%2$s)، يرجى إيقاف المرسل المزدوج أو المجلد الآمن مؤقتاً لتوافق نظام أندرويد.</string>
     <string name="shield_dns_unaffiliated_users_error">تعذر تفعيل درع DNS النظامي لوجود ملفات شخصية ثانوية (مثل المرسل المزدوج أو المجلد الآمن). يرجى إزالتها لتفعيل الحماية.</string>
@@ -221,7 +222,7 @@
 
     <string name="card_curfew_inactive_desc">غير مفعل (يتطلب صلاحية Device Owner)</string>
 
-    <string name="card_curfew_pending">حظر التجوال الليلي بحاجة لتأكيد تعليق التطبيقات وعزل الإنترنت</string>
+    <string name="card_curfew_pending">الحظر الليلي بحاجة لتأكيد إيقاف التطبيقات وعزل الإنترنت.</string>
 
     <string name="card_curfew_subtext">تعليق تلقائي لتطبيقات التشتيت (يوتيوب، المتجر، الألعاب) واستثناء تطبيقات العمل والقرآن والأدوات الأساسية</string>
 
@@ -318,15 +319,13 @@
     <string name="notif_approval_rejected_desc">رفض المشرف %1$s فك حظر تطبيق %2$s.</string>
 
     <!-- AI Shield Strings -->
-    <string name="ai_shield_error_init_failed">تعذر تهيئة محرك الذكاء الاصطناعي المحلي</string>
-    <string name="ai_shield_error_init_exception">تعذر تهيئة محرك الذكاء الاصطناعي: %1$s</string>
-    <string name="card_ai_shield_title">فحص الذكاء الاصطناعي (YOLO11 تجريبي)</string>
+    <string name="card_ai_shield_title">درع الذكاء الاصطناعي</string>
 
     <string name="card_ai_shield_active_desc">الفحص اللحظي نشط: يراقب الريلز والشورتس والمتصفحات</string>
 
     <string name="card_ai_shield_idle_desc">الفحص متوقف حالياً. اضغط للتشغيل والتجربة الميدانية</string>
 
-    <string name="card_ai_shield_subtext" formatted="false">فحص محلي 100% بنموذج YOLO11n لحفظ العورات مع اهتزاز وتنبيه فوري</string>
+    <string name="card_ai_shield_subtext">فحص بصري محلي على جهازك مع تعتيم وتنبيه فوري لحفظ البصر.</string>
 
     <string name="ai_model_active_format">الموديل: %1$s</string>
 
@@ -422,7 +421,7 @@
 
     <string name="guardian_enforcement_strength_title">قوة المنع أثناء الحظر</string>
 
-    <string name="guardian_mode_vpn_blackhole">قطع الإنترنت بالكامل (VPN Blackhole)</string>
+    <string name="guardian_mode_vpn_blackhole">قطع الإنترنت بالكامل وإيقاف التطبيقات</string>
 
     <string name="guardian_mode_app_freeze_only">تجميد التطبيقات المحددة فقط مع إبقاء الإنترنت</string>
 
@@ -475,7 +474,7 @@
     <string name="error_pairing_code_incomplete">بيانات الرمز غير مكتملة</string>
     <string name="error_pairing_code_expired">انتهت صلاحية رمز الاقتران (15 دقيقة). يرجى توليد رمز جديد.</string>
     <string name="error_pairing_code_already_used">تم استخدام رمز الاقتران هذا مسبقاً.</string>
-    <string name="status_offline_full_title">وضع الحصن المحلي الكامل (أوفلاين 100%)</string>
+    <string name="status_offline_full_title" formatted="false">وضع الحصن المحلي الكامل (أوفلاين 100%)</string>
     <string name="status_offline_full_desc">يعمل التطبيق محلياً دون أي اتصال بالسحابة لحفظ الخصوصية وتصفير التكاليف، ولن يتصل بالسحابة إلا بموافقتك عند تفعيل الإشراف.</string>
     <string name="btn_enable_supervision_ward">تفعيل الإشراف وتوليد رمز اقتران</string>
     <string name="btn_enable_supervision_guardian">الدخول كمشرف (متابعة مكفول)</string>
@@ -560,13 +559,13 @@
 
     <string name="dialog_revoke_ward_title">إلغاء الإشراف وفك الحماية</string>
 
-    <string name="dialog_revoke_ward_msg">هل أنت متأكد من إلغاء الإشراف على %1$s؟ سيعود جهازه حراً بالكامل وستُعاد سياساته للإعدادات الافتراضية الآمنة مع توليد رمز اقتران جديد له.</string>
+    <string name="dialog_revoke_ward_msg">هل تريد إنهاء الإشراف على %1$s؟ ستُعاد إعداداته للوضع الافتراضي مع إنشاء رمز اقتران جديد.</string>
 
-    <string name="toast_supervision_revoked">تم إلغاء الإشراف بنجاح واستعادة حرية الجهاز</string>
+    <string name="toast_supervision_revoked">تم إنهاء الإشراف وفك الارتباط بنجاح.</string>
 
     <string name="toast_supervision_revoked_ward">تم إلغاء الإشراف من قِبل المشرف — استعادة الوضع المستقل وتوليد رمز جديد</string>
 
-    <string name="overlay_permission_prompt">يرجى تفعيل خيار (الظهور فوق التطبيقات الأخرى) لتمكين درع التعتيم الموضعي</string>
+    <string name="overlay_permission_prompt">فعّل إذن «الظهور فوق التطبيقات» لتشغيل التعتيم الموضعي.</string>
 
     <string name="guardian_status_active">مشرف حماية نشط وموثق</string>
 
@@ -673,7 +672,7 @@
     <!-- In-App Provisioning Wizard Strings -->
     <string name="provisioning_wizard_title">معالج تفعيل الحماية القصوى</string>
 
-    <string name="provisioning_wizard_subtitle">تفعيل صلاحية المالك (Device Owner) ذاتياً بدون كمبيوتر بأقل احتكاك</string>
+    <string name="provisioning_wizard_subtitle">فعّل الحماية الكاملة على جهازك مباشرةً بدون كمبيوتر.</string>
 
     <!-- Stepper Navigation (2-Step Zero-Account Flow) -->
     <string name="stepper_number_1">1</string>
@@ -681,8 +680,8 @@
     <string name="stepper_step_1">1. اللاسلكي</string>
     <string name="stepper_step_2">2. الاقتران والتفعيل</string>
 
-    <string name="provisioning_zero_account_banner_title">تفعيل سيادي فوري بدون حذف الحسابات</string>
-    <string name="provisioning_zero_account_banner_desc">درع حِصْن يدعم التجاوز التلقائي؛ جميع حساباتك (Google، واتساب، تيليجرام) في أمان تام ولن تُمس إطلاقاً.</string>
+    <string name="provisioning_zero_account_banner_title">تفعيل مباشر دون حذف الحسابات</string>
+    <string name="provisioning_zero_account_banner_desc">يتجاوز حِصْن قيود الحسابات تلقائياً؛ حساباتك (Google وواتساب وتيليجرام) آمنة تماماً ولن تتأثر.</string>
 
     <string name="provisioning_legacy_title">هواتف أندرويد 7 إلى 10</string>
     <string name="provisioning_legacy_desc">نظراً لأن أندرويد 10 فما دون لا يدعم التصحيح اللاسلكي برمز إقران، يمكنك التفعيل بنقرة واحدة عبر كابل USB من موقع PureSite دون حذف أي حساب.</string>
@@ -691,7 +690,7 @@
     <string name="provisioning_step1_title">الخطوة 1: فحص الحسابات (إلزامي لأندرويد)</string>
 
     <string name="provisioning_step1_ready">الجهاز جاهز للاقتران بنجاح (لا توجد حسابات مسجلة)</string>
-    <string name="provisioning_step1_success_title">الحسابات جاهزة ومطابقة للمواصفات</string>
+    <string name="provisioning_step1_success_title">الحسابات جاهزة للمتابعة</string>
     <string name="provisioning_step1_success_desc">لا توجد حسابات مسجلة تمنع التفعيل. يمكنك الانتقال للخطوة التالية.</string>
     <string name="provisioning_step1_warning_reassurance">ملاحظة أمان: حساباتك وصورك محفوظة في السحابة وستعيد ربطها فور انتهاء التفعيل.</string>
 
@@ -701,15 +700,15 @@
 
     <string name="provisioning_step2_title">الخطوة 1: تشغيل تصحيح الأخطاء اللاسلكي</string>
 
-    <string name="provisioning_step2_desc">1. اضغط على الزر أدناه للانتقال لتصحيح الأخطاء اللاسلكي.\n2. فعّل مفتاح "تصحيح الأخطاء اللاسلكي" (Wireless Debugging).\n3. اضغط على اسم الخيار نفسه للدخول إلى صفحته، ثم اختر "إقران الجهاز برمز إقران".</string>
-    <string name="provisioning_step2_desc_disabled">خيارات المطور غير مفعلة على هاتفك بعد. اضغط أدناه لفتح شاشة "حول الهاتف" والنقر 7 مرات على "رقم الإصدار".</string>
+    <string name="provisioning_step2_desc">1. اضغط على الزر أدناه للانتقال لتصحيح الأخطاء اللاسلكي.\n2. فعّل مفتاح \"تصحيح الأخطاء اللاسلكي\" (Wireless Debugging).\n3. اضغط على اسم الخيار نفسه للدخول إلى صفحته، ثم اختر \"إقران الجهاز برمز إقران\".</string>
+    <string name="provisioning_step2_desc_disabled">خيارات المطور غير مفعلة على هاتفك بعد. اضغط أدناه لفتح شاشة \"حول الهاتف\" والنقر 7 مرات على \"رقم الإصدار\".</string>
 
     <string name="provisioning_btn_open_dev_options">فتح تصحيح الأخطاء اللاسلكي</string>
     <string name="provisioning_btn_enable_dev_options">تفعيل خيارات المطور (7 نقرات)</string>
 
     <string name="dialog_enable_dev_title">كيفية تفعيل خيارات المطور (5 ثوانٍ)</string>
-    <string name="dialog_enable_dev_desc">1. سنفتح لك شاشة "حول الهاتف" (About Phone).\n2. انقر 7 مرات متتالية وسريعة على "رقم الإصدار" (Build Number).\n3. أدخل رمز قفل الشاشة عند طلبه.\n4. بعد ظهور رسالة "أنت الآن مطور"، عُد للتطبيق بنقرة رجوع.</string>
-    <string name="dialog_enable_dev_btn_open">الانتقال إلى "حول الهاتف" الآن</string>
+    <string name="dialog_enable_dev_desc">1. سنفتح لك شاشة \"حول الهاتف\" (About Phone).\n2. انقر 7 مرات متتالية وسريعة على \"رقم الإصدار\" (Build Number).\n3. أدخل رمز قفل الشاشة عند طلبه.\n4. بعد ظهور رسالة \"أنت الآن مطور\"، عُد للتطبيق بنقرة رجوع.</string>
+    <string name="dialog_enable_dev_btn_open">الانتقال إلى \"حول الهاتف\" الآن</string>
 
     <string name="provisioning_step3_title">الخطوة 2: إدخال رمز الاقتران والتفعيل</string>
 
@@ -751,7 +750,7 @@
 
     <string name="provisioning_success_title">تم تفعيل الحماية القصوى بنجاح!</string>
 
-    <string name="provisioning_success_desc">أصبح التطبيق الآن مسؤول المالك. يمكنك إعادة إضافة حساباتك بأمان.</string>
+    <string name="provisioning_success_desc">تم تفعيل الحماية الكاملة لحِصْن. يمكنك إعادة إضافة أي حسابات أزلتها بأمان.</string>
 
     <string name="provisioning_failed_title">تعذر تفعيل صلاحية المالك</string>
     <string name="provisioning_tap_to_retry">اضغط هنا لإعادة المحاولة من داخل المعالج</string>
@@ -816,7 +815,7 @@
     <string name="provisioning_wifi_required_desc">ميزة التصحيح اللاسلكي لا تعمل عبر بيانات الهاتف، وتتطلب اتصالاً نشطاً وموثوقاً بشبكة Wi-Fi للمتابعة.</string>
     <string name="provisioning_wifi_btn_connect">تشغيل والاتصال بالـ Wi-Fi</string>
     <string name="provisioning_guide_notif_title">معالج اقتران «حِصْن» اللاسلكي</string>
-    <string name="provisioning_guide_notif_waiting_toggle">بانتظار تفعيل مفتاح "تصحيح الأخطاء اللاسلكي" في الإعدادات...</string>
+    <string name="provisioning_guide_notif_waiting_toggle">بانتظار تفعيل مفتاح \"تصحيح الأخطاء اللاسلكي\" في الإعدادات...</string>
     <string name="provisioning_guide_notif_toggle_done">رائع! الآن اضغط على نص «تصحيح الأخطاء اللاسلكي» للدخول، ثم اضغط «إقران برمز».</string>
     <string name="oem_xiaomi_title">تنبيه لأجهزة شاومي وريدمي وبوكو</string>
     <string name="oem_xiaomi_desc">يشترط نظام شاومي تفعيل خياري: (تصحيح أخطاء USB) و(تصحيح أخطاء USB - إعدادات الأمان) داخل خيارات المطور للمتابعة.</string>
@@ -834,7 +833,7 @@
     <string name="oem_realme_oppo_desc">يجب تفعيل خيار «تعطيل مراقبة الأذونات» (Disable permission monitoring) بأسفل خيارات المطور ثم إعادة تشغيل الهاتف قبل الاقتران، لمنح صلاحية ضبط Private DNS وحماية التطبيقات المنسوخة.</string>
     <string name="oem_clone_profile_warning_title">تحذير: تم اكتشاف تطبيقات مزدوجة / مستنسخة (Dual Apps)</string>
     <string name="oem_clone_profile_warning_desc">نظام أندرويد يمنع تفعيل صلاحية مالك الجهاز بوجود تطبيقات مزدوجة أو مستنسخة (Dual Apps / App Cloner). إتمام التفعيل سيتطلب حذف النسخة المزدوجة ومسح كافة محادثاتها وبياناتها (مثل واتساب المنسوخ) نهائياً! يرجى أخذ نسخة احتياطية لمحادثاتك ونقل ملفاتك قبل المتابعة.</string>
-    <string name="dialog_enable_dev_desc_miui">1. سنفتح لك شاشة "حول الهاتف" (About Phone).\n2. انقر 7 مرات متتالية وسريعة على "إصدار OS / MIUI".\n3. أدخل رمز قفل الشاشة عند طلبه.\n4. بعد ظهور رسالة "أنت الآن مطور"، عُد للتطبيق بنقرة رجوع.</string>
+    <string name="dialog_enable_dev_desc_miui">1. سنفتح لك شاشة \"حول الهاتف\" (About Phone).\n2. انقر 7 مرات متتالية وسريعة على \"إصدار OS / MIUI\".\n3. أدخل رمز قفل الشاشة عند طلبه.\n4. بعد ظهور رسالة \"أنت الآن مطور\"، عُد للتطبيق بنقرة رجوع.</string>
 
 
 
@@ -910,10 +909,10 @@
     <string name="error_switch_account_while_supervised">لا يمكن التبديل إلى حساب Google مسجل مسبقاً أثناء خضوع الجهاز للإشراف حمايةً لرابط الإشراف</string>
 
     <!-- Guardian Self-Control Alert Banner -->
-    <string name="guardian_self_control_alert_title">تنبيه: تم تعديل الإعدادات ذاتياً بواسطة التابع</string>
+    <string name="guardian_self_control_alert_title">عدّل المُتابَع بعض الإعدادات ذاتياً</string>
     <string name="guardian_self_control_alert_msg">قام %1$s بتعديل إعدادات الحماية ذاتياً في %2$s. يمكنك استعادة إعداداتك السابقة أو إقرار هذا التعديل.</string>
     <string name="btn_revert_self_control">استعادة إعداداتي السابقة</string>
-    <string name="btn_dismiss_self_control">إقرار وقبول التعديل</string>
+    <string name="btn_dismiss_self_control">اعتماد التعديل</string>
     <string name="toast_self_control_reverted">تمت استعادة إعدادات المشرف السابقة بنجاح</string>
     <string name="toast_self_control_dismissed">تم إقرار واعتماد التعديلات بنجاح</string>
 
@@ -975,16 +974,16 @@
     <!-- Active Shields BottomSheet & UI Redesign -->
     <string name="header_active_shields_pill">الدروع النشطة</string>
     <string name="bottom_sheet_shields_title">دروع الحماية النشطة</string>
-    <string name="bottom_sheet_shields_subtitle">الحماية المطبقة على النظام لحجب المحتوى المحظور ومنع التجاوز</string>
+    <string name="bottom_sheet_shields_subtitle">الدروع التي تحمي جهازك حالياً</string>
     <string name="bottom_sheet_shields_count">%1$d دروع نشطة</string>
     <string name="bottom_sheet_empty_title">لا توجد دروع نشطة حالياً</string>
-    <string name="bottom_sheet_empty_desc">يحتاج التطبيق لصلاحية مسؤول الجهاز (Device Owner) لتفعيل منظومة الدروع المقفولة.</string>
+    <string name="bottom_sheet_empty_desc">فعّل الحماية الكاملة لتشغيل الدروع على جهازك.</string>
     <string name="btn_close">إغلاق</string>
 
     <string name="shield_active_badge">نشط ومفعل</string>
     <string name="shield_active_do_title">درع الصلاحية الكاملة (Device Owner)</string>
     <string name="shield_active_do_desc">صلاحية إدارة الجهاز نشطة وتتحكم بالنظام بالكامل لمنع الإلغاء أو التجاوز.</string>
-    <string name="shield_active_dns_title">درع AntiPorn DNS النشط</string>
+    <string name="shield_active_dns_title">درع تصفية الإنترنت نشط</string>
     <string name="shield_active_dns_desc">خادم DNS مشفر (%1$s) مفروض ومقفل لمنع المواقع الإباحية.</string>
     <string name="shield_active_curfew_title">درع الحصن الليلي</string>
     <string name="shield_active_curfew_desc">مفعل لحظر تطبيقات الترفيه وعزل الإنترنت في ساعات الحظر الليلي المجدولة.</string>
@@ -1042,8 +1041,8 @@
     <string name="self_control_perm_apps_desc">السماح للمكفول بإضافة واستثناء تطبيقات من القائمة السوداء</string>
     <string name="self_control_perm_waqfa">نظام وقفة</string>
     <string name="self_control_perm_waqfa_desc">السماح للمكفول بضبط فترات الاستراحة والحد اليومي</string>
-    <string name="self_control_perm_page_shield">درع الصفحات (Shorts والريلز)</string>
-    <string name="self_control_perm_page_shield_desc">السماح للمكفول بضبط وتعديل حجب مقاطع Shorts داخل التطبيقات</string>
+    <string name="self_control_perm_page_shield">درع الصفحات (المقاطع القصيرة)</string>
+    <string name="self_control_perm_page_shield_desc">السماح للمكفول بضبط وتعديل حجب المقاطع القصيرة داخل التطبيقات</string>
     <string name="self_control_perm_new_apps">السماح بالتطبيقات الجديدة</string>
     <string name="self_control_perm_new_apps_desc">السماح للمكفول بالموافقة الذاتية على التطبيقات المثبتة حديثاً</string>
     <string name="guardian_qr_reset_section_title">رمز الاستجابة السريعة (QR)</string>
@@ -1107,7 +1106,7 @@
     <string name="assistant_action_app_guide">فتح دليل التطبيق</string>
     <string name="assistant_action_app_manager">فتح مدير التطبيقات</string>
     <string name="assistant_action_accountability">فتح الإشراف</string>
-    <string name="assistant_action_banking">تطبيقات البنوك</string>
+    <string name="assistant_action_banking">الدخول البنكي الآمن</string>
     <string name="assistant_action_vision_ai">فحص الشاشة الذكي</string>
     <string name="assistant_action_report_bug">إرسال تقرير تشخيصي</string>
 
@@ -1122,7 +1121,7 @@
     <!-- Settings Tab Strings -->
     <string name="settings_ai_title">فحص الشاشة بالذكاء الاصطناعي</string>
     <string name="settings_ai_desc">كشف وتعتيم المحتوى الحساس فوراً على شاشة الجهاز دون إرسال أي بيانات للخارج</string>
-    <string name="settings_ai_experimental_banking_note">ميزة تجريبية: قد تتعارض مع تطبيقات البنوك (مثل إنستاباي)؛ استخدم ركن تطبيقات البنوك عند الحاجة.</string>
+    <string name="settings_ai_experimental_banking_note">ميزة تجريبية: إذا تعارضت مع تطبيق بنكي، افتحه من «الدخول البنكي الآمن».</string>
     <string name="settings_ota_title">تحديثات التطبيق</string>
     <string name="settings_ota_desc">التحقق من وجود إصدارات جديدة لنظام الحصن</string>
     <string name="settings_google_title">ربط الحساب السحابي</string>
@@ -1161,7 +1160,7 @@
     <string name="qr_export_close">إغلاق</string>
     <string name="qr_export_save_success">تم حفظ الصورة في معرض الصور بنجاح</string>
     <string name="qr_export_share_chooser">مشاركة رمز الحماية عبر...</string>
-    <string name="qr_export_share_text">رمز حماية لوحة التحكم الذاتي - تطبيق حِصن. احتفظ به بأمان.</string>
+    <string name="qr_export_share_text">رمز QR للتحكم الذاتي - تطبيق حِصن. احتفظ به بأمان.</string>
     <string name="qr_export_share_error">تعذر مشاركة الرمز: %s</string>
     <string name="qr_export_print_not_supported">الطباعة غير مدعومة على هذا الجهاز</string>
     <string name="qr_export_print_error">تعذر تشغيل خدمة الطباعة</string>
@@ -1259,6 +1258,8 @@
     <string name="ota_status_error_short">خطأ بالتحديث</string>
     <string name="ai_shield_status_stopped_short">متوقف حالياً</string>
     <string name="ai_shield_status_running_short">يعمل بنشاط</string>
+    <string name="ai_shield_error_init_failed">تعذر تهيئة محرك الذكاء الاصطناعي المحلي</string>
+    <string name="ai_shield_error_init_exception">تعذر تهيئة محرك الذكاء الاصطناعي: %1$s</string>
     <string name="filter_chip_all">الكل</string>
     <string name="filter_chip_shields">دروع الحماية</string>
     <string name="filter_chip_curfew">الحظر والليلي</string>
@@ -1328,7 +1329,7 @@
     <string name="notif_ota_repo_download_fail_title">تعذر تنزيل التحديث التلقائي</string>
     <string name="notif_ota_repo_download_fail_msg">حدث خطأ أثناء تنزيل أو معالجة التحديث (%1$s).</string>
     <string name="notif_approval_deferred_curfew_desc">تمت الموافقة على %1$s من قِبل %2$s، وسيُتاح للاستخدام فور انتهاء موعد الحظر الصباحي.</string>
-    <string name="notif_breakout_alert_title">طلب كسر طوارئ معلّق</string>
+    <string name="notif_breakout_alert_title">طلب فتح طوارئ معلّق</string>
     <string name="notif_breakout_alert_desc">طلب %1$s فك حظر الطوارئ (متبقي %2$s). يمكنك الرفض لحماية المكفول.</string>
     <string name="notif_ward_approval_req_title">طلب تطبيق جديد للمراجعة</string>
     <string name="notif_ward_approval_req_desc">يطلب المكفول تثبيت واستخدام تطبيق (%1$s).</string>
@@ -1468,7 +1469,7 @@
     <string name="curfew_allowed_apps_title">التطبيقات المسموحة</string>
     <string name="curfew_allowed_apps_none">جميع التطبيقات معلقة أثناء الحظر</string>
     <string name="curfew_allowed_apps_count_format">%1$d تطبيق مسموح</string>
-    <string name="curfew_allowed_apps_count_with_net_format">%1$d مسموح (%2$d بالنت)</string>
+    <string name="curfew_allowed_apps_count_with_net_format">%1$d مسموح (%2$d مع الإنترنت)</string>
     <string name="curfew_btn_edit_allowed_apps">تعديل</string>
     <string name="curfew_picker_title">التطبيقات المسموحة في الحظر</string>
     <string name="curfew_picker_desc">حدد التطبيقات التي يسمح بفتحها أو اتصالها بالإنترنت أثناء الحظر</string>
@@ -1521,10 +1522,22 @@
     <string name="switch_show_galaxy_store">إظهار Galaxy Store</string>
     <string name="desc_show_galaxy_store">إعادة إظهار متجر سامسونج على أجهزة One UI 8.5+ عبر Knox Service Plugin.</string>
     <string name="switch_background_keep_alive">استمرار التطبيق في الخلفية</string>
-    <string name="desc_background_keep_alive">يُفضّل تفعيله إذا لاحظت أن خدمات تطبيق حصن تتوقف بمفردها في الخلفية. يُظهر إشعاراً صامتاً مستمراً لمنع النظام من إيقاف الحماية ويطلب استثناء تحسين البطارية.</string>
-    <string name="desc_background_keep_alive_oem_hint">ملاحظة لأجهزة شاومي وغيرها: إذا استمر النظام بإيقاف التطبيق، يُنصح بتفعيل «التشغيل التلقائي» وضبط موفر البطارية للتطبيق على «بلا قيود».</string>
+    <string name="desc_background_keep_alive">يُفضّل تفعيله إذا توقف حِصْن في الخلفية؛ يُبقيه نشطاً عبر إشعار صامت واستثناء البطارية.</string>
+    <string name="desc_background_keep_alive_oem_hint">لأجهزة شاومي وغيرها: إذا أوقف النظام التطبيق، فعّل «التشغيل التلقائي» واضبط البطارية على «بلا قيود».</string>
+    <string name="feature_name_recents_lock_guard">حماية قفل التطبيقات الأخيرة</string>
+    <string name="switch_recents_lock_guard">حماية قفل التطبيق في الخلفية</string>
+    <string name="desc_recents_lock_guard">يمنع إزالة القفل من بطاقة حِصْن في التطبيقات الأخيرة أو تطبيق الحماية حتى لا يقتله النظام في الخلفية.</string>
+    <string name="dialog_recents_lock_guard_title">تفعيل حماية قفل التطبيقات الأخيرة</string>
+    <string name="dialog_recents_lock_guard_msg">قبل التفعيل:\n1. افتح التطبيقات الأخيرة واقفل بطاقة «حِصْن» بأيقونة القفل (أو من تطبيق الحماية ← قفل التطبيقات).\n2. بعد التفعيل، سيمنع حِصْن إزالة هذا القفل تلقائياً.\n\nإذا تعذر فتح تطبيق بنكي، شغّله من الإعدادات ← «الدخول البنكي الآمن».</string>
+    <string name="dialog_recents_lock_guard_non_aggressive_oem_note">\n\nملاحظة: جهازك محمي بالفعل تلقائياً، ولن تحتاج هذا الخيار إلا إذا أوقف النظام حِصْن في الخلفية.</string>
+    <string name="btn_confirm_recents_lock_guard">فهمت، تفعيل الحماية</string>
+    <string name="btn_how_it_works">كيف تعمل؟</string>
+    <string name="btn_feature_guide_got_it">حسناً</string>
+    <string name="recents_lock_guard_blocked_toast">حماية حِصْن: لا يمكن إزالة قفل التطبيق من الخلفية</string>
+    <string name="a11y_onboarding_recents_lock_guard_title">تفعيل حماية قفل الخلفية</string>
+    <string name="a11y_onboarding_recents_lock_guard_desc">يحتاج حِصْن لصلاحية إمكانية الوصول لمنع إزالة القفل عن التطبيق في التطبيقات الأخيرة وتطبيق الحماية.</string>
     <string name="switch_block_tethering">منع نقطة الاتصال ومشاركة الإنترنت</string>
-    <string name="desc_block_tethering">إيقاف ومنع تشغيل نقطة الاتصال (Hotspot) ومشاركة الإنترنت للأجهزة الأخرى عبر Wi-Fi أو USB أو البلوتوث بالكامل بصلاحية مالك الجهاز.</string>
+    <string name="desc_block_tethering">يمنع مشاركة الإنترنت ونقطة الاتصال عبر Wi-Fi أو USB أو البلوتوث.</string>
     <string name="dialog_block_tethering_confirm_title">تأكيد منع نقطة الاتصال</string>
     <string name="dialog_block_tethering_confirm_msg">سيؤدي تفعيل هذا الخيار إلى إيقاف وظيفة نقطة الاتصال (Hotspot) ومنع مشاركة الإنترنت مع أي جهاز آخر عبر Wi-Fi أو USB أو البلوتوث بشكل كامل حتى تقوم بإلغائه لاحقاً.\n\nهل تريد المتابعة؟</string>
     <string name="btn_confirm_block_tethering">نعم، منع المشاركة</string>
@@ -1533,10 +1546,10 @@
     <string name="btn_understand_and_enable">فهمت / تفعيل</string>
     <string name="ksp_status_installed">تطبيق Knox Service Plugin مثبَّت وجاهز</string>
     <string name="ksp_status_not_installed">تطبيق Knox Service Plugin غير مثبَّت بعد</string>
-    <string name="ksp_status_ward_not_installed">غير مثبَّت على هاتف التابع (اطلب منه تنزيله من Google Play)</string>
+    <string name="ksp_status_ward_not_installed">غير مثبّت على جهاز المُتابَع (اطلب منه تنزيله من Google Play)</string>
     <string name="btn_download_ksp">تنزيل Knox Service Plugin</string>
-    <string name="btn_share_ksp_link">مشاركة رابط التطبيق مع التابع</string>
-    <string name="ksp_remote_install_note">ملاحظة: لا يمكن للمشرف فرض تثبيت التطبيق عن بُعد؛ يجب على التابع تنزيل Knox Service Plugin من متجر Google Play على هاتفه.</string>
+    <string name="btn_share_ksp_link">مشاركة الرابط مع المُتابَع</string>
+    <string name="ksp_remote_install_note">لا يمكن فرض التثبيت عن بُعد؛ يجب على المُتابَع تثبيت Knox Service Plugin بنفسه من Google Play.</string>
     <string name="share_ksp_link_message">يرجى تنزيل تطبيق Knox Service Plugin المجاني من Google Play لتفعيل ظهور متجر Galaxy Store على جهازك:\n%1$s</string>
     <string name="toast_unable_to_open_link">تعذّر فتح الرابط على هذا الجهاز</string>
     <string name="title_galaxy_store_card">Galaxy Store</string>
@@ -1554,18 +1567,18 @@
     <!-- Accessibility Service & Waqfa Engine Strings -->
     <string name="accessibility_service_name">محرك حماية الوصول (الحصن)</string>
     <string name="accessibility_service_description">تُستخدم هذه الخدمة لرصد فتح التطبيقات المقيدة في منظومة «وَقْفَة» وحماية التركيز على الجهاز محلياً دون جمع أو مشاركة أي بيانات شخصية.</string>
-    <string name="waqfa_engine_status_instant">محرك الوصول اللحظي (0ms) نشط</string>
+    <string name="waqfa_engine_status_instant">الوضع الفوري نشط</string>
     <string name="waqfa_engine_status_fallback">مراقب الاستخدام الدوري (احتياطي)</string>
     <string name="waqfa_engine_status_dormant">المحرك غير نشط</string>
     <string name="waqfa_permission_dialog_title">تفعيل صلاحية الوصول لمنظومة «وَقْفَة»</string>
-    <string name="waqfa_permission_dialog_desc">تتطلب ميزة «وَقْفَة» صلاحية الوصول لرصد التطبيقات المستهدفة واعتراضها فوراً في 0ms دون وميض. يرجى تفعيل الخدمة أو منح إذن الوصول لبيانات الاستخدام كبديل.</string>
+    <string name="waqfa_permission_dialog_desc">تحتاج «وَقْفَة» إلى إذن إمكانية الوصول لإظهار شاشة التمهل لحظة فتح التطبيق، أو إذن الوصول للاستخدام كبديل.</string>
     <string name="waqfa_permission_dialog_enable_btn">تفعيل الخدمة</string>
     <string name="waqfa_permission_dialog_fallback_btn">استخدام البديل (بيانات الاستخدام)</string>
     <string name="waqfa_permission_dialog_skip_btn">لاحقاً</string>
     <string name="waqfa_could_not_open_settings">تعذر فتح شاشة الإعدادات</string>
-    <string name="waqfa_engine_status_fallback_clickable">مراقب الاستخدام الدوري (احتياطي) • اضغط للترقية إلى 0ms</string>
+    <string name="waqfa_engine_status_fallback_clickable">الوضع المتوافق مع البنوك نشط</string>
     <string name="waqfa_engine_status_dormant_clickable">المحرك غير نشط • اضغط للتفعيل</string>
-    <string name="waqfa_engine_status_instant_toast">محرك الوصول اللحظي (0ms) نشط ويعمل بأعلى كفاءة</string>
+    <string name="waqfa_engine_status_instant_toast">الوضع الفوري نشط الآن.</string>
     <string name="waqfa_engine_status_remote_toast">حالة محرك وقفة تعتمد على صلاحيات جهاز الابن الخاضع للإشراف</string>
 
     <!-- Audit Hardening & Resilience Additions -->
@@ -1598,10 +1611,10 @@
     <string name="banking_shortcut_label">تطبيق بنكي</string>
     <string name="banking_shortcut_long_label">تطبيق بنكي آمن</string>
     <string name="banking_shortcut_custom_long_label_format">%1$s (آمن)</string>
-    <string name="card_banking_list_title">تطبيقات البنوك</string>
-    <string name="card_banking_list_desc">التشغيل الآمن لإنستاباي والتطبيقات المصرفية</string>
-    <string name="bottom_sheet_banking_title">تطبيقات البنوك والمصارف</string>
-    <string name="bottom_sheet_banking_subtitle">تشغيل آمن بدون تعارض مع منظومة الحماية</string>
+    <string name="card_banking_list_title">الدخول البنكي الآمن</string>
+    <string name="card_banking_list_desc">تشغيل إنستاباي وتطبيقات البنوك دون تعارض مع الحماية</string>
+    <string name="bottom_sheet_banking_title">الدخول البنكي الآمن</string>
+    <string name="bottom_sheet_banking_subtitle">يوقف الحماية لحظياً أثناء استخدام البنك ثم يعيدها تلقائياً</string>
     <string name="btn_safe_launch">تشغيل آمن</string>
     <string name="btn_pin_shortcut">اختصار</string>
     <string name="no_banking_apps_installed">لا توجد تطبيقات بنكية مثبتة</string>
@@ -1612,10 +1625,10 @@
     <string name="notif_banking_manual_restore_msg">انتهت جلستك البنكية. اضغط هنا لفتح إعدادات إمكانية الوصول وإعادة تفعيل حماية حصن.</string>
     <string name="notif_banking_vision_ai_resume_title">استئناف حارس غض البصر</string>
     <string name="notif_banking_vision_ai_resume_msg">تم إنهاء الجلسة البنكية الآمنة. اضغط هنا لإعادة تشغيل محرك غض البصر.</string>
-    <string name="bottom_sheet_do_title">صلاحية مسؤول الجهاز</string>
-    <string name="bottom_sheet_do_subtitle">إدارة الصلاحية السيادية والتفكيك الآمن</string>
+    <string name="bottom_sheet_do_title">الحماية الكاملة للجهاز</string>
+    <string name="bottom_sheet_do_subtitle">إدارة الحماية الكاملة وإيقافها بأمان</string>
     <string name="card_do_status_active_title">الصلاحية نشطة ومحمية</string>
-    <string name="card_do_status_active_desc">التطبيق يمتلك صلاحية مسؤول الجهاز المالك (Device Owner) لتأمين النظام ضد التخطي.</string>
+    <string name="card_do_status_active_desc">الحماية الكاملة نشطة وتؤمّن جهازك ضد التجاوز.</string>
     <string name="shortcut_pin_success">تم إرسال طلب إضافة الاختصار إلى الشاشة الرئيسية</string>
     <string name="shortcut_not_supported">مشغل الشاشة لا يدعم إضافة الاختصارات تلقائياً</string>
 
@@ -1626,7 +1639,7 @@
     <string name="page_shield_master_switch">تفعيل درع الصفحات</string>
     <string name="page_shield_master_switch_desc">تشغيل الكشف الذكي للصفحات المحظورة عبر خدمة الوصول</string>
     <string name="page_shield_app_youtube">YouTube</string>
-    <string name="page_shield_yt_shorts_title">مقاطع Shorts والريلز</string>
+    <string name="page_shield_yt_shorts_title">مقاطع YouTube Shorts</string>
     <string name="page_shield_yt_shorts_desc">حجب مشغل الفيديوهات القصيرة داخل يوتيوب فور الدخول إليه</string>
     <string name="page_shield_app_facebook">فيسبوك</string>
     <string name="page_shield_fb_reels_title">ريلز فيسبوك (Facebook Reels)</string>
@@ -1717,7 +1730,7 @@
     <string name="notif_remote_usage_access_required_msg">يتطلب نظام «وَقْفَة» منح إذن الوصول لبيانات الاستخدام لمراقبة التطبيقات المستهدفة. اضغط هنا لفتح الإعدادات.</string>
     <string name="guardian_vision_ai_title">حارس غض البصر (الذكاء الاصطناعي)</string>
     <string name="guardian_vision_ai_desc">تفعيل الفحص الذكي اللحظي لحفظ العورات على جهاز المكفول</string>
-    <string name="guardian_vision_ai_banking_note">ميزة تجريبية: قد تتعارض مع تطبيقات البنوك، ويُنصح بفتحها من ركن تطبيقات البنوك.</string>
+    <string name="guardian_vision_ai_banking_note">ميزة تجريبية: افتح تطبيقات البنوك من «الدخول البنكي الآمن» لتجنب أي تعارض.</string>
     <string name="guardian_alert_a11y_tamper_title">تنبيه: تم إيقاف خدمة الوصول على جهاز المكفول</string>
     <string name="guardian_alert_a11y_tamper_msg">قام المكفول بتعطيل خدمة إمكانية الوصول المطلوبة لتشغيل الحماية المفعّلة. يرجى متابعة الجهاز وإعادة تفعيلها.</string>
     <string name="guardian_alert_a11y_pending_qr_title">بانتظار تفعيل خدمة الوصول يدوياً</string>
@@ -1730,8 +1743,8 @@
     <string name="a11y_onboarding_step1_badge">الخطوة 1</string>
     <string name="a11y_onboarding_step2_badge">الخطوة 2</string>
     <string name="a11y_onboarding_step3_badge">الخطوة 3 (أندرويد 13+)</string>
-    <string name="a11y_onboarding_reason_page_shield">لحجب مقاطع Shorts والريلز فور ظهورها داخل التطبيقات، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
-    <string name="a11y_onboarding_reason_waqfa">لتشغيل نظام «وَقْفَة» بالوضع الفوري السريع (0ms) واعتراض التطبيقات لحظة فتحها، يحتاج تطبيق «الحِصْن» إلى خدمة إمكانية الوصول.</string>
+    <string name="a11y_onboarding_reason_page_shield">لحجب المقاطع القصيرة فور ظهورها داخل التطبيقات، يحتاج حِصْن إلى إذن إمكانية الوصول.</string>
+    <string name="a11y_onboarding_reason_waqfa">لتشغيل «وَقْفَة» بالوضع الفوري لحظة فتح التطبيقات، يحتاج حِصْن إلى إذن إمكانية الوصول.</string>
     <string name="a11y_onboarding_reason_vision_ai">لتشغيل «حارس غض البصر» بالذكاء الاصطناعي وفحص الشاشة تلقائياً على هذا الإصدار من أندرويد، يحتاج تطبيق «الحِصْن» إلى خدمة إمكانية الوصول.</string>
     <string name="a11y_onboarding_reason_word_shield">لحجب الكلمات والعبارات المحظورة فور كتابتها في المتصفحات والتطبيقات، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
     <string name="a11y_onboarding_reason_custom_shield">لتشغيل «الدرع المخصص» وحماية القواعد التي تم ضبطها فورياً، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
@@ -1746,17 +1759,17 @@
     <string name="a11y_onboarding_enabled_success_toast">تم تفعيل خدمة إمكانية الوصول بنجاح! الحماية نشطة الآن.</string>
 
     <string name="banking_shortcut_prompt_title">اختصار الدخول البنكي الآمن</string>
-    <string name="banking_shortcut_prompt_msg">تم تفعيل الحماية الفورية. لفتح إنستاباي وتطبيقات البنوك دون تعارض، يمكنك إضافة اختصار الدخول البنكي الآمن للشاشة الرئيسية</string>
+    <string name="banking_shortcut_prompt_msg">يمكنك إضافة اختصار «الدخول البنكي الآمن» للشاشة الرئيسية لفتح تطبيقات البنوك بسهولة.</string>
     <string name="banking_shortcut_prompt_add_btn">إضافة الاختصار الآن</string>
     <string name="banking_shortcut_prompt_later_btn">لاحقاً</string>
 
-    <string name="waqfa_instant_mode_title">الوضع الفوري السريع (0ms)</string>
-    <string name="waqfa_instant_mode_desc" formatted="false">إبقاء هذا الخيار مغلقاً يضمن توافقاً كاملاً (100%) مع إنستاباي وتطبيقات البنوك. إذا كان درع الصفحات أو حارس غض البصر مفعّلاً، يعمل النظام تلقائياً بسرعة 0ms ويعود لاختيارك فور إيقافهما.</string>
-    <string name="waqfa_instant_mode_desc_auto_upgraded">النظام يعمل حالياً بالوضع الفوري (0ms) تلقائياً لأن درع الصفحات أو حارس غض البصر نشط، وسيعود تلقائياً للوضع المتوافق مع البنوك فور إيقافهما.</string>
-    <string name="waqfa_engine_status_auto_upgraded">الوضع الفوري (0ms) نشط تلقائياً عبر الحماية المفعّلة</string>
+    <string name="waqfa_instant_mode_title">الوضع الفوري</string>
+    <string name="waqfa_instant_mode_desc">يُظهر شاشة التمهل فور فتح التطبيق. إيقافه يضمن عمل تطبيقات البنوك مباشرة دون تعارض.</string>
+    <string name="waqfa_instant_mode_desc_auto_upgraded">الوضع الفوري نشط تلقائياً لتشغيل درع الصفحات أو حارس غض البصر، وسيعود للوضع المتوافق مع البنوك فور إيقافهما.</string>
+    <string name="waqfa_engine_status_auto_upgraded">الوضع الفوري نشط تلقائياً</string>
     <string name="waqfa_engine_status_bank_compatible">الوضع المتوافق مع البنوك نشط (إذن الاستخدام)</string>
     <string name="waqfa_engine_status_bank_compatible_toast">الوضع المتوافق مع البنوك نشط ويعمل دون الحاجة لخدمة الوصول</string>
-    <string name="waqfa_remote_warning_a11y_qr">تنبيه: جهاز المكفول مُفعّل عبر QR ولا يمتلك صلاحية التفعيل التلقائي. سيتطلب الوضع الفوري (0ms) موافقة المكفول يدوياً على خدمة الوصول من الإعدادات.</string>
+    <string name="waqfa_remote_warning_a11y_qr">تم تفعيل جهاز المُتابَع عبر QR دون صلاحية التفعيل التلقائي؛ لذا يتطلب الوضع الفوري موافقته يدوياً على إذن إمكانية الوصول من الإعدادات.</string>
     <string name="waqfa_remote_warning_usage_access">تنبيه: لم يتم منح إذن الوصول لبيانات الاستخدام على جهاز المكفول بعد. سيصل تنبيه للجهاز ويلزم منحه ليعمل نظام «وَقْفَة».</string>
     <string name="waqfa_usage_access_dialog_title">يلزم إذن الوصول لبيانات الاستخدام</string>
     <string name="waqfa_usage_access_dialog_msg">تم حفظ إعدادات «وَقْفَة» بالوضع المتوافق مع البنوك. امنح إذن «الوصول لبيانات الاستخدام» لتطبيق الحصن الآن لتفعيل مراقبة التطبيقات المختارة.</string>
@@ -1766,7 +1779,7 @@
     <string name="page_shield_engine_status_active">محرك درع الصفحات نشط (خدمة الوصول تعمل)</string>
     <string name="page_shield_engine_status_auto_ready">جاهز للتفعيل التلقائي فور الحفظ (صلاحية النظام متوفرة)</string>
     <string name="page_shield_engine_status_needs_manual">يلزم تفعيل خدمة الوصول يدوياً • اضغط للإعداد</string>
-    <string name="page_shield_engine_status_active_toast">خدمة الوصول نشطة ودرع الصفحات يعمل بأعلى كفاءة</string>
+    <string name="page_shield_engine_status_active_toast">درع الصفحات نشط الآن.</string>
     <string name="page_shield_engine_status_remote_active">خدمة الوصول نشطة على جهاز المكفول</string>
     <string name="page_shield_engine_status_remote_auto_ready">جهاز المكفول يدعم التفعيل التلقائي عند الحفظ</string>
     <string name="page_shield_engine_status_remote_needs_manual">سيتطلب تفعيله موافقة يدوية لخدمة الوصول على جهاز المكفول</string>
@@ -1785,7 +1798,7 @@
 
     <!-- Universal Private Space & Secure Folder Danger Modal -->
     <string name="dialog_danger_private_space_title">تنبيه شديد الخطورة: احتمال فقدان بيانات دائم</string>
-    <string name="dialog_danger_private_space_desc">تم رصد وجود «المجلد الآمن» أو «المساحة الخاصة» على جهازك.\n\nبمجرد تفعيل حصن كمالك للجهاز، سيقوم نظام أندرويد (تحديداً أندرويد 15 وسامسونج) بحذف هذه المساحة ومسح كافة الصور والملفات والمستندات الموجودة بداخلها فوراً وبلا رجعة!\n\nيرجى الخروج الآن ونقل كافة ملفاتك الهامة (مثل أوراق الزمالة أو الصور) إلى مكان آمن خارج هذه المساحة، ثم إلغاء تثبيت المساحة قبل المتابعة.</string>
+    <string name="dialog_danger_private_space_desc">تم رصد «المجلد الآمن» أو «المساحة الخاصة» على جهازك.\n\nعند تفعيل الحماية الكاملة، سيحذف نظام أندرويد (خصوصاً أندرويد 15 وهواتف سامسونج) هذه المساحة فوراً ويمسح كافة الصور والمستندات والملفات بداخلها نهائياً وبلا رجعة.\n\nانقل ملفاتك وصورك المهمة خارجها ثم أزِل المساحة قبل المتابعة.</string>
     <string name="dialog_danger_private_space_checkbox">أقر بأنني قمت بنقل جميع ملفاتي الهامة (أو لا أحتاجها)، وأتحمل كامل المسؤولية عن حذف هذه المساحة.</string>
     <string name="dialog_danger_private_space_btn_recheck">إعادة الفحص الآن</string>
     <string name="dialog_danger_private_space_btn_proceed">متابعة التفعيل على مسؤوليتي</string>
@@ -1799,10 +1812,10 @@
     <string name="other_settings_remote_teardown_pending_status">تم إرسال أمر إزالة الصلاحية الفورية؛ سيتم التنفيذ تلقائياً بمجرد اتصال هاتف المكفول بالإنترنت.</string>
     <string name="btn_cancel_remote_teardown">إلغاء أمر الإزالة المعلّق</string>
     <string name="dialog_remote_teardown_stage1_title">تحذير شديد اللهجة: إزالة الحماية بالكامل!</string>
-    <string name="dialog_remote_teardown_stage1_msg">أنت على وشك إرسال أمر فوري لإزالة صلاحية مالك الجهاز (Device Owner) بالكامل من هاتف «%1$s».\n\nتنبيه هام جداً — سيترتب على هذا الإجراء فوراً:\n• تجاوز مهلة الأمان (48 ساعة) وإسقاط الصلاحية نهائياً.\n• السماح للمكفول بحذف تطبيق «حِصْن» وتنفيذ ضبط المصنع.\n• إيقاف كافة فلاتر الإنترنت والـ DNS والحظر الليلي وتجميد التطبيقات.\n• فك الارتباط وإنهاء الإشراف بينكما تلقائياً.\n• إذا كان هاتف المكفول غير متصل بالإنترنت الآن، سيُنفَّذ الأمر تلقائياً فور اتصاله.\n\nهل تريد المتابعة لخطوة التأكيد النهائي؟</string>
+    <string name="dialog_remote_teardown_stage1_msg">أنت على وشك إزالة الحماية الكاملة فوراً من جهاز «%1$s».\n\nسيؤدي ذلك إلى:\n• تجاوز مهلة الـ 48 ساعة وإيقاف كافة الدروع والقيود.\n• السماح بحذف حِصْن وإجراء ضبط المصنع وإنهاء الإشراف بينكما.\n• تنفيذ الأمر تلقائياً فور اتصال الجهاز بالإنترنت إذا كان غير متصل الآن.\n\nهل تريد المتابعة للتأكيد النهائي؟</string>
     <string name="btn_remote_teardown_stage1_continue">فهمت المخاطر، متابعة</string>
     <string name="dialog_remote_teardown_stage2_title">التأكيد النهائي القاطع</string>
-    <string name="dialog_remote_teardown_stage2_msg">بمجرد وصول هذا الأمر إلى هاتف «%1$s»، ستُزال صلاحية مالك الجهاز وتفك كافة القيود نهائياً ولا يمكن استعادتها عن بُعد إلا بإعادة التفعيل الفيزيائي للهاتف عبر ADB أو QR.</string>
+    <string name="dialog_remote_teardown_stage2_msg">بمجرد وصول هذا الأمر إلى هاتف «%1$s»، ستُزال الحماية الكاملة وتُفك كافة القيود نهائياً ولا يمكن استعادتها عن بُعد إلا بإعادة التفعيل مباشرةً على الهاتف.</string>
     <string name="checkbox_remote_teardown_acknowledge">أُقرّ بأنني أفهم خطورة هذا الإجراء الفوري وأنه لا يمكن التراجع عنه بعد تنفيذه على هاتف المكفول.</string>
     <string name="btn_remote_teardown_confirm_countdown">تأكيد الإزالة (%1$d)</string>
     <string name="btn_remote_teardown_confirm_final">تأكيد إزالة الصلاحية نهائياً</string>
@@ -1854,7 +1867,7 @@
     <string name="web_sites_summary_format">%1$d محظور • %2$d مسموح</string>
     <string name="web_sites_summary_blocked_only">%1$d مواقع محظورة</string>
     <string name="web_sites_summary_allowed_only">%1$d مواقع مسموحة</string>
-    <string name="web_sites_full_filter_upsell_hint">الحظر حالياً داخل المتصفحات فقط — فعّل "تطبيق القواعد على كل التطبيقات" لمنعه داخل الروابط المدمجة أيضاً.</string>
+    <string name="web_sites_full_filter_upsell_hint">الحظر حالياً داخل المتصفحات فقط — فعّل \"تطبيق القواعد على كل التطبيقات\" لمنعه داخل الروابط المدمجة أيضاً.</string>
     <string name="web_sites_btn_manage">إدارة القائمة</string>
     <string name="web_whitelist_inline_warning">تشغيل وضع الدراسة مع فلترة كامل الجهاز قد يمنع اتصالات بعض التطبيقات. يُنصح بإيقاف فلترة كامل الجهاز.</string>
     <string name="web_whitelist_btn_disable_full">إيقاف فلترة النظام</string>
@@ -2051,7 +2064,7 @@
     <string name="fortress_internet_cut_off">عزل الإنترنت: معطّل</string>
     <string name="fortress_allowed_apps_summary_none">لا توجد تطبيقات مستثناة</string>
     <string name="fortress_allowed_apps_summary_run_only">%1$d تطبيق مسموح</string>
-    <string name="fortress_allowed_apps_summary_with_net">%1$d مسموح (%2$d بالنت)</string>
+    <string name="fortress_allowed_apps_summary_with_net">%1$d مسموح (%2$d مع الإنترنت)</string>
     <string name="fortress_active_edit_blocked_toast">هذا الحصن نشط حالياً. يرجى فكّه أو انتظار انتهائه قبل التعديل أو الحذف.</string>
     <string name="fortress_delete_confirm_title">حذف الحصن</string>
     <string name="fortress_delete_confirm_msg">هل تريد حذف حصن «%1$s» نهائياً؟</string>
@@ -2071,7 +2084,7 @@
     <string name="fortress_chip_custom">مخصص</string>
     <string name="fortress_editor_custom_minutes_label">المدة بالدقائق (1 - 720)</string>
     <string name="fortress_editor_internet_cut_title">عزل الإنترنت بالكامل</string>
-    <string name="fortress_editor_internet_cut_desc">قطع الاتصال بالإنترنت عن التطبيقات غير المستثناة أثناء الحصن</string>
+    <string name="fortress_editor_internet_cut_desc">قطع الإنترنت عن باقي التطبيقات أثناء تفعيل الحصن.</string>
     <string name="fortress_editor_emergency_internet_note">عزل الإنترنت إلزامي ولا يمكن تعطيله في حصن الطوارئ لضمان الحماية القصوى.</string>
     <string name="fortress_editor_allowed_apps_title">التطبيقات المسموحة أثناء الحصن</string>
     <string name="fortress_editor_emergency_apps_note">في حصن الطوارئ يُسمح بتشغيل التطبيقات المختارة دون إنترنت فقط.</string>
@@ -2151,11 +2164,11 @@
     <string name="self_control_perm_hidden_browser_desc">السماح للمكفول باختيار التطبيقات وتفعيل أو إيقاف درع المتصفحات المخفية</string>
     <string name="word_shield_active_desc">نشط لحظر %d كلمة</string>
     <string name="word_shield_master_switch">تفعيل درع الكلمات</string>
-    <string name="word_shield_master_switch_desc">رصد الكلمات المحظورة أثناء الكتابة محلياً بخصوصية تامة 100%</string>
+    <string name="word_shield_master_switch_desc">يرصد الكلمات المحظورة محلياً على جهازك دون إرسال أي بيانات.</string>
     <string name="word_shield_engine_status_active">محرك درع الكلمات نشط (خدمة الوصول تعمل)</string>
     <string name="word_shield_engine_status_auto_ready">جاهز للتفعيل التلقائي فور الحفظ (صلاحية النظام متوفرة)</string>
     <string name="word_shield_engine_status_needs_manual">يلزم تفعيل خدمة الوصول يدوياً • اضغط للإعداد</string>
-    <string name="word_shield_engine_status_active_toast">خدمة الوصول نشطة ودرع الكلمات يعمل بأعلى كفاءة</string>
+    <string name="word_shield_engine_status_active_toast">درع الكلمات نشط الآن.</string>
     <string name="word_shield_engine_status_remote_active">خدمة الوصول نشطة على جهاز المكفول</string>
     <string name="word_shield_engine_status_remote_auto_ready">جهاز المكفول يدعم التفعيل التلقائي عند الحفظ</string>
     <string name="word_shield_engine_status_remote_needs_manual">سيتطلب تفعيله موافقة يدوية لخدمة الوصول على جهاز المكفول</string>
@@ -2191,7 +2204,7 @@
     <string name="word_shield_scope_smart_auto">النطاق الذكي (موصى به)</string>
     <string name="word_shield_scope_smart_auto_desc">المتصفحات + التطبيقات المختارة (يحافظ على سرعة الهاتف وعمل تطبيقات البنوك تلقائياً)</string>
     <string name="word_shield_scope_all_apps">جميع التطبيقات</string>
-    <string name="word_shield_scope_all_apps_desc">يراقب كل تطبيقات الهاتف (ما عدا البنوك واللانشر)</string>
+    <string name="word_shield_scope_all_apps_desc">يراقب جميع التطبيقات باستثناء التطبيقات البنكية والشاشة الرئيسية.</string>
     <string name="word_shield_select_apps_btn">اختيار التطبيقات المستهدفة</string>
     <string name="word_shield_scope_summary_count">%d تطبيقاً محدداً (المتصفحات والتطبيقات)</string>
     <string name="word_shield_picker_title">تطبيقات درع الكلمات</string>

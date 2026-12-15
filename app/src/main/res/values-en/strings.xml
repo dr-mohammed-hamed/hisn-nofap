@@ -8,15 +8,15 @@
     <string name="header_subtitle_slogan">The Muslim\'s Digital Fortress</string>
     <string name="header_ayah_ref"></string>
     <string name="header_subtitle">Encrypted Shield with Device Owner Authority</string>
-    <string name="card_dns_title">AntiPorn &amp; AdBlock DNS Shield</string>
+    <string name="card_dns_title">Safe Web &amp; Ad Filter Shield</string>
     <string name="card_dns_default">Family Filter Server (Enforced &amp; Locked)</string>
     <string name="card_dns_locked">Device DNS settings are locked and tamper-proof.</string>
     <string name="watchdog_notification_title">Hisn app is active.</string>
     <string name="watchdog_notification_desc">Hisn app is active.</string>
-    <string name="admin_disable_warning">Security Warning: Hisn protection cannot be disabled to prevent bypass!</string>
-    <string name="curfew_vpn_session_name">Hisn Curfew Blackhole</string>
+    <string name="admin_disable_warning">Hisn protection cannot be disabled to prevent bypassing.</string>
+    <string name="curfew_vpn_session_name">Hisn Curfew Network Isolation</string>
     <string name="curfew_vpn_dns_filter_session">Hisn Protection</string>
-    <string name="curfew_vpn_channel_name">Curfew Network Blackhole</string>
+    <string name="curfew_vpn_channel_name">Curfew Network Isolation</string>
     <string name="curfew_vpn_channel_desc">Notification channel for full internet blackout during sleep hours</string>
     <string name="curfew_vpn_notification_title">Night Curfew Active: Internet Isolated</string>
     <string name="curfew_vpn_notification_desc">Internet connection completely cut off. Voice calls and SMS work normally.</string>
@@ -140,7 +140,7 @@
 
     <!-- In-App Provisioning Wizard Strings -->
     <string name="provisioning_wizard_title">Maximum Protection Setup Wizard</string>
-    <string name="provisioning_wizard_subtitle">Self-activate Device Owner permission without a PC with minimal friction</string>
+    <string name="provisioning_wizard_subtitle">Activate Full Protection directly on your phone without a PC.</string>
 
     <!-- Stepper Navigation -->
     <string name="stepper_number_1">1</string>
@@ -148,8 +148,8 @@
     <string name="stepper_step_1">1. Wireless</string>
     <string name="stepper_step_2">2. Pairing &amp; Activate</string>
 
-    <string name="provisioning_zero_account_banner_title">Zero-Account Instant Activation</string>
-    <string name="provisioning_zero_account_banner_desc" formatted="false">AntiPorn automatically bypasses account restrictions; your Google, WhatsApp, and Telegram accounts remain 100% safe and intact.</string>
+    <string name="provisioning_zero_account_banner_title">Instant Activation Without Removing Accounts</string>
+    <string name="provisioning_zero_account_banner_desc">Hisn bypasses account restrictions automatically; your Google, WhatsApp, and Telegram accounts remain completely safe and untouched.</string>
 
     <string name="provisioning_legacy_title">Android 7 to 10 Devices</string>
     <string name="provisioning_legacy_desc">Because Android 10 and below do not support on-device Wireless Debugging pairing, please connect your phone via USB cable to PureSite to activate in 1 click without removing accounts.</string>
@@ -162,13 +162,13 @@
     <string name="provisioning_step1_accounts_found">Found %1$d active accounts that must be temporarily removed to set Device Owner.</string>
     <string name="provisioning_btn_open_accounts">Open Accounts Settings for Temporary Removal</string>
     <string name="provisioning_step2_title">Step 1: Enable Wireless Debugging</string>
-    <string name="provisioning_step2_desc">1. Tap button below to jump directly to Wireless Debugging.\n2. Enable "Wireless Debugging".\n3. Tap "Pair device with pairing code".</string>
-    <string name="provisioning_step2_desc_disabled">Developer Options are not enabled yet. Tap below to open "About Phone" and tap "Build Number" 7 times.</string>
+    <string name="provisioning_step2_desc">1. Tap button below to jump directly to Wireless Debugging.\n2. Enable \"Wireless Debugging\".\n3. Tap \"Pair device with pairing code\".</string>
+    <string name="provisioning_step2_desc_disabled">Developer Options are not enabled yet. Tap below to open \"About Phone\" and tap \"Build Number\" 7 times.</string>
     <string name="provisioning_btn_open_dev_options">Open Wireless Debugging</string>
     <string name="provisioning_btn_enable_dev_options">Enable Developer Options (7 Taps)</string>
     <string name="dialog_enable_dev_title">How to Enable Developer Options (5 Seconds)</string>
-    <string name="dialog_enable_dev_desc">1. We will open the "About Phone" screen.\n2. Tap rapidly 7 times on "Build Number".\n3. Enter your screen lock PIN if prompted.\n4. Once "You are now a developer!" appears, tap back to return here.</string>
-    <string name="dialog_enable_dev_btn_open">Open "About Phone" Now</string>
+    <string name="dialog_enable_dev_desc">1. We will open the \"About Phone\" screen.\n2. Tap rapidly 7 times on \"Build Number\".\n3. Enter your screen lock PIN if prompted.\n4. Once \"You are now a developer!\" appears, tap back to return here.</string>
+    <string name="dialog_enable_dev_btn_open">Open \"About Phone\" Now</string>
     <string name="provisioning_step3_title">Step 2: Enter Pairing Code &amp; Activate</string>
     <string name="provisioning_radar_waiting">Radar searching for wireless pairing signal...</string>
     <string name="provisioning_radar_port_found">Captured port automatically (%1$d)</string>
@@ -180,9 +180,9 @@
     <string name="provisioning_otg_title">Facing issues or no Wi-Fi?</string>
     <string name="provisioning_otg_desc">Connect your phone to another phone via charger cable (Type-C to Type-C) to activate with one click from your friend\'s phone without Wi-Fi or PC.</string>
     <string name="provisioning_radar_active_title">Device Owner Pairing Radar Active</string>
-    <string name="provisioning_radar_active_desc">Waiting for "Pair device with pairing code" screen in Developer Options...</string>
+    <string name="provisioning_radar_active_desc">Waiting for \"Pair device with pairing code\" screen in Developer Options...</string>
     <string name="provisioning_prompt_title">Enter Device Owner Pairing Code</string>
-    <string name="provisioning_prompt_desc">Port captured (%1$d). Pull down and tap "Enter Code" to type the 6 digits:</string>
+    <string name="provisioning_prompt_desc">Port captured (%1$d). Pull down and tap \"Enter Code\" to type the 6 digits:</string>
     <string name="provisioning_input_label">Enter 6-digit code</string>
     <string name="provisioning_action_submit">Enter Code</string>
     <string name="provisioning_channel_name">Device Owner Setup Wizard</string>
@@ -190,7 +190,7 @@
     <string name="provisioning_in_progress_title">Activating Device Owner...</string>
     <string name="provisioning_in_progress_desc">Applying encryption keys and granting Device Owner privileges.</string>
     <string name="provisioning_success_title">Maximum Protection Activated!</string>
-    <string name="provisioning_success_desc">AntiPorn is now Device Owner. You can safely re-add your accounts.</string>
+    <string name="provisioning_success_desc">Hisn Full Protection is now active. You can safely re-add any removed accounts.</string>
     <string name="provisioning_failed_title">Failed to activate Device Owner</string>
     <string name="provisioning_tap_to_retry">Tap here to retry in the wizard</string>
     <string name="provisioning_error_xiaomi_security_settings">Notice for Xiaomi/Redmi devices:\nPlease go to Developer Options and enable \'USB debugging (Security settings)\', then retry.</string>
@@ -251,7 +251,7 @@
     <string name="provisioning_wifi_required_title">Wi-Fi Connection Required</string>
     <string name="provisioning_wifi_required_desc">Wireless Debugging does not work over mobile data and requires an active, reliable Wi-Fi connection to proceed.</string>
     <string name="provisioning_wifi_btn_connect">Connect to Wi-Fi</string>
-    <string name="provisioning_guide_notif_title">AntiPorn Wireless Setup Guide</string>
+    <string name="provisioning_guide_notif_title">Hisn Wireless Setup Guide</string>
     <string name="provisioning_guide_notif_waiting_toggle">Waiting for \"Wireless Debugging\" to be enabled in Settings…</string>
     <string name="provisioning_guide_notif_toggle_done">Great! Now tap on \"Wireless Debugging\" text to enter its menu, then tap \"Pair device with pairing code\".</string>
     <string name="oem_xiaomi_title">Notice for Xiaomi, Redmi &amp; POCO Devices</string>
@@ -320,7 +320,7 @@
     <string name="error_switch_account_while_supervised">Cannot switch to an existing Google account while supervised to prevent breaking your active guardian link</string>
 
     <!-- Guardian Self-Control Alert Banner -->
-    <string name="guardian_self_control_alert_title">Alert: Settings modified by ward via Self-Control</string>
+    <string name="guardian_self_control_alert_title">Member updated settings via Self-Control</string>
     <string name="guardian_self_control_alert_msg">%1$s modified protection settings on %2$s. You can revert to your previous settings or accept the changes.</string>
     <string name="btn_revert_self_control">Revert to My Settings</string>
     <string name="btn_dismiss_self_control">Accept Changes</string>
@@ -330,13 +330,13 @@
     <!-- Accountability & Supervision Translations -->
     <string name="status_ward_badge">Supervised</string>
     <string name="toast_partner_failed">Failed to link partner: %1$s</string>
-    <string name="toast_supervision_revoked">Supervision revoked successfully and device released</string>
+    <string name="toast_supervision_revoked">Supervision ended and device unlinked.</string>
     <string name="toast_partner_added">Partner linked successfully!</string>
     <string name="guardian_default_name">Guardian</string>
     <string name="error_unknown">Unknown error</string>
     <string name="btn_delete_partner">Delete</string>
     <string name="partner_pairing_code_label">Pairing Code: %1$s</string>
-    <string name="dialog_revoke_ward_msg">Are you sure you want to revoke supervision for %1$s? Their device will be fully released, policies reset to safe defaults, and a new pairing code generated.</string>
+    <string name="dialog_revoke_ward_msg">End supervision for %1$s? Their policies will reset to safe defaults and a new pairing code will be generated.</string>
     <string name="partner_default_name">Accountability Partner</string>
     <string name="guardian_curfew_time_format">%1$02d:%2$02d</string>
     <string name="guardian_curfew_start_label">Curfew start time</string>
@@ -356,7 +356,7 @@
     <string name="error_pairing_code_incomplete">Pairing code data is incomplete</string>
     <string name="error_pairing_code_expired">Pairing code has expired (15 minutes limit). Please generate a new code.</string>
     <string name="error_pairing_code_already_used">This pairing code has already been used.</string>
-    <string name="status_offline_full_title">Full Local Shield Mode (100% Offline)</string>
+    <string name="status_offline_full_title" formatted="false">Full Local Shield Mode (100% Offline)</string>
     <string name="status_offline_full_desc">The app runs purely on-device with zero cloud connections to protect privacy and eliminate costs. Cloud connects only upon pairing approval.</string>
     <string name="btn_enable_supervision_ward">Enable Supervision &amp; Generate Code</string>
     <string name="btn_enable_supervision_guardian">Sign in as Guardian (Protect Someone)</string>
@@ -429,16 +429,16 @@
     <!-- Active Shields BottomSheet & UI Redesign -->
     <string name="header_active_shields_pill">Active Shields</string>
     <string name="bottom_sheet_shields_title">Active Security Shields</string>
-    <string name="bottom_sheet_shields_subtitle">Active system-level enforcement blocking restricted content and tampering</string>
+    <string name="bottom_sheet_shields_subtitle">Shields currently protecting your device</string>
     <string name="bottom_sheet_shields_count">%1$d Active Shields</string>
     <string name="bottom_sheet_empty_title">No Active Shields</string>
-    <string name="bottom_sheet_empty_desc">Device Owner privileges are required to activate enforced security shields.</string>
+    <string name="bottom_sheet_empty_desc">Activate Full Protection to turn on security shields.</string>
     <string name="btn_close">Close</string>
 
     <string name="shield_active_badge">Active &amp; Enforced</string>
     <string name="shield_active_do_title">Full Privilege Shield (Device Owner)</string>
     <string name="shield_active_do_desc">Device administration privilege active, preventing bypassing or uninstallation.</string>
-    <string name="shield_active_dns_title">AntiPorn DNS Shield Active</string>
+    <string name="shield_active_dns_title">Safe Web Filter Active</string>
     <string name="shield_active_dns_desc">Encrypted DNS (%1$s) enforced, blocking adult websites.</string>
     <string name="shield_active_curfew_title">Night Curfew Shield</string>
     <string name="shield_active_curfew_desc">Active to suspend entertainment apps and isolate network during scheduled night hours.</string>
@@ -512,7 +512,7 @@
     <string name="assistant_action_app_guide">Open App Guide</string>
     <string name="assistant_action_app_manager">Open App Manager</string>
     <string name="assistant_action_accountability">Open Supervision</string>
-    <string name="assistant_action_banking">Banking Apps</string>
+    <string name="assistant_action_banking">Safe Banking</string>
     <string name="assistant_action_vision_ai">Screen AI Inspection</string>
     <string name="assistant_action_report_bug">Send Diagnostic Report</string>
 
@@ -527,7 +527,7 @@
     <!-- Settings Tab Strings -->
     <string name="settings_ai_title">Screen AI Inspection</string>
     <string name="settings_ai_desc">Detect and blur sensitive content in real-time on device</string>
-    <string name="settings_ai_experimental_banking_note">Experimental: May conflict with banking apps (e.g., InstaPay); use the Banking Apps menu if needed.</string>
+    <string name="settings_ai_experimental_banking_note">Experimental: If a banking app conflicts, open it via Safe Banking.</string>
     <string name="settings_ota_title">App Updates</string>
     <string name="settings_ota_desc">Check for new Hisn updates</string>
     <string name="settings_google_title">Google Account</string>
@@ -566,7 +566,7 @@
     <string name="qr_export_close">Close</string>
     <string name="qr_export_save_success">Image saved to gallery successfully</string>
     <string name="qr_export_share_chooser">Share Lock QR Code via...</string>
-    <string name="qr_export_share_text">AntiPorn Self-Control Lock Code. Keep it safe and secure.</string>
+    <string name="qr_export_share_text">Hisn Self-Control QR Lock Code. Keep it safe.</string>
     <string name="qr_export_share_error">Failed to share code: %s</string>
     <string name="qr_export_print_not_supported">Printing is not supported on this device</string>
     <string name="qr_export_print_error">Failed to start print service</string>
@@ -601,8 +601,8 @@
     <string name="status_no_device_owner_title">Device Owner Authority Required</string>
     <string name="status_no_device_owner_desc">Hisn requires Device Owner permission via computer to lock down the system.</string>
     <string name="section_details_title">Active Shields Status</string>
-    <string name="card_device_owner_title">Device Owner Authority</string>
-    <string name="card_device_owner_active">Device Owner mode is active.</string>
+    <string name="card_device_owner_title">Full Device Protection</string>
+    <string name="card_device_owner_active">Active and protecting your device</string>
     <string name="card_device_owner_inactive">Not activated. (Tap to activate)</string>
     <string name="toast_device_owner_already_active">Device Owner is active and your shield is fully operational</string>
     <string name="card_dns_active">%1$s (Enforced &amp; Locked)</string>
@@ -611,7 +611,8 @@
     <string name="card_dns_inactive">DNS server is not set.</string>
     <string name="card_dns_unlocked">DNS settings are unlocked.</string>
     <string name="card_vpn_title">VPN Blocking Shield</string>
-    <string name="card_vpn_blocked">External VPN connections are strictly blocked.</string>
+    <string name="card_vpn_blocked">External VPN apps are blocked.</string>
+    <string name="card_vpn_needs_unblock">External VPN apps need to be unblocked per current policy.</string>
     <string name="card_vpn_unblocked">VPN connections are not blocked.</string>
     <string name="card_vpn_inactive">VPN shield is inactive.</string>
     <string name="card_browser_title">Browser Protection Shield</string>
@@ -622,14 +623,14 @@
     <string name="card_developer_title">Developer Options Shield</string>
     <string name="card_developer_desc">Developer options and USB debugging are preserved.</string>
     <string name="card_adb_help_title">High Permission Setup (No PC Required):</string>
-    <string name="card_adb_help_desc">AntiPorn supports zero-PC on-device wireless activation without deleting any accounts.</string>
+    <string name="card_adb_help_desc">Hisn supports wireless on-device activation without a PC or deleting your accounts.</string>
     <string name="btn_open_provisioning_wizard">Open Activation Wizard</string>
     <string name="card_adb_pc_toggle_hint">Or via legacy USB cable ADB command on PC:</string>
     <string name="card_adb_help_cmd">adb shell dpm set-device-owner com.drmohammed.antiporn/.AdminReceiver</string>
     <string name="btn_enforce_now">Enforce Protection Now</string>
     <string name="btn_activate_device_owner_now">Start Self-Activation Now</string>
     <string name="btn_enforcing">Enforcing Shields...</string>
-    <string name="toast_enforce_success">Enforced AntiPorn DNS (%1$s), blocked VPN &amp; private browsing successfully!</string>
+    <string name="toast_enforce_success">Safe web filter (%1$s), VPN block, and incognito block are now active.</string>
     <string name="toast_enforce_status_code">DNS shield applied successfully</string>
     <string name="shield_dns_fallback_active">DNS shield applied successfully via fallback path</string>
     <string name="toast_dpm_missing">DevicePolicyManager service is unavailable.</string>
@@ -645,8 +646,8 @@
     <string name="shield_browser_success">Browser restrictions enforced successfully.</string>
     <string name="shield_system_tamper_success">System tamper restrictions enforced successfully.</string>
     <string name="shield_dns_unsupported">Private DNS not supported on this Android version.</string>
-    <string name="shield_dns_local_filter_active">Local DNS filtering active (opportunistic Private DNS with encrypted DoT upstream)</string>
-    <string name="shield_dns_resilience_doh_active">Local DNS filtering active (Encrypted DoH 443 resilience + local binary filter)</string>
+    <string name="shield_dns_local_filter_active">Encrypted local web filter active</string>
+    <string name="shield_dns_resilience_doh_active">Encrypted local web filter active (backup mode)</string>
     <string name="shield_dns_local_filter_unaffiliated_notice">Web &amp; DNS filtering active via (%1$s). Note: Customizing DNS servers or advanced filters requires temporarily disabling Dual apps or Secure Folder per Android policy.</string>
     <string name="shield_dns_unaffiliated_users_notice">DNS Shield is actively protecting the device via (%1$s). To change system DNS to (%2$s), temporarily disable Dual Messenger or Secure Folder per Android policy.</string>
     <string name="shield_dns_unaffiliated_users_error">Cannot enforce system Private DNS due to secondary profiles (such as Dual Messenger or Secure Folder). Please remove them to enable protection.</string>
@@ -702,7 +703,7 @@
     <string name="card_curfew_scheduled_desc">Scheduled daily - Allowed apps active</string>
     <string name="card_curfew_off_optional_desc">Off by choice — applies only when enabled</string>
     <string name="card_curfew_inactive_desc">Curfew is currently inactive.</string>
-    <string name="card_curfew_pending">Curfew active: store suspension and VPN blackhole require enforcement.</string>
+    <string name="card_curfew_pending">Night Curfew needs confirmation to pause apps and block internet.</string>
     <string name="card_curfew_subtext">Focus and bedtime restriction.</string>
     <string name="shield_curfew_active_applied">Curfew active: restrictions applied.</string>
     <string name="shield_curfew_scheduled_applied">Curfew schedule registered.</string>
@@ -728,10 +729,10 @@
     <string name="toast_nap_started">Nap mode activated for 60 minutes.</string>
     <string name="toast_nap_extended">Nap mode extended by 60 minutes.</string>
     <string name="nap_countdown_format">Remaining: %1$02d:%2$02d</string>
-    <string name="card_ai_shield_title">AI Visual Shield</string>
+    <string name="card_ai_shield_title">AI Shield</string>
     <string name="card_ai_shield_active_desc">Screen AI detection is active.</string>
     <string name="card_ai_shield_idle_desc">Screen AI detection is idle.</string>
-    <string name="card_ai_shield_subtext">On-device neural network content filter.</string>
+    <string name="card_ai_shield_subtext">On-device visual filter with instant blur and alert.</string>
     <string name="ai_model_active_format">Model: %1$s</string>
     <string name="ai_init_failed_desc">AI model initialization failed (input shape %1$d) — restart and check assets</string>
     <string name="btn_ai_shield_start">Start AI Shield</string>
@@ -761,7 +762,7 @@
     <string name="card_accountability_subtext">Partner-supervised policy synchronization.</string>
     <string name="guardian_curfew_timings_title">Curfew Hours</string>
     <string name="guardian_enforcement_strength_title">Protection Strength</string>
-    <string name="guardian_mode_vpn_blackhole">Full Internet Blackhole &amp; App Suspension</string>
+    <string name="guardian_mode_vpn_blackhole">Full Internet Block &amp; App Pause</string>
     <string name="guardian_mode_app_freeze_only">App Suspension Only (Calls &amp; SMS Unaffected)</string>
     <string name="guardian_incognito_title">Strict Incognito Lock</string>
     <string name="guardian_incognito_desc">Disable private browsing on all installed browsers.</string>
@@ -811,13 +812,13 @@
 
     <string name="guardian_sync_applied">Applied &amp; synced on ward device</string>
     <string name="guardian_sync_pending">Waiting for ward sync...</string>
-    <string name="guardian_sync_offline_minutes">Offline since %1$d min</string>
+    <string name="guardian_sync_offline_minutes">Offline for %1$d min</string>
     <string name="toast_offline_policy_edit_note">Unable to reach the server; please check your internet connection and try again.</string>
     <string name="pairing_code_locked_badge">Pairing Code Locked</string>
     <string name="status_supervised_banner_title">Device Supervised</string>
     <string name="status_supervised_banner_desc">This device is managed by an accountability partner.</string>
     <string name="toast_supervision_revoked_ward">Supervision has been terminated.</string>
-    <string name="overlay_permission_prompt">Draw over other apps permission required for lock screen.</string>
+    <string name="overlay_permission_prompt">Allow \"Display over other apps\" to enable the on-screen blur shield.</string>
     <string name="dialog_add_ward_only_note">Note: You can only link a supervised ward.</string>
     <string name="title_self_control">Self-Control Hub</string>
     <string name="card_self_control_title">Self-Control &amp; Delays</string>
@@ -857,8 +858,8 @@
     <string name="self_control_perm_apps_desc">Allow ward to add/exclude apps from blacklist</string>
     <string name="self_control_perm_waqfa">Waqfa System</string>
     <string name="self_control_perm_waqfa_desc">Allow ward to adjust break periods and daily limits</string>
-    <string name="self_control_perm_page_shield">Page Shield (Shorts &amp; Reels)</string>
-    <string name="self_control_perm_page_shield_desc">Allow ward to configure and toggle Shorts &amp; Reels blocking within apps</string>
+    <string name="self_control_perm_page_shield">Page Shield (Short Videos)</string>
+    <string name="self_control_perm_page_shield_desc">Allow ward to configure and toggle short-video blocking within apps</string>
     <string name="self_control_perm_new_apps">Approve New Applications</string>
     <string name="self_control_perm_new_apps_desc">Allow ward to self-approve newly installed apps</string>
     <string name="guardian_qr_reset_section_title">QR Code Lock</string>
@@ -960,7 +961,7 @@
     <string name="status_curfew_normal">Normal</string>
     <string name="policy_summary_format">v%1$d | %2$s (%3$02d:%4$02d)</string>
     <string name="log_latency_format">%1$d ms</string>
-    <string name="telemetry_share_subject">AntiPorn Diagnostic Report</string>
+    <string name="telemetry_share_subject">Hisn Diagnostic Report</string>
 
     <!-- Notification Center & History -->
     <string name="title_notification_center">Notification Center</string>
@@ -1009,7 +1010,7 @@
     <string name="notif_ota_repo_download_fail_title">Unable to download automatic update</string>
     <string name="notif_ota_repo_download_fail_msg">An error occurred while downloading or verifying update package (%1$s).</string>
     <string name="notif_approval_deferred_curfew_desc">%1$s was approved by %2$s, and will be unlocked as soon as morning curfew ends.</string>
-    <string name="notif_breakout_alert_title">Pending emergency breakout request</string>
+    <string name="notif_breakout_alert_title">Pending emergency unlock request</string>
     <string name="notif_breakout_alert_desc">%1$s requested an emergency unlock (%2$s remaining). You can reject to protect your ward.</string>
     <string name="notif_ward_approval_req_title">New application review request</string>
     <string name="notif_ward_approval_req_desc">Ward is requesting permission to install and use (%1$s).</string>
@@ -1127,7 +1128,7 @@
     <string name="curfew_allowed_apps_title">Allowed Apps</string>
     <string name="curfew_allowed_apps_none">All apps suspended during curfew</string>
     <string name="curfew_allowed_apps_count_format">%1$d apps allowed</string>
-    <string name="curfew_allowed_apps_count_with_net_format">%1$d allowed (%2$d with net)</string>
+    <string name="curfew_allowed_apps_count_with_net_format">%1$d allowed (%2$d with internet)</string>
     <string name="curfew_btn_edit_allowed_apps">Edit</string>
     <string name="curfew_picker_title">Curfew Allowed Apps</string>
     <string name="curfew_picker_desc">Select apps allowed to open or access internet during curfew</string>
@@ -1180,14 +1181,14 @@
     <string name="switch_show_galaxy_store">Show Galaxy Store</string>
     <string name="desc_show_galaxy_store">Re-enable Samsung Galaxy Store on One UI 8.5+ devices via Knox Service Plugin.</string>
     <string name="switch_background_keep_alive">Keep App Running in Background</string>
-    <string name="desc_background_keep_alive">Recommended if you notice Hisn services stopping on their own in the background. Keeps a persistent silent notification to prevent OS background kills and requests battery optimization exemption.</string>
-    <string name="desc_background_keep_alive_oem_hint">OEM note (Xiaomi/MIUI &amp; similar): if the system still stops Hisn in the background, enable Autostart and set the app battery saver mode to "No restrictions".</string>
+    <string name="desc_background_keep_alive">Recommended if Hisn stops in the background; keeps it active with a silent notification and battery exemption.</string>
+    <string name="desc_background_keep_alive_oem_hint">Xiaomi/MIUI &amp; similar: if your phone still closes Hisn, enable Autostart and set battery saver to \"No restrictions\".</string>
     <string name="feature_name_recents_lock_guard">Recents Lock Guard</string>
     <string name="switch_recents_lock_guard">Protect App Lock in Recents</string>
     <string name="desc_recents_lock_guard">Blocks removing the Recents padlock on Hisn so your phone cannot kill it in the background.</string>
     <string name="dialog_recents_lock_guard_title">Enable Recents Lock Guard</string>
-    <string name="dialog_recents_lock_guard_msg">Before enabling:\n1. Open Recent Apps and lock the Hisn card with the padlock icon (or via Security → Lock apps).\n2. Once enabled, Hisn will automatically block attempts to remove this lock.\n\nNote: If a banking app refuses to open, launch it smoothly via Settings → Banking Corner.</string>
-    <string name="dialog_recents_lock_guard_non_aggressive_oem_note">\n\nDevice Note:\nYour device is already protected natively via Device Owner. You usually do not need this option unless your system kills Hisn in the background.</string>
+    <string name="dialog_recents_lock_guard_msg">Before enabling:\n1. Open Recent Apps and lock the Hisn card with the padlock icon (or via Security → Lock apps).\n2. Once enabled, Hisn blocks attempts to remove this lock.\n\nIf a banking app won\'t open, launch it from Settings → Safe Banking.</string>
+    <string name="dialog_recents_lock_guard_non_aggressive_oem_note">\n\nNote: Your phone is already protected automatically. You only need this if the system closes Hisn in the background.</string>
     <string name="btn_confirm_recents_lock_guard">I Understand, Enable</string>
     <string name="btn_how_it_works">How it works</string>
     <string name="btn_feature_guide_got_it">Got it</string>
@@ -1195,7 +1196,7 @@
     <string name="a11y_onboarding_recents_lock_guard_title">Enable Recents Lock Guard</string>
     <string name="a11y_onboarding_recents_lock_guard_desc">Hisn needs Accessibility permission to block removing the padlock on Hisn in Recent Apps and OEM Security managers.</string>
     <string name="switch_block_tethering">Block Hotspot &amp; Internet Sharing</string>
-    <string name="desc_block_tethering">Completely disables Mobile Hotspot and sharing internet to other devices via Wi-Fi, USB, or Bluetooth using Device Owner.</string>
+    <string name="desc_block_tethering">Blocks Mobile Hotspot and internet sharing over Wi-Fi, USB, or Bluetooth.</string>
     <string name="dialog_block_tethering_confirm_title">Disable Hotspot &amp; Tethering?</string>
     <string name="dialog_block_tethering_confirm_msg">Enabling this option will completely disable Mobile Hotspot and prevent sharing internet with other devices via Wi-Fi, USB, or Bluetooth until you turn it off.\n\nDo you want to continue?</string>
     <string name="btn_confirm_block_tethering">Yes, Disable Hotspot</string>
@@ -1204,10 +1205,10 @@
     <string name="btn_understand_and_enable">Got it / Enable</string>
     <string name="ksp_status_installed">Knox Service Plugin is installed and ready</string>
     <string name="ksp_status_not_installed">Knox Service Plugin is not installed yet</string>
-    <string name="ksp_status_ward_not_installed">Not installed on ward device (ask them to download it from Google Play)</string>
+    <string name="ksp_status_ward_not_installed">Not installed on member\'s phone (ask them to install from Google Play)</string>
     <string name="btn_download_ksp">Download Knox Service Plugin</string>
-    <string name="btn_share_ksp_link">Share app link with ward</string>
-    <string name="ksp_remote_install_note">Note: Guardians cannot force-install apps remotely; the ward must download Knox Service Plugin from Google Play on their phone.</string>
+    <string name="btn_share_ksp_link">Share link with member</string>
+    <string name="ksp_remote_install_note">Remote installation isn\'t supported; the member needs to install Knox Service Plugin from Google Play on their phone.</string>
     <string name="share_ksp_link_message">Please download the free Knox Service Plugin app from Google Play to enable Galaxy Store on your device:\n%1$s</string>
     <string name="toast_unable_to_open_link">Unable to open link on this device</string>
     <string name="title_galaxy_store_card">Galaxy Store</string>
@@ -1222,7 +1223,7 @@
     <string name="switch_freeze_new_installs">Auto-Freeze New Installs</string>
     <string name="btn_save_changes">Save Changes</string>
     <string name="badge_high_risk">High Risk</string>
-    <string name="guardian_deactivation_alert_msg">%1$s requested Device Owner deactivation! Remaining: %2$s</string>
+    <string name="guardian_deactivation_alert_msg">%1$s requested disabling Full Protection! Remaining: %2$s</string>
     <string name="dialog_deactivation_cancel_confirm">Are you sure you want to cancel the deactivation request and keep protection active?</string>
     <string name="dialog_deactivation_execute_confirm">The safety delay has expired. Do you want to remove all restrictions and permanently deactivate Device Owner now?</string>
     <string name="btn_confirm_cancel_deactivation">Yes, Cancel Request</string>
@@ -1248,25 +1249,25 @@
     <string name="toast_deactivation_cancelled">Deactivation request cancelled. Protection continues.</string>
     <string name="toast_deactivation_success">All restrictions cleared and Device Owner deactivated successfully.</string>
     <string name="toast_deactivation_not_ready">The cooling-off period has not elapsed yet. Please wait.</string>
-    <string name="toast_guardian_deactivation_alert">Alert: Supervised user requested Device Owner deactivation!</string>
+    <string name="toast_guardian_deactivation_alert">Alert: Member requested to disable Full Protection.</string>
     <string name="remote_app_manager_ai_scan_switch">AI Smart Scanning</string>
     <string name="remote_app_manager_ai_scan_disabled_hint">AI screen inspection is currently disabled in general settings</string>
 
     <!-- Accessibility Service & Waqfa Engine Strings -->
     <string name="accessibility_service_name">Hisn Accessibility Shield</string>
     <string name="accessibility_service_description">Used exclusively to detect restricted applications under the Waqfa focus protection system instantly without collecting or sharing any personal data.</string>
-    <string name="waqfa_engine_status_instant">Instant Accessibility Engine (0ms) Active</string>
+    <string name="waqfa_engine_status_instant">Instant Mode active</string>
     <string name="waqfa_engine_status_fallback">Usage Stats Polling (Fallback)</string>
     <string name="waqfa_engine_status_dormant">Engine Inactive</string>
     <string name="waqfa_permission_dialog_title">Enable Accessibility for Waqfa</string>
-    <string name="waqfa_permission_dialog_desc">Waqfa requires Accessibility permission to detect target applications instantly (0ms) without flicker. Please enable the service or grant Usage Access as a fallback.</string>
+    <string name="waqfa_permission_dialog_desc">Waqfa uses Accessibility to pause apps the moment they open, or Usage Access as a fallback.</string>
     <string name="waqfa_permission_dialog_enable_btn">Enable Service</string>
     <string name="waqfa_permission_dialog_fallback_btn">Use Fallback (Usage Access)</string>
     <string name="waqfa_permission_dialog_skip_btn">Later</string>
     <string name="waqfa_could_not_open_settings">Could not open settings</string>
-    <string name="waqfa_engine_status_fallback_clickable">Usage Stats Polling (Fallback) • Tap to upgrade to 0ms</string>
+    <string name="waqfa_engine_status_fallback_clickable">Bank-compatible mode active</string>
     <string name="waqfa_engine_status_dormant_clickable">Engine Inactive • Tap to activate</string>
-    <string name="waqfa_engine_status_instant_toast">Instant Accessibility Engine (0ms) is active at maximum performance</string>
+    <string name="waqfa_engine_status_instant_toast">Instant Mode is active.</string>
     <string name="waqfa_engine_status_remote_toast">Waqfa engine status depends on permissions of the supervised ward device</string>
 
     <!-- Audit Hardening & Resilience Additions -->
@@ -1334,10 +1335,10 @@
     <string name="banking_shortcut_label">Banking App</string>
     <string name="banking_shortcut_long_label">Safe Banking App</string>
     <string name="banking_shortcut_custom_long_label_format">%1$s (Safe)</string>
-    <string name="card_banking_list_title">Banking Apps</string>
-    <string name="card_banking_list_desc">Safe launch for InstaPay and banking applications</string>
-    <string name="bottom_sheet_banking_title">Banking &amp; Financial Apps</string>
-    <string name="bottom_sheet_banking_subtitle">Secure launch without protection conflicts</string>
+    <string name="card_banking_list_title">Safe Banking</string>
+    <string name="card_banking_list_desc">Launch InstaPay and banking apps without protection conflicts</string>
+    <string name="bottom_sheet_banking_title">Safe Banking</string>
+    <string name="bottom_sheet_banking_subtitle">Pauses protection during your banking session and restores it automatically</string>
     <string name="btn_safe_launch">Safe Launch</string>
     <string name="btn_pin_shortcut">Shortcut</string>
     <string name="no_banking_apps_installed">No banking apps installed</string>
@@ -1348,10 +1349,10 @@
     <string name="notif_banking_manual_restore_msg">Your banking session has ended. Tap here to open Accessibility Settings and re-enable Hisn protection.</string>
     <string name="notif_banking_vision_ai_resume_title">Resume Vision Guard AI</string>
     <string name="notif_banking_vision_ai_resume_msg">Safe banking session ended. Tap here to resume Vision Guard AI.</string>
-    <string name="bottom_sheet_do_title">Device Owner Authority</string>
-    <string name="bottom_sheet_do_subtitle">Sovereign authority management &amp; safe teardown</string>
+    <string name="bottom_sheet_do_title">Full Device Protection</string>
+    <string name="bottom_sheet_do_subtitle">Manage Full Protection and safe deactivation</string>
     <string name="card_do_status_active_title">Authority Active &amp; Protected</string>
-    <string name="card_do_status_active_desc">The application holds Device Owner authority securing the system against tampering.</string>
+    <string name="card_do_status_active_desc">Full Protection is active and securing your device against tampering.</string>
     <string name="shortcut_pin_success">Shortcut pin request sent to home screen</string>
     <string name="shortcut_not_supported">Home launcher does not support pinned shortcuts</string>
 
@@ -1362,7 +1363,7 @@
     <string name="page_shield_master_switch">Enable Page Shield</string>
     <string name="page_shield_master_switch_desc">Enable smart accessibility detection for blocked pages</string>
     <string name="page_shield_app_youtube">YouTube</string>
-    <string name="page_shield_yt_shorts_title">Shorts &amp; Reels</string>
+    <string name="page_shield_yt_shorts_title">YouTube Shorts</string>
     <string name="page_shield_yt_shorts_desc">Block the short-video player inside YouTube immediately upon entry</string>
     <string name="page_shield_app_facebook">Facebook</string>
     <string name="page_shield_fb_reels_title">Facebook Reels</string>
@@ -1453,7 +1454,7 @@
     <string name="notif_remote_usage_access_required_msg">Waqfa requires Usage Access permission to monitor target apps. Tap here to open Settings.</string>
     <string name="guardian_vision_ai_title">Vision Guard AI</string>
     <string name="guardian_vision_ai_desc">Enable on-device real-time modesty inspection on the ward device</string>
-    <string name="guardian_vision_ai_banking_note">Experimental: May conflict with banking apps; opening them from the Banking Apps menu is recommended.</string>
+    <string name="guardian_vision_ai_banking_note">Experimental: Open banking apps via Safe Banking to avoid conflicts.</string>
     <string name="guardian_alert_a11y_tamper_title">Alert: Accessibility Service Disabled on Ward Device</string>
     <string name="guardian_alert_a11y_tamper_msg">The ward disabled the Accessibility Service required for active protections. Please review the device and re-enable it.</string>
     <string name="guardian_alert_a11y_pending_qr_title">Waiting for Manual Accessibility Activation</string>
@@ -1466,8 +1467,8 @@
     <string name="a11y_onboarding_step1_badge">Step 1</string>
     <string name="a11y_onboarding_step2_badge">Step 2</string>
     <string name="a11y_onboarding_step3_badge">Step 3 (Android 13+)</string>
-    <string name="a11y_onboarding_reason_page_shield">To block Shorts and Reels instantly inside apps, Hisn needs the Accessibility Service enabled.</string>
-    <string name="a11y_onboarding_reason_waqfa">To run Waqfa in Instant Fast Mode (0ms) and intercept apps the moment they open, Hisn needs the Accessibility Service enabled.</string>
+    <string name="a11y_onboarding_reason_page_shield">To block short videos instantly inside apps, Hisn needs Accessibility permission.</string>
+    <string name="a11y_onboarding_reason_waqfa">To run Waqfa in Instant Mode the moment apps open, Hisn needs Accessibility permission.</string>
     <string name="a11y_onboarding_reason_vision_ai">To run Vision Guard AI automatic screen inspection on this Android version, Hisn needs the Accessibility Service enabled.</string>
     <string name="a11y_onboarding_reason_word_shield">To block prohibited words and phrases immediately as they are typed across browsers and apps, Hisn needs the Accessibility Service enabled.</string>
     <string name="a11y_onboarding_reason_custom_shield">To run Custom Shield and enforce your configured rules instantly, Hisn needs the Accessibility Service enabled.</string>
@@ -1482,17 +1483,17 @@
     <string name="a11y_onboarding_enabled_success_toast">Accessibility Service enabled successfully! Protection is now active.</string>
 
     <string name="banking_shortcut_prompt_title">Safe Banking Shortcut</string>
-    <string name="banking_shortcut_prompt_msg">Instant protection is now active. To open InstaPay and banking apps without conflict, you can add a Safe Banking shortcut to your home screen.</string>
+    <string name="banking_shortcut_prompt_msg">Add a Safe Banking shortcut to your home screen for quick, conflict-free access to banking apps.</string>
     <string name="banking_shortcut_prompt_add_btn">Add Shortcut Now</string>
     <string name="banking_shortcut_prompt_later_btn">Later</string>
 
-    <string name="waqfa_instant_mode_title">Instant Fast Mode (0ms)</string>
-    <string name="waqfa_instant_mode_desc" formatted="false">Keeping this OFF guarantees 100% compatibility with InstaPay and banking apps. If Page Shield or Vision Guard is active, Waqfa automatically runs at 0ms and returns to your choice once they are turned off.</string>
-    <string name="waqfa_instant_mode_desc_auto_upgraded">Currently running in Instant Mode (0ms) automatically because Page Shield or Vision Guard is active, and will revert to bank-compatible mode once they turn off.</string>
-    <string name="waqfa_engine_status_auto_upgraded">Instant Mode (0ms) auto-active via enabled shield</string>
+    <string name="waqfa_instant_mode_title">Instant Mode</string>
+    <string name="waqfa_instant_mode_desc">Pauses apps the instant they open. Turn off for direct compatibility with banking apps.</string>
+    <string name="waqfa_instant_mode_desc_auto_upgraded">Instant Mode is active automatically because Page Shield or Vision Guard is on, and will return to bank-compatible mode once they turn off.</string>
+    <string name="waqfa_engine_status_auto_upgraded">Instant Mode active automatically</string>
     <string name="waqfa_engine_status_bank_compatible">Bank-compatible mode active (Usage Access)</string>
     <string name="waqfa_engine_status_bank_compatible_toast">Bank-compatible mode is active without needing Accessibility Service</string>
-    <string name="waqfa_remote_warning_a11y_qr">Notice: The ward device was provisioned via QR without automatic activation privilege. Instant Mode (0ms) will require the ward to manually approve Accessibility in Settings.</string>
+    <string name="waqfa_remote_warning_a11y_qr">This device was set up via QR without automatic activation; Instant Mode requires the member to manually approve Accessibility in Settings.</string>
     <string name="waqfa_remote_warning_usage_access">Notice: Usage Access permission has not been granted on the ward device yet. A prompt will be sent and must be granted for Waqfa to operate.</string>
     <string name="waqfa_usage_access_dialog_title">Usage Access Permission Required</string>
     <string name="waqfa_usage_access_dialog_msg">Waqfa settings were saved in Bank-Compatible mode. Grant “Usage Access” to Hisn now so selected apps can be monitored.</string>
@@ -1502,7 +1503,7 @@
     <string name="page_shield_engine_status_active">Page Shield engine active (Accessibility running)</string>
     <string name="page_shield_engine_status_auto_ready">Ready to auto-enable on save (System privilege available)</string>
     <string name="page_shield_engine_status_needs_manual">Manual Accessibility activation required • Tap to set up</string>
-    <string name="page_shield_engine_status_active_toast">Accessibility is active and Page Shield is running at full efficiency</string>
+    <string name="page_shield_engine_status_active_toast">Page Shield is active.</string>
     <string name="page_shield_engine_status_remote_active">Accessibility service is active on ward device</string>
     <string name="page_shield_engine_status_remote_auto_ready">Ward device supports automatic activation on save</string>
     <string name="page_shield_engine_status_remote_needs_manual">Enabling this will require manual Accessibility approval on ward device</string>
@@ -1521,7 +1522,7 @@
 
     <!-- Universal Private Space & Secure Folder Danger Modal -->
     <string name="dialog_danger_private_space_title">Critical Warning: Permanent Data Loss Risk</string>
-    <string name="dialog_danger_private_space_desc">A \'Secure Folder\' or \'Private Space\' was detected on your device.\n\nUpon activating Hisn as Device Owner, Android (especially Android 15 and Samsung Knox) will automatically and permanently delete this space and destroy all files, documents, and photos inside it!\n\nPlease exit now and back up or move all your important documents/files to a safe location outside this space, then uninstall it before proceeding.</string>
+    <string name="dialog_danger_private_space_desc">A \'Secure Folder\' or \'Private Space\' was detected on your device.\n\nWhen you activate Full Protection, Android (especially Android 15 and Samsung devices) will automatically and permanently delete this space and erase all photos, documents, and files inside it.\n\nMove your important files outside this space and remove it before continuing.</string>
     <string name="dialog_danger_private_space_checkbox">I acknowledge that I have moved all important files (or do not need them), and I take full responsibility for removing this space.</string>
     <string name="dialog_danger_private_space_btn_recheck">Re-check Now</string>
     <string name="dialog_danger_private_space_btn_proceed">Proceed at My Own Risk</string>
@@ -1535,10 +1536,10 @@
     <string name="other_settings_remote_teardown_pending_status">Immediate removal command queued; it will execute automatically as soon as the ward\'s phone connects to the internet.</string>
     <string name="btn_cancel_remote_teardown">Cancel Pending Removal</string>
     <string name="dialog_remote_teardown_stage1_title">Severe Warning: Complete Protection Removal!</string>
-    <string name="dialog_remote_teardown_stage1_msg">You are about to send an immediate command to completely remove Device Owner permissions from \"%1$s\"\'s phone.\n\nCRITICAL CONSEQUENCES — This will immediately:\n• Bypass the 48-hour safety delay and strip Device Owner permanently.\n• Allow the ward to uninstall Hisn and perform a factory reset.\n• Disable all internet/DNS filtering, curfew blackouts, and app suspensions.\n• End supervision and unlink the two devices automatically.\n• If the ward\'s phone is offline right now, it will execute automatically upon reconnecting.\n\nDo you want to proceed to final confirmation?</string>
+    <string name="dialog_remote_teardown_stage1_msg">You are about to immediately remove Full Protection from %1$s\'s phone.\n\nThis will:\n• Skip the 48-hour safety delay and turn off all shields and limits.\n• Allow uninstalling Hisn, performing a factory reset, and ending supervision between both devices.\n• Run automatically once their phone reconnects if it is currently offline.\n\nProceed to final confirmation?</string>
     <string name="btn_remote_teardown_stage1_continue">I Understand, Continue</string>
     <string name="dialog_remote_teardown_stage2_title">Final Irreversible Confirmation</string>
-    <string name="dialog_remote_teardown_stage2_msg">Once this command reaches \"%1$s\"\'s phone, Device Owner privileges and all protections will be permanently removed and cannot be restored remotely without physical re-provisioning.</string>
+    <string name="dialog_remote_teardown_stage2_msg">Once this command reaches \"%1$s\"\'s phone, Full Protection and all restrictions will be permanently removed and cannot be restored remotely without physical re-activation.</string>
     <string name="checkbox_remote_teardown_acknowledge">I acknowledge the severity of this immediate action and that it cannot be undone once executed on the ward\'s device.</string>
     <string name="btn_remote_teardown_confirm_countdown">Confirm Removal (%1$d)</string>
     <string name="btn_remote_teardown_confirm_final">Permanently Remove Permissions</string>
@@ -1590,7 +1591,7 @@
     <string name="web_sites_summary_format">%1$d blocked • %2$d allowed</string>
     <string name="web_sites_summary_blocked_only">%1$d blocked sites</string>
     <string name="web_sites_summary_allowed_only">%1$d allowed sites</string>
-    <string name="web_sites_full_filter_upsell_hint">Blocking currently applies to browsers only — enable "Apply rules to all apps" to block inside in-app links too.</string>
+    <string name="web_sites_full_filter_upsell_hint">Blocking currently applies to browsers only — enable \"Apply rules to all apps\" to block inside in-app links too.</string>
     <string name="web_sites_btn_manage">Manage List</string>
     <string name="web_whitelist_inline_warning">Study Mode with full-system VPN may block background apps. Disabling full-system filtering is recommended.</string>
     <string name="web_whitelist_btn_disable_full">Disable System Filter</string>
@@ -1672,9 +1673,9 @@
     <string name="provisioning_error_adb_not_paired">Wireless pairing session expired. Please enter a new pairing code from Developer Options.</string>
     <string name="provisioning_error_remove_secondary_user_failed">Could not remove user/profile (%1$s) via Wireless ADB. Please open Settings and remove it manually, then retry.</string>
     <string name="provisioning_error_consent_required">Explicit user consent for valid secondary user IDs is required before removal.</string>
-    <string name="provisioning_error_already_in_progress">Promotion is already in progress.</string>
+    <string name="provisioning_error_already_in_progress">Activation is already in progress.</string>
     <string name="provisioning_error_not_paired">Device has not been paired yet.</string>
-    <string name="provisioning_error_timeout_seconds">Promotion timed out after %1$d seconds.</string>
+    <string name="provisioning_error_timeout_seconds">Activation timed out after %1$d seconds.</string>
     <string name="provisioning_error_connect_port_timeout">Connect port discovery timed out after successful pairing.</string>
     <string name="provisioning_error_post_verify_failed">Device Owner verification failed after activation. Wireless debugging was kept open for safety; please retry.</string>
     <string name="provisioning_error_usage_stats_required">Could not grant Usage Access permission automatically. Please enable Usage Access for Hisn in Settings and retry.</string>
@@ -1787,7 +1788,7 @@
     <string name="fortress_internet_cut_off">Internet Cut: OFF</string>
     <string name="fortress_allowed_apps_summary_none">No allowed apps</string>
     <string name="fortress_allowed_apps_summary_run_only">%1$d allowed app(s)</string>
-    <string name="fortress_allowed_apps_summary_with_net">%1$d allowed (%2$d with net)</string>
+    <string name="fortress_allowed_apps_summary_with_net">%1$d allowed (%2$d with internet)</string>
     <string name="fortress_active_edit_blocked_toast">This fortress is currently active. Please unlock or finish it before editing or deleting.</string>
     <string name="fortress_delete_confirm_title">Delete Fortress</string>
     <string name="fortress_delete_confirm_msg">Are you sure you want to permanently delete \"%1$s\"?</string>
@@ -1807,7 +1808,7 @@
     <string name="fortress_chip_custom">Custom</string>
     <string name="fortress_editor_custom_minutes_label">Duration in minutes (1 - 720)</string>
     <string name="fortress_editor_internet_cut_title">Cut Internet Access</string>
-    <string name="fortress_editor_internet_cut_desc">Isolate internet access for non-bypassed apps during the fortress</string>
+    <string name="fortress_editor_internet_cut_desc">Block internet access for other apps while the fortress is active.</string>
     <string name="fortress_editor_emergency_internet_note">Internet isolation is mandatory and cannot be disabled in Emergency Fortress.</string>
     <string name="fortress_editor_allowed_apps_title">Allowed Apps During Fortress</string>
     <string name="fortress_editor_emergency_apps_note">In Emergency Fortress, selected apps are allowed to run offline only.</string>
@@ -1886,11 +1887,11 @@
     <string name="self_control_perm_hidden_browser_desc">Allow ward to select apps and toggle Hidden Browser Shield</string>
     <string name="word_shield_active_desc">Active blocking %d words</string>
     <string name="word_shield_master_switch">Enable Word Shield</string>
-    <string name="word_shield_master_switch_desc">Detect blocked words while typing locally with 100% privacy</string>
+    <string name="word_shield_master_switch_desc">Detects blocked words locally on your device with no data sent off-device.</string>
     <string name="word_shield_engine_status_active">Word Shield engine active (Accessibility running)</string>
     <string name="word_shield_engine_status_auto_ready">Ready to auto-enable on save (System privilege available)</string>
     <string name="word_shield_engine_status_needs_manual">Manual Accessibility activation required • Tap to set up</string>
-    <string name="word_shield_engine_status_active_toast">Accessibility is active and Word Shield is running at full efficiency</string>
+    <string name="word_shield_engine_status_active_toast">Word Shield is active.</string>
     <string name="word_shield_engine_status_remote_active">Accessibility service is active on ward device</string>
     <string name="word_shield_engine_status_remote_auto_ready">Ward device supports automatic activation on save</string>
     <string name="word_shield_engine_status_remote_needs_manual">Enabling this will require manual Accessibility approval on ward device</string>
@@ -1924,7 +1925,7 @@
     <string name="word_shield_scope_smart_auto">Smart Scope (Recommended)</string>
     <string name="word_shield_scope_smart_auto_desc">Browsers + selected apps (keeps device fast and banking apps working)</string>
     <string name="word_shield_scope_all_apps">All Apps</string>
-    <string name="word_shield_scope_all_apps_desc">Monitors all device apps (excluding banking apps and launcher)</string>
+    <string name="word_shield_scope_all_apps_desc">Monitors all apps except banking apps and the home screen.</string>
     <string name="word_shield_select_apps_btn">Select Target Apps</string>
     <string name="word_shield_scope_summary_count">%d apps selected (browsers &amp; apps)</string>
     <string name="word_shield_picker_title">Word Shield Apps</string>
@@ -2097,7 +2098,7 @@
     <string name="diag_send_developer_subtitle">Upload an anonymous diagnostic report directly to the developer and get a reference code</string>
     <string name="diag_send_developer_uploading">Uploading logs...</string>
     <string name="diag_send_developer_success_title">Logs Sent Successfully</string>
-    <string name="diag_send_developer_success_message">Your reference code: %1$s\nShare this code with the developer if you\&#39;re reporting an issue.</string>
+    <string name="diag_send_developer_success_message">Your reference code: %1$s\nShare this code with the developer if you\'re reporting an issue.</string>
     <string name="diag_send_developer_copy_code">Copy Code</string>
     <string name="diag_send_developer_failed">Failed to upload logs. Check your internet connection and try again.</string>
 
