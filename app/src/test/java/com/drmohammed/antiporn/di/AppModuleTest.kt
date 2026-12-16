@@ -140,6 +140,12 @@ class AppModuleTest : KoinTest {
             com.drmohammed.antiporn.telemetry.PerformanceBlackBoxMonitor::class,
             com.drmohammed.antiporn.analytics.data.DeviceDailyMetricsDao::class,
             com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs::class,
+            com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore::class,
+            com.drmohammed.antiporn.ui.control.gate.engine.ChargerStatusProvider::class,
+            com.drmohammed.antiporn.ui.control.gate.engine.CompositeLockEvaluator::class,
+            com.drmohammed.antiporn.ui.control.gate.locks.MotivationalParagraphRepository::class,
+            com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard::class,
+            com.drmohammed.antiporn.ui.control.gate.ui.SelfControlLockSettingsViewModel::class,
             com.drmohammed.antiporn.analytics.engine.DeviceUnlockTracker::class,
             com.drmohammed.antiporn.analytics.data.UsageAnalyticsRepository::class,
             com.drmohammed.antiporn.analytics.ui.AppGroupsViewModel::class,
@@ -157,7 +163,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(69, registeredTypes.size)
+        assertEquals(75, registeredTypes.size)
     }
 
     @Test

@@ -79,15 +79,28 @@ internal class RemoteTeardownHandler(
         return checkAndExecutePendingGuardianTeardown(currentPolicy)
     }
 
+    @Synchronized
     fun checkAndApplyRemoteSelfControlReset(policy: DevicePolicyBundle) {
+        if (!policy.isSupervised || policy.guardianUid.isNullOrBlank()) return
         val remoteResetAt = policy.remoteSelfControlResetRequestedAt ?: return
         if (remoteResetAt <= 0L) return
         val prefs = appContext.getSharedPreferences(PolicyRepository.PREFS_NAME, Context.MODE_PRIVATE)
         val lastProcessed = prefs.getLong(PolicyRepository.KEY_LAST_PROCESSED_REMOTE_RESET_AT, 0L)
         if (remoteResetAt > lastProcessed) {
-            prefs.edit { putLong(PolicyRepository.KEY_LAST_PROCESSED_REMOTE_RESET_AT, remoteResetAt) }
             Timber.tag(TAG).i("[SelfControlDiag] Executing remote Self-Control QR reset requested at %d", remoteResetAt)
-            SelfControlQrManager.getInstance(appContext).completeEmergencyUnlock()
+            val lockStore = org.koin.core.context.GlobalContext.getOrNull()
+                ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+            if (lockStore != null) {
+                lockStore.clearAllLocks()
+            } else {
+                Timber.tag(TAG).w("SelfControlLockStore unavailable during remote reset; clearing lock prefs directly")
+                SelfControlQrManager.getInstance(appContext).completeEmergencyUnlock()
+                appContext.getSharedPreferences(
+                    com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore.PREFS_NAME,
+                    Context.MODE_PRIVATE
+                ).edit(commit = true) { clear() }
+            }
+            prefs.edit(commit = true) { putLong(PolicyRepository.KEY_LAST_PROCESSED_REMOTE_RESET_AT, remoteResetAt) }
             try {
                 AppNotificationManager.getInstance(appContext).postEventNotification(
                     category = NotificationCategory.SYSTEM,

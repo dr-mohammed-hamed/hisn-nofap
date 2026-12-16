@@ -1,0 +1,123 @@
+package com.drmohammed.antiporn.ui.control.gate.ui
+
+import androidx.lifecycle.ViewModel
+import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.ui.control.gate.engine.ChargerStatusProvider
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.engine.TimeLockVaultEvaluator
+import com.drmohammed.antiporn.ui.control.gate.model.EmergencyDelayBounds
+import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
+import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class LockSettingsUiState(
+    val activeLocks: Set<SelfControlLockType> = emptySet(),
+    val combinationMode: LockCombinationMode = LockCombinationMode.ALL_REQUIRED,
+    val willpowerConfig: WillpowerWindowConfig = WillpowerWindowConfig(),
+    val timeLockActive: Boolean = false,
+    val timeLockRemainingMs: Long = 0L,
+    val hasSecretCode: Boolean = false,
+    val isLegacyPin: Boolean = false,
+    val hasNfcTag: Boolean = false,
+    val nfcTagLabel: String? = null,
+    val isChargingNow: Boolean = false,
+    val emergencyDelayHours: Int = EmergencyDelayBounds.DEFAULT_HOURS
+)
+
+class SelfControlLockSettingsViewModel(
+    private val lockStore: SelfControlLockStore,
+    private val chargerProvider: ChargerStatusProvider
+) : ViewModel() {
+
+    private var timeLockEvaluator: TimeLockVaultEvaluator = TimeLockVaultEvaluator()
+    private var trustedTimeProvider: () -> Long = { TrustedTimeProvider.currentTimeMillis() }
+    private var isTrustedTimeProvider: () -> Boolean = { TrustedTimeProvider.isTrusted() }
+    private var elapsedRealtimeProvider: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+
+    @androidx.annotation.VisibleForTesting
+    internal constructor(
+        lockStore: SelfControlLockStore,
+        chargerProvider: ChargerStatusProvider,
+        timeLockEvaluator: TimeLockVaultEvaluator = TimeLockVaultEvaluator(),
+        trustedTimeProvider: () -> Long,
+        isTrustedTimeProvider: () -> Boolean,
+        elapsedRealtimeProvider: () -> Long
+    ) : this(lockStore, chargerProvider) {
+        this.timeLockEvaluator = timeLockEvaluator
+        this.trustedTimeProvider = trustedTimeProvider
+        this.isTrustedTimeProvider = isTrustedTimeProvider
+        this.elapsedRealtimeProvider = elapsedRealtimeProvider
+        refresh()
+    }
+
+    private val _uiState = MutableStateFlow(LockSettingsUiState())
+    val uiState: StateFlow<LockSettingsUiState> = _uiState.asStateFlow()
+
+    init {
+        refresh()
+    }
+
+    fun refresh() {
+        lockStore.clearExpiredTimeLockIfElapsed()
+        val active = lockStore.getActiveLocks()
+        val vaultStatus = if (SelfControlLockType.TIME_LOCK_VAULT in active) {
+            timeLockEvaluator.evaluate(
+                config = lockStore.getTimeLockVaultConfig(),
+                nowTrustedMs = trustedTimeProvider(),
+                isTrusted = isTrustedTimeProvider(),
+                nowElapsedMs = elapsedRealtimeProvider()
+            )
+        } else {
+            TimeLockVaultEvaluator.VaultStatus(isLocked = false, remainingMs = 0L)
+        }
+        _uiState.value = LockSettingsUiState(
+            activeLocks = active,
+            combinationMode = lockStore.getCombinationMode(),
+            willpowerConfig = lockStore.getWillpowerWindowConfig(),
+            timeLockActive = vaultStatus.isLocked,
+            timeLockRemainingMs = vaultStatus.remainingMs,
+            hasSecretCode = lockStore.hasSecretCodeConfigured(),
+            isLegacyPin = lockStore.isLegacyPinMode(),
+            hasNfcTag = lockStore.hasNfcTagConfigured(),
+            nfcTagLabel = lockStore.getNfcTagLabel(),
+            isChargingNow = chargerProvider.isCharging(),
+            emergencyDelayHours = lockStore.getEmergencyDelayHours()
+        )
+    }
+
+    fun setCombinationMode(mode: LockCombinationMode) {
+        lockStore.setCombinationMode(mode)
+        refresh()
+    }
+
+    fun setSimpleLockEnabled(type: SelfControlLockType, enabled: Boolean) {
+        if (type == SelfControlLockType.TIME_LOCK_VAULT && !enabled && _uiState.value.timeLockActive) {
+            return
+        }
+        lockStore.setLockEnabled(type, enabled)
+        refresh()
+    }
+
+    fun saveWillpowerWindow(config: WillpowerWindowConfig) {
+        lockStore.saveWillpowerWindowConfig(config)
+        lockStore.setLockEnabled(SelfControlLockType.WILLPOWER_WINDOW, true)
+        refresh()
+    }
+
+    fun activateOrExtendTimeLock(durationMs: Long): Boolean {
+        val now = trustedTimeProvider()
+        val isTrusted = isTrustedTimeProvider() && now > 0L
+        val targetUnlock = if (isTrusted) now + durationMs else 0L
+        val ok = lockStore.activateOrExtendTimeLock(targetUnlock, durationMs)
+        refresh()
+        return ok
+    }
+
+    fun setEmergencyDelayHours(hours: Int) {
+        lockStore.setEmergencyDelayHours(hours)
+        refresh()
+    }
+}

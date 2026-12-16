@@ -1,21 +1,23 @@
 package com.drmohammed.antiporn.ui.control
 
 import android.graphics.Typeface
-import android.util.Log
+import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.res.ResourcesCompat
+import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.data.repository.ApprovalDecisionResult
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
-import com.drmohammed.antiporn.ui.control.qr.QrScannerBottomSheet
-import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
+import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
@@ -23,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 
 /**
  * View binder responsible for rendering pending application installation requests
@@ -34,14 +37,35 @@ class SelfControlApprovalsViewBinder(
     private val tvNoPendingApps: TextView,
     private val cardPendingApps: View?,
     private val onReloadRequested: () -> Unit,
-    private val lifecycleOwner: LifecycleOwner = activity
+    private val lifecycleOwner: LifecycleOwner = activity,
+    private val selfControlGuard: SelfControlGuard,
+    private val fragmentManager: FragmentManager = activity.supportFragmentManager
 ) {
-    init {
-        activity.supportFragmentManager.setFragmentResultListener(REQUEST_KEY_APPROVE_APP, lifecycleOwner) { _, bundle ->
-            val verified = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_VERIFIED, false)
-            val bypass = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_EMERGENCY_BYPASS, false)
-            val targetPkg = bundle.getString(QrScannerBottomSheet.RESULT_KEY_PAYLOAD)
-            if ((verified || bypass) && !targetPkg.isNullOrBlank()) {
+    private var lastApproveClickElapsedMs = 0L
+    private var pendingApproveKey: String? = null
+
+    fun exportPendingState(outState: Bundle) {
+        val key = pendingApproveKey ?: return
+        outState.putString(KEY_PENDING_APPROVE_KEY, key)
+        selfControlGuard.exportPendingFlow(key)?.let {
+            outState.putBundle(KEY_PENDING_APPROVE_BUNDLE, it)
+        }
+    }
+
+    fun restorePendingListener(savedInstanceState: Bundle?) {
+        val key = savedInstanceState?.getString(KEY_PENDING_APPROVE_KEY) ?: return
+        pendingApproveKey = key
+        selfControlGuard.reattachPendingUnlock(
+            activity = activity,
+            fragmentManager = fragmentManager,
+            lifecycleOwner = lifecycleOwner,
+            requestKey = key,
+            savedPendingBundle = savedInstanceState.getBundle(KEY_PENDING_APPROVE_BUNDLE)
+        ) { result ->
+            pendingApproveKey = null
+            val targetPkg = result.payload
+            if (result.granted && !targetPkg.isNullOrBlank()) {
+                selfControlGuard.revokeVerifiedAccess()
                 executeApprovalResolution(targetPkg, isApproved = true, approveBtn = null, rejectBtn = null)
             }
         }
@@ -163,7 +187,7 @@ class SelfControlApprovalsViewBinder(
         val policy = try {
             com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(activity.applicationContext).getCurrentPolicy()
         } catch (e: Exception) {
-            Log.w(TAG, "Failed retrieving local policy in resolveApproval", e)
+            Timber.tag(TAG).w(e, "Failed retrieving local policy in resolveApproval")
             null
         }
 
@@ -174,17 +198,26 @@ class SelfControlApprovalsViewBinder(
         }
 
         if (isApproved) {
-            val qrManager = SelfControlQrManager.getInstance(activity.applicationContext)
-            if (qrManager.isQrLockEnabled()) {
-                if (activity.supportFragmentManager.isStateSaved ||
-                    activity.supportFragmentManager.findFragmentByTag(REQUEST_KEY_APPROVE_APP) != null
-                ) {
-                    return
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastApproveClickElapsedMs < CLICK_DEBOUNCE_MS) return
+            lastApproveClickElapsedMs = now
+            val reqKey = "${REQUEST_KEY_APPROVE_APP}_$pkg"
+            pendingApproveKey = reqKey
+            selfControlGuard.requireUnlock(
+                activity = activity,
+                fragmentManager = fragmentManager,
+                lifecycleOwner = lifecycleOwner,
+                requestKey = reqKey,
+                section = SelfControlSection.NEW_APPS,
+                payload = pkg
+            ) { result ->
+                pendingApproveKey = null
+                if (result.granted) {
+                    selfControlGuard.revokeVerifiedAccess()
+                    executeApprovalResolution(pkg, isApproved = true, approveBtn = approveBtn, rejectBtn = rejectBtn)
                 }
-                QrScannerBottomSheet.newInstance(REQUEST_KEY_APPROVE_APP, payload = pkg)
-                    .show(activity.supportFragmentManager, REQUEST_KEY_APPROVE_APP)
-                return
             }
+            return
         }
         executeApprovalResolution(pkg, isApproved, approveBtn, rejectBtn)
     }
@@ -245,7 +278,7 @@ class SelfControlApprovalsViewBinder(
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                Log.e(TAG, "Failed resolving approval for package $pkg (isApproved=$isApproved)", e)
+                Timber.tag(TAG).e(e, "Failed resolving approval for package %s (isApproved=%s)", pkg, isApproved)
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     approveBtn?.isEnabled = true
                     rejectBtn?.isEnabled = true
@@ -258,5 +291,8 @@ class SelfControlApprovalsViewBinder(
     companion object {
         private const val TAG = "SelfControlApprovals"
         private const val REQUEST_KEY_APPROVE_APP = "qr_scanner_approve_app"
+        private const val KEY_PENDING_APPROVE_KEY = "pending_approve_guard_key"
+        private const val KEY_PENDING_APPROVE_BUNDLE = "pending_approve_guard_bundle"
+        private const val CLICK_DEBOUNCE_MS = 500L
     }
 }

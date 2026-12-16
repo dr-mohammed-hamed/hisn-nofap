@@ -36,6 +36,7 @@ import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import org.koin.android.ext.android.inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asExecutor
@@ -61,9 +62,12 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
     private var barcodeScanner: BarcodeScanner? = null
 
     private val isCodeProcessing = AtomicBoolean(false)
+    private var emergencyCompleted = false
     private var isTorchOn = false
     private var countdownJob: Job? = null
     private var defaultStatusColor: Int = Color.GRAY
+
+    private val lockStore: com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore by inject()
 
     private val qrManager by lazy {
         SelfControlQrManager.getInstance(requireContext())
@@ -410,8 +414,18 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
                 binding.tvEmergencyBypassInfo.text = getString(R.string.qr_emergency_bypass_ready)
                 binding.btnEmergencyBypass.text = getString(R.string.qr_emergency_bypass_ready)
                 binding.btnEmergencyBypass.setOnClickListener {
-                    if (!isAdded || isRemoving) return@setOnClickListener
-                    qrManager.completeEmergencyUnlock()
+                    if (!isAdded || isRemoving || emergencyCompleted) return@setOnClickListener
+                    emergencyCompleted = true
+                    binding.btnEmergencyBypass.isEnabled = false
+                    val deferCompletion = arguments?.getBoolean(EXTRA_DEFER_EMERGENCY_COMPLETION, false) == true
+                    if (!deferCompletion) {
+                        val completed = lockStore.completeEmergencyRecovery(
+                            com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE
+                        )
+                        if (!completed) {
+                            qrManager.completeEmergencyUnlock()
+                        }
+                    }
                     android.widget.Toast.makeText(
                         requireContext().applicationContext,
                         R.string.qr_emergency_unlock_completed_toast,
@@ -491,6 +505,7 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
         const val TAG = "QrScannerBottomSheet"
         const val EXTRA_REQUEST_KEY = "extra_request_key"
         const val EXTRA_PAYLOAD = "extra_payload"
+        const val EXTRA_DEFER_EMERGENCY_COMPLETION = "extra_defer_emergency_completion"
         const val RESULT_KEY_VERIFIED = "result_key_verified"
         const val RESULT_KEY_EMERGENCY_BYPASS = "result_key_emergency_bypass"
         const val RESULT_KEY_PAYLOAD = "result_key_payload"
@@ -500,12 +515,17 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
         // main: remote Fortress unlock reads the scanned token from this result key.
         const val RESULT_KEY_SCANNED_TOKEN = "result_key_scanned_token"
 
-        fun newInstance(requestKey: String? = null, payload: String? = null): QrScannerBottomSheet {
+        fun newInstance(
+            requestKey: String? = null,
+            payload: String? = null,
+            deferEmergencyCompletion: Boolean = false
+        ): QrScannerBottomSheet {
             return QrScannerBottomSheet().apply {
-                if (requestKey != null || payload != null) {
+                if (requestKey != null || payload != null || deferEmergencyCompletion) {
                     arguments = Bundle().apply {
                         if (requestKey != null) putString(EXTRA_REQUEST_KEY, requestKey)
                         if (payload != null) putString(EXTRA_PAYLOAD, payload)
+                        if (deferEmergencyCompletion) putBoolean(EXTRA_DEFER_EMERGENCY_COMPLETION, true)
                     }
                 }
             }

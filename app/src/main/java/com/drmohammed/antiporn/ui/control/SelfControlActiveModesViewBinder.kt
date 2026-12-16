@@ -1,6 +1,8 @@
 package com.drmohammed.antiporn.ui.control
 
 import android.content.Context
+import android.os.Bundle
+import android.os.SystemClock
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -10,16 +12,14 @@ import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.LifecycleOwner
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.FragmentSelfControlBinding
-import com.drmohammed.antiporn.ui.control.gate.SelfControlLockChooserHelper
-import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
-import com.drmohammed.antiporn.ui.control.qr.QrScannerBottomSheet
-import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
+import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.home.HomeFortressesViewBinder
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * Renders the Active Modes Unlock alert card in [SelfControlFragment], enforcing the
- * psychological safety valve rule (Emergency Fortress unlock is completely hidden when QR lock is OFF).
+ * psychological safety valve rule (Emergency Fortress unlock is hidden when no self-control lock is active).
  */
 internal class SelfControlActiveModesViewBinder(
     private val contextProvider: () -> Context?,
@@ -28,74 +28,122 @@ internal class SelfControlActiveModesViewBinder(
     private val fragmentManager: FragmentManager,
     private val lifecycleOwner: LifecycleOwner,
     private val viewModel: SelfControlViewModel,
-    private val lockPrefs: SelfControlLockPrefs,
+    private val selfControlGuard: SelfControlGuard,
     private val onEmergencyQrBypassTriggered: () -> Unit
 ) {
     private var confirmDialog: AlertDialog? = null
     private var unlockInFlight = false
+    private var lastClickElapsedMs = 0L
 
-    fun registerListeners() {
-        fragmentManager.setFragmentResultListener(TAG_UNLOCK_CURFEW, lifecycleOwner) { _, bundle ->
-            val verified = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_VERIFIED, false)
-            val bypass = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_EMERGENCY_BYPASS, false)
-            val token = bundle.getString(QrScannerBottomSheet.RESULT_KEY_SCANNED_TOKEN).orEmpty()
-            if (bypass) {
-                onEmergencyQrBypassTriggered()
-                viewModel.unlockNightCurfewWithQr("", isEmergencyBypassCompleted = true) { ok ->
-                    showUnlockFeedback(ok, R.string.toast_curfew_unlocked)
-                }
-            } else if (verified) {
-                viewModel.unlockNightCurfewWithQr(token, isEmergencyBypassCompleted = false) { ok ->
-                    showUnlockFeedback(ok, R.string.toast_curfew_unlocked)
-                }
-            }
+    fun exportPendingFlows(outState: Bundle) {
+        selfControlGuard.exportPendingFlow(TAG_UNLOCK_FORTRESS)?.let {
+            outState.putBundle(KEY_PENDING_FORTRESS, it)
         }
-
-        fragmentManager.setFragmentResultListener(TAG_UNLOCK_FORTRESS, lifecycleOwner) { _, bundle ->
-            val verified = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_VERIFIED, false)
-            val bypass = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_EMERGENCY_BYPASS, false)
-            val token = bundle.getString(QrScannerBottomSheet.RESULT_KEY_SCANNED_TOKEN).orEmpty()
-            if (bypass) {
-                onEmergencyQrBypassTriggered()
-                viewModel.unlockActiveFortressWithQr("", isEmergencyBypassCompleted = true) { ok ->
-                    showUnlockFeedback(ok, R.string.toast_fortress_unlocked)
-                }
-            } else if (verified) {
-                viewModel.unlockActiveFortressWithQr(token, isEmergencyBypassCompleted = false) { ok ->
-                    showUnlockFeedback(ok, R.string.toast_fortress_unlocked)
-                }
-            }
+        selfControlGuard.exportPendingFlow(TAG_UNLOCK_CURFEW)?.let {
+            outState.putBundle(KEY_PENDING_CURFEW, it)
         }
+    }
 
+    fun registerListeners(savedInstanceState: Bundle? = null) {
+        val activityForRestore = activityProvider()
+        if (activityForRestore != null) {
+            selfControlGuard.reattachPendingUnlock(
+                activity = activityForRestore,
+                fragmentManager = fragmentManager,
+                lifecycleOwner = lifecycleOwner,
+                requestKey = TAG_UNLOCK_FORTRESS,
+                savedPendingBundle = savedInstanceState?.getBundle(KEY_PENDING_FORTRESS),
+                onResult = ::handleFortressUnlockResult
+            )
+            selfControlGuard.reattachPendingUnlock(
+                activity = activityForRestore,
+                fragmentManager = fragmentManager,
+                lifecycleOwner = lifecycleOwner,
+                requestKey = TAG_UNLOCK_CURFEW,
+                savedPendingBundle = savedInstanceState?.getBundle(KEY_PENDING_CURFEW),
+                onResult = ::handleCurfewUnlockResult
+            )
+        }
         bindingProvider()?.let { b ->
             b.btnUnlockFortressSelfControl.setOnClickListener {
-                val ctx = contextProvider() ?: return@setOnClickListener
                 val activity = activityProvider() ?: return@setOnClickListener
-                if (unlockInFlight) return@setOnClickListener
-                SelfControlLockChooserHelper.requestUnlockForMode(
+                if (unlockInFlight || !passDebounce()) return@setOnClickListener
+                selfControlGuard.requireUnlock(
                     activity = activity,
-                    lockPrefs = lockPrefs,
-                    onQrRequired = { launchQrScanner(TAG_UNLOCK_FORTRESS) },
-                    onGranted = {
-                        val liveFortress = viewModel.uiState.value.activeModesSnapshot.activeFortress
-                        liveFortress?.takeIf { !it.isEmergency }?.let { session ->
-                            showDirectFortressConfirm(session.resolveDisplayName(ctx))
-                        }
-                    },
-                    forceChallenge = true
+                    fragmentManager = fragmentManager,
+                    lifecycleOwner = lifecycleOwner,
+                    requestKey = TAG_UNLOCK_FORTRESS,
+                    section = SelfControlSection.FORTRESS_UNLOCK,
+                    onResult = ::handleFortressUnlockResult
                 )
             }
             b.btnUnlockCurfewSelfControl.setOnClickListener {
                 val activity = activityProvider() ?: return@setOnClickListener
-                if (unlockInFlight) return@setOnClickListener
-                SelfControlLockChooserHelper.requestUnlockForMode(
+                if (unlockInFlight || !passDebounce()) return@setOnClickListener
+                selfControlGuard.requireUnlock(
                     activity = activity,
-                    lockPrefs = lockPrefs,
-                    onQrRequired = { launchQrScanner(TAG_UNLOCK_CURFEW) },
-                    onGranted = { showDirectCurfewConfirm() },
-                    forceChallenge = true
+                    fragmentManager = fragmentManager,
+                    lifecycleOwner = lifecycleOwner,
+                    requestKey = TAG_UNLOCK_CURFEW,
+                    section = SelfControlSection.FORTRESS_UNLOCK,
+                    onResult = ::handleCurfewUnlockResult
                 )
             }
+        }
+    }
+
+    private fun passDebounce(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastClickElapsedMs < CLICK_DEBOUNCE_MS) return false
+        lastClickElapsedMs = now
+        return true
+    }
+
+    private fun handleFortressUnlockResult(result: SelfControlGuard.UnlockResult) {
+        if (!result.granted) return
+        val ctx = contextProvider() ?: return
+        if (result.scannedQrToken != null || result.isQrEmergencyBypass) {
+            if (result.isQrEmergencyBypass) onEmergencyQrBypassTriggered()
+            setUnlockInFlight(true)
+            viewModel.unlockActiveFortressWithQr(
+                rawScannedToken = result.scannedQrToken.orEmpty(),
+                isEmergencyBypassCompleted = result.isQrEmergencyBypass
+            ) { ok ->
+                setUnlockInFlight(false)
+                showUnlockFeedback(ok, R.string.toast_fortress_unlocked)
+            }
+        } else {
+            val liveFortress = viewModel.uiState.value.activeModesSnapshot.activeFortress
+            if (liveFortress != null) {
+                if (liveFortress.isEmergency) {
+                    setUnlockInFlight(true)
+                    viewModel.unlockActiveFortressViaVerifiedGate { ok ->
+                        setUnlockInFlight(false)
+                        showUnlockFeedback(ok, R.string.toast_fortress_unlocked)
+                    }
+                } else {
+                    showDirectFortressConfirm(liveFortress.resolveDisplayName(ctx))
+                }
+            } else {
+                selfControlGuard.revokeVerifiedAccess()
+            }
+        }
+    }
+
+    private fun handleCurfewUnlockResult(result: SelfControlGuard.UnlockResult) {
+        if (!result.granted) return
+        if (result.scannedQrToken != null || result.isQrEmergencyBypass) {
+            if (result.isQrEmergencyBypass) onEmergencyQrBypassTriggered()
+            setUnlockInFlight(true)
+            viewModel.unlockNightCurfewWithQr(
+                rawScannedToken = result.scannedQrToken.orEmpty(),
+                isEmergencyBypassCompleted = result.isQrEmergencyBypass
+            ) { ok ->
+                setUnlockInFlight(false)
+                showUnlockFeedback(ok, R.string.toast_curfew_unlocked)
+            }
+        } else {
+            showDirectCurfewConfirm()
         }
     }
 
@@ -112,11 +160,10 @@ internal class SelfControlActiveModesViewBinder(
             return
         }
 
-        val isQrEnabled = SelfControlQrManager.getInstance(ctx.applicationContext).isQrLockEnabled()
+        val isAnyLockEnabled = selfControlGuard.isLocked()
         val showCurfewRow = snapshot.isNightCurfewActive
         val activeFortress = snapshot.activeFortress
-        // Psychological safety valve: hide Emergency Fortress unlock entirely when QR lock is OFF
-        val showFortressRow = activeFortress != null && (!activeFortress.isEmergency || isQrEnabled)
+        val showFortressRow = activeFortress != null && (!activeFortress.isEmergency || isAnyLockEnabled)
 
         if (!showCurfewRow && !showFortressRow) {
             b.cardActiveModesUnlock.visibility = View.GONE
@@ -149,20 +196,17 @@ internal class SelfControlActiveModesViewBinder(
         b.btnUnlockCurfewSelfControl.isEnabled = !unlockInFlight
     }
 
-    private fun launchQrScanner(tag: String) {
-        if (fragmentManager.isStateSaved || fragmentManager.findFragmentByTag(tag) != null) return
-        QrScannerBottomSheet.newInstance(tag).show(fragmentManager, tag)
-    }
-
     private fun showDirectCurfewConfirm() {
         val ctx = contextProvider() ?: return
         val act = ctx as? android.app.Activity
         if (act != null && (act.isFinishing || act.isDestroyed)) return
         if (unlockInFlight || confirmDialog?.isShowing == true) return
+        var confirmed = false
         confirmDialog = MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.self_control_unlock_curfew_confirm_title)
             .setMessage(R.string.self_control_unlock_curfew_confirm_msg)
             .setPositiveButton(R.string.self_control_btn_unlock_curfew_direct) { d, _ ->
+                confirmed = true
                 d.dismiss()
                 setUnlockInFlight(true)
                 viewModel.unlockNightCurfewDirect { ok ->
@@ -171,7 +215,10 @@ internal class SelfControlActiveModesViewBinder(
                 }
             }
             .setNegativeButton(R.string.dialog_btn_cancel, null)
-            .setOnDismissListener { confirmDialog = null }
+            .setOnDismissListener {
+                confirmDialog = null
+                if (!confirmed) selfControlGuard.revokeVerifiedAccess()
+            }
             .show()
     }
 
@@ -180,10 +227,12 @@ internal class SelfControlActiveModesViewBinder(
         val act = ctx as? android.app.Activity
         if (act != null && (act.isFinishing || act.isDestroyed)) return
         if (unlockInFlight || confirmDialog?.isShowing == true) return
+        var confirmed = false
         confirmDialog = MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.self_control_unlock_fortress_confirm_title)
             .setMessage(ctx.getString(R.string.self_control_unlock_fortress_confirm_msg, displayName))
             .setPositiveButton(R.string.self_control_btn_unlock_fortress_direct) { d, _ ->
+                confirmed = true
                 d.dismiss()
                 setUnlockInFlight(true)
                 viewModel.unlockActiveFortressDirect { ok ->
@@ -192,7 +241,10 @@ internal class SelfControlActiveModesViewBinder(
                 }
             }
             .setNegativeButton(R.string.dialog_btn_cancel, null)
-            .setOnDismissListener { confirmDialog = null }
+            .setOnDismissListener {
+                confirmDialog = null
+                if (!confirmed) selfControlGuard.revokeVerifiedAccess()
+            }
             .show()
     }
 
@@ -219,5 +271,8 @@ internal class SelfControlActiveModesViewBinder(
     companion object {
         private const val TAG_UNLOCK_CURFEW = "qr_unlock_curfew"
         private const val TAG_UNLOCK_FORTRESS = "qr_unlock_fortress"
+        private const val KEY_PENDING_FORTRESS = "pending_fortress_guard"
+        private const val KEY_PENDING_CURFEW = "pending_curfew_guard"
+        private const val CLICK_DEBOUNCE_MS = 500L
     }
 }

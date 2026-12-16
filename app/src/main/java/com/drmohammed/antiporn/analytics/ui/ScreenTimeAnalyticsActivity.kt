@@ -21,13 +21,9 @@ import com.drmohammed.antiporn.analytics.model.ScreenTimeDashboardData
 import com.drmohammed.antiporn.databinding.ActivityScreenTimeAnalyticsBinding
 import com.drmohammed.antiporn.ui.accountability.AppIconResolver
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
-import com.drmohammed.antiporn.ui.control.gate.OpenAccessGate
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
-import com.drmohammed.antiporn.ui.control.gate.SelfControlLockChooserHelper
-import com.drmohammed.antiporn.ui.control.gate.SelfControlLockMode
-import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
-import com.drmohammed.antiporn.ui.control.qr.QrScannerBottomSheet
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
@@ -37,15 +33,14 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityScreenTimeAnalyticsBinding
     private val viewModel: ScreenTimeAnalyticsViewModel by viewModel()
-    private val lockPrefs: SelfControlLockPrefs by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
     private lateinit var adapter: ScreenTimeAnalyticsAdapter
-    private var pendingFocusPackage: String? = null
     private var excludedAppsDialog: AlertDialog? = null
+    private var lastUnlockClickElapsedMs: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        pendingFocusPackage = savedInstanceState?.getString(KEY_PENDING_FOCUS_PACKAGE)
         binding = ActivityScreenTimeAnalyticsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -62,13 +57,7 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
 
         binding.toolbarScreenTime.setNavigationOnClickListener { finish() }
         adapter = ScreenTimeAnalyticsAdapter { item ->
-            runWithAppManagerPermission(TAG_QR_OPEN_APP_MGR, item.packageName) {
-                startActivity(
-                    Intent(this, RemoteAppManagerActivity::class.java)
-                        .putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
-                        .putExtra(RemoteAppManagerActivity.EXTRA_FOCUS_PACKAGE, item.packageName)
-                )
-            }
+            runWithAppManagerPermission(TAG_QR_OPEN_APP_MGR, item.packageName)
         }
         binding.rvAnalyticsApps.layoutManager = LinearLayoutManager(this)
         binding.rvAnalyticsApps.adapter = adapter
@@ -79,28 +68,28 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
             runCatching { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
         }
         binding.btnOpenAppGroups.setOnClickListener {
-            runWithAppManagerPermission(TAG_QR_OPEN_GROUPS, null) {
-                startActivity(Intent(this, AppGroupsActivity::class.java))
-            }
+            runWithAppManagerPermission(TAG_QR_OPEN_GROUPS, null)
         }
         binding.btnExcludedApps.setOnClickListener {
-            runWithAppManagerPermission(TAG_QR_EXCLUDED_APPS, null) {
-                showExcludedAppsDialog()
-            }
+            runWithAppManagerPermission(TAG_QR_EXCLUDED_APPS, null)
         }
 
-        registerQrListeners()
+        reattachPendingUnlocks(savedInstanceState)
         observeUiState()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        listOf(TAG_QR_OPEN_APP_MGR, TAG_QR_OPEN_GROUPS, TAG_QR_EXCLUDED_APPS).forEach { tag ->
+            selfControlGuard.exportPendingFlow(tag)?.let {
+                outState.putBundle("$KEY_PENDING_GUARD_PREFIX$tag", it)
+            }
+        }
     }
 
     override fun onResume() {
         super.onResume()
         viewModel.refresh()
-    }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        super.onSaveInstanceState(outState)
-        outState.putString(KEY_PENDING_FOCUS_PACKAGE, pendingFocusPackage)
     }
 
     override fun onDestroy() {
@@ -110,47 +99,55 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun registerQrListeners() {
-        listOf(TAG_QR_OPEN_GROUPS, TAG_QR_OPEN_APP_MGR, TAG_QR_EXCLUDED_APPS).forEach { tag ->
-            supportFragmentManager.setFragmentResultListener(tag, this) { _, bundle ->
-                val verified = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_VERIFIED, false)
-                val bypass = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_EMERGENCY_BYPASS, false)
-                if (!verified && !bypass) return@setFragmentResultListener
-                if (bypass) {
-                    lockPrefs.setLockMode(SelfControlLockMode.NONE)
-                    SelfControlAccessGateRegistry.setActiveGate(OpenAccessGate)
-                }
-                when (tag) {
-                    TAG_QR_OPEN_GROUPS -> startActivity(Intent(this, AppGroupsActivity::class.java))
-                    TAG_QR_EXCLUDED_APPS -> showExcludedAppsDialog()
-                    TAG_QR_OPEN_APP_MGR -> startActivity(
-                        Intent(this, RemoteAppManagerActivity::class.java)
-                            .putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
-                            .apply {
-                                pendingFocusPackage?.let { putExtra(RemoteAppManagerActivity.EXTRA_FOCUS_PACKAGE, it) }
-                            }
-                    )
-                }
+    private fun reattachPendingUnlocks(savedInstanceState: Bundle?) {
+        listOf(TAG_QR_OPEN_APP_MGR, TAG_QR_OPEN_GROUPS, TAG_QR_EXCLUDED_APPS).forEach { tag ->
+            selfControlGuard.reattachPendingUnlock(
+                activity = this,
+                fragmentManager = supportFragmentManager,
+                lifecycleOwner = this,
+                requestKey = tag,
+                savedPendingBundle = savedInstanceState?.getBundle("$KEY_PENDING_GUARD_PREFIX$tag")
+            ) { result ->
+                dispatchAppManagerAction(tag, result)
             }
         }
     }
 
-    private fun runWithAppManagerPermission(qrTag: String, focusPkg: String?, action: () -> Unit) {
+    private fun runWithAppManagerPermission(qrTag: String, focusPkg: String?) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastUnlockClickElapsedMs < 500L) return
+        lastUnlockClickElapsedMs = now
+
         if (!SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.APP_MANAGER)) {
             Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
             return
         }
-        pendingFocusPackage = focusPkg
-        SelfControlLockChooserHelper.requestUnlockForMode(
+        selfControlGuard.requireUnlock(
             activity = this,
-            lockPrefs = lockPrefs,
-            onQrRequired = {
-                if (!supportFragmentManager.isStateSaved && supportFragmentManager.findFragmentByTag(qrTag) == null) {
-                    QrScannerBottomSheet.newInstance(qrTag).show(supportFragmentManager, qrTag)
-                }
-            },
-            onGranted = action
-        )
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            requestKey = qrTag,
+            section = SelfControlSection.APP_MANAGER,
+            payload = focusPkg
+        ) { result ->
+            dispatchAppManagerAction(qrTag, result)
+        }
+    }
+
+    private fun dispatchAppManagerAction(tag: String, result: SelfControlGuard.UnlockResult) {
+        if (!result.granted || isFinishing || isDestroyed) return
+        selfControlGuard.revokeVerifiedAccess()
+        when (tag) {
+            TAG_QR_OPEN_GROUPS -> startActivity(Intent(this, AppGroupsActivity::class.java))
+            TAG_QR_EXCLUDED_APPS -> showExcludedAppsDialog()
+            TAG_QR_OPEN_APP_MGR -> startActivity(
+                Intent(this, RemoteAppManagerActivity::class.java)
+                    .putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
+                    .apply {
+                        result.payload?.let { putExtra(RemoteAppManagerActivity.EXTRA_FOCUS_PACKAGE, it) }
+                    }
+            )
+        }
     }
 
     private fun observeUiState() {
@@ -237,7 +234,7 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val KEY_PENDING_FOCUS_PACKAGE = "pending_focus_package"
+        private const val KEY_PENDING_GUARD_PREFIX = "pending_guard_"
         private const val RING_FULL_SCALE_MS = 8L * 60L * 60_000L
         private const val TAG_QR_OPEN_GROUPS = "analytics_qr_open_groups"
         private const val TAG_QR_OPEN_APP_MGR = "analytics_qr_open_app_mgr"
