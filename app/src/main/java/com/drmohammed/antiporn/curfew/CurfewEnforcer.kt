@@ -248,11 +248,18 @@ object CurfewEnforcer {
     @Synchronized
     fun unlockCurfewForCurrentWindowDirect(context: Context): Boolean {
         val appContext = context.applicationContext ?: context
-        if (SelfControlQrManager.getInstance(appContext).isQrLockEnabled()) {
-            BlackBoxRecorder.recordGate(appContext, "CURFEW_UNLOCK_REJECTED_QR_REQUIRED", isSuccess = false, error = "QR lock is enabled")
+        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
+            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+        val hasActiveV2Lock = lockStore?.let {
+            it.clearExpiredTimeLockIfElapsed()
+            it.hasAnyActiveLock()
+        } == true
+        val hasVerifiedGrant = lockStore?.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK) == true
+        if ((SelfControlQrManager.getInstance(appContext).isQrLockEnabled() || hasActiveV2Lock) && !hasVerifiedGrant) {
+            BlackBoxRecorder.recordGate(appContext, "CURFEW_UNLOCK_REJECTED_QR_REQUIRED", isSuccess = false, error = "Self-control lock is enabled")
             return false
         }
-        if (!SelfControlAccessGateRegistry.getActiveGate().canAccess(appContext)) {
+        if (!hasVerifiedGrant && !SelfControlAccessGateRegistry.getActiveGate().canAccess(appContext)) {
             BlackBoxRecorder.recordGate(appContext, "CURFEW_UNLOCK_REJECTED_GATE_LOCKED", isSuccess = false, error = "Active access gate is locked")
             return false
         }
@@ -279,6 +286,20 @@ object CurfewEnforcer {
         if (!SelfControlAccessGateRegistry.isSectionPermitted(appContext, SelfControlSection.FORTRESS_UNLOCK)) {
             BlackBoxRecorder.recordGate(appContext, "CURFEW_QR_UNLOCK_DENIED_BY_GUARDIAN", isSuccess = false, error = "FORTRESS_UNLOCK not permitted")
             return false
+        }
+        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
+            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+        if (lockStore != null) {
+            lockStore.clearExpiredTimeLockIfElapsed()
+            val active = lockStore.getActiveLocks()
+            val hasOtherAllRequired = lockStore.getCombinationMode() ==
+                com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode.ALL_REQUIRED &&
+                active.any { it != com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE }
+            if (hasOtherAllRequired && !lockStore.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK)) {
+                BlackBoxRecorder.recordGate(appContext, "CURFEW_QR_UNLOCK_REJECTED_COMPANION_LOCK", isSuccess = false, error = "Companion ALL_REQUIRED lock not verified")
+                return false
+            }
+            lockStore.revokeVerifiedAccessWindow()
         }
         val qrManager = SelfControlQrManager.getInstance(appContext)
         if (isEmergencyBypassCompleted) {

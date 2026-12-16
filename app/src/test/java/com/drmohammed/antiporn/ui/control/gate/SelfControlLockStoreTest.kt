@@ -1,0 +1,318 @@
+package com.drmohammed.antiporn.ui.control.gate
+
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.EmergencyDelayBounds
+import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig
+import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.util.Calendar
+
+class SelfControlLockStoreTest {
+
+    private lateinit var storePrefs: GateTestSharedPreferences
+    private lateinit var legacyRawPrefs: GateTestSharedPreferences
+    private lateinit var qrPrefs: GateTestSharedPreferences
+    private lateinit var qrManager: SelfControlQrManager
+    private lateinit var legacyPrefs: SelfControlLockPrefs
+
+    private var trustedTimeMs: Long = 1_000_000_000L
+    private var isTrusted: Boolean = true
+    private var elapsedMs: Long = 10_000L
+
+    @Before
+    fun setUp() {
+        storePrefs = GateTestSharedPreferences()
+        legacyRawPrefs = GateTestSharedPreferences()
+        qrPrefs = GateTestSharedPreferences()
+        trustedTimeMs = 1_000_000_000L
+        isTrusted = true
+        elapsedMs = 10_000L
+
+        qrManager = SelfControlQrManager(
+            qrPrefs,
+            timeProvider = { trustedTimeMs },
+            trustProvider = { isTrusted },
+            monotonicTimeProvider = { elapsedMs }
+        )
+        legacyPrefs = SelfControlLockPrefs(
+            prefs = legacyRawPrefs,
+            qrLockEnabledProvider = { qrManager.isQrLockEnabled() },
+            elapsedRealtimeProvider = { elapsedMs },
+            defaultPhraseProvider = { "default phrase long enough for tests" },
+            trustedTimeProvider = { trustedTimeMs }
+        )
+    }
+
+    private fun createStore(): SelfControlLockStore = SelfControlLockStore(
+        prefs = storePrefs,
+        qrManagerProvider = { qrManager },
+        legacyPrefs = legacyPrefs,
+        legacyRawPrefsProvider = { legacyRawPrefs },
+        trustedTimeProvider = { trustedTimeMs },
+        isTrustedTimeProvider = { isTrusted },
+        elapsedRealtimeProvider = { elapsedMs }
+    )
+
+    @Test
+    fun legacyQrTextChallengeAndPinMigrateIdempotentlyWithoutLosingLock() = runBlocking {
+        qrManager.setQrLockEnabled(true)
+        qrManager.setEmergencyDelayEnabled(true, 48)
+        val storeQr = createStore()
+        storeQr.migrateFromLegacyIfNeeded()
+        assertTrue(SelfControlLockType.QR_CODE in storeQr.getActiveLocks())
+        assertEquals(48, storeQr.getEmergencyDelayHours())
+        storeQr.setLockEnabled(SelfControlLockType.QR_CODE, false)
+        storeQr.migrateFromLegacyIfNeeded()
+        assertFalse(SelfControlLockType.QR_CODE in storeQr.getActiveLocks())
+
+        storePrefs = GateTestSharedPreferences()
+        qrManager.setQrLockEnabled(false)
+        legacyPrefs.setLockMode(SelfControlLockMode.TEXT_CHALLENGE)
+        val storeText = createStore()
+        storeText.migrateFromLegacyIfNeeded()
+        assertTrue(SelfControlLockType.MOTIVATIONAL_PARAGRAPH in storeText.getActiveLocks())
+
+        storePrefs = GateTestSharedPreferences()
+        legacyPrefs.savePin("4829")
+        legacyPrefs.setLockMode(SelfControlLockMode.PIN)
+        val storePin = createStore()
+        storePin.migrateFromLegacyIfNeeded()
+        assertTrue(SelfControlLockType.RANDOM_SECRET_CODE in storePin.getActiveLocks())
+        assertTrue(storePin.isLegacyPinMode())
+        assertTrue(storePin.verifySecretCode("4829"))
+        assertFalse(storePin.verifySecretCode("0000"))
+    }
+
+    @Test
+    fun emergencyDelayHoursClampsTo12To720AndPreservesQrEnabledFlag() {
+        val store = createStore()
+        qrManager.setEmergencyDelayEnabled(false, 24)
+
+        store.setEmergencyDelayHours(2)
+        assertEquals(EmergencyDelayBounds.MIN_HOURS, store.getEmergencyDelayHours())
+        assertEquals(EmergencyDelayBounds.MIN_HOURS, qrManager.getEmergencyDelayHours())
+        assertFalse(qrManager.isEmergencyDelayEnabled())
+
+        store.setEmergencyDelayHours(9999)
+        assertEquals(EmergencyDelayBounds.MAX_HOURS, store.getEmergencyDelayHours())
+        assertEquals(EmergencyDelayBounds.MAX_HOURS, qrManager.getEmergencyDelayHours())
+
+        store.setEmergencyDelayHours(168)
+        assertEquals(168, store.getEmergencyDelayHours())
+        assertEquals(168, qrManager.getEmergencyDelayHours())
+    }
+
+    @Test
+    fun timeLockVaultAllowsExtendingForwardRejectsShorteningAndCannotDisableAtStoreLevel() {
+        val store = createStore()
+        val oneHour = 3_600_000L
+        val twoHours = 7_200_000L
+        val thirtyMins = 1_800_000L
+
+        assertTrue(store.activateOrExtendTimeLock(trustedTimeMs + oneHour, oneHour))
+        assertTrue(store.isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT))
+
+        // Direct store-level disable must be rejected while active
+        store.setLockEnabled(SelfControlLockType.TIME_LOCK_VAULT, false)
+        assertTrue(store.isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT))
+
+        assertFalse(store.activateOrExtendTimeLock(trustedTimeMs + thirtyMins, thirtyMins))
+        assertFalse(store.activateOrExtendTimeLock(trustedTimeMs + oneHour, oneHour))
+
+        assertTrue(store.activateOrExtendTimeLock(trustedTimeMs + twoHours, twoHours))
+        assertEquals(trustedTimeMs + twoHours, store.getTimeLockVaultConfig().unlockAtTrustedMs)
+
+        // Extending an online vault while offline must be rejected (no downgrade)
+        isTrusted = false
+        assertFalse(store.activateOrExtendTimeLock(0L, twoHours * 2))
+        assertFalse(store.getTimeLockVaultConfig().isOfflineMonotonic)
+
+        // Expires cleanly when trusted time advances past target
+        isTrusted = true
+        trustedTimeMs += twoHours
+        assertTrue(store.clearExpiredTimeLockIfElapsed())
+        assertFalse(store.isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT))
+    }
+
+    @Test
+    fun emergencyRecoveryRejectsNonEligibleLocksAndPreventsOfflineInstantBypass() = runBlocking {
+        val store = createStore()
+        assertFalse(store.requestEmergencyRecovery(SelfControlLockType.TIME_LOCK_VAULT))
+        assertFalse(store.requestEmergencyRecovery(SelfControlLockType.WILLPOWER_WINDOW))
+        assertFalse(store.requestEmergencyRecovery(SelfControlLockType.CHARGER))
+        assertFalse(store.requestEmergencyRecovery(SelfControlLockType.MOTIVATIONAL_PARAGRAPH))
+
+        store.saveSecretCode("Ab3#Cd5%Ef7@Gh9")
+        store.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
+        store.setEmergencyDelayHours(24)
+
+        // Simulate stale untrusted wall clock while offline
+        isTrusted = false
+        trustedTimeMs = 1_000L
+        assertTrue(store.requestEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE))
+
+        // NTP later syncs far in the future — must NOT instantly bypass the 24h recovery delay
+        isTrusted = true
+        trustedTimeMs = 999_999_999_999L
+        assertFalse(store.isEmergencyRecoveryElapsed(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertEquals(24L * 3_600_000L, store.getEmergencyRecoveryRemainingMs(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertFalse(store.completeEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertTrue(store.hasSecretCodeConfigured())
+    }
+
+    @Test
+    fun secretCodeAndNfcTagEmergencyRecoveryHonorSnapshottedDelayHours() = runBlocking {
+        val store = createStore()
+        store.setEmergencyDelayHours(48)
+
+        store.saveSecretCode("Ab3#Cd5%Ef7@Gh9")
+        store.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
+        assertTrue(store.verifySecretCode("Ab3#Cd5%Ef7@Gh9"))
+
+        store.saveNfcTagUid("04a1b2c3d4e5f6", "Elevator Card", enableLock = true)
+        assertTrue(store.isLockEnabled(SelfControlLockType.NFC_TAG))
+        assertTrue(store.verifyNfcTagUid("04A1B2C3D4E5F6"))
+        assertFalse(store.verifyNfcTagUid("ffffffffffffff"))
+
+        assertTrue(store.requestEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertTrue(store.requestEmergencyRecovery(SelfControlLockType.NFC_TAG))
+
+        // Lowering configured delay after initiation must NOT shorten the active request
+        store.setEmergencyDelayHours(12)
+        val expected48h = 48L * 3_600_000L
+        assertEquals(expected48h, store.getEmergencyRecoveryRemainingMs(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertEquals(expected48h, store.getEmergencyRecoveryRemainingMs(SelfControlLockType.NFC_TAG))
+
+        trustedTimeMs += expected48h
+        assertTrue(store.isEmergencyRecoveryElapsed(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertTrue(store.isEmergencyRecoveryElapsed(SelfControlLockType.NFC_TAG))
+
+        assertTrue(store.completeEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertFalse(store.isLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertFalse(store.hasSecretCodeConfigured())
+
+        assertTrue(store.completeEmergencyRecovery(SelfControlLockType.NFC_TAG))
+        assertFalse(store.isLockEnabled(SelfControlLockType.NFC_TAG))
+        assertFalse(store.hasNfcTagConfigured())
+    }
+
+    @Test
+    fun secretCodeEnforcesMonotonicExponentialCooldownAndIgnoresClockJump() = runBlocking {
+        val store = createStore()
+        store.saveSecretCode("Ab3#Cd5%Ef7@Gh9")
+        repeat(5) {
+            assertFalse(store.verifySecretCode("Wrong12345"))
+        }
+        assertEquals(60, store.getSecretCodeCooldownSeconds())
+
+        // Advancing wall clock must NOT bypass monotonic cooldown
+        trustedTimeMs += 300_000L
+        assertEquals(60, store.getSecretCodeCooldownSeconds())
+        assertFalse(store.verifySecretCode("Ab3#Cd5%Ef7@Gh9"))
+
+        // After 60s monotonic elapsed, second burst doubles cooldown to 120s
+        elapsedMs += 60_000L
+        assertEquals(0, store.getSecretCodeCooldownSeconds())
+        repeat(5) {
+            assertFalse(store.verifySecretCode("Wrong12345"))
+        }
+        assertEquals(120, store.getSecretCodeCooldownSeconds())
+    }
+
+    @Test
+    fun nfcRejectsAllZeroUidAndAppliesRateLimitCooldown() = runBlocking {
+        val store = createStore()
+        var threw = false
+        try {
+            store.saveNfcTagUid("00000000", "Invalid")
+        } catch (_: IllegalArgumentException) {
+            threw = true
+        }
+        assertTrue(threw)
+
+        store.saveNfcTagUid("04a1b2c3d4e5f6", "Desk Tag")
+        repeat(5) {
+            assertFalse(store.verifyNfcTagUid("04000000000001"))
+        }
+        assertEquals(30, store.getNfcTagCooldownSeconds())
+        assertFalse(store.verifyNfcTagUid("04a1b2c3d4e5f6"))
+
+        elapsedMs += 30_000L
+        assertTrue(store.verifyNfcTagUid("04a1b2c3d4e5f6"))
+    }
+
+    @Test
+    fun verifiedGrantIsSingleUseAndSectionScoped() {
+        val store = createStore()
+        store.grantVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK)
+        assertFalse(store.consumeVerifiedAccessWindow(SelfControlSection.APP_MANAGER))
+        assertTrue(store.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK))
+        assertFalse(store.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK))
+    }
+
+    @Test
+    fun offlineTimeLockCannotBeShortenedWhenWallClockAdvancesOrNtpSyncs() {
+        isTrusted = false
+        trustedTimeMs = 0L
+        val store = createStore()
+        val thirtyDaysMs = 30L * 24L * 3_600_000L
+        val sixHoursMs = 6L * 3_600_000L
+
+        assertTrue(store.activateOrExtendTimeLock(1_000_000L + thirtyDaysMs, thirtyDaysMs))
+        elapsedMs += 60_000L
+        isTrusted = true
+        trustedTimeMs = 9_999_999_999L
+
+        assertFalse(store.activateOrExtendTimeLock(trustedTimeMs + sixHoursMs, sixHoursMs))
+        assertEquals(thirtyDaysMs, store.getTimeLockVaultConfig().durationMs)
+    }
+
+    @Test
+    fun saveWillpowerWindowConfigRejectsZeroWidthAndFiltersInvalidDays() {
+        val store = createStore()
+        assertFalse(store.saveWillpowerWindowConfig(WillpowerWindowConfig(startMinuteOfDay = 540, endMinuteOfDay = 540)))
+        assertTrue(
+            store.saveWillpowerWindowConfig(
+                WillpowerWindowConfig(allowedDays = setOf(Calendar.MONDAY, 99, -1), startMinuteOfDay = 480, endMinuteOfDay = 540)
+            )
+        )
+        assertEquals(setOf(Calendar.MONDAY), store.getWillpowerWindowConfig().allowedDays)
+    }
+
+    @Test
+    fun clearAllLocksRemovesAllActiveLocksAndCredentials() = runBlocking {
+        val store = createStore()
+        store.saveSecretCode("Ab3#Cd5%Ef7@Gh9")
+        store.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
+        store.saveNfcTagUid("04a1b2c3d4e5f6", "Card", enableLock = true)
+        store.setLockEnabled(SelfControlLockType.QR_CODE, true)
+
+        store.clearAllLocks()
+        assertFalse(store.hasAnyActiveLock())
+        assertFalse(store.hasSecretCodeConfigured())
+        assertFalse(store.hasNfcTagConfigured())
+        assertFalse(qrManager.isQrLockEnabled())
+    }
+
+    @Test
+    fun legacyPinMigrationPreservesActivePinRecoveryAndCooldown() = runBlocking {
+        legacyPrefs.savePin("4829")
+        legacyPrefs.setLockMode(SelfControlLockMode.PIN)
+        repeat(5) {
+            assertFalse(legacyPrefs.verifyPin("0000"))
+        }
+        assertTrue(legacyPrefs.getRemainingCooldownSeconds() > 0)
+        assertTrue(legacyPrefs.requestPinRecovery())
+        val store = createStore()
+
+        store.migrateFromLegacyIfNeeded()
+        assertTrue(store.isEmergencyRecoveryRequested(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertTrue(store.getSecretCodeCooldownSeconds() > 0)
+    }
+}

@@ -45,7 +45,7 @@ class SelfControlQrManagerTest {
 
         val hash = manager.getSavedTokenHash()
         assertNotNull(hash)
-        assertEquals(64, hash!!.length)
+        assertEquals(64, hash?.length)
 
         // Verifying correct token succeeds
         assertTrue(manager.verifyToken(token))
@@ -328,20 +328,20 @@ class SelfControlQrManagerTest {
     }
 
     @Test
-    fun testEmergencyDelayHours_nonPositiveValues_clampedToAtLeastOne() {
+    fun testEmergencyDelayHours_nonPositiveValues_clampedToMinDelay() {
         val manager = SelfControlQrManager(
             fakePrefs,
             timeProvider = { currentTime },
             trustProvider = { true }
         )
         fakePrefs.edit().putInt(SelfControlQrManager.KEY_EMERGENCY_DELAY_HOURS, 0).apply()
-        assertEquals(1, manager.getEmergencyDelayHours())
+        assertEquals(SelfControlQrManager.MIN_EMERGENCY_DELAY_HOURS, manager.getEmergencyDelayHours())
 
         fakePrefs.edit().putInt(SelfControlQrManager.KEY_EMERGENCY_DELAY_HOURS, -5).apply()
-        assertEquals(1, manager.getEmergencyDelayHours())
+        assertEquals(SelfControlQrManager.MIN_EMERGENCY_DELAY_HOURS, manager.getEmergencyDelayHours())
 
         manager.setEmergencyDelayEnabled(true, 0)
-        assertEquals(1, manager.getEmergencyDelayHours())
+        assertEquals(SelfControlQrManager.MIN_EMERGENCY_DELAY_HOURS, manager.getEmergencyDelayHours())
     }
 
     @Test
@@ -352,14 +352,14 @@ class SelfControlQrManagerTest {
             timeProvider = { currentTime },
             trustProvider = { trusted }
         )
-        offlineCapableManager.setEmergencyDelayEnabled(true, 2)
+        offlineCapableManager.setEmergencyDelayEnabled(true, 12)
 
         assertTrue("Online emergency request must succeed", offlineCapableManager.requestEmergencyDelay())
         assertTrue(offlineCapableManager.isEmergencyDelayRequested())
 
-        // Device goes offline while 3 hours elapse (> 2h delay)
+        // Device goes offline while 13 hours elapse (> 12h delay)
         trusted = false
-        currentTime += 3 * 3600L * 1000L
+        currentTime += 13 * 3600L * 1000L
         assertFalse(
             "Emergency delay expiry must fail closed while trusted time is unavailable",
             offlineCapableManager.isEmergencyDelayActiveAndElapsed()

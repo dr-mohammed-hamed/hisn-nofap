@@ -1,0 +1,306 @@
+package com.drmohammed.antiporn.ui.control.gate.locks
+
+import android.content.DialogInterface
+import android.content.Intent
+import android.nfc.NfcAdapter
+import android.nfc.Tag
+import android.os.Bundle
+import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.Toast
+import androidx.core.os.bundleOf
+import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.databinding.BottomSheetNfcTagScanBinding
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
+import timber.log.Timber
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
+
+    private var _binding: BottomSheetNfcTagScanBinding? = null
+    private val binding get() = _binding ?: throw IllegalStateException("Binding accessed outside lifecycle")
+
+    private val lockStore: SelfControlLockStore by inject()
+    private var nfcAdapter: NfcAdapter? = null
+
+    @Volatile
+    private var completed = false
+    private val isTagProcessing = AtomicBoolean(false)
+    private val scanGeneration = AtomicInteger(0)
+
+    private val mode: String by lazy {
+        arguments?.getString(EXTRA_MODE) ?: MODE_VERIFY
+    }
+    private val requestKey: String by lazy {
+        arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
+    }
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = BottomSheetNfcTagScanBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        nfcAdapter = NfcAdapter.getDefaultAdapter(requireContext().applicationContext)
+
+        val isRegister = mode == MODE_REGISTER
+        binding.tilNfcLabel.isVisible = isRegister
+        binding.tvNfcTitle.setText(
+            if (isRegister) R.string.gate_nfc_register_title else R.string.gate_nfc_scan_title
+        )
+        binding.tvNfcSubtitle.setText(
+            if (isRegister) R.string.gate_nfc_register_subtitle else R.string.gate_nfc_scan_subtitle
+        )
+        binding.etNfcLabel.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                binding.etNfcLabel.clearFocus()
+                true
+            } else {
+                false
+            }
+        }
+        binding.btnOpenNfcSettings.setOnClickListener {
+            runCatching { startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }
+                .onFailure { Timber.tag(TAG).e(it, "Failed to open NFC settings") }
+        }
+
+        if (!isRegister) {
+            binding.layoutNfcEmergency.isVisible = true
+            refreshEmergencyUi()
+            binding.btnNfcEmergency.setOnClickListener { handleEmergencyClick() }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val adapter = nfcAdapter
+        val activity = activity ?: return
+        if (adapter == null || !adapter.isEnabled) {
+            binding.btnOpenNfcSettings.isVisible = true
+            binding.tvNfcStatus.setText(R.string.gate_nfc_disabled_message)
+            return
+        }
+        binding.btnOpenNfcSettings.isVisible = false
+        binding.tvNfcStatus.setText(R.string.gate_nfc_waiting_tag)
+
+        runCatching {
+            adapter.enableReaderMode(
+                activity,
+                { tag -> handleTagDiscovered(tag) },
+                NfcAdapter.FLAG_READER_NFC_A or
+                    NfcAdapter.FLAG_READER_NFC_B or
+                    NfcAdapter.FLAG_READER_NFC_F or
+                    NfcAdapter.FLAG_READER_NFC_V or
+                    NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS,
+                null
+            )
+        }.onFailure { e ->
+            Timber.tag(TAG).e(e, "Failed to enable NFC reader mode")
+            binding.tvNfcStatus.setText(R.string.gate_nfc_disabled_message)
+        }
+    }
+
+    override fun onPause() {
+        activity?.let { act ->
+            runCatching { nfcAdapter?.disableReaderMode(act) }
+                .onFailure { Timber.tag(TAG).w(it, "Failed to disable NFC reader mode") }
+        }
+        super.onPause()
+    }
+
+    override fun onDestroyView() {
+        scanGeneration.incrementAndGet()
+        isTagProcessing.set(false)
+        _binding = null
+        super.onDestroyView()
+    }
+
+    override fun onCancel(dialog: DialogInterface) {
+        super.onCancel(dialog)
+        if (!completed && isAdded) {
+            parentFragmentManager.setFragmentResult(
+                requestKey,
+                bundleOf(RESULT_KEY_CANCELLED to true)
+            )
+        }
+    }
+
+    private fun handleTagDiscovered(tag: Tag) {
+        val uidBytes = tag.id ?: return
+        val uidHex = NfcHardwareHelper.bytesToHex(uidBytes)
+        if (uidHex.isEmpty() || completed || !isTagProcessing.compareAndSet(false, true)) return
+        val gen = scanGeneration.get()
+        val viewOwner = runCatching { viewLifecycleOwner }.getOrNull() ?: run {
+            isTagProcessing.set(false)
+            return
+        }
+
+        viewOwner.lifecycleScope.launch(Dispatchers.Main) {
+            var shouldDelayRelease = false
+            try {
+                if (!isAdded || _binding == null || completed || scanGeneration.get() != gen) return@launch
+                if (!NfcHardwareHelper.isValidUidHex(uidHex)) {
+                    binding.tvNfcStatus.setText(R.string.gate_nfc_invalid_tag)
+                    shouldDelayRelease = true
+                    return@launch
+                }
+                if (mode == MODE_REGISTER) {
+                    if (NfcHardwareHelper.isRandomFourByteUid(uidBytes)) {
+                        binding.tvNfcStatus.setText(R.string.gate_nfc_random_uid_warning)
+                        shouldDelayRelease = true
+                        return@launch
+                    }
+                    val label = binding.etNfcLabel.text?.toString()?.trim().orEmpty()
+                        .ifEmpty { getString(R.string.gate_nfc_default_label) }
+                    lockStore.saveNfcTagUid(uidHex, label, enableLock = true)
+                    if (!isAdded || _binding == null || completed || scanGeneration.get() != gen) return@launch
+                    binding.root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    completed = true
+                    parentFragmentManager.setFragmentResult(
+                        requestKey,
+                        bundleOf(RESULT_KEY_REGISTERED to true)
+                    )
+                    dismissAllowingStateLoss()
+                } else {
+                    val cooldown = lockStore.getNfcTagCooldownSeconds()
+                    if (cooldown > 0) {
+                        binding.tvNfcStatus.text = getString(R.string.gate_secret_cooldown_active, cooldown)
+                        shouldDelayRelease = true
+                        return@launch
+                    }
+                    val matched = lockStore.verifyNfcTagUid(uidHex)
+                    if (!isAdded || _binding == null || completed || scanGeneration.get() != gen) return@launch
+                    if (matched) {
+                        binding.root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                        completed = true
+                        parentFragmentManager.setFragmentResult(
+                            requestKey,
+                            bundleOf(RESULT_KEY_VERIFIED to true)
+                        )
+                        dismissAllowingStateLoss()
+                    } else {
+                        val afterCooldown = lockStore.getNfcTagCooldownSeconds()
+                        binding.tvNfcStatus.text = if (afterCooldown > 0) {
+                            getString(R.string.gate_secret_cooldown_active, afterCooldown)
+                        } else {
+                            getString(R.string.gate_nfc_wrong_tag)
+                        }
+                        shouldDelayRelease = true
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "NFC tag processing failed")
+                if (isAdded && _binding != null) {
+                    binding.tvNfcStatus.setText(R.string.gate_nfc_processing_failed)
+                }
+                shouldDelayRelease = true
+            } finally {
+                if (shouldDelayRelease && isAdded && scanGeneration.get() == gen) {
+                    delay(WRONG_TAG_BACKOFF_MS)
+                }
+                if (scanGeneration.get() == gen) {
+                    isTagProcessing.set(false)
+                }
+            }
+        }
+    }
+
+    private fun handleEmergencyClick() {
+        if (!isAdded || _binding == null || completed) return
+        val type = SelfControlLockType.NFC_TAG
+        if (lockStore.isEmergencyRecoveryElapsed(type)) {
+            if (!lockStore.completeEmergencyRecovery(type)) return
+            completed = true
+            binding.btnNfcEmergency.isEnabled = false
+            parentFragmentManager.setFragmentResult(
+                requestKey,
+                bundleOf(
+                    RESULT_KEY_VERIFIED to true,
+                    RESULT_KEY_EMERGENCY_BYPASS to true
+                )
+            )
+            dismissAllowingStateLoss()
+        } else if (!lockStore.isEmergencyRecoveryRequested(type)) {
+            val started = lockStore.requestEmergencyRecovery(type)
+            refreshEmergencyUi()
+            val ctx = context ?: return
+            val msg = if (started) {
+                getString(R.string.gate_emergency_started_hours, lockStore.getEmergencyDelayHours())
+            } else {
+                getString(R.string.gate_emergency_unavailable)
+            }
+            Toast.makeText(ctx.applicationContext, msg, Toast.LENGTH_LONG).show()
+        } else {
+            refreshEmergencyUi()
+        }
+    }
+
+    private fun refreshEmergencyUi() {
+        val b = _binding ?: return
+        val type = SelfControlLockType.NFC_TAG
+        if (!lockStore.isEmergencyRecoveryRequested(type)) {
+            b.tvNfcEmergencyStatus.isVisible = false
+            b.btnNfcEmergency.setText(R.string.gate_nfc_lost_emergency)
+            return
+        }
+        val remainingMs = lockStore.getEmergencyRecoveryRemainingMs(type)
+        b.tvNfcEmergencyStatus.isVisible = true
+        if (remainingMs <= 0L) {
+            b.tvNfcEmergencyStatus.setText(R.string.gate_emergency_ready_message)
+            b.btnNfcEmergency.setText(R.string.gate_emergency_complete_now)
+        } else {
+            val hours = TimeUnit.MILLISECONDS.toHours(remainingMs)
+            val mins = TimeUnit.MILLISECONDS.toMinutes(remainingMs) % 60
+            b.tvNfcEmergencyStatus.text = getString(R.string.gate_emergency_countdown_status, hours, mins)
+            b.btnNfcEmergency.setText(R.string.gate_nfc_lost_emergency)
+        }
+    }
+
+    companion object {
+        const val TAG = "NfcTagScanBottomSheet"
+        const val EXTRA_MODE = "mode"
+        const val EXTRA_REQUEST_KEY = "request_key"
+        const val DEFAULT_REQUEST_KEY = "nfc_tag_scan_result"
+        const val MODE_REGISTER = "register"
+        const val MODE_VERIFY = "verify"
+        const val RESULT_KEY_REGISTERED = "registered"
+        const val RESULT_KEY_VERIFIED = "verified"
+        const val RESULT_KEY_EMERGENCY_BYPASS = "emergency_bypass"
+        const val RESULT_KEY_CANCELLED = "cancelled"
+        private const val WRONG_TAG_BACKOFF_MS = 1_500L
+
+        fun newInstance(
+            mode: String = MODE_VERIFY,
+            requestKey: String = DEFAULT_REQUEST_KEY
+        ): NfcTagScanBottomSheet {
+            return NfcTagScanBottomSheet().apply {
+                arguments = bundleOf(
+                    EXTRA_MODE to mode,
+                    EXTRA_REQUEST_KEY to requestKey
+                )
+            }
+        }
+    }
+}

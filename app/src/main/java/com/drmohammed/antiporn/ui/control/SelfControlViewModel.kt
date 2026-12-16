@@ -34,7 +34,10 @@ class SelfControlViewModel(
     private val approvalRepository: ApprovalRepository = ApprovalRepository.getInstance(application),
     private val lockPrefs: com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs =
         org.koin.core.context.GlobalContext.getOrNull()?.get()
-            ?: com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs(application)
+            ?: com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs(application),
+    private val lockStore: com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore =
+        org.koin.core.context.GlobalContext.getOrNull()?.get()
+            ?: com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore(application, lockPrefs)
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(
@@ -46,7 +49,12 @@ class SelfControlViewModel(
     val uiState: StateFlow<SelfControlUiState> = _uiState.asStateFlow()
 
     init {
-        SelfControlAccessGateRegistry.setActiveGate(lockPrefs.resolveActiveGate())
+        SelfControlAccessGateRegistry.setActiveGate(
+            com.drmohammed.antiporn.ui.control.gate.engine.CompositeSelfControlAccessGate(lockStore)
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            lockStore.migrateFromLegacyIfNeeded()
+        }
         checkGateAndRefresh()
         observePolicyFlow()
         observeActiveFortressFlow()
@@ -208,6 +216,12 @@ class SelfControlViewModel(
     fun unlockActiveFortressDirect(onResult: (Boolean) -> Unit) {
         executeModeUnlock(isFortress = true, onResult = onResult) { app ->
             FortressSessionController.unlockActiveFortressDirectWhenAllowed(app)
+        }
+    }
+
+    fun unlockActiveFortressViaVerifiedGate(onResult: (Boolean) -> Unit) {
+        executeModeUnlock(isFortress = true, onResult = onResult) { app ->
+            FortressSessionController.unlockActiveFortressViaVerifiedGate(app)
         }
     }
 

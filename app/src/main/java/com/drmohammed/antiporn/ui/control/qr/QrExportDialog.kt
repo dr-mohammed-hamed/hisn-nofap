@@ -68,10 +68,19 @@ class QrExportDialog : BottomSheetDialogFragment() {
             val appCtx = context?.applicationContext ?: return@launch
             val bitmap = withContext(Dispatchers.Default) {
                 val qrManager = SelfControlQrManager.getInstance(appCtx)
-                val token = qrManager.getSavedToken() ?: qrManager.generateAndSaveNewToken()
+                val existing = qrManager.getSavedToken()
+                if (existing == null && qrManager.hasToken()) {
+                    return@withContext null
+                }
+                val token = existing ?: qrManager.generateAndSaveNewToken()
                 qrManager.generateQrBitmap(token, 512)
             }
             if (!isAdded || _binding == null) return@launch
+            if (bitmap == null) {
+                Toast.makeText(appCtx, R.string.qr_token_decrypt_failed, Toast.LENGTH_LONG).show()
+                dismissAllowingStateLoss()
+                return@launch
+            }
             resolvedBitmap = bitmap
             binding.ivExportQrCode.setImageBitmap(bitmap)
             binding.btnShareQr.isEnabled = true
@@ -98,8 +107,13 @@ class QrExportDialog : BottomSheetDialogFragment() {
         binding.btnProceedTestScan.setOnClickListener {
             val ctx = context?.applicationContext ?: return@setOnClickListener
             binding.btnProceedTestScan.isEnabled = false
-            val qrManager = SelfControlQrManager.getInstance(ctx)
-            qrManager.setQrLockEnabled(true)
+            val lockStore = org.koin.core.context.GlobalContext.getOrNull()
+                ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+            if (lockStore != null) {
+                lockStore.setLockEnabled(com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE, true)
+            } else {
+                SelfControlQrManager.getInstance(ctx).setQrLockEnabled(true)
+            }
             Toast.makeText(ctx, R.string.qr_wizard_test_success_toast, Toast.LENGTH_LONG).show()
             parentFragmentManager.setFragmentResult(
                 REQUEST_KEY_SETUP_COMPLETED,
@@ -257,6 +271,7 @@ class QrExportDialog : BottomSheetDialogFragment() {
 
     override fun onDismiss(dialog: DialogInterface) {
         super.onDismiss(dialog)
+        if (!isAdded) return
         if (activity?.isChangingConfigurations == true) return
         val ctx = context?.applicationContext
         if (ctx != null) {

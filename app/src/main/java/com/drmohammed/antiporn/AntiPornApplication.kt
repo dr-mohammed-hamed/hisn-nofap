@@ -16,10 +16,10 @@ import com.drmohammed.antiporn.di.appModule
 import com.drmohammed.antiporn.telemetry.GlobalCrashHandler
 import com.drmohammed.antiporn.telemetry.PerformanceBlackBoxMonitor
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
-import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
 import org.koin.androidx.workmanager.factory.KoinWorkerFactory
@@ -92,8 +92,13 @@ class AntiPornApplication : Application(), Configuration.Provider {
             ForegroundAppEventBus.getInstance(this)
                 .registerListener(AppTimerSystemActions.foregroundListener)
 
-            GlobalContext.getOrNull()?.getOrNull<SelfControlLockPrefs>()?.let { lockPrefs ->
-                SelfControlAccessGateRegistry.setActiveGate(lockPrefs.resolveActiveGate())
+            GlobalContext.getOrNull()?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()?.let { lockStore ->
+                SelfControlAccessGateRegistry.setActiveGate(
+                    com.drmohammed.antiporn.ui.control.gate.engine.CompositeSelfControlAccessGate(lockStore)
+                )
+                applicationScope.launch {
+                    lockStore.migrateFromLegacyIfNeeded()
+                }
             }
         } finally {
             if (oldThreadPolicy != null) {

@@ -224,12 +224,6 @@ class SelfControlLockPrefs @VisibleForTesting internal constructor(
         SelfControlAccessGateRegistry.setActiveGate(OpenAccessGate)
     }
 
-    fun resolveActiveGate(): SelfControlAccessGate = when (getLockMode()) {
-        SelfControlLockMode.NONE, SelfControlLockMode.QR -> OpenAccessGate
-        SelfControlLockMode.PIN -> PinAccessGate(this)
-        SelfControlLockMode.TEXT_CHALLENGE -> TextChallengeAccessGate(this)
-    }
-
     companion object {
         const val PREFS_NAME = "hisn_self_control_lock_prefs"
         const val KEY_LOCK_MODE = "lock_mode"

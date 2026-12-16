@@ -22,7 +22,6 @@ import com.drmohammed.antiporn.ui.accountability.GuardianControlActivity
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
-import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import com.drmohammed.antiporn.ui.control.web.LocalDnsFallbackConsentActivity
 import com.drmohammed.antiporn.ui.notification.AnnouncementBottomSheetDialogFragment
 import com.drmohammed.antiporn.ui.notification.NotificationCenterActivity
@@ -73,9 +72,15 @@ object NotificationActionRouter {
             }
 
             NotificationActionType.OPEN_APP_MANAGER -> {
+                val v2Locked = org.koin.core.context.GlobalContext.getOrNull()
+                    ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+                    ?.let { store ->
+                        store.clearExpiredTimeLockIfElapsed()
+                        store.hasAnyActiveLock()
+                    } ?: true
                 val canOpenDirect = SelfControlAccessGateRegistry.isSectionPermitted(context, SelfControlSection.APP_MANAGER) &&
                     SelfControlAccessGateRegistry.getActiveGate().canAccess(context) &&
-                    !SelfControlQrManager.getInstance(context).isQrLockEnabled()
+                    !v2Locked
                 val intent = if (canOpenDirect) {
                     Intent(context, RemoteAppManagerActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP

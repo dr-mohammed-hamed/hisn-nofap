@@ -4,14 +4,15 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.util.Log
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import timber.log.Timber
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.EnumMap
+import java.util.Locale
 
 /**
  * Manager handling QR-Code lock settings, cryptographically secure token generation,
@@ -23,16 +24,16 @@ class SelfControlQrManager internal constructor(
     private val timeProvider: () -> Long = {
         try {
             TrustedTimeProvider.currentTimeMillis()
-        } catch (e: Throwable) {
-            Log.e(TAG, "TrustedTimeProvider unavailable", e)
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "TrustedTimeProvider unavailable")
             0L
         }
     },
     private val trustProvider: () -> Boolean = {
         try {
             TrustedTimeProvider.isTrusted()
-        } catch (e: Throwable) {
-            Log.e(TAG, "TrustedTimeProvider trust status check failed", e)
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "TrustedTimeProvider trust status check failed")
             false
         }
     },
@@ -48,8 +49,8 @@ class SelfControlQrManager internal constructor(
         {
             try {
                 TrustedTimeProvider.currentTimeMillis(context.applicationContext ?: context)
-            } catch (e: Throwable) {
-                Log.e(TAG, "TrustedTimeProvider unavailable", e)
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "TrustedTimeProvider unavailable")
                 0L
             }
         },
@@ -58,8 +59,8 @@ class SelfControlQrManager internal constructor(
                 val appContext = context.applicationContext ?: context
                 TrustedTimeProvider.initialize(appContext)
                 TrustedTimeProvider.isTrusted()
-            } catch (e: Throwable) {
-                Log.e(TAG, "TrustedTimeProvider trust status check failed", e)
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "TrustedTimeProvider trust status check failed")
                 false
             }
         },
@@ -82,6 +83,8 @@ class SelfControlQrManager internal constructor(
         const val KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC = "emergency_delay_is_offline_monotonic"
 
         const val DEFAULT_EMERGENCY_DELAY_HOURS = 24
+        const val MIN_EMERGENCY_DELAY_HOURS = 12
+        const val MAX_EMERGENCY_DELAY_HOURS = 720
 
         @Volatile
         private var instance: SelfControlQrManager? = null
@@ -93,19 +96,23 @@ class SelfControlQrManager internal constructor(
         }
     }
 
+    private val stateLock = Any()
+
     fun isQrLockEnabled(): Boolean = prefs.getBoolean(KEY_QR_LOCK_ENABLED, false)
 
     fun setQrLockEnabled(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_QR_LOCK_ENABLED, enabled).apply()
+        synchronized(stateLock) {
+            prefs.edit().putBoolean(KEY_QR_LOCK_ENABLED, enabled).apply()
+        }
     }
 
     /**
      * Retrieves the decrypted token when encrypted via KeyStore (migrating legacy plaintext if needed).
      */
-    fun getSavedToken(): String? {
-        val raw = prefs.getString(KEY_SAVED_TOKEN, null) ?: return null
+    fun getSavedToken(): String? = synchronized(stateLock) {
+        val raw = prefs.getString(KEY_SAVED_TOKEN, null) ?: return@synchronized null
         if (raw.startsWith(SelfControlQrCrypto.ENCRYPTED_TOKEN_PREFIX)) {
-            return decryptToken(raw)
+            return@synchronized decryptToken(raw)
         }
         val encrypted = encryptToken(raw)
         val tokenHash = prefs.getString(KEY_SAVED_TOKEN_HASH, null)
@@ -117,17 +124,17 @@ class SelfControlQrManager internal constructor(
                 .putString(KEY_SAVED_TOKEN_HASH, tokenHash)
                 .apply()
         }
-        return raw
+        raw
     }
 
     fun getSavedTokenHash(): String? = prefs.getString(KEY_SAVED_TOKEN_HASH, null)
 
     fun hasToken(): Boolean = !getSavedTokenHash().isNullOrBlank() || !getSavedToken().isNullOrBlank()
 
-    fun generateAndSaveNewToken(): String {
+    fun generateAndSaveNewToken(): String = synchronized(stateLock) {
         val randomBytes = ByteArray(32)
         SecureRandom().nextBytes(randomBytes)
-        val token = randomBytes.joinToString("") { "%02x".format(it) }
+        val token = randomBytes.joinToString("") { String.format(Locale.ROOT, "%02x", it) }
         val tokenHash = computeSha256(token)
 
         val encryptedToken = encryptToken(token)
@@ -137,24 +144,24 @@ class SelfControlQrManager internal constructor(
         } else {
             editor.remove(KEY_SAVED_TOKEN)
         }
-        editor.apply()
+        editor.commit()
 
-        return token
+        token
     }
 
     /**
      * Verifies whether [scannedContent] matches the active lock token
      * using constant-time comparison to prevent timing attacks.
      */
-    fun verifyToken(scannedContent: String): Boolean {
+    fun verifyToken(scannedContent: String): Boolean = synchronized(stateLock) {
         val trimmed = scannedContent.trim()
-        if (trimmed.isEmpty()) return false
+        if (trimmed.isEmpty()) return@synchronized false
 
         val storedHash = getSavedTokenHash()
         val storedToken = getSavedToken()
 
         if (storedHash.isNullOrEmpty() && storedToken.isNullOrEmpty()) {
-            return false
+            return@synchronized false
         }
 
         val inputHash = computeSha256(trimmed)
@@ -173,7 +180,7 @@ class SelfControlQrManager internal constructor(
             )
         } ?: false
 
-        return hashMatches || tokenMatches
+        hashMatches || tokenMatches
     }
 
     /**
@@ -200,9 +207,10 @@ class SelfControlQrManager internal constructor(
      * Configures the emergency delay feature and duration in hours.
      */
     fun setEmergencyDelayEnabled(enabled: Boolean, delayHours: Int = DEFAULT_EMERGENCY_DELAY_HOURS) {
+        val boundedHours = delayHours.coerceIn(MIN_EMERGENCY_DELAY_HOURS, MAX_EMERGENCY_DELAY_HOURS)
         prefs.edit()
             .putBoolean(KEY_EMERGENCY_DELAY_ENABLED, enabled)
-            .putInt(KEY_EMERGENCY_DELAY_HOURS, delayHours.coerceAtLeast(1))
+            .putInt(KEY_EMERGENCY_DELAY_HOURS, boundedHours)
             .apply()
     }
 
@@ -210,13 +218,15 @@ class SelfControlQrManager internal constructor(
      * Returns configured delay duration in hours.
      */
     fun getEmergencyDelayHours(): Int {
-        return prefs.getInt(KEY_EMERGENCY_DELAY_HOURS, DEFAULT_EMERGENCY_DELAY_HOURS).coerceAtLeast(1)
+        return prefs.getInt(KEY_EMERGENCY_DELAY_HOURS, DEFAULT_EMERGENCY_DELAY_HOURS)
+            .coerceIn(MIN_EMERGENCY_DELAY_HOURS, MAX_EMERGENCY_DELAY_HOURS)
     }
 
     /**
      * Initiates an emergency unlock request by recording current trusted timestamp or monotonic fallback.
      */
-    fun requestEmergencyDelay(): Boolean {
+    fun requestEmergencyDelay(): Boolean = synchronized(stateLock) {
+        if (isEmergencyDelayRequested()) return@synchronized false
         val editor = prefs.edit()
         val elapsedRt = getMonotonicElapsedRealtimeOrNull()
 
@@ -229,28 +239,28 @@ class SelfControlQrManager internal constructor(
                 }
                 editor.putBoolean(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, false)
                 editor.apply()
-                return true
+                return@synchronized true
             }
         }
 
         // Offline / Curfew Fallback: Record monotonic elapsedRealtime
         if (elapsedRt != null && elapsedRt > 0L) {
-            val fallbackWallTime = System.currentTimeMillis()
+            val fallbackWallTime = System.currentTimeMillis().takeIf { it > 0L } ?: 1L
             editor.putLong(KEY_EMERGENCY_DELAY_REQUESTED_AT, fallbackWallTime)
             editor.putLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, elapsedRt)
             editor.putBoolean(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, true)
             editor.apply()
-            return true
+            return@synchronized true
         }
 
         safeLogWarn("Rejecting emergency delay request: both trusted time and monotonic clock unavailable")
-        return false
+        false
     }
 
     /**
      * Cancels any pending emergency unlock request.
      */
-    fun cancelEmergencyDelay() {
+    fun cancelEmergencyDelay() = synchronized(stateLock) {
         prefs.edit()
             .remove(KEY_EMERGENCY_DELAY_REQUESTED_AT)
             .remove(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT)
@@ -261,7 +271,7 @@ class SelfControlQrManager internal constructor(
     /**
      * Completes emergency unlock: disables QR lock, removes token and resets emergency state.
      */
-    fun completeEmergencyUnlock() {
+    fun completeEmergencyUnlock() = synchronized(stateLock) {
         prefs.edit()
             .putBoolean(KEY_QR_LOCK_ENABLED, false)
             .remove(KEY_EMERGENCY_DELAY_REQUESTED_AT)
@@ -269,7 +279,7 @@ class SelfControlQrManager internal constructor(
             .remove(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC)
             .remove(KEY_SAVED_TOKEN)
             .remove(KEY_SAVED_TOKEN_HASH)
-            .apply()
+            .commit()
     }
 
     /**
@@ -350,7 +360,7 @@ class SelfControlQrManager internal constructor(
     private fun getMonotonicElapsedRealtimeOrNull(): Long? {
         return try {
             monotonicTimeProvider().takeIf { it >= 0L }
-        } catch (e: Throwable) {
+        } catch (e: Exception) {
             safeLogError("Injected monotonicTimeProvider failed", e)
             null
         }
@@ -359,31 +369,23 @@ class SelfControlQrManager internal constructor(
     private fun getCurrentTimeMsOrNull(): Long? {
         return try {
             timeProvider().takeIf { it > 0L }
-        } catch (e: Throwable) {
+        } catch (e: Exception) {
             safeLogError("Injected timeProvider failed", e)
             null
         }
     }
 
     private fun safeLogWarn(message: String) {
-        try {
-            Log.w(TAG, message)
-        } catch (e: RuntimeException) {
-            if (e.message?.contains("not mocked") != true) throw e
-        }
+        Timber.tag(TAG).w("%s", message)
     }
 
     private fun safeLogError(message: String, throwable: Throwable) {
-        try {
-            Log.e(TAG, message, throwable)
-        } catch (e: RuntimeException) {
-            if (e.message?.contains("not mocked") != true) throw e
-        }
+        Timber.tag(TAG).e(throwable, "%s", message)
     }
 
     private fun computeSha256(input: String): String {
         val md = MessageDigest.getInstance("SHA-256")
         val digest = md.digest(input.toByteArray(Charsets.UTF_8))
-        return digest.joinToString("") { "%02x".format(it) }
+        return digest.joinToString("") { String.format(Locale.ROOT, "%02x", it) }
     }
 }

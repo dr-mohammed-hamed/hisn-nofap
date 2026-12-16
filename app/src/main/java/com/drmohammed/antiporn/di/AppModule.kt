@@ -132,6 +132,19 @@ val appModule = module {
     single { com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore(androidContext()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaDailyOpenStatsStore(androidContext()) }
     single { com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs(androidContext()) }
+    single { com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore(androidContext(), get()) }
+    single<com.drmohammed.antiporn.ui.control.gate.engine.ChargerStatusProvider> {
+        com.drmohammed.antiporn.ui.control.gate.engine.AndroidChargerStatusProvider(androidContext())
+    }
+    single {
+        com.drmohammed.antiporn.ui.control.gate.engine.CompositeLockEvaluator(androidContext(), get(), get())
+    }
+    single {
+        com.drmohammed.antiporn.ui.control.gate.locks.MotivationalParagraphRepository(androidContext())
+    }
+    single {
+        com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard(get(), get())
+    }
     single {
         com.drmohammed.antiporn.analytics.engine.DeviceUnlockTracker(
             context = androidContext(),
@@ -145,7 +158,8 @@ val appModule = module {
     // ViewModels
     viewModel { MainViewModel() }
     viewModel { HomeViewModel(androidApplication(), get(), get()) }
-    viewModel { SelfControlViewModel(androidApplication(), get(), get(), get()) }
+    viewModel { SelfControlViewModel(androidApplication(), get(), get(), get(), get()) }
+    viewModel { com.drmohammed.antiporn.ui.control.gate.ui.SelfControlLockSettingsViewModel(get(), get()) }
     viewModel { WebFilterViewModel(androidApplication(), get(), get()) }
     viewModel { DnsPickerValidationViewModel() }
     viewModel { AccountabilityViewModel(androidApplication(), get(), get(), get(), get(), get()) }

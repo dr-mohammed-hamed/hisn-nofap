@@ -242,13 +242,22 @@ object FortressSessionController {
         migrateLegacyNapSessionIfNeeded(appContext)
         val session = getActiveSessionLocked(appContext) ?: return false
 
+        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
+            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+        val hasActiveV2Lock = lockStore?.let {
+            it.clearExpiredTimeLockIfElapsed()
+            it.hasAnyActiveLock()
+        } == true
+
         if (session.isEmergency || session.fortressId == FortressProfile.EMERGENCY_FORTRESS_ID) {
+            lockStore?.revokeVerifiedAccessWindow()
             return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_EMERGENCY", "Emergency fortress cannot be unlocked directly")
         }
-        if (SelfControlQrManager.getInstance(appContext).isQrLockEnabled()) {
-            return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_QR_REQUIRED", "QR lock is enabled")
+        val hasVerifiedGrant = lockStore?.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK) == true
+        if ((SelfControlQrManager.getInstance(appContext).isQrLockEnabled() || hasActiveV2Lock) && !hasVerifiedGrant) {
+            return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_QR_REQUIRED", "Self-control lock is enabled")
         }
-        if (!SelfControlAccessGateRegistry.getActiveGate().canAccess(appContext)) {
+        if (!hasVerifiedGrant && !SelfControlAccessGateRegistry.getActiveGate().canAccess(appContext)) {
             return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_GATE_LOCKED", "Active access gate is locked")
         }
         if (!SelfControlAccessGateRegistry.isSectionPermitted(appContext, SelfControlSection.FORTRESS_UNLOCK)) {
@@ -257,6 +266,28 @@ object FortressSessionController {
 
         clearSessionLocked(appContext)
         BlackBoxRecorder.recordGate(appContext, "FORTRESS_UNLOCKED_DIRECT", isSuccess = true, details = "id=${session.fortressId}")
+        return true
+    }
+
+    /**
+     * Unlocks any active Fortress (including Emergency Fortress) after [SelfControlGuard] has
+     * verified the user's active lock combination (e.g. ANY_ONE non-QR lock while QR is enabled).
+     */
+    @Synchronized
+    fun unlockActiveFortressViaVerifiedGate(context: Context): Boolean {
+        val appContext = context.applicationContext ?: context
+        migrateLegacyNapSessionIfNeeded(appContext)
+        val session = getActiveSessionLocked(appContext) ?: return false
+        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
+            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+        if (lockStore?.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK) != true) {
+            return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_GATE_LOCKED", "No verified gate session")
+        }
+        if (!SelfControlAccessGateRegistry.isSectionPermitted(appContext, SelfControlSection.FORTRESS_UNLOCK)) {
+            return rejectUnlock(appContext, "FORTRESS_UNLOCK_DENIED_BY_GUARDIAN", "FORTRESS_UNLOCK not permitted by supervision policy")
+        }
+        clearSessionLocked(appContext)
+        BlackBoxRecorder.recordGate(appContext, "FORTRESS_UNLOCKED_VERIFIED_GATE", isSuccess = true, details = "id=${session.fortressId}")
         return true
     }
 
@@ -276,6 +307,20 @@ object FortressSessionController {
 
         if (!SelfControlAccessGateRegistry.isSectionPermitted(appContext, SelfControlSection.FORTRESS_UNLOCK)) {
             return rejectUnlock(appContext, "FORTRESS_QR_UNLOCK_DENIED_BY_GUARDIAN", "FORTRESS_UNLOCK not permitted by supervision policy")
+        }
+
+        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
+            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+        if (lockStore != null) {
+            lockStore.clearExpiredTimeLockIfElapsed()
+            val active = lockStore.getActiveLocks()
+            val hasOtherAllRequired = lockStore.getCombinationMode() ==
+                com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode.ALL_REQUIRED &&
+                active.any { it != com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE }
+            if (hasOtherAllRequired && !lockStore.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK)) {
+                return rejectUnlock(appContext, "FORTRESS_QR_UNLOCK_REJECTED_COMPANION_LOCK", "Companion ALL_REQUIRED lock not verified")
+            }
+            lockStore.revokeVerifiedAccessWindow()
         }
 
         val qrManager = SelfControlQrManager.getInstance(appContext)

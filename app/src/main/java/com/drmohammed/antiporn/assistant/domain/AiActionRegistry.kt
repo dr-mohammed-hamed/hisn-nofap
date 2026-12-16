@@ -14,7 +14,6 @@ import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.other.OtherSettingsActivity
-import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import com.drmohammed.antiporn.ui.control.web.WebFilterSettingsActivity
 import com.drmohammed.antiporn.ui.guide.AppGuideActivity
 import com.drmohammed.antiporn.waqfa.ui.settings.WaqfaSettingsActivity
@@ -132,10 +131,17 @@ object AiActionRegistry {
         }
     }
 
-    private fun canOpenSelfControlSection(context: Context, section: SelfControlSection): Boolean =
-        SelfControlAccessGateRegistry.isSectionPermitted(context, section) &&
+    private fun canOpenSelfControlSection(context: Context, section: SelfControlSection): Boolean {
+        val v2Locked = org.koin.core.context.GlobalContext.getOrNull()
+            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+            ?.let { store ->
+                store.clearExpiredTimeLockIfElapsed()
+                store.hasAnyActiveLock()
+            } ?: true
+        return SelfControlAccessGateRegistry.isSectionPermitted(context, section) &&
             SelfControlAccessGateRegistry.getActiveGate().canAccess(context) &&
-            !SelfControlQrManager.getInstance(context).isQrLockEnabled()
+            !v2Locked
+    }
 
     private fun selfControlTabIntent(context: Context): Intent =
         Intent(context, MainActivity::class.java).apply {
