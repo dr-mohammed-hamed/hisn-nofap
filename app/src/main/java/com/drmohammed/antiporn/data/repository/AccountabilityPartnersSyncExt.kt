@@ -103,6 +103,9 @@ internal suspend fun AccountabilityRepository.syncPartnersFromCloudInternal(): R
             val cloudPartnersSnapshot = partnersColl.limit(50).get().await()
             val cloudPartnerKeys = mutableSetOf<Pair<String, String>>()
             val writtenCanonicalDocIds = mutableSetOf<String>()
+            val existingPartners = partnerDao.getAllPartnersBlocking()
+                .associateBy { it.id to it.role }
+            val partnersToUpsert = mutableListOf<PartnerEntity>()
 
             // Process GUARDIAN documents before WARD documents so migrating a legacy misplaced GUARDIAN
             // doc at {uid} -> {uid}_GUARDIAN never collides with or deletes a canonical WARD doc at {uid}.
@@ -229,9 +232,24 @@ internal suspend fun AccountabilityRepository.syncPartnersFromCloudInternal(): R
                     createdAt = pairedAt,
                     lastSyncAt = TrustedTimeProvider.currentTimeMillis(appContext)
                 )
-                partnerDao.savePartnerBlocking(partnerEntity)
+                val existing = existingPartners[partnerUid to role]
+                if (existing == null ||
+                    existing.displayName != partnerEntity.displayName ||
+                    existing.pairingCode != partnerEntity.pairingCode ||
+                    existing.status != partnerEntity.status
+                ) {
+                    partnersToUpsert.add(partnerEntity)
+                    if (role == PartnerEntity.ROLE_WARD) {
+                        clearWardPolicyBackoff(partnerUid)
+                    }
+                    safeLog(Log.DEBUG, "Queued cloud partner upsert to SQLite: $partnerName ($maskedPartner, role=$role)")
+                }
                 cloudPartnerKeys.add(partnerUid to role)
-                safeLog(Log.DEBUG, "Restored cloud partner to SQLite: $partnerName ($maskedPartner, role=$role)")
+            }
+
+            if (partnersToUpsert.isNotEmpty()) {
+                partnerDao.savePartnersBlocking(partnersToUpsert)
+                safeLog(Log.DEBUG, "Batch upserted ${partnersToUpsert.size} changed cloud partner(s) to SQLite")
             }
 
             try {
@@ -255,8 +273,14 @@ internal suspend fun AccountabilityRepository.syncPartnersFromCloudInternal(): R
                             createdAt = existingGuardian?.createdAt ?: myPolicyDoc.getLong("updatedAt") ?: TrustedTimeProvider.currentTimeMillis(appContext),
                             lastSyncAt = TrustedTimeProvider.currentTimeMillis(appContext)
                         )
-                        partnerDao.savePartnerBlocking(guardian)
-                        safeLog(Log.INFO, "Restored Guardian from cloud policy: ${guardian.displayName} (${AiTelemetryReporter.maskIdentifier(activeGuardianUid)})")
+                        if (existingGuardian == null ||
+                            existingGuardian.displayName != guardian.displayName ||
+                            existingGuardian.pairingCode != guardian.pairingCode ||
+                            existingGuardian.status != guardian.status
+                        ) {
+                            partnerDao.savePartnerBlocking(guardian)
+                            safeLog(Log.INFO, "Restored Guardian from cloud policy: ${guardian.displayName} (${AiTelemetryReporter.maskIdentifier(activeGuardianUid)})")
+                        }
                     }
                 }
             } catch (e: Exception) {
@@ -308,7 +332,14 @@ internal suspend fun AccountabilityRepository.syncPartnersFromCloudInternal(): R
                         createdAt = recoveredCreatedAt,
                         lastSyncAt = now
                     )
-                    partnerDao.savePartnerBlocking(recoveredWard)
+                    if (existingLocalWard == null ||
+                        existingLocalWard.displayName != recoveredWard.displayName ||
+                        existingLocalWard.pairingCode != recoveredWard.pairingCode ||
+                        existingLocalWard.status != recoveredWard.status
+                    ) {
+                        partnerDao.savePartnerBlocking(recoveredWard)
+                    }
+                    clearWardPolicyBackoff(wardUid)
                     cloudPartnerKeys.add(wardUid to PartnerEntity.ROLE_WARD)
 
                     val maskedWardUid = AiTelemetryReporter.maskIdentifier(wardUid)

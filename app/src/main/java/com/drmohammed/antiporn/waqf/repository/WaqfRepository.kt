@@ -30,29 +30,59 @@ import timber.log.Timber
 /**
  * Stale-While-Revalidate (SWR) repository for Waqf Support configuration.
  *
- * Exposes an immediately available [snapshot] initialized synchronously from [SharedPreferences]
- * cache or from [coldOfflineFallbackConfig] (zero-latency offline startup), and refreshes in the
- * background from [WaqfRemoteSource] without ever discarding valid cached channels on failure.
+ * Exposes an immediately available [snapshot] initialized with [coldOfflineFallbackConfig]
+ * (zero-latency, zero-disk-I/O on the calling thread), asynchronously hydrates from
+ * [SharedPreferences] on [scope], and refreshes in the background from [WaqfRemoteSource]
+ * without ever discarding valid cached channels on failure.
  */
 class WaqfRepository @VisibleForTesting internal constructor(
-    @Suppress("unused")
     private val appContext: Context,
-    private val prefs: SharedPreferences = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+    prefs: SharedPreferences? = null,
     private val remoteFetcher: suspend () -> Result<String> = { WaqfRemoteSource.fetchWaqfConfigJson() },
     private val clockProvider: () -> Long = { System.currentTimeMillis() },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 ) {
 
+    private val prefs: SharedPreferences by lazy {
+        prefs ?: appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
     private val refreshMutex = Mutex()
-    private val _snapshot = MutableStateFlow(loadInitialSnapshot())
+    private val _snapshot = MutableStateFlow(
+        WaqfSnapshot(
+            config = coldOfflineFallbackConfig(),
+            source = WaqfLoadSource.ColdFallback
+        )
+    )
     val snapshot: StateFlow<WaqfSnapshot> = _snapshot.asStateFlow()
+
+    init {
+        scope.launch {
+            refreshMutex.withLock {
+                if (_snapshot.value.source == WaqfLoadSource.ColdFallback) {
+                    val cachedConfig = readValidCachedConfigOrNull()
+                    if (cachedConfig != null) {
+                        _snapshot.update { current ->
+                            if (current.source == WaqfLoadSource.ColdFallback) {
+                                current.copy(
+                                    config = cachedConfig,
+                                    source = WaqfLoadSource.Cache
+                                )
+                            } else {
+                                current
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     /**
      * Triggers a non-blocking background refresh only if the cache is absent or older than [maxAgeMs],
      * and no refresh is already in flight.
      */
     fun prefetchIfStaleAsync(maxAgeMs: Long = DEFAULT_PREFETCH_TTL_MS): Job? {
-        if (!isCacheStale(maxAgeMs) || refreshMutex.isLocked) {
+        if (refreshMutex.isLocked) {
             return null
         }
         return scope.launch {
@@ -107,21 +137,6 @@ class WaqfRepository @VisibleForTesting internal constructor(
                 }
                 Result.failure(t)
             }
-        }
-    }
-
-    private fun loadInitialSnapshot(): WaqfSnapshot {
-        val cachedConfig = readValidCachedConfigOrNull()
-        return if (cachedConfig != null) {
-            WaqfSnapshot(
-                config = cachedConfig,
-                source = WaqfLoadSource.Cache
-            )
-        } else {
-            WaqfSnapshot(
-                config = coldOfflineFallbackConfig(),
-                source = WaqfLoadSource.ColdFallback
-            )
         }
     }
 

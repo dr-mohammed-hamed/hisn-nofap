@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn
 
 import android.app.Application
+import android.os.Build
 import android.os.StrictMode
 import androidx.work.Configuration
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
@@ -28,6 +29,7 @@ import org.koin.core.context.GlobalContext
 import org.koin.core.context.startKoin
 import org.koin.core.logger.Level
 import timber.log.Timber
+import java.util.concurrent.Executors
 
 /**
  * Custom Application class for AntiPorn.
@@ -118,20 +120,54 @@ class AntiPornApplication : Application(), Configuration.Provider {
     }
 
     private fun installDebugStrictMode() {
-        StrictMode.setThreadPolicy(
-            StrictMode.ThreadPolicy.Builder()
-                .detectDiskReads()
-                .detectDiskWrites()
-                .detectNetwork()
-                .penaltyLog()
-                .build()
-        )
-        StrictMode.setVmPolicy(
-            StrictMode.VmPolicy.Builder()
-                .detectLeakedClosableObjects()
-                .detectActivityLeaks()
-                .penaltyLog()
-                .build()
-        )
+        val strictModeExecutor = Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "AntiPorn-StrictMode").apply {
+                isDaemon = true
+            }
+        }
+
+        val threadPolicyBuilder = StrictMode.ThreadPolicy.Builder()
+            .detectDiskReads()
+            .detectDiskWrites()
+            .detectNetwork()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            threadPolicyBuilder.penaltyListener(strictModeExecutor) { violation ->
+                if (!isFrameworkOnlyViolation(violation)) {
+                    Timber.tag("StrictMode").w(violation, "ThreadPolicy violation")
+                }
+            }
+        } else {
+            threadPolicyBuilder.penaltyLog()
+        }
+        StrictMode.setThreadPolicy(threadPolicyBuilder.build())
+
+        val vmPolicyBuilder = StrictMode.VmPolicy.Builder()
+            .detectLeakedClosableObjects()
+            .detectActivityLeaks()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            vmPolicyBuilder.penaltyListener(strictModeExecutor) { violation ->
+                Timber.tag("StrictMode").w(violation, "VmPolicy violation")
+            }
+        } else {
+            vmPolicyBuilder.penaltyLog()
+        }
+        StrictMode.setVmPolicy(vmPolicyBuilder.build())
+    }
+
+    private fun isFrameworkOnlyViolation(violation: Throwable): Boolean {
+        var current: Throwable? = violation
+        var hasAnyFrame = false
+        while (current != null) {
+            val frames = current.stackTrace.orEmpty()
+            for (frame in frames) {
+                hasAnyFrame = true
+                val className = frame?.className ?: continue
+                if (className.startsWith("com.drmohammed.antiporn")) {
+                    return false
+                }
+            }
+            current = current.cause
+        }
+        return hasAnyFrame
     }
 }

@@ -18,9 +18,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -308,7 +310,7 @@ class WaqfConfigAndRepositoryTest {
     }
 
     @Test
-    fun repository_initializesFromCacheOverColdFallback() {
+    fun repository_initializesFromCacheOverColdFallback() = runBlocking {
         val cachedJson = """
             {
               "schemaVersion": 1,
@@ -340,7 +342,9 @@ class WaqfConfigAndRepositoryTest {
             clockProvider = { 5_001_000L }
         )
 
-        val snap = repo.snapshot.value
+        val snap = withTimeout(2_000) {
+            repo.snapshot.first { it.source == WaqfLoadSource.Cache }
+        }
         assertEquals(WaqfLoadSource.Cache, snap.source)
         assertEquals(1, snap.config.activeChannels().size)
         assertEquals("cached_channel", snap.config.activeChannels()[0].id)
@@ -434,6 +438,10 @@ class WaqfConfigAndRepositoryTest {
             clockProvider = { 99_999_999L }
         )
 
+        withTimeout(2_000) {
+            repo.snapshot.first { it.source == WaqfLoadSource.Cache }
+        }
+
         val result = repo.refresh(force = true)
 
         assertTrue(result.isFailure)
@@ -495,10 +503,14 @@ class WaqfConfigAndRepositoryTest {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         )
 
+        withTimeout(2_000) {
+            repo.snapshot.first { it.source == WaqfLoadSource.Cache }
+        }
+
         // Fresh: 1 hour later (< 6 hours TTL) -> skipped
         nowMs += 60L * 60L * 1000L
         val skippedJob = repo.prefetchIfStaleAsync()
-        assertNull(skippedJob)
+        skippedJob?.join()
         assertEquals(0, fetchCalls.get())
 
         // Stale: 6 hours after last fetch -> fetches in background

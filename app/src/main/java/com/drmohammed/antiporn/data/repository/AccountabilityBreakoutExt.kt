@@ -11,8 +11,10 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewForegroundWatcher
 import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
@@ -65,6 +67,95 @@ internal object WardCapabilitiesSyncGuard {
     internal fun reset() {
         lastSyncedState = null
     }
+}
+
+/**
+ * Per-ward monotonic backoff guard for `PERMISSION_DENIED` errors when fetching ward policies.
+ * Uses [SystemClock.elapsedRealtime] (injected in tests) to avoid wall-clock manipulation and
+ * eliminates tight retry storms when a ward's policy is temporarily or permanently unreadable.
+ */
+internal class WardPolicyPermissionBackoffGuard(
+    private val elapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() }
+) {
+    private data class BackoffState(
+        val failureCount: Int,
+        val blockedUntilElapsedMs: Long
+    )
+
+    private val states = ConcurrentHashMap<String, BackoffState>()
+
+    fun shouldSkip(wardUid: String): Boolean {
+        if (wardUid.isBlank()) return false
+        val state = states[wardUid] ?: return false
+        return elapsedRealtimeMs() < state.blockedUntilElapsedMs
+    }
+
+    fun recordPermissionDenied(wardUid: String): Long {
+        if (wardUid.isBlank()) return 0L
+        val now = elapsedRealtimeMs()
+        val updated = states.compute(wardUid) { _, existing ->
+            val nextCount = (existing?.failureCount ?: 0) + 1
+            val delayMs = backoffDelayMs(nextCount)
+            BackoffState(
+                failureCount = nextCount,
+                blockedUntilElapsedMs = now + delayMs
+            )
+        }!!
+        return updated.blockedUntilElapsedMs - now
+    }
+
+    fun clear(wardUid: String? = null) {
+        if (wardUid == null) {
+            states.clear()
+        } else {
+            states.remove(wardUid)
+        }
+    }
+
+    companion object {
+        private val BACKOFF_STEPS_MS = longArrayOf(
+            30_000L,    // 30s
+            120_000L,   // 2m
+            600_000L,   // 10m
+            1_800_000L  // 30m cap
+        )
+
+        internal fun backoffDelayMs(failureCount: Int): Long {
+            val index = (failureCount - 1).coerceIn(0, BACKOFF_STEPS_MS.lastIndex)
+            return BACKOFF_STEPS_MS[index]
+        }
+
+        internal val defaultInstance = WardPolicyPermissionBackoffGuard()
+
+        fun shouldSkip(wardUid: String): Boolean = defaultInstance.shouldSkip(wardUid)
+
+        fun recordPermissionDenied(wardUid: String): Long = defaultInstance.recordPermissionDenied(wardUid)
+
+        fun clear(wardUid: String? = null) = defaultInstance.clear(wardUid)
+    }
+}
+
+internal fun clearWardPolicyBackoff(wardUid: String? = null) {
+    WardPolicyPermissionBackoffGuard.clear(wardUid)
+}
+
+private fun isPermissionDeniedError(throwable: Throwable): Boolean {
+    var current: Throwable? = throwable
+    var depth = 0
+    while (current != null && depth < 8) {
+        if (current is FirebaseFirestoreException &&
+            current.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+        ) {
+            return true
+        }
+        val msg = current.message
+        if (!msg.isNullOrBlank() && msg.contains("PERMISSION_DENIED", ignoreCase = true)) {
+            return true
+        }
+        current = current.cause
+        depth++
+    }
+    return false
 }
 
 /**
@@ -328,16 +419,25 @@ internal suspend fun AccountabilityRepository.executeEmergencyBreakoutInternal()
  * Reads the live policy of a ward to inspect heartbeat and breakout status.
  */
 internal suspend fun AccountabilityRepository.fetchWardPolicyInternal(wardUid: String): DevicePolicyBundle? = withContext(Dispatchers.IO) {
+    if (wardUid.isBlank() || WardPolicyPermissionBackoffGuard.shouldSkip(wardUid)) {
+        return@withContext null
+    }
     val maskedWard = AiTelemetryReporter.maskIdentifier(wardUid)
     try {
         val snapshot = firestore.collection("policies").document(wardUid).get().await()
+        WardPolicyPermissionBackoffGuard.clear(wardUid)
         val data = snapshot.data
         if (snapshot.exists() && data != null) {
             DevicePolicyBundle.fromMap(data)
         } else null
     } catch (e: Exception) {
         if (e is CancellationException) throw e
-        Log.w(TAG, "Failed fetching ward policy for $maskedWard: ${e.message}")
+        if (isPermissionDeniedError(e)) {
+            val backoffMs = WardPolicyPermissionBackoffGuard.recordPermissionDenied(wardUid)
+            Log.w(TAG, "Permission denied fetching ward policy for $maskedWard; backing off for ${backoffMs / 1000L}s")
+        } else {
+            Log.w(TAG, "Failed fetching ward policy for $maskedWard: ${e.message}")
+        }
         null
     }
 }

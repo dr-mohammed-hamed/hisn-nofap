@@ -103,6 +103,7 @@ internal class FakeTestPartnerDao : PartnerDao {
     override fun getPartnerByIdAndRoleBlocking(id: String, role: String): PartnerEntity? = null
     override suspend fun savePartner(partner: PartnerEntity) {}
     override fun savePartnerBlocking(partner: PartnerEntity) {}
+    override fun savePartnersBlocking(partners: List<PartnerEntity>) {}
     override suspend fun deletePartnerByIdAndRole(id: String, role: String): Int = 0
     override fun deletePartnerByIdAndRoleBlocking(id: String, role: String): Int = 0
     override suspend fun updatePartnerDisplayNameByRole(id: String, role: String, newName: String, syncTimestamp: Long): Int = 0

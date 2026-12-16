@@ -49,6 +49,9 @@ interface PartnerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun savePartnerBlocking(partner: PartnerEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun savePartnersBlocking(partners: List<PartnerEntity>)
+
     @Query("DELETE FROM partners WHERE id = :id AND role = :role")
     suspend fun deletePartnerByIdAndRole(id: String, role: String): Int
 

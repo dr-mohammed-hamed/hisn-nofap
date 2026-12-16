@@ -519,6 +519,7 @@ open class AccountabilityRepository(
             if (role == PartnerEntity.ROLE_WARD) {
                 clearPendingGuardianTeardownMarker(targetUid)
                 removeTombstonedTeardownWards(listOf(targetUid))
+                clearWardPolicyBackoff(targetUid)
             }
 
             // Confirm cloud sync permanently enabled upon successful pairing

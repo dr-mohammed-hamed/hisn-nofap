@@ -452,6 +452,14 @@ class MutualSupervisionPartnerTest {
             }
         }
 
+        override fun savePartnersBlocking(partners: List<PartnerEntity>) {
+            if (partners.isEmpty()) return
+            synchronized(lock) {
+                partners.forEach { rows[it.id to it.role] = it }
+                emitLocked()
+            }
+        }
+
         override suspend fun deletePartnerByIdAndRole(id: String, role: String): Int =
             deletePartnerByIdAndRoleBlocking(id, role)
 

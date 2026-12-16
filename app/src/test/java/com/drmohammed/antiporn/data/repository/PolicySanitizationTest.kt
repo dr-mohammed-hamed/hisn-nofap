@@ -579,6 +579,7 @@ class PolicySanitizationTest {
             partners.removeAll { it.id == partner.id && it.role == partner.role }
             partners.add(partner)
         }
+        override fun savePartnersBlocking(partners: List<PartnerEntity>) = partners.forEach { savePartnerBlocking(it) }
         override suspend fun deletePartnerByIdAndRole(id: String, role: String): Int =
             deletePartnerByIdAndRoleBlocking(id, role)
         override fun deletePartnerByIdAndRoleBlocking(id: String, role: String): Int {

@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.curfew
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
@@ -290,6 +291,11 @@ internal object CurfewLifecycleHandler {
         val stuckToUnsuspend = installed.mapNotNull { app ->
             val pkg = app.packageName
             if (pkg == appContext.packageName) return@mapNotNull null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+                (app.flags and ApplicationInfo.FLAG_SUSPENDED) == 0
+            ) {
+                return@mapNotNull null
+            }
             if (isCurfewRunning && CurfewAppResolver.isPackageTargetedForSuspension(appContext, pkg, effectiveProfile)) {
                 return@mapNotNull null
             }
