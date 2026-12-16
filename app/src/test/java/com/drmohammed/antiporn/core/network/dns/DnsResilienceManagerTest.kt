@@ -1674,4 +1674,76 @@ class DnsResilienceManagerTest {
         assertNull(WifiRecoveryNotice.state.value)
         assertNull(DnsResilienceNetworkRouter.offlineReprobeAttemptsByNet[id])
     }
+
+    @Test
+    fun shouldSkipEvaluationDueToExhaustedConsentSkipsWhenManualVpnConsentMissing() {
+        val netId = "net_test_exhausted_consent"
+        val now = 10_000L
+        DnsResilienceNetworkRouter.markExhaustedDot(netId, now)
+        DnsResilienceManager.localVpnFallbackEnabledChecker = { true }
+        DnsResilienceManager.manualVpnConsentRequiredChecker = { true }
+
+        assertTrue(
+            DnsResilienceManager.shouldSkipEvaluationDueToExhaustedConsent(
+                netId = netId,
+                nowMs = now + 1_000L,
+                context = fakeContext
+            )
+        )
+
+        DnsResilienceManager.manualVpnConsentRequiredChecker = { false }
+        assertFalse(
+            DnsResilienceManager.shouldSkipEvaluationDueToExhaustedConsent(
+                netId = netId,
+                nowMs = now + 1_000L,
+                context = fakeContext
+            )
+        )
+    }
+
+    @Test
+    fun level3ParksInExhaustedConsentStateWhenManualVpnConsentRequired() = kotlinx.coroutines.runBlocking {
+        val wifiNet = createMockNetwork(301)
+        val netId = DnsResilienceManager.resolveNetworkId(wifiNet)
+        var notifyCount = 0
+
+        DnsResilienceManager.activeNetworkProvider = { wifiNet }
+        DnsResilienceManager.physicalTransportProvider = { _, _ -> "WIFI" }
+        DnsResilienceManager.allPhysicalNetworksProvider = { listOf(wifiNet) }
+        DnsResilienceManager.isNetworkValidatedChecker = { false }
+        DnsResilienceManager.isNetworkCaptivePortalChecker = { false }
+        DnsResilienceManager.curfewOrVpnActiveChecker = { false }
+        DnsResilienceManager.isDeviceOwnerChecker = { true }
+        DnsResilienceManager.localVpnFallbackEnabledChecker = { true }
+        DnsResilienceManager.manualVpnConsentRequiredChecker = { true }
+        DnsResilienceManager.internetProbeOverride = { true }
+        DnsResilienceManager.dotProbeOverride = { _, _ -> false }
+        DnsResilienceManager.delayOverride = { }
+        DnsResilienceManager.applyDnsShieldOverride = { }
+        DnsResilienceManager.consentNotifierOverride = { _, _ -> notifyCount++ }
+        DnsResilienceManager.level3ActivationOverride = { _, _ ->
+            error("must not invoke level3 without consent")
+        }
+
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(
+            context = fakeContext,
+            network = wifiNet,
+            transport = "WIFI",
+            triggerReason = "dpm_host_not_serving:PRIVATE_DNS_SET_ERROR_HOST_NOT_SERVING"
+        )
+        DnsResilienceManager.evaluateNetworkUnvalidatedOrDotErrorDirect(
+            context = fakeContext,
+            network = wifiNet,
+            transport = "WIFI",
+            triggerReason = "dpm_host_not_serving:PRIVATE_DNS_SET_ERROR_HOST_NOT_SERVING"
+        )
+
+        assertEquals(
+            DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT,
+            DnsResilienceManager.getActiveMode()
+        )
+        assertTrue(DnsResilienceManager.isExhaustedDotOnNetwork(fakeContext, netId))
+        assertTrue(DnsResilienceManager.isAwaitingManualVpnConsentOnActiveNetwork(fakeContext))
+        assertEquals(1, notifyCount)
+    }
 }

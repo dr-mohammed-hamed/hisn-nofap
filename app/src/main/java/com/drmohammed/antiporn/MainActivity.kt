@@ -73,6 +73,7 @@ import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.navigation.NavigationBarView
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -389,14 +390,12 @@ class MainActivity : AppCompatActivity(),
                     )
                 CurfewScheduler.scheduleNextAlarms(appCtx)
                 CurfewEnforcer.syncBlockStateAsync(appCtx)
+                com.drmohammed.antiporn.core.util.RecentsExclusionController
+                    .syncTaskExclusionOffMain(appCtx, excludeFromRecents)
                 withContext(Dispatchers.Main) {
-                    if (!isFinishing && !isDestroyed) {
-                        com.drmohammed.antiporn.core.util.RecentsExclusionController
-                            .syncTaskExclusion(this@MainActivity, excludeFromRecents)
-                        if (stillDeviceOwner) {
-                            BatteryExemptionHelper.consumePendingRemotePromptIfNeeded(this@MainActivity)
-                            checkAndShowColorOsOStopGuidanceIfNeeded()
-                        }
+                    if (!isFinishing && !isDestroyed && stillDeviceOwner) {
+                        BatteryExemptionHelper.consumePendingRemotePromptIfNeeded(this@MainActivity)
+                        checkAndShowColorOsOStopGuidanceIfNeeded()
                     }
                 }
                 if (!stillDeviceOwner) {
@@ -416,11 +415,8 @@ class MainActivity : AppCompatActivity(),
                     com.drmohammed.antiporn.core.engine.SystemAppsHealingManager.healPreInstalledStoresAsync(appCtx)
                 }
             } else {
-                withContext(Dispatchers.Main) {
-                    if (!isFinishing && !isDestroyed) {
-                        com.drmohammed.antiporn.core.util.RecentsExclusionController.syncTaskExclusion(this@MainActivity, false)
-                    }
-                }
+                com.drmohammed.antiporn.core.util.RecentsExclusionController
+                    .syncTaskExclusionOffMain(appCtx, false)
                 com.drmohammed.antiporn.core.engine.DeviceOwnerTeardownManager
                     .flushPendingCloudTeardownAckIfNeeded(appCtx)
             }
@@ -432,21 +428,19 @@ class MainActivity : AppCompatActivity(),
         val appCtx = applicationContext
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                PolicyRepository.getInstance(appCtx).currentPolicyFlow.collect { policy ->
+                PolicyRepository.getInstance(appCtx).currentPolicyFlow.collectLatest { policy ->
                     if (!isFinishing && !isDestroyed) {
-                        val isOwner = withContext(Dispatchers.IO) {
-                            ProtectionEngine.isDeviceOwner(appCtx)
-                        }
-                        val exclude = com.drmohammed.antiporn.core.util.RecentsExclusionController
-                            .shouldExcludeFromRecents(
-                                isDeviceOwner = isOwner,
-                                isTeardownInProgress = com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress,
-                                isBackgroundKeepAliveEnabled = policy.isBackgroundKeepAliveEnabled,
-                                isRecentsLockGuardEnabled = policy.isRecentsLockGuardEnabled
-                            )
-                        if (!isFinishing && !isDestroyed) {
+                        withContext(Dispatchers.IO) {
+                            val isOwner = ProtectionEngine.isDeviceOwner(appCtx)
+                            val exclude = com.drmohammed.antiporn.core.util.RecentsExclusionController
+                                .shouldExcludeFromRecents(
+                                    isDeviceOwner = isOwner,
+                                    isTeardownInProgress = com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress,
+                                    isBackgroundKeepAliveEnabled = policy.isBackgroundKeepAliveEnabled,
+                                    isRecentsLockGuardEnabled = policy.isRecentsLockGuardEnabled
+                                )
                             com.drmohammed.antiporn.core.util.RecentsExclusionController
-                                .syncTaskExclusion(this@MainActivity, exclude)
+                                .syncTaskExclusionOffMain(appCtx, exclude)
                         }
                     }
                 }

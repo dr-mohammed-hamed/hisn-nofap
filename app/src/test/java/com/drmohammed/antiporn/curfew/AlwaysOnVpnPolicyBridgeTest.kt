@@ -65,4 +65,57 @@ class AlwaysOnVpnPolicyBridgeTest {
     @Test fun releaseTimeoutIsPropagated() {
         assertFalse(runHandover("release"))
     }
+
+    @Test fun resolveTargetAlwaysOnPackagePureReturnsNullForDnsFilteringWhenExternalVpnAllowed() {
+        assertEquals(
+            null,
+            AlwaysOnVpnConsentHelper.resolveTargetAlwaysOnPackagePure(
+                packageName = "com.drmohammed.antiporn",
+                requiredMode = CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY,
+                shouldBlockExternalVpn = false
+            )
+        )
+        assertEquals(
+            "com.drmohammed.antiporn",
+            AlwaysOnVpnConsentHelper.resolveTargetAlwaysOnPackagePure(
+                packageName = "com.drmohammed.antiporn",
+                requiredMode = CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY,
+                shouldBlockExternalVpn = true
+            )
+        )
+    }
+
+    @Test fun awaitingManualVpnConsentTogglesFalseWhenExhaustedStateCleared() {
+        val fakeContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getSystemService(name: String): Any? = null
+        }
+        val netId = "net_always_on_consent_toggle"
+        com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.resetStateSync()
+        try {
+            com.drmohammed.antiporn.core.network.dns.DnsResilienceNetworkRouter.markExhaustedDot(
+                netId,
+                com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.getElapsedRealtime()
+            )
+            com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.localVpnFallbackEnabledChecker = { true }
+            com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.manualVpnConsentRequiredChecker = { true }
+
+            assertTrue(
+                com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
+                    .isExhaustedDotOnNetwork(fakeContext, netId)
+            )
+            com.drmohammed.antiporn.core.network.dns.DnsResilienceNetworkRouter
+                .clearConsentAndExhaustedForNetwork(netId)
+            assertFalse(
+                com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
+                    .isExhaustedDotOnNetwork(fakeContext, netId)
+            )
+            assertFalse(
+                com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
+                    .isAwaitingManualVpnConsentOnActiveNetwork(fakeContext)
+            )
+        } finally {
+            com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.resetStateSync()
+        }
+    }
 }

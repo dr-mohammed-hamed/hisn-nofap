@@ -50,7 +50,11 @@ internal object AlwaysOnVpnConsentHelper {
 
     fun needsManualEmergencyVpnConsent(context: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false
-        if (CurfewBlackholeVpnService.evaluateRequiredMode(context) != CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY) {
+        val requiredMode = CurfewBlackholeVpnService.evaluateRequiredMode(context)
+        val awaitingResilienceConsent =
+            com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
+                .isAwaitingManualVpnConsentOnActiveNetwork(context)
+        if (requiredMode != CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY && !awaitingResilienceConsent) {
             return false
         }
         if (isVpnConsentGranted(context)) return false

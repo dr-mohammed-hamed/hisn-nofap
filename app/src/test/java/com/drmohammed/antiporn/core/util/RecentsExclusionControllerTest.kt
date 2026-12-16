@@ -49,4 +49,13 @@ class RecentsExclusionControllerTest {
             )
         )
     }
+
+    @Test
+    fun syncTaskExclusionOffMainHandlesNullActivityManagerGracefully() {
+        val fakeContext = object : android.content.ContextWrapper(null) {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getSystemService(name: String): Any? = null
+        }
+        RecentsExclusionController.syncTaskExclusionOffMain(fakeContext, true)
+    }
 }

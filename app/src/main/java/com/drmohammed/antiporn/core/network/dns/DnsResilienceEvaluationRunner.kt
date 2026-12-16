@@ -396,7 +396,10 @@ internal object DnsResilienceEvaluationRunner {
                 attemptedLevel2Override = true
                 val applied = host.applyDnsShieldSafely(context)
                 if (!applied) {
-                    Timber.tag(TAG).w("Applying alternate DoT $candidate failed on $netId; trying next candidate")
+                    Timber.tag(TAG).w("Applying alternate DoT $candidate failed on $netId; clearing unapplied Level 2 state and trying next candidate")
+                    if (checked == null) {
+                        host.clearLevel2StateWithoutDpm(context)
+                    }
                     continue
                 }
 
@@ -491,6 +494,9 @@ internal object DnsResilienceEvaluationRunner {
             )
             return
         }
+        if (parkIfManualVpnConsentRequired(context, host, netId, resolvedTransport, resolvedTriggerClass, attemptedLevel2Override)) {
+            return
+        }
 
         Timber.tag(TAG).w("Escalating $resolvedTransport $netId ($resolvedTriggerClass) to Level 3 FALLBACK_LOCAL_VPN_DOH")
 
@@ -547,6 +553,9 @@ internal object DnsResilienceEvaluationRunner {
             )
             return
         }
+        if (parkIfManualVpnConsentRequired(context, host, netId, resolvedTransport, resolvedTriggerClass, attemptedLevel2Override)) {
+            return
+        }
 
         if (resolvedTransport == "CELLULAR" && (protectionBusy(context) ||
                 DnsResilienceNetworkRouter.isBlocked(netId) ||
@@ -590,8 +599,19 @@ internal object DnsResilienceEvaluationRunner {
                 "reason=$triggerReason, dohPort=443, applied=$result, validated=${DnsResilienceManager.isNetworkValidated(cm, network)}"
         )
         if (!result) {
-            Timber.tag(TAG).e("Level 3 VPN activation failed; rolling back to PRIMARY_STRICT_DOT")
-            host.rollbackToPrimarySync(context, netId, resolvedTransport, "level3_activation_failed")
+            if (DnsResilienceManager.requiresManualVpnConsentForLevel3(context)) {
+                Timber.tag(TAG).w("Level 3 VPN activation blocked by missing manual VPN consent on $netId; parking in exhausted-consent state")
+                host.markExhaustedDotAndNotify(
+                    context = context,
+                    netId = netId,
+                    transport = resolvedTransport,
+                    triggerClass = resolvedTriggerClass,
+                    restorePrimaryDpm = attemptedLevel2Override
+                )
+            } else {
+                Timber.tag(TAG).e("Level 3 VPN activation failed; rolling back to PRIMARY_STRICT_DOT")
+                host.rollbackToPrimarySync(context, netId, resolvedTransport, "level3_activation_failed")
+            }
         } else {
             WifiRecoveryNotice.clear(netId)
             Timber.tag(TAG).i("Level 3 Local VPN DNS + DoH 443 activated for $resolvedTransport $netId")
@@ -748,6 +768,34 @@ internal object DnsResilienceEvaluationRunner {
         } catch (e: Exception) {
             Timber.tag(TAG).d(e, "BlackBoxRecorder.recordNetwork skipped/failed for $action")
         }
+    }
+
+    private fun parkIfManualVpnConsentRequired(
+        context: Context,
+        host: HostCallbacks,
+        netId: String,
+        transport: String,
+        triggerClass: DnsResilienceManager.FailoverTriggerClass,
+        restorePrimaryDpm: Boolean
+    ): Boolean {
+        if (!DnsResilienceManager.requiresManualVpnConsentForLevel3(context)) return false
+        Timber.tag(TAG).w(
+            "Level 3 Local VPN fallback requires manual VpnService consent while external VPNs are allowed on $transport $netId ($triggerClass)"
+        )
+        host.markExhaustedDotAndNotify(
+            context = context,
+            netId = netId,
+            transport = transport,
+            triggerClass = triggerClass,
+            restorePrimaryDpm = restorePrimaryDpm
+        )
+        recordNetworkSafe(
+            context = context,
+            action = "DNS_RESILIENCE_AWAITING_VPN_CONSENT",
+            isSuccess = false,
+            details = "net=$netId, transport=$transport, triggerClass=$triggerClass"
+        )
+        return true
     }
 
     internal const val DEFAULT_COOLDOWN_MS = PROBE_COOLDOWN_MS

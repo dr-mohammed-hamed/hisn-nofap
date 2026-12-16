@@ -132,14 +132,32 @@ class HomeFragment : Fragment() {
         val ctx = context ?: return@registerForActivityResult
         val appCtx = ctx.applicationContext
         if (result.resultCode == Activity.RESULT_OK) {
-            homeViewModel.toggleProtection { success, errorMsg ->
-                if (isAdded && _binding != null) {
-                    val message = if (success) {
-                        getString(R.string.toast_enforce_success, DnsShield.getEffectiveDnsHost(appCtx))
-                    } else {
-                        errorMsg ?: getString(R.string.status_need_enforce_desc)
+            if (!isAdded || view == null || _binding == null) return@registerForActivityResult
+            viewLifecycleOwner.lifecycleScope.launch {
+                val (resilienceAwaiting, fallbackActivated) = withContext(Dispatchers.IO) {
+                    val exhausted = com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
+                        .isExhaustedDotOnNetwork(appCtx) &&
+                        com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
+                            .isLocalVpnFallbackEnabled(appCtx)
+                    val activated = if (exhausted) {
+                        com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
+                            .triggerImmediateEvaluationForActiveNetworkAndAwait(appCtx)
+                    } else false
+                    exhausted to activated
+                }
+                if (!isAdded || _binding == null) return@launch
+                homeViewModel.toggleProtection { success, errorMsg ->
+                    if (isAdded && _binding != null) {
+                        val message = when {
+                            resilienceAwaiting && fallbackActivated && success ->
+                                getString(R.string.toast_dns_fallback_enabled)
+                            success ->
+                                getString(R.string.toast_enforce_success, DnsShield.getEffectiveDnsHost(appCtx))
+                            else ->
+                                errorMsg ?: getString(R.string.status_need_enforce_desc)
+                        }
+                        Toast.makeText(appCtx, message, Toast.LENGTH_LONG).show()
                     }
-                    Toast.makeText(appCtx, message, Toast.LENGTH_LONG).show()
                 }
             }
         } else if (isAdded) {

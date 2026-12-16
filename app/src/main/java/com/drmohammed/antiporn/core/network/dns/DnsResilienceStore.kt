@@ -29,6 +29,9 @@ internal object DnsResilienceStore {
     private const val KEY_PROTECTED_NETWORK_ID = "protected_network_id"
     private const val KEY_PROTECTED_TRANSPORT = "protected_transport"
     private const val KEY_FAILOVER_TRIGGER_CLASS = "failover_trigger_class"
+    private const val KEY_EXHAUSTED_NET_ID = "exhausted_net_id"
+    private const val KEY_EXHAUSTED_ELAPSED_MS = "exhausted_elapsed_ms"
+    private const val KEY_EXHAUSTED_BOOT = "exhausted_boot"
 
     fun loadSnapshot(context: Context): DnsResilienceManager.ResilienceRuntimeSnapshot? {
         return try {
@@ -108,6 +111,52 @@ internal object DnsResilienceStore {
             }
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to clear persisted DNS resilience state")
+        }
+    }
+
+    fun persistExhaustedConsent(context: Context, netId: String, elapsedMs: Long) {
+        try {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val ok = prefs.edit()
+                .putString(KEY_EXHAUSTED_NET_ID, netId)
+                .putLong(KEY_EXHAUSTED_ELAPSED_MS, elapsedMs)
+                .putInt(KEY_EXHAUSTED_BOOT, boot(context))
+                .commit()
+            if (!ok) {
+                Timber.tag(TAG).w("SharedPreferences commit() returned false in persistExhaustedConsent")
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to persist exhausted consent state")
+        }
+    }
+
+    fun loadExhaustedConsent(context: Context, nowElapsedMs: Long): Pair<String, Long>? {
+        return try {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val netId = prefs.getString(KEY_EXHAUSTED_NET_ID, null)?.takeIf { it.isNotBlank() } ?: return null
+            val savedBoot = prefs.getInt(KEY_EXHAUSTED_BOOT, -1)
+            if (savedBoot < 0 || savedBoot != boot(context)) return null
+            val ts = prefs.getLong(KEY_EXHAUSTED_ELAPSED_MS, -1L)
+            if (ts < 0L || (nowElapsedMs - ts) !in 0L until DnsResilienceNetworkRouter.EXHAUSTED_CONSENT_BACKOFF_MS) {
+                return null
+            }
+            netId to ts
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to load persisted exhausted consent state")
+            null
+        }
+    }
+
+    fun clearExhaustedConsent(context: Context) {
+        try {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            prefs.edit()
+                .remove(KEY_EXHAUSTED_NET_ID)
+                .remove(KEY_EXHAUSTED_ELAPSED_MS)
+                .remove(KEY_EXHAUSTED_BOOT)
+                .commit()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed to clear persisted exhausted consent state")
         }
     }
 

@@ -210,6 +210,11 @@ internal object DnsShieldPolicyEvaluator {
         if (requiredVpnMode != CurfewBlackholeVpnService.VpnMode.IDLE) {
             return checkVpnDnsShieldStatus(context, requiredVpnMode, isDnsLocked, globalMode, globalSpecifier, modeFromDpm)
         }
+        if (AlwaysOnVpnConsentHelper.needsManualEmergencyVpnConsent(context)) {
+            return ShieldStatus.NeedsEnforcement(
+                context.getString(R.string.shield_dns_emergency_vpn_needs_consent)
+            )
+        }
 
         val hostFromDpm = PrivateDnsSettingsBridge.readDpmPrivateDnsHost(context)
         val unaffiliatedBlocked = PrivateDnsSettingsBridge.isPrivateDnsBlockedByUnaffiliatedUsers(context)

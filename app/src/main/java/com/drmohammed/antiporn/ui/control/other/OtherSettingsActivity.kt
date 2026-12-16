@@ -723,22 +723,23 @@ class OtherSettingsActivity : AppCompatActivity() {
                     false
                 }
 
+                if (finalSavedPolicy != null && !isRemote) {
+                    val excludeFromRecents = com.drmohammed.antiporn.core.util.RecentsExclusionController
+                        .shouldExcludeFromRecents(
+                            isDeviceOwner = isOwner,
+                            isTeardownInProgress = com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress,
+                            isBackgroundKeepAliveEnabled = finalSavedPolicy.isBackgroundKeepAliveEnabled,
+                            isRecentsLockGuardEnabled = finalSavedPolicy.isRecentsLockGuardEnabled
+                        )
+                    com.drmohammed.antiporn.core.util.RecentsExclusionController
+                        .syncTaskExclusionOffMain(applicationContext, excludeFromRecents)
+                }
+
                 withContext(Dispatchers.Main) {
                     if (isFinishing || isDestroyed) return@withContext
                     isSaving = false
                     dangerZoneBinding?.refresh?.invoke()
                     if (finalSavedPolicy != null) {
-                        if (!isRemote) {
-                            val excludeFromRecents = com.drmohammed.antiporn.core.util.RecentsExclusionController
-                                .shouldExcludeFromRecents(
-                                    isDeviceOwner = isOwner,
-                                    isTeardownInProgress = com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress,
-                                    isBackgroundKeepAliveEnabled = finalSavedPolicy.isBackgroundKeepAliveEnabled,
-                                    isRecentsLockGuardEnabled = finalSavedPolicy.isRecentsLockGuardEnabled
-                                )
-                            com.drmohammed.antiporn.core.util.RecentsExclusionController
-                                .syncTaskExclusion(this@OtherSettingsActivity, excludeFromRecents)
-                        }
                         val successRes = if (isRemote) R.string.toast_guardian_policy_saved else R.string.toast_self_policy_saved
                         Toast.makeText(applicationContext, successRes, Toast.LENGTH_SHORT).show()
                         val updatedJson = finalSavedPolicy.toJson()

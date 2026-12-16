@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -81,6 +82,7 @@ object DnsResilienceManager {
     @VisibleForTesting internal var localVpnFallbackEnabledChecker: ((Context) -> Boolean)? = null
     @VisibleForTesting internal var consentNotifierOverride: ((Context, String) -> Unit)? = null
     @VisibleForTesting internal var dotProbeDetailedOverride: ((Network, String, Boolean) -> DnsResilienceProbeClient.DotProbeResult)? = null
+    @VisibleForTesting internal var manualVpnConsentRequiredChecker: ((Context) -> Boolean)? = null
 
     @VisibleForTesting
     internal var recoveryDelayOverride: (suspend (Long) -> Unit)?
@@ -264,6 +266,7 @@ object DnsResilienceManager {
     fun ensureHydrated(context: Context) {
         if (isHydrated) return
         val loaded = DnsResilienceStore.loadSnapshot(context)
+        val exhausted = DnsResilienceStore.loadExhaustedConsent(context, getElapsedRealtime())
         synchronized(stateLock) {
             if (!isHydrated) {
                 if (loaded != null && activeMode == DnsResilienceMode.PRIMARY_STRICT_DOT && protectedNetworkId == null) {
@@ -273,6 +276,9 @@ object DnsResilienceManager {
                     protectedTransport = loaded.protectedTransport
                     failoverTriggerClass = loaded.triggerClass
                     interruptedRestore = loaded.isRestoringPrimary
+                }
+                if (exhausted != null && !DnsResilienceNetworkRouter.exhaustedDotNetLastMs.containsKey(exhausted.first)) {
+                    DnsResilienceNetworkRouter.markExhaustedDot(exhausted.first, exhausted.second)
                 }
                 isHydrated = true
             }
@@ -337,6 +343,7 @@ object DnsResilienceManager {
             localVpnFallbackEnabledChecker = null
             consentNotifierOverride = null
             dotProbeDetailedOverride = null
+            manualVpnConsentRequiredChecker = null
             if (context != null) {
                 DnsResilienceStore.clearPersistedState(context)
                 DnsFallbackConsentNotifier.cancelNotification(context)
@@ -435,9 +442,34 @@ object DnsResilienceManager {
         context: Context,
         netId: String? = resolveActiveNetworkIdSafe(context)
     ): Boolean {
+        ensureHydrated(context)
         val targetNetId = netId ?: return false
         return DnsResilienceNetworkRouter.isExhaustedDot(targetNetId, getElapsedRealtime())
     }
+
+    fun requiresManualVpnConsentForLevel3(context: Context): Boolean {
+        manualVpnConsentRequiredChecker?.let { return it(context) }
+        if (level3ActivationOverride != null) return false
+        return try {
+            val targetAlwaysOn = com.drmohammed.antiporn.curfew.AlwaysOnVpnConsentHelper
+                .resolveTargetAlwaysOnPackage(
+                    context = context,
+                    requiredMode = com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.DNS_FILTERING_ONLY
+                )
+            targetAlwaysOn == null &&
+                !com.drmohammed.antiporn.curfew.AlwaysOnVpnConsentHelper.isVpnConsentGranted(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Failed checking manual VPN consent requirement for Level 3")
+            false
+        }
+    }
+
+    fun isAwaitingManualVpnConsentOnActiveNetwork(context: Context): Boolean =
+        isExhaustedDotOnNetwork(context) &&
+            isLocalVpnFallbackEnabled(context) &&
+            requiresManualVpnConsentForLevel3(context)
 
     fun shouldSkipEvaluationDueToExhaustedConsent(
         netId: String,
@@ -445,31 +477,50 @@ object DnsResilienceManager {
         context: Context? = null
     ): Boolean {
         if (!DnsResilienceNetworkRouter.isExhaustedDot(netId, nowMs)) return false
-        val fallbackEnabled = if (context != null) isLocalVpnFallbackEnabled(context) else false
-        return !fallbackEnabled
+        if (context == null) return true
+        return !isLocalVpnFallbackEnabled(context) || requiresManualVpnConsentForLevel3(context)
     }
 
     fun triggerImmediateEvaluationForActiveNetwork(context: Context) {
+        val appCtx = context.applicationContext ?: context
+        resilienceScope.launch {
+            triggerImmediateEvaluationForActiveNetworkAndAwait(appCtx)
+        }
+    }
+
+    suspend fun triggerImmediateEvaluationForActiveNetworkAndAwait(context: Context): Boolean {
         ensureHydrated(context)
         val cm = getConnectivityManager(context)
         val targetNet = resolveActivePhysicalNetworkSafe(context, cm) ?: run {
             DnsFallbackConsentNotifier.cancelNotification(context)
-            return
+            return false
         }
 
         val netId = resolveNetworkId(targetNet)
-        val transport = resolvePhysicalTransportLabel(context, cm, targetNet) ?: return
+        val transport = resolvePhysicalTransportLabel(context, cm, targetNet) ?: return false
         synchronized(stateLock) {
             lastProbeElapsedMs = -PROBE_COOLDOWN_MS
         }
         DnsResilienceNetworkRouter.clearConsentAndExhaustedForNetwork(netId)
+        DnsResilienceStore.clearExhaustedConsent(context)
         DnsFallbackConsentNotifier.cancelNotification(context)
-        evaluateNetworkUnvalidatedOrDotError(
-            context = context,
-            network = targetNet,
-            transport = transport,
-            triggerReason = "manual_fallback_consent_approved"
-        )
+        val requestedEpoch = stateEpoch.get()
+        return resilienceScope.async {
+            try {
+                evaluationMutex.withLock {
+                    if (stateEpoch.get() != requestedEpoch) return@withLock false
+                    DnsResilienceEvaluationRunner.evaluate(
+                        context, targetNet, transport, "manual_fallback_consent_approved", evalCallbacks
+                    )
+                    activeMode != DnsResilienceMode.PRIMARY_STRICT_DOT
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Unhandled error evaluating $transport DNS resilience")
+                false
+            }
+        }.await()
     }
 
     fun onExternalVpnCoexistenceRevoked(context: Context) {
@@ -863,6 +914,7 @@ object DnsResilienceManager {
             DnsResilienceNetworkRouter.cancelRecoveryJobs()
         }
         DnsResilienceStore.clearPersistedState(context)
+        DnsResilienceStore.persistExhaustedConsent(context, netId, now)
         if (restorePrimaryDpm) {
             applyDnsShieldSafely(context)
         }
