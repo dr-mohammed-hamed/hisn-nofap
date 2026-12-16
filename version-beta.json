@@ -1,12 +1,12 @@
 {
-    "versionCode":  64,
-    "versionName":  "1.99.7-beta.4",
+    "versionCode":  65,
+    "versionName":  "1.99.7-beta.5",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.7-beta.4-b64.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.4-b64.apk",
-    "fileSizeBytes":  36900110,
-    "sha256ApkHash":  "f0a67de1d10a0bf8545886f2dc6af62d5dff4d98420ab23a741d834ba5a7c9dd",
+    "apkFileName":  "antiporn-beta-v1.99.7-beta.5-b65.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.5-b65.apk",
+    "fileSizeBytes":  37728174,
+    "sha256ApkHash":  "f8dcd7304b42ac6a3b781022dd9fbf7c46373a6705f3f0d70d37b235a6d48958",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.7-beta.4 (بناء 64): إضافة درع حماية قفل التطبيقات الأخيرة (Recents Lock Guard)، تعزيز وضع التخفي البنكي واستقرار OnDemand A11y، تحسينات إشعار البطارية وإرشادات الشركات المصنعة، وتحسين التمرير والهوامش في أندرويد 15+.",
-    "releaseDate":  "2026-12-13"
+    "releaseNotes":  "إصدار تجريبي 1.99.7-beta.5 (بناء 65): إضافة تأخير تنفسي تدريجي وحماية الجلسات في ميزة الوقفة، وإضافة أدلة بصرية متحركة لإعدادات التقييد وتقسيم الشاشة والبطارية، وتوحيد النصوص الإنجليزية والعربية مع تحسين استقرار الوضع البنكي.",
+    "releaseDate":  "2026-12-15"
 }
