@@ -48,6 +48,15 @@ object FeatureGuideCatalog {
             messageRes = R.string.network_manual_guidance_message_generic,
             confirmButtonRes = R.string.network_manual_guidance_btn_open_settings,
             previewCloseButtonRes = R.string.btn_feature_guide_got_it
+        ),
+        FeatureGuideId.WAQFA_HOW_IT_WORKS to FeatureGuideSpec(
+            id = FeatureGuideId.WAQFA_HOW_IT_WORKS,
+            mediaSource = GuideMediaSource.RawRes(R.raw.guide_waqfa_how_it_works),
+            titleRes = R.string.guide_waqfa_how_it_works_title,
+            messageRes = R.string.guide_waqfa_how_it_works_msg,
+            confirmButtonRes = R.string.btn_feature_guide_got_it,
+            previewCloseButtonRes = R.string.btn_feature_guide_got_it,
+            previewAspect = FeatureGuidePreviewAspect.LANDSCAPE_3_2
         )
     )
 

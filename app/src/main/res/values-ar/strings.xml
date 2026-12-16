@@ -1378,6 +1378,8 @@
     <string name="waqfa_settings_desc">اعتراض التطبيقات المشتتة وتوجيه الوعي وإلزامية النية المحددة</string>
     <string name="waqfa_switch_master">تفعيل نظام «وَقْفَة»</string>
     <string name="waqfa_switch_master_desc">اعتراض التطبيقات المحددة لحظياً وفرض بوابة تحديد النية والوقت</string>
+    <string name="guide_waqfa_how_it_works_title">كيف يعمل نظام «وَقْفَة»؟</string>
+    <string name="guide_waqfa_how_it_works_msg">عند محاولة فتح أحد التطبيقات المختارة بدافع الاندفاع، يعترضك نظام «وَقْفَة» لثوانٍ معدودة من التنفس الهادئ ليكسر الطيّار الآلي، فتقرر بوعي كامل: هل تتراجع وتستعيد وقتك، أم تدخل بنية واضحة ومدة محددة.</string>
     <string name="waqfa_target_apps_title">التطبيقات الخاضعة لوقفة</string>
     <string name="waqfa_target_apps_desc">%1$d تطبيق خاضع لنظام وقفة</string>
     <string name="waqfa_btn_select_apps">اختيار التطبيقات</string>

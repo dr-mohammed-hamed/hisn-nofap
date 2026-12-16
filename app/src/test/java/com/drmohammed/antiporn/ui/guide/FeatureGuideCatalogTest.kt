@@ -41,6 +41,14 @@ class FeatureGuideCatalogTest {
         assertEquals(null, FeatureGuideCatalog.getSpec(FeatureGuideId.ANDROID13_RESTRICTED_SETTINGS).secondaryButtonRes)
         assertEquals(null, FeatureGuideCatalog.getSpec(FeatureGuideId.BATTERY_UNRESTRICTED_AND_AUTOSTART).secondaryButtonRes)
         assertEquals(null, FeatureGuideCatalog.getSpec(FeatureGuideId.NETWORK_ACCESS_UNRESTRICTED).secondaryButtonRes)
+
+        val waqfaSpec = FeatureGuideCatalog.getSpec(FeatureGuideId.WAQFA_HOW_IT_WORKS)
+        assertEquals(null, waqfaSpec.secondaryButtonRes)
+        assertEquals(FeatureGuidePreviewAspect.LANDSCAPE_3_2, waqfaSpec.previewAspect)
+        assertEquals(
+            FeatureGuidePreviewAspect.PORTRAIT_9_16,
+            FeatureGuideCatalog.getSpec(FeatureGuideId.RECENTS_LOCK_GUARD).previewAspect
+        )
     }
 
     @Test

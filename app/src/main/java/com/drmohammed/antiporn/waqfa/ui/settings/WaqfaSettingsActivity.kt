@@ -29,6 +29,9 @@ import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
+import com.drmohammed.antiporn.ui.guide.FeatureGuideId
+import com.drmohammed.antiporn.ui.guide.FeatureGuideMode
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
@@ -168,6 +171,17 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         binding.swWaqfaMaster.setOnCheckedChangeListener { _, isChecked ->
             if (isBindingUi) return@setOnCheckedChangeListener
             viewModel.setWaqfaEnabled(isChecked)
+        }
+
+        binding.btnWaqfaHowItWorks.setOnClickListener {
+            HisnHaptics.toggle(it)
+            supportFragmentManager.showSafely(TAG_WAQFA_HOW_IT_WORKS_GUIDE) {
+                FeatureGuideBottomSheet.newInstance(
+                    guideId = FeatureGuideId.WAQFA_HOW_IT_WORKS,
+                    mode = FeatureGuideMode.PREVIEW,
+                    showCancel = false
+                )
+            }
         }
 
         binding.swWaqfaInstantMode.setOnCheckedChangeListener { _, isChecked ->
@@ -600,5 +614,6 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         private const val TAG_USAGE_ACCESS_PROMPT = "tag_waqfa_usage_access"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_waqfa_inactive_save_guard"
         private const val TAG_INACTIVE_SAVE_GUARD = "tag_waqfa_inactive_save_guard"
+        private const val TAG_WAQFA_HOW_IT_WORKS_GUIDE = "waqfa_how_it_works_guide"
     }
 }

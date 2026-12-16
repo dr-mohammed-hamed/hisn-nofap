@@ -13,7 +13,8 @@ enum class FeatureGuideId {
     ANDROID13_RESTRICTED_SETTINGS,
     SPLIT_SCREEN_PAIRING,
     BATTERY_UNRESTRICTED_AND_AUTOSTART,
-    NETWORK_ACCESS_UNRESTRICTED
+    NETWORK_ACCESS_UNRESTRICTED,
+    WAQFA_HOW_IT_WORKS
 }
 
 /**
@@ -24,6 +25,16 @@ enum class FeatureGuideMode {
     CONFIRM,
     /** Informational preview triggered from a "How it works" button. */
     PREVIEW
+}
+
+/**
+ * Aspect ratio hint for [FeatureGuideBottomSheet] preview container sizing.
+ */
+enum class FeatureGuidePreviewAspect {
+    /** Vertical 9:16 phone-screen walkthrough recordings (default). */
+    PORTRAIT_9_16,
+    /** Horizontal 3:2 cinematic illustration guides (e.g., Waqfa). */
+    LANDSCAPE_3_2
 }
 
 /**
@@ -43,5 +54,6 @@ data class FeatureGuideSpec(
     @StringRes val messageRes: Int,
     @StringRes val confirmButtonRes: Int,
     @StringRes val previewCloseButtonRes: Int = R.string.btn_feature_guide_got_it,
-    @StringRes val secondaryButtonRes: Int? = null
+    @StringRes val secondaryButtonRes: Int? = null,
+    val previewAspect: FeatureGuidePreviewAspect = FeatureGuidePreviewAspect.PORTRAIT_9_16
 )

@@ -76,6 +76,7 @@ class FeatureGuideBottomSheet : BottomSheetDialogFragment() {
         binding.tvGuideTitle.setText(spec.titleRes)
         binding.tvGuideMessage.text = resolveStringOverride(messageOverrideRes, spec.messageRes)
         binding.cardGuidePreview.visibility = View.VISIBLE
+        applyPreviewCardAspect(spec.previewAspect)
         binding.animatedGuideView.setOnLoadFailedListener {
             _binding?.cardGuidePreview?.visibility = View.GONE
         }
@@ -148,6 +149,23 @@ class FeatureGuideBottomSheet : BottomSheetDialogFragment() {
         _binding?.animatedGuideView?.release()
         _binding = null
         super.onDestroyView()
+    }
+
+    private fun applyPreviewCardAspect(aspect: FeatureGuidePreviewAspect) {
+        if (aspect != FeatureGuidePreviewAspect.LANDSCAPE_3_2) return
+        val card = binding.cardGuidePreview
+        val density = resources.displayMetrics.density
+        val isLandscape = resources.configuration.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
+        val lp = card.layoutParams ?: return
+        if (isLandscape) {
+            lp.width = (264 * density).toInt()
+            lp.height = (176 * density).toInt()
+        } else {
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT
+            lp.height = (216 * density).toInt()
+        }
+        card.layoutParams = lp
     }
 
     private fun dispatchResult(requestKey: String, action: String) {

@@ -84,6 +84,20 @@
                             android:textAppearance="@style/TextAppearance.Hisn.Overline"
                             android:textColor="?attr/colorPrimary"
                             tools:text="محرك الوصول اللحظي (0ms) نشط" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnWaqfaHowItWorks"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:minHeight="48dp"
+                            android:paddingHorizontal="14dp"
+                            android:text="@string/btn_how_it_works"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_guide_book"
+                            app:iconSize="16dp" />
                     </LinearLayout>
 
                     <com.google.android.material.materialswitch.MaterialSwitch
