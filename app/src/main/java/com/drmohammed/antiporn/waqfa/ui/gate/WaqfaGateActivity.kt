@@ -21,6 +21,7 @@ import com.drmohammed.antiporn.databinding.ActivityWaqfaGateBinding
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.waqfa.engine.WaqfaInterceptor
 import com.drmohammed.antiporn.waqfa.engine.WaqfaReactionExecutor
 import com.drmohammed.antiporn.waqfa.model.WaqfaIntentType
 import com.google.android.material.color.MaterialColors
@@ -97,8 +98,16 @@ class WaqfaGateActivity : AppCompatActivity() {
             return
         }
 
+        if (newPkg == targetPackageName) {
+            return
+        }
+
+        if (targetPackageName.isNotBlank()) {
+            WaqfaInterceptor.onGateHidden(targetPackageName)
+        }
         targetPackageName = newPkg
         appName = newApp
+        WaqfaInterceptor.onGateVisible(targetPackageName)
         breathingHelper.cancel()
         lastRenderedBreathingComplete = null
         lastRenderedDetailsRevealed = null
@@ -107,13 +116,26 @@ class WaqfaGateActivity : AppCompatActivity() {
         viewModel.init(newPkg, newApp, forceReset = true)
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (targetPackageName.isNotBlank()) {
+            WaqfaInterceptor.onGateVisible(targetPackageName)
+        }
+    }
+
     override fun onStop() {
         breathingHelper.cancel()
+        if (targetPackageName.isNotBlank()) {
+            WaqfaInterceptor.onGateHidden(targetPackageName)
+        }
         super.onStop()
     }
 
     override fun onDestroy() {
         breathingHelper.cancel()
+        if (targetPackageName.isNotBlank()) {
+            WaqfaInterceptor.onGateHidden(targetPackageName)
+        }
         super.onDestroy()
     }
 

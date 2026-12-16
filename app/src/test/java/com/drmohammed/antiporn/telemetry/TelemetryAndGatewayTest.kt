@@ -332,6 +332,19 @@ class TelemetryAndGatewayTest {
     }
 
     @Test
+    fun testAiTelemetryReporter_redactSensitiveIdentifiers_preservesShortNumericCodesAndMasksPairingCodes() {
+        val raw = "DPM failed (code=1, sub=0) while pairing code=AB12CD and pin code=123456"
+        val redacted = AiTelemetryReporter.redactSensitiveIdentifiers(raw)
+        assertTrue("Short numeric DPM status code=1 must be preserved", redacted.contains("code=1,"))
+        assertFalse("Alphanumeric pairing code must be redacted", redacted.contains("AB12CD"))
+        assertTrue("Alphanumeric pairing code must be masked", redacted.contains("code=***"))
+        assertFalse("Long numeric pairing code must be redacted", redacted.contains("123456"))
+
+        val negativeCode = AiTelemetryReporter.redactSensitiveIdentifiers("DPM result code=-1")
+        assertTrue("Short negative code=-1 must be preserved", negativeCode.contains("code=-1"))
+    }
+
+    @Test
     fun testHomeViewModel_coalesceGuardRules() {
         // First non-enforcing refresh must run
         assertFalse(

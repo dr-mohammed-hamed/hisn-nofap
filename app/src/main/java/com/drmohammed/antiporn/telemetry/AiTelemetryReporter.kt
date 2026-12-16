@@ -114,6 +114,8 @@ object AiTelemetryReporter {
                     val clean = elem.trim()
                     if (clean.isEmpty() || clean == "None" || clean.contains("***")) clean else maskIdentifier(clean)
                 }
+            } else if (key.equals("code", ignoreCase = true) && value.toIntOrNull() != null && value.length < 4) {
+                value
             } else {
                 if (value == "None" || value.contains("***")) value else maskIdentifier(value)
             }

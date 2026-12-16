@@ -84,6 +84,14 @@ object AppSuspensionShield : ProtectionShield {
             val installedTargets = AppSuspensionHandler.resolveTargetsToEnforce(context)
             var allSucceeded = true
             for (pkg in installedTargets) {
+                val alreadySuspended = try {
+                    dpm.isPackageSuspended(admin, pkg)
+                } catch (_: Exception) {
+                    false
+                }
+                if (alreadySuspended) {
+                    continue
+                }
                 if (!AppSuspensionHandler.freezePackage(context, dpm, admin, pkg, id)) {
                     allSucceeded = false
                 }

@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import timber.log.Timber
 import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Decoupled subscriber interface for foreground app transitions and Accessibility status changes.
@@ -42,6 +44,10 @@ class ForegroundAppEventBus(context: Context) {
     val visiblePackages: StateFlow<Set<String>> = _visiblePackages.asStateFlow()
 
     private val listeners = CopyOnWriteArraySet<ForegroundAppListener>()
+    private val listenerEpoch = AtomicLong(0L)
+    private val listenerExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "HisnEventBusListener").apply { isDaemon = true }
+    }
 
     @Volatile
     private var lastProcessedPackage: String = ""
@@ -61,11 +67,15 @@ class ForegroundAppEventBus(context: Context) {
         if (_isAccessibilityActive.value != active) {
             _isAccessibilityActive.value = active
             Timber.tag(TAG).i("Accessibility active state changed -> $active")
-            for (listener in listeners) {
-                try {
-                    listener.onAccessibilityStateChanged(appContext, active)
-                } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Error notifying listener on accessibility state change")
+            if (listeners.isNotEmpty()) {
+                listenerExecutor.execute {
+                    for (listener in listeners) {
+                        try {
+                            listener.onAccessibilityStateChanged(appContext, active)
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).w(e, "Error notifying listener on accessibility state change")
+                        }
+                    }
                 }
             }
         }
@@ -127,18 +137,29 @@ class ForegroundAppEventBus(context: Context) {
             Timber.tag(TAG).e(e, "Error evaluating foreground package in WaqfaInterceptor")
         }
 
-        // 2. إشعار المشتركين الإضافيين المفصولين (مثل AppTimer)
-        for (listener in listeners) {
-            try {
-                listener.onForegroundAppChanged(
-                    context = appContext,
-                    foregroundPackage = packageName,
-                    isPackageChanged = isChanged,
-                    isFromAccessibility = isFromAccessibility,
-                    visiblePackages = visiblePackages
-                )
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Error notifying ForegroundAppListener")
+        // 2. إشعار المشتركين الإضافيين المفصولين (مثل AppTimer) في الخلفية مع إسقاط الأحداث المتقادمة
+        val dispatchEpoch = listenerEpoch.incrementAndGet()
+        if (listeners.isNotEmpty()) {
+            listenerExecutor.execute {
+                if (listenerEpoch.get() != dispatchEpoch) {
+                    return@execute
+                }
+                for (listener in listeners) {
+                    if (listenerEpoch.get() != dispatchEpoch) {
+                        return@execute
+                    }
+                    try {
+                        listener.onForegroundAppChanged(
+                            context = appContext,
+                            foregroundPackage = packageName,
+                            isPackageChanged = isChanged,
+                            isFromAccessibility = isFromAccessibility,
+                            visiblePackages = visiblePackages
+                        )
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).e(e, "Error notifying ForegroundAppListener")
+                    }
+                }
             }
         }
     }

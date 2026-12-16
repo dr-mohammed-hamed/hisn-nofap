@@ -62,6 +62,14 @@ internal object BatteryManualGuidanceHelper {
     }
 
     /**
+     * Extracts whether the device is supervised from the result payload.
+     */
+    fun extractIsSupervised(bundle: Bundle): Boolean {
+        return bundle.getBundle(FeatureGuideBottomSheet.RESULT_PAYLOAD)
+            ?.getBoolean(ARG_IS_SUPERVISED, false) == true
+    }
+
+    /**
      * Extracts whether the device is supervised when the user confirmed the guide,
      * or returns `null` if the sheet was cancelled or dismissed.
      */
@@ -69,8 +77,7 @@ internal object BatteryManualGuidanceHelper {
         if (bundle.getString(FeatureGuideBottomSheet.RESULT_ACTION) != FeatureGuideBottomSheet.ACTION_CONFIRM) {
             return null
         }
-        return bundle.getBundle(FeatureGuideBottomSheet.RESULT_PAYLOAD)
-            ?.getBoolean(ARG_IS_SUPERVISED, false) == true
+        return extractIsSupervised(bundle)
     }
 
     fun show(fragment: Fragment, isSupervised: Boolean) {
@@ -84,18 +91,13 @@ internal object BatteryManualGuidanceHelper {
         } else {
             R.string.battery_manual_guidance_message_generic
         }
-        val confirmRes = if (isSupervised) {
-            R.string.battery_manual_guidance_btn_ack_supervised
-        } else {
-            R.string.battery_manual_guidance_btn_ack
-        }
         fragment.childFragmentManager.showSafely(TAG_SHEET) {
             FeatureGuideBottomSheet.newInstance(
                 guideId = FeatureGuideId.BATTERY_UNRESTRICTED_AND_AUTOSTART,
                 mode = FeatureGuideMode.CONFIRM,
                 requestKey = REQUEST_KEY,
                 messageOverrideRes = messageRes,
-                confirmOverrideRes = confirmRes,
+                confirmOverrideRes = R.string.battery_manual_guidance_btn_open_settings,
                 cancelOverrideRes = R.string.battery_manual_guidance_btn_later,
                 resultPayload = Bundle().apply {
                     putBoolean(ARG_IS_SUPERVISED, isSupervised)

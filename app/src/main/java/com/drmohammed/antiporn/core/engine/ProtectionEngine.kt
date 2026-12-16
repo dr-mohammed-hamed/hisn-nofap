@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.core.engine
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import timber.log.Timber
 import com.drmohammed.antiporn.AdminReceiver
@@ -519,6 +520,8 @@ object ProtectionEngine {
         appContext: Context,
         localShields: List<ProtectionShield>
     ): List<ShieldResult>? {
+        val totalStartMs = SystemClock.elapsedRealtime()
+        val timings = ArrayList<String>(localShields.size)
         val dpmResult = com.drmohammed.antiporn.telemetry.SafeDpmGateway.executeRawBlocking(
             context = appContext,
             tag = com.drmohammed.antiporn.telemetry.BlackBoxRecorder.TAG_SHIELD,
@@ -531,11 +534,16 @@ object ProtectionEngine {
                     Timber.tag(TAG).i("Aborting remaining shields mid-loop due to Device Owner teardown")
                     break
                 }
+                val shieldStartMs = SystemClock.elapsedRealtime()
                 try {
                     val res = shield.apply(appContext, dpm, admin)
                     results.add(res)
-                    Timber.tag(TAG).d("Applied shield [${shield.id}]: success=${res.success}")
+                    val shieldElapsedMs = SystemClock.elapsedRealtime() - shieldStartMs
+                    timings.add("${shield.id}=${shieldElapsedMs}ms")
+                    Timber.tag(TAG).d("Applied shield [${shield.id}]: success=${res.success} (${shieldElapsedMs}ms)")
                 } catch (e: Exception) {
+                    val shieldElapsedMs = SystemClock.elapsedRealtime() - shieldStartMs
+                    timings.add("${shield.id}=${shieldElapsedMs}ms(err)")
                     Timber.tag(TAG).e(e, "Exception applying shield [${shield.id}]")
                     results.add(
                         ShieldResult(
@@ -547,6 +555,14 @@ object ProtectionEngine {
                 }
             }
             results
+        }
+        val totalElapsedMs = SystemClock.elapsedRealtime() - totalStartMs
+        if (totalElapsedMs > 1500L) {
+            Timber.tag(TAG).w(
+                "Slow applyLocalShieldsBlocking: total=%dms [%s]",
+                totalElapsedMs,
+                timings.joinToString(", ")
+            )
         }
         return dpmResult.getOrNull()
     }

@@ -2300,7 +2300,8 @@
     <string name="battery_manual_guidance_message_generic">If the automatic system battery prompt did not appear:\n\n1. Open Hisn App Info.\n2. Go to \"Battery\" and select \"Unrestricted\" so protection keeps running uninterrupted in the background.</string>
     <string name="battery_manual_guidance_btn_ack">Enabled / Don\'t Show Again</string>
     <string name="battery_manual_guidance_btn_ack_supervised">Enabled / Remind in 24h</string>
-    <string name="battery_manual_guidance_btn_later">Later</string>
+    <string name="battery_manual_guidance_btn_open_settings">Open Battery Settings</string>
+    <string name="battery_manual_guidance_btn_later">Remind Later</string>
     <string name="dialog_data_saver_local_vpn_title">Data Saver blocks Local VPN filtering</string>
     <string name="dialog_data_saver_local_vpn_msg">Enabling the Local DNS tunnel while Data Saver blocks Hisn will cut off internet access. Enable \"Unrestricted data usage\" first (on Xiaomi HyperOS, also check \"Restrict data usage\" in App Info).</string>
     <string name="dialog_post_provision_dev_opts_title">Disable Developer Options for banking apps</string>

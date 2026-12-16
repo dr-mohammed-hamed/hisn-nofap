@@ -3,6 +3,8 @@ package com.drmohammed.antiporn.shields
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import com.drmohammed.antiporn.R
@@ -25,6 +27,24 @@ object BrowserShield : ProtectionShield {
 
     override val id: String = "browser"
     override val titleResId: Int = R.string.card_browser_title
+
+    private data class BrowserRestrictionsCacheKey(
+        val policyVersion: Long,
+        val isIncognitoBlocked: Boolean,
+        val isYouTubeRestrictedModeEnabled: Boolean,
+        val browserFilterMode: Int,
+        val isTelegramWebBlocked: Boolean,
+        val customBlockedUrls: Set<String>,
+        val customAllowedUrls: Set<String>,
+        val targetPackages: List<String>
+    )
+
+    @Volatile
+    private var lastAppliedCacheKey: BrowserRestrictionsCacheKey? = null
+
+    fun invalidateRestrictionsCache() {
+        lastAppliedCacheKey = null
+    }
 
     val TARGET_BROWSER_PACKAGES: List<String> get() = AppPolicyRegistry.getTargetBrowserPackages()
 
@@ -80,14 +100,55 @@ object BrowserShield : ProtectionShield {
         return buildBrowserRestrictionsBundle(policy)
     }
 
+    private fun resolveInstalledTargetBrowsers(pm: PackageManager): List<String> {
+        return try {
+            val installed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getInstalledPackages(PackageManager.PackageInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getInstalledPackages(0)
+            }
+            val installedNames = HashSet<String>(installed.size)
+            for (info in installed) {
+                info.packageName?.let { installedNames.add(it) }
+            }
+            val matched = TARGET_BROWSER_PACKAGES.filter { it in installedNames }
+            if (matched.isNotEmpty()) matched else TARGET_BROWSER_PACKAGES
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed querying installed packages for BrowserShield; falling back to full target list", e)
+            TARGET_BROWSER_PACKAGES
+        }
+    }
+
     fun applyBrowserRestrictions(
         dpm: DevicePolicyManager,
         admin: ComponentName,
-        policy: DevicePolicyBundle
+        policy: DevicePolicyBundle,
+        context: Context? = null
     ): Boolean {
+        val targetPackages = if (context != null) {
+            resolveInstalledTargetBrowsers(context.packageManager)
+        } else {
+            TARGET_BROWSER_PACKAGES
+        }
+        val cacheKey = BrowserRestrictionsCacheKey(
+            policyVersion = policy.version,
+            isIncognitoBlocked = policy.isIncognitoBlocked,
+            isYouTubeRestrictedModeEnabled = policy.isYouTubeRestrictedModeEnabled,
+            browserFilterMode = policy.browserFilterMode,
+            isTelegramWebBlocked = policy.isTelegramWebBlocked,
+            customBlockedUrls = policy.customBlockedUrls,
+            customAllowedUrls = policy.customAllowedUrls,
+            targetPackages = targetPackages
+        )
+        if (lastAppliedCacheKey == cacheKey) {
+            Log.d(TAG, "Skipping setApplicationRestrictions; bundle unchanged (policyVersion=${policy.version}, targets=${targetPackages.size})")
+            return true
+        }
+
         val bundle = buildBrowserRestrictionsBundle(policy)
         var appliedCount = 0
-        for (pkg in TARGET_BROWSER_PACKAGES) {
+        for (pkg in targetPackages) {
             try {
                 dpm.setApplicationRestrictions(admin, pkg, bundle)
                 appliedCount++
@@ -96,7 +157,10 @@ object BrowserShield : ProtectionShield {
                 Log.d(TAG, "Could not apply browser restrictions to $pkg: ${e.message}")
             }
         }
-        Log.i(TAG, "Applied browser restrictions to $appliedCount/${TARGET_BROWSER_PACKAGES.size} packages")
+        if (appliedCount > 0) {
+            lastAppliedCacheKey = cacheKey
+        }
+        Log.i(TAG, "Applied browser restrictions to $appliedCount/${targetPackages.size} packages")
         return appliedCount > 0
     }
 
@@ -185,7 +249,7 @@ object BrowserShield : ProtectionShield {
 
         return try {
             val policy = PolicyRepository.getInstance(context.applicationContext).getCurrentPolicy()
-            val applied = applyBrowserRestrictions(dpm, admin, policy)
+            val applied = applyBrowserRestrictions(dpm, admin, policy, context)
             ShieldResult(
                 shieldId = id,
                 success = applied,

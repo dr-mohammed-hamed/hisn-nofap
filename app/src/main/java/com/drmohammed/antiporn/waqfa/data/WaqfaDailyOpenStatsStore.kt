@@ -1,21 +1,35 @@
 package com.drmohammed.antiporn.waqfa.data
 
 import android.content.Context
+import android.os.SystemClock
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.Calendar
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Lightweight SharedPreferences-backed store tracking per-package daily open attempts
  * for the current local calendar day (no Room schema migration required).
  */
-class WaqfaDailyOpenStatsStore(context: Context) {
+class WaqfaDailyOpenStatsStore(
+    context: Context
+) {
+
+    private var clockElapsedMs: () -> Long = { SystemClock.elapsedRealtime() }
+
+    internal constructor(
+        context: Context,
+        clockElapsedMs: () -> Long
+    ) : this(context) {
+        this.clockElapsedMs = clockElapsedMs
+    }
 
     private val appContext = context.applicationContext ?: context
     private val lock = Any()
+    private val recentRecordElapsedMs = ConcurrentHashMap<String, Long>()
 
     private val prefs by lazy {
         appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -31,11 +45,18 @@ class WaqfaDailyOpenStatsStore(context: Context) {
     ): Int = withContext(Dispatchers.IO) {
         if (packageName.isBlank()) return@withContext 0
         val effectiveNowMs = nowMs ?: TrustedTimeProvider.currentTimeMillis(appContext)
+        val elapsedNowMs = clockElapsedMs()
         synchronized(lock) {
             val todayKey = formatDayKey(effectiveNowMs)
             val storedDay = prefs.getString(KEY_STORED_DAY, null)
+            val isSameDay = storedDay == todayKey
+            val lastElapsedMs = recentRecordElapsedMs[packageName]
+            if (isSameDay && lastElapsedMs != null && (elapsedNowMs - lastElapsedMs) in 0 until OPEN_DEDUP_WINDOW_MS) {
+                return@withContext prefs.getInt(pkgKey(packageName), 0).coerceAtLeast(0)
+            }
             val editor = prefs.edit()
-            val currentCount = if (storedDay != todayKey) {
+            val currentCount = if (!isSameDay) {
+                recentRecordElapsedMs.clear()
                 editor.clear()
                 editor.putString(KEY_STORED_DAY, todayKey)
                 0
@@ -47,6 +68,7 @@ class WaqfaDailyOpenStatsStore(context: Context) {
             if (!committed) {
                 Timber.tag(TAG).w("Failed committing daily open stats for %s", packageName)
             }
+            recentRecordElapsedMs[packageName] = elapsedNowMs
             updated
         }
     }
@@ -73,6 +95,7 @@ class WaqfaDailyOpenStatsStore(context: Context) {
         private const val PREFS_NAME = "hisn_waqfa_daily_open_stats"
         private const val KEY_STORED_DAY = "stored_day_key"
         private const val KEY_PKG_PREFIX = "pkg_count_"
+        internal const val OPEN_DEDUP_WINDOW_MS = 5_000L
 
         private fun pkgKey(packageName: String): String = KEY_PKG_PREFIX + packageName
 

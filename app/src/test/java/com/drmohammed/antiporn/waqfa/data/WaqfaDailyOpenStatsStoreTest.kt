@@ -71,12 +71,16 @@ class WaqfaDailyOpenStatsStoreTest {
 
     @Test
     fun `recordOpenAttempt increments sequentially per package on same day`() = runBlocking {
-        val store = WaqfaDailyOpenStatsStore(FakeAppContext())
+        var elapsedMs = 1_000L
+        val store = WaqfaDailyOpenStatsStore(FakeAppContext()) { elapsedMs }
         val day1Ms = 1_700_000_000_000L
 
         assertEquals(1, store.recordOpenAttempt("com.example.a", day1Ms))
+        elapsedMs += 60_000L
         assertEquals(2, store.recordOpenAttempt("com.example.a", day1Ms + 60_000L))
+        elapsedMs += 60_000L
         assertEquals(3, store.recordOpenAttempt("com.example.a", day1Ms + 120_000L))
+        elapsedMs += 60_000L
         assertEquals(1, store.recordOpenAttempt("com.example.b", day1Ms + 180_000L))
         assertEquals(3, store.getTodayOpenCount("com.example.a", day1Ms + 180_000L))
         assertEquals(1, store.getTodayOpenCount("com.example.b", day1Ms + 180_000L))
@@ -84,26 +88,52 @@ class WaqfaDailyOpenStatsStoreTest {
 
     @Test
     fun `recordOpenAttempt resets counter when local calendar day changes`() = runBlocking {
-        val store = WaqfaDailyOpenStatsStore(FakeAppContext())
+        var elapsedMs = 1_000L
+        val store = WaqfaDailyOpenStatsStore(FakeAppContext()) { elapsedMs }
         val day1Ms = 1_700_000_000_000L
         val day2Ms = day1Ms + 25 * 60 * 60_000L
 
         assertEquals(1, store.recordOpenAttempt("com.example.a", day1Ms))
-        assertEquals(2, store.recordOpenAttempt("com.example.a", day1Ms + 1_000L))
-        assertEquals(1, store.recordOpenAttempt("com.example.b", day1Ms + 2_000L))
+        elapsedMs += 6_000L
+        assertEquals(2, store.recordOpenAttempt("com.example.a", day1Ms + 6_000L))
+        elapsedMs += 2_000L
+        assertEquals(1, store.recordOpenAttempt("com.example.b", day1Ms + 8_000L))
 
         assertEquals(0, store.getTodayOpenCount("com.example.b", day2Ms))
+        elapsedMs += 1_000L
         assertEquals(1, store.recordOpenAttempt("com.example.a", day2Ms))
         assertEquals(0, store.getTodayOpenCount("com.example.b", day2Ms))
     }
 
     @Test
     fun `blank packageName returns 0 without mutating store`() = runBlocking {
-        val store = WaqfaDailyOpenStatsStore(FakeAppContext())
+        var elapsedMs = 1_000L
+        val store = WaqfaDailyOpenStatsStore(FakeAppContext()) { elapsedMs }
         val nowMs = 1_700_000_000_000L
 
         assertEquals(0, store.recordOpenAttempt("", nowMs))
         assertEquals(0, store.recordOpenAttempt("   ", nowMs))
         assertEquals(0, store.getTodayOpenCount("", nowMs))
+    }
+
+    @Test
+    fun `recordOpenAttempt deduplicates same package within 5s window and increments after window`() = runBlocking {
+        var elapsedMs = 10_000L
+        val store = WaqfaDailyOpenStatsStore(FakeAppContext()) { elapsedMs }
+        val nowMs = 1_700_000_000_000L
+
+        assertEquals(1, store.recordOpenAttempt("com.example.a", nowMs))
+
+        // Within 5s window: returns existing count without incrementing
+        elapsedMs += 4_999L
+        assertEquals(1, store.recordOpenAttempt("com.example.a", nowMs + 4_999L))
+        assertEquals(1, store.getTodayOpenCount("com.example.a", nowMs + 4_999L))
+
+        // Different package within same 5s window is NOT deduplicated
+        assertEquals(1, store.recordOpenAttempt("com.example.b", nowMs + 4_999L))
+
+        // Exactly at 5s boundary from initial record (10_000 + 5_000 = 15_000): increments again
+        elapsedMs = 15_000L
+        assertEquals(2, store.recordOpenAttempt("com.example.a", nowMs + 5_000L))
     }
 }

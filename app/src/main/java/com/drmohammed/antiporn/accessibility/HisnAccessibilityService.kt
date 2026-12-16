@@ -300,7 +300,7 @@ class HisnAccessibilityService : AccessibilityService() {
             }
         } finally {
             val elapsedMs = SystemClock.elapsedRealtime() - startElapsedMs
-            if (allowLeadingPageShield || elapsedMs >= PerformanceBlackBoxMonitor.A11Y_SLOW_EVENT_THRESHOLD_MS) {
+            if (elapsedMs >= PerformanceBlackBoxMonitor.A11Y_SLOW_EVENT_THRESHOLD_MS) {
                 recordA11yEventTimingElapsed(pkg, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, elapsedMs)
             }
         }
@@ -432,7 +432,14 @@ class HisnAccessibilityService : AccessibilityService() {
         val epoch = backgroundDispatcher.bumpEpochAndCancel()
 
         // 4. إرسال الحدث إلى الناقل المركزي لتغذية منظومة «وَقْفَة» و«الوقت المتاح» (مع دعم Split-Screen وPiP)
-        val visibleAppPackages = resolveVisibleApplicationPackages(packageName)
+        val visibleAppPackages = if (
+            packageName != currentForegroundPackage ||
+            AccessibilityCapabilitiesManager.isInteractiveWindowsEnabled(this)
+        ) {
+            resolveVisibleApplicationPackages(packageName)
+        } else {
+            visibleApplicationPackages
+        }
         visibleApplicationPackages = visibleAppPackages
         eventBus.emitFromAccessibility(packageName, className, visibleAppPackages)
 

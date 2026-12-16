@@ -29,6 +29,7 @@ import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationFactory
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
+import com.drmohammed.antiporn.telemetry.TelemetryExportHandler
 import com.drmohammed.antiporn.work.BetaTelemetryUploadWorker
 import com.drmohammed.antiporn.work.CloudSyncWorker
 import com.drmohammed.antiporn.work.OtaUpdateWorker
@@ -164,6 +165,13 @@ object MainStartupTasks {
 
     private suspend fun runDatabaseAndOtaCleanup(application: Application) {
         try {
+            runCatching {
+                TelemetryExportHandler.clearStaleCrashDumpIfVersionUpgraded(application)
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                Timber.w(e, "Failed checking stale crash dump on application launch")
+            }
+
             runCatching {
                 OtaInstallCompletionTracker.markInstallCompletedIfNeeded(
                     context = application,

@@ -2587,7 +2587,8 @@
     <string name="battery_manual_guidance_message_generic">إذا لم تظهر نافذة النظام التلقائية لاستثناء البطارية:\n\n1. افتح معلومات تطبيق حِصْن.\n2. ادخل إلى «البطارية» ← اختر «غير مقيّد» (Unrestricted) لاستمرار عمل الحماية في الخلفية دون انقطاع.</string>
     <string name="battery_manual_guidance_btn_ack">تم التفعيل / لا تظهر مجدداً</string>
     <string name="battery_manual_guidance_btn_ack_supervised">تم التفعيل / ذكّرني بعد 24 ساعة</string>
-    <string name="battery_manual_guidance_btn_later">لاحقاً</string>
+    <string name="battery_manual_guidance_btn_open_settings">فتح إعدادات البطارية</string>
+    <string name="battery_manual_guidance_btn_later">تذكيري لاحقاً</string>
     <string name="dialog_data_saver_local_vpn_title">موفر البيانات يحظر الفلترة المحلية</string>
     <string name="dialog_data_saver_local_vpn_msg">تفعيل نفق الـ DNS المحلي بينما موفر البيانات يحظر تطبيق حِصْن سيؤدي لانقطاع الإنترنت. فعّل «استخدام البيانات غير المقيدة» أولاً (وعلى أجهزة شاومي HyperOS تأكد أيضاً من «تقييد استخدام البيانات» في معلومات التطبيق).</string>
     <string name="dialog_post_provision_dev_opts_title">إغلاق خيارات المطورين لتطبيقات البنوك</string>

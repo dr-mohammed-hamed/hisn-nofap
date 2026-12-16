@@ -97,6 +97,29 @@ object BatteryExemptionHelper {
     }
 
     /**
+     * Builds a scoped fallback intent for manual battery exemption without ever falling back
+     * to general device Settings (`Settings.ACTION_SETTINGS`) to prevent user tampering.
+     */
+    fun buildScopedBatteryFallbackIntent(context: Context): Intent? {
+        val pm = context.packageManager ?: return null
+        if (currentSdkInt() >= Build.VERSION_CODES.M) {
+            val batterySettingsIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            if (batterySettingsIntent.resolveActivity(pm) != null) {
+                return batterySettingsIntent
+            }
+        }
+        val appDetailsIntent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        )
+        return if (appDetailsIntent.resolveActivity(pm) != null) {
+            appDetailsIntent
+        } else {
+            null
+        }
+    }
+
+    /**
      * Launches the standard Android system dialog (`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`)
      * containing only Allow/Deny. Never opens full system Settings to prevent user tampering.
      * Returns true if the dialog intent was launched, false if already exempt or launch failed.
@@ -209,9 +232,6 @@ object BatteryExemptionHelper {
             return false
         }
         val sharedPrefs = prefs(context)
-        if (!isSupervised && sharedPrefs.getBoolean(KEY_HOME_NOTICE_DISMISSED_PERMANENT, false)) {
-            return false
-        }
         val suppressedUntil = sharedPrefs.getLong(KEY_HOME_NOTICE_SUPPRESSED_UNTIL, 0L)
         if (suppressedUntil > nowMs && suppressedUntil - nowMs <= SUPERVISED_NOTICE_SUPPRESSION_MS) {
             return false
@@ -252,11 +272,8 @@ object BatteryExemptionHelper {
         nowMs: Long = this.nowMs()
     ) {
         val editor = prefs(context).edit()
-        if (isSupervised) {
-            editor.putLong(KEY_HOME_NOTICE_SUPPRESSED_UNTIL, nowMs + SUPERVISED_NOTICE_SUPPRESSION_MS)
-        } else {
-            editor.putBoolean(KEY_HOME_NOTICE_DISMISSED_PERMANENT, true)
-        }
+            .remove(KEY_HOME_NOTICE_DISMISSED_PERMANENT)
+            .putLong(KEY_HOME_NOTICE_SUPPRESSED_UNTIL, nowMs + SUPERVISED_NOTICE_SUPPRESSION_MS)
         commitOrApply(editor)
     }
 

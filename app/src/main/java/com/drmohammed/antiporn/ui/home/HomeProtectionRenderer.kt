@@ -151,6 +151,7 @@ internal class HomeProtectionRenderer(
                         com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.evaluateRequiredMode(appCtx) !=
                             com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE
                     val needsBackgroundExemption = policy.isBackgroundKeepAliveEnabled ||
+                        policy.isCurfewEnabled ||
                         needsLocalVpn ||
                         com.drmohammed.antiporn.core.util.BatteryExemptionHelper.hasRecentOStopExit(appCtx)
                     com.drmohammed.antiporn.core.util.BatteryExemptionHelper.shouldShowHomeBatteryNotice(

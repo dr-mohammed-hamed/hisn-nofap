@@ -223,16 +223,33 @@ class HomeFragment : Fragment() {
             BatteryManualGuidanceHelper.REQUEST_KEY,
             viewLifecycleOwner
         ) { _, bundle ->
-            val isSupervised = BatteryManualGuidanceHelper.extractConfirmedSupervised(bundle)
-                ?: return@setFragmentResultListener
             val appCtx = context?.applicationContext ?: return@setFragmentResultListener
-            viewLifecycleOwner.lifecycleScope.launch {
-                withContext(Dispatchers.IO) {
-                    BatteryManualGuidanceHelper.markAcknowledgedSafely(appCtx, isSupervised = isSupervised)
+            val isSupervised = BatteryManualGuidanceHelper.extractConfirmedSupervised(bundle)
+            if (isSupervised != null) {
+                val fallbackIntent = BatteryExemptionHelper.buildScopedBatteryFallbackIntent(appCtx)
+                if (fallbackIntent == null) {
+                    Toast.makeText(appCtx, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
+                    return@setFragmentResultListener
                 }
-                if (!isAdded || _binding == null) return@launch
-                val currentState = homeViewModel.uiState.value
-                protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
+                try {
+                    batteryExemptionLauncher.launch(fallbackIntent)
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Unable to launch scoped battery settings")
+                    Toast.makeText(appCtx, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                val cancelledSupervised = BatteryManualGuidanceHelper.extractIsSupervised(bundle)
+                viewLifecycleOwner.lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        BatteryManualGuidanceHelper.markAcknowledgedSafely(
+                            appCtx,
+                            isSupervised = cancelledSupervised
+                        )
+                    }
+                    if (!isAdded || _binding == null) return@launch
+                    val currentState = homeViewModel.uiState.value
+                    protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
+                }
             }
         }
     }

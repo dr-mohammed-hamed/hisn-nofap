@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.waqfa.ui.gate.WaqfaGateActivity
 
 /**
@@ -15,9 +16,11 @@ object WaqfaInterceptor {
 
     private var lastInterceptionTime = 0L
     private var lastInterceptedPackage = ""
+    @Volatile
+    private var activeGatePackage: String? = null
     private val debounceLock = Any()
 
-    private const val INTERCEPTION_DEBOUNCE_MS = 600L
+    private const val INTERCEPTION_DEBOUNCE_MS = 1500L
 
     private val appLabelCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
@@ -104,6 +107,9 @@ object WaqfaInterceptor {
 
         // 4. منع إطلاق نوافذ مكررة متتابعة في أجزاء من الثانية (Debounce Guard)
         synchronized(debounceLock) {
+            if (activeGatePackage == effectiveTarget) {
+                return
+            }
             val now = android.os.SystemClock.elapsedRealtime()
             if (effectiveTarget == lastInterceptedPackage && (now - lastInterceptionTime < INTERCEPTION_DEBOUNCE_MS)) {
                 return
@@ -124,6 +130,31 @@ object WaqfaInterceptor {
             executionTimeMs = latency,
             details = "pkg=$effectiveTarget, app=$appName, engine=${if (isFromAccessibility) "0ms_A11y" else "UsageStats"}"
         )
+    }
+
+    fun onGateVisible(packageName: String) {
+        if (packageName.isBlank()) return
+        synchronized(debounceLock) {
+            activeGatePackage = packageName
+        }
+    }
+
+    fun onGateHidden(packageName: String) {
+        if (packageName.isBlank()) return
+        synchronized(debounceLock) {
+            if (activeGatePackage == packageName) {
+                activeGatePackage = null
+            }
+        }
+    }
+
+    @VisibleForTesting
+    internal fun resetDebounceForTesting() {
+        synchronized(debounceLock) {
+            lastInterceptionTime = 0L
+            lastInterceptedPackage = ""
+            activeGatePackage = null
+        }
     }
 
     fun launchGate(context: Context, packageName: String, appName: String) {

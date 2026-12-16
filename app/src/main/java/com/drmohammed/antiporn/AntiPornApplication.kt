@@ -56,42 +56,49 @@ class AntiPornApplication : Application(), Configuration.Provider {
             installDebugStrictMode()
         }
 
-        if (GlobalContext.getOrNull() == null) {
-            startKoin {
-                androidLogger(Level.ERROR)
-                androidContext(this@AntiPornApplication)
-                workManagerFactory()
-                modules(appModule)
-            }
-        }
-
-        GlobalCrashHandler.install(this)
-
-        GlobalContext.getOrNull()
-            ?.getOrNull<PerformanceBlackBoxMonitor>()
-            ?.let { perfMonitor ->
-                performanceMonitor = perfMonitor
-                registerActivityLifecycleCallbacks(perfMonitor)
+        val oldThreadPolicy = if (BuildConfig.DEBUG) StrictMode.allowThreadDiskReads() else null
+        try {
+            if (GlobalContext.getOrNull() == null) {
+                startKoin {
+                    androidLogger(Level.ERROR)
+                    androidContext(this@AntiPornApplication)
+                    workManagerFactory()
+                    modules(appModule)
+                }
             }
 
-        // Initialize tamper-proof time anchor synchronously so cold-start 0-arg callers never bypass anti-rollback
-        TrustedTimeProvider.initialize(this)
-        MainStartupTasks.configureTrustedTimeDriftHandler(this)
+            GlobalCrashHandler.install(this)
 
-        AccessibilityPolicyCoordinator.onCapabilitiesChangedCallback = { ctx, recordTamper ->
-            AccountabilityRepository.getInstance(ctx).syncWardCapabilitiesAsync(recordTamper)
-        }
+            GlobalContext.getOrNull()
+                ?.getOrNull<PerformanceBlackBoxMonitor>()
+                ?.let { perfMonitor ->
+                    performanceMonitor = perfMonitor
+                    registerActivityLifecycleCallbacks(perfMonitor)
+                }
 
-        // Load fast policy cache & DNS resilience state synchronously before any Activity/Service/VPN race
-        PolicyRepository.getInstance(this)
-        DnsResilienceManager.ensureHydrated(this)
+            // Initialize tamper-proof time anchor synchronously so cold-start 0-arg callers never bypass anti-rollback
+            TrustedTimeProvider.initialize(this)
+            MainStartupTasks.configureTrustedTimeDriftHandler(this)
 
-        AccessibilityCoreBootstrap.ensureInitialized(this)
-        ForegroundAppEventBus.getInstance(this)
-            .registerListener(AppTimerSystemActions.foregroundListener)
+            AccessibilityPolicyCoordinator.onCapabilitiesChangedCallback = { ctx, recordTamper ->
+                AccountabilityRepository.getInstance(ctx).syncWardCapabilitiesAsync(recordTamper)
+            }
 
-        GlobalContext.getOrNull()?.getOrNull<SelfControlLockPrefs>()?.let { lockPrefs ->
-            SelfControlAccessGateRegistry.setActiveGate(lockPrefs.resolveActiveGate())
+            // Load fast policy cache & DNS resilience state synchronously before any Activity/Service/VPN race
+            PolicyRepository.getInstance(this)
+            DnsResilienceManager.ensureHydrated(this)
+
+            AccessibilityCoreBootstrap.ensureInitialized(this)
+            ForegroundAppEventBus.getInstance(this)
+                .registerListener(AppTimerSystemActions.foregroundListener)
+
+            GlobalContext.getOrNull()?.getOrNull<SelfControlLockPrefs>()?.let { lockPrefs ->
+                SelfControlAccessGateRegistry.setActiveGate(lockPrefs.resolveActiveGate())
+            }
+        } finally {
+            if (oldThreadPolicy != null) {
+                StrictMode.setThreadPolicy(oldThreadPolicy)
+            }
         }
 
         MainStartupTasks.runDeferredStartup(this, applicationScope)

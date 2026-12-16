@@ -33,6 +33,9 @@ import java.util.Calendar
 object CurfewEnforcer {
 
     private const val TAG = "AntiPorn_CurfewEnforcer"
+    private const val EXTEND_DEBOUNCE_MS = 3_000L
+    @Volatile
+    private var lastExtendElapsedMs = 0L
     private val enforcerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val _curfewStateSignal = MutableStateFlow(0L)
     val curfewStateSignal: StateFlow<Long> = _curfewStateSignal.asStateFlow()
@@ -198,6 +201,11 @@ object CurfewEnforcer {
         context: Context,
         minutes: Int = CurfewExtensionStore.DEFAULT_EXTEND_MINUTES
     ): Boolean {
+        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+        if (lastExtendElapsedMs > 0L && (nowElapsed - lastExtendElapsedMs) in 0 until EXTEND_DEBOUNCE_MS) {
+            Timber.tag(TAG).d("Ignoring duplicate extendActiveCurfew tap within %dms", EXTEND_DEBOUNCE_MS)
+            return false
+        }
         val appContext = context.applicationContext ?: context
         if (!SafeDpmGateway.isDeviceOwner(appContext) ||
             !isEffectiveCurfewActive(appContext) ||
@@ -215,6 +223,7 @@ object CurfewEnforcer {
             maxEndWallMs = maxEndMs
         )
         if (extendedUntil <= 0L) return false
+        lastExtendElapsedMs = nowElapsed
         CurfewScheduler.scheduleNextAlarms(appContext)
         syncBlockState(appContext)
         BlackBoxRecorder.recordCurfew(

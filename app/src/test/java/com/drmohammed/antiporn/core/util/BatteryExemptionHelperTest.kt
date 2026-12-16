@@ -282,12 +282,12 @@ class BatteryExemptionHelperTest {
     }
 
     @Test
-    fun markHomeNoticeAcknowledged_permanentlySuppressesWhenUnsupervised_andSuppresses24hWhenSupervised() {
+    fun markHomeNoticeAcknowledged_suppresses24hForBothUnsupervisedAndSupervised() {
         var now = 10_000_000L
         BatteryExemptionHelper.clockOverride = { now }
         BatteryExemptionHelper.isIgnoringOverride = { false }
 
-        // Unsupervised: permanent dismissal
+        // Unsupervised: 24h suppression
         val unsupervisedCtx = createIsolatedContext()
         assertTrue(
             BatteryExemptionHelper.shouldShowHomeBatteryNotice(
@@ -304,8 +304,16 @@ class BatteryExemptionHelperTest {
                 isSupervised = false
             )
         )
-        now += BatteryExemptionHelper.SUPERVISED_NOTICE_SUPPRESSION_MS * 10
+        now += BatteryExemptionHelper.SUPERVISED_NOTICE_SUPPRESSION_MS - 1L
         assertFalse(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = unsupervisedCtx,
+                needsBackgroundExemption = true,
+                isSupervised = false
+            )
+        )
+        now += 1L
+        assertTrue(
             BatteryExemptionHelper.shouldShowHomeBatteryNotice(
                 context = unsupervisedCtx,
                 needsBackgroundExemption = true,
@@ -353,12 +361,25 @@ class BatteryExemptionHelperTest {
     }
 
     @Test
-    fun shouldShowHomeBatteryNotice_clearsPermanentDismissalWhenExempt_andHandlesModeSwitchAndClockRollback() {
+    fun shouldShowHomeBatteryNotice_clearsSuppressionWhenExempt_ignoresLegacyPermanentDismissal_andHandlesClockRollback() {
         var now = 50_000_000L
         BatteryExemptionHelper.clockOverride = { now }
         BatteryExemptionHelper.isIgnoringOverride = { false }
 
-        // Unsupervised permanent dismissal
+        // Legacy permanent dismissal key alone should no longer suppress notice when unexempt
+        fakeAppContext.getSharedPreferences("hisn_battery_exemption_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("home_battery_notice_dismissed_permanent", true)
+            .apply()
+        assertTrue(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = fakeAppContext,
+                needsBackgroundExemption = true,
+                isSupervised = false
+            )
+        )
+
+        // Unsupervised 24h suppression
         BatteryExemptionHelper.markHomeNoticeAcknowledged(fakeAppContext, isSupervised = false)
         assertFalse(
             BatteryExemptionHelper.shouldShowHomeBatteryNotice(
@@ -368,16 +389,7 @@ class BatteryExemptionHelperTest {
             )
         )
 
-        // Switching to supervised mode shows notice despite prior unsupervised permanent dismissal
-        assertTrue(
-            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
-                context = fakeAppContext,
-                needsBackgroundExemption = true,
-                isSupervised = true
-            )
-        )
-
-        // Becoming exempt clears permanent dismissal
+        // Becoming exempt clears suppression
         BatteryExemptionHelper.isIgnoringOverride = { true }
         assertFalse(
             BatteryExemptionHelper.shouldShowHomeBatteryNotice(

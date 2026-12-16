@@ -93,17 +93,16 @@ internal object AppSuspensionHandler {
 
         var result = false
         return try {
-            try {
-                if (dpm.isUninstallBlocked(admin, packageName)) {
-                    dpm.setUninstallBlocked(admin, packageName, false)
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not unblock uninstall for $packageName", e)
-            }
-
             result = try {
                 val isSuspended = dpm.isPackageSuspended(admin, packageName)
                 if (!isSuspended) {
+                    try {
+                        if (dpm.isUninstallBlocked(admin, packageName)) {
+                            dpm.setUninstallBlocked(admin, packageName, false)
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Could not unblock uninstall for $packageName", e)
+                    }
                     val failedPackages = dpm.setPackagesSuspended(admin, arrayOf(packageName), true)
                     if (failedPackages?.contains(packageName) == true) {
                         Log.w(TAG, "Failed to suspend package: $packageName")
