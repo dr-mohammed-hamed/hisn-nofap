@@ -139,6 +139,9 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
             showAddWebsiteDialog()
         }
 
+        binding.chipQuickTelegram?.setOnClickListener {
+            addPresetDomains(WebFilterUiState.TELEGRAM_WEB_MIGRATION_DOMAINS.toList())
+        }
         binding.chipQuickXTwitter?.setOnClickListener {
             addPresetDomains(listOf("x.com", "twitter.com"))
         }
@@ -168,6 +171,7 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         binding.btnTabBlocked.text = getString(R.string.tab_blocked_websites, blockedUrls.size)
         binding.btnTabAllowed.text = getString(R.string.tab_allowed_websites, allowedUrls.size)
         binding.layoutQuickAddPresets?.isVisible = !isAllowedTab
+        binding.chipQuickTelegram?.isEnabled = !WebFilterUiState.TELEGRAM_WEB_MIGRATION_DOMAINS.all { blockedUrls.contains(it) }
         binding.chipQuickXTwitter?.isEnabled = !listOf("x.com", "twitter.com").all { blockedUrls.contains(it) }
         binding.chipQuickReddit?.isEnabled = !blockedUrls.contains("reddit.com")
         binding.chipQuickInstagram?.isEnabled = !blockedUrls.contains("instagram.com")

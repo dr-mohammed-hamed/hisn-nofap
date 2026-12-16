@@ -10,24 +10,21 @@ import org.junit.Test
 class WebFilterUiStateTest {
 
     @Test
-    fun `isLocalVpnNeeded and localVpnReason reflect full system and ad blocking combinations`() {
+    fun `isLocalVpnNeeded reflects full system and ad blocking combinations`() {
         val neither = WebFilterUiState(isFullSystemFiltering = false, isAdBlocking = false)
         assertFalse(neither.isLocalVpnNeeded)
-        assertNull(neither.localVpnReason)
         assertEquals(EngineMode.LIGHT_PRIVATE_DNS, neither.engineMode)
 
         val fullOnly = WebFilterUiState(isFullSystemFiltering = true, isAdBlocking = false)
         assertTrue(fullOnly.isLocalVpnNeeded)
-        assertEquals(LocalVpnReason.FULL_SYSTEM_FILTER, fullOnly.localVpnReason)
         assertEquals(EngineMode.LOCAL_VPN, fullOnly.engineMode)
 
-        val adOnly = WebFilterUiState(isFullSystemFiltering = false, isAdBlocking = true)
-        assertTrue(adOnly.isLocalVpnNeeded)
-        assertEquals(LocalVpnReason.AD_BLOCKING, adOnly.localVpnReason)
+        val adOnlyWithoutFullSystem = WebFilterUiState(isFullSystemFiltering = false, isAdBlocking = true)
+        assertFalse(adOnlyWithoutFullSystem.isLocalVpnNeeded)
+        assertFalse(adOnlyWithoutFullSystem.showBlockAdsToggle)
 
         val fallbackOnly = WebFilterUiState(isLocalVpnFallbackEnabled = true)
         assertFalse(fallbackOnly.isLocalVpnNeeded)
-        assertNull(fallbackOnly.localVpnReason)
         assertEquals(EngineMode.LIGHT_PRIVATE_DNS, fallbackOnly.engineMode)
         assertFalse(WebFilterUiState().isLocalVpnFallbackEnabled)
         assertTrue(
@@ -40,31 +37,11 @@ class WebFilterUiStateTest {
 
         val both = WebFilterUiState(isFullSystemFiltering = true, isAdBlocking = true)
         assertTrue(both.isLocalVpnNeeded)
-        assertEquals(LocalVpnReason.BOTH, both.localVpnReason)
+        assertEquals(EngineMode.LOCAL_VPN, both.engineMode)
     }
 
     @Test
-    fun `adBlockDnsHint matches selected DNS preset`() {
-        assertEquals(
-            AdBlockDnsHint.NONE,
-            WebFilterUiState(dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST).adBlockDnsHint
-        )
-        assertEquals(
-            AdBlockDnsHint.CONFIRMED_BY_DNS,
-            WebFilterUiState(dnsHost = DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST).adBlockDnsHint
-        )
-        assertEquals(
-            AdBlockDnsHint.CONFIRMED_BY_DNS,
-            WebFilterUiState(dnsHost = DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST).adBlockDnsHint
-        )
-        assertEquals(
-            AdBlockDnsHint.CONFIRMED_BY_DNS,
-            WebFilterUiState(dnsHost = DevicePolicyBundle.CONTROLD_FAMILY_DNS_HOST).adBlockDnsHint
-        )
-        assertEquals(
-            AdBlockDnsHint.POSSIBLE_CUSTOM_DNS,
-            WebFilterUiState(dnsHost = "abc123.dns.nextdns.io").adBlockDnsHint
-        )
+    fun `selectedDnsPreset and needsLocalVpnForAdBlocking handle CleanBrowsing and blank host`() {
         assertEquals(
             DnsPreset.CLOUDFLARE,
             WebFilterUiState(dnsHost = "   ").selectedDnsPreset
@@ -72,11 +49,10 @@ class WebFilterUiStateTest {
 
         val cleanBrowsingState = WebFilterUiState(
             dnsHost = DevicePolicyBundle.CLEANBROWSING_FAMILY_DNS_HOST,
+            isFullSystemFiltering = true,
             isAdBlocking = true
         )
         assertEquals(DnsPreset.CLEANBROWSING, cleanBrowsingState.selectedDnsPreset)
-        assertEquals(AdBlockDnsHint.NONE, cleanBrowsingState.adBlockDnsHint)
-        assertFalse(cleanBrowsingState.isAdsHandledNativelyByDns)
         assertTrue(cleanBrowsingState.needsLocalVpnForAdBlocking)
     }
 
@@ -118,15 +94,19 @@ class WebFilterUiStateTest {
         assertTrue(baseState.copy(dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST).hasUnsavedChanges())
         assertTrue(baseState.copy(dnsHost = "").hasUnsavedChanges())
         assertTrue(baseState.copy(isIncognitoBlocked = !initial.isIncognitoBlocked).hasUnsavedChanges())
-        assertTrue(baseState.copy(isTelegramWebBlocked = !initial.isTelegramWebBlocked).hasUnsavedChanges())
         assertTrue(baseState.copy(isYouTubeRestricted = !initial.isYouTubeRestrictedModeEnabled).hasUnsavedChanges())
         assertTrue(baseState.copy(isFullSystemFiltering = true).hasUnsavedChanges())
-        assertTrue(baseState.copy(isAdBlocking = true).hasUnsavedChanges())
+        assertTrue(baseState.copy(isFullSystemFiltering = true, isAdBlocking = true).hasUnsavedChanges())
         assertTrue(baseState.copy(isLocalVpnFallbackEnabled = true).hasUnsavedChanges())
         assertTrue(baseState.copy(isWhitelistOnlyMode = true).hasUnsavedChanges())
         assertTrue(baseState.copy(blockedUrls = setOf("example.com")).hasUnsavedChanges())
         assertTrue(baseState.copy(allowedUrls = setOf("safe.com")).hasUnsavedChanges())
         assertFalse(baseState.copy(dnsHost = "  ${DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST.uppercase()}  ").hasUnsavedChanges())
+
+        val legacyTelegramPolicy = initial.copy(isTelegramWebBlocked = true)
+        val migratedState = WebFilterUiState.fromPolicy(isRemote = false, wardId = "", policy = legacyTelegramPolicy)
+        assertTrue(migratedState.blockedUrls.containsAll(WebFilterUiState.TELEGRAM_WEB_MIGRATION_DOMAINS))
+        assertFalse(migratedState.hasUnsavedChanges())
     }
 
     @Test
@@ -151,22 +131,5 @@ class WebFilterUiStateTest {
             DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY,
             WebFilterUiState(isWhitelistOnlyMode = true, isFullSystemFiltering = true).computeBrowserFilterMode()
         )
-    }
-
-    @Test
-    fun `isAdsHandledNativelyByDns is true only for AdGuard and Control D`() {
-        assertFalse(WebFilterUiState(dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST).isAdsHandledNativelyByDns)
-        assertTrue(WebFilterUiState(dnsHost = DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST).isAdsHandledNativelyByDns)
-        assertTrue(WebFilterUiState(dnsHost = DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST).isAdsHandledNativelyByDns)
-        assertTrue(WebFilterUiState(dnsHost = DevicePolicyBundle.CONTROLD_FAMILY_DNS_HOST).isAdsHandledNativelyByDns)
-        assertFalse(WebFilterUiState(dnsHost = "custom.dns.example.com").isAdsHandledNativelyByDns)
-    }
-
-    @Test
-    fun `showFullFilterUpsellHint is true only in blocklist mode with blocked urls and full system disabled`() {
-        assertFalse(WebFilterUiState(isWhitelistOnlyMode = false, blockedUrls = emptySet(), isFullSystemFiltering = false).showFullFilterUpsellHint)
-        assertTrue(WebFilterUiState(isWhitelistOnlyMode = false, blockedUrls = setOf("x.com"), isFullSystemFiltering = false).showFullFilterUpsellHint)
-        assertFalse(WebFilterUiState(isWhitelistOnlyMode = false, blockedUrls = setOf("x.com"), isFullSystemFiltering = true).showFullFilterUpsellHint)
-        assertFalse(WebFilterUiState(isWhitelistOnlyMode = true, blockedUrls = setOf("x.com"), isFullSystemFiltering = false).showFullFilterUpsellHint)
     }
 }

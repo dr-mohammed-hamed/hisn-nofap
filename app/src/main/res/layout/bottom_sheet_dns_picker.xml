@@ -14,8 +14,8 @@
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="12dp"
-        android:layout_marginBottom="12dp"
-        android:background="?attr/colorOutlineVariant" />
+        android:layout_marginBottom="14dp"
+        android:background="@drawable/bg_bottom_sheet_handle" />
 
     <!-- Header -->
     <TextView
@@ -41,14 +41,16 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="14dp"
+        android:layout_marginTop="16dp"
+        android:clipToPadding="false"
         android:fillViewport="true">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingHorizontal="20dp">
+            android:paddingHorizontal="20dp"
+            android:paddingBottom="4dp">
 
             <!-- Card 1: Cloudflare Family -->
             <com.google.android.material.card.MaterialCardView
@@ -59,7 +61,7 @@
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardCornerRadius="14dp">
+                app:cardCornerRadius="16dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -73,37 +75,49 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:clickable="false"
-                        android:focusable="false" />
+                        android:focusable="false"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="10dp"
                         android:layout_weight="1"
                         android:orientation="vertical">
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/dns_preset_cloudflare_title"
+                            android:text="@string/dns_picker_card_cloudflare_title"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/web_dns_summary_cloudflare"
+                            android:layout_marginTop="3dp"
+                            android:lineSpacingExtra="2dp"
+                            android:text="@string/dns_picker_card_cloudflare_desc"
                             android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
-                        <TextView
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="@string/dns_speed_cloudflare"
-                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                            android:textColor="@color/status_green" />
+                            android:layout_marginTop="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_app_badge_green"
+                                android:text="@string/dns_picker_card_cloudflare_badge"
+                                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                android:textColor="@color/status_green"
+                                android:textStyle="bold" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -117,7 +131,7 @@
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardCornerRadius="14dp">
+                app:cardCornerRadius="16dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -131,37 +145,57 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:clickable="false"
-                        android:focusable="false" />
+                        android:focusable="false"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="10dp"
                         android:layout_weight="1"
                         android:orientation="vertical">
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/dns_preset_adguard_title"
+                            android:text="@string/dns_picker_card_adguard_title"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/web_dns_summary_adguard"
+                            android:layout_marginTop="3dp"
+                            android:lineSpacingExtra="2dp"
+                            android:text="@string/dns_picker_card_adguard_desc"
                             android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
-                        <TextView
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="@string/dns_speed_adguard"
-                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
+                            android:layout_marginTop="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_app_badge_primary"
+                                android:text="@string/dns_picker_card_adguard_badge"
+                                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                android:textColor="?attr/colorOnPrimaryContainer"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:text="@string/dns_speed_adguard"
+                                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -175,7 +209,7 @@
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardCornerRadius="14dp">
+                app:cardCornerRadius="16dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -189,37 +223,57 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:clickable="false"
-                        android:focusable="false" />
+                        android:focusable="false"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="10dp"
                         android:layout_weight="1"
                         android:orientation="vertical">
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/dns_preset_controld_title"
+                            android:text="@string/dns_picker_card_controld_title"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/web_dns_summary_controld"
+                            android:layout_marginTop="3dp"
+                            android:lineSpacingExtra="2dp"
+                            android:text="@string/dns_picker_card_controld_desc"
                             android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
-                        <TextView
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="@string/dns_speed_controld"
-                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                            android:textColor="@color/status_orange" />
+                            android:layout_marginTop="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_app_badge_neutral"
+                                android:text="@string/dns_picker_card_controld_badge"
+                                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                android:textColor="?attr/colorOnSurfaceVariant"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:text="@string/dns_speed_controld"
+                                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                android:textColor="@color/status_orange" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -233,7 +287,7 @@
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardCornerRadius="14dp">
+                app:cardCornerRadius="16dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -247,37 +301,57 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:clickable="false"
-                        android:focusable="false" />
+                        android:focusable="false"
+                        android:minWidth="0dp"
+                        android:minHeight="0dp" />
 
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="10dp"
                         android:layout_weight="1"
                         android:orientation="vertical">
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/dns_preset_cleanbrowsing_title"
+                            android:text="@string/dns_picker_card_cleanbrowsing_title"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="2dp"
-                            android:text="@string/web_dns_summary_cleanbrowsing"
+                            android:layout_marginTop="3dp"
+                            android:lineSpacingExtra="2dp"
+                            android:text="@string/dns_picker_card_cleanbrowsing_desc"
                             android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOnSurfaceVariant" />
 
-                        <TextView
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="@string/dns_speed_cleanbrowsing"
-                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                            android:textColor="@color/status_green" />
+                            android:layout_marginTop="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:background="@drawable/bg_app_badge_green"
+                                android:text="@string/dns_picker_card_cleanbrowsing_badge"
+                                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                android:textColor="@color/status_green"
+                                android:textStyle="bold" />
+
+                            <TextView
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:text="@string/dns_speed_cleanbrowsing"
+                                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                android:textColor="@color/status_green" />
+                        </LinearLayout>
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -290,7 +364,7 @@
                 android:layout_height="wrap_content"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardCornerRadius="14dp">
+                app:cardCornerRadius="16dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -309,16 +383,32 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:clickable="false"
-                            android:focusable="false" />
+                            android:focusable="false"
+                            android:minWidth="0dp"
+                            android:minHeight="0dp" />
 
-                        <TextView
+                        <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_marginStart="8dp"
+                            android:layout_marginStart="10dp"
                             android:layout_weight="1"
-                            android:text="@string/dns_preset_custom_title"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                            android:textColor="?attr/colorOnSurface" />
+                            android:orientation="vertical">
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:text="@string/dns_preset_custom_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:text="@string/dns_picker_card_custom_desc"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
                     </LinearLayout>
 
                     <com.google.android.material.textfield.TextInputLayout
@@ -326,7 +416,7 @@
                         style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="10dp"
+                        android:layout_marginTop="12dp"
                         android:visibility="gone"
                         app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
                         app:boxCornerRadiusBottomEnd="12dp"

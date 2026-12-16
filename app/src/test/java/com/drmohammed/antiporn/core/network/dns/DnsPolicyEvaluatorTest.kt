@@ -233,8 +233,11 @@ class DnsPolicyEvaluatorTest {
         val actionDisabled = DnsPolicyEvaluator.evaluate(mockQuery(doubleclick), policyDisabled, emptySet())
         assertTrue("Ads should pass when isAdBlockingEnabled is false", actionDisabled is DnsPolicyEvaluator.PolicyAction.Pass)
 
-        // When ad blocking enabled: should block
-        val policyEnabled = DevicePolicyBundle.defaultPolicy().copy(isAdBlockingEnabled = true)
+        // When ad blocking enabled alongside full system filtering: should block
+        val policyEnabled = DevicePolicyBundle.defaultPolicy().copy(
+            isFullSystemFilteringEnabled = true,
+            isAdBlockingEnabled = true
+        )
         val actionEnabled = DnsPolicyEvaluator.evaluate(mockQuery(doubleclick), policyEnabled, emptySet())
         assertTrue("Ads should be blocked when isAdBlockingEnabled is true", actionEnabled is DnsPolicyEvaluator.PolicyAction.BlockAds)
 

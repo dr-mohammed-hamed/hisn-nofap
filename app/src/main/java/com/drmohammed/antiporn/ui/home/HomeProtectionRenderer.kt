@@ -145,7 +145,8 @@ internal class HomeProtectionRenderer(
                         policy.isLocalVpnFallbackEnabled ||
                         com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.requiresLocalVpnForAdBlocking(
                             policy.isAdBlockingEnabled,
-                            policy.dnsHost
+                            policy.dnsHost,
+                            policy.isFullSystemFilteringEnabled
                         ) ||
                         com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.evaluateRequiredMode(appCtx) !=
                             com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode.IDLE

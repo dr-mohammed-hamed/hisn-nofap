@@ -195,8 +195,12 @@ internal object CurfewVpnStateCoordinator {
     fun isBlackoutActive(context: Context): Boolean =
         EffectiveRestrictionResolver.resolve(context).shouldCutInternet
 
-    internal fun requiresLocalVpnForAdBlocking(isAdBlockingEnabled: Boolean, dnsHost: String): Boolean {
-        if (!isAdBlockingEnabled) return false
+    internal fun requiresLocalVpnForAdBlocking(
+        isAdBlockingEnabled: Boolean,
+        dnsHost: String,
+        isFullSystemFilteringEnabled: Boolean = true
+    ): Boolean {
+        if (!isFullSystemFilteringEnabled || !isAdBlockingEnabled) return false
         return !com.drmohammed.antiporn.core.network.DnsFilteringValidator.isNativeAdBlockingPreset(dnsHost)
     }
 
@@ -218,13 +222,18 @@ internal object CurfewVpnStateCoordinator {
                 val policy = PolicyRepository.getInstance(context).getCurrentPolicy()
                 val effectiveDnsHost = com.drmohammed.antiporn.shields.DnsShield.getEffectiveDnsHost(context)
                 (policy.isFullSystemFilteringEnabled && policy.browserFilterMode != DevicePolicyBundle.BROWSER_FILTER_OFF) ||
-                    requiresLocalVpnForAdBlocking(policy.isAdBlockingEnabled, effectiveDnsHost) ||
+                    requiresLocalVpnForAdBlocking(
+                        policy.isAdBlockingEnabled,
+                        effectiveDnsHost,
+                        policy.isFullSystemFilteringEnabled
+                    ) ||
                     DnsResilienceManager.isLocalVpnFallbackActive() ||
                     CurfewVpnDnsBridge.isDoTLeakingAndUnaffiliatedBlocked(context) ||
                     TelecomZeroRatedBypassManager.isBypassActive(context) ||
                     com.drmohammed.antiporn.shields.KspDnsBypassManager.isBypassActive(context)
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Timber.tag(TAG).w(e, "Failed reading policy for VPN mode evaluation; preserving safe fallback=$fallbackOnFailure")
             return if (fallbackOnFailure != VpnMode.IDLE) fallbackOnFailure else VpnMode.IDLE
         }
@@ -259,6 +268,7 @@ internal object CurfewVpnStateCoordinator {
                 stop(appContext)
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Timber.tag(TAG).e(e, "Error syncing policy in CurfewBlackholeVpnService")
         }
     }
@@ -334,6 +344,7 @@ internal object CurfewVpnStateCoordinator {
                 appContext.startService(intent)
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             synchronized(companionStateLock) {
                 isStartPending = false
             }

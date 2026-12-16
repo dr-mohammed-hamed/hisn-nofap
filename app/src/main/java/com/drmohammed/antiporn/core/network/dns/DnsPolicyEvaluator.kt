@@ -179,7 +179,8 @@ object DnsPolicyEvaluator {
         }
 
         // Tier 4: Local Ads & Trackers Filter (never short-circuit Pass before Tiers 5 & 6)
-        if (policy.isAdBlockingEnabled &&
+        if (policy.isFullSystemFilteringEnabled &&
+            policy.isAdBlockingEnabled &&
             binaryResult == BinaryDomainFilter.FilterResult.BLOCKED_ADS
         ) {
             if (!isDomainInSanitizedSet(qName, SANITIZED_ESSENTIAL_DEEP_LINK_DOMAINS) &&

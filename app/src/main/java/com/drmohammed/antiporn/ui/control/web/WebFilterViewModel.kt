@@ -159,7 +159,6 @@ class WebFilterViewModel(
             current.copy(
                 dnsHost = state.getString(STATE_DNS_HOST, current.dnsHost),
                 isIncognitoBlocked = state.getBoolean(STATE_INCOGNITO_BLOCKED, current.isIncognitoBlocked),
-                isTelegramWebBlocked = state.getBoolean(STATE_TELEGRAM_WEB_BLOCKED, current.isTelegramWebBlocked),
                 isYouTubeRestricted = state.getBoolean(STATE_YOUTUBE_RESTRICTED, current.isYouTubeRestricted),
                 isFullSystemFiltering = state.getBoolean(STATE_FULL_SYSTEM_FILTERING, current.isFullSystemFiltering),
                 isAdBlocking = state.getBoolean(STATE_AD_BLOCKING, current.isAdBlocking),
@@ -183,7 +182,6 @@ class WebFilterViewModel(
         val state = _uiState.value
         outState.putString(STATE_DNS_HOST, state.dnsHost)
         outState.putBoolean(STATE_INCOGNITO_BLOCKED, state.isIncognitoBlocked)
-        outState.putBoolean(STATE_TELEGRAM_WEB_BLOCKED, state.isTelegramWebBlocked)
         outState.putBoolean(STATE_YOUTUBE_RESTRICTED, state.isYouTubeRestricted)
         outState.putBoolean(STATE_FULL_SYSTEM_FILTERING, state.isFullSystemFiltering)
         outState.putBoolean(STATE_AD_BLOCKING, state.isAdBlocking)
@@ -223,10 +221,6 @@ class WebFilterViewModel(
         _uiState.update { it.copy(isIncognitoBlocked = enabled) }
     }
 
-    fun setTelegramWebBlocked(enabled: Boolean) {
-        _uiState.update { it.copy(isTelegramWebBlocked = enabled) }
-    }
-
     fun setYouTubeRestricted(enabled: Boolean) {
         _uiState.update { it.copy(isYouTubeRestricted = enabled) }
     }
@@ -244,11 +238,16 @@ class WebFilterViewModel(
     }
 
     fun setFullSystemFiltering(enabled: Boolean) {
-        _uiState.update { it.copy(isFullSystemFiltering = enabled) }
+        _uiState.update {
+            it.copy(
+                isFullSystemFiltering = enabled,
+                isAdBlocking = if (enabled) it.isAdBlocking else false
+            )
+        }
     }
 
     fun setAdBlocking(enabled: Boolean) {
-        _uiState.update { it.copy(isAdBlocking = enabled) }
+        _uiState.update { it.copy(isAdBlocking = it.isFullSystemFiltering && enabled) }
     }
 
     fun setLocalVpnFallbackEnabled(enabled: Boolean) {
@@ -300,7 +299,9 @@ class WebFilterViewModel(
 
         workScope.launch(ioDispatcher) {
             try {
-                val isUnchanged = dnsToSave.equals(state.initialPolicy.dnsHost, ignoreCase = true)
+                val cleanInitialDns = state.initialPolicy.dnsHost.trim()
+                    .ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
+                val isUnchanged = dnsToSave.equals(cleanInitialDns, ignoreCase = true)
                 val isKnownPreset = isKnownFamilyPreset(dnsToSave)
                 val isAlreadyValidated = state.validatedCustomHosts.contains(dnsToSave.lowercase())
                 val validationResult = if (isUnchanged || isKnownPreset || isAlreadyValidated) {
@@ -321,10 +322,14 @@ class WebFilterViewModel(
                     val wantsLocalVpnFiltering =
                         (state.isFullSystemFiltering && filterMode != DevicePolicyBundle.BROWSER_FILTER_OFF) ||
                             com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
-                                .requiresLocalVpnForAdBlocking(state.isAdBlocking, dnsToSave)
+                                .requiresLocalVpnForAdBlocking(
+                                    state.isAdBlocking,
+                                    dnsToSave,
+                                    state.isFullSystemFiltering
+                                )
                     val capability = evaluateCapability(
                         appCtx,
-                        state.initialPolicy.dnsHost,
+                        cleanInitialDns,
                         dnsToSave,
                         wantsLocalVpnFiltering
                     )
@@ -399,10 +404,10 @@ class WebFilterViewModel(
     ): DevicePolicyBundle = basePolicy.copy(
         dnsHost = dnsToSave,
         isIncognitoBlocked = state.isIncognitoBlocked,
-        isTelegramWebBlocked = state.isTelegramWebBlocked,
+        isTelegramWebBlocked = false,
         isYouTubeRestrictedModeEnabled = state.isYouTubeRestricted,
         isFullSystemFilteringEnabled = state.isFullSystemFiltering,
-        isAdBlockingEnabled = state.isAdBlocking,
+        isAdBlockingEnabled = state.isFullSystemFiltering && state.isAdBlocking,
         isLocalVpnFallbackEnabled = if (!state.isRemote &&
             state.isLocalVpnFallbackEnabled == state.initialPolicy.isLocalVpnFallbackEnabled
         ) {
@@ -444,7 +449,6 @@ class WebFilterViewModel(
             Regex("^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}$")
         private const val STATE_DNS_HOST = "vm_state_dns_host"
         private const val STATE_INCOGNITO_BLOCKED = "vm_state_incognito_blocked"
-        private const val STATE_TELEGRAM_WEB_BLOCKED = "vm_state_telegram_web_blocked"
         private const val STATE_YOUTUBE_RESTRICTED = "vm_state_youtube_restricted"
         private const val STATE_FULL_SYSTEM_FILTERING = "vm_state_full_system_filtering"
         private const val STATE_AD_BLOCKING = "vm_state_ad_blocking"

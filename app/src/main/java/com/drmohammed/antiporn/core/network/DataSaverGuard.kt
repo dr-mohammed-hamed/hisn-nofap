@@ -114,7 +114,11 @@ object DataSaverGuard {
             policy.isTelegramWebBlocked ||
             policy.isYouTubeRestrictedModeEnabled ||
             com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
-                .requiresLocalVpnForAdBlocking(policy.isAdBlockingEnabled, policy.dnsHost)
+                .requiresLocalVpnForAdBlocking(
+                    policy.isAdBlockingEnabled,
+                    policy.dnsHost,
+                    policy.isFullSystemFilteringEnabled
+                )
         if (hasLocalVpnOnlyRules) {
             return AutoFallbackDecision.FORBIDDEN_CUSTOM_WEBSITE_RULES
         }

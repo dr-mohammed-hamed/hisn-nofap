@@ -74,7 +74,10 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         pendingDnsHostForConsent = null
         pendingDnsValidatedForConsent = false
         if (isFinishing || isDestroyed || viewModel.uiState.value.isRemote) return@registerForActivityResult
-        val granted = runCatching { VpnService.prepare(this) == null }.getOrDefault(false)
+        val granted = runCatching { VpnService.prepare(this) == null }.getOrElse {
+            Timber.w(it, "VpnService.prepare failed in consent result")
+            false
+        }
         when (source) {
             VpnConsentSource.FULL_SYSTEM -> {
                 viewModel.setFullSystemFiltering(granted)
@@ -207,7 +210,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             val state = viewModel.uiState.value
             val wasLocalVpnForAds = state.needsLocalVpnForAdBlocking
             val willNeedLocalVpnForAds = com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
-                .requiresLocalVpnForAdBlocking(state.isAdBlocking, host)
+                .requiresLocalVpnForAdBlocking(state.isAdBlocking, host, state.isFullSystemFiltering)
             if (!state.isRemote && !wasLocalVpnForAds && willNeedLocalVpnForAds) {
                 if (isBlockedByDataSaverForLocalVpn()) {
                     return@setFragmentResultListener
@@ -272,7 +275,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 val needsLocalVpnConsentCheck = !state.isRemote &&
                     (state.isFullSystemFiltering ||
                         com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
-                            .requiresLocalVpnForAdBlocking(state.isAdBlocking, state.dnsHost) ||
+                            .requiresLocalVpnForAdBlocking(state.isAdBlocking, state.dnsHost, state.isFullSystemFiltering) ||
                         state.isLocalVpnFallbackEnabled)
                 if (needsLocalVpnConsentCheck && !ensureVpnConsentOrPrompt(VpnConsentSource.EXTERNAL_VPN_ALLOW)) {
                     isProgrammaticUiUpdate = true
@@ -289,7 +292,6 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             }
         }
         switchBlockIncognito.setOnCheckedChangeListener { _, c -> if (!isProgrammaticUiUpdate) viewModel.setIncognitoBlocked(c) }
-        switchBlockTelegramWeb.setOnCheckedChangeListener { _, c -> if (!isProgrammaticUiUpdate) viewModel.setTelegramWebBlocked(c) }
         switchYouTubeRestricted.setOnCheckedChangeListener { _, c -> if (!isProgrammaticUiUpdate) viewModel.setYouTubeRestricted(c) }
         toggleGroupSiteMode.addOnButtonCheckedListener { _, id, c ->
             if (!isProgrammaticUiUpdate && c) {
@@ -331,8 +333,12 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         switchBlockAds.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUiUpdate) return@setOnCheckedChangeListener
             val state = viewModel.uiState.value
+            if (!state.isFullSystemFiltering) {
+                resetSwitchUnchecked(switchBlockAds)
+                return@setOnCheckedChangeListener
+            }
             val needsLocalVpn = com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
-                .requiresLocalVpnForAdBlocking(isChecked, state.dnsHost)
+                .requiresLocalVpnForAdBlocking(isChecked, state.dnsHost, state.isFullSystemFiltering)
             if (isChecked && needsLocalVpn && isBlockedByDataSaverForLocalVpn()) {
                 resetSwitchUnchecked(switchBlockAds)
                 return@setOnCheckedChangeListener
@@ -414,43 +420,14 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             DnsPreset.CUSTOM -> getString(R.string.web_dns_summary_custom_format, state.dnsHost)
         }
         tvDnsActiveHost.text = state.dnsHost.ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
-        when (state.selectedDnsPreset) {
-            DnsPreset.CLOUDFLARE -> {
-                tvDnsActiveSpeed.visibility = View.VISIBLE
-                tvDnsActiveSpeed.setText(R.string.dns_speed_cloudflare)
-                tvDnsActiveSpeed.setTextColor(getColor(R.color.status_green))
-            }
-            DnsPreset.ADGUARD -> {
-                tvDnsActiveSpeed.visibility = View.VISIBLE
-                tvDnsActiveSpeed.setText(R.string.dns_speed_adguard)
-                tvDnsActiveSpeed.setTextColor(
-                    MaterialColors.getColor(root, com.google.android.material.R.attr.colorOnSurfaceVariant)
-                )
-            }
-            DnsPreset.CONTROLD -> {
-                tvDnsActiveSpeed.visibility = View.VISIBLE
-                tvDnsActiveSpeed.setText(R.string.dns_speed_controld)
-                tvDnsActiveSpeed.setTextColor(getColor(R.color.status_orange))
-            }
-            DnsPreset.CLEANBROWSING -> {
-                tvDnsActiveSpeed.visibility = View.VISIBLE
-                tvDnsActiveSpeed.setText(R.string.dns_speed_cleanbrowsing)
-                tvDnsActiveSpeed.setTextColor(getColor(R.color.status_green))
-            }
-            DnsPreset.CUSTOM -> {
-                tvDnsActiveSpeed.visibility = View.GONE
-            }
-        }
+        tvDnsActiveHost.visibility = if (state.selectedDnsPreset == DnsPreset.CUSTOM) View.VISIBLE else View.GONE
 
         val scopeRes = if (state.isFullSystemFiltering) R.string.web_scope_badge_all_device else R.string.web_scope_badge_browsers
         tvWebsiteRulesScopeBadge.setText(scopeRes)
-        tvBadgeTelegramScope.setText(scopeRes)
-        tvBadgeYouTubeScope.setText(scopeRes)
 
         isProgrammaticUiUpdate = true
         switchBlockExternalVpn.isChecked = state.isBlockExternalVpn
         switchBlockIncognito.isChecked = state.isIncognitoBlocked
-        switchBlockTelegramWeb.isChecked = state.isTelegramWebBlocked
         switchYouTubeRestricted.isChecked = state.isYouTubeRestricted
         switchFullSystemFilter.isChecked = state.isFullSystemFiltering
         switchBlockAds.isChecked = state.isAdBlocking
@@ -463,22 +440,9 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         } else {
             getString(R.string.web_sites_summary_blocked_only, state.blockedUrls.size)
         }
-        tvWebsiteRulesFullFilterHint.visibility = if (state.showFullFilterUpsellHint) View.VISIBLE else View.GONE
         layoutWhitelistWarning.visibility = if (state.showWhitelistFullSystemWarning) View.VISIBLE else View.GONE
         layoutUnaffiliatedWarning.visibility = if (state.showUnaffiliatedLocalWarning) View.VISIBLE else View.GONE
-
-        if (state.isAdsHandledNativelyByDns) {
-            tvBlockAdsBadge.setText(R.string.web_badge_via_dns)
-            tvAdsDnsHint.visibility = View.GONE
-        } else {
-            tvBlockAdsBadge.setText(R.string.web_badge_local_vpn)
-            if (state.adBlockDnsHint == AdBlockDnsHint.POSSIBLE_CUSTOM_DNS) {
-                tvAdsDnsHint.visibility = View.VISIBLE
-                tvAdsDnsHint.setText(R.string.web_ads_dns_custom_hint)
-            } else {
-                tvAdsDnsHint.visibility = View.GONE
-            }
-        }
+        layoutBlockAdsRow.visibility = if (state.showBlockAdsToggle) View.VISIBLE else View.GONE
 
         containerAdvancedContent.visibility = if (state.isAdvancedExpanded) View.VISIBLE else View.GONE
         ivAdvancedArrow.rotation = if (state.isAdvancedExpanded) 180f else 0f
@@ -491,7 +455,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         renderHiddenBrowserSummaryCard(state)
         listOf(
             layoutDnsSummaryRow, btnChangeDns, switchBlockExternalVpn, switchBlockIncognito,
-            switchBlockTelegramWeb, switchYouTubeRestricted, btnModeBlocklist, btnModeWhitelist,
+            switchYouTubeRestricted, btnModeBlocklist, btnModeWhitelist,
             btnManageWebsites, btnDisableFullSystemFromWarning, switchFullSystemFilter,
             switchBlockAds, switchLocalVpnFallback, btnResolveSecondaryProfile,
             includeHiddenBrowserSummary.root
@@ -531,7 +495,6 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         ivEngineStatusIcon.setImageResource(if (isLight) R.drawable.ic_shield_dns else R.drawable.ic_shield_vpn)
         ivEngineStatusIcon.setColorFilter(accent)
         tvEngineStatusTitle.setText(if (isLight) R.string.web_engine_status_light_title else R.string.web_engine_status_vpn_title)
-        tvEngineStatusDesc.setText(if (isLight) R.string.web_engine_status_light_desc else R.string.web_engine_status_vpn_desc)
     }
 
     private fun handleEvent(event: WebFilterUiEvent) {

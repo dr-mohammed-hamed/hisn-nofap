@@ -251,42 +251,60 @@ class WebFilterViewModelTest {
     }
 
     @Test
-    fun `requiresLocalVpnForAdBlocking skips native ad-blocking presets and keeps local VPN for Cloudflare Family`() {
+    fun `requiresLocalVpnForAdBlocking skips native presets and requires full system filtering`() {
         assertFalse(
             com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.requiresLocalVpnForAdBlocking(
                 isAdBlockingEnabled = true,
-                dnsHost = DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST
+                dnsHost = DevicePolicyBundle.CONTROLD_NO_ADS_PORN_DNS_HOST,
+                isFullSystemFilteringEnabled = true
             )
         )
         assertTrue(
             com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.requiresLocalVpnForAdBlocking(
                 isAdBlockingEnabled = true,
-                dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST
+                dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST,
+                isFullSystemFilteringEnabled = true
+            )
+        )
+        assertFalse(
+            com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.requiresLocalVpnForAdBlocking(
+                isAdBlockingEnabled = true,
+                dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST,
+                isFullSystemFilteringEnabled = false
             )
         )
         assertFalse(
             com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.requiresLocalVpnForAdBlocking(
                 isAdBlockingEnabled = false,
-                dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST
+                dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST,
+                isFullSystemFilteringEnabled = true
             )
         )
     }
 
     @Test
-    fun `WebFilterUiState reports LIGHT_PRIVATE_DNS when ad blocking uses native preset`() {
-        val nativeState = WebFilterUiState(
+    fun `WebFilterUiState reports LIGHT_PRIVATE_DNS when full system is off and LOCAL_VPN when full system is on`() {
+        val fullOffState = WebFilterUiState(
             isAdBlocking = true,
             isFullSystemFiltering = false,
+            dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST
+        )
+        assertFalse(fullOffState.isLocalVpnNeeded)
+        assertEquals(EngineMode.LIGHT_PRIVATE_DNS, fullOffState.engineMode)
+
+        val fullOnNativeDnsState = WebFilterUiState(
+            isAdBlocking = true,
+            isFullSystemFiltering = true,
             dnsHost = DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST
         )
-        assertFalse(nativeState.isLocalVpnNeeded)
-        assertEquals(EngineMode.LIGHT_PRIVATE_DNS, nativeState.engineMode)
-        assertEquals(null, nativeState.localVpnReason)
+        assertTrue(fullOnNativeDnsState.isLocalVpnNeeded)
+        assertEquals(EngineMode.LOCAL_VPN, fullOnNativeDnsState.engineMode)
+        assertFalse(fullOnNativeDnsState.needsLocalVpnForAdBlocking)
 
-        val cloudflareState = nativeState.copy(dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST)
-        assertTrue(cloudflareState.isLocalVpnNeeded)
-        assertEquals(EngineMode.LOCAL_VPN, cloudflareState.engineMode)
-        assertEquals(LocalVpnReason.AD_BLOCKING, cloudflareState.localVpnReason)
+        val fullOnCloudflareState = fullOnNativeDnsState.copy(dnsHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST)
+        assertTrue(fullOnCloudflareState.isLocalVpnNeeded)
+        assertEquals(EngineMode.LOCAL_VPN, fullOnCloudflareState.engineMode)
+        assertTrue(fullOnCloudflareState.needsLocalVpnForAdBlocking)
     }
 
     @Test

@@ -115,12 +115,23 @@ class DataSaverGuardTest {
         )
 
         val adBlockPolicy = DevicePolicyBundle(
+            isFullSystemFilteringEnabled = true,
             isAdBlockingEnabled = true,
             dnsHost = "family.cloudflare-dns.com"
         )
         assertEquals(
             DataSaverGuard.AutoFallbackDecision.FORBIDDEN_CUSTOM_WEBSITE_RULES,
             DataSaverGuard.evaluateAutoFallbackPermission(adBlockPolicy, inactiveProfile())
+        )
+
+        val adBlockWithoutFullSystem = DevicePolicyBundle(
+            isFullSystemFilteringEnabled = false,
+            isAdBlockingEnabled = true,
+            dnsHost = "family.cloudflare-dns.com"
+        )
+        assertEquals(
+            DataSaverGuard.AutoFallbackDecision.ALLOW_STANDALONE_PRIVATE_DNS,
+            DataSaverGuard.evaluateAutoFallbackPermission(adBlockWithoutFullSystem, inactiveProfile())
         )
     }
 

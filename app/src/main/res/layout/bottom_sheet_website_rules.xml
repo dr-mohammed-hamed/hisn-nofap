@@ -141,6 +141,13 @@
                 app:singleLine="true">
 
                 <com.google.android.material.chip.Chip
+                    android:id="@+id/chipQuickTelegram"
+                    style="@style/Widget.Material3.Chip.Assist"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/website_preset_telegram" />
+
+                <com.google.android.material.chip.Chip
                     android:id="@+id/chipQuickXTwitter"
                     style="@style/Widget.Material3.Chip.Assist"
                     android:layout_width="wrap_content"
