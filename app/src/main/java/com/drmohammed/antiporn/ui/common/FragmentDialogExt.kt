@@ -16,11 +16,11 @@ private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
  * and no fragment with [tag] is already attached or queued on this [FragmentManager].
  */
 @MainThread
-fun FragmentManager.showSafely(tag: String, factory: () -> DialogFragment) {
+fun FragmentManager.showSafely(tag: String, factory: () -> DialogFragment): Boolean {
     check(Looper.myLooper() == Looper.getMainLooper()) { "showSafely must be called on the main thread" }
-    if (isDestroyed || isStateSaved || findFragmentByTag(tag) != null) return
+    if (isDestroyed || isStateSaved || findFragmentByTag(tag) != null) return false
     val pending = pendingShowTags.getOrPut(this) { mutableSetOf() }
-    if (!pending.add(tag)) return
+    if (!pending.add(tag)) return false
     try {
         factory().show(this, tag)
     } catch (t: Throwable) {
@@ -35,4 +35,5 @@ fun FragmentManager.showSafely(tag: String, factory: () -> DialogFragment) {
             if (pendingShowTags[fm]?.isEmpty() == true) pendingShowTags.remove(fm)
         }
     }
+    return true
 }

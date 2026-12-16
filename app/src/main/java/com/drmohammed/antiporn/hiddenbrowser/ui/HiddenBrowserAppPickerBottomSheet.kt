@@ -171,6 +171,12 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
                     loadRemoteApps(appContext, wardId, initialSelected)
                 } else {
                     loadLocalApps(appContext, initialSelected)
+                } ?: run {
+                    Timber.tag(TAG).w("Remote inventory unavailable for ward (%s); aborting picker", wardId)
+                    withContext(Dispatchers.Main) {
+                        if (isAdded) dismissAllowingStateLoss()
+                    }
+                    return@launch
                 }
                 loaded.sortWith(
                     compareByDescending<AppItem> { it.isSelected }
@@ -225,7 +231,7 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
         appContext: Context,
         wardId: String,
         initialSelected: Set<String>
-    ): MutableList<AppItem> {
+    ): MutableList<AppItem>? {
         val list = mutableListOf<AppItem>()
         val seen = mutableSetOf<String>()
         val firestore = FirebaseFirestore.getInstance()
@@ -242,28 +248,27 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
                 null
             }
         }
-        if (doc != null) {
-            val rawApps = (doc.get("apps") as? List<*>) ?: emptyList<Any?>()
-            val parsedApps = rawApps.mapNotNull { raw ->
-                @Suppress("UNCHECKED_CAST")
-                (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }
-            }.filter { it.packageName.isNotBlank() }
-            val detectedBrowsers = WordShieldScopeResolver.detectBrowsersFromInventory(parsedApps)
-            for (app in parsedApps) {
-                val pkg = app.packageName
-                if (!seen.add(pkg)) continue
-                if (HiddenBrowserAppCatalog.isExcludedPackage(appContext, pkg, isRemote = true, detectedBrowsers)) {
-                    continue
-                }
-                list.add(
-                    AppItem(
-                        packageName = pkg,
-                        appName = app.appName.ifBlank { pkg },
-                        isRecommended = HiddenBrowserAppCatalog.isRecommendedPackage(pkg),
-                        isSelected = pkg in initialSelected
-                    )
-                )
+        if (doc == null) return null
+        val rawApps = (doc.get("apps") as? List<*>) ?: emptyList<Any?>()
+        val parsedApps = rawApps.mapNotNull { raw ->
+            @Suppress("UNCHECKED_CAST")
+            (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }
+        }.filter { it.packageName.isNotBlank() }
+        val detectedBrowsers = WordShieldScopeResolver.detectBrowsersFromInventory(parsedApps)
+        for (app in parsedApps) {
+            val pkg = app.packageName
+            if (!seen.add(pkg)) continue
+            if (HiddenBrowserAppCatalog.isExcludedPackage(appContext, pkg, isRemote = true, detectedBrowsers)) {
+                continue
             }
+            list.add(
+                AppItem(
+                    packageName = pkg,
+                    appName = app.appName.ifBlank { pkg },
+                    isRecommended = HiddenBrowserAppCatalog.isRecommendedPackage(pkg),
+                    isSelected = pkg in initialSelected
+                )
+            )
         }
         return list
     }
@@ -302,7 +307,12 @@ class HiddenBrowserAppPickerBottomSheet : BottomSheetDialogFragment() {
         )
     }
 
-    override fun onDestroyView() { super.onDestroyView(); _binding = null }
+    override fun onDestroyView() {
+        warningDialog?.dismiss()
+        warningDialog = null
+        super.onDestroyView()
+        _binding = null
+    }
 
     private class PickerAdapter(
         private val rows: List<PickerRow>,

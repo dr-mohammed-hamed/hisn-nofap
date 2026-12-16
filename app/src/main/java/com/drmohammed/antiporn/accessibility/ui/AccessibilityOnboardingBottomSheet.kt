@@ -20,6 +20,7 @@ import com.drmohammed.antiporn.databinding.BottomSheetAccessibilityOnboardingBin
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
 import com.drmohammed.antiporn.ui.guide.FeatureGuideId
 import com.drmohammed.antiporn.ui.guide.FeatureGuideMode
@@ -272,12 +273,10 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
             reason: String,
             isFromGuardian: Boolean = false
         ): Boolean {
-            if (fragmentManager.isDestroyed || fragmentManager.isStateSaved) return false
-            if (fragmentManager.findFragmentByTag(TAG) != null) return false
             return try {
-                newInstance(reason = reason, isFromGuardian = isFromGuardian)
-                    .show(fragmentManager, TAG)
-                true
+                fragmentManager.showSafely(TAG) {
+                    newInstance(reason = reason, isFromGuardian = isFromGuardian)
+                }
             } catch (e: Throwable) {
                 Timber.tag(TAG).w(e, "Could not show AccessibilityOnboardingBottomSheet")
                 false
