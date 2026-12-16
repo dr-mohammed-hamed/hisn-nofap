@@ -61,8 +61,7 @@ class FortressEditorActivity : AppCompatActivity() {
         wardId = intent.getStringExtra(FortressesListActivity.EXTRA_WARD_ID).orEmpty()
         targetFortressId = intent.getStringExtra(EXTRA_FORTRESS_ID)?.takeIf { it.isNotBlank() }
 
-        if (!isRemote && !hasLocalFortressPermission()) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+        if (!isRemote && !ensureLocalFortressPermission()) {
             finish()
             return
         }
@@ -147,8 +146,7 @@ class FortressEditorActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!isRemote && !hasLocalFortressPermission()) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+        if (!isRemote && !ensureLocalFortressPermission()) {
             finish()
         }
     }
@@ -176,9 +174,14 @@ class FortressEditorActivity : AppCompatActivity() {
         }
     }
 
-    private fun hasLocalFortressPermission(): Boolean =
-        SelfControlAccessGateRegistry.getActiveGate().canAccess(this) &&
-            SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.FORTRESSES)
+    private fun ensureLocalFortressPermission(): Boolean {
+        val result = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.FORTRESSES)
+        if (result != com.drmohammed.antiporn.ui.control.gate.LocalAccessResult.ALLOWED) {
+            SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, result)
+            return false
+        }
+        return true
+    }
 
     private fun isTargetFortressActive(fortressId: String): Boolean {
         return if (isRemote) {

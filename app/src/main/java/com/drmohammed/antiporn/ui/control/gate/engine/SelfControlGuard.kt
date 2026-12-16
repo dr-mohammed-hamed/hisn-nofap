@@ -38,6 +38,7 @@ class SelfControlGuard(
         val accumulatedQrToken: String? = null,
         val accumulatedEmergency: Boolean = false,
         val accumulatedQrEmergency: Boolean = false,
+        val deferredEmergencyTypes: Set<SelfControlLockType> = emptySet(),
         val payload: String? = null
     ) {
         fun toBundle(): Bundle = Bundle().apply {
@@ -48,6 +49,10 @@ class SelfControlGuard(
             putString(KEY_QR_TOKEN, accumulatedQrToken)
             putBoolean(KEY_EMERGENCY, accumulatedEmergency)
             putBoolean(KEY_QR_EMERGENCY, accumulatedQrEmergency)
+            putStringArrayList(
+                KEY_DEFERRED_EMERGENCY_TYPES,
+                ArrayList(deferredEmergencyTypes.map { it.storageKey })
+            )
             putString(KEY_PAYLOAD, payload)
         }
 
@@ -59,6 +64,7 @@ class SelfControlGuard(
             private const val KEY_QR_TOKEN = "qr_token"
             private const val KEY_EMERGENCY = "emergency"
             private const val KEY_QR_EMERGENCY = "qr_emergency"
+            private const val KEY_DEFERRED_EMERGENCY_TYPES = "deferred_emergency_types"
             private const val KEY_PAYLOAD = "payload"
 
             fun fromBundle(bundle: Bundle?): PendingFlow? {
@@ -69,6 +75,10 @@ class SelfControlGuard(
                     .getOrDefault(SelfControlSection.GENERAL)
                 val lockKeys = bundle.getStringArrayList(KEY_LOCKS) ?: return null
                 val locks = lockKeys.mapNotNull { SelfControlLockType.fromKey(it) }
+                val deferredTypes = bundle.getStringArrayList(KEY_DEFERRED_EMERGENCY_TYPES)
+                    ?.mapNotNull { SelfControlLockType.fromKey(it) }
+                    ?.toSet()
+                    .orEmpty()
                 return PendingFlow(
                     requestKey = reqKey,
                     section = section,
@@ -77,6 +87,7 @@ class SelfControlGuard(
                     accumulatedQrToken = bundle.getString(KEY_QR_TOKEN),
                     accumulatedEmergency = bundle.getBoolean(KEY_EMERGENCY, false),
                     accumulatedQrEmergency = bundle.getBoolean(KEY_QR_EMERGENCY, false),
+                    deferredEmergencyTypes = deferredTypes,
                     payload = bundle.getString(KEY_PAYLOAD)
                 )
             }
@@ -106,6 +117,7 @@ class SelfControlGuard(
         onResult: (UnlockResult) -> Unit
     ) {
         if (activity.isFinishing || activity.isDestroyed || fragmentManager.isStateSaved) return
+        if (pendingFlows.containsKey(requestKey)) return
         if (!SelfControlAccessGateRegistry.isSectionPermitted(activity, section)) {
             Toast.makeText(activity, R.string.gate_access_denied_by_guardian, Toast.LENGTH_SHORT).show()
             return
@@ -181,6 +193,7 @@ class SelfControlGuard(
     ) {
         if (flow.index >= flow.locks.size) {
             pendingFlows.remove(flow.requestKey)
+            flow.deferredEmergencyTypes.forEach { lockStore.completeEmergencyRecovery(it) }
             if (lockStore.hasAnyActiveLock()) {
                 lockStore.grantVerifiedAccessWindow(flow.section)
             }
@@ -203,11 +216,17 @@ class SelfControlGuard(
         val currentLock = flow.locks[flow.index]
         val advance: (qrToken: String?, emergency: Boolean, qrEmergency: Boolean) -> Unit =
             { qrToken, emergency, qrEmergency ->
+                val nextDeferred = if (emergency) {
+                    flow.deferredEmergencyTypes + currentLock
+                } else {
+                    flow.deferredEmergencyTypes
+                }
                 val next = flow.copy(
                     index = flow.index + 1,
                     accumulatedQrToken = qrToken ?: flow.accumulatedQrToken,
                     accumulatedEmergency = flow.accumulatedEmergency || emergency,
-                    accumulatedQrEmergency = flow.accumulatedQrEmergency || qrEmergency
+                    accumulatedQrEmergency = flow.accumulatedQrEmergency || qrEmergency,
+                    deferredEmergencyTypes = nextDeferred
                 )
                 pendingFlows[flow.requestKey] = next
                 runInteractiveStep(activity, fragmentManager, lifecycleOwner, next, onResult, showDialog = true)
@@ -246,7 +265,10 @@ class SelfControlGuard(
                 }
                 if (showDialog) {
                     fragmentManager.showSafely("${SecretCodeUnlockDialog.TAG}_${flow.requestKey}_${flow.index}") {
-                        SecretCodeUnlockDialog.newInstance(secretKey)
+                        SecretCodeUnlockDialog.newInstance(
+                            requestKey = secretKey,
+                            deferEmergencyCompletion = true
+                        )
                     }
                 }
             }
@@ -265,7 +287,11 @@ class SelfControlGuard(
                 }
                 if (showDialog) {
                     fragmentManager.showSafely("${NfcTagScanBottomSheet.TAG}_${flow.requestKey}_${flow.index}") {
-                        NfcTagScanBottomSheet.newInstance(NfcTagScanBottomSheet.MODE_VERIFY, nfcKey)
+                        NfcTagScanBottomSheet.newInstance(
+                            mode = NfcTagScanBottomSheet.MODE_VERIFY,
+                            requestKey = nfcKey,
+                            deferEmergencyCompletion = true
+                        )
                     }
                 }
             }
@@ -278,9 +304,6 @@ class SelfControlGuard(
                     val emergency = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_EMERGENCY_BYPASS, false)
                     val token = bundle.getString(QrScannerBottomSheet.RESULT_KEY_SCANNED_TOKEN)
                     if (verified || emergency) {
-                        if (emergency) {
-                            lockStore.completeEmergencyRecovery(SelfControlLockType.QR_CODE)
-                        }
                         advance(token, emergency, emergency)
                     } else {
                         pendingFlows.remove(flow.requestKey)
@@ -319,6 +342,31 @@ class SelfControlGuard(
                 pendingFlows.remove(flow.requestKey)
                 return@setFragmentResultListener
             }
+            if (bundle.getBoolean(GateChooseLockDialogFragment.RESULT_KEY_CONDITION_SATISFIED, false)) {
+                pendingFlows.remove(flow.requestKey)
+                when (val plan = evaluator.evaluate()) {
+                    CompositeLockEvaluator.EvaluationPlan.GrantImmediately -> {
+                        if (lockStore.hasAnyActiveLock()) {
+                            lockStore.grantVerifiedAccessWindow(flow.section)
+                        }
+                        onResult(UnlockResult(granted = true, payload = flow.payload))
+                    }
+                    is CompositeLockEvaluator.EvaluationPlan.BlockedByConditions -> {
+                        showBlockedDialog(fragmentManager, activity, flow.requestKey, plan.failures)
+                    }
+                    is CompositeLockEvaluator.EvaluationPlan.RequireAllInteractive -> {
+                        val next = flow.copy(locks = plan.orderedLocks, index = 0)
+                        pendingFlows[flow.requestKey] = next
+                        runInteractiveStep(activity, fragmentManager, lifecycleOwner, next, onResult, showDialog = true)
+                    }
+                    is CompositeLockEvaluator.EvaluationPlan.ChooseOneInteractive -> {
+                        val next = flow.copy(locks = plan.interactiveLocks, index = INDEX_CHOOSING)
+                        pendingFlows[flow.requestKey] = next
+                        showChooseOneDialog(activity, fragmentManager, lifecycleOwner, next, plan.unsatisfiedConditions, onResult, showDialog = true)
+                    }
+                }
+                return@setFragmentResultListener
+            }
             val which = bundle.getInt(GateChooseLockDialogFragment.RESULT_KEY_SELECTED_INDEX, -1)
             val chosen = flow.locks.getOrNull(which)
             if (chosen == null) {
@@ -334,8 +382,9 @@ class SelfControlGuard(
             val footer = unsatisfiedConditions
                 .takeIf { it.isNotEmpty() }
                 ?.joinToString("\n") { formatFailure(activity, it) }
+            val watchCharger = SelfControlLockType.CHARGER in lockStore.getActiveLocks()
             fragmentManager.showSafely("${GateChooseLockDialogFragment.TAG}_${flow.requestKey}") {
-                GateChooseLockDialogFragment.newInstance(chooseKey, labels, footer)
+                GateChooseLockDialogFragment.newInstance(chooseKey, labels, footer, watchCharger)
             }
         }
     }
@@ -347,6 +396,7 @@ class SelfControlGuard(
         failures: List<CompositeLockEvaluator.ConditionFailure>
     ) {
         if (activity.isFinishing || activity.isDestroyed || fragmentManager.isStateSaved) return
+        if (pendingFlows.containsKey(requestKey)) return
         val body = failures.joinToString("\n\n") { formatFailure(activity, it) }
         fragmentManager.showSafely("${GateBlockedConditionsDialogFragment.TAG}_$requestKey") {
             GateBlockedConditionsDialogFragment.newInstance(body)

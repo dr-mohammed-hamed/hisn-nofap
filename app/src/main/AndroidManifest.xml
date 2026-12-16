@@ -132,8 +132,7 @@
             android:excludeFromRecents="true"
             android:resizeableActivity="false"
             android:theme="@style/Theme.Antiporn"
-            android:windowSoftInputMode="adjustResize"
-            android:screenOrientation="portrait" />
+            android:windowSoftInputMode="adjustResize" />
 
         <activity
             android:name=".waqfa.ui.settings.WaqfaSettingsActivity"

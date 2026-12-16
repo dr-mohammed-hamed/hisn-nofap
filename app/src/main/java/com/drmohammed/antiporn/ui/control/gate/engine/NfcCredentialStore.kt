@@ -42,6 +42,7 @@ internal class NfcCredentialStore(
                     .putString(KEY_NFC_HASH, storedHash)
                     .putString(KEY_NFC_LABEL, label.trim())
                     .putInt(KEY_NFC_FAILED_ATTEMPTS, 0)
+                    .putLong(KEY_NFC_COOLDOWN_STARTED_ELAPSED_MS, 0L)
                     .putLong(KEY_NFC_COOLDOWN_UNTIL_ELAPSED_MS, 0L)
                 if (enableLock) {
                     val active = prefs.getStringSet(SelfControlLockStore.KEY_ACTIVE_LOCKS, emptySet())
@@ -71,6 +72,7 @@ internal class NfcCredentialStore(
                 if (matched) {
                     prefs.edit()
                         .putInt(KEY_NFC_FAILED_ATTEMPTS, 0)
+                        .putLong(KEY_NFC_COOLDOWN_STARTED_ELAPSED_MS, 0L)
                         .putLong(KEY_NFC_COOLDOWN_UNTIL_ELAPSED_MS, 0L)
                         .commit()
                     true
@@ -78,8 +80,11 @@ internal class NfcCredentialStore(
                     val attempts = prefs.getInt(KEY_NFC_FAILED_ATTEMPTS, 0) + 1
                     val editor = prefs.edit().putInt(KEY_NFC_FAILED_ATTEMPTS, attempts)
                     if (attempts >= MAX_FAILED_ATTEMPTS && attempts % MAX_FAILED_ATTEMPTS == 0) {
-                        val untilElapsed = elapsedRealtimeProvider() + COOLDOWN_DURATION_MS
-                        editor.putLong(KEY_NFC_COOLDOWN_UNTIL_ELAPSED_MS, untilElapsed)
+                        val nowElapsed = elapsedRealtimeProvider()
+                        val untilElapsed = nowElapsed + COOLDOWN_DURATION_MS
+                        editor
+                            .putLong(KEY_NFC_COOLDOWN_STARTED_ELAPSED_MS, nowElapsed)
+                            .putLong(KEY_NFC_COOLDOWN_UNTIL_ELAPSED_MS, untilElapsed)
                     }
                     editor.commit()
                     false
@@ -91,8 +96,23 @@ internal class NfcCredentialStore(
     fun getCooldownSeconds(): Int {
         val until = prefs.getLong(KEY_NFC_COOLDOWN_UNTIL_ELAPSED_MS, 0L)
         if (until <= 0L) return 0
+        val startedElapsed = prefs.getLong(KEY_NFC_COOLDOWN_STARTED_ELAPSED_MS, 0L)
         val now = elapsedRealtimeProvider()
-        if (now <= 0L || now >= until) return 0
+        if (now <= 0L) return (COOLDOWN_DURATION_MS / 1000L).toInt()
+        if (now < startedElapsed || (until - now) > COOLDOWN_DURATION_MS) {
+            synchronized(lockSetGuard) {
+                val curUntil = prefs.getLong(KEY_NFC_COOLDOWN_UNTIL_ELAPSED_MS, 0L)
+                val curStarted = prefs.getLong(KEY_NFC_COOLDOWN_STARTED_ELAPSED_MS, 0L)
+                if (curUntil > 0L && (now < curStarted || (curUntil - now) > COOLDOWN_DURATION_MS)) {
+                    prefs.edit()
+                        .putLong(KEY_NFC_COOLDOWN_STARTED_ELAPSED_MS, now)
+                        .putLong(KEY_NFC_COOLDOWN_UNTIL_ELAPSED_MS, now + COOLDOWN_DURATION_MS)
+                        .commit()
+                }
+            }
+            return (COOLDOWN_DURATION_MS / 1000L).toInt()
+        }
+        if (now >= until) return 0
         val remainingMs = (until - now).coerceAtMost(COOLDOWN_DURATION_MS)
         return ((remainingMs + 999L) / 1000L).toInt()
     }
@@ -103,6 +123,7 @@ internal class NfcCredentialStore(
             .remove(KEY_NFC_HASH)
             .remove(KEY_NFC_LABEL)
             .putInt(KEY_NFC_FAILED_ATTEMPTS, 0)
+            .putLong(KEY_NFC_COOLDOWN_STARTED_ELAPSED_MS, 0L)
             .putLong(KEY_NFC_COOLDOWN_UNTIL_ELAPSED_MS, 0L)
     }
 
@@ -111,6 +132,7 @@ internal class NfcCredentialStore(
         private const val KEY_NFC_HASH = "nfc_hash"
         private const val KEY_NFC_LABEL = "nfc_label"
         private const val KEY_NFC_FAILED_ATTEMPTS = "nfc_failed_attempts"
+        private const val KEY_NFC_COOLDOWN_STARTED_ELAPSED_MS = "nfc_cooldown_started_elapsed_ms"
         private const val KEY_NFC_COOLDOWN_UNTIL_ELAPSED_MS = "nfc_cooldown_until_elapsed_ms"
 
         private val HEX_UID_REGEX = Regex("^[0-9a-f]{8,}$")

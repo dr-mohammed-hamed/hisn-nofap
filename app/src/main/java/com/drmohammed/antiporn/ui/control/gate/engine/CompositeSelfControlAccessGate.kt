@@ -6,6 +6,7 @@ import android.widget.Toast
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGate
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
+import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 
 class CompositeSelfControlAccessGate(
     private val lockStore: SelfControlLockStore
@@ -18,6 +19,12 @@ class CompositeSelfControlAccessGate(
         lockStore.clearExpiredTimeLockIfElapsed()
         return SelfControlAccessGateRegistry.isSelfControlPermitted(context) &&
             (!lockStore.hasAnyActiveLock() || lockStore.hasVerifiedAccessWindow())
+    }
+
+    fun canAccessSection(context: Context, section: SelfControlSection): Boolean {
+        lockStore.clearExpiredTimeLockIfElapsed()
+        return SelfControlAccessGateRegistry.isSelfControlPermitted(context) &&
+            (!lockStore.hasAnyActiveLock() || lockStore.hasVerifiedAccessWindow(section))
     }
 
     override fun requestAccess(activity: Activity, onGranted: () -> Unit) {

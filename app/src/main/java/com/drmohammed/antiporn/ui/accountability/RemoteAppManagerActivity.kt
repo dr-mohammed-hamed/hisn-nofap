@@ -115,12 +115,14 @@ class RemoteAppManagerActivity : AppCompatActivity() {
 
     private fun ensureLocalAccessPermitted(showToastOnDeny: Boolean): Boolean {
         if (!isLocalMode) return true
-        val allowed = SelfControlAccessGateRegistry.getActiveGate().canAccess(this) &&
-            SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.APP_MANAGER)
-        if (!allowed && showToastOnDeny) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+        val result = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.APP_MANAGER)
+        if (result != com.drmohammed.antiporn.ui.control.gate.LocalAccessResult.ALLOWED) {
+            if (showToastOnDeny) {
+                SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, result)
+            }
+            return false
         }
-        return allowed
+        return true
     }
 
     private fun applyWindowInsets() {
@@ -258,13 +260,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
                 launch {
                     viewModel.localPolicyFlow.collect {
                         if (isFinishing || isDestroyed) return@collect
-                        if (isLocalMode && (!SelfControlAccessGateRegistry.getActiveGate().canAccess(this@RemoteAppManagerActivity) ||
-                                !SelfControlAccessGateRegistry.isSectionPermitted(
-                                    this@RemoteAppManagerActivity,
-                                    SelfControlSection.APP_MANAGER
-                                ))
-                        ) {
-                            Toast.makeText(this@RemoteAppManagerActivity, R.string.gate_access_denied_by_guardian, Toast.LENGTH_SHORT).show()
+                        if (isLocalMode && !ensureLocalAccessPermitted(showToastOnDeny = true)) {
                             finish()
                         }
                     }

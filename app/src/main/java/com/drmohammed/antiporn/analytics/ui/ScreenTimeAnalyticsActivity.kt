@@ -89,6 +89,7 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        selfControlGuard.revokeVerifiedAccess()
         viewModel.refresh()
     }
 
@@ -136,10 +137,12 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
 
     private fun dispatchAppManagerAction(tag: String, result: SelfControlGuard.UnlockResult) {
         if (!result.granted || isFinishing || isDestroyed) return
-        selfControlGuard.revokeVerifiedAccess()
         when (tag) {
             TAG_QR_OPEN_GROUPS -> startActivity(Intent(this, AppGroupsActivity::class.java))
-            TAG_QR_EXCLUDED_APPS -> showExcludedAppsDialog()
+            TAG_QR_EXCLUDED_APPS -> {
+                selfControlGuard.revokeVerifiedAccess()
+                showExcludedAppsDialog()
+            }
             TAG_QR_OPEN_APP_MGR -> startActivity(
                 Intent(this, RemoteAppManagerActivity::class.java)
                     .putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)

@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.ui.control.qr
 
 import android.Manifest
 import android.content.Context
+import android.content.DialogInterface
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -62,6 +63,7 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
     private var barcodeScanner: BarcodeScanner? = null
 
     private val isCodeProcessing = AtomicBoolean(false)
+    private var scanCompleted = false
     private var emergencyCompleted = false
     private var isTorchOn = false
     private var countdownJob: Job? = null
@@ -118,6 +120,7 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
         }
 
         binding.btnCloseScanner.setOnClickListener {
+            emitCancelled()
             dismiss()
         }
 
@@ -295,6 +298,7 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
                 viewLifecycleOwner.lifecycleScope.launch {
                     delay(400)
                     if (!isAdded || isRemoving) return@launch
+                    scanCompleted = true
                     val reqKey = arguments?.getString(EXTRA_REQUEST_KEY)
                     val payload = arguments?.getString(EXTRA_PAYLOAD)
                     if (reqKey != null) {
@@ -423,7 +427,10 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
                             com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE
                         )
                         if (!completed) {
-                            qrManager.completeEmergencyUnlock()
+                            emergencyCompleted = false
+                            binding.btnEmergencyBypass.isEnabled = true
+                            refreshEmergencyDelayState()
+                            return@setOnClickListener
                         }
                     }
                     android.widget.Toast.makeText(
@@ -477,6 +484,22 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    override fun onCancel(dialog: DialogInterface) {
+        super.onCancel(dialog)
+        emitCancelled()
+    }
+
+    private fun emitCancelled() {
+        if (scanCompleted || emergencyCompleted || !isAdded) return
+        val reqKey = arguments?.getString(EXTRA_REQUEST_KEY) ?: return
+        parentFragmentManager.setFragmentResult(
+            reqKey,
+            Bundle().apply {
+                putBoolean(RESULT_KEY_CANCELLED, true)
+            }
+        )
+    }
+
     override fun onDestroyView() {
         super.onDestroyView()
         countdownJob?.cancel()
@@ -508,6 +531,7 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
         const val EXTRA_DEFER_EMERGENCY_COMPLETION = "extra_defer_emergency_completion"
         const val RESULT_KEY_VERIFIED = "result_key_verified"
         const val RESULT_KEY_EMERGENCY_BYPASS = "result_key_emergency_bypass"
+        const val RESULT_KEY_CANCELLED = "result_key_cancelled"
         const val RESULT_KEY_PAYLOAD = "result_key_payload"
         private const val KEY_IS_TORCH_ON = "key_is_torch_on"
         private const val REQ_EMERGENCY_CONFIRM = "req_qr_emergency_confirm"

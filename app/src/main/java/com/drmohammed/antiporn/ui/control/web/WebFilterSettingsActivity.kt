@@ -138,8 +138,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         val isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
         val wardId = intent.getStringExtra(EXTRA_WARD_ID).orEmpty()
         val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
-        if (!isRemote && !hasSelfControlAccess()) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+        if (!isRemote && !ensureSelfControlAccess()) {
             finish()
             return
         }
@@ -183,8 +182,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!viewModel.uiState.value.isRemote) {
-            if (!hasSelfControlAccess()) {
-                Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            if (!ensureSelfControlAccess()) {
                 finish()
                 return
             }
@@ -193,9 +191,14 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         renderHiddenBrowserSummaryCard(viewModel.uiState.value)
     }
 
-    private fun hasSelfControlAccess(): Boolean =
-        SelfControlAccessGateRegistry.getActiveGate().canAccess(this) &&
-            SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.WEB_FILTER)
+    private fun ensureSelfControlAccess(): Boolean {
+        val result = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.WEB_FILTER)
+        if (result != com.drmohammed.antiporn.ui.control.gate.LocalAccessResult.ALLOWED) {
+            SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, result)
+            return false
+        }
+        return true
+    }
 
     private fun setupFragmentResultListeners() {
         supportFragmentManager.setFragmentResultListener(DnsPickerBottomSheet.REQUEST_KEY, this) { _, bundle ->

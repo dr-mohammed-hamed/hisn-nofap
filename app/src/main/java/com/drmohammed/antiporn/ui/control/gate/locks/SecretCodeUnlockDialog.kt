@@ -17,12 +17,18 @@ import androidx.core.os.bundleOf
 import androidx.fragment.app.DialogFragment
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import timber.log.Timber
@@ -37,14 +43,24 @@ class SecretCodeUnlockDialog : DialogFragment() {
 
     private var completed = false
     private var editTextRef: TextInputEditText? = null
+    private var statusViewRef: TextView? = null
+    private var neutralButtonRef: Button? = null
+    private var cancelEmergencyBtnRef: MaterialButton? = null
+    private var isLegacyPinMode: Boolean = false
+    private var countdownJob: Job? = null
 
     private val requestKey: String by lazy {
         arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
     }
 
+    private val deferEmergencyCompletion: Boolean by lazy {
+        arguments?.getBoolean(EXTRA_DEFER_EMERGENCY_COMPLETION, false) ?: false
+    }
+
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         val ctx = requireContext()
         val isLegacyPin = lockStore.isLegacyPinMode()
+        isLegacyPinMode = isLegacyPin
         val padH = (20 * resources.displayMetrics.density).toInt()
         val padV = (12 * resources.displayMetrics.density).toInt()
 
@@ -57,12 +73,27 @@ class SecretCodeUnlockDialog : DialogFragment() {
             textSize = 13f
             setPadding(0, 0, 0, padV)
         }
-        updateEmergencyStatusText(statusView, neutralButton = null, isLegacyPin = isLegacyPin)
+        statusViewRef = statusView
+
+        val cancelEmergencyBtn = MaterialButton(
+            ctx,
+            null,
+            com.google.android.material.R.attr.materialButtonOutlinedStyle
+        ).apply {
+            text = getString(R.string.gate_emergency_cancel_action)
+            setOnClickListener {
+                lockStore.cancelEmergencyRecovery(SelfControlLockType.RANDOM_SECRET_CODE)
+                updateEmergencyStatusText(statusView, neutralButtonRef, this, isLegacyPin)
+            }
+        }
+        cancelEmergencyBtnRef = cancelEmergencyBtn
+        updateEmergencyStatusText(statusView, neutralButton = null, cancelEmergencyBtn = cancelEmergencyBtn, isLegacyPin = isLegacyPin)
 
         val inputLayout = TextInputLayout(ctx).apply {
             hint = getString(
                 if (isLegacyPin) R.string.gate_secret_legacy_pin_hint else R.string.gate_secret_input_hint
             )
+            endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
         }
         val editText = TextInputEditText(inputLayout.context).apply {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
@@ -82,6 +113,7 @@ class SecretCodeUnlockDialog : DialogFragment() {
         editTextRef = editText
         inputLayout.addView(editText)
         container.addView(statusView)
+        container.addView(cancelEmergencyBtn)
         container.addView(inputLayout)
 
         val scrollWrapper = ScrollView(ctx).apply {
@@ -106,10 +138,27 @@ class SecretCodeUnlockDialog : DialogFragment() {
             .setPositiveButton(R.string.gate_secret_verify_action, null)
             .create()
 
+        childFragmentManager.setFragmentResultListener(REQ_CONFIRM_EMERGENCY, this) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                val type = SelfControlLockType.RANDOM_SECRET_CODE
+                val started = lockStore.requestEmergencyRecovery(type)
+                updateEmergencyStatusText(statusView, neutralButtonRef, cancelEmergencyBtn, isLegacyPin)
+                val appCtx = context?.applicationContext ?: return@setFragmentResultListener
+                val msg = if (started) {
+                    getString(R.string.gate_emergency_started_hours, lockStore.getEmergencyDelayHours())
+                } else {
+                    getString(R.string.gate_emergency_unavailable)
+                }
+                Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+
         dialog.setOnShowListener {
             dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             val positive = dialog.getButton(Dialog.BUTTON_POSITIVE)
             val neutral = dialog.getButton(Dialog.BUTTON_NEUTRAL)
+            neutralButtonRef = neutral
+            updateEmergencyStatusText(statusView, neutral, cancelEmergencyBtn, isLegacyPin)
 
             positive.setOnClickListener {
                 if (completed) return@setOnClickListener
@@ -120,7 +169,6 @@ class SecretCodeUnlockDialog : DialogFragment() {
                 }
                 val raw = editText.text?.toString().orEmpty()
                 val candidate = if (isLegacyPin) raw.trim() else RandomSecretCodeGenerator.normalizeInput(raw)
-                editText.text?.clear()
                 positive.isEnabled = false
                 lifecycleScope.launch {
                     val ok = try {
@@ -139,6 +187,7 @@ class SecretCodeUnlockDialog : DialogFragment() {
                     if (ok) {
                         completed = true
                         positive.isEnabled = false
+                        editText.text?.clear()
                         parentFragmentManager.setFragmentResult(
                             requestKey,
                             bundleOf(
@@ -163,10 +212,13 @@ class SecretCodeUnlockDialog : DialogFragment() {
                 if (!isAdded || completed) return@setOnClickListener
                 val type = SelfControlLockType.RANDOM_SECRET_CODE
                 if (lockStore.isEmergencyRecoveryElapsed(type)) {
-                    if (!lockStore.completeEmergencyRecovery(type)) return@setOnClickListener
+                    if (!deferEmergencyCompletion && !lockStore.completeEmergencyRecovery(type)) {
+                        return@setOnClickListener
+                    }
                     completed = true
                     neutral.isEnabled = false
                     positive.isEnabled = false
+                    editText.text?.clear()
                     parentFragmentManager.setFragmentResult(
                         requestKey,
                         bundleOf(
@@ -177,17 +229,21 @@ class SecretCodeUnlockDialog : DialogFragment() {
                     dismissAllowingStateLoss()
                     onVerified?.invoke(true)
                 } else if (!lockStore.isEmergencyRecoveryRequested(type)) {
-                    val started = lockStore.requestEmergencyRecovery(type)
-                    updateEmergencyStatusText(statusView, neutral, isLegacyPin)
-                    val appCtx = context?.applicationContext ?: return@setOnClickListener
-                    val msg = if (started) {
-                        getString(R.string.gate_emergency_started_hours, lockStore.getEmergencyDelayHours())
-                    } else {
-                        getString(R.string.gate_emergency_unavailable)
+                    childFragmentManager.showSafely(TAG_CONFIRM_EMERGENCY) {
+                        ConfirmActionDialogFragment.newInstance(
+                            requestKey = REQ_CONFIRM_EMERGENCY,
+                            titleRes = R.string.gate_emergency_confirm_title,
+                            messageText = getString(
+                                R.string.gate_emergency_confirm_message,
+                                lockStore.getEmergencyDelayHours()
+                            ),
+                            positiveRes = R.string.gate_emergency_confirm_action,
+                            negativeRes = android.R.string.cancel,
+                            positiveDanger = true
+                        )
                     }
-                    Toast.makeText(appCtx, msg, Toast.LENGTH_LONG).show()
                 } else {
-                    updateEmergencyStatusText(statusView, neutral, isLegacyPin)
+                    updateEmergencyStatusText(statusView, neutral, cancelEmergencyBtn, isLegacyPin)
                 }
             }
         }
@@ -195,13 +251,36 @@ class SecretCodeUnlockDialog : DialogFragment() {
         return dialog
     }
 
+    override fun onStart() {
+        super.onStart()
+        countdownJob?.cancel()
+        countdownJob = lifecycleScope.launch {
+            while (isActive) {
+                delay(30_000L)
+                if (!isAdded || completed) break
+                statusViewRef?.let { statusView ->
+                    updateEmergencyStatusText(statusView, neutralButtonRef, cancelEmergencyBtnRef, isLegacyPinMode)
+                }
+            }
+        }
+    }
+
+    override fun onStop() {
+        countdownJob?.cancel()
+        countdownJob = null
+        super.onStop()
+    }
+
     private fun updateEmergencyStatusText(
         view: TextView,
         neutralButton: Button?,
+        cancelEmergencyBtn: MaterialButton?,
         isLegacyPin: Boolean
     ) {
         val type = SelfControlLockType.RANDOM_SECRET_CODE
-        if (!lockStore.isEmergencyRecoveryRequested(type)) {
+        val isRequested = lockStore.isEmergencyRecoveryRequested(type)
+        cancelEmergencyBtn?.visibility = if (isRequested) View.VISIBLE else View.GONE
+        if (!isRequested) {
             view.text = getString(
                 if (isLegacyPin) R.string.gate_secret_legacy_pin_hint else R.string.gate_secret_unlock_subtitle
             )
@@ -221,8 +300,13 @@ class SecretCodeUnlockDialog : DialogFragment() {
     }
 
     override fun onDestroy() {
+        countdownJob?.cancel()
+        countdownJob = null
         editTextRef?.text?.clear()
         editTextRef = null
+        statusViewRef = null
+        neutralButtonRef = null
+        cancelEmergencyBtnRef = null
         super.onDestroy()
     }
 
@@ -245,14 +329,23 @@ class SecretCodeUnlockDialog : DialogFragment() {
     companion object {
         const val TAG = "SecretCodeUnlockDialog"
         const val EXTRA_REQUEST_KEY = "request_key"
+        const val EXTRA_DEFER_EMERGENCY_COMPLETION = "defer_emergency_completion"
         const val DEFAULT_REQUEST_KEY = "secret_code_unlock_result"
         const val RESULT_KEY_VERIFIED = "verified"
         const val RESULT_KEY_EMERGENCY_BYPASS = "emergency_bypass"
         const val RESULT_KEY_CANCELLED = "cancelled"
+        private const val REQ_CONFIRM_EMERGENCY = "req_confirm_secret_emergency"
+        private const val TAG_CONFIRM_EMERGENCY = "ConfirmSecretEmergencyDialog"
 
-        fun newInstance(requestKey: String = DEFAULT_REQUEST_KEY): SecretCodeUnlockDialog {
+        fun newInstance(
+            requestKey: String = DEFAULT_REQUEST_KEY,
+            deferEmergencyCompletion: Boolean = false
+        ): SecretCodeUnlockDialog {
             return SecretCodeUnlockDialog().apply {
-                arguments = bundleOf(EXTRA_REQUEST_KEY to requestKey)
+                arguments = bundleOf(
+                    EXTRA_REQUEST_KEY to requestKey,
+                    EXTRA_DEFER_EMERGENCY_COMPLETION to deferEmergencyCompletion
+                )
             }
         }
     }

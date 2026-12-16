@@ -78,4 +78,37 @@ class CompositeSelfControlAccessGateTest {
         store.revokeVerifiedAccessWindow()
         assertFalse(gate.canAccess(context))
     }
+
+    @Test
+    fun canAccessSectionAllowsGrantedSectionAndDeniesUnrelatedSections() {
+        val prefs = GateTestSharedPreferences()
+        val legacyRaw = GateTestSharedPreferences()
+        val legacy = SelfControlLockPrefs(
+            prefs = legacyRaw,
+            qrLockEnabledProvider = { false },
+            elapsedRealtimeProvider = { 10_000L },
+            defaultPhraseProvider = { "default phrase long enough for test" },
+            trustedTimeProvider = { 1000L }
+        )
+        val store = SelfControlLockStore(
+            prefs = prefs,
+            qrManagerProvider = { null },
+            legacyPrefs = legacy,
+            legacyRawPrefsProvider = { legacyRaw },
+            trustedTimeProvider = { 1000L },
+            isTrustedTimeProvider = { true },
+            elapsedRealtimeProvider = { 10_000L }
+        )
+        val gate = CompositeSelfControlAccessGate(store)
+        val context = ContextWrapper(null)
+
+        store.setLockEnabled(SelfControlLockType.CHARGER, true)
+        assertFalse(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.FORTRESSES))
+
+        store.grantVerifiedAccessWindow(com.drmohammed.antiporn.ui.control.gate.SelfControlSection.PAGE_SHIELD)
+        assertTrue(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.PAGE_SHIELD))
+        assertTrue(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.HIDDEN_BROWSER_SHIELD))
+        assertFalse(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.CURFEW))
+        assertFalse(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.APP_MANAGER))
+    }
 }

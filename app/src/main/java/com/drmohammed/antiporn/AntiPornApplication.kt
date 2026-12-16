@@ -96,6 +96,9 @@ class AntiPornApplication : Application(), Configuration.Provider {
                 SelfControlAccessGateRegistry.setActiveGate(
                     com.drmohammed.antiporn.ui.control.gate.engine.CompositeSelfControlAccessGate(lockStore)
                 )
+                registerActivityLifecycleCallbacks(
+                    com.drmohammed.antiporn.ui.control.gate.engine.SelfControlSessionTracker(lockStore)
+                )
                 applicationScope.launch {
                     lockStore.migrateFromLegacyIfNeeded()
                 }

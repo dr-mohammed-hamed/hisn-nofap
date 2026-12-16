@@ -23,6 +23,7 @@ data class LockSettingsUiState(
     val isLegacyPin: Boolean = false,
     val hasNfcTag: Boolean = false,
     val nfcTagLabel: String? = null,
+    val hasQrToken: Boolean = false,
     val isChargingNow: Boolean = false,
     val emergencyDelayHours: Int = EmergencyDelayBounds.DEFAULT_HOURS
 )
@@ -36,6 +37,26 @@ class SelfControlLockSettingsViewModel(
     private var trustedTimeProvider: () -> Long = { TrustedTimeProvider.currentTimeMillis() }
     private var isTrustedTimeProvider: () -> Boolean = { TrustedTimeProvider.isTrusted() }
     private var elapsedRealtimeProvider: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+
+    var pendingSecretCode: String? = null
+        private set
+    var pendingSecretConfirmStep: Boolean = false
+        private set
+
+    fun getOrCreatePendingSecretCode(generator: () -> String): String {
+        val existing = pendingSecretCode
+        if (!existing.isNullOrEmpty()) return existing
+        return generator().also { pendingSecretCode = it }
+    }
+
+    fun setPendingSecretConfirmStep(confirmStep: Boolean) {
+        pendingSecretConfirmStep = confirmStep
+    }
+
+    fun clearPendingSecretSetup() {
+        pendingSecretCode = null
+        pendingSecretConfirmStep = false
+    }
 
     @androidx.annotation.VisibleForTesting
     internal constructor(
@@ -83,6 +104,7 @@ class SelfControlLockSettingsViewModel(
             isLegacyPin = lockStore.isLegacyPinMode(),
             hasNfcTag = lockStore.hasNfcTagConfigured(),
             nfcTagLabel = lockStore.getNfcTagLabel(),
+            hasQrToken = lockStore.hasQrTokenConfigured(),
             isChargingNow = chargerProvider.isCharging(),
             emergencyDelayHours = lockStore.getEmergencyDelayHours()
         )

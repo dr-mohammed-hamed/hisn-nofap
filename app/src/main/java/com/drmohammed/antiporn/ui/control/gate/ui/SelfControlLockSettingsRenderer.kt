@@ -48,6 +48,9 @@ internal object SelfControlLockSettingsRenderer {
                 R.string.lock_combination_and_desc
             }
         )
+        binding.cardOrTimeLockWarning.isVisible =
+            state.combinationMode == LockCombinationMode.ANY_ONE &&
+                SelfControlLockType.TIME_LOCK_VAULT in state.activeLocks
 
         binding.switchWillpower.isChecked = SelfControlLockType.WILLPOWER_WINDOW in state.activeLocks
         val startStr = formatMinutes(state.willpowerConfig.startMinuteOfDay)

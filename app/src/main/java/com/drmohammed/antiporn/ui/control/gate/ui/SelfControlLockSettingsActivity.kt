@@ -12,7 +12,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.databinding.ActivitySelfControlLockSettingsBinding
+import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.locks.NfcHardwareHelper
 import com.drmohammed.antiporn.ui.control.gate.locks.NfcTagScanBottomSheet
@@ -22,6 +24,7 @@ import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig
 import com.drmohammed.antiporn.ui.control.qr.QrExportDialog
+import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import com.google.android.material.chip.Chip
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
@@ -35,10 +38,14 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     private var isAuthenticatedSession = false
     private val chipIdsByHours = mutableMapOf<Int, Int>()
     private val lockStore: com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore by inject()
+    private val qrManager: SelfControlQrManager by lazy {
+        SelfControlQrManager.getInstance(applicationContext)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        TrustedTimeProvider.initialize(applicationContext)
         isAuthenticatedSession = savedInstanceState?.getBoolean(KEY_AUTHENTICATED, false) ?: false
         if (!isAuthenticatedSession) {
             lockStore.clearExpiredTimeLockIfElapsed()
@@ -97,7 +104,9 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         super.onStop()
         val hasActiveSetupDialog = supportFragmentManager.findFragmentByTag(NfcTagScanBottomSheet.TAG) != null ||
             supportFragmentManager.findFragmentByTag(QrExportDialog.TAG) != null ||
-            supportFragmentManager.findFragmentByTag(SecretCodeSetupDialog.TAG) != null
+            supportFragmentManager.findFragmentByTag(SecretCodeSetupDialog.TAG) != null ||
+            supportFragmentManager.findFragmentByTag(TimeLockVaultConfigDialog.TAG) != null ||
+            supportFragmentManager.findFragmentByTag(WillpowerWindowConfigDialog.TAG) != null
         if (!isChangingConfigurations && !hasActiveSetupDialog && viewModel.uiState.value.activeLocks.isNotEmpty()) {
             finish()
         }
@@ -135,15 +144,15 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         }
 
         binding.switchWillpower.setOnCheckedChangeListener { _, checked ->
-            if (!isRendering) viewModel.setSimpleLockEnabled(SelfControlLockType.WILLPOWER_WINDOW, checked)
+            if (isRendering) return@setOnCheckedChangeListener
+            if (checked) {
+                openWillpowerDialog()
+            } else {
+                viewModel.setSimpleLockEnabled(SelfControlLockType.WILLPOWER_WINDOW, false)
+            }
         }
         binding.btnConfigureWillpower.setOnClickListener {
-            supportFragmentManager.showSafely(WillpowerWindowConfigDialog.TAG) {
-                WillpowerWindowConfigDialog.newInstance(
-                    requestKey = REQ_WILLPOWER,
-                    initialConfig = viewModel.uiState.value.willpowerConfig
-                )
-            }
+            openWillpowerDialog()
         }
 
         binding.switchTimeLock.setOnCheckedChangeListener { _, checked ->
@@ -183,7 +192,20 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             }
         }
         binding.btnConfigureQr.setOnClickListener {
-            supportFragmentManager.showSafely(QrExportDialog.TAG) { QrExportDialog.newInstance() }
+            if (qrManager.hasToken()) {
+                supportFragmentManager.showSafely(TAG_CONFIRM_QR_REGENERATE) {
+                    ConfirmActionDialogFragment.newInstance(
+                        requestKey = REQ_CONFIRM_QR_REGENERATE,
+                        titleRes = R.string.lock_qr_regenerate_confirm_title,
+                        messageRes = R.string.lock_qr_regenerate_confirm_message,
+                        positiveRes = R.string.lock_qr_regenerate_confirm_action,
+                        negativeRes = android.R.string.cancel,
+                        positiveDanger = true
+                    )
+                }
+            } else {
+                supportFragmentManager.showSafely(QrExportDialog.TAG) { QrExportDialog.newInstance() }
+            }
         }
 
         binding.switchNfcLock.setOnCheckedChangeListener { _, checked ->
@@ -231,20 +253,41 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         ) { _, bundle ->
             val enabled = bundle.getBoolean(QrExportDialog.RESULT_KEY_ENABLED, false)
             viewModel.setSimpleLockEnabled(SelfControlLockType.QR_CODE, enabled)
+            if (!enabled) {
+                render(viewModel.uiState.value)
+            }
+        }
+
+        supportFragmentManager.setFragmentResultListener(
+            REQ_CONFIRM_QR_REGENERATE,
+            this
+        ) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                viewModel.setSimpleLockEnabled(SelfControlLockType.QR_CODE, false)
+                qrManager.generateAndSaveNewToken()
+                viewModel.refresh()
+                supportFragmentManager.showSafely(QrExportDialog.TAG) { QrExportDialog.newInstance() }
+            }
         }
 
         supportFragmentManager.setFragmentResultListener(
             REQ_NFC_REGISTER,
             this
-        ) { _, _ ->
+        ) { _, bundle ->
             viewModel.refresh()
+            if (bundle.getBoolean(NfcTagScanBottomSheet.RESULT_KEY_CANCELLED, false)) {
+                render(viewModel.uiState.value)
+            }
         }
 
         supportFragmentManager.setFragmentResultListener(
             REQ_SECRET_SETUP,
             this
-        ) { _, _ ->
+        ) { _, bundle ->
             viewModel.refresh()
+            if (bundle.getBoolean(SecretCodeSetupDialog.RESULT_KEY_CANCELLED, false)) {
+                render(viewModel.uiState.value)
+            }
         }
 
         supportFragmentManager.setFragmentResultListener(
@@ -253,6 +296,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         ) { _, bundle ->
             if (bundle.getBoolean(TimeLockVaultConfigDialog.RESULT_KEY_CANCELLED, false)) {
                 viewModel.refresh()
+                render(viewModel.uiState.value)
                 return@setFragmentResultListener
             }
             val durationMs = bundle.getLong(TimeLockVaultConfigDialog.RESULT_KEY_DURATION_MS, 0L)
@@ -301,6 +345,18 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun openWillpowerDialog() {
+        if (!supportFragmentManager.showSafely(WillpowerWindowConfigDialog.TAG) {
+                WillpowerWindowConfigDialog.newInstance(
+                    requestKey = REQ_WILLPOWER,
+                    initialConfig = viewModel.uiState.value.willpowerConfig
+                )
+            }
+        ) {
+            render(viewModel.uiState.value)
+        }
+    }
+
     private fun openTimeLockDialog(isExtending: Boolean) {
         if (!supportFragmentManager.showSafely(TimeLockVaultConfigDialog.TAG) {
                 TimeLockVaultConfigDialog.newInstance(
@@ -332,5 +388,7 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         private const val REQ_SECRET_SETUP = "req_secret_setup"
         private const val REQ_TIMELOCK = "req_timelock"
         private const val REQ_WILLPOWER = "req_willpower"
+        private const val REQ_CONFIRM_QR_REGENERATE = "req_confirm_qr_regenerate"
+        private const val TAG_CONFIRM_QR_REGENERATE = "ConfirmQrRegenerateDialog"
     }
 }

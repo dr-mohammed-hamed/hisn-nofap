@@ -101,6 +101,7 @@ class SelfControlFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         if (!isHidden) {
+            selfControlGuard.revokeVerifiedAccess()
             selfControlViewModel.checkGateAndRefresh()
             syncLockCardUi()
         }
@@ -333,6 +334,9 @@ class SelfControlFragment : Fragment() {
                 savedPendingBundle = savedInstanceState?.getBundle("$KEY_PENDING_GUARD_PREFIX$key")
             ) { result ->
                 if (result.granted) {
+                    if (result.isEmergencyBypass || result.isQrEmergencyBypass) {
+                        syncLockCardUi()
+                    }
                     if (key == TAG_CHANGE_LOCK_MODE) {
                         startActivity(Intent(requireContext(), SelfControlLockSettingsActivity::class.java))
                     } else {
@@ -450,21 +454,28 @@ class SelfControlFragment : Fragment() {
             requestKey = tag,
             section = section
         ) { result ->
-            if (result.granted) performAuthorizedAction(tag)
+            if (result.granted) {
+                if (result.isEmergencyBypass || result.isQrEmergencyBypass) {
+                    syncLockCardUi()
+                }
+                performAuthorizedAction(tag)
+            }
         }
     }
 
     private fun performAuthorizedAction(tag: String) {
-        selfControlGuard.revokeVerifiedAccess()
         when (tag) {
-            TAG_REGENERATE_QR_AUTH -> childFragmentManager.showSafely(TAG_REGENERATE_QR_CONFIRM) {
-                ConfirmActionDialogFragment.newInstance(
-                    requestKey = REQ_REGENERATE_QR_CONFIRM,
-                    titleRes = R.string.self_control_qr_regenerate_confirm_title,
-                    messageRes = R.string.self_control_qr_regenerate_confirm_message,
-                    positiveRes = R.string.self_control_qr_btn_regenerate_confirm,
-                    negativeRes = android.R.string.cancel
-                )
+            TAG_REGENERATE_QR_AUTH -> {
+                selfControlGuard.revokeVerifiedAccess()
+                childFragmentManager.showSafely(TAG_REGENERATE_QR_CONFIRM) {
+                    ConfirmActionDialogFragment.newInstance(
+                        requestKey = REQ_REGENERATE_QR_CONFIRM,
+                        titleRes = R.string.self_control_qr_regenerate_confirm_title,
+                        messageRes = R.string.self_control_qr_regenerate_confirm_message,
+                        positiveRes = R.string.self_control_qr_btn_regenerate_confirm,
+                        negativeRes = android.R.string.cancel
+                    )
+                }
             }
             TAG_NAV_FORTRESSES -> launchSubScreen(FortressesListActivity::class.java)
             TAG_NAV_CURFEW -> launchSubScreen(CurfewSettingsActivity::class.java)

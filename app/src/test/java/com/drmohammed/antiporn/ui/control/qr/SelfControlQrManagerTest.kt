@@ -373,4 +373,53 @@ class SelfControlQrManagerTest {
             offlineCapableManager.isEmergencyDelayActiveAndElapsed()
         )
     }
+
+    @Test
+    fun testSetEmergencyDelayEnabled_doesNotShortenInFlightDelay() {
+        manager.setEmergencyDelayEnabled(true, 72)
+        assertTrue(manager.requestEmergencyDelay())
+
+        // Attempt to shorten configured delay to 12h while 72h request is in-flight
+        manager.setEmergencyDelayEnabled(true, 12)
+        assertEquals(12, manager.getEmergencyDelayHours())
+
+        // After 24h, in-flight 72h delay must STILL have ~48h remaining
+        currentTime += 24L * 3600L * 1000L
+        assertFalse(manager.isEmergencyDelayActiveAndElapsed())
+        assertEquals(48L * 3600L * 1000L, manager.getEmergencyDelayRemainingMs())
+
+        // After full 72h, it elapses
+        currentTime += 48L * 3600L * 1000L
+        assertTrue(manager.isEmergencyDelayActiveAndElapsed())
+        assertEquals(0L, manager.getEmergencyDelayRemainingMs())
+    }
+
+    @Test
+    fun testOfflineEmergencyDelay_survivesRebootViaCheckpointAndReanchor() {
+        var monotonicMs = 50_000L
+        val offlineManager = SelfControlQrManager(
+            fakePrefs,
+            timeProvider = { 0L },
+            trustProvider = { false },
+            monotonicTimeProvider = { monotonicMs }
+        )
+        offlineManager.setEmergencyDelayEnabled(true, 12)
+        assertTrue(offlineManager.requestEmergencyDelay())
+
+        // 5 hours elapse before shutdown
+        monotonicMs += 5L * 3600L * 1000L
+        offlineManager.checkpointOfflineEmergency()
+        assertEquals(7L * 3600L * 1000L, offlineManager.getEmergencyDelayRemainingMs())
+
+        // Reboot resets monotonic clock to 1s
+        monotonicMs = 1_000L
+        offlineManager.reanchorOfflineEmergencyAfterBoot()
+        assertFalse(offlineManager.isEmergencyDelayActiveAndElapsed())
+        assertEquals(7L * 3600L * 1000L, offlineManager.getEmergencyDelayRemainingMs())
+
+        // Remaining 7 hours elapse after boot
+        monotonicMs += 7L * 3600L * 1000L
+        assertTrue(offlineManager.isEmergencyDelayActiveAndElapsed())
+        assertEquals(0L, offlineManager.getEmergencyDelayRemainingMs())
+    }
 }

@@ -259,4 +259,55 @@ class WaqfaGateViewModelTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `init with forceReset false preserves duration, reason, and breathing state on rotation`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope, tickMs = 0L)
+            vm.init("com.example.app", "Example")
+
+            vm.setIntentType(WaqfaIntentType.ESCAPISM)
+            vm.setDurationMinutes(30)
+            vm.setReasonText("Need to reply to a message")
+
+            // Simulate Activity recreation on screen rotation
+            vm.init("com.example.app", "Example", forceReset = false)
+
+            val state = vm.uiState.value
+            assertTrue(state.isBreathingComplete)
+            assertEquals(0, state.breathingSecondsRemaining)
+            assertTrue(state.isDetailsRevealed)
+            assertEquals(WaqfaIntentType.ESCAPISM, state.intentType)
+            assertEquals(30, state.selectedDurationMinutes)
+            assertFalse(state.isOpenSession)
+            assertEquals("Need to reply to a message", state.reasonText)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `recordRetreatAndFinish sets isRetreated state preserved across rotation`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var recordCalls = 0
+            val vm = createViewModel(scope, tickMs = 0L) {
+                recordCalls++
+            }
+            vm.init("com.example.app", "Example")
+
+            var doneCalls = 0
+            vm.recordRetreatAndFinish { doneCalls++ }
+            assertTrue(vm.uiState.value.isRetreated)
+            assertEquals(1, recordCalls)
+            assertEquals(1, doneCalls)
+
+            // Simulate Activity recreation on rotation after retreat
+            vm.init("com.example.app", "Example", forceReset = false)
+            assertTrue(vm.uiState.value.isRetreated)
+        } finally {
+            scope.cancel()
+        }
+    }
 }

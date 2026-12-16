@@ -71,8 +71,8 @@ class WebFilterViewModel(
 
     @VisibleForTesting
     internal var canAccessSelfControl: (Context) -> Boolean = { ctx ->
-        SelfControlAccessGateRegistry.getActiveGate().canAccess(ctx) &&
-            SelfControlAccessGateRegistry.isSectionPermitted(ctx, SelfControlSection.WEB_FILTER)
+        SelfControlAccessGateRegistry.checkLocalSectionAccess(ctx, SelfControlSection.WEB_FILTER) ==
+            com.drmohammed.antiporn.ui.control.gate.LocalAccessResult.ALLOWED
     }
 
     @VisibleForTesting

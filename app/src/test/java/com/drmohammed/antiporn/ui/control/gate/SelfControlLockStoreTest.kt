@@ -315,4 +315,157 @@ class SelfControlLockStoreTest {
         assertTrue(store.isEmergencyRecoveryRequested(SelfControlLockType.RANDOM_SECRET_CODE))
         assertTrue(store.getSecretCodeCooldownSeconds() > 0)
     }
+
+    @Test
+    fun verifiedActivitySessionStaysValidWhileActiveAndExpiresAfterEnd() {
+        val store = createStore()
+        store.grantVerifiedAccessWindow(SelfControlSection.PAGE_SHIELD, durationMs = 60_000L)
+        store.beginVerifiedActivitySession(SelfControlSection.PAGE_SHIELD)
+
+        // Stays valid well past 60s while activeStartedCount > 0
+        elapsedMs += 300_000L
+        assertTrue(store.hasVerifiedAccessWindow(SelfControlSection.PAGE_SHIELD))
+        assertTrue(store.hasVerifiedAccessWindow(SelfControlSection.HIDDEN_BROWSER_SHIELD))
+        assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.CURFEW))
+
+        // After ending session, expires 60s later
+        store.endVerifiedActivitySession(SelfControlSection.PAGE_SHIELD)
+        elapsedMs += 59_000L
+        assertTrue(store.hasVerifiedAccessWindow(SelfControlSection.PAGE_SHIELD))
+
+        elapsedMs += 2_000L
+        assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.PAGE_SHIELD))
+
+        // Revoke clears active session immediately
+        store.grantVerifiedAccessWindow(SelfControlSection.PAGE_SHIELD, durationMs = 60_000L)
+        store.beginVerifiedActivitySession(SelfControlSection.PAGE_SHIELD)
+        assertTrue(store.hasVerifiedAccessWindow(SelfControlSection.PAGE_SHIELD))
+        store.revokeVerifiedAccessWindow()
+        assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.PAGE_SHIELD))
+    }
+
+    @Test
+    fun secretCodeCooldownReanchorsAfterRebootInsteadOfWaitingDays() = runBlocking {
+        isTrusted = false
+        trustedTimeMs = 0L
+        elapsedMs = 5L * 24L * 3_600_000L // 5 days uptime
+        val store = createStore()
+        store.saveSecretCode("Ab3#Cd5%Ef7@Gh9")
+
+        repeat(5) {
+            assertFalse(store.verifySecretCode("wrong-code"))
+        }
+        assertEquals(60, store.getSecretCodeCooldownSeconds())
+
+        // Simulate reboot: elapsedRealtime resets to 10s
+        elapsedMs = 10_000L
+        val afterRebootCooldown = store.getSecretCodeCooldownSeconds()
+        assertTrue("Expected <= 60s after reboot, got $afterRebootCooldown", afterRebootCooldown in 1..60)
+
+        // Clears after 60s
+        elapsedMs += 60_000L
+        assertEquals(0, store.getSecretCodeCooldownSeconds())
+    }
+
+    @Test
+    fun nfcCooldownReanchorsAfterRebootInsteadOfWaitingDays() = runBlocking {
+        elapsedMs = 5L * 24L * 3_600_000L // 5 days uptime
+        val store = createStore()
+        store.saveNfcTagUid("04a1b2c3d4e5f6", "Card", enableLock = true)
+
+        repeat(5) {
+            assertFalse(store.verifyNfcTagUid("deadbeef"))
+        }
+        assertEquals(30, store.getNfcTagCooldownSeconds())
+
+        // Simulate reboot: elapsedRealtime resets to 10s
+        elapsedMs = 10_000L
+        val afterRebootCooldown = store.getNfcTagCooldownSeconds()
+        assertTrue("Expected <= 30s after reboot, got $afterRebootCooldown", afterRebootCooldown in 1..30)
+
+        // Clears after 30s
+        elapsedMs += 30_000L
+        assertEquals(0, store.getNfcTagCooldownSeconds())
+    }
+
+    @Test
+    fun offlineTimeLockCheckpointsOnShutdownAndReanchorsAfterBoot() {
+        isTrusted = false
+        trustedTimeMs = 0L
+        elapsedMs = 100_000L
+        val store = createStore()
+        val twoHoursMs = 7_200_000L
+
+        assertTrue(store.activateOrExtendTimeLock(1_000_000L + twoHoursMs, twoHoursMs))
+        // 1 hour elapses before shutdown
+        elapsedMs += 3_600_000L
+        store.checkpointOfflineTimersOnShutdown()
+        assertEquals(3_600_000L, store.getTimeLockVaultConfig().accumulatedElapsedMs)
+
+        // Reboot resets elapsedRealtime to 5s
+        elapsedMs = 5_000L
+        store.reanchorOfflineTimersAfterBoot()
+        assertEquals(5_000L, store.getTimeLockVaultConfig().startedAtElapsedMs)
+        assertEquals(3_600_000L, store.getTimeLockVaultConfig().accumulatedElapsedMs)
+        assertTrue(store.isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT))
+
+        // Remaining 1 hour elapses after boot -> expires
+        elapsedMs += 3_600_000L
+        store.clearExpiredTimeLockIfElapsed()
+        assertFalse(store.isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT))
+    }
+
+    @Test
+    fun legacyPinMigrationMigratesCooldownToElapsedMsKey() = runBlocking {
+        legacyPrefs.savePin("4829")
+        legacyPrefs.setLockMode(SelfControlLockMode.PIN)
+        repeat(5) {
+            assertFalse(legacyPrefs.verifyPin("0000"))
+        }
+        val legacyCooldownUntil = legacyRawPrefs.getLong(SelfControlLockPrefs.KEY_PIN_COOLDOWN_UNTIL_ELAPSED_MS, 0L)
+        assertTrue(legacyCooldownUntil > elapsedMs)
+
+        val store = createStore()
+        store.migrateFromLegacyIfNeeded()
+
+        assertEquals(
+            legacyCooldownUntil,
+            storePrefs.getLong(
+                com.drmohammed.antiporn.ui.control.gate.engine.SecretCodeCredentialStore.KEY_SECRET_COOLDOWN_UNTIL_ELAPSED_MS,
+                0L
+            )
+        )
+        assertEquals(
+            0L,
+            storePrefs.getLong(
+                com.drmohammed.antiporn.ui.control.gate.engine.SecretCodeCredentialStore.KEY_SECRET_COOLDOWN_UNTIL_MS,
+                0L
+            )
+        )
+    }
+
+    @Test
+    fun offlineEmergencyRecoveryCheckpointsOnShutdownAndReanchorsAfterBoot() {
+        isTrusted = false
+        trustedTimeMs = 0L
+        elapsedMs = 100_000L
+        val store = createStore()
+        store.setEmergencyDelayHours(12)
+        assertTrue(store.requestEmergencyRecovery(SelfControlLockType.NFC_TAG))
+
+        // 5 hours elapse before shutdown
+        elapsedMs += 5L * 3_600_000L
+        store.checkpointOfflineTimersOnShutdown()
+        assertEquals(7L * 3_600_000L, store.getEmergencyRecoveryRemainingMs(SelfControlLockType.NFC_TAG))
+
+        // Reboot resets elapsedRealtime to 5s
+        elapsedMs = 5_000L
+        store.reanchorOfflineTimersAfterBoot()
+        assertFalse(store.isEmergencyRecoveryElapsed(SelfControlLockType.NFC_TAG))
+        assertEquals(7L * 3_600_000L, store.getEmergencyRecoveryRemainingMs(SelfControlLockType.NFC_TAG))
+
+        // Remaining 7 hours elapse after boot
+        elapsedMs += 7L * 3_600_000L
+        assertTrue(store.isEmergencyRecoveryElapsed(SelfControlLockType.NFC_TAG))
+    }
 }

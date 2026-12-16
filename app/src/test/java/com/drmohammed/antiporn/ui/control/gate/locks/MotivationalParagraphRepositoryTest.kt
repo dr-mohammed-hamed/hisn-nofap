@@ -64,4 +64,12 @@ class MotivationalParagraphRepositoryTest {
         assertEquals(first, second)
         assertEquals(1, reads)
     }
+
+    @Test
+    fun normalizeForComparisonStripsArabicAndEnglishPunctuation() {
+        val repo = createRepo()
+        val withPunctuation = repo.normalizeForComparison("الثبات، قوة؛ والإرادة! طريق؟ للنجاح, always. steady!")
+        val withoutPunctuation = repo.normalizeForComparison("الثبات قوه والاراده طريق للنجاح always steady")
+        assertEquals(withoutPunctuation, withPunctuation)
+    }
 }

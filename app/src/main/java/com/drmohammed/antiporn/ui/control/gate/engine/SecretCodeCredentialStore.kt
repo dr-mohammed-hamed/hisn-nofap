@@ -113,7 +113,7 @@ internal class SecretCodeCredentialStore(
         }
     }
 
-    /** Pure read: never mutates SharedPreferences. */
+    /** Returns remaining cooldown seconds; may re-anchor monotonic timestamps on reboot if trusted time is unavailable. */
     fun getCooldownSeconds(): Int {
         val durationMs = prefs.getLong(KEY_SECRET_COOLDOWN_DURATION_MS, BASE_COOLDOWN_MS)
             .coerceIn(BASE_COOLDOWN_MS, MAX_COOLDOWN_MS)
@@ -130,7 +130,19 @@ internal class SecretCodeCredentialStore(
                 val nowTrusted = trustedTimeProvider()
                 remainingMs = if (nowTrusted > 0L) (untilTrusted - nowTrusted).coerceAtLeast(0L) else durationMs
             } else {
-                // Fail closed if device rebooted while cooldown was active and trusted time is unavailable
+                // Reboot detected without trusted time: re-anchor cooldown once on new boot
+                if (nowElapsed > 0L && nowElapsed < startedElapsed) {
+                    synchronized(lockSetGuard) {
+                        val curUntil = prefs.getLong(KEY_SECRET_COOLDOWN_UNTIL_ELAPSED_MS, 0L)
+                        val curStarted = prefs.getLong(KEY_SECRET_COOLDOWN_STARTED_ELAPSED_MS, 0L)
+                        if (curUntil > 0L && nowElapsed < curStarted) {
+                            prefs.edit()
+                                .putLong(KEY_SECRET_COOLDOWN_STARTED_ELAPSED_MS, nowElapsed)
+                                .putLong(KEY_SECRET_COOLDOWN_UNTIL_ELAPSED_MS, nowElapsed + durationMs)
+                                .commit()
+                        }
+                    }
+                }
                 remainingMs = durationMs
             }
         } else if (untilTrusted > 0L) {
@@ -167,9 +179,9 @@ internal class SecretCodeCredentialStore(
         const val KEY_SECRET_IS_LEGACY_PIN = "secret_is_legacy_pin"
         const val KEY_SECRET_FAILED_ATTEMPTS = "secret_failed_attempts"
         const val KEY_SECRET_COOLDOWN_UNTIL_MS = "secret_cooldown_until_ms"
-        private const val KEY_SECRET_COOLDOWN_UNTIL_ELAPSED_MS = "secret_cooldown_until_elapsed_ms"
-        private const val KEY_SECRET_COOLDOWN_STARTED_ELAPSED_MS = "secret_cooldown_started_elapsed_ms"
-        private const val KEY_SECRET_COOLDOWN_DURATION_MS = "secret_cooldown_duration_ms"
+        internal const val KEY_SECRET_COOLDOWN_UNTIL_ELAPSED_MS = "secret_cooldown_until_elapsed_ms"
+        internal const val KEY_SECRET_COOLDOWN_STARTED_ELAPSED_MS = "secret_cooldown_started_elapsed_ms"
+        internal const val KEY_SECRET_COOLDOWN_DURATION_MS = "secret_cooldown_duration_ms"
 
         private const val MIN_SECRET_CODE_LENGTH = 4
         private const val MAX_FAILED_ATTEMPTS = 5

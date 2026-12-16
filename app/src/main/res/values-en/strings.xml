@@ -2366,6 +2366,10 @@
     <string name="gate_emergency_started_hours">Emergency countdown started (%1$d hours)</string>
     <string name="gate_emergency_ready_message">Emergency delay elapsed — you can complete unlock now</string>
     <string name="gate_emergency_countdown_status">Emergency active — remaining: %1$d h %2$d m</string>
+    <string name="gate_emergency_confirm_title">Start emergency unlock?</string>
+    <string name="gate_emergency_confirm_message">A %1$d-hour waiting period will begin before this lock can be bypassed without verification.</string>
+    <string name="gate_emergency_confirm_action">Start Timer</string>
+    <string name="gate_emergency_cancel_action">Cancel Emergency Unlock</string>
 
     <!-- Multi-Lock Self-Control: NFC Tag -->
     <string name="gate_nfc_scan_title">NFC Tag Lock</string>
@@ -2409,6 +2413,10 @@
     <string name="lock_combination_or">Any One Sufficient (OR)</string>
     <string name="lock_combination_and_desc">Every active lock must be satisfied to unlock.</string>
     <string name="lock_combination_or_desc">Passing any single active lock is enough to unlock.</string>
+    <string name="lock_combination_or_timelock_warning">Warning: Any One (OR) mode allows bypassing the Time-Locked Vault via another active lock. Switch to All Required (AND) to enforce it.</string>
+    <string name="lock_qr_regenerate_confirm_title">Generate a new QR code?</string>
+    <string name="lock_qr_regenerate_confirm_message">Generating a new QR code will immediately invalidate the previous code and disarm the QR lock until re-enabled.</string>
+    <string name="lock_qr_regenerate_confirm_action">Regenerate</string>
     <string name="lock_badge_no_emergency">No emergency bypass</string>
     <string name="lock_settings_save">Save</string>
     <string name="lock_willpower_days_label">Allowed days:</string>

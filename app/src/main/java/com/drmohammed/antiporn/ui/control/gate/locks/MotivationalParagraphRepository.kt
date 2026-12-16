@@ -73,6 +73,7 @@ class MotivationalParagraphRepository @VisibleForTesting internal constructor(
             .replace(ALEF_VARIANTS_REGEX, "ا")
             .replace('ة', 'ه')
             .replace('ى', 'ي')
+            .replace(PUNCTUATION_REGEX, "")
             .replace(WHITESPACE_REGEX, " ")
             .trim()
         return stripped.lowercase(Locale.ROOT)
@@ -99,6 +100,7 @@ class MotivationalParagraphRepository @VisibleForTesting internal constructor(
         const val ASSET_FILE_NAME = "self_control_paragraphs.json"
         private val ARABIC_TASHKEEL_REGEX = Regex("[\\u064B-\\u065F\\u0670]")
         private val ALEF_VARIANTS_REGEX = Regex("[أإآ]")
+        private val PUNCTUATION_REGEX = Regex("[،,.؛;:!؟?\\-_\"'\\u060C\\u061B\\u061F]")
         private val WHITESPACE_REGEX = Regex("\\s+")
 
         private val FALLBACK_ITEM = MotivationalParagraphItem(

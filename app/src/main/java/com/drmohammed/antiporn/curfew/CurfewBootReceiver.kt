@@ -41,6 +41,13 @@ class CurfewBootReceiver : BroadcastReceiver() {
         if (action == Intent.ACTION_SHUTDOWN || action == "android.intent.action.QUICKBOOT_POWEROFF") {
             Timber.tag(TAG).i("Device shutdown broadcast received. Persisting trusted time synchronously on main thread.")
             TrustedTimeProvider.persistOnShutdown(appContext)
+            runCatching {
+                org.koin.core.context.GlobalContext.getOrNull()
+                    ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+                    ?.checkpointOfflineTimersOnShutdown()
+            }.onFailure { e ->
+                Timber.tag(TAG).w(e, "Failed checkpointing offline lock timers on shutdown")
+            }
             return
         }
 
@@ -105,6 +112,13 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     com.drmohammed.antiporn.pageshield.engine.PageShieldBootHandler.onBoot(appContext)
                     com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext).onBootOrTimeChanged()
                     com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator.resolve(appContext).onBootOrTimeChanged()
+                    runCatching {
+                        org.koin.core.context.GlobalContext.getOrNull()
+                            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+                            ?.reanchorOfflineTimersAfterBoot()
+                    }.onFailure { e ->
+                        Timber.tag(TAG).w(e, "Failed re-anchoring offline lock timers after boot")
+                    }
                     com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appContext)
                 }
 

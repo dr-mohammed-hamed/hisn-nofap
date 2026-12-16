@@ -85,8 +85,7 @@ class FortressesListActivity : AppCompatActivity() {
         wardId = intent.getStringExtra(EXTRA_WARD_ID).orEmpty()
         val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
 
-        if (!isRemote && !hasLocalFortressPermission()) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+        if (!isRemote && !ensureLocalFortressPermission()) {
             finish()
             return
         }
@@ -119,8 +118,7 @@ class FortressesListActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!isRemote && !hasLocalFortressPermission()) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+        if (!isRemote && !ensureLocalFortressPermission()) {
             finish()
             return
         }
@@ -149,9 +147,14 @@ class FortressesListActivity : AppCompatActivity() {
         }
     }
 
-    private fun hasLocalFortressPermission(): Boolean =
-        SelfControlAccessGateRegistry.getActiveGate().canAccess(this) &&
-            SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.FORTRESSES)
+    private fun ensureLocalFortressPermission(): Boolean {
+        val result = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.FORTRESSES)
+        if (result != com.drmohammed.antiporn.ui.control.gate.LocalAccessResult.ALLOWED) {
+            SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, result)
+            return false
+        }
+        return true
+    }
 
     private fun setupUi() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {

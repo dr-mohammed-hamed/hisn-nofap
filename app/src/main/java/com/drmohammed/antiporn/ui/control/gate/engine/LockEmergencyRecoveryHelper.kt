@@ -97,11 +97,18 @@ internal class LockEmergencyRecoveryHelper(
                 .apply()
             monotonicElapsed
         } else {
-            if (isOffline && reqElapsed > 0L && nowElapsed >= reqElapsed && monotonicElapsed > accumElapsed) {
-                prefs.edit()
-                    .putLong("${prefix}_req_elapsed", nowElapsed)
-                    .putLong("${prefix}_accum_elapsed", monotonicElapsed)
-                    .apply()
+            if (isOffline && reqElapsed > 0L) {
+                if (nowElapsed >= reqElapsed && monotonicElapsed > accumElapsed) {
+                    prefs.edit()
+                        .putLong("${prefix}_req_elapsed", nowElapsed)
+                        .putLong("${prefix}_accum_elapsed", monotonicElapsed)
+                        .apply()
+                } else if (nowElapsed > 0L && nowElapsed < reqElapsed) {
+                    // Unclean reboot without shutdown broadcast: re-anchor reqElapsed so countdown resumes
+                    prefs.edit()
+                        .putLong("${prefix}_req_elapsed", nowElapsed)
+                        .apply()
+                }
             }
             monotonicElapsed
         }
@@ -114,6 +121,51 @@ internal class LockEmergencyRecoveryHelper(
             return@synchronized qrManagerProvider()?.isEmergencyDelayActiveAndElapsed() == true
         }
         getRemainingMs(type) == 0L
+    }
+
+    fun checkpointAllOnShutdown() = synchronized(guard) {
+        val nowElapsed = elapsedRealtimeProvider()
+        if (nowElapsed <= 0L) return@synchronized
+        val types = listOf(SelfControlLockType.RANDOM_SECRET_CODE, SelfControlLockType.NFC_TAG)
+        val editor = prefs.edit()
+        var changed = false
+        for (type in types) {
+            val prefix = prefix(type)
+            if (!isRequestedLocked(prefix)) continue
+            val isOffline = prefs.getBoolean("${prefix}_offline", false)
+            val reqElapsed = prefs.getLong("${prefix}_req_elapsed", 0L)
+            val accumElapsed = prefs.getLong("${prefix}_accum_elapsed", 0L).coerceAtLeast(0L)
+            if (isOffline && reqElapsed > 0L && nowElapsed > reqElapsed) {
+                val newAccum = (accumElapsed + (nowElapsed - reqElapsed)).coerceAtLeast(0L)
+                editor
+                    .putLong("${prefix}_req_elapsed", nowElapsed)
+                    .putLong("${prefix}_accum_elapsed", newAccum)
+                changed = true
+            }
+        }
+        if (changed) {
+            editor.commit()
+        }
+    }
+
+    fun reanchorAllAfterBoot() = synchronized(guard) {
+        val nowElapsed = elapsedRealtimeProvider()
+        if (nowElapsed <= 0L) return@synchronized
+        val types = listOf(SelfControlLockType.RANDOM_SECRET_CODE, SelfControlLockType.NFC_TAG)
+        val editor = prefs.edit()
+        var changed = false
+        for (type in types) {
+            val prefix = prefix(type)
+            if (!isRequestedLocked(prefix)) continue
+            val isOffline = prefs.getBoolean("${prefix}_offline", false)
+            if (isOffline) {
+                editor.putLong("${prefix}_req_elapsed", nowElapsed)
+                changed = true
+            }
+        }
+        if (changed) {
+            editor.commit()
+        }
     }
 
     fun clearKeys(type: SelfControlLockType) = synchronized(guard) {

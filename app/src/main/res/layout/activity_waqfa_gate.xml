@@ -23,7 +23,7 @@
             android:gravity="center"
             android:orientation="vertical"
             android:paddingHorizontal="@dimen/hisn_screen_horizontal_padding"
-            android:paddingVertical="24dp">
+            android:paddingVertical="@dimen/hisn_space_md">
 
             <com.google.android.material.card.MaterialCardView
                 style="@style/Widget.Hisn.Card.Elevated"
@@ -36,7 +36,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="@dimen/hisn_card_padding">
+                    android:padding="@dimen/hisn_space_md">
 
                     <!-- Header Badge -->
                     <LinearLayout
@@ -46,14 +46,14 @@
                         android:background="@drawable/bg_shield_icon_circle"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingHorizontal="16dp"
-                        android:paddingVertical="6dp">
+                        android:paddingHorizontal="14dp"
+                        android:paddingVertical="4dp">
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/waqfa_title"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                             android:textColor="?attr/colorPrimary" />
                     </LinearLayout>
 
@@ -62,7 +62,7 @@
                         android:id="@+id/tvTargetApp"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="14dp"
+                        android:layout_marginTop="10dp"
                         android:gravity="center"
                         android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                         android:textColor="?attr/colorOnSurfaceVariant"
@@ -126,7 +126,7 @@
                         android:layout_height="wrap_content"
                         android:gravity="center"
                         android:orientation="vertical"
-                        android:paddingVertical="28dp">
+                        android:paddingVertical="16dp">
 
                         <FrameLayout
                             android:layout_width="wrap_content"
@@ -139,16 +139,16 @@
                                 android:indeterminate="false"
                                 android:max="400"
                                 app:indicatorColor="?attr/colorPrimary"
-                                app:indicatorSize="96dp"
+                                app:indicatorSize="84dp"
                                 app:trackColor="?attr/colorSurfaceContainerHigh"
-                                app:trackThickness="6dp" />
+                                app:trackThickness="5dp" />
 
                             <TextView
                                 android:id="@+id/tvBreathingSeconds"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_gravity="center"
-                                android:textAppearance="@style/TextAppearance.Hisn.DisplayLarge"
+                                android:textAppearance="@style/TextAppearance.Hisn.DisplayMedium"
                                 android:textColor="?attr/colorPrimary"
                                 tools:text="4" />
                         </FrameLayout>
@@ -157,10 +157,10 @@
                             android:id="@+id/tvBreathingHint"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="16dp"
+                            android:layout_marginTop="12dp"
                             android:gravity="center"
                             android:text="@string/waqfa_breathing_title"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                             android:textColor="?attr/colorOnSurface" />
                     </LinearLayout>
 
@@ -179,7 +179,7 @@
                             android:layout_marginTop="8dp"
                             android:gravity="center"
                             android:text="@string/waqfa_mindful_prompt"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                             android:textColor="?attr/colorOnSurface" />
 
                         <View
@@ -315,27 +315,27 @@
             android:layout_height="wrap_content"
             android:orientation="vertical"
             android:paddingHorizontal="16dp"
-            android:paddingVertical="12dp">
+            android:paddingVertical="10dp">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRetreatHome"
                 style="@style/Widget.Hisn.Button.Primary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="54dp"
+                android:minHeight="@dimen/hisn_touch_min"
                 android:text="@string/waqfa_retreat_primary_button"
-                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                 android:textColor="?attr/colorOnPrimary"
                 app:backgroundTint="?attr/colorPrimary"
-                app:cornerRadius="14dp" />
+                app:cornerRadius="12dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRevealOptions"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Widget.Hisn.Button.Text"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:minHeight="@dimen/hisn_control_height"
+                android:minHeight="@dimen/hisn_touch_min"
                 android:text="@string/waqfa_continue_to_options_button"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                 android:textColor="?attr/colorOnSurfaceVariant"
@@ -343,16 +343,16 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnStartSession"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Hisn.Button.Outlined"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:minHeight="48dp"
+                android:minHeight="@dimen/hisn_touch_min"
                 android:text="@string/waqfa_start_session_button"
                 android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:visibility="gone"
-                app:cornerRadius="14dp"
+                app:cornerRadius="12dp"
                 app:strokeColor="?attr/colorOutlineVariant" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

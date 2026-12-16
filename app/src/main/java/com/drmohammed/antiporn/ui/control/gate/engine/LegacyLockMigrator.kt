@@ -51,7 +51,16 @@ internal object LegacyLockMigrator {
                 val failed = rawPrefs.getInt(SelfControlLockPrefs.KEY_PIN_FAILED_ATTEMPTS, 0)
                 val cooldownUntil = rawPrefs.getLong(SelfControlLockPrefs.KEY_PIN_COOLDOWN_UNTIL_ELAPSED_MS, 0L)
                 if (failed > 0) editor.putInt(SecretCodeCredentialStore.KEY_SECRET_FAILED_ATTEMPTS, failed)
-                if (cooldownUntil > 0L) editor.putLong(SecretCodeCredentialStore.KEY_SECRET_COOLDOWN_UNTIL_MS, cooldownUntil)
+                val nowElapsed = elapsedRealtimeProvider()
+                if (cooldownUntil > nowElapsed) {
+                    editor
+                        .putLong(SecretCodeCredentialStore.KEY_SECRET_COOLDOWN_STARTED_ELAPSED_MS, nowElapsed)
+                        .putLong(SecretCodeCredentialStore.KEY_SECRET_COOLDOWN_UNTIL_ELAPSED_MS, cooldownUntil)
+                        .putLong(
+                            SecretCodeCredentialStore.KEY_SECRET_COOLDOWN_DURATION_MS,
+                            (cooldownUntil - nowElapsed).coerceAtMost(60_000L)
+                        )
+                }
 
                 val legacyRecoveryReqAt = rawPrefs.getLong(SelfControlLockPrefs.KEY_PIN_RECOVERY_REQUESTED_AT_MS, 0L)
                 if (legacyRecoveryReqAt > 0L) {

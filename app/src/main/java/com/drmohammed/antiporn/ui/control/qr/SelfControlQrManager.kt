@@ -81,6 +81,8 @@ class SelfControlQrManager internal constructor(
         const val KEY_EMERGENCY_DELAY_REQUESTED_AT = "emergency_delay_requested_at"
         const val KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT = "emergency_delay_requested_elapsed_rt"
         const val KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC = "emergency_delay_is_offline_monotonic"
+        const val KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS = "emergency_delay_snapshot_hours"
+        const val KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS = "emergency_delay_accumulated_elapsed_ms"
 
         const val DEFAULT_EMERGENCY_DELAY_HOURS = 24
         const val MIN_EMERGENCY_DELAY_HOURS = 12
@@ -229,6 +231,7 @@ class SelfControlQrManager internal constructor(
         if (isEmergencyDelayRequested()) return@synchronized false
         val editor = prefs.edit()
         val elapsedRt = getMonotonicElapsedRealtimeOrNull()
+        val snapshotHours = getEmergencyDelayHours()
 
         if (trustProvider()) {
             val now = getCurrentTimeMsOrNull()
@@ -238,6 +241,8 @@ class SelfControlQrManager internal constructor(
                     editor.putLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, elapsedRt)
                 }
                 editor.putBoolean(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, false)
+                editor.putInt(KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS, snapshotHours)
+                editor.putLong(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS, 0L)
                 editor.apply()
                 return@synchronized true
             }
@@ -245,10 +250,12 @@ class SelfControlQrManager internal constructor(
 
         // Offline / Curfew Fallback: Record monotonic elapsedRealtime
         if (elapsedRt != null && elapsedRt > 0L) {
-            val fallbackWallTime = System.currentTimeMillis().takeIf { it > 0L } ?: 1L
+            val fallbackWallTime = 1L
             editor.putLong(KEY_EMERGENCY_DELAY_REQUESTED_AT, fallbackWallTime)
             editor.putLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, elapsedRt)
             editor.putBoolean(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, true)
+            editor.putInt(KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS, snapshotHours)
+            editor.putLong(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS, 0L)
             editor.apply()
             return@synchronized true
         }
@@ -265,6 +272,8 @@ class SelfControlQrManager internal constructor(
             .remove(KEY_EMERGENCY_DELAY_REQUESTED_AT)
             .remove(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT)
             .remove(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC)
+            .remove(KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS)
+            .remove(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS)
             .apply()
     }
 
@@ -277,6 +286,8 @@ class SelfControlQrManager internal constructor(
             .remove(KEY_EMERGENCY_DELAY_REQUESTED_AT)
             .remove(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT)
             .remove(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC)
+            .remove(KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS)
+            .remove(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS)
             .remove(KEY_SAVED_TOKEN)
             .remove(KEY_SAVED_TOKEN_HASH)
             .commit()
@@ -300,11 +311,15 @@ class SelfControlQrManager internal constructor(
      * Calculates the remaining milliseconds until emergency access is granted.
      * Returns 0 if no delay was requested or if the delay has already elapsed.
      */
-    fun getEmergencyDelayRemainingMs(): Long {
+    fun getEmergencyDelayRemainingMs(): Long = synchronized(stateLock) {
         val requestedAt = getEmergencyDelayRequestedAt()
-        if (requestedAt <= 0L) return 0L
+        if (requestedAt <= 0L) return@synchronized 0L
 
-        val durationMs = getEmergencyDelayHours().toLong() * 3600L * 1000L
+        val effectiveHours = prefs.getInt(KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS, 0)
+            .takeIf { it > 0 }
+            ?.coerceIn(MIN_EMERGENCY_DELAY_HOURS, MAX_EMERGENCY_DELAY_HOURS)
+            ?: getEmergencyDelayHours()
+        val durationMs = effectiveHours.toLong() * 3600L * 1000L
         val isOfflineMonotonic = prefs.getBoolean(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, false)
 
         if (trustProvider()) {
@@ -312,38 +327,80 @@ class SelfControlQrManager internal constructor(
             if (now != null && !isOfflineMonotonic) {
                 val targetTimeMs = requestedAt + durationMs
                 val remaining = targetTimeMs - now
-                return if (remaining > 0L) remaining else 0L
+                return@synchronized if (remaining > 0L) remaining else 0L
             }
         }
 
+        val accumulatedElapsed = prefs.getLong(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS, 0L).coerceAtLeast(0L)
         val requestedElapsed = prefs.getLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, 0L)
         val currentElapsed = getMonotonicElapsedRealtimeOrNull()
-        if (requestedElapsed > 0L && currentElapsed != null && currentElapsed >= requestedElapsed) {
-            val elapsedSinceRequest = currentElapsed - requestedElapsed
-            val remaining = durationMs - elapsedSinceRequest
-            return if (remaining > 0L) remaining else 0L
+        if (requestedElapsed > 0L && currentElapsed != null) {
+            if (currentElapsed >= requestedElapsed) {
+                val totalElapsed = accumulatedElapsed + (currentElapsed - requestedElapsed)
+                val remaining = durationMs - totalElapsed
+                return@synchronized if (remaining > 0L) remaining else 0L
+            } else if (isOfflineMonotonic && currentElapsed > 0L) {
+                // Unclean reboot without shutdown broadcast: re-anchor requestedElapsed
+                prefs.edit()
+                    .putLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, currentElapsed)
+                    .apply()
+                val remaining = durationMs - accumulatedElapsed
+                return@synchronized if (remaining > 0L) remaining else 0L
+            }
         }
 
-        return durationMs
+        return@synchronized (durationMs - accumulatedElapsed).coerceAtLeast(0L)
+    }
+
+    fun checkpointOfflineEmergency() = synchronized(stateLock) {
+        if (!isEmergencyDelayRequested()) return@synchronized
+        val isOfflineMonotonic = prefs.getBoolean(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, false)
+        if (!isOfflineMonotonic) return@synchronized
+        val requestedElapsed = prefs.getLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, 0L)
+        val currentElapsed = getMonotonicElapsedRealtimeOrNull() ?: return@synchronized
+        if (requestedElapsed > 0L && currentElapsed > requestedElapsed) {
+            val accumulatedElapsed = prefs.getLong(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS, 0L).coerceAtLeast(0L)
+            val newAccumulated = (accumulatedElapsed + (currentElapsed - requestedElapsed)).coerceAtLeast(0L)
+            prefs.edit()
+                .putLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, currentElapsed)
+                .putLong(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS, newAccumulated)
+                .commit()
+        }
+    }
+
+    fun reanchorOfflineEmergencyAfterBoot() = synchronized(stateLock) {
+        if (!isEmergencyDelayRequested()) return@synchronized
+        val isOfflineMonotonic = prefs.getBoolean(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, false)
+        if (!isOfflineMonotonic) return@synchronized
+        val currentElapsed = getMonotonicElapsedRealtimeOrNull() ?: return@synchronized
+        prefs.edit()
+            .putLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, currentElapsed)
+            .commit()
     }
 
     /**
      * Returns true if an emergency delay was initiated AND the required waiting time has fully elapsed.
      */
-    fun isEmergencyDelayActiveAndElapsed(): Boolean {
+    fun isEmergencyDelayActiveAndElapsed(): Boolean = synchronized(stateLock) {
         val requestedAt = getEmergencyDelayRequestedAt()
-        if (requestedAt <= 0L) return false
+        if (requestedAt <= 0L) return@synchronized false
 
         val remainingMs = getEmergencyDelayRemainingMs()
-        if (remainingMs > 0L) return false
+        if (remainingMs > 0L) return@synchronized false
 
         val isOfflineMonotonic = prefs.getBoolean(KEY_EMERGENCY_DELAY_IS_OFFLINE_MONOTONIC, false)
+        val effectiveHours = prefs.getInt(KEY_EMERGENCY_DELAY_SNAPSHOT_HOURS, 0)
+            .takeIf { it > 0 }
+            ?.coerceIn(MIN_EMERGENCY_DELAY_HOURS, MAX_EMERGENCY_DELAY_HOURS)
+            ?: getEmergencyDelayHours()
+        val durationMs = effectiveHours.toLong() * 3600L * 1000L
+        val accumulatedElapsed = prefs.getLong(KEY_EMERGENCY_DELAY_ACCUMULATED_ELAPSED_MS, 0L).coerceAtLeast(0L)
         val requestedElapsed = prefs.getLong(KEY_EMERGENCY_DELAY_REQUESTED_ELAPSED_RT, 0L)
         val currentElapsed = getMonotonicElapsedRealtimeOrNull()
         val isMonotonicValid = requestedElapsed > 0L && currentElapsed != null && currentElapsed >= requestedElapsed
 
-        return if (isOfflineMonotonic) {
-            isMonotonicValid
+        return@synchronized if (isOfflineMonotonic) {
+            accumulatedElapsed >= durationMs || isMonotonicValid
         } else {
             val isTrusted = trustProvider() && getCurrentTimeMsOrNull() != null
             isTrusted || isMonotonicValid

@@ -36,8 +36,7 @@ class AppGroupsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        if (!isLocalAccessPermitted()) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+        if (!ensureLocalAccessPermitted()) {
             finish()
             return
         }
@@ -179,8 +178,7 @@ class AppGroupsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (!isLocalAccessPermitted()) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+        if (!ensureLocalAccessPermitted()) {
             finish()
             return
         }
@@ -193,9 +191,14 @@ class AppGroupsActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private fun isLocalAccessPermitted(): Boolean =
-        SelfControlAccessGateRegistry.getActiveGate().canAccess(this) &&
-            SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.APP_MANAGER)
+    private fun ensureLocalAccessPermitted(): Boolean {
+        val result = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.APP_MANAGER)
+        if (result != com.drmohammed.antiporn.ui.control.gate.LocalAccessResult.ALLOWED) {
+            SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, result)
+            return false
+        }
+        return true
+    }
 }
 
 private class AppGroupsAdapter(

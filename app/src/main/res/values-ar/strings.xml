@@ -2653,6 +2653,10 @@
     <string name="gate_emergency_started_hours">تم بدء عداد الطوارئ (%1$d ساعة)</string>
     <string name="gate_emergency_ready_message">انتهت مدة انتظار الطوارئ — يمكنك الآن إكمال الفتح</string>
     <string name="gate_emergency_countdown_status">طوارئ نشطة — المتبقي: %1$d ساعة و %2$d دقيقة</string>
+    <string name="gate_emergency_confirm_title">بدء فتح الطوارئ؟</string>
+    <string name="gate_emergency_confirm_message">سيبدأ عداد انتظار لمدة %1$d ساعة قبل السماح بفتح القفل دون التحقق المعتاد.</string>
+    <string name="gate_emergency_confirm_action">بدء العداد</string>
+    <string name="gate_emergency_cancel_action">إلغاء فتح الطوارئ</string>
 
     <!-- Multi-Lock Self-Control: NFC Tag -->
     <string name="gate_nfc_scan_title">قفل بطاقة NFC</string>
@@ -2696,6 +2700,10 @@
     <string name="lock_combination_or">أي قفل يكفي (OR)</string>
     <string name="lock_combination_and_desc">يجب اجتياز جميع الأقفال المفعّلة للفتح.</string>
     <string name="lock_combination_or_desc">يكفي اجتياز قفل واحد فقط من الأقفال المفعّلة للفتح.</string>
+    <string name="lock_combination_or_timelock_warning">تنبيه: وضع (أي قفل يكفي OR) يسمح بتجاوز المؤقت الصارم عبر أي قفل آخر مفعّل. اختر (الكل مطلوب AND) لمنع التجاوز.</string>
+    <string name="lock_qr_regenerate_confirm_title">توليد رمز QR جديد؟</string>
+    <string name="lock_qr_regenerate_confirm_message">سيؤدي توليد رمز جديد إلى إبطال الرمز القديم فوراً وتعطيل قفل QR حتى تفعّله بالرمز الجديد.</string>
+    <string name="lock_qr_regenerate_confirm_action">توليد رمز جديد</string>
     <string name="lock_badge_no_emergency">بدون فتح طوارئ</string>
     <string name="lock_settings_save">حفظ</string>
     <string name="lock_willpower_days_label">أيام السماح بالتعديل:</string>

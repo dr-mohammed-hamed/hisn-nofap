@@ -25,6 +25,12 @@ enum class SelfControlSection {
     OTHER_SETTINGS
 }
 
+enum class LocalAccessResult {
+    ALLOWED,
+    DENIED_BY_GUARDIAN,
+    DENIED_BY_SELF_CONTROL_LOCK
+}
+
 /**
  * Pluggable barrier/gate interface controlling access to the Self-Control panel.
  *
@@ -192,5 +198,31 @@ object SelfControlAccessGateRegistry {
 
     fun setActiveGate(gate: SelfControlAccessGate) {
         activeGate = gate
+    }
+
+    fun checkLocalSectionAccess(context: Context, section: SelfControlSection): LocalAccessResult {
+        if (!isSectionPermitted(context, section)) {
+            return LocalAccessResult.DENIED_BY_GUARDIAN
+        }
+        val gate = activeGate
+        val gateAllowed = if (gate is com.drmohammed.antiporn.ui.control.gate.engine.CompositeSelfControlAccessGate) {
+            gate.canAccessSection(context, section)
+        } else {
+            gate.canAccess(context)
+        }
+        return if (gateAllowed) {
+            LocalAccessResult.ALLOWED
+        } else {
+            LocalAccessResult.DENIED_BY_SELF_CONTROL_LOCK
+        }
+    }
+
+    fun showLocalAccessDeniedToast(context: Context, result: LocalAccessResult) {
+        val msgRes = when (result) {
+            LocalAccessResult.ALLOWED -> return
+            LocalAccessResult.DENIED_BY_GUARDIAN -> R.string.self_control_section_locked_by_guardian
+            LocalAccessResult.DENIED_BY_SELF_CONTROL_LOCK -> R.string.gate_access_denied
+        }
+        android.widget.Toast.makeText(context, msgRes, android.widget.Toast.LENGTH_SHORT).show()
     }
 }

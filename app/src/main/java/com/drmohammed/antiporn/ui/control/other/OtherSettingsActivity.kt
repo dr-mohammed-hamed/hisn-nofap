@@ -262,13 +262,9 @@ class OtherSettingsActivity : AppCompatActivity() {
 
     private fun ensureLocalAccessPermitted(): Boolean {
         if (isRemote) return true
-        if (!SelfControlAccessGateRegistry.getActiveGate().canAccess(this)) {
-            Toast.makeText(this, R.string.gate_access_denied_by_guardian, Toast.LENGTH_SHORT).show()
-            finish()
-            return false
-        }
-        if (!SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.OTHER_SETTINGS)) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+        val result = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.OTHER_SETTINGS)
+        if (result != com.drmohammed.antiporn.ui.control.gate.LocalAccessResult.ALLOWED) {
+            SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, result)
             finish()
             return false
         }

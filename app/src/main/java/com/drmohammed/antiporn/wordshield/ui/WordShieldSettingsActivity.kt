@@ -66,8 +66,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         val handoffToken = intent.getStringExtra(RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN)
         val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
 
-        if (!isRemote && !isLocalAccessPermitted()) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+        if (!isRemote && !ensureLocalAccessPermitted()) {
             finish()
             return
         }
@@ -100,8 +99,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         val isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
-        if (!isRemote && !isLocalAccessPermitted()) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+        if (!isRemote && !ensureLocalAccessPermitted()) {
             finish()
             return
         }
@@ -114,10 +112,14 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun isLocalAccessPermitted(): Boolean =
-        SelfControlAccessGateRegistry.getActiveGate().canAccess(this) &&
-            SelfControlAccessGateRegistry.isSelfControlPermitted(this) &&
-            SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.WORD_SHIELD)
+    private fun ensureLocalAccessPermitted(): Boolean {
+        val result = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.WORD_SHIELD)
+        if (result != com.drmohammed.antiporn.ui.control.gate.LocalAccessResult.ALLOWED) {
+            SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, result)
+            return false
+        }
+        return true
+    }
 
     private fun applyWindowInsets() {
         val rootView = binding.layoutRootWordShieldSettings

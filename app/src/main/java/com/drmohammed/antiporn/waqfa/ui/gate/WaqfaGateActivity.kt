@@ -44,6 +44,7 @@ class WaqfaGateActivity : AppCompatActivity() {
     private var appName: String = ""
     private var lastRenderedBreathingComplete: Boolean? = null
     private var lastRenderedDetailsRevealed: Boolean? = null
+    private var isSyncingReasonText = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -55,7 +56,7 @@ class WaqfaGateActivity : AppCompatActivity() {
         targetPackageName = intent.getStringExtra(EXTRA_PACKAGE_NAME) ?: ""
         appName = intent.getStringExtra(EXTRA_APP_NAME) ?: targetPackageName
 
-        if (targetPackageName.isBlank()) {
+        if (targetPackageName.isBlank() || isInMultiWindowMode) {
             WaqfaReactionExecutor.kickToHomeScreen(this)
             finish()
             return
@@ -111,7 +112,14 @@ class WaqfaGateActivity : AppCompatActivity() {
         breathingHelper.cancel()
         lastRenderedBreathingComplete = null
         lastRenderedDetailsRevealed = null
-        binding.etReason.setText("")
+        lastRenderedDurationSignature = ""
+        (supportFragmentManager.findFragmentByTag(TAG_CUSTOM_DURATION) as? androidx.fragment.app.DialogFragment)?.dismissAllowingStateLoss()
+        isSyncingReasonText = true
+        try {
+            binding.etReason.setText("")
+        } finally {
+            isSyncingReasonText = false
+        }
         binding.tvTargetApp.text = getString(R.string.waqfa_attempting_open, appName)
         viewModel.init(newPkg, newApp, forceReset = true)
     }
@@ -125,7 +133,7 @@ class WaqfaGateActivity : AppCompatActivity() {
 
     override fun onStop() {
         breathingHelper.cancel()
-        if (targetPackageName.isNotBlank()) {
+        if ((!isChangingConfigurations || isFinishing) && targetPackageName.isNotBlank()) {
             WaqfaInterceptor.onGateHidden(targetPackageName)
         }
         super.onStop()
@@ -133,10 +141,18 @@ class WaqfaGateActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         breathingHelper.cancel()
-        if (targetPackageName.isNotBlank()) {
+        if ((!isChangingConfigurations || isFinishing) && targetPackageName.isNotBlank()) {
             WaqfaInterceptor.onGateHidden(targetPackageName)
         }
         super.onDestroy()
+    }
+
+    override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
+        if (isInMultiWindowMode && !isFinishing && !isDestroyed) {
+            WaqfaReactionExecutor.kickToHomeScreen(this)
+            finish()
+        }
     }
 
     private fun applyRootInsets() {
@@ -196,8 +212,23 @@ class WaqfaGateActivity : AppCompatActivity() {
             viewModel.setIntentType(WaqfaIntentType.ESCAPISM)
         }
 
+        val currentReason = viewModel.uiState.value.reasonText
+        if (currentReason.isNotEmpty() && binding.etReason.text?.toString() != currentReason) {
+            isSyncingReasonText = true
+            try {
+                binding.etReason.setText(currentReason)
+                binding.etReason.setSelection(binding.etReason.text?.length ?: 0)
+            } finally {
+                isSyncingReasonText = false
+            }
+        }
+
         binding.etReason.doAfterTextChanged {
-            viewModel.setReasonText(it?.toString().orEmpty())
+            if (isSyncingReasonText) return@doAfterTextChanged
+            val newText = it?.toString().orEmpty()
+            if (newText != viewModel.uiState.value.reasonText) {
+                viewModel.setReasonText(newText)
+            }
         }
 
         binding.btnStartSession.setOnClickListener {
@@ -226,6 +257,12 @@ class WaqfaGateActivity : AppCompatActivity() {
     private var lastRenderedDurationSignature = ""
 
     private fun renderUi(state: WaqfaGateUiState) {
+        if (state.isRetreated && !isFinishing && !isDestroyed) {
+            WaqfaReactionExecutor.kickToHomeScreen(this)
+            finish()
+            return
+        }
+
         if (state.isSessionStarted && !isFinishing && !isDestroyed) {
             finish()
             return
@@ -315,7 +352,17 @@ class WaqfaGateActivity : AppCompatActivity() {
             binding.tvReflectionPrompt.visibility = View.VISIBLE
         }
 
-        // 2. تحديث خطأ حقل السبب
+        // 2. تحديث حقل السبب وخطئه دون مقاطعة الكتابة النشطة أو حلقة التدوير
+        val currentEtText = binding.etReason.text?.toString().orEmpty()
+        if (!binding.etReason.hasFocus() && currentEtText != state.reasonText) {
+            isSyncingReasonText = true
+            try {
+                binding.etReason.setText(state.reasonText)
+                binding.etReason.setSelection(binding.etReason.text?.length ?: 0)
+            } finally {
+                isSyncingReasonText = false
+            }
+        }
         binding.tilReason.error = state.reasonError
 
         // 3. بناء وتحديث شرائح المدد السريعة والمخصصة والمفتوحة بكفاءة

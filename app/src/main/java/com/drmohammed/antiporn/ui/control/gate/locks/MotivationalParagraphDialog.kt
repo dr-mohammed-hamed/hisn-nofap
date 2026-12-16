@@ -13,6 +13,8 @@ import android.view.Menu
 import android.view.MenuItem
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -119,7 +121,8 @@ class MotivationalParagraphDialog : DialogFragment() {
             }
 
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (!isRevertingPaste && count > MAX_SINGLE_INSERT_CHARS) {
+                val netAdded = count - before
+                if (!isRevertingPaste && netAdded > MAX_NET_INSERT_CHARS) {
                     pasteDetected = true
                 }
             }
@@ -136,7 +139,7 @@ class MotivationalParagraphDialog : DialogFragment() {
                     return
                 }
                 inputLayout.error = null
-                updateProgress(progressView, current.length, targetText.length)
+                updateProgress(progressView, current)
             }
         })
 
@@ -179,7 +182,7 @@ class MotivationalParagraphDialog : DialogFragment() {
         if (existingItem != null) {
             targetText = existingItem.textForLanguage(lang)
             paragraphView.text = targetText
-            updateProgress(progressView, editText.text?.length ?: 0, targetText.length)
+            updateProgress(progressView, editText.text?.toString().orEmpty())
         } else {
             lifecycleScope.launch {
                 val item = repository.pickRandomParagraph(lang)
@@ -187,7 +190,7 @@ class MotivationalParagraphDialog : DialogFragment() {
                 targetParagraph = item
                 targetText = item.textForLanguage(lang)
                 paragraphView.text = targetText
-                updateProgress(progressView, editText.text?.length ?: 0, targetText.length)
+                updateProgress(progressView, editText.text?.toString().orEmpty())
                 (dialog as? androidx.appcompat.app.AlertDialog)
                     ?.getButton(Dialog.BUTTON_POSITIVE)
                     ?.isEnabled = targetText.isNotEmpty()
@@ -221,7 +224,9 @@ class MotivationalParagraphDialog : DialogFragment() {
         onCancelled?.invoke()
     }
 
-    private fun updateProgress(view: TextView, typed: Int, total: Int) {
+    private fun updateProgress(view: TextView, currentText: String) {
+        val typed = repository.normalizeForComparison(currentText).length
+        val total = repository.normalizeForComparison(targetText).length
         view.text = getString(R.string.gate_paragraph_progress, typed, total)
     }
 
@@ -234,6 +239,18 @@ class MotivationalParagraphDialog : DialogFragment() {
                 return false
             }
             return super.onTextContextMenuItem(id)
+        }
+
+        override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+            val base = super.onCreateInputConnection(outAttrs) ?: return null
+            return object : InputConnectionWrapper(base, true) {
+                override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+                    if (text != null && text.length > MAX_NET_INSERT_CHARS) {
+                        return false
+                    }
+                    return super.commitText(text, newCursorPosition)
+                }
+            }
         }
     }
 
@@ -253,7 +270,7 @@ class MotivationalParagraphDialog : DialogFragment() {
         private const val KEY_PARAGRAPH_ID = "state_paragraph_id"
         private const val KEY_PARAGRAPH_AR = "state_paragraph_ar"
         private const val KEY_PARAGRAPH_EN = "state_paragraph_en"
-        private const val MAX_SINGLE_INSERT_CHARS = 4
+        private const val MAX_NET_INSERT_CHARS = 6
 
         fun newInstance(requestKey: String = DEFAULT_REQUEST_KEY): MotivationalParagraphDialog {
             return MotivationalParagraphDialog().apply {

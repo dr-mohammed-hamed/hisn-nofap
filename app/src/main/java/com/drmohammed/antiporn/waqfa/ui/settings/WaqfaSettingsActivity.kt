@@ -102,11 +102,13 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         val wardId = intent.getStringExtra(EXTRA_WARD_ID)
         val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
 
-        if (!isRemote && (!SelfControlAccessGateRegistry.getActiveGate().canAccess(this) ||
-                !SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.WAQFA))) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
-            finish()
-            return
+        if (!isRemote) {
+            val accessResult = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.WAQFA)
+            if (accessResult != com.drmohammed.antiporn.ui.control.gate.LocalAccessResult.ALLOWED) {
+                SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, accessResult)
+                finish()
+                return
+            }
         }
 
         setupToolbar(isRemote)
@@ -136,11 +138,13 @@ class WaqfaSettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         val isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
-        if (!isRemote && (!SelfControlAccessGateRegistry.getActiveGate().canAccess(this) ||
-                !SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.WAQFA))) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
-            finish()
-            return
+        if (!isRemote) {
+            val accessResult = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.WAQFA)
+            if (accessResult != com.drmohammed.antiporn.ui.control.gate.LocalAccessResult.ALLOWED) {
+                SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, accessResult)
+                finish()
+                return
+            }
         }
 
         viewModel.refreshEngineStatus()

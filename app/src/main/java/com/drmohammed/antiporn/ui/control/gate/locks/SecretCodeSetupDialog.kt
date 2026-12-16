@@ -21,17 +21,20 @@ import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlLockSettingsViewModel
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputLayout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
+import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import timber.log.Timber
 
 class SecretCodeSetupDialog : DialogFragment() {
 
     private val lockStore: SelfControlLockStore by inject()
+    private val settingsViewModel: SelfControlLockSettingsViewModel by activityViewModel()
 
     var onConfigured: (() -> Unit)? = null
     var onCancelled: (() -> Unit)? = null
@@ -46,9 +49,9 @@ class SecretCodeSetupDialog : DialogFragment() {
     }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        // Never persist plaintext secret code into savedInstanceState Bundle
-        isConfirmStep = false
-        generatedCode = RandomSecretCodeGenerator.generate()
+        // Never persist plaintext secret code into savedInstanceState Bundle; keep in ViewModel memory across rotation
+        generatedCode = settingsViewModel.getOrCreatePendingSecretCode { RandomSecretCodeGenerator.generate() }
+        isConfirmStep = settingsViewModel.pendingSecretConfirmStep
 
         val ctx = requireContext()
         val padH = (20 * resources.displayMetrics.density).toInt()
@@ -61,7 +64,7 @@ class SecretCodeSetupDialog : DialogFragment() {
 
         val step1Group = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = View.VISIBLE
+            visibility = if (isConfirmStep) View.GONE else View.VISIBLE
         }
         val warningView = TextView(ctx).apply {
             text = getString(R.string.gate_secret_setup_warning)
@@ -69,7 +72,7 @@ class SecretCodeSetupDialog : DialogFragment() {
             setPadding(0, 0, 0, padV)
         }
         val codeBox = TextView(ctx).apply {
-            text = generatedCode
+            text = RandomSecretCodeGenerator.formatForDisplay(generatedCode)
             textSize = 20f
             typeface = Typeface.MONOSPACE
             gravity = Gravity.CENTER
@@ -88,7 +91,7 @@ class SecretCodeSetupDialog : DialogFragment() {
 
         val step2Group = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
+            visibility = if (isConfirmStep) View.VISIBLE else View.GONE
         }
         val confirmHint = TextView(ctx).apply {
             text = getString(R.string.gate_secret_confirm_subtitle)
@@ -98,6 +101,7 @@ class SecretCodeSetupDialog : DialogFragment() {
 
         val confirmInputLayout = TextInputLayout(ctx).apply {
             hint = getString(R.string.gate_secret_input_hint)
+            endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
         }
         val confirmInput = MotivationalParagraphDialog.NoPasteTextInputEditText(confirmInputLayout.context).apply {
             inputType = InputType.TYPE_CLASS_TEXT or
@@ -141,7 +145,12 @@ class SecretCodeSetupDialog : DialogFragment() {
         dialog.setOnShowListener {
             dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             val positive = dialog.getButton(Dialog.BUTTON_POSITIVE)
-            positive.isEnabled = ackCheck.isChecked
+            if (isConfirmStep) {
+                positive.text = getString(R.string.gate_secret_setup_activate)
+                positive.isEnabled = true
+            } else {
+                positive.isEnabled = ackCheck.isChecked
+            }
             ackCheck.setOnCheckedChangeListener { _, checked ->
                 if (!isConfirmStep) {
                     positive.isEnabled = checked
@@ -151,6 +160,7 @@ class SecretCodeSetupDialog : DialogFragment() {
                 if (completed) return@setOnClickListener
                 if (!isConfirmStep) {
                     isConfirmStep = true
+                    settingsViewModel.setPendingSecretConfirmStep(true)
                     step1Group.visibility = View.GONE
                     step2Group.visibility = View.VISIBLE
                     positive.text = getString(R.string.gate_secret_setup_activate)
@@ -176,6 +186,7 @@ class SecretCodeSetupDialog : DialogFragment() {
                             if (!isAdded) return@launch
                             if (saved) {
                                 completed = true
+                                settingsViewModel.clearPendingSecretSetup()
                                 parentFragmentManager.setFragmentResult(
                                     requestKey,
                                     bundleOf(RESULT_KEY_CONFIGURED to true)
@@ -197,6 +208,13 @@ class SecretCodeSetupDialog : DialogFragment() {
         return dialog
     }
 
+    override fun onDismiss(dialog: DialogInterface) {
+        if (activity?.isChangingConfigurations != true) {
+            settingsViewModel.clearPendingSecretSetup()
+        }
+        super.onDismiss(dialog)
+    }
+
     override fun onDestroy() {
         confirmInputRef?.text?.clear()
         confirmInputRef = null
@@ -211,6 +229,7 @@ class SecretCodeSetupDialog : DialogFragment() {
     }
 
     private fun emitCancelled() {
+        settingsViewModel.clearPendingSecretSetup()
         if (!completed && isAdded) {
             parentFragmentManager.setFragmentResult(
                 requestKey,

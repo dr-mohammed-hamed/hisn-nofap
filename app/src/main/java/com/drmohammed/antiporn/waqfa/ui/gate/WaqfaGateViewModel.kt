@@ -38,6 +38,7 @@ data class WaqfaGateUiState(
     val reasonError: String? = null,
     val isSubmitting: Boolean = false,
     val isSessionStarted: Boolean = false,
+    val isRetreated: Boolean = false,
     val allowOpenSession: Boolean = false,
     val allowCustomDuration: Boolean = true,
     val isOpenSession: Boolean = false,
@@ -70,6 +71,7 @@ class WaqfaGateViewModel(
     private var statsJob: Job? = null
     private var timerJob: Job? = null
     private var submitJob: Job? = null
+    @Volatile
     private var initGeneration: Long = 0L
     private var isRetreating: Boolean = false
     private var inFlightOpenPackage: String? = null
@@ -133,6 +135,7 @@ class WaqfaGateViewModel(
                 isReasonRequired = config.isReasonRequired,
                 isSubmitting = false,
                 isSessionStarted = false,
+                isRetreated = false,
                 allowOpenSession = config.allowOpenSession,
                 allowCustomDuration = config.allowCustomDuration,
                 isOpenSession = false,
@@ -270,10 +273,13 @@ class WaqfaGateViewModel(
                         recordRetreatOverride?.invoke() ?: retreatStatsStore?.recordRetreat()
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Failed recording Waqfa retreat")
             } finally {
                 if (initGeneration == generation) {
+                    _uiState.update { it.copy(isRetreated = true) }
                     onDone()
                 }
             }
@@ -349,6 +355,8 @@ class WaqfaGateViewModel(
                 if (initGeneration != generation) return@launch
                 _uiState.update { it.copy(isSubmitting = false, isSessionStarted = true) }
                 onSuccess()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Failed starting Waqfa session for %s", state.packageName)
                 if (initGeneration == generation) {

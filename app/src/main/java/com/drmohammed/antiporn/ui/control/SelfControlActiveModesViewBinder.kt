@@ -5,17 +5,17 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.LifecycleOwner
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.FragmentSelfControlBinding
+import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.home.HomeFortressesViewBinder
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 /**
  * Renders the Active Modes Unlock alert card in [SelfControlFragment], enforcing the
@@ -31,7 +31,6 @@ internal class SelfControlActiveModesViewBinder(
     private val selfControlGuard: SelfControlGuard,
     private val onEmergencyQrBypassTriggered: () -> Unit
 ) {
-    private var confirmDialog: AlertDialog? = null
     private var unlockInFlight = false
     private var lastClickElapsedMs = 0L
 
@@ -63,6 +62,28 @@ internal class SelfControlActiveModesViewBinder(
                 savedPendingBundle = savedInstanceState?.getBundle(KEY_PENDING_CURFEW),
                 onResult = ::handleCurfewUnlockResult
             )
+        }
+        fragmentManager.setFragmentResultListener(REQ_CONFIRM_CURFEW, lifecycleOwner) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                setUnlockInFlight(true)
+                viewModel.unlockNightCurfewDirect { ok ->
+                    setUnlockInFlight(false)
+                    showUnlockFeedback(ok, R.string.toast_curfew_unlocked)
+                }
+            } else {
+                selfControlGuard.revokeVerifiedAccess()
+            }
+        }
+        fragmentManager.setFragmentResultListener(REQ_CONFIRM_FORTRESS, lifecycleOwner) { _, bundle ->
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                setUnlockInFlight(true)
+                viewModel.unlockActiveFortressDirect { ok ->
+                    setUnlockInFlight(false)
+                    showUnlockFeedback(ok, R.string.toast_fortress_unlocked)
+                }
+            } else {
+                selfControlGuard.revokeVerifiedAccess()
+            }
         }
         bindingProvider()?.let { b ->
             b.btnUnlockFortressSelfControl.setOnClickListener {
@@ -102,8 +123,10 @@ internal class SelfControlActiveModesViewBinder(
     private fun handleFortressUnlockResult(result: SelfControlGuard.UnlockResult) {
         if (!result.granted) return
         val ctx = contextProvider() ?: return
+        if (result.isEmergencyBypass || result.isQrEmergencyBypass) {
+            onEmergencyQrBypassTriggered()
+        }
         if (result.scannedQrToken != null || result.isQrEmergencyBypass) {
-            if (result.isQrEmergencyBypass) onEmergencyQrBypassTriggered()
             setUnlockInFlight(true)
             viewModel.unlockActiveFortressWithQr(
                 rawScannedToken = result.scannedQrToken.orEmpty(),
@@ -132,8 +155,10 @@ internal class SelfControlActiveModesViewBinder(
 
     private fun handleCurfewUnlockResult(result: SelfControlGuard.UnlockResult) {
         if (!result.granted) return
+        if (result.isEmergencyBypass || result.isQrEmergencyBypass) {
+            onEmergencyQrBypassTriggered()
+        }
         if (result.scannedQrToken != null || result.isQrEmergencyBypass) {
-            if (result.isQrEmergencyBypass) onEmergencyQrBypassTriggered()
             setUnlockInFlight(true)
             viewModel.unlockNightCurfewWithQr(
                 rawScannedToken = result.scannedQrToken.orEmpty(),
@@ -200,52 +225,32 @@ internal class SelfControlActiveModesViewBinder(
         val ctx = contextProvider() ?: return
         val act = ctx as? android.app.Activity
         if (act != null && (act.isFinishing || act.isDestroyed)) return
-        if (unlockInFlight || confirmDialog?.isShowing == true) return
-        var confirmed = false
-        confirmDialog = MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.self_control_unlock_curfew_confirm_title)
-            .setMessage(R.string.self_control_unlock_curfew_confirm_msg)
-            .setPositiveButton(R.string.self_control_btn_unlock_curfew_direct) { d, _ ->
-                confirmed = true
-                d.dismiss()
-                setUnlockInFlight(true)
-                viewModel.unlockNightCurfewDirect { ok ->
-                    setUnlockInFlight(false)
-                    showUnlockFeedback(ok, R.string.toast_curfew_unlocked)
-                }
-            }
-            .setNegativeButton(R.string.dialog_btn_cancel, null)
-            .setOnDismissListener {
-                confirmDialog = null
-                if (!confirmed) selfControlGuard.revokeVerifiedAccess()
-            }
-            .show()
+        if (unlockInFlight) return
+        fragmentManager.showSafely(TAG_CONFIRM_CURFEW) {
+            ConfirmActionDialogFragment.newInstance(
+                requestKey = REQ_CONFIRM_CURFEW,
+                titleRes = R.string.self_control_unlock_curfew_confirm_title,
+                messageRes = R.string.self_control_unlock_curfew_confirm_msg,
+                positiveRes = R.string.self_control_btn_unlock_curfew_direct,
+                negativeRes = R.string.dialog_btn_cancel
+            )
+        }
     }
 
     private fun showDirectFortressConfirm(displayName: String) {
         val ctx = contextProvider() ?: return
         val act = ctx as? android.app.Activity
         if (act != null && (act.isFinishing || act.isDestroyed)) return
-        if (unlockInFlight || confirmDialog?.isShowing == true) return
-        var confirmed = false
-        confirmDialog = MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.self_control_unlock_fortress_confirm_title)
-            .setMessage(ctx.getString(R.string.self_control_unlock_fortress_confirm_msg, displayName))
-            .setPositiveButton(R.string.self_control_btn_unlock_fortress_direct) { d, _ ->
-                confirmed = true
-                d.dismiss()
-                setUnlockInFlight(true)
-                viewModel.unlockActiveFortressDirect { ok ->
-                    setUnlockInFlight(false)
-                    showUnlockFeedback(ok, R.string.toast_fortress_unlocked)
-                }
-            }
-            .setNegativeButton(R.string.dialog_btn_cancel, null)
-            .setOnDismissListener {
-                confirmDialog = null
-                if (!confirmed) selfControlGuard.revokeVerifiedAccess()
-            }
-            .show()
+        if (unlockInFlight) return
+        fragmentManager.showSafely(TAG_CONFIRM_FORTRESS) {
+            ConfirmActionDialogFragment.newInstance(
+                requestKey = REQ_CONFIRM_FORTRESS,
+                titleRes = R.string.self_control_unlock_fortress_confirm_title,
+                messageText = ctx.getString(R.string.self_control_unlock_fortress_confirm_msg, displayName),
+                positiveRes = R.string.self_control_btn_unlock_fortress_direct,
+                negativeRes = R.string.dialog_btn_cancel
+            )
+        }
     }
 
     private fun setUnlockInFlight(inFlight: Boolean) {
@@ -263,14 +268,16 @@ internal class SelfControlActiveModesViewBinder(
     }
 
     fun dismiss() {
-        confirmDialog?.dismiss()
-        confirmDialog = null
         unlockInFlight = false
     }
 
     companion object {
         private const val TAG_UNLOCK_CURFEW = "qr_unlock_curfew"
         private const val TAG_UNLOCK_FORTRESS = "qr_unlock_fortress"
+        private const val TAG_CONFIRM_CURFEW = "tag_confirm_curfew"
+        private const val TAG_CONFIRM_FORTRESS = "tag_confirm_fortress"
+        private const val REQ_CONFIRM_CURFEW = "req_confirm_curfew"
+        private const val REQ_CONFIRM_FORTRESS = "req_confirm_fortress"
         private const val KEY_PENDING_FORTRESS = "pending_fortress_guard"
         private const val KEY_PENDING_CURFEW = "pending_curfew_guard"
         private const val CLICK_DEBOUNCE_MS = 500L

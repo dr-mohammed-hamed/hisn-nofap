@@ -17,12 +17,16 @@ import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.BottomSheetNfcTagScanBinding
+import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import timber.log.Timber
@@ -42,12 +46,16 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
     private var completed = false
     private val isTagProcessing = AtomicBoolean(false)
     private val scanGeneration = AtomicInteger(0)
+    private var countdownJob: Job? = null
 
     private val mode: String by lazy {
         arguments?.getString(EXTRA_MODE) ?: MODE_VERIFY
     }
     private val requestKey: String by lazy {
         arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
+    }
+    private val deferEmergencyCompletion: Boolean by lazy {
+        arguments?.getBoolean(EXTRA_DEFER_EMERGENCY_COMPLETION, false) ?: false
     }
 
     override fun onCreateView(
@@ -86,8 +94,34 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
 
         if (!isRegister) {
             binding.layoutNfcEmergency.isVisible = true
+            childFragmentManager.setFragmentResultListener(REQ_CONFIRM_EMERGENCY, viewLifecycleOwner) { _, bundle ->
+                if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                    val started = lockStore.requestEmergencyRecovery(SelfControlLockType.NFC_TAG)
+                    refreshEmergencyUi()
+                    val ctx = context ?: return@setFragmentResultListener
+                    val msg = if (started) {
+                        getString(R.string.gate_emergency_started_hours, lockStore.getEmergencyDelayHours())
+                    } else {
+                        getString(R.string.gate_emergency_unavailable)
+                    }
+                    Toast.makeText(ctx.applicationContext, msg, Toast.LENGTH_LONG).show()
+                }
+            }
             refreshEmergencyUi()
             binding.btnNfcEmergency.setOnClickListener { handleEmergencyClick() }
+            binding.btnNfcCancelEmergency.setOnClickListener {
+                lockStore.cancelEmergencyRecovery(SelfControlLockType.NFC_TAG)
+                refreshEmergencyUi()
+            }
+            countdownJob?.cancel()
+            countdownJob = viewLifecycleOwner.lifecycleScope.launch {
+                while (isActive) {
+                    delay(30_000L)
+                    if (isAdded && _binding != null && !completed) {
+                        refreshEmergencyUi()
+                    }
+                }
+            }
         }
     }
 
@@ -129,6 +163,8 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        countdownJob?.cancel()
+        countdownJob = null
         scanGeneration.incrementAndGet()
         isTagProcessing.set(false)
         _binding = null
@@ -231,7 +267,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
         if (!isAdded || _binding == null || completed) return
         val type = SelfControlLockType.NFC_TAG
         if (lockStore.isEmergencyRecoveryElapsed(type)) {
-            if (!lockStore.completeEmergencyRecovery(type)) return
+            if (!deferEmergencyCompletion && !lockStore.completeEmergencyRecovery(type)) return
             completed = true
             binding.btnNfcEmergency.isEnabled = false
             parentFragmentManager.setFragmentResult(
@@ -243,15 +279,19 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
             )
             dismissAllowingStateLoss()
         } else if (!lockStore.isEmergencyRecoveryRequested(type)) {
-            val started = lockStore.requestEmergencyRecovery(type)
-            refreshEmergencyUi()
-            val ctx = context ?: return
-            val msg = if (started) {
-                getString(R.string.gate_emergency_started_hours, lockStore.getEmergencyDelayHours())
-            } else {
-                getString(R.string.gate_emergency_unavailable)
+            childFragmentManager.showSafely(TAG_CONFIRM_EMERGENCY) {
+                ConfirmActionDialogFragment.newInstance(
+                    requestKey = REQ_CONFIRM_EMERGENCY,
+                    titleRes = R.string.gate_emergency_confirm_title,
+                    messageText = getString(
+                        R.string.gate_emergency_confirm_message,
+                        lockStore.getEmergencyDelayHours()
+                    ),
+                    positiveRes = R.string.gate_emergency_confirm_action,
+                    negativeRes = android.R.string.cancel,
+                    positiveDanger = true
+                )
             }
-            Toast.makeText(ctx.applicationContext, msg, Toast.LENGTH_LONG).show()
         } else {
             refreshEmergencyUi()
         }
@@ -260,7 +300,9 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
     private fun refreshEmergencyUi() {
         val b = _binding ?: return
         val type = SelfControlLockType.NFC_TAG
-        if (!lockStore.isEmergencyRecoveryRequested(type)) {
+        val isRequested = lockStore.isEmergencyRecoveryRequested(type)
+        b.btnNfcCancelEmergency.isVisible = isRequested
+        if (!isRequested) {
             b.tvNfcEmergencyStatus.isVisible = false
             b.btnNfcEmergency.setText(R.string.gate_nfc_lost_emergency)
             return
@@ -282,6 +324,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
         const val TAG = "NfcTagScanBottomSheet"
         const val EXTRA_MODE = "mode"
         const val EXTRA_REQUEST_KEY = "request_key"
+        const val EXTRA_DEFER_EMERGENCY_COMPLETION = "defer_emergency_completion"
         const val DEFAULT_REQUEST_KEY = "nfc_tag_scan_result"
         const val MODE_REGISTER = "register"
         const val MODE_VERIFY = "verify"
@@ -290,15 +333,19 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
         const val RESULT_KEY_EMERGENCY_BYPASS = "emergency_bypass"
         const val RESULT_KEY_CANCELLED = "cancelled"
         private const val WRONG_TAG_BACKOFF_MS = 1_500L
+        private const val REQ_CONFIRM_EMERGENCY = "req_confirm_nfc_emergency"
+        private const val TAG_CONFIRM_EMERGENCY = "ConfirmNfcEmergencyDialog"
 
         fun newInstance(
             mode: String = MODE_VERIFY,
-            requestKey: String = DEFAULT_REQUEST_KEY
+            requestKey: String = DEFAULT_REQUEST_KEY,
+            deferEmergencyCompletion: Boolean = false
         ): NfcTagScanBottomSheet {
             return NfcTagScanBottomSheet().apply {
                 arguments = bundleOf(
                     EXTRA_MODE to mode,
-                    EXTRA_REQUEST_KEY to requestKey
+                    EXTRA_REQUEST_KEY to requestKey,
+                    EXTRA_DEFER_EMERGENCY_COMPLETION to deferEmergencyCompletion
                 )
             }
         }
