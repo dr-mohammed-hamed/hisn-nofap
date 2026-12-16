@@ -8,14 +8,14 @@ Single source of truth for colors, typography, spacing, shapes, component styles
 
 Colors flow strictly through three layers:
 
-1. **Tier 1 — Raw Palette ([colors_palette.xml](file:///d:/b/antiporn/app/src/main/res/values/colors_palette.xml)):**
+1. **Tier 1 — Raw Palette ([colors_palette.xml](../app/src/main/res/values/colors_palette.xml)):**
    - Houses pure hex definitions (`hisn_palette_*`).
    - **FORBIDDEN** in `res/layout/`, `res/layout-land/`, and Kotlin code. Only semantic files (`colors.xml`, `themes.xml`, `values-night/themes.xml`, styles, drawables) may reference Tier 1.
-2. **Tier 2 — Semantic Roles ([attrs.xml](file:///d:/b/antiporn/app/src/main/res/values/attrs.xml), [themes.xml](file:///d:/b/antiporn/app/src/main/res/values/themes.xml), [values-night/themes.xml](file:///d:/b/antiporn/app/src/main/res/values-night/themes.xml)):**
+2. **Tier 2 — Semantic Roles ([attrs.xml](../app/src/main/res/values/attrs.xml), [themes.xml](../app/src/main/res/values/themes.xml), [values-night/themes.xml](../app/src/main/res/values-night/themes.xml)):**
    - Layouts and Kotlin UI code must use semantic `?attr/...` tokens:
      - Material 3 surfaces/accents (`?attr/colorSurface`, `?attr/colorSurfaceContainer`, `?attr/colorSurfaceContainerHigh`, `?attr/colorSurfaceContainerLow`, `?attr/colorOnSurface`, `?attr/colorOnSurfaceVariant`, `?attr/colorOutline`, `?attr/colorOutlineVariant`, `?attr/colorPrimary`, `?attr/colorError`, `?attr/colorErrorContainer`).
      - Hisn status/hero/feedback tokens: `?attr/colorSuccess`, `?attr/colorSuccessContainer`, `?attr/colorOnSuccessContainer`, `?attr/colorCaution`, `?attr/colorCautionContainer`, `?attr/colorOnCautionContainer`, `?attr/colorDanger`, `?attr/colorOnDanger`, `?attr/colorDangerContainer`, `?attr/colorOnDangerContainer`, `?attr/colorHeroSurface`, `?attr/colorHeroStroke`, `?attr/colorHeroAccent`, `?attr/colorHeroAccentContainer`, `?attr/colorHeroOnSurfaceVariant`, `?attr/colorFeedbackSurface`, `?attr/colorFeedbackOnSurface`, `?attr/colorFeedbackActionSuccess`, `?attr/colorFeedbackActionPrimary`, `?attr/colorFeedbackActionCaution`.
-3. **Tier 3 — Immutable Functional Exceptions ([colors.xml](file:///d:/b/antiporn/app/src/main/res/values/colors.xml)):**
+3. **Tier 3 — Immutable Functional Exceptions ([colors.xml](../app/src/main/res/values/colors.xml)):**
    - Only approved non-theming exceptions may be used directly where white/brand ink is functionally invariant across Light and Dark modes:
      - `@color/hisn_qr_surface_pure_white` (QR scanning surface contrast in `dialog_qr_export.xml`).
      - `@color/splash_title_on_dark` (splash wordmark on dark hero overlay in `view_splash_overlay.xml`).
@@ -26,9 +26,9 @@ Colors flow strictly through three layers:
 
 ## 2. One-Switch Font Rule
 
-- **Single Font Anchor ([hisn_font_primary.xml](file:///d:/b/antiporn/app/src/main/res/font/hisn_font_primary.xml)):** Maps weights (`400` -> `tajawal_regular`, `500` -> `tajawal_medium`, `700` -> `tajawal_bold`). Swapping the font family in `hisn_font_primary.xml` updates the entire app globally in one edit.
+- **Single Font Anchor ([hisn_font_primary.xml](../app/src/main/res/font/hisn_font_primary.xml)):** Maps weights (`400` -> `tajawal_regular`, `500` -> `tajawal_medium`, `700` -> `tajawal_bold`). Swapping the font family in `hisn_font_primary.xml` updates the entire app globally in one edit.
 - **Zero Ad-Hoc Sizing/Font in Layouts:** Never set `android:textSize` or `android:fontFamily="@font/tajawal"` in layout XMLs. Always set `android:textAppearance="@style/TextAppearance.Hisn.<Token>"`.
-- **Arabic Legibility:** All `TextAppearance.Hisn.*` styles include generous `lineHeight` (~1.35x–1.5x) and `includeFontPadding="false"` in [type.xml](file:///d:/b/antiporn/app/src/main/res/values/type.xml) to avoid clipping Arabic diacritics and ascenders.
+- **Arabic Legibility:** All `TextAppearance.Hisn.*` styles include generous `lineHeight` (~1.35x–1.5x) and `includeFontPadding="false"` in [type.xml](../app/src/main/res/values/type.xml) (and [values-v28/type.xml](../app/src/main/res/values-v28/type.xml) for API 28+) to avoid clipping Arabic diacritics and ascenders.
 - **API 24+ Safety:** Themes and `TextAppearance` reference `@font/hisn_font_primary` directly (never `?attr/` inside `android:fontFamily`).
 
 | Token (`@style/TextAppearance.Hisn.*`) | Size / Line Height | Weight / Style | Intended Use |
@@ -55,7 +55,7 @@ Colors flow strictly through three layers:
 
 ## 3. Component Style Catalog
 
-### Cards ([styles_cards.xml](file:///d:/b/antiporn/app/src/main/res/values/styles_cards.xml))
+### Cards ([styles_cards.xml](../app/src/main/res/values/styles_cards.xml))
 
 | Style (`@style/Widget.Hisn.Card.*`) | Background | Stroke | Radius / Elevation | Usage |
 | --- | --- | --- | --- | --- |
@@ -71,7 +71,7 @@ Colors flow strictly through three layers:
 | `StickyBar` | `?attr/colorSurfaceContainer` | `colorOutlineVariant` (`1dp`) | `0dp` / `8dp` | Docked bottom CTA bars |
 | `Badge` | `?attr/colorSurfaceContainerHigh` | `0dp` | `8dp` / `0dp` | Compact inline badge cards |
 
-### Buttons ([styles_buttons.xml](file:///d:/b/antiporn/app/src/main/res/values/styles_buttons.xml))
+### Buttons ([styles_buttons.xml](../app/src/main/res/values/styles_buttons.xml))
 
 All button styles enforce `minHeight="@dimen/hisn_control_height"` (`48dp+` touch compliance).
 
@@ -83,11 +83,11 @@ All button styles enforce `minHeight="@dimen/hisn_control_height"` (`48dp+` touc
 | `Destructive` | `Widget.Material3.Button` (`?attr/colorDanger`) | `LabelLarge` | `12dp` |
 | `Text` | `Widget.Material3.Button.TextButton` | `LabelMedium` | M3 default |
 
-### Shapes ([shape.xml](file:///d:/b/antiporn/app/src/main/res/values/shape.xml)) & Spacing ([dimens.xml](file:///d:/b/antiporn/app/src/main/res/values/dimens.xml))
+### Shapes ([shape.xml](../app/src/main/res/values/shape.xml)) & Spacing ([dimens.xml](../app/src/main/res/values/dimens.xml))
 
 - **Shapes (`ShapeAppearance.Hisn.*`):** `Small` (`12dp`), `Medium` (`16dp`), `Large` (`18dp`), `Hero` (`24dp`), `Pill` (`50%`).
 - **Spacing grid:** `hisn_space_xxs` (`4dp`), `hisn_space_xs` (`8dp`), `hisn_space_sm` (`12dp`), `hisn_space_md` (`16dp`), `hisn_space_lg` (`20dp`), `hisn_space_xl` (`24dp`), `hisn_space_xxl` (`32dp`).
-- **Bottom Sheets & Rows ([styles_sheets.xml](file:///d:/b/antiporn/app/src/main/res/values/styles_sheets.xml)):**
+- **Bottom Sheets & Rows ([styles_sheets.xml](../app/src/main/res/values/styles_sheets.xml)):**
   - `Widget.Hisn.BottomSheet.Handle`: Standardized `44dp × 4dp` drag pill.
   - `Widget.Hisn.SectionHeader`: `LabelMedium` + `?attr/colorOnSurfaceVariant`.
   - `Widget.Hisn.SettingRow`: `minHeight="@dimen/hisn_touch_min"` (`48dp`), vertical centering, ripple background.
@@ -96,7 +96,7 @@ All button styles enforce `minHeight="@dimen/hisn_control_height"` (`48dp+` touc
 
 ## 4. Feedback Rule (`HisnFeedback`)
 
-All attached UI feedback MUST go through [HisnFeedback.kt](file:///d:/b/antiporn/app/src/main/java/com/drmohammed/antiporn/ui/common/HisnFeedback.kt):
+All attached UI feedback MUST go through [HisnFeedback.kt](../app/src/main/java/com/drmohammed/antiporn/ui/common/HisnFeedback.kt):
 
 - **UI vs. Background Boundary:**
   - **UI Screens (Activities, Fragments, BottomSheets, ViewBinders with an attached `View`):** Use `HisnFeedback.show(anchorContainer, messageResOrText, severity, ...)`. It automatically triggers `HisnHaptics`, respects Edge-to-Edge / `bottomNavigationView` anchoring, and resolves semantic `?attr/colorFeedback*` or `?attr/colorDanger` colors.
@@ -126,7 +126,10 @@ rg 'android:textSize=|@font/tajawal' app/src/main/res/layout app/src/main/res/la
 # 4. Zero Left/Right RTL violations in layout XMLs
 rg 'android:(layout_margin|padding|drawable|layout_alignParent|layout_to)(Left|Right)' app/src/main/res/layout app/src/main/res/layout-land
 
-# 5. Build, Lint & Unit Tests
+# 5. Zero local machine file:/// paths in documentation
+rg 'file:///' docs/
+
+# 6. Build, Lint & Unit Tests
 ./gradlew compileDebugSources
 ./gradlew lintDebug
 ./gradlew testDebugUnitTest
