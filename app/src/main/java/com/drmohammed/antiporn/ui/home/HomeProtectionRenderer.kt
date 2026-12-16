@@ -1,7 +1,6 @@
 package com.drmohammed.antiporn.ui.home
 
 import android.content.Context
-import android.net.ConnectivityManager
 import android.provider.Settings
 import android.view.View
 import androidx.core.content.ContextCompat
@@ -11,6 +10,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
 import com.drmohammed.antiporn.core.model.ShieldStatus
+import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
 import com.drmohammed.antiporn.core.network.dns.WifiRecoveryNotice
 import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
 import com.drmohammed.antiporn.curfew.UnaffiliatedDnsNoticeState
@@ -130,12 +130,11 @@ internal class HomeProtectionRenderer(
             } else {
                 null
             }
-            val isDataSaverBlocked = if (allActive && noticeState == UnaffiliatedDnsNoticeState.NONE) {
-                WifiRecoveryNotice.state.value == null &&
-                    com.drmohammed.antiporn.core.network.DataSaverGuard.isAppBlockedByDataSaver(appCtx) &&
-                    runCatching {
-                        appCtx.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == true
-                    }.getOrDefault(false)
+            val hasUnifiedNetworkNotice = AppNetworkHealthMonitor.state.value.activeIssue != null ||
+                WifiRecoveryNotice.incident.value != null ||
+                WifiRecoveryNotice.state.value != null
+            val isDataSaverBlocked = if (allActive && noticeState == UnaffiliatedDnsNoticeState.NONE && !hasUnifiedNetworkNotice) {
+                com.drmohammed.antiporn.core.network.DataSaverGuard.isAppBlockedByDataSaver(appCtx)
             } else {
                 false
             }

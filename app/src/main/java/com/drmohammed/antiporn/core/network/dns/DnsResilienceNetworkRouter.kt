@@ -295,6 +295,11 @@ internal class DnsResilienceNetworkRouter(
             when (transitionType) {
                 "net_blocked" -> {
                     updateBlocked(netId, true)
+                    com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor.onOsBlockedChanged(
+                        blocked = true,
+                        transport = transport,
+                        context = context
+                    )
                     return
                 }
                 "net_private_dns_changed" -> if ((transport != "WIFI" && transport != "CELLULAR") ||

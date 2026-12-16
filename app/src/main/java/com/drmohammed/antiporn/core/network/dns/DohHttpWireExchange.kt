@@ -196,7 +196,11 @@ internal class DohHttpWireExchange(
         } catch (_: Exception) {
             // Best-effort pre-protect bind; some OEMs do not require explicit bind before protect()
         }
-        if (!vpnService.protect(raw)) {
+        val protectOutcome = com.drmohammed.antiporn.core.network.VpnSocketProtector.protectSocketWithFallback(
+            vpnService = vpnService,
+            socket = raw
+        )
+        if (!protectOutcome.protected) {
             throw IOException("VpnService.protect() failed for DoH socket to ${endpoint.ip}")
         }
 

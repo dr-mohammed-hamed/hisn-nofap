@@ -426,12 +426,19 @@ class DnsUpstreamForwarder(
             }
             currentCoroutineContext().ensureActive()
 
-            if (!vpnService.protect(activeSocket)) {
-                Timber.tag(TAG).w("VpnService.protect() failed for UDP socket")
+            val resolvedUnderlying = bindNetwork
+                ?: com.drmohammed.antiporn.core.network.PhysicalNetworkResolver.resolveActivePhysicalNetwork(vpnService)
+            val protectOutcome = com.drmohammed.antiporn.core.network.VpnSocketProtector.protectSocketWithFallback(
+                vpnService = vpnService,
+                socket = activeSocket,
+                underlyingNetwork = resolvedUnderlying
+            )
+            if (!protectOutcome.protected) {
+                Timber.tag(TAG).w("VpnService.protect() failed for UDP socket (%s)", protectOutcome.failureReason)
                 handleUpstreamTunnelFailure("udp_protect_false")
                 return null
             }
-            if (bindNetwork != null) {
+            if (bindNetwork != null && !protectOutcome.usedBindFallback) {
                 bindNetwork.bindSocket(activeSocket)
             }
             activeSocket.connect(target, DnsPacketParser.DNS_PORT)

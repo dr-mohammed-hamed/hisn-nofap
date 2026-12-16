@@ -1,7 +1,10 @@
 package com.drmohammed.antiporn.core.time
 
+import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
+import com.drmohammed.antiporn.core.network.SocketBlockClassifier
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.HttpURLConnection
@@ -122,15 +125,24 @@ object SntpClient {
      * @param timeoutMs Timeout for each UDP attempt.
      * @return [SntpResult] if successful, or null if all network sources fail.
      */
-    fun requestTime(timeoutMs: Int = TIMEOUT_UDP_MS): SntpResult? {
+    fun requestTime(timeoutMs: Int = TIMEOUT_UDP_MS, context: Context? = null): SntpResult? {
         val largeAdvanceCandidates = mutableListOf<SntpResult>()
         val failureReasons = mutableListOf<String>()
+        var lastError: Throwable? = null
+        var lastAttemptElapsedMs = 0L
 
         for (server in NTP_SERVERS) {
-            val result = queryUdpServer(server, timeoutMs, failureReasons) ?: continue
+            val attemptStartNs = System.nanoTime()
+            val result = queryUdpServer(server, timeoutMs, failureReasons) {
+                lastError = it
+                lastAttemptElapsedMs = ((System.nanoTime() - attemptStartNs) / 1_000_000L).coerceAtLeast(0L)
+            } ?: continue
             val evaluated = evaluateCandidate(result, largeAdvanceCandidates)
             if (evaluated != null) {
                 lastFailureSummary = null
+                if (context != null) {
+                    AppNetworkHealthMonitor.reportOutboundSuccess("sntp", context)
+                }
                 Log.i(TAG, "SNTP query succeeded from ${evaluated.source}: timeMs=${evaluated.timeMs}, latency=${evaluated.roundTripLatencyMs}ms")
                 return evaluated
             }
@@ -138,16 +150,27 @@ object SntpClient {
 
         Log.w(TAG, "UDP NTP servers did not yield a single valid/quorum timestamp. Attempting HTTP Date fallback...")
         for (urlString in HTTP_FALLBACK_URLS) {
-            val result = queryHttpEndpoint(urlString, TIMEOUT_HTTP_MS, failureReasons) ?: continue
+            val attemptStartNs = System.nanoTime()
+            val result = queryHttpEndpoint(urlString, TIMEOUT_HTTP_MS, failureReasons) {
+                lastError = it
+                lastAttemptElapsedMs = ((System.nanoTime() - attemptStartNs) / 1_000_000L).coerceAtLeast(0L)
+            } ?: continue
             val evaluated = evaluateCandidate(result, largeAdvanceCandidates)
             if (evaluated != null) {
                 lastFailureSummary = null
+                if (context != null) {
+                    AppNetworkHealthMonitor.reportOutboundSuccess("sntp", context)
+                }
                 Log.i(TAG, "HTTP Date fallback succeeded from ${evaluated.source}: timeMs=${evaluated.timeMs}, latency=${evaluated.roundTripLatencyMs}ms")
                 return evaluated
             }
         }
 
         lastFailureSummary = failureReasons.joinToString(", ").take(250)
+        val capturedError = lastError
+        if (context != null && capturedError != null) {
+            AppNetworkHealthMonitor.reportOutboundFailure(context, "sntp", capturedError, lastAttemptElapsedMs, host = NTP_SERVERS.first())
+        }
         return null
     }
 
@@ -221,7 +244,8 @@ object SntpClient {
     private fun queryUdpServer(
         host: String,
         timeoutMs: Int,
-        failureReasons: MutableList<String>? = null
+        failureReasons: MutableList<String>? = null,
+        onError: ((Throwable) -> Unit)? = null
     ): SntpResult? {
         var socket: DatagramSocket? = null
         return try {
@@ -321,7 +345,10 @@ object SntpClient {
             )
         } catch (e: Exception) {
             Log.w(TAG, "SNTP query failed for host: $host - ${e.message}")
-            failureReasons?.add("$host:${e.javaClass.simpleName}")
+            onError?.invoke(e)
+            val errno = SocketBlockClassifier.extractErrnoLabel(e)
+            val label = if (errno != null) "$host:${e.javaClass.simpleName}($errno)" else "$host:${e.javaClass.simpleName}"
+            failureReasons?.add(label)
             null
         } finally {
             try {
@@ -352,7 +379,8 @@ object SntpClient {
     private fun queryHttpEndpoint(
         urlString: String,
         timeoutMs: Int,
-        failureReasons: MutableList<String>? = null
+        failureReasons: MutableList<String>? = null,
+        onError: ((Throwable) -> Unit)? = null
     ): SntpResult? {
         var connection: HttpURLConnection? = null
         try {
@@ -414,7 +442,10 @@ object SntpClient {
         } catch (e: Exception) {
             val hostLabel = try { URL(urlString).host } catch (_: Exception) { urlString }
             Log.w(TAG, "HTTP Date query failed for $urlString: ${e.message}")
-            failureReasons?.add("$hostLabel:${e.javaClass.simpleName}")
+            onError?.invoke(e)
+            val errno = SocketBlockClassifier.extractErrnoLabel(e)
+            val label = if (errno != null) "$hostLabel:${e.javaClass.simpleName}($errno)" else "$hostLabel:${e.javaClass.simpleName}"
+            failureReasons?.add(label)
         } finally {
             try {
                 connection?.disconnect()

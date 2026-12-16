@@ -4,12 +4,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
 import androidx.core.content.pm.PackageInfoCompat
+import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
+import com.drmohammed.antiporn.core.network.SocketBlockClassifier
 import com.drmohammed.antiporn.ota.channel.OtaChannelManager
 import com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker
 import com.drmohammed.antiporn.ota.installer.OtaPackageInstaller
+import com.drmohammed.antiporn.ota.installer.PreOtaVpnSafeShutdownCoordinator
 import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
 import com.drmohammed.antiporn.ota.notification.OtaNotificationManager
@@ -63,6 +68,32 @@ class OtaRepository(private val appContext: Context) {
 
     @Volatile
     private var installTimeoutJob: Job? = null
+
+    @VisibleForTesting
+    @Volatile
+    internal var lastFailedCheckElapsedMs: Long = -FAILED_CHECK_COOLDOWN_MS
+
+    @VisibleForTesting
+    internal var elapsedClockMs: () -> Long = {
+        try {
+            SystemClock.elapsedRealtime()
+        } catch (_: RuntimeException) {
+            System.nanoTime() / 1_000_000L
+        }
+    }
+
+    @VisibleForTesting
+    internal fun isBackgroundCheckInCooldown(isBackground: Boolean): Boolean {
+        if (!isBackground) return false
+        val sinceLastFailure = elapsedClockMs() - lastFailedCheckElapsedMs
+        val inCooldown = sinceLastFailure in 0 until FAILED_CHECK_COOLDOWN_MS
+        if (inCooldown) {
+            runCatching {
+                Log.d(TAG, "Skipping background OTA check during ${FAILED_CHECK_COOLDOWN_MS}ms failure cooldown (${sinceLastFailure}ms elapsed)")
+            }
+        }
+        return inCooldown
+    }
 
     init {
         OtaInstallReceiver.statusListener = object : OtaInstallReceiver.Companion.InstallStatusListener {
@@ -124,11 +155,17 @@ class OtaRepository(private val appContext: Context) {
     }
 
     /** Checks remote server for available updates against the local application version. */
-    suspend fun checkForUpdates(context: Context): Result<OtaVersionInfo?> = withContext(Dispatchers.IO) {
+    suspend fun checkForUpdates(
+        context: Context,
+        isBackground: Boolean = false
+    ): Result<OtaVersionInfo?> = withContext(Dispatchers.IO) {
         if (!checkMutex.tryLock()) {
             return@withContext Result.success(null)
         }
         try {
+            if (isBackgroundCheckInCooldown(isBackground)) {
+                return@withContext Result.success(null)
+            }
             val currentState = _updateState.value
             if (downloadMutex.isLocked ||
                 currentState is OtaUpdateState.Checking ||
@@ -140,6 +177,7 @@ class OtaRepository(private val appContext: Context) {
                 return@withContext Result.success(null)
             }
             _updateState.value = OtaUpdateState.Checking
+            val checkStartMs = elapsedClockMs()
             try {
                 val isBeta = OtaChannelManager.isBetaEnabled(context)
                 val remoteResult = if (isBeta) {
@@ -170,6 +208,7 @@ class OtaRepository(private val appContext: Context) {
                 val currentVersionCode = PackageInfoCompat.getLongVersionCode(packageInfo)
                 val currentVersionName = packageInfo.versionName ?: "1.0"
 
+                AppNetworkHealthMonitor.reportOutboundSuccess("ota_check", context)
                 if (info.isNewerThan(currentVersionCode)) {
                     Log.i(TAG, "New OTA version found: ${info.versionName} (code: ${info.versionCode}) > current: $currentVersionCode")
                     logOtaEvent(context, "OTA_CHECK_AVAILABLE", true, metadata = "local=$currentVersionCode, remote=${info.versionCode}, beta=$isBeta")
@@ -185,8 +224,18 @@ class OtaRepository(private val appContext: Context) {
                 _updateState.value = OtaUpdateState.Idle
                 throw ce
             } catch (e: Exception) {
+                val elapsedMs = (elapsedClockMs() - checkStartMs).coerceAtLeast(0L)
+                lastFailedCheckElapsedMs = elapsedClockMs()
+                val errno = SocketBlockClassifier.extractErrnoLabel(e)
                 Log.e(TAG, "Failed to check for OTA updates", e)
-                logOtaEvent(context, "OTA_CHECK_FAILED", false, errorDetails = e.message)
+                logOtaEvent(
+                    context,
+                    "OTA_CHECK_FAILED",
+                    false,
+                    errorDetails = e.message,
+                    metadata = "errno=${errno ?: "NONE"}, elapsedMs=$elapsedMs"
+                )
+                AppNetworkHealthMonitor.reportOutboundFailure(context, "ota_check", e, elapsedMs, host = "r2.dev")
                 _updateState.value = OtaUpdateState.Error(
                     appContext.getString(R.string.ota_error_check_failed, e.message ?: ""),
                     e
@@ -277,6 +326,7 @@ class OtaRepository(private val appContext: Context) {
                 showResultNotifications = showNotification
             )
             pendingInstallRecorded = true
+            PreOtaVpnSafeShutdownCoordinator.prepareForOtaInstall(context)
             val installResult = OtaPackageInstaller.installApk(context, downloadedFile, showNotification, info.versionName)
             if (installResult.isSuccess) {
                 stagedInstallVersionCode = info.versionCode
@@ -287,6 +337,7 @@ class OtaRepository(private val appContext: Context) {
                 Result.success(Unit)
             } else {
                 OtaInstallCompletionTracker.clearPendingInstall(context)
+                PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(context, "OTA_INSTALL_COMMIT_FAILED")
                 val installEx = installResult.exceptionOrNull() ?: Exception("Package installation session failed")
                 Log.e(TAG, "PackageInstaller installation failed to commit", installEx)
                 logOtaEvent(context, "OTA_SESSION_COMMIT_FAILED", false, errorDetails = installEx.message, metadata = "targetCode=${info.versionCode}")
@@ -313,6 +364,7 @@ class OtaRepository(private val appContext: Context) {
         } catch (ce: CancellationException) {
             if (pendingInstallRecorded && stagedInstallVersionCode == null) {
                 OtaInstallCompletionTracker.clearPendingInstall(context)
+                PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(context, "OTA_INSTALL_CANCELLED")
             }
             if (showNotification) {
                 OtaNotificationManager.cancelNotification(context)
@@ -322,6 +374,7 @@ class OtaRepository(private val appContext: Context) {
         } catch (e: Exception) {
             if (pendingInstallRecorded && stagedInstallVersionCode == null) {
                 OtaInstallCompletionTracker.clearPendingInstall(context)
+                PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(context, "OTA_INSTALL_EXCEPTION")
             }
             Log.e(TAG, "Unexpected error during OTA download and install", e)
             logOtaEvent(context, "OTA_DOWNLOAD_FAILED", false, errorDetails = e.message, metadata = "targetCode=${info.versionCode}")
@@ -354,7 +407,7 @@ class OtaRepository(private val appContext: Context) {
     /** Autonomous update workflow for scheduled or background triggers (Watchdog and FCM). */
     suspend fun checkForUpdatesAndAutoInstall(context: Context): Result<Unit> {
         Log.i(TAG, "Autonomous background OTA check initiated")
-        val checkResult = checkForUpdates(context)
+        val checkResult = checkForUpdates(context, isBackground = true)
         if (checkResult.isFailure) {
             val ex = checkResult.exceptionOrNull() ?: Exception("Failed to check for updates")
             return Result.failure(ex)
@@ -414,6 +467,7 @@ class OtaRepository(private val appContext: Context) {
             delay(INSTALL_SESSION_TIMEOUT_MS)
             if (_updateState.value is OtaUpdateState.Installing) {
                 stagedInstallVersionCode = null
+                PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(appContext, "OTA_INSTALL_TIMEOUT")
                 if (showNotification) OtaNotificationManager.cancelNotification(appContext)
                 _updateState.value = OtaUpdateState.Error(
                     appContext.getString(
@@ -433,6 +487,7 @@ class OtaRepository(private val appContext: Context) {
     companion object {
         private const val TAG = "AntiPorn_OtaRepo"
         private const val INSTALL_SESSION_TIMEOUT_MS = 3 * 60 * 1000L
+        private const val FAILED_CHECK_COOLDOWN_MS = 10_000L
 
         @Volatile
         private var instance: OtaRepository? = null

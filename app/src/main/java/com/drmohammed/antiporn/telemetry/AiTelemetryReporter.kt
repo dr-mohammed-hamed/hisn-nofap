@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
+import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
 import com.drmohammed.antiporn.core.network.dns.BinaryDomainFilter
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
 import com.drmohammed.antiporn.core.model.ShieldStatus
@@ -371,6 +372,13 @@ object AiTelemetryReporter {
                 "N/A (API < 24)"
             }
             sb.appendLine("| **App Background Data Status** | `${sanitizeMarkdownCell(bgDataStatus)}` |")
+            val netHealthSummary = AppNetworkHealthMonitor.describeForTelemetry(appContext)
+            val netHealthSnap = AppNetworkHealthMonitor.state.value
+            val bootState = AppNetworkHealthMonitor.getPostUpdateBootState(appContext)
+            sb.appendLine("| **App Network Health Monitor** | `${sanitizeMarkdownCell(netHealthSummary)}` |")
+            sb.appendLine(
+                "| **Post-Update Reboot State** | `postUpdateSameBoot=${netHealthSnap.isPostUpdateSameBoot}, lastOtaBootCount=${bootState.lastOtaBootCount}, currentBootCount=${bootState.currentBootCount}` |"
+            )
             val isPendingOfflineDpmSync = CurfewConfig.isPendingDpmPrivateDnsSync(appContext)
             val pendingDpmHost = if (isPendingOfflineDpmSync) {
                 CurfewConfig.getPendingDpmPrivateDnsHost(appContext)

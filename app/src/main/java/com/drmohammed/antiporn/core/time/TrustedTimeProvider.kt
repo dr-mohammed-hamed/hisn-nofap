@@ -95,9 +95,11 @@ object TrustedTimeProvider {
     /** Injectable time providers for unit testability without Robolectric. */
     @Volatile var elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() }
     @Volatile var wallTimeProvider: () -> Long = { System.currentTimeMillis() }
+    private val defaultSntpRequester: () -> SntpResult? = { SntpClient.requestTime() }
+
     @VisibleForTesting
     @Volatile
-    internal var sntpRequester: () -> SntpResult? = { SntpClient.requestTime() }
+    internal var sntpRequester: () -> SntpResult? = defaultSntpRequester
 
     /** Notification listener for significant time drift corrections (e.g. to reschedule alarms). */
     @Volatile
@@ -203,7 +205,12 @@ object TrustedTimeProvider {
             return true
         }
 
-        val result = sntpRequester()
+        val requester = sntpRequester
+        val result = if (requester === defaultSntpRequester) {
+            SntpClient.requestTime(context = appContext)
+        } else {
+            requester()
+        }
         return if (result != null) {
             val currentLast = lastKnownTrueTimeMs.get()
             if (hasEverSynced() && currentLast > 0L) {
@@ -683,7 +690,7 @@ object TrustedTimeProvider {
             cachedAppContext = null
             onTimeDriftCorrected = null
             isSyncInProgress.set(false)
-            sntpRequester = { SntpClient.requestTime() }
+            sntpRequester = defaultSntpRequester
         }
     }
 

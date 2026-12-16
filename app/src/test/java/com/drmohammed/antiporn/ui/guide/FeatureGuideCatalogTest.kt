@@ -40,6 +40,7 @@ class FeatureGuideCatalogTest {
 
         assertEquals(null, FeatureGuideCatalog.getSpec(FeatureGuideId.ANDROID13_RESTRICTED_SETTINGS).secondaryButtonRes)
         assertEquals(null, FeatureGuideCatalog.getSpec(FeatureGuideId.BATTERY_UNRESTRICTED_AND_AUTOSTART).secondaryButtonRes)
+        assertEquals(null, FeatureGuideCatalog.getSpec(FeatureGuideId.NETWORK_ACCESS_UNRESTRICTED).secondaryButtonRes)
     }
 
     @Test

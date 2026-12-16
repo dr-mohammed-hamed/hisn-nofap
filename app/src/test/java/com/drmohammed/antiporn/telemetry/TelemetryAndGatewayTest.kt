@@ -788,4 +788,14 @@ class TelemetryAndGatewayTest {
         assertFalse(section.contains("Bad|Pipe"))
         assertTrue(section.contains("Bad/Pipe'Tick Line"))
     }
+
+    @Test
+    fun testSafeDpmGateway_rebootDeviceBlocking_whenServiceUnavailableReturnsFailedSafely() {
+        val dummyContext = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getSystemService(name: String): Any? = null
+        }
+        val outcome = SafeDpmGateway.rebootDeviceBlocking(dummyContext)
+        assertEquals(SafeDpmGateway.RebootOutcome.FAILED, outcome)
+    }
 }

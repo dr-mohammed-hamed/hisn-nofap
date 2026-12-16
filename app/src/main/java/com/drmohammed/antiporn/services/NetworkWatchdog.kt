@@ -6,6 +6,8 @@ import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
+import com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
@@ -23,7 +25,8 @@ class NetworkWatchdog {
         internal data class NetworkStateSnapshot(
             val transport: String,
             val isValidated: Boolean,
-            val isCaptivePortal: Boolean
+            val isCaptivePortal: Boolean,
+            val isMetered: Boolean = false
         )
 
         internal data class NetworkTransitionEvent(
@@ -54,7 +57,8 @@ class NetworkWatchdog {
             return NetworkStateSnapshot(
                 transport = resolveTransportLabel(caps),
                 isValidated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
-                isCaptivePortal = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true
+                isCaptivePortal = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true,
+                isMetered = caps != null && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
             )
         }
 
@@ -145,6 +149,8 @@ class NetworkWatchdog {
     private val statesByNetwork = ConcurrentHashMap<String, NetworkStateSnapshot>()
     private val linkSignaturesByNetwork = ConcurrentHashMap<String, String>()
     private val privateDnsStatesByNetwork = ConcurrentHashMap<String, Pair<Boolean, String?>>()
+    private val vpnNetworks: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    private val blockedNetworks: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     /**
      * Registers a network callback that notifies when Internet connectivity is restored
@@ -215,13 +221,17 @@ class NetworkWatchdog {
                             if (networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
                                 statesByNetwork.remove(netKey)
                                 linkSignaturesByNetwork.remove(netKey)
+                                vpnNetworks.add(netKey)
+                                syncHealthMonitor(appContext)
                                 return
                             }
+                            vpnNetworks.remove(netKey)
 
                             val current = buildSnapshot(networkCapabilities)
                             val previous = statesByNetwork.put(netKey, current)
                             if (previous == null) {
                                 recordNetworkAvailable(appContext, current, netKey)
+                                syncHealthMonitor(appContext)
                                 if (current.isCaptivePortal) {
                                     classifyCapabilityTransition(null, current, netKey)?.let { event ->
                                         recordTransitionEvent(appContext, event)
@@ -236,8 +246,14 @@ class NetworkWatchdog {
                                 return
                             }
 
-                            val event = classifyCapabilityTransition(previous, current, netKey) ?: return
+                            val event = classifyCapabilityTransition(previous, current, netKey) ?: run {
+                                if (previous.isMetered != current.isMetered) {
+                                    syncHealthMonitor(appContext)
+                                }
+                                return
+                            }
                             recordTransitionEvent(appContext, event)
+                            syncHealthMonitor(appContext)
                             when (event.action) {
                                 "NET_VALIDATED" -> {
                                     onNetworkChanged?.invoke("net_validated:${current.transport}")
@@ -264,8 +280,21 @@ class NetworkWatchdog {
 
                     override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
                         if (!isRegistered) return
-                        val transport = statesByNetwork[network.toString()]?.transport ?: return
+                        val netKey = network.toString()
+                        if (blocked) blockedNetworks.add(netKey) else blockedNetworks.remove(netKey)
+                        val transport = statesByNetwork[netKey]?.transport ?: run {
+                            syncHealthMonitor(appContext)
+                            return
+                        }
                         val reason = if (blocked) "net_blocked" else "net_unblocked"
+                        BlackBoxRecorder.recordNetwork(
+                            context = appContext,
+                            action = if (blocked) "NET_BLOCKED" else "NET_UNBLOCKED",
+                            isSuccess = !blocked,
+                            details = "transport=$transport, net=$netKey",
+                            error = if (blocked) "OS blocked network access for app UID" else null
+                        )
+                        syncHealthMonitor(appContext)
                         try {
                             onDetailedNetworkTransition?.invoke(reason, network, transport)
                         } catch (e: Exception) {
@@ -316,9 +345,16 @@ class NetworkWatchdog {
                         if (!isRegistered) return
                         try {
                             val netKey = network.toString()
+                            val wasVpn = vpnNetworks.remove(netKey)
+                            blockedNetworks.remove(netKey)
                             linkSignaturesByNetwork.remove(netKey)
                             privateDnsStatesByNetwork.remove(netKey)
-                            val removed = statesByNetwork.remove(netKey) ?: return
+                            val removed = statesByNetwork.remove(netKey)
+                            if (removed == null) {
+                                if (wasVpn) syncHealthMonitor(appContext)
+                                return
+                            }
+                            syncHealthMonitor(appContext)
                             onDetailedNetworkTransition?.invoke("net_lost:${removed.transport}", network, removed.transport)
 
                             Timber.tag(TAG).i(
@@ -365,6 +401,8 @@ class NetworkWatchdog {
             statesByNetwork.clear()
             linkSignaturesByNetwork.clear()
             privateDnsStatesByNetwork.clear()
+            vpnNetworks.clear()
+            blockedNetworks.clear()
             networkCallback?.let {
                 try {
                     connectivityManager?.unregisterNetworkCallback(it)
@@ -376,6 +414,21 @@ class NetworkWatchdog {
                 connectivityManager = null
             }
         }
+    }
+
+    private fun syncHealthMonitor(appContext: Context) {
+        val snapshots = statesByNetwork.values.toList()
+        val primary = snapshots.firstOrNull { it.isValidated } ?: snapshots.firstOrNull()
+        val externalVpn = vpnNetworks.isNotEmpty() && !CurfewBlackholeVpnService.isServiceOrTunnelActive()
+        AppNetworkHealthMonitor.onNetworkStateChanged(
+            validated = primary?.isValidated == true,
+            captive = primary?.isCaptivePortal == true,
+            metered = primary?.isMetered == true,
+            blocked = blockedNetworks.isNotEmpty(),
+            externalVpn = externalVpn,
+            transport = primary?.transport,
+            context = appContext
+        )
     }
 
     private fun recordNetworkAvailable(appContext: Context, snapshot: NetworkStateSnapshot, netKey: String) {

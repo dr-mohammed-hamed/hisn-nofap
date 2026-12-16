@@ -329,4 +329,86 @@ class OtaRepositoryAndNotificationTest {
             )
         )
     }
+
+    @Test
+    fun testOtaInstallCompletionTracker_preOtaVpnStatePersistence() {
+        val prefsMap = mutableMapOf<String, Any?>()
+        val fakePrefs = object : android.content.SharedPreferences {
+            override fun getAll(): MutableMap<String, *> = prefsMap
+            override fun getString(key: String?, defValue: String?): String? = prefsMap[key] as? String ?: defValue
+            override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
+            override fun getInt(key: String?, defValue: Int): Int = prefsMap[key] as? Int ?: defValue
+            override fun getLong(key: String?, defValue: Long): Long = prefsMap[key] as? Long ?: defValue
+            override fun getFloat(key: String?, defValue: Float): Float = prefsMap[key] as? Float ?: defValue
+            override fun getBoolean(key: String?, defValue: Boolean): Boolean = prefsMap[key] as? Boolean ?: defValue
+            override fun contains(key: String?): Boolean = prefsMap.containsKey(key)
+            override fun edit(): android.content.SharedPreferences.Editor = object : android.content.SharedPreferences.Editor {
+                override fun putString(key: String?, value: String?) = apply { if (key != null) prefsMap[key] = value }
+                override fun putStringSet(key: String?, values: MutableSet<String>?) = this
+                override fun putInt(key: String?, value: Int) = apply { if (key != null) prefsMap[key] = value }
+                override fun putLong(key: String?, value: Long) = apply { if (key != null) prefsMap[key] = value }
+                override fun putFloat(key: String?, value: Float) = apply { if (key != null) prefsMap[key] = value }
+                override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) prefsMap[key] = value }
+                override fun remove(key: String?) = apply { if (key != null) prefsMap.remove(key) }
+                override fun clear() = apply { prefsMap.clear() }
+                override fun commit(): Boolean = true
+                override fun apply() {}
+            }
+            override fun registerOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+            override fun unregisterOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        }
+        val fakeContext = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getSharedPreferences(name: String?, mode: Int): android.content.SharedPreferences = fakePrefs
+        }
+
+        assertFalse(com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.hasPendingInstall(fakeContext))
+        com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.recordPendingInstall(
+            fakeContext, 199L, "1.99.9", "/tmp/update.apk", false
+        )
+        assertTrue(com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.hasPendingInstall(fakeContext))
+
+        com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.savePreOtaVpnState(
+            fakeContext, pendingRestore = true, hadAlwaysOn = true, pausedAtMs = 42_000L
+        )
+        val saved = com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.getPreOtaVpnState(fakeContext)
+        assertTrue(saved.pendingRestore)
+        assertTrue(saved.hadAlwaysOn)
+        assertEquals(42_000L, saved.pausedAtMs)
+
+        com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.clearPreOtaVpnState(fakeContext)
+        val cleared = com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.getPreOtaVpnState(fakeContext)
+        assertFalse(cleared.pendingRestore)
+        assertFalse(cleared.hadAlwaysOn)
+        assertEquals(0L, cleared.pausedAtMs)
+
+        com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.clearPendingInstall(fakeContext)
+        assertFalse(com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.hasPendingInstall(fakeContext))
+    }
+
+    @Test
+    fun testOtaRepository_backgroundCheckCooldownGate() {
+        val fakeContext = object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+        }
+        var nowMs = 50_000L
+        val repo = OtaRepository(fakeContext).apply {
+            elapsedClockMs = { nowMs }
+        }
+
+        // Before any failure, background checks are not in cooldown.
+        assertFalse(repo.isBackgroundCheckInCooldown(isBackground = true))
+
+        // Record a failed check at t = 50_000ms.
+        repo.lastFailedCheckElapsedMs = 50_000L
+
+        // Within 10_000ms cooldown: background check is suppressed, foreground check bypasses.
+        nowMs = 59_999L
+        assertTrue(repo.isBackgroundCheckInCooldown(isBackground = true))
+        assertFalse(repo.isBackgroundCheckInCooldown(isBackground = false))
+
+        // Once 10_000ms has elapsed: background check resumes.
+        nowMs = 60_000L
+        assertFalse(repo.isBackgroundCheckInCooldown(isBackground = true))
+    }
 }

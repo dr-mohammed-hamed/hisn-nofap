@@ -6,9 +6,11 @@ import android.content.Intent
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
+import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.notification.ProtectionNotificationCoordinator
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
+import com.drmohammed.antiporn.ota.installer.PreOtaVpnSafeShutdownCoordinator
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -67,6 +69,8 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     if (com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
                         return@launch
                     }
+                    PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(appContext, action)
+                    AppNetworkHealthMonitor.evaluate(appContext)
                     if (action == Intent.ACTION_BOOT_COMPLETED) {
                         restoreBankingCloakAfterBoot(appContext)
                     }

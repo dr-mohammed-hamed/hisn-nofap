@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.locale.withAppLocale
+import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
@@ -32,6 +33,15 @@ object OtaInstallCompletionTracker {
     private const val KEY_PENDING_APK_PATH = "pending_apk_path"
     private const val KEY_PENDING_SHOW_NOTIF = "pending_show_result_notifications"
     private const val KEY_LAST_COMPLETED_CODE = "last_completed_version_code"
+    private const val KEY_PENDING_VPN_RESTORE_AFTER_OTA = "pending_vpn_restore_after_ota"
+    private const val KEY_PRE_OTA_HAD_ALWAYS_ON = "pre_ota_had_always_on"
+    private const val KEY_PRE_OTA_PAUSED_AT_MS = "pre_ota_paused_at_ms"
+
+    data class PreOtaVpnState(
+        val pendingRestore: Boolean,
+        val hadAlwaysOn: Boolean,
+        val pausedAtMs: Long
+    )
 
     const val SOURCE_INSTALL_RECEIVER = "INSTALL_RECEIVER"
     const val SOURCE_MY_PACKAGE_REPLACED = "MY_PACKAGE_REPLACED"
@@ -88,6 +98,48 @@ object OtaInstallCompletionTracker {
                 .remove(KEY_PENDING_TARGET_NAME)
                 .remove(KEY_PENDING_APK_PATH)
                 .remove(KEY_PENDING_SHOW_NOTIF)
+                .commit()
+        }
+    }
+
+    /** Returns `true` when an OTA install session is currently recorded as pending. */
+    fun hasPendingInstall(context: Context): Boolean = synchronized(lock) {
+        prefs(context).getLong(KEY_PENDING_TARGET_CODE, -1L) > 0L
+    }
+
+    /** Persists pre-OTA VPN shutdown state so VPN & Always-On can be restored after update. */
+    fun savePreOtaVpnState(
+        context: Context,
+        pendingRestore: Boolean,
+        hadAlwaysOn: Boolean,
+        pausedAtMs: Long
+    ) {
+        synchronized(lock) {
+            prefs(context).edit()
+                .putBoolean(KEY_PENDING_VPN_RESTORE_AFTER_OTA, pendingRestore)
+                .putBoolean(KEY_PRE_OTA_HAD_ALWAYS_ON, hadAlwaysOn)
+                .putLong(KEY_PRE_OTA_PAUSED_AT_MS, pausedAtMs)
+                .commit()
+        }
+    }
+
+    /** Reads the persisted pre-OTA VPN shutdown state. */
+    fun getPreOtaVpnState(context: Context): PreOtaVpnState = synchronized(lock) {
+        val sharedPrefs = prefs(context)
+        PreOtaVpnState(
+            pendingRestore = sharedPrefs.getBoolean(KEY_PENDING_VPN_RESTORE_AFTER_OTA, false),
+            hadAlwaysOn = sharedPrefs.getBoolean(KEY_PRE_OTA_HAD_ALWAYS_ON, false),
+            pausedAtMs = sharedPrefs.getLong(KEY_PRE_OTA_PAUSED_AT_MS, 0L)
+        )
+    }
+
+    /** Clears persisted pre-OTA VPN shutdown state after restoration has been triggered. */
+    fun clearPreOtaVpnState(context: Context) {
+        synchronized(lock) {
+            prefs(context).edit()
+                .putBoolean(KEY_PENDING_VPN_RESTORE_AFTER_OTA, false)
+                .remove(KEY_PRE_OTA_HAD_ALWAYS_ON)
+                .remove(KEY_PRE_OTA_PAUSED_AT_MS)
                 .commit()
         }
     }
@@ -174,6 +226,8 @@ object OtaInstallCompletionTracker {
         OtaNotificationManager.cancelNotification(appContext)
         OtaNotificationManager.cancelActionRequiredNotification(appContext)
         OtaInteractiveFallbackHelper.deleteStagedApkQuietly(apkPathToDelete)
+
+        AppNetworkHealthMonitor.recordOtaInstallBootMarker(appContext)
 
         runCatching {
             BlackBoxRecorder.recordOta(

@@ -7,6 +7,9 @@ import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
+import com.drmohammed.antiporn.core.network.DataSaverGuard
+import com.drmohammed.antiporn.core.network.SocketBlockClassifier
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.ADMIN_COMPONENT_REGEX
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.combinedOutput
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.isDpmUserOptionUnsupported
@@ -17,11 +20,14 @@ import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.ShellResult
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
+import java.net.InetSocketAddress
+import java.net.Socket
 
 internal sealed class SetupBypassOutcome {
     data object Success : SetupBypassOutcome()
@@ -132,17 +138,25 @@ internal object AdbPromotionExecutor {
         postPromotionVerifier: suspend (Context, Int, Boolean) -> PromotionResult,
         packageFreezeRunner: suspend (Context, String, Int) -> PromotionResult,
         prefetchedPackageFreezeRunner: (suspend (Context, String, Int, AccountAuditReport?) -> PromotionResult)? = null,
-        localMultiAuthenticatorProvider: (Context) -> LocalAuthDiscoveryResult = { AdbAccountInspector.buildLocalMultiAuthenticatorDiscovery(it) }
+        localMultiAuthenticatorProvider: (Context) -> LocalAuthDiscoveryResult = { AdbAccountInspector.buildLocalMultiAuthenticatorDiscovery(it) },
+        liveConnectivityProbe: suspend (Context) -> Unit = { defaultLiveConnectivityProbeProvider(it) }
     ): PromotionResult {
         require(userId >= 0) { "Invalid userId: $userId" }
         require(ADMIN_COMPONENT_REGEX.matches(adminComponent)) { "Unsafe adminComponent: $adminComponent" }
 
         val appContext = context.applicationContext ?: context
+        suspend fun finalizeIfSuccess(result: PromotionResult): PromotionResult {
+            if (result is PromotionResult.Success) {
+                verifyLiveAppConnectivity(appContext, liveConnectivityProbe)
+            }
+            return result
+        }
+
         AdbPackageFreezeManager.healStrandedPackagesWithShell(appContext, shellExecutor)
         if (ProvisioningFreezeRecoveryStore.getPendingLedger(appContext) != null) {
             return PromotionResult.Failure(appContext.safeGetString(R.string.provisioning_error_heal_failed) ?: "Could not re-enable stranded apps via Wireless ADB.")
         }
-        if (isDeviceOwnerChecker(appContext)) return postPromotionVerifier(appContext, userId, true)
+        if (isDeviceOwnerChecker(appContext)) return finalizeIfSuccess(postPromotionVerifier(appContext, userId, true))
 
         val blockingUsers = blockingUsersInspector(appContext)
         if (blockingUsers.isNotEmpty()) {
@@ -158,37 +172,117 @@ internal object AdbPromotionExecutor {
             appContext, shellExecutor, adminComponent, userId, isXiaomi, isRealmeOrOppo,
             blockingUsersInspector, postPromotionVerifier, localMultiAuthenticatorProvider
         )
-        fastPath.promotionResult?.let { return it }
+        fastPath.promotionResult?.let { return finalizeIfSuccess(it) }
 
         Timber.tag(TAG).i("Executing zero-account promotion on Android SDK $sdkVersion for user $userId")
         if (sdkVersion >= 31) {
             return when (val outcome = executeSetupBypassPromotion(appContext, shellExecutor, adminComponent, userId, isXiaomi, isRealmeOrOppo)) {
-                is SetupBypassOutcome.Success -> postPromotionVerifier(appContext, userId, true)
+                is SetupBypassOutcome.Success -> finalizeIfSuccess(postPromotionVerifier(appContext, userId, true))
                 is SetupBypassOutcome.OemPermissionRequired -> PromotionResult.OemPermissionRequired(outcome.oemType, outcome.message)
                 is SetupBypassOutcome.SecondaryUsersError -> recheckSecondaryUsersOrFail(appContext, blockingUsersInspector, outcome.rawOutput)
                 is SetupBypassOutcome.HardStopFailure -> PromotionResult.Failure(outcome.message)
                 is SetupBypassOutcome.AccountsBlockedFailure -> {
                     Timber.tag(TAG).w("Setup bypass blocked by accounts; invoking triple-failsafe package freeze")
                     delay(1500L)
-                    runPackageFreezeAndVerify(
-                        appContext, adminComponent, userId, packageFreezeRunner, prefetchedPackageFreezeRunner,
-                        prefetchedAudit = null, postPromotionVerifier = postPromotionVerifier, didSetupBypass = true
+                    finalizeIfSuccess(
+                        runPackageFreezeAndVerify(
+                            appContext, adminComponent, userId, packageFreezeRunner, prefetchedPackageFreezeRunner,
+                            prefetchedAudit = null, postPromotionVerifier = postPromotionVerifier, didSetupBypass = true
+                        )
                     )
                 }
                 is SetupBypassOutcome.FallbackToPackageFreeze -> {
                     Timber.tag(TAG).w("Setup bypass unavailable (${outcome.reason}); falling back to package freeze")
                     if (outcome.didSetupBypass) delay(1500L)
-                    runPackageFreezeAndVerify(
-                        appContext, adminComponent, userId, packageFreezeRunner, prefetchedPackageFreezeRunner,
-                        prefetchedAudit = null, postPromotionVerifier = postPromotionVerifier, didSetupBypass = outcome.didSetupBypass
+                    finalizeIfSuccess(
+                        runPackageFreezeAndVerify(
+                            appContext, adminComponent, userId, packageFreezeRunner, prefetchedPackageFreezeRunner,
+                            prefetchedAudit = null, postPromotionVerifier = postPromotionVerifier, didSetupBypass = outcome.didSetupBypass
+                        )
                     )
                 }
             }
         }
-        return runPackageFreezeAndVerify(
-            appContext, adminComponent, userId, packageFreezeRunner, prefetchedPackageFreezeRunner,
-            prefetchedAudit = fastPath.auditReport, postPromotionVerifier = postPromotionVerifier, didSetupBypass = false
+        return finalizeIfSuccess(
+            runPackageFreezeAndVerify(
+                appContext, adminComponent, userId, packageFreezeRunner, prefetchedPackageFreezeRunner,
+                prefetchedAudit = fastPath.auditReport, postPromotionVerifier = postPromotionVerifier, didSetupBypass = false
+            )
         )
+    }
+
+    private const val LIVE_NET_CHECK_TIMEOUT_MS = 3_000
+    private const val LIVE_NET_CHECK_HOST = "1.1.1.1"
+    private const val LIVE_NET_CHECK_PORT = 443
+
+    @VisibleForTesting
+    @Volatile
+    internal var defaultLiveConnectivityProbeProvider: suspend (Context) -> Unit = {
+        defaultLiveConnectivityProbe()
+    }
+
+    internal suspend fun defaultLiveConnectivityProbe() = withContext(Dispatchers.IO) {
+        Socket().use { socket ->
+            socket.connect(InetSocketAddress(LIVE_NET_CHECK_HOST, LIVE_NET_CHECK_PORT), LIVE_NET_CHECK_TIMEOUT_MS)
+        }
+    }
+
+    /**
+     * Non-blocking post-promotion outbound connectivity self-test.
+     * Records `ADB_POST_PROVISION_NET_CHECK` in [BlackBoxRecorder] and notifies
+     * [AppNetworkHealthMonitor] if a permission denial (`EACCES`) or Data Saver block is detected.
+     * Never fails Device Owner promotion if the device is simply offline.
+     */
+    internal suspend fun verifyLiveAppConnectivity(
+        appContext: Context,
+        probe: suspend (Context) -> Unit = { defaultLiveConnectivityProbe() }
+    ): Boolean {
+        val startNs = System.nanoTime()
+        return try {
+            probe(appContext)
+            val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+            BlackBoxRecorder.recordPairing(
+                appContext,
+                "ADB_POST_PROVISION_NET_CHECK",
+                isSuccess = true,
+                details = "latencyMs=$elapsedMs",
+                executionTimeMs = elapsedMs
+            )
+            AppNetworkHealthMonitor.reportOutboundSuccess("adb_post_provision", appContext)
+            true
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+            val errno = SocketBlockClassifier.extractErrnoLabel(t)
+            val dataSaverBlocked = DataSaverGuard.isAppBlockedByDataSaver(appContext)
+            val permDenied = SocketBlockClassifier.isPermissionDenied(t)
+            Timber.tag(TAG).w(
+                t,
+                "Post-provision live connectivity check failed (elapsedMs=%d, errno=%s, dataSaverBlocked=%s)",
+                elapsedMs,
+                errno ?: "NONE",
+                dataSaverBlocked
+            )
+            BlackBoxRecorder.recordPairing(
+                appContext,
+                "ADB_POST_PROVISION_NET_CHECK",
+                isSuccess = false,
+                details = "latencyMs=$elapsedMs, errno=${errno ?: "NONE"}, dataSaverBlocked=$dataSaverBlocked",
+                error = "${t.javaClass.simpleName}: ${t.message ?: "unknown"}",
+                executionTimeMs = elapsedMs
+            )
+            if (permDenied || dataSaverBlocked) {
+                AppNetworkHealthMonitor.reportOutboundFailure(
+                    appContext,
+                    "adb_post_provision",
+                    t,
+                    elapsedMs,
+                    host = LIVE_NET_CHECK_HOST
+                )
+            }
+            false
+        }
     }
 
     private data class FastPathResult(

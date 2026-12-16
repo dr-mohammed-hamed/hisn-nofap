@@ -336,8 +336,12 @@ internal class DotUpstreamClient(
 
         tcp.bind(null) // Allocate native OS socket FD before VpnService.protect()
         tcp.tcpNoDelay = true
-        if (!vpnService.protect(tcp)) {
-            Timber.tag(TAG).w("VpnService.protect() failed for DoT TCP socket")
+        val protectOutcome = com.drmohammed.antiporn.core.network.VpnSocketProtector.protectSocketWithFallback(
+            vpnService = vpnService,
+            socket = tcp
+        )
+        if (!protectOutcome.protected) {
+            Timber.tag(TAG).w("VpnService.protect() failed for DoT TCP socket (%s)", protectOutcome.failureReason)
             onProtectOrEaccesFailure?.invoke("vpn_protect_false")
             throw IOException("VpnService.protect() returned false")
         }

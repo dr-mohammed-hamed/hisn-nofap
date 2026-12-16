@@ -25,6 +25,9 @@ class AdbPromotionExecutorHardeningTest {
         context = FakeProvisioningContext()
         ProvisioningFreezeRecoveryStore.resetForTesting()
         ProvisioningFreezeRecoveryStore.clearLedger(context)
+        AdbPromotionExecutor.defaultLiveConnectivityProbeProvider = {}
+        com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor.resetForTesting()
+        com.drmohammed.antiporn.core.network.DataSaverGuard.resetForTesting()
     }
 
     @After
@@ -32,6 +35,9 @@ class AdbPromotionExecutorHardeningTest {
         BlackBoxRecorder.awaitPendingWritesBlocking()
         ProvisioningFreezeRecoveryStore.clearLedger(context)
         ProvisioningFreezeRecoveryStore.resetForTesting()
+        AdbPromotionExecutor.defaultLiveConnectivityProbeProvider = { AdbPromotionExecutor.defaultLiveConnectivityProbe() }
+        com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor.resetForTesting()
+        com.drmohammed.antiporn.core.network.DataSaverGuard.resetForTesting()
     }
 
     private fun shellOk(stdout: String = "", stderr: String = ""): ShellResult =
@@ -2106,6 +2112,57 @@ class AdbPromotionExecutorHardeningTest {
         assertTrue(
             "Expected cmd netpolicy add to be attempted",
             executedCommands.contains("cmd netpolicy add restrict-background-whitelist $testUid")
+        )
+    }
+
+    @Test
+    fun verifyLiveAppConnectivity_neverFailsPromotionWhenOfflineAndReportsOnlyOnPermissionDenialOrDataSaver() = runBlocking {
+        // 1. Offline timeout -> returns false, does not trigger EACCES/OEM_FIREWALL_BLOCKED
+        com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor.onNetworkStateChanged(
+            validated = true,
+            captive = false,
+            metered = false,
+            blocked = false,
+            externalVpn = false,
+            transport = "WIFI",
+            context = context
+        )
+        val offlineOk = AdbPromotionExecutor.verifyLiveAppConnectivity(context) {
+            throw java.net.SocketTimeoutException("connect timed out")
+        }
+        assertFalse(offlineOk)
+        assertNull(com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor.state.value.activeIssue)
+
+        // 2. EACCES permission denial -> returns false, reports to AppNetworkHealthMonitor, but promotion still succeeds
+        val result = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                when {
+                    cmd.startsWith("getprop ") -> shellOk("35")
+                    cmd.startsWith("settings get ") -> shellOk("1")
+                    cmd.startsWith("dpm ") -> shellOk("Success: Device owner set to package com.drmohammed.antiporn")
+                    else -> shellOk("")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 35 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> PromotionResult.Success },
+            packageFreezeRunner = { _, _, _ -> PromotionResult.Success },
+            liveConnectivityProbe = {
+                throw java.net.SocketException("sendto failed: EACCES (Permission denied)")
+            }
+        )
+        assertEquals(PromotionResult.Success, result)
+        assertEquals(
+            com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor.NetworkHealthIssue.OEM_FIREWALL_BLOCKED,
+            com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor.state.value.activeIssue
         )
     }
 }

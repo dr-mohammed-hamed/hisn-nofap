@@ -40,6 +40,14 @@ object FeatureGuideCatalog {
             messageRes = R.string.battery_manual_guidance_message_generic,
             confirmButtonRes = R.string.battery_manual_guidance_btn_ack,
             previewCloseButtonRes = R.string.btn_feature_guide_got_it
+        ),
+        FeatureGuideId.NETWORK_ACCESS_UNRESTRICTED to FeatureGuideSpec(
+            id = FeatureGuideId.NETWORK_ACCESS_UNRESTRICTED,
+            mediaSource = GuideMediaSource.RawRes(R.raw.guide_network_access_unrestricted),
+            titleRes = R.string.network_manual_guidance_title,
+            messageRes = R.string.network_manual_guidance_message_generic,
+            confirmButtonRes = R.string.network_manual_guidance_btn_open_settings,
+            previewCloseButtonRes = R.string.btn_feature_guide_got_it
         )
     )
 

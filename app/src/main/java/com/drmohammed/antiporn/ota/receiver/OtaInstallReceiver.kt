@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker
 import com.drmohammed.antiporn.ota.installer.OtaInteractiveFallbackHelper
 import com.drmohammed.antiporn.ota.installer.OtaPackageInstaller
+import com.drmohammed.antiporn.ota.installer.PreOtaVpnSafeShutdownCoordinator
 import com.drmohammed.antiporn.ota.notification.OtaNotificationManager
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationActionType
@@ -93,6 +94,10 @@ class OtaInstallReceiver : BroadcastReceiver() {
                             source = OtaInstallCompletionTracker.SOURCE_INSTALL_RECEIVER,
                             apkPathOverride = apkPath,
                             showSystemNotificationOverride = shouldShowResultNotifications
+                        )
+                        PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(
+                            appContext,
+                            "OTA_INSTALL_RECEIVER_SUCCESS"
                         )
                         statusListener?.onInstallSuccess()
                         notifyInternalResult(appContext, status, message)
@@ -194,9 +199,25 @@ class OtaInstallReceiver : BroadcastReceiver() {
                     )
                     statusListener?.onManualInstallFallbackAvailable(fallbackIntent, versionName, status, cleanMessage)
                 } else {
-                    OtaInstallCompletionTracker.clearPendingInstall(context)
-                    OtaInteractiveFallbackHelper.deleteStagedApkQuietly(apkPath)
                     statusListener?.onInstallFailure(status, cleanMessage)
+                    val appContext = context.applicationContext
+                    val pendingResult = goAsync()
+                    CoroutineScope(Dispatchers.IO).launch {
+                        try {
+                            OtaInstallCompletionTracker.clearPendingInstall(appContext)
+                            PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(
+                                appContext,
+                                "OTA_INSTALL_RECEIVER_FAILURE_$status"
+                            )
+                            OtaInteractiveFallbackHelper.deleteStagedApkQuietly(apkPath)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Error handling install failure cleanup in OtaInstallReceiver", e)
+                        } finally {
+                            pendingResult.finish()
+                        }
+                    }
                 }
                 notifyInternalResult(context, status, message)
             }

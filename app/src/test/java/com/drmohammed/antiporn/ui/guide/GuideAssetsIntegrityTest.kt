@@ -48,7 +48,8 @@ class GuideAssetsIntegrityTest {
             "guide_recents_lock_guard.gif",
             "guide_android13_restricted_settings.gif",
             "guide_split_screen_pairing.gif",
-            "guide_battery_unrestricted.gif"
+            "guide_battery_unrestricted.gif",
+            "guide_network_access_unrestricted.gif"
         )
         val maxBytes = 260_000L // 260 KB hard budget per GIF
 

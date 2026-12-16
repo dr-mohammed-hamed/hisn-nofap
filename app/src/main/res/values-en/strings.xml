@@ -2312,4 +2312,25 @@
     <string name="toast_dev_options_disabled_success">Developer Options turned off</string>
     <string name="btn_later">Later</string>
     <string name="btn_cancel">Cancel</string>
+
+    <!-- Unified Network Health & Guided UX (Pillar 4) -->
+    <string name="network_health_post_update_restart">Your phone needs one quick restart to refresh network access after the app update.</string>
+    <string name="btn_restart_phone_now">Restart Phone Now</string>
+    <string name="dialog_post_update_restart_title">Restart Phone</string>
+    <string name="dialog_post_update_restart_message">Restart your phone now to finish refreshing the network connection?</string>
+    <string name="toast_restart_call_in_progress">Please end your current call first, then restart your phone.</string>
+    <string name="dialog_manual_restart_title">Manual Restart Needed</string>
+    <string name="dialog_manual_restart_message">Please restart your phone manually using the power button to finish refreshing the network connection.</string>
+    <string name="network_health_external_vpn">Another active VPN app is blocking Hisn\'s network connection. Turn off the other VPN app and check again.</string>
+    <string name="btn_open_vpn_settings">Open VPN Settings</string>
+    <string name="network_health_data_saver_generic">Data Saver is restricting Hisn\'s network connection. Allow unrestricted data and check again.</string>
+    <string name="network_health_data_saver_xiaomi">Data Saver or system data usage restrictions are blocking Hisn. Allow unrestricted data and make sure Hisn is allowed under Restrict Data Usage.</string>
+    <string name="network_health_oem_firewall_xiaomi">System network restrictions (Restrict Data Usage) are blocking Hisn on this network.</string>
+    <string name="btn_network_fix_now">Fix Now</string>
+    <string name="network_health_check_again">Check Again</string>
+    <string name="network_manual_guidance_title">Allow Unrestricted Network Access</string>
+    <string name="network_manual_guidance_message_generic">To restore Hisn\'s network connection:\n\n1. Open Hisn App Settings.\n2. Tap \"Mobile data &amp; Wi-Fi\" or \"Data usage\".\n3. Turn on \"Background data\" and \"Unrestricted data usage\".\n4. Make sure both Wi-Fi and mobile data are allowed.</string>
+    <string name="network_manual_guidance_message_xiaomi">On Xiaomi (HyperOS / MIUI) devices, the system may block network access:\n\n1. Open Hisn App Settings.\n2. Tap \"Restrict data usage\" and enable both Wi-Fi and Mobile data.\n3. Open \"Data usage\" and enable \"Background data\".\n4. If Data Saver is on, allow unrestricted data for Hisn.</string>
+    <string name="network_manual_guidance_btn_open_settings">Open App Settings</string>
+    <string name="network_manual_guidance_btn_close">Close</string>
 </resources>

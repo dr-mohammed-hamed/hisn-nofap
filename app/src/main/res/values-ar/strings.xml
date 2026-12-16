@@ -2599,4 +2599,25 @@
     <string name="toast_dev_options_disabled_success">تم إغلاق خيارات المطورين بنجاح</string>
     <string name="btn_later">لاحقاً</string>
     <string name="btn_cancel">إلغاء</string>
+
+    <!-- Unified Network Health & Guided UX (Pillar 4) -->
+    <string name="network_health_post_update_restart">يحتاج الهاتف إلى إعادة تشغيل سريعة لمرة واحدة لتحديث اتصال الشبكة بعد تحديث التطبيق.</string>
+    <string name="btn_restart_phone_now">إعادة تشغيل الهاتف الآن</string>
+    <string name="dialog_post_update_restart_title">إعادة تشغيل الهاتف</string>
+    <string name="dialog_post_update_restart_message">هل تريد إعادة تشغيل الهاتف الآن لإتمام تحديث الشبكة؟</string>
+    <string name="toast_restart_call_in_progress">يرجى إنهاء المكالمة الحالية أولاً ثم إعادة تشغيل الهاتف</string>
+    <string name="dialog_manual_restart_title">إعادة التشغيل يدوياً</string>
+    <string name="dialog_manual_restart_message">يرجى إعادة تشغيل الهاتف يدوياً باستخدام زر التشغيل لإتمام تحديث الشبكة.</string>
+    <string name="network_health_external_vpn">يوجد تطبيق VPN آخر نشط يمنع اتصال حِصْن بالشبكة. أوقف تطبيق VPN الآخر ثم أعد الفحص.</string>
+    <string name="btn_open_vpn_settings">فتح إعدادات VPN</string>
+    <string name="network_health_data_saver_generic">موفر البيانات يقيّد اتصال حِصْن بالشبكة. اسمح بالبيانات غير المقيدة ثم أعد الفحص.</string>
+    <string name="network_health_data_saver_xiaomi">موفر البيانات أو قيود استخدام البيانات في النظام تمنع اتصال حِصْن. اسمح بالبيانات غير المقيدة وتأكد من السماح لتطبيق حِصْن في قيود استخدام البيانات.</string>
+    <string name="network_health_oem_firewall_xiaomi">قيود الشبكة في النظام (تقييد استخدام البيانات) تمنع حِصْن من الاتصال بهذه الشبكة.</string>
+    <string name="btn_network_fix_now">إصلاح الآن</string>
+    <string name="network_health_check_again">إعادة الفحص</string>
+    <string name="network_manual_guidance_title">السماح بالاتصال غير المقيّد لحِصْن</string>
+    <string name="network_manual_guidance_message_generic">لاستعادة اتصال حِصْن بالشبكة:\n\n1. افتح إعدادات تطبيق حِصْن.\n2. اختر «بيانات الهاتف والواي فاي» أو «استخدام البيانات».\n3. فعّل «بيانات الخلفية» و«البيانات غير المقيدة».\n4. تأكد من السماح للتطبيق باستخدام الواي فاي وبيانات الهاتف.</string>
+    <string name="network_manual_guidance_message_xiaomi">في أجهزة شاومي (HyperOS / MIUI) قد يحظر النظام اتصال التطبيق في الخلفية أو على الشبكة:\n\n1. افتح إعدادات تطبيق حِصْن.\n2. اختر «تقييد استخدام البيانات» ← فعّل كلّاً من Wi-Fi وبيانات الهاتف.\n3. افتح «استخدام البيانات» ← فعّل «بيانات الخلفية».\n4. إذا كان موفر البيانات مفعّلاً، اسمح لحِصْن بالبيانات غير المقيدة.</string>
+    <string name="network_manual_guidance_btn_open_settings">فتح إعدادات التطبيق</string>
+    <string name="network_manual_guidance_btn_close">إغلاق</string>
 </resources>

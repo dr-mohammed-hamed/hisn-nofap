@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
 import com.drmohammed.antiporn.BuildConfig
+import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
+import com.drmohammed.antiporn.core.network.SocketBlockClassifier
 import com.drmohammed.antiporn.ota.channel.OtaChannelManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +75,7 @@ object TelemetryCloudUploader {
         }
 
         var connection: HttpURLConnection? = null
+        val startNs = System.nanoTime()
         try {
             val rawReport = AiTelemetryReporter.generateMarkdownReport(context)
             val sanitized = TelemetryRedactor.sanitizeForCloudUpload(rawReport)
@@ -139,6 +142,7 @@ object TelemetryCloudUploader {
             }
 
             Timber.i("Telemetry uploaded successfully (trigger=${trigger.wireName}, ref=$referenceCode)")
+            AppNetworkHealthMonitor.reportOutboundSuccess("telemetry", context)
             recordUploadOutcome(
                 context = context,
                 trigger = trigger,
@@ -149,18 +153,21 @@ object TelemetryCloudUploader {
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
+            val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(0L)
+            val errno = SocketBlockClassifier.extractErrnoLabel(t)
             Timber.w(t, "Telemetry cloud upload failed")
             val reason = when (t) {
                 is java.net.SocketTimeoutException -> "Timeout"
                 is java.net.UnknownHostException -> "Offline/DNS"
                 else -> t.javaClass.simpleName.ifBlank { "Network error" }
             }
+            AppNetworkHealthMonitor.reportOutboundFailure(context, "telemetry", t, elapsedMs, host = "workers.dev")
             recordUploadOutcome(
                 context = context,
                 trigger = trigger,
                 isSuccess = false,
-                details = "trigger=${trigger.wireName}",
-                error = "$reason: ${t.message ?: "unknown"}"
+                details = "trigger=${trigger.wireName}, elapsedMs=$elapsedMs",
+                error = "$reason (errno=${errno ?: "NONE"}): ${t.message ?: "unknown"}"
             )
             Result.failure(
                 if (t is TelemetryUploadException) t else TelemetryUploadException(reason, t.message ?: reason, t)

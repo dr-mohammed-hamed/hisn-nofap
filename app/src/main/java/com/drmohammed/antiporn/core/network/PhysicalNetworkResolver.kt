@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import com.drmohammed.antiporn.core.network.dns.LinkIpFamilies
+import com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService
 import timber.log.Timber
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -143,6 +144,25 @@ internal object PhysicalNetworkResolver {
         }
     }
 
+    @Suppress("DEPRECATION")
+    fun hasActiveExternalVpn(context: Context): Boolean {
+        return try {
+            if (CurfewBlackholeVpnService.isServiceOrTunnelActive()) return false
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+                ?: return false
+            val activeCaps = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
+            if (activeCaps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+                return true
+            }
+            cm.allNetworks.any { net ->
+                cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed checking active external VPN")
+            false
+        }
+    }
+
     fun describeActivePhysicalNetwork(context: Context): String {
         return try {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -153,7 +173,10 @@ internal object PhysicalNetworkResolver {
             val transport = com.drmohammed.antiporn.services.NetworkWatchdog.resolveTransportLabel(caps)
             val validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             val captive = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL)
-            "transport=$transport, validated=$validated, captive=$captive, net=$target"
+            val metered = !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            val blocked = AppNetworkHealthMonitor.state.value.isBlockedByOs
+            val externalVpn = hasActiveExternalVpn(context)
+            "transport=$transport, validated=$validated, captive=$captive, metered=$metered, blocked=$blocked, externalVpn=$externalVpn, net=$target"
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed collecting active physical network summary")
             "READ_ERROR (${e.javaClass.simpleName})"

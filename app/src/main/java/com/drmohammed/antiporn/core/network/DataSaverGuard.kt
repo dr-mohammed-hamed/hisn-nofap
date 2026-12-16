@@ -90,11 +90,8 @@ object DataSaverGuard {
     /**
      * Returns true when a socket error message indicates Android netd / eBPF UID blocking (EACCES).
      */
-    fun isSocketEaccesError(message: String?): Boolean {
-        if (message.isNullOrBlank()) return false
-        return message.contains("EACCES", ignoreCase = true) ||
-            message.contains("Permission denied", ignoreCase = true)
-    }
+    fun isSocketEaccesError(message: String?): Boolean =
+        SocketBlockClassifier.isPermissionDeniedMessage(message)
 
     /**
      * Pure Anti-Bypass policy evaluator: Auto-fallback from Local DNS VPN to Standalone Private DNS
@@ -151,25 +148,8 @@ object DataSaverGuard {
         }
     }
 
-    fun openUnrestrictedDataSettings(context: Context): Boolean {
-        return try {
-            context.startActivity(buildUnrestrictedDataSettingsIntent(context))
-            true
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed opening ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS; falling back to app details")
-            try {
-                val fallback = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                    data = Uri.parse("package:${(context.applicationContext ?: context).packageName}")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(fallback)
-                true
-            } catch (ex: Exception) {
-                Timber.tag(TAG).e(ex, "Failed opening app details fallback for Data Saver exemption")
-                false
-            }
-        }
-    }
+    fun openUnrestrictedDataSettings(context: Context): Boolean =
+        OemNetworkSettingsRouter.openDataSaverOrAppSettings(context)
 
     fun notifyDataSaverBlocking(
         context: Context,

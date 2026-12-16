@@ -27,6 +27,13 @@ object SafeDpmGateway : SafeDpmPackageBridge, SafeDpmPolicyBridge {
 
     private const val TAG = "AntiPorn_DpmGateway"
 
+    enum class RebootOutcome {
+        INITIATED,
+        NOT_DEVICE_OWNER,
+        CALL_IN_PROGRESS,
+        FAILED
+    }
+
     /**
      * Resolves the primary DeviceAdminReceiver component for AntiPorn.
      */
@@ -137,6 +144,45 @@ object SafeDpmGateway : SafeDpmPackageBridge, SafeDpmPolicyBridge {
         recordSuccess = recordSuccess,
         action = action
     )
+
+    /**
+     * Reboots the device via [DevicePolicyManager.reboot] when running as Device Owner.
+     * Catches [IllegalStateException] (e.g. ongoing phone call) and [SecurityException]
+     * and logs every outcome to [BlackBoxRecorder].
+     */
+    fun rebootDeviceBlocking(context: Context): RebootOutcome {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.N) {
+            recordTelemetry(
+                context.applicationContext ?: context,
+                BlackBoxRecorder.TAG_DPM,
+                "rebootDevice",
+                0L,
+                false,
+                "API < 24",
+                null
+            )
+            return RebootOutcome.FAILED
+        }
+        val result = executeBlocking(
+            context = context,
+            tag = BlackBoxRecorder.TAG_DPM,
+            actionName = "rebootDevice",
+            metadata = null,
+            requireDeviceOwner = true,
+            recordSuccess = true
+        ) { dpm, admin ->
+            dpm.reboot(admin)
+        }
+        return when (result) {
+            is DpmExecutionResult.Success -> RebootOutcome.INITIATED
+            is DpmExecutionResult.Failure -> when (result.errorType) {
+                DpmErrorType.NOT_DEVICE_OWNER,
+                DpmErrorType.ADMIN_INACTIVE -> RebootOutcome.NOT_DEVICE_OWNER
+                DpmErrorType.ILLEGAL_STATE -> RebootOutcome.CALL_IN_PROGRESS
+                else -> RebootOutcome.FAILED
+            }
+        }
+    }
 
     private fun <T> executeInternal(
         context: Context,
