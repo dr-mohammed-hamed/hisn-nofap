@@ -672,6 +672,10 @@ class HomeFragment : Fragment() {
                 }
                 return@launch
             }
+            if (BatteryExemptionHelper.isAggressiveOemRom()) {
+                showManualGuidanceAfterPolicyCheck(appCtx)
+                return@launch
+            }
             val intent = BatteryExemptionHelper.buildExemptionIntent(appCtx)
             if (intent == null) {
                 showManualGuidanceAfterPolicyCheck(appCtx)

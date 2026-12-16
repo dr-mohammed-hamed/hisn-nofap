@@ -86,10 +86,16 @@ internal object BatteryManualGuidanceHelper {
         if (act != null && (act.isFinishing || act.isDestroyed)) return
         if (fragment.childFragmentManager.isStateSaved) return
 
+        val isAggressiveUnattended = !isSupervised && BatteryExemptionHelper.isAggressiveOemRom()
         val messageRes = if (BatteryExemptionHelper.isAggressiveOemRom()) {
             R.string.battery_manual_guidance_message_oem
         } else {
             R.string.battery_manual_guidance_message_generic
+        }
+        val cancelRes = if (isAggressiveUnattended) {
+            R.string.battery_manual_guidance_btn_done
+        } else {
+            R.string.battery_manual_guidance_btn_later
         }
         fragment.childFragmentManager.showSafely(TAG_SHEET) {
             FeatureGuideBottomSheet.newInstance(
@@ -98,7 +104,7 @@ internal object BatteryManualGuidanceHelper {
                 requestKey = REQUEST_KEY,
                 messageOverrideRes = messageRes,
                 confirmOverrideRes = R.string.battery_manual_guidance_btn_open_settings,
-                cancelOverrideRes = R.string.battery_manual_guidance_btn_later,
+                cancelOverrideRes = cancelRes,
                 resultPayload = Bundle().apply {
                     putBoolean(ARG_IS_SUPERVISED, isSupervised)
                 }

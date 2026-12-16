@@ -379,7 +379,8 @@ class BatteryExemptionHelperTest {
             )
         )
 
-        // Unsupervised 24h suppression
+        // Unsupervised 24h suppression on non-aggressive (stock) OEM
+        BatteryExemptionHelper.manufacturerOverride = "Google"
         BatteryExemptionHelper.markHomeNoticeAcknowledged(fakeAppContext, isSupervised = false)
         assertFalse(
             BatteryExemptionHelper.shouldShowHomeBatteryNotice(
@@ -388,6 +389,28 @@ class BatteryExemptionHelperTest {
                 isSupervised = false
             )
         )
+
+        // Aggressive OEM unsupervised manual confirmation persists past 24h, resets on o-stop
+        BatteryExemptionHelper.manufacturerOverride = "realme"
+        BatteryExemptionHelper.recentOStopExitOverride = { false }
+        BatteryExemptionHelper.markHomeNoticeAcknowledged(fakeAppContext, isSupervised = false)
+        now += BatteryExemptionHelper.SUPERVISED_NOTICE_SUPPRESSION_MS + 60_000L
+        assertFalse(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = fakeAppContext,
+                needsBackgroundExemption = true,
+                isSupervised = false
+            )
+        )
+        BatteryExemptionHelper.recentOStopExitOverride = { true }
+        assertTrue(
+            BatteryExemptionHelper.shouldShowHomeBatteryNotice(
+                context = fakeAppContext,
+                needsBackgroundExemption = true,
+                isSupervised = false
+            )
+        )
+        BatteryExemptionHelper.recentOStopExitOverride = { false }
 
         // Becoming exempt clears suppression
         BatteryExemptionHelper.isIgnoringOverride = { true }

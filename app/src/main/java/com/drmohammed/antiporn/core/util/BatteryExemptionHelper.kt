@@ -25,6 +25,7 @@ object BatteryExemptionHelper {
     private const val KEY_COLOROS_OSTOP_GUIDANCE_DISMISSED = "coloros_ostop_guidance_dismissed"
     private const val KEY_HOME_NOTICE_DISMISSED_PERMANENT = "home_battery_notice_dismissed_permanent"
     private const val KEY_HOME_NOTICE_SUPPRESSED_UNTIL = "home_battery_notice_suppressed_until"
+    private const val KEY_OEM_MANUAL_CONFIRMED = "oem_manual_battery_confirmed"
     private const val KEY_HOME_EXEMPTION_NOOP_COUNT = "home_battery_exemption_noop_count"
 
     const val SUPERVISED_NOTICE_SUPPRESSION_MS = 24L * 60L * 60L * 1000L
@@ -99,24 +100,25 @@ object BatteryExemptionHelper {
     /**
      * Builds a scoped fallback intent for manual battery exemption without ever falling back
      * to general device Settings (`Settings.ACTION_SETTINGS`) to prevent user tampering.
+     * Prefers `ACTION_APPLICATION_DETAILS_SETTINGS` for this package so the user lands directly
+     * on Hisn's own App Info screen (Battery -> Allow background activity) without searching.
      */
     fun buildScopedBatteryFallbackIntent(context: Context): Intent? {
         val pm = context.packageManager ?: return null
+        val appDetailsIntent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        )
+        if (appDetailsIntent.resolveActivity(pm) != null) {
+            return appDetailsIntent
+        }
         if (currentSdkInt() >= Build.VERSION_CODES.M) {
             val batterySettingsIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
             if (batterySettingsIntent.resolveActivity(pm) != null) {
                 return batterySettingsIntent
             }
         }
-        val appDetailsIntent = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:${context.packageName}")
-        )
-        return if (appDetailsIntent.resolveActivity(pm) != null) {
-            appDetailsIntent
-        } else {
-            null
-        }
+        return null
     }
 
     /**
@@ -224,7 +226,8 @@ object BatteryExemptionHelper {
         context: Context,
         needsBackgroundExemption: Boolean,
         isSupervised: Boolean,
-        nowMs: Long = this.nowMs()
+        nowMs: Long = this.nowMs(),
+        manufacturer: String? = manufacturerOverride ?: Build.MANUFACTURER
     ): Boolean {
         if (!needsBackgroundExemption) return false
         if (isIgnoringBatteryOptimizations(context)) {
@@ -232,6 +235,15 @@ object BatteryExemptionHelper {
             return false
         }
         val sharedPrefs = prefs(context)
+        if (!isSupervised && isAggressiveOemRom(manufacturer) &&
+            sharedPrefs.getBoolean(KEY_OEM_MANUAL_CONFIRMED, false)
+        ) {
+            if (hasRecentOStopExit(context)) {
+                commitOrApply(sharedPrefs.edit().remove(KEY_OEM_MANUAL_CONFIRMED))
+            } else {
+                return false
+            }
+        }
         val suppressedUntil = sharedPrefs.getLong(KEY_HOME_NOTICE_SUPPRESSED_UNTIL, 0L)
         if (suppressedUntil > nowMs && suppressedUntil - nowMs <= SUPERVISED_NOTICE_SUPPRESSION_MS) {
             return false
@@ -269,11 +281,17 @@ object BatteryExemptionHelper {
     fun markHomeNoticeAcknowledged(
         context: Context,
         isSupervised: Boolean,
-        nowMs: Long = this.nowMs()
+        nowMs: Long = this.nowMs(),
+        manufacturer: String? = manufacturerOverride ?: Build.MANUFACTURER
     ) {
         val editor = prefs(context).edit()
             .remove(KEY_HOME_NOTICE_DISMISSED_PERMANENT)
-            .putLong(KEY_HOME_NOTICE_SUPPRESSED_UNTIL, nowMs + SUPERVISED_NOTICE_SUPPRESSION_MS)
+        if (!isSupervised && isAggressiveOemRom(manufacturer)) {
+            editor.putBoolean(KEY_OEM_MANUAL_CONFIRMED, true)
+                .remove(KEY_HOME_NOTICE_SUPPRESSED_UNTIL)
+        } else {
+            editor.putLong(KEY_HOME_NOTICE_SUPPRESSED_UNTIL, nowMs + SUPERVISED_NOTICE_SUPPRESSION_MS)
+        }
         commitOrApply(editor)
     }
 
@@ -281,6 +299,7 @@ object BatteryExemptionHelper {
         val editor = prefs(context).edit()
             .remove(KEY_HOME_NOTICE_DISMISSED_PERMANENT)
             .remove(KEY_HOME_NOTICE_SUPPRESSED_UNTIL)
+            .remove(KEY_OEM_MANUAL_CONFIRMED)
             .remove(KEY_HOME_EXEMPTION_NOOP_COUNT)
         commitOrApply(editor)
     }
