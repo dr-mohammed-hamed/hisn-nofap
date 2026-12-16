@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.core.engine
 
 import android.content.ComponentName
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import timber.log.Timber
 import com.drmohammed.antiporn.AdminReceiver
 import com.drmohammed.antiporn.DnsWatchdogService
@@ -17,7 +18,11 @@ import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.shields.SystemTamperShield
 import com.drmohammed.antiporn.shields.VpnShield
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,6 +36,24 @@ import kotlinx.coroutines.withContext
 object ProtectionEngine {
 
     private const val TAG = "AntiPorn_Engine"
+    internal const val DNS_APPLY_BOUNDED_WAIT_MS = 4_000L
+
+    private class DnsEnforcementWaiter(
+        val onLateComplete: ((ShieldResult) -> Unit)? = null
+    ) {
+        val latch = CountDownLatch(1)
+        val result = AtomicReference<ShieldResult?>(null)
+        val timedOut = AtomicBoolean(false)
+        private val lateCompleteDispatched = AtomicBoolean(false)
+
+        fun complete(shieldResult: ShieldResult) {
+            result.compareAndSet(null, shieldResult)
+            latch.countDown()
+            if (timedOut.get() && lateCompleteDispatched.compareAndSet(false, true)) {
+                onLateComplete?.invoke(shieldResult)
+            }
+        }
+    }
 
     val shields: List<ProtectionShield> = listOf(
         SystemTamperShield,
@@ -44,26 +67,53 @@ object ProtectionEngine {
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pendingCallbacks = CopyOnWriteArrayList<(List<ShieldResult>) -> Unit>()
     private val isEnforcing = AtomicBoolean(false)
+    private val activeSyncCount = AtomicInteger(0)
     @Volatile
     private var needsRerun: Boolean = false
     private val pendingDnsCallbacks = CopyOnWriteArrayList<(ShieldResult) -> Unit>()
+    private val pendingDnsWaiters = CopyOnWriteArrayList<DnsEnforcementWaiter>()
     private val isDnsFastEnforcing = AtomicBoolean(false)
     @Volatile
     private var needsDnsFastRerun: Boolean = false
     private val lastRecordedShieldFailures = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val clockFallbackLogged = AtomicBoolean(false)
+    private val stringFallbackLogged = AtomicBoolean(false)
 
     fun getAdminComponent(context: Context): ComponentName {
         return ComponentName(context, AdminReceiver::class.java)
     }
 
+    private fun safeElapsedRealtimeMs(): Long = try {
+        android.os.SystemClock.elapsedRealtime()
+    } catch (e: RuntimeException) {
+        if (clockFallbackLogged.compareAndSet(false, true)) {
+            Timber.tag(TAG).d(e, "SystemClock.elapsedRealtime unavailable; falling back to nanoTime")
+        }
+        System.nanoTime() / 1_000_000L
+    }
+
+    private fun resolveString(context: Context, resId: Int, vararg formatArgs: Any): String = try {
+        if (formatArgs.isEmpty()) context.getString(resId) else context.getString(resId, *formatArgs)
+    } catch (e: RuntimeException) {
+        if (stringFallbackLogged.compareAndSet(false, true)) {
+            Timber.tag(TAG).d(e, "Context.getString failed; falling back to resources.getString")
+        }
+        val res = context.resources
+        if (res != null) {
+            if (formatArgs.isEmpty()) res.getString(resId) else res.getString(resId, *formatArgs)
+        } else {
+            ""
+        }
+    }
+
     /**
-     * Waits up to [timeoutMs] for any in-flight async enforcement pass (full or DNS fast-path)
+     * Waits up to [timeoutMs] for any in-flight async/sync enforcement pass (full or DNS fast-path)
      * to drain so Device Owner teardown cannot race with active DPM writes.
      */
     internal suspend fun awaitIdleForTeardown(timeoutMs: Long = 8_000L) {
-        val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
-        while ((isEnforcing.get() || isDnsFastEnforcing.get()) &&
-            android.os.SystemClock.elapsedRealtime() < deadline
+        val deadline = safeElapsedRealtimeMs() + timeoutMs
+        while ((isEnforcing.get() || isDnsFastEnforcing.get() || activeSyncCount.get() > 0) &&
+            safeElapsedRealtimeMs() < deadline
         ) {
             kotlinx.coroutines.delay(25L)
         }
@@ -108,7 +158,7 @@ object ProtectionEngine {
                             ShieldResult(
                                 shieldId = "engine",
                                 success = false,
-                                message = appContext.getString(R.string.toast_error_applying, t.localizedMessage ?: "Unknown")
+                                message = resolveString(appContext, R.string.toast_error_applying, t.localizedMessage ?: "")
                             )
                         )
                     }
@@ -159,9 +209,21 @@ object ProtectionEngine {
      * Conflates rapid concurrent requests cleanly via AtomicBoolean + rerun flag.
      */
     fun applyDnsShieldFastAsync(context: Context, onComplete: ((ShieldResult) -> Unit)? = null) {
+        enqueueDnsFastEnforcement(context, uiCallback = onComplete)
+    }
+
+    private fun enqueueDnsFastEnforcement(
+        context: Context,
+        uiCallback: ((ShieldResult) -> Unit)? = null,
+        waiter: DnsEnforcementWaiter? = null,
+        dnsApplyAction: (Context) -> ShieldResult = ::applyDnsShieldFastSync
+    ) {
         synchronized(pendingDnsCallbacks) {
-            if (onComplete != null) {
-                pendingDnsCallbacks.add(onComplete)
+            if (uiCallback != null) {
+                pendingDnsCallbacks.add(uiCallback)
+            }
+            if (waiter != null) {
+                pendingDnsWaiters.add(waiter)
             }
 
             if (!isDnsFastEnforcing.compareAndSet(false, true)) {
@@ -178,17 +240,18 @@ object ProtectionEngine {
             try {
                 while (true) {
                     val result = try {
-                        applyDnsShieldFastSync(appContext)
+                        dnsApplyAction(appContext)
                     } catch (t: Throwable) {
                         if (t is kotlinx.coroutines.CancellationException) throw t
                         Timber.tag(TAG).e(t, "Fatal error executing applyDnsShieldFastSync")
                         ShieldResult(
                             shieldId = DnsShield.id,
                             success = false,
-                            message = appContext.getString(R.string.toast_error_applying, t.localizedMessage ?: "Unknown")
+                            message = resolveString(appContext, R.string.toast_error_applying, t.localizedMessage ?: "")
                         )
                     }
 
+                    var waitersToNotify: List<DnsEnforcementWaiter> = emptyList()
                     val callbacksToNotify: List<(ShieldResult) -> Unit>? = synchronized(pendingDnsCallbacks) {
                         if (needsDnsFastRerun) {
                             needsDnsFastRerun = false
@@ -196,6 +259,8 @@ object ProtectionEngine {
                         } else {
                             val copy = pendingDnsCallbacks.toList()
                             pendingDnsCallbacks.clear()
+                            waitersToNotify = pendingDnsWaiters.toList()
+                            pendingDnsWaiters.clear()
                             isDnsFastEnforcing.set(false)
                             released = true
                             copy
@@ -203,6 +268,9 @@ object ProtectionEngine {
                     }
 
                     if (callbacksToNotify != null) {
+                        for (pendingWaiter in waitersToNotify) {
+                            pendingWaiter.complete(result)
+                        }
                         if (callbacksToNotify.isNotEmpty()) {
                             withContext(Dispatchers.Main) {
                                 for (cb in callbacksToNotify) {
@@ -219,11 +287,24 @@ object ProtectionEngine {
                 }
             } finally {
                 if (!released) {
-                    synchronized(pendingDnsCallbacks) {
+                    val orphanedWaiters = synchronized(pendingDnsCallbacks) {
                         if (!released) {
                             pendingDnsCallbacks.clear()
                             needsDnsFastRerun = false
                             isDnsFastEnforcing.set(false)
+                            pendingDnsWaiters.toList().also { pendingDnsWaiters.clear() }
+                        } else {
+                            emptyList()
+                        }
+                    }
+                    if (orphanedWaiters.isNotEmpty()) {
+                        val cancelledResult = ShieldResult(
+                            shieldId = DnsShield.id,
+                            success = false,
+                            message = resolveString(appContext, R.string.card_dns_inactive)
+                        )
+                        for (pendingWaiter in orphanedWaiters) {
+                            pendingWaiter.complete(cancelledResult)
                         }
                     }
                 }
@@ -241,20 +322,38 @@ object ProtectionEngine {
      */
     private fun applyDnsShieldFastSync(context: Context): ShieldResult {
         val appContext = context.applicationContext ?: context
+        if (ProtectionTransitionGuard.hasActiveTransitions() && !ProtectionTransitionGuard.isTeardownInProgress) {
+            val waitDeadline = safeElapsedRealtimeMs() + 1_500L
+            while (ProtectionTransitionGuard.hasActiveTransitions() &&
+                !ProtectionTransitionGuard.isTeardownInProgress &&
+                safeElapsedRealtimeMs() < waitDeadline
+            ) {
+                try {
+                    Thread.sleep(25L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return ShieldResult(
+                        shieldId = DnsShield.id,
+                        success = false,
+                        message = resolveString(appContext, R.string.card_dns_inactive)
+                    )
+                }
+            }
+        }
         if (ProtectionTransitionGuard.isTeardownInProgress) {
             Timber.tag(TAG).d("Skipping applyDnsShieldFastSync because teardown is in progress")
             return ShieldResult(
                 shieldId = DnsShield.id,
                 success = false,
-                message = appContext.getString(R.string.card_dns_inactive)
+                message = resolveString(appContext, R.string.card_dns_inactive)
             )
         }
         if (ProtectionTransitionGuard.hasActiveTransitions()) {
-            Timber.tag(TAG).d("Skipping applyDnsShieldFastSync because an internal transition is already active")
+            Timber.tag(TAG).d("Skipping applyDnsShieldFastSync because an internal transition is still active")
             return ShieldResult(
                 shieldId = DnsShield.id,
                 success = false,
-                message = appContext.getString(R.string.card_dns_inactive)
+                message = resolveString(appContext, R.string.card_dns_inactive)
             )
         }
         if (com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge.isLocalVpnExpectedActive(appContext) ||
@@ -262,9 +361,9 @@ object ProtectionEngine {
         ) {
             Timber.tag(TAG).d("Skipping applyDnsShieldFastSync because local VPN or DoH resilience evaluation is active")
             val msg = if (com.drmohammed.antiporn.core.network.dns.DnsResilienceManager.isEvaluationOrDohFallbackActive()) {
-                appContext.getString(R.string.shield_dns_resilience_doh_active)
+                resolveString(appContext, R.string.shield_dns_resilience_doh_active)
             } else {
-                appContext.getString(R.string.shield_dns_local_filter_active)
+                resolveString(appContext, R.string.shield_dns_local_filter_active)
             }
             return ShieldResult(
                 shieldId = DnsShield.id,
@@ -277,7 +376,7 @@ object ProtectionEngine {
             return ShieldResult(
                 shieldId = DnsShield.id,
                 success = false,
-                message = appContext.getString(R.string.toast_not_device_owner)
+                message = resolveString(appContext, R.string.toast_not_device_owner)
             )
         }
 
@@ -293,89 +392,210 @@ object ProtectionEngine {
         return dpmResult.getOrNull() ?: ShieldResult(
             shieldId = DnsShield.id,
             success = false,
-            message = appContext.getString(R.string.toast_dpm_missing)
+            message = resolveString(appContext, R.string.toast_dpm_missing)
         )
     }
 
     /**
-     * Synchronously applies all shields in sequence.
+     * Synchronously applies all shields, isolating fast local shields inside
+     * [ProtectionTransitionGuard.runInternalTransition] and applying [DnsShield] outside
+     * the transition guard with a bounded wait so slow OS DoT probes cannot stall the engine.
      * MUST be called from a background thread.
      */
-    fun applyAllSync(context: Context): List<ShieldResult> {
+    fun applyAllSync(context: Context): List<ShieldResult> = applyAllSyncInternal(context)
+
+    @VisibleForTesting
+    internal fun applyAllSyncInternal(
+        context: Context,
+        isDeviceOwnerFn: (Context) -> Boolean = ::isDeviceOwner,
+        applyLocalShieldsFn: (Context, List<ProtectionShield>) -> List<ShieldResult>? = ::applyLocalShieldsBlocking,
+        applyDnsShieldBoundedFn: ((Context, Long, () -> Unit, (ShieldResult) -> Unit) -> ShieldResult)? = null,
+        markInitialBaselineFn: (Context) -> Unit = { ProtectionTransitionGuard.markInitialEnforcementCompleted(it) },
+        ensureWatchdogFn: (Context) -> Unit = { WatchdogOrchestrator.ensureActive(it) },
+        dnsWaitTimeoutMs: Long = DNS_APPLY_BOUNDED_WAIT_MS
+    ): List<ShieldResult> {
         val appContext = context.applicationContext ?: context
         if (ProtectionTransitionGuard.isTeardownInProgress) {
             Timber.tag(TAG).d("Skipping applyAllSync because Device Owner teardown is in progress")
             return emptyList()
         }
-        return ProtectionTransitionGuard.runInternalTransition {
-            if (!isDeviceOwner(appContext)) {
-                Timber.tag(TAG).w("App is not Device/Profile Owner. Cannot apply shields.")
-                return@runInternalTransition listOf(
+
+        activeSyncCount.incrementAndGet()
+        try {
+            val localShields = shields.filter { it !== DnsShield }
+            var notDeviceOwnerResult: List<ShieldResult>? = null
+            val localResults = ProtectionTransitionGuard.runInternalTransition {
+                if (!isDeviceOwnerFn(appContext)) {
+                    Timber.tag(TAG).w("App is not Device/Profile Owner. Cannot apply shields.")
+                    notDeviceOwnerResult = listOf(
+                        ShieldResult(
+                            shieldId = "engine",
+                            success = false,
+                            message = resolveString(appContext, R.string.toast_not_device_owner)
+                        )
+                    )
+                    return@runInternalTransition null
+                }
+                applyLocalShieldsFn(appContext, localShields)
+            }
+
+            notDeviceOwnerResult?.let { return it }
+
+            if (localResults == null) {
+                return listOf(
                     ShieldResult(
                         shieldId = "engine",
                         success = false,
-                        message = appContext.getString(R.string.toast_not_device_owner)
+                        message = resolveString(appContext, R.string.toast_dpm_missing)
                     )
                 )
             }
 
-            val dpmResult = com.drmohammed.antiporn.telemetry.SafeDpmGateway.executeRawBlocking(
-                context = appContext,
-                tag = com.drmohammed.antiporn.telemetry.BlackBoxRecorder.TAG_SHIELD,
-                actionName = "applyAllShieldsSync",
-                requireDeviceOwner = true
-            ) { dpm, admin ->
-                val results = mutableListOf<ShieldResult>()
-                for (shield in shields) {
-                    if (ProtectionTransitionGuard.isTeardownInProgress) {
-                        Timber.tag(TAG).i("Aborting remaining shields mid-loop due to Device Owner teardown")
-                        break
-                    }
-                    try {
-                        val res = shield.apply(appContext, dpm, admin)
-                        results.add(res)
-                        Timber.tag(TAG).d("Applied shield [${shield.id}]: success=${res.success}")
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).e(e, "Exception applying shield [${shield.id}]")
-                        results.add(
-                            ShieldResult(
-                                shieldId = shield.id,
-                                success = false,
-                                message = appContext.getString(R.string.toast_error_applying, e.localizedMessage ?: "Unknown")
-                            )
-                        )
-                    }
-                }
-                results
+            if (ProtectionTransitionGuard.isTeardownInProgress) {
+                return localResults
             }
 
-            val results = dpmResult.getOrNull() ?: listOf(
-                ShieldResult(
-                    shieldId = "engine",
-                    success = false,
-                    message = appContext.getString(R.string.toast_dpm_missing)
-                )
-            )
+            val localCriticalSuccess = localResults
+                .filter { it.shieldId in listOf("system_tamper", "vpn") }
+                .let { it.isNotEmpty() && it.all { res -> res.success } }
+            val allLocalSuccess = localResults.isNotEmpty() && localResults.all { it.success }
+            val dnsTimedOutDeferred = AtomicBoolean(false)
 
-            // If critical shields applied successfully, mark initial baseline as established
-            val criticalResults = results.filter { it.shieldId in listOf("system_tamper", "vpn", "dns") }
-            val criticalShieldsSuccess = criticalResults.isNotEmpty() && criticalResults.all { it.success }
-            if (!ProtectionTransitionGuard.isTeardownInProgress &&
-                (criticalShieldsSuccess || (results.isNotEmpty() && results.all { it.success }))
-            ) {
-                ProtectionTransitionGuard.markInitialEnforcementCompleted(appContext)
+            val onTimeout: () -> Unit = { dnsTimedOutDeferred.set(true) }
+            val onLateComplete: (ShieldResult) -> Unit = { deferredDnsResult ->
+                if (deferredDnsResult.success &&
+                    !ProtectionTransitionGuard.isTeardownInProgress &&
+                    (localCriticalSuccess || allLocalSuccess)
+                ) {
+                    markInitialBaselineFn(appContext)
+                }
+            }
+
+            // Apply DnsShield OUTSIDE ProtectionTransitionGuard.runInternalTransition with a bounded wait
+            // so slow 30-48s OS DoT probes neither block local shields nor starve fast-heal tamper guards.
+            val dnsResult = if (applyDnsShieldBoundedFn != null) {
+                applyDnsShieldBoundedFn.invoke(appContext, dnsWaitTimeoutMs, onTimeout, onLateComplete)
+            } else {
+                applyDnsShieldWithBoundedWait(
+                    appContext = appContext,
+                    timeoutMs = dnsWaitTimeoutMs,
+                    onTimeoutOccurred = onTimeout,
+                    onBackgroundCompleteAfterTimeout = onLateComplete
+                )
+            }
+
+            val localById = localResults.associateBy { it.shieldId }
+            val results = shields.mapNotNull { shield ->
+                if (shield === DnsShield) dnsResult else localById[shield.id]
+            }
+
+            // Only mark initial baseline synchronously when DnsShield completed within bounded wait;
+            // if it timed out, onBackgroundCompleteAfterTimeout marks baseline once DNS actually succeeds.
+            if (!dnsTimedOutDeferred.get()) {
+                val criticalResults = results.filter { it.shieldId in listOf("system_tamper", "vpn", "dns") }
+                val criticalShieldsSuccess = criticalResults.isNotEmpty() && criticalResults.all { it.success }
+                if (!ProtectionTransitionGuard.isTeardownInProgress &&
+                    (criticalShieldsSuccess || (results.isNotEmpty() && results.all { it.success }))
+                ) {
+                    markInitialBaselineFn(appContext)
+                }
             }
 
             if (!ProtectionTransitionGuard.isTeardownInProgress) {
                 try {
-                    WatchdogOrchestrator.ensureActive(appContext)
+                    ensureWatchdogFn(appContext)
                 } catch (e: Exception) {
                     Timber.tag(TAG).e(e, "Failed ensuring watchdog active in ProtectionEngine")
                 }
             }
 
+            return results
+        } finally {
+            activeSyncCount.decrementAndGet()
+        }
+    }
+
+    private fun applyLocalShieldsBlocking(
+        appContext: Context,
+        localShields: List<ProtectionShield>
+    ): List<ShieldResult>? {
+        val dpmResult = com.drmohammed.antiporn.telemetry.SafeDpmGateway.executeRawBlocking(
+            context = appContext,
+            tag = com.drmohammed.antiporn.telemetry.BlackBoxRecorder.TAG_SHIELD,
+            actionName = "applyAllShieldsSync",
+            requireDeviceOwner = true
+        ) { dpm, admin ->
+            val results = mutableListOf<ShieldResult>()
+            for (shield in localShields) {
+                if (ProtectionTransitionGuard.isTeardownInProgress) {
+                    Timber.tag(TAG).i("Aborting remaining shields mid-loop due to Device Owner teardown")
+                    break
+                }
+                try {
+                    val res = shield.apply(appContext, dpm, admin)
+                    results.add(res)
+                    Timber.tag(TAG).d("Applied shield [${shield.id}]: success=${res.success}")
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "Exception applying shield [${shield.id}]")
+                    results.add(
+                        ShieldResult(
+                            shieldId = shield.id,
+                            success = false,
+                            message = resolveString(appContext, R.string.toast_error_applying, e.localizedMessage ?: "")
+                        )
+                    )
+                }
+            }
             results
         }
+        return dpmResult.getOrNull()
+    }
+
+    @VisibleForTesting
+    internal fun applyDnsShieldWithBoundedWait(
+        appContext: Context,
+        timeoutMs: Long = DNS_APPLY_BOUNDED_WAIT_MS,
+        dnsApplyAction: (Context) -> ShieldResult = ::applyDnsShieldFastSync,
+        onTimeoutOccurred: (() -> Unit)? = null,
+        onBackgroundCompleteAfterTimeout: ((ShieldResult) -> Unit)? = null
+    ): ShieldResult {
+        val waiter = DnsEnforcementWaiter(onLateComplete = onBackgroundCompleteAfterTimeout)
+        enqueueDnsFastEnforcement(
+            context = appContext,
+            waiter = waiter,
+            dnsApplyAction = dnsApplyAction
+        )
+        val completed = try {
+            waiter.latch.await(timeoutMs.coerceAtLeast(0L), TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            pendingDnsWaiters.remove(waiter)
+            Thread.currentThread().interrupt()
+            return ShieldResult(
+                shieldId = DnsShield.id,
+                success = false,
+                message = resolveString(appContext, R.string.card_dns_inactive)
+            )
+        }
+        if (completed) {
+            waiter.result.get()?.let { return it }
+        }
+        waiter.timedOut.set(true)
+        // If background worker completed right between latch timeout and timedOut.set(true), fire callback now
+        val alreadyFinished = waiter.result.get()
+        if (alreadyFinished != null) {
+            pendingDnsWaiters.remove(waiter)
+            return alreadyFinished
+        }
+        onTimeoutOccurred?.invoke()
+        Timber.tag(TAG).w(
+            "DnsShield enforcement exceeded %dms bounded wait; continuing in background via applyDnsShieldFastAsync",
+            timeoutMs
+        )
+        return ShieldResult(
+            shieldId = DnsShield.id,
+            success = true,
+            message = resolveString(appContext, R.string.shield_dns_fallback_active)
+        )
     }
 
     /**
@@ -384,7 +604,7 @@ object ProtectionEngine {
     fun evaluateSystemStatus(context: Context): Map<String, ShieldStatus> {
         val appContext = context.applicationContext ?: context
         if (!isDeviceOwner(appContext)) {
-            return shields.associate { it.id to ShieldStatus.Disabled(appContext.getString(R.string.card_device_owner_inactive)) }
+            return shields.associate { it.id to ShieldStatus.Disabled(resolveString(appContext, R.string.card_device_owner_inactive)) }
         }
 
         val dpmResult = com.drmohammed.antiporn.telemetry.SafeDpmGateway.executeRawBlocking(
@@ -400,7 +620,7 @@ object ProtectionEngine {
                     shield.checkStatus(appContext, dpm, admin)
                 } catch (e: Exception) {
                     Timber.tag(TAG).e(e, "Error checking status for shield [${shield.id}]")
-                    ShieldStatus.NeedsEnforcement(appContext.getString(R.string.card_device_owner_inactive))
+                    ShieldStatus.NeedsEnforcement(resolveString(appContext, R.string.card_device_owner_inactive))
                 }
                 statusMap[shield.id] = status
 
@@ -443,7 +663,7 @@ object ProtectionEngine {
             }
             return statusMap
         }
-        return shields.associate { it.id to ShieldStatus.Disabled(appContext.getString(R.string.toast_dpm_missing)) }
+        return shields.associate { it.id to ShieldStatus.Disabled(resolveString(appContext, R.string.toast_dpm_missing)) }
     }
 
     /**

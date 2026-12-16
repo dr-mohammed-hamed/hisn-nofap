@@ -189,11 +189,17 @@ object HiddenBrowserReactionExecutor {
                 val targetId = config.targetFortressId?.takeIf { it.isNotBlank() }
                     ?: FortressProfile.EMERGENCY_FORTRESS_ID
                 executorScope.launch(dispatcher) {
-                    performBack(service)
-                    delay(BACK_TO_HOME_DELAY_MS)
-                    if (ProtectionTransitionGuard.isTeardownInProgress) return@launch
-                    performHome(service)
-                    executeApplyFortress(appContext, hostPackage, appName, browserKind, targetId, policy)
+                    try {
+                        performBack(service)
+                        delay(BACK_TO_HOME_DELAY_MS)
+                        if (ProtectionTransitionGuard.isTeardownInProgress) return@launch
+                        performHome(service)
+                        executeApplyFortress(appContext, hostPackage, appName, browserKind, targetId, policy)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).e(e, "APPLY_FORTRESS failed for host=%s", hostPackage)
+                    }
                 }
             }
         }
@@ -301,12 +307,22 @@ object HiddenBrowserReactionExecutor {
 
     private fun performBack(service: AccessibilityService): Boolean {
         globalBackActionOverride?.let { return it(service) }
-        return service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        return try {
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "performGlobalAction(BACK) failed")
+            false
+        }
     }
 
     private fun performHome(service: AccessibilityService): Boolean {
         globalHomeActionOverride?.let { return it(service) }
-        return service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        return try {
+            service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "performGlobalAction(HOME) failed")
+            false
+        }
     }
 
     private fun showThrottledClosedToast(appContext: Context) {

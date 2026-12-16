@@ -30,7 +30,14 @@ internal object DnsResilienceEvaluationRunner {
     private const val STAGE_A_PROBE_BUDGET_MS = 8_000L
     private const val LEVEL2_VALIDATION_GRACE_MS = 6_000L
     private const val LEVEL2_VALIDATION_POLL_MS = 500L
-    private const val OS_QUIRK_RECHECK_GRACE_MS = 5_000L
+    private const val OS_QUIRK_RECHECK_GRACE_MS = 8_000L
+    private const val OS_QUIRK_RECHECK_POLL_MS = 500L
+
+    private enum class GraceWaitOutcome {
+        ABORTED,
+        VALIDATED,
+        TIMED_OUT
+    }
 
     private data class StageAResult(
         val handled: Boolean,
@@ -278,12 +285,25 @@ internal object DnsResilienceEvaluationRunner {
             isCaptive -> DnsResilienceManager.FailoverTriggerClass.CAPTIVE_PORTAL
             isPrimaryWorking -> {
                 if (!isDpmHostNotServingTrigger) {
-                    val delayFn: suspend (Long) -> Unit = DnsResilienceManager.delayOverride ?: { delay(it) }
-                    delayFn(OS_QUIRK_RECHECK_GRACE_MS)
-                    if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) return
-                    if (DnsResilienceManager.isNetworkValidated(cm, network)) {
-                        Timber.tag(TAG).i("Network $netId ($resolvedTransport) validated during OS quirk grace period; remaining on PRIMARY_STRICT_DOT")
-                        return
+                    when (
+                        awaitValidationDuringGrace(
+                            graceMs = OS_QUIRK_RECHECK_GRACE_MS,
+                            pollMs = OS_QUIRK_RECHECK_POLL_MS,
+                            host = host,
+                            entryEpoch = entryEpoch,
+                            cm = cm,
+                            network = network
+                        )
+                    ) {
+                        GraceWaitOutcome.ABORTED -> {
+                            Timber.tag(TAG).i("Aborting OS quirk grace poll for $netId: state epoch changed or network disconnected")
+                            return
+                        }
+                        GraceWaitOutcome.VALIDATED -> {
+                            Timber.tag(TAG).i("Network $netId ($resolvedTransport) validated during OS quirk grace period; remaining on PRIMARY_STRICT_DOT")
+                            return
+                        }
+                        GraceWaitOutcome.TIMED_OUT -> Unit
                     }
                 }
                 Timber.tag(TAG).w("Primary DoT connected on Java, but OS validated=false ($resolvedTransport); trying Stage A alternate DoT before Level 3.")
@@ -380,38 +400,33 @@ internal object DnsResilienceEvaluationRunner {
                     continue
                 }
 
-                val delayFn = DnsResilienceManager.delayOverride
-                if (delayFn != null) {
-                    delayFn.invoke(LEVEL2_VALIDATION_GRACE_MS)
-                } else {
-                    val graceDeadlineMs = DnsResilienceManager.getElapsedRealtime() + LEVEL2_VALIDATION_GRACE_MS
-                    while (DnsResilienceManager.getElapsedRealtime() < graceDeadlineMs) {
-                        delay(LEVEL2_VALIDATION_POLL_MS)
-                        if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) {
-                            Timber.tag(TAG).i("Aborting post-grace escalation for $netId: state epoch changed or network disconnected")
-                            return StageAResult(handled = true, attemptedLevel2Override = attemptedLevel2Override)
-                        }
-                        if (DnsResilienceManager.isNetworkValidated(cm, network)) {
-                            break
-                        }
-                    }
-                }
-
-                if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) {
-                    Timber.tag(TAG).i("Aborting post-grace escalation for $netId: state epoch changed or network disconnected")
-                    return StageAResult(handled = true, attemptedLevel2Override = attemptedLevel2Override)
-                }
-                if (DnsResilienceManager.isNetworkValidated(cm, network)) {
-                    Timber.tag(TAG).i("$resolvedTransport $netId validated under alternate DoT $candidate; staying at Level 2")
-                    recordNetworkSafe(
-                        context = context,
-                        action = "DNS_FAILOVER_ALTERNATE_DOT",
-                        isSuccess = true,
-                        details = "net=$netId, transport=$resolvedTransport, primary=$targetPolicyHost, fallback=$candidate"
+                when (
+                    awaitValidationDuringGrace(
+                        graceMs = LEVEL2_VALIDATION_GRACE_MS,
+                        pollMs = LEVEL2_VALIDATION_POLL_MS,
+                        host = host,
+                        entryEpoch = entryEpoch,
+                        cm = cm,
+                        network = network
                     )
-                    WifiRecoveryNotice.clear(netId)
-                    host.scheduleSameNetworkPrimaryRecovery(context, network, netId, targetPolicyHost, triggerReason)
-                    return StageAResult(handled = true, attemptedLevel2Override = attemptedLevel2Override)
+                ) {
+                    GraceWaitOutcome.ABORTED -> {
+                        Timber.tag(TAG).i("Aborting post-grace escalation for $netId: state epoch changed or network disconnected")
+                        return StageAResult(handled = true, attemptedLevel2Override = attemptedLevel2Override)
+                    }
+                    GraceWaitOutcome.VALIDATED -> {
+                        Timber.tag(TAG).i("$resolvedTransport $netId validated under alternate DoT $candidate; staying at Level 2")
+                        recordNetworkSafe(
+                            context = context,
+                            action = "DNS_FAILOVER_ALTERNATE_DOT",
+                            isSuccess = true,
+                            details = "net=$netId, transport=$resolvedTransport, primary=$targetPolicyHost, fallback=$candidate"
+                        )
+                        WifiRecoveryNotice.clear(netId)
+                        host.scheduleSameNetworkPrimaryRecovery(context, network, netId, targetPolicyHost, triggerReason)
+                        return StageAResult(handled = true, attemptedLevel2Override = attemptedLevel2Override)
+                    }
+                    GraceWaitOutcome.TIMED_OUT -> Unit
                 }
                 Timber.tag(TAG).w("$resolvedTransport $netId unvalidated after 6s under alternate DoT $candidate; trying next candidate")
             }
@@ -437,7 +452,10 @@ internal object DnsResilienceEvaluationRunner {
         host: HostCallbacks
     ) {
         if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) {
-            if (attemptedLevel2Override && !ProtectionTransitionGuard.isTeardownInProgress) {
+            if (attemptedLevel2Override &&
+                !ProtectionTransitionGuard.isTeardownInProgress &&
+                host.currentEpoch() == entryEpoch
+            ) {
                 host.applyDnsShieldSafely(context)
             }
             return
@@ -497,7 +515,10 @@ internal object DnsResilienceEvaluationRunner {
         }
 
         if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) {
-            if (attemptedLevel2Override && !ProtectionTransitionGuard.isTeardownInProgress) {
+            if (attemptedLevel2Override &&
+                !ProtectionTransitionGuard.isTeardownInProgress &&
+                host.currentEpoch() == entryEpoch
+            ) {
                 host.applyDnsShieldSafely(context)
             }
             return
@@ -531,7 +552,10 @@ internal object DnsResilienceEvaluationRunner {
                 DnsResilienceNetworkRouter.isBlocked(netId) ||
                 !DnsResilienceManager.isTargetNetworkPrimaryOrSolePhysical(context, network) ||
                 isAbortedByStateOrDisconnect(host, entryEpoch, cm, network))) {
-            if (attemptedLevel2Override && !ProtectionTransitionGuard.isTeardownInProgress) {
+            if (attemptedLevel2Override &&
+                !ProtectionTransitionGuard.isTeardownInProgress &&
+                host.currentEpoch() == entryEpoch
+            ) {
                 host.applyDnsShieldSafely(context)
             }
             return
@@ -662,6 +686,39 @@ internal object DnsResilienceEvaluationRunner {
             if (e is CancellationException) throw e
             Timber.tag(TAG).w(e, "Failed resolving target policy DNS host; using default")
             fallback
+        }
+    }
+
+    private suspend fun awaitValidationDuringGrace(
+        graceMs: Long,
+        pollMs: Long,
+        host: HostCallbacks,
+        entryEpoch: Long,
+        cm: ConnectivityManager?,
+        network: Network
+    ): GraceWaitOutcome {
+        val delayFn = DnsResilienceManager.delayOverride
+        if (delayFn != null) {
+            delayFn.invoke(graceMs)
+        } else {
+            val graceDeadlineMs = DnsResilienceManager.getElapsedRealtime() + graceMs
+            while (DnsResilienceManager.getElapsedRealtime() < graceDeadlineMs) {
+                delay(pollMs)
+                if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) {
+                    return GraceWaitOutcome.ABORTED
+                }
+                if (DnsResilienceManager.isNetworkValidated(cm, network)) {
+                    return GraceWaitOutcome.VALIDATED
+                }
+            }
+        }
+        if (isAbortedByStateOrDisconnect(host, entryEpoch, cm, network)) {
+            return GraceWaitOutcome.ABORTED
+        }
+        return if (DnsResilienceManager.isNetworkValidated(cm, network)) {
+            GraceWaitOutcome.VALIDATED
+        } else {
+            GraceWaitOutcome.TIMED_OUT
         }
     }
 

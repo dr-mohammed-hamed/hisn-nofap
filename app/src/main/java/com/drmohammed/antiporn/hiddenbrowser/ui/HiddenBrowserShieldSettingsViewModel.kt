@@ -25,6 +25,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -81,6 +82,7 @@ class HiddenBrowserShieldSettingsViewModel(
     private var initialPolicy: DevicePolicyBundle? = null
     private var initialConfig: HiddenBrowserShieldConfig? = null
     private var isInitialized = false
+    private var engineStatusJob: Job? = null
 
     fun initialize(
         isRemote: Boolean,
@@ -148,11 +150,20 @@ class HiddenBrowserShieldSettingsViewModel(
     fun refreshEngineStatus() {
         if (_uiState.value.isRemote) return
         val app = getApplication<Application>()
-        _uiState.update {
-            it.copy(
-                isAccessibilityActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(app),
-                canWriteSecureSettings = AccessibilitySelfActivator.canWriteSecureSettings(app)
-            )
+        engineStatusJob?.cancel()
+        engineStatusJob = viewModelScope.launch(Dispatchers.IO) {
+            val isA11yActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(app)
+            val canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(app)
+            _uiState.update { state ->
+                if (state.isRemote) {
+                    state
+                } else {
+                    state.copy(
+                        isAccessibilityActive = isA11yActive,
+                        canWriteSecureSettings = canWriteSecure
+                    )
+                }
+            }
         }
     }
 

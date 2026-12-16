@@ -32,8 +32,12 @@ object BrowserUrlBarExtractor {
         "address_bar_edit"
     )
 
-    fun extractUrlBarText(service: AccessibilityService, packageName: String): String? {
-        if (packageName.isBlank()) return null
+    fun extractUrlBarText(
+        service: AccessibilityService,
+        packageName: String,
+        shouldAbort: () -> Boolean = { false }
+    ): String? {
+        if (packageName.isBlank() || shouldAbort()) return null
         val root = try {
             service.rootInActiveWindow
         } catch (e: Exception) {
@@ -43,6 +47,7 @@ object BrowserUrlBarExtractor {
 
         return try {
             for (suffix in URL_BAR_VIEW_ID_SUFFIXES) {
+                if (shouldAbort()) return null
                 val viewId = "$packageName:id/$suffix"
                 val nodes = try {
                     root.findAccessibilityNodeInfosByViewId(viewId)

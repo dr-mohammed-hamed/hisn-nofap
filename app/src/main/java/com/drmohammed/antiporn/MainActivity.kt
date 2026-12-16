@@ -11,8 +11,6 @@ import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.View
@@ -102,8 +100,8 @@ class MainActivity : AppCompatActivity(),
     private var splashController: SplashAnimationController? = null
     private var resumeSyncJob: kotlinx.coroutines.Job? = null
     private var colorOsGuidanceJob: kotlinx.coroutines.Job? = null
+    private var aiToggleJob: kotlinx.coroutines.Job? = null
     private var colorOsGuidanceDialog: androidx.appcompat.app.AlertDialog? = null
-    private val uiHandler = Handler(Looper.getMainLooper())
     private var lastAiToggleMs = 0L
     private var hasShownOtaPrompt = false
     private var hasLaunchedPendingOtaAction = false
@@ -212,7 +210,7 @@ class MainActivity : AppCompatActivity(),
         ViewCompat.requestApplyInsets(binding.layoutMainRoot)
 
         viewPager.adapter = MainPagerAdapter(this)
-        viewPager.offscreenPageLimit = 4
+        viewPager.offscreenPageLimit = 1
         viewPager.isUserInputEnabled = true
 
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
@@ -376,11 +374,12 @@ class MainActivity : AppCompatActivity(),
         super.onResume()
         resumeSyncJob?.cancel()
         resumeSyncJob = lifecycleScope.launch(Dispatchers.IO) {
-            val isDeviceOwner = ProtectionEngine.isDeviceOwner(this@MainActivity)
+            val appCtx = applicationContext
+            val isDeviceOwner = ProtectionEngine.isDeviceOwner(appCtx)
             if (isDeviceOwner) {
-                PolicyRepository.getInstance(this@MainActivity).retryPendingGuardianTeardownIfNeeded()
-                val stillDeviceOwner = ProtectionEngine.isDeviceOwner(this@MainActivity)
-                val currentPolicy = PolicyRepository.getInstance(this@MainActivity).getCurrentPolicy()
+                PolicyRepository.getInstance(appCtx).retryPendingGuardianTeardownIfNeeded()
+                val stillDeviceOwner = ProtectionEngine.isDeviceOwner(appCtx)
+                val currentPolicy = PolicyRepository.getInstance(appCtx).getCurrentPolicy()
                 val excludeFromRecents = com.drmohammed.antiporn.core.util.RecentsExclusionController
                     .shouldExcludeFromRecents(
                         isDeviceOwner = stillDeviceOwner,
@@ -388,10 +387,10 @@ class MainActivity : AppCompatActivity(),
                         isBackgroundKeepAliveEnabled = currentPolicy.isBackgroundKeepAliveEnabled,
                         isRecentsLockGuardEnabled = currentPolicy.isRecentsLockGuardEnabled
                     )
+                CurfewScheduler.scheduleNextAlarms(appCtx)
+                CurfewEnforcer.syncBlockStateAsync(appCtx)
                 withContext(Dispatchers.Main) {
                     if (!isFinishing && !isDestroyed) {
-                        CurfewScheduler.scheduleNextAlarms(this@MainActivity)
-                        CurfewEnforcer.syncBlockStateAsync(this@MainActivity)
                         com.drmohammed.antiporn.core.util.RecentsExclusionController
                             .syncTaskExclusion(this@MainActivity, excludeFromRecents)
                         if (stillDeviceOwner) {
@@ -402,20 +401,20 @@ class MainActivity : AppCompatActivity(),
                 }
                 if (!stillDeviceOwner) {
                     com.drmohammed.antiporn.core.engine.DeviceOwnerTeardownManager
-                        .flushPendingCloudTeardownAckIfNeeded(this@MainActivity)
-                    return@launch
-                }
-                if (!ProtectionEngine.isSystemFullyProtected(this@MainActivity)) {
-                    withContext(Dispatchers.Main) {
-                        if (!isFinishing && !isDestroyed) {
-                            triggerEnforcement(showToast = false)
+                        .flushPendingCloudTeardownAckIfNeeded(appCtx)
+                } else {
+                    if (!ProtectionEngine.isSystemFullyProtected(appCtx)) {
+                        withContext(Dispatchers.Main) {
+                            if (!isFinishing && !isDestroyed) {
+                                triggerEnforcement(showToast = false)
+                            }
                         }
+                    } else if (!com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
+                        com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appCtx)
                     }
-                } else if (!com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
-                    com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(this@MainActivity)
+                    com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(appCtx).syncZeroTrustBaselineAndReconcileAsync()
+                    com.drmohammed.antiporn.core.engine.SystemAppsHealingManager.healPreInstalledStoresAsync(appCtx)
                 }
-                com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(this@MainActivity).syncZeroTrustBaselineAndReconcileAsync()
-                com.drmohammed.antiporn.core.engine.SystemAppsHealingManager.healPreInstalledStoresAsync(this@MainActivity)
             } else {
                 withContext(Dispatchers.Main) {
                     if (!isFinishing && !isDestroyed) {
@@ -423,19 +422,20 @@ class MainActivity : AppCompatActivity(),
                     }
                 }
                 com.drmohammed.antiporn.core.engine.DeviceOwnerTeardownManager
-                    .flushPendingCloudTeardownAckIfNeeded(this@MainActivity)
+                    .flushPendingCloudTeardownAckIfNeeded(appCtx)
             }
+            AppInventoryManager.getInstance(appCtx).syncInventoryToCloudAsync()
         }
-        AppInventoryManager.getInstance(this).syncInventoryToCloudAsync()
     }
 
     private fun observePolicyForRecentsExclusion() {
+        val appCtx = applicationContext
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                PolicyRepository.getInstance(applicationContext).currentPolicyFlow.collect { policy ->
+                PolicyRepository.getInstance(appCtx).currentPolicyFlow.collect { policy ->
                     if (!isFinishing && !isDestroyed) {
                         val isOwner = withContext(Dispatchers.IO) {
-                            ProtectionEngine.isDeviceOwner(this@MainActivity)
+                            ProtectionEngine.isDeviceOwner(appCtx)
                         }
                         val exclude = com.drmohammed.antiporn.core.util.RecentsExclusionController
                             .shouldExcludeFromRecents(
@@ -473,6 +473,8 @@ class MainActivity : AppCompatActivity(),
         colorOsGuidanceDialog = null
         colorOsGuidanceJob?.cancel()
         colorOsGuidanceJob = null
+        aiToggleJob?.cancel()
+        aiToggleJob = null
         splashController?.cancel()
         splashController = null
         super.onDestroy()
@@ -496,21 +498,27 @@ class MainActivity : AppCompatActivity(),
         if (now - lastAiToggleMs < 1000L) return
         lastAiToggleMs = now
 
-        val policyRepo = PolicyRepository.getInstance(applicationContext)
-        val currentPolicy = policyRepo.getCurrentPolicy()
-        val isResumingAlreadyEnabledPolicy = enable && currentPolicy.isScreenAiEnabledGlobally
-        if (currentPolicy.isSupervised && !currentPolicy.isSelfControlAllowed && !isResumingAlreadyEnabledPolicy) {
-            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
-            refreshSettingsAiUi()
-            return
-        }
+        val appCtx = applicationContext
+        aiToggleJob?.cancel()
+        aiToggleJob = lifecycleScope.launch {
+            val (policyRepo, currentPolicy) = withContext(Dispatchers.IO) {
+                val repo = PolicyRepository.getInstance(appCtx)
+                repo to repo.getCurrentPolicy()
+            }
+            if (isFinishing || isDestroyed) return@launch
 
-        val updatedPolicy = currentPolicy.copy(
-            isScreenAiEnabledGlobally = enable,
-            screenAiSchemaVersion = DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION
-        )
+            val isResumingAlreadyEnabledPolicy = enable && currentPolicy.isScreenAiEnabledGlobally
+            if (currentPolicy.isSupervised && !currentPolicy.isSelfControlAllowed && !isResumingAlreadyEnabledPolicy) {
+                Toast.makeText(this@MainActivity, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+                refreshSettingsAiUi()
+                return@launch
+            }
 
-        lifecycleScope.launch {
+            val updatedPolicy = currentPolicy.copy(
+                isScreenAiEnabledGlobally = enable,
+                screenAiSchemaVersion = DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION
+            )
+
             if (enable) {
                 val savedPolicy = if (isResumingAlreadyEnabledPolicy) {
                     currentPolicy
@@ -533,9 +541,9 @@ class MainActivity : AppCompatActivity(),
                     val reconcileResult = withContext(Dispatchers.IO) {
                         if (AccessibilityPolicyCoordinator.isAccessibilityRequired(savedPolicy)) {
                             com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
-                                .clearStandbyState(this@MainActivity)
+                                .clearStandbyState(appCtx)
                         }
-                        AccessibilityPolicyCoordinator.reconcile(this@MainActivity, savedPolicy)
+                        AccessibilityPolicyCoordinator.reconcile(appCtx, savedPolicy)
                     }
                     if (isFinishing || isDestroyed) return@launch
                     when (reconcileResult) {
@@ -547,8 +555,8 @@ class MainActivity : AppCompatActivity(),
                                     ScreenAiProjectionService.isRunningFlow.first { !it }
                                 }
                             }
-                            HisnAccessibilityService.instance?.syncStandaloneAiState(true)
                             if (isFinishing || isDestroyed) return@launch
+                            HisnAccessibilityService.instance?.syncStandaloneAiState(true)
                             refreshSettingsAiUi()
                             return@launch
                         }
@@ -569,7 +577,7 @@ class MainActivity : AppCompatActivity(),
                     )
                 } ?: updatedPolicy
                 withContext(Dispatchers.IO) {
-                    AccessibilityPolicyCoordinator.reconcile(this@MainActivity, savedPolicy)
+                    AccessibilityPolicyCoordinator.reconcile(appCtx, savedPolicy)
                 }
                 if (!isFinishing && !isDestroyed) {
                     refreshSettingsAiUi()
@@ -609,8 +617,10 @@ class MainActivity : AppCompatActivity(),
     }
 
     private suspend fun revertScreenAiPolicyToDisabled() {
-        val policyRepo = PolicyRepository.getInstance(applicationContext)
-        val current = policyRepo.getCurrentPolicy()
+        val (policyRepo, current) = withContext(Dispatchers.IO) {
+            val repo = PolicyRepository.getInstance(applicationContext)
+            repo to repo.getCurrentPolicy()
+        }
         if (current.isScreenAiEnabledGlobally) {
             val reverted = policyRepo.mergeAndSaveSelfPolicyPatch { latest ->
                 latest.copy(
@@ -621,8 +631,9 @@ class MainActivity : AppCompatActivity(),
                 isScreenAiEnabledGlobally = false,
                 screenAiSchemaVersion = DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION
             )
+            val appCtx = applicationContext
             withContext(Dispatchers.IO) {
-                AccessibilityPolicyCoordinator.reconcile(this@MainActivity, reverted)
+                AccessibilityPolicyCoordinator.reconcile(appCtx, reverted)
             }
         }
     }
@@ -741,11 +752,12 @@ class MainActivity : AppCompatActivity(),
 
     private fun checkAndShowColorOsOStopGuidanceIfNeeded() {
         if (hasShownColorOsGuidance || colorOsGuidanceDialog?.isShowing == true) return
+        val appCtx = applicationContext
         colorOsGuidanceJob?.cancel()
         colorOsGuidanceJob = lifecycleScope.launch(Dispatchers.IO) {
-            val shouldShow = BatteryExemptionHelper.shouldShowColorOsOStopGuidance(this@MainActivity)
+            val shouldShow = BatteryExemptionHelper.shouldShowColorOsOStopGuidance(appCtx)
             if (!shouldShow) return@launch
-            val isBatteryExempt = BatteryExemptionHelper.isIgnoringBatteryOptimizations(this@MainActivity)
+            val isBatteryExempt = BatteryExemptionHelper.isIgnoringBatteryOptimizations(appCtx)
             withContext(Dispatchers.Main) {
                 if (isFinishing || isDestroyed || hasShownColorOsGuidance || colorOsGuidanceDialog?.isShowing == true) {
                     return@withContext

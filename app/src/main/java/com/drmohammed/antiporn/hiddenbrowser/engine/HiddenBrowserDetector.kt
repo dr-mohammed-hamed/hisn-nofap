@@ -22,8 +22,8 @@ object HiddenBrowserDetector {
 
     private const val TAG = "AntiPorn_HiddenBrowserDet"
 
-    private const val MAX_TRAVERSAL_DEPTH = 14
-    private const val MAX_TRAVERSAL_NODES = 200
+    internal const val MAX_TRAVERSAL_DEPTH = 28
+    internal const val MAX_TRAVERSAL_NODES = 500
 
     private val STANDARD_BROWSER_ACTIVITY_MARKERS = listOf(
         "chrometabbedactivity",
@@ -104,9 +104,10 @@ object HiddenBrowserDetector {
     fun isLargeVisibleWebViewPresent(
         service: AccessibilityService,
         screenWidth: Int,
-        screenHeight: Int
+        screenHeight: Int,
+        shouldAbort: () -> Boolean = { false }
     ): Boolean {
-        if (screenWidth <= 0 || screenHeight <= 0) return false
+        if (screenWidth <= 0 || screenHeight <= 0 || shouldAbort()) return false
         val root = try {
             service.rootInActiveWindow
         } catch (e: Exception) {
@@ -116,44 +117,127 @@ object HiddenBrowserDetector {
 
         return try {
             val bounds = Rect()
-            AccessibilityTreeWalker.traverse(
+            findQualifyingWebViewInTree(
                 root = root,
-                maxDepth = MAX_TRAVERSAL_DEPTH,
-                maxNodes = MAX_TRAVERSAL_NODES,
-                skipSensitiveNodes = true
-            ) { node ->
-                val className = try {
-                    node.className?.toString()
-                } catch (_: Exception) {
-                    null
-                }
-                val viewId = try {
-                    node.viewIdResourceName
-                } catch (_: Exception) {
-                    null
-                }
-                val isVisible = try {
-                    node.isVisibleToUser
-                } catch (_: Exception) {
-                    false
-                }
-                try {
-                    node.getBoundsInScreen(bounds)
-                } catch (_: Exception) {
-                    return@traverse false
-                }
-                isQualifyingWebViewNode(
-                    className = className,
-                    viewId = viewId,
-                    isVisibleToUser = isVisible,
+                isSensitive = { AccessibilityTreeWalker.isSensitiveInputNode(it) },
+                childCountOf = { node ->
+                    try {
+                        node.childCount
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Failed reading node.childCount")
+                        0
+                    }
+                },
+                childAt = { node, idx ->
+                    try {
+                        node.getChild(idx)
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Failed reading node.getChild(%d)", idx)
+                        null
+                    }
+                },
+                recycle = { AccessibilityTreeWalker.safeRecycle(it) },
+                classNameOf = { node ->
+                    try {
+                        node.className?.toString()
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Failed reading node.className")
+                        null
+                    }
+                },
+                viewIdOf = { node ->
+                    try {
+                        node.viewIdResourceName
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Failed reading node.viewIdResourceName")
+                        null
+                    }
+                },
+                isVisibleOf = { node ->
+                    try {
+                        node.isVisibleToUser
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Failed reading node.isVisibleToUser")
+                        false
+                    }
+                },
+                boundsReader = { node ->
+                    try {
+                        node.getBoundsInScreen(bounds)
+                        bounds
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Failed reading node.getBoundsInScreen")
+                        null
+                    }
+                },
+                screenWidth = screenWidth,
+                screenHeight = screenHeight,
+                shouldAbort = shouldAbort
+            )
+        } finally {
+            AccessibilityTreeWalker.safeRecycle(root)
+        }
+    }
+
+    /**
+     * Traverses children in reverse order (topmost overlay screens first in Android ViewGroup /
+     * Jetpack Compose stacks) up to [MAX_TRAVERSAL_DEPTH] and [MAX_TRAVERSAL_NODES].
+     */
+    internal fun <N> findQualifyingWebViewInTree(
+        root: N,
+        isSensitive: (N) -> Boolean,
+        childCountOf: (N) -> Int,
+        childAt: (N, Int) -> N?,
+        recycle: (N) -> Unit,
+        classNameOf: (N) -> String?,
+        viewIdOf: (N) -> String?,
+        isVisibleOf: (N) -> Boolean,
+        boundsReader: (N) -> Rect?,
+        screenWidth: Int,
+        screenHeight: Int,
+        shouldAbort: () -> Boolean = { false }
+    ): Boolean {
+        if (screenWidth <= 0 || screenHeight <= 0 || shouldAbort()) return false
+        var visitedCount = 0
+
+        fun visit(node: N, depth: Int): Boolean {
+            if (visitedCount >= MAX_TRAVERSAL_NODES || shouldAbort()) return false
+            if (isSensitive(node)) return false
+
+            visitedCount++
+            val bounds = boundsReader(node)
+            if (bounds != null && isQualifyingWebViewNode(
+                    className = classNameOf(node),
+                    viewId = viewIdOf(node),
+                    isVisibleToUser = isVisibleOf(node),
                     bounds = bounds,
                     screenWidth = screenWidth,
                     screenHeight = screenHeight
                 )
+            ) {
+                return true
             }
-        } finally {
-            AccessibilityTreeWalker.safeRecycle(root)
+
+            if (depth >= MAX_TRAVERSAL_DEPTH || visitedCount >= MAX_TRAVERSAL_NODES || shouldAbort()) {
+                return false
+            }
+
+            val count = childCountOf(node)
+            for (i in (count - 1) downTo 0) {
+                if (visitedCount >= MAX_TRAVERSAL_NODES || shouldAbort()) break
+                val child = childAt(node, i) ?: continue
+                try {
+                    if (visit(child, depth + 1)) {
+                        return true
+                    }
+                } finally {
+                    recycle(child)
+                }
+            }
+            return false
         }
+
+        return visit(root, 0)
     }
 
     internal fun isQualifyingWebViewNode(

@@ -11,6 +11,7 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementRea
 import com.drmohammed.antiporn.accessibility.core.HisnAccessibilityModule
 import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
 import com.drmohammed.antiporn.accessibility.util.AccessibilityThrottle
+import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
 import kotlinx.coroutines.CoroutineDispatcher
@@ -49,9 +50,7 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
     private val inAppBrowserActivityChecker: (String?) -> Boolean = { className ->
         HiddenBrowserDetector.isExplicitInAppBrowserActivity(className)
     },
-    private val webViewPresenceChecker: (AccessibilityService, Int, Int) -> Boolean = { service, w, h ->
-        HiddenBrowserDetector.isLargeVisibleWebViewPresent(service, w, h)
-    },
+    private val webViewPresenceChecker: (AccessibilityService, Int, Int) -> Boolean = DEFAULT_WEBVIEW_PRESENCE_CHECKER,
     private val screenSizeProvider: (AccessibilityService) -> Pair<Int, Int> = { service ->
         val dm = service.resources.displayMetrics
         dm.widthPixels to dm.heightPixels
@@ -96,10 +95,15 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
     @Volatile private var activeCustomTabHostPackage: String? = null
     private val retryLock = Any()
     @Volatile private var retryJob: Job? = null
+    @Volatile private var backgroundDelayedScheduler: ((Long, Runnable) -> Boolean)? = null
 
     private val moduleScope = CoroutineScope(SupervisorJob() + retryDispatcher)
     private val contentThrottle = AccessibilityThrottle(clockMs)
     private val triggerThrottle = AccessibilityThrottle(clockMs)
+
+    fun setBackgroundDelayedScheduler(scheduler: ((Long, Runnable) -> Boolean)?) {
+        backgroundDelayedScheduler = scheduler
+    }
 
     override fun isRequired(policy: DevicePolicyBundle, sdkInt: Int): Boolean =
         policy.hiddenBrowserShieldConfig.isEffectivelyActive()
@@ -150,13 +154,22 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
         triggerThrottle.clear()
     }
 
-    override fun onForegroundChanged(
+    fun cancelPendingAndUpdateForeground(packageName: String) {
+        currentForegroundPackage = packageName
+        cancelPendingRetry()
+    }
+
+    /**
+     * Executes only O(1) foreground checks (no WebView tree walk) on the main thread.
+     * Returns `(dispatchResult, needsBackgroundWebViewScan)`.
+     */
+    fun onForegroundFastPath(
         service: AccessibilityService,
         packageName: String,
         className: String?,
         event: AccessibilityEvent?,
         alreadyBlockedByHigherPriority: Boolean
-    ): ModuleDispatchResult {
+    ): Pair<ModuleDispatchResult, Boolean> {
         currentForegroundPackage = packageName
         cancelPendingRetry()
 
@@ -169,51 +182,124 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
             if (packageName !in TRANSIENT_SYSTEM_PACKAGES) {
                 lastNonBrowserPackage = packageName
             }
-
-            if (alreadyBlockedByHigherPriority || !config.isWebViewTargeted(packageName)) {
-                return ModuleDispatchResult.IGNORED
-            }
-            if (adActivityChecker(className)) {
-                return ModuleDispatchResult.IGNORED
+            if (alreadyBlockedByHigherPriority ||
+                BankingAppRegistry.isAllowed(packageName) ||
+                !config.isWebViewTargeted(packageName) ||
+                adActivityChecker(className)
+            ) {
+                return ModuleDispatchResult.IGNORED to false
             }
             if (inAppBrowserActivityChecker(className)) {
-                return if (tryTriggerReaction(
-                        service = service,
-                        hostPackage = packageName,
-                        kind = HiddenBrowserKind.IN_APP_ACTIVITY,
-                        config = config,
-                        policy = policy,
-                        isStillVisibleCheck = { currentForegroundPackage == packageName }
-                    )
-                ) {
-                    ModuleDispatchResult.ACTION_TAKEN
-                } else {
-                    ModuleDispatchResult.OBSERVED
-                }
+                val triggered = tryTriggerReaction(
+                    service = service,
+                    hostPackage = packageName,
+                    kind = HiddenBrowserKind.IN_APP_ACTIVITY,
+                    config = config,
+                    policy = policy,
+                    isStillVisibleCheck = { currentForegroundPackage == packageName }
+                )
+                return (if (triggered) ModuleDispatchResult.ACTION_TAKEN else ModuleDispatchResult.OBSERVED) to false
             }
-
-            if (isWebViewVisible(service)) {
-                if (tryTriggerReaction(
-                        service = service,
-                        hostPackage = packageName,
-                        kind = HiddenBrowserKind.WEBVIEW,
-                        config = config,
-                        policy = policy,
-                        isStillVisibleCheck = {
-                            currentForegroundPackage == packageName && isWebViewVisible(service)
-                        }
-                    )
-                ) {
-                    return ModuleDispatchResult.ACTION_TAKEN
-                }
-                return ModuleDispatchResult.OBSERVED
-            }
-
-            scheduleDelayedWebViewRetry(service, packageName)
-            return ModuleDispatchResult.OBSERVED
+            return ModuleDispatchResult.OBSERVED to true
         }
 
-        // Foreground is a browser package: check if it is a Custom Tab launched from a targeted host.
+        val customTabResult = handleBrowserCustomTabForeground(
+            service = service,
+            ctx = ctx,
+            packageName = packageName,
+            className = className,
+            event = event,
+            config = config,
+            policy = policy,
+            alreadyBlockedByHigherPriority = alreadyBlockedByHigherPriority
+        )
+        return customTabResult to false
+    }
+
+    fun evaluateWebViewFromBackground(
+        service: AccessibilityService,
+        packageName: String,
+        scheduleRetryIfAbsent: Boolean,
+        requireForegroundMatch: Boolean = true,
+        isStillValid: () -> Boolean
+    ): ModuleDispatchResult {
+        val checkValid = {
+            isStillValid() &&
+                (!requireForegroundMatch || currentForegroundPackage == packageName) &&
+                !BankingAppRegistry.isAllowed(packageName)
+        }
+        if (!checkValid()) {
+            return ModuleDispatchResult.IGNORED
+        }
+        val currentState = state
+        val config = currentState.config
+        if (!config.isWebViewTargeted(packageName)) {
+            return ModuleDispatchResult.IGNORED
+        }
+        if (triggerThrottle.isInCooldown("trigger:$packageName", POST_TRIGGER_COOLDOWN_MS)) {
+            return ModuleDispatchResult.IGNORED
+        }
+        if (isWebViewVisible(service, shouldAbort = { !checkValid() })) {
+            if (!checkValid()) {
+                return ModuleDispatchResult.IGNORED
+            }
+            return if (tryTriggerReaction(
+                    service = service,
+                    hostPackage = packageName,
+                    kind = HiddenBrowserKind.WEBVIEW,
+                    config = config,
+                    policy = currentState.policy,
+                    isStillVisibleCheck = {
+                        checkValid() && isWebViewVisible(service, shouldAbort = { !checkValid() })
+                    }
+                )
+            ) {
+                ModuleDispatchResult.ACTION_TAKEN
+            } else {
+                ModuleDispatchResult.OBSERVED
+            }
+        }
+        if (scheduleRetryIfAbsent && checkValid()) {
+            scheduleDelayedWebViewRetry(service, packageName, isStillValid, requireForegroundMatch)
+        }
+        return ModuleDispatchResult.OBSERVED
+    }
+
+    override fun onForegroundChanged(
+        service: AccessibilityService,
+        packageName: String,
+        className: String?,
+        event: AccessibilityEvent?,
+        alreadyBlockedByHigherPriority: Boolean
+    ): ModuleDispatchResult {
+        val (fastResult, needsWebViewScan) = onForegroundFastPath(
+            service = service,
+            packageName = packageName,
+            className = className,
+            event = event,
+            alreadyBlockedByHigherPriority = alreadyBlockedByHigherPriority
+        )
+        if (!needsWebViewScan) {
+            return fastResult
+        }
+        return evaluateWebViewFromBackground(
+            service = service,
+            packageName = packageName,
+            scheduleRetryIfAbsent = true,
+            isStillValid = { currentForegroundPackage == packageName }
+        )
+    }
+
+    private fun handleBrowserCustomTabForeground(
+        service: AccessibilityService,
+        ctx: Context?,
+        packageName: String,
+        className: String?,
+        event: AccessibilityEvent?,
+        config: HiddenBrowserShieldConfig,
+        policy: DevicePolicyBundle,
+        alreadyBlockedByHigherPriority: Boolean
+    ): ModuleDispatchResult {
         if (alreadyBlockedByHigherPriority || !config.isEffectivelyActive()) {
             activeCustomTabWindowId = -1
             activeCustomTabHostPackage = null
@@ -261,7 +347,7 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
         val currentState = state
         val config = currentState.config
         val pkg = eventPackageNameProvider(event)
-        if (pkg.isNullOrBlank() || !config.isWebViewTargeted(pkg)) {
+        if (pkg.isNullOrBlank() || BankingAppRegistry.isAllowed(pkg) || !config.isWebViewTargeted(pkg)) {
             return ModuleDispatchResult.IGNORED
         }
         if (!contentThrottle.shouldAllow("content:$pkg", THROTTLE_INTERVAL_MS)) {
@@ -312,27 +398,45 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
         return null
     }
 
-    private fun isWebViewVisible(service: AccessibilityService): Boolean {
+    private fun isWebViewVisible(
+        service: AccessibilityService,
+        shouldAbort: () -> Boolean = { false }
+    ): Boolean {
+        if (shouldAbort()) return false
         val (width, height) = try {
             screenSizeProvider(service)
         } catch (e: Exception) {
             Timber.tag(TAG).d(e, "Failed resolving screen dimensions")
             return false
         }
-        return webViewPresenceChecker(service, width, height)
+        if (shouldAbort()) return false
+        return if (webViewPresenceChecker === DEFAULT_WEBVIEW_PRESENCE_CHECKER) {
+            HiddenBrowserDetector.isLargeVisibleWebViewPresent(service, width, height, shouldAbort)
+        } else {
+            webViewPresenceChecker(service, width, height)
+        }
     }
 
-    private fun scheduleDelayedWebViewRetry(service: AccessibilityService, packageName: String) {
-        synchronized(retryLock) {
-            retryJob?.cancel()
-            retryJob = moduleScope.launch {
-                delay(FOREGROUND_RETRY_DELAY_MS)
-                if (currentForegroundPackage != packageName) return@launch
+    private fun scheduleDelayedWebViewRetry(
+        service: AccessibilityService,
+        packageName: String,
+        isStillValid: () -> Boolean = { true },
+        requireForegroundMatch: Boolean = true
+    ) {
+        val runRetry = {
+            val checkValid = {
+                isStillValid() &&
+                    (!requireForegroundMatch || currentForegroundPackage == packageName) &&
+                    !BankingAppRegistry.isAllowed(packageName)
+            }
+            if (checkValid()) {
                 val currentState = state
                 val config = currentState.config
-                if (!config.isWebViewTargeted(packageName)) return@launch
-                if (triggerThrottle.isInCooldown("trigger:$packageName", POST_TRIGGER_COOLDOWN_MS)) return@launch
-                if (isWebViewVisible(service)) {
+                if (config.isWebViewTargeted(packageName) &&
+                    !triggerThrottle.isInCooldown("trigger:$packageName", POST_TRIGGER_COOLDOWN_MS) &&
+                    isWebViewVisible(service, shouldAbort = { !checkValid() }) &&
+                    checkValid()
+                ) {
                     tryTriggerReaction(
                         service = service,
                         hostPackage = packageName,
@@ -340,10 +444,21 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
                         config = config,
                         policy = currentState.policy,
                         isStillVisibleCheck = {
-                            currentForegroundPackage == packageName && isWebViewVisible(service)
+                            checkValid() && isWebViewVisible(service, shouldAbort = { !checkValid() })
                         }
                     )
                 }
+            }
+        }
+        val bgScheduler = backgroundDelayedScheduler
+        if (bgScheduler != null && bgScheduler.invoke(FOREGROUND_RETRY_DELAY_MS, Runnable { runRetry() })) {
+            return
+        }
+        synchronized(retryLock) {
+            retryJob?.cancel()
+            retryJob = moduleScope.launch {
+                delay(FOREGROUND_RETRY_DELAY_MS)
+                runRetry()
             }
         }
     }
@@ -363,7 +478,9 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
         policy: DevicePolicyBundle,
         isStillVisibleCheck: () -> Boolean
     ): Boolean {
-        if (!triggerThrottle.shouldAllow("trigger:$hostPackage", POST_TRIGGER_COOLDOWN_MS)) {
+        if (BankingAppRegistry.isAllowed(hostPackage) ||
+            !triggerThrottle.shouldAllow("trigger:$hostPackage", POST_TRIGGER_COOLDOWN_MS)
+        ) {
             return false
         }
         Timber.tag(TAG).i(
@@ -398,6 +515,9 @@ class HiddenBrowserShieldAccessibilityModule internal constructor(
                 instance ?: HiddenBrowserShieldAccessibilityModule().also { instance = it }
             }
 
+        private val DEFAULT_WEBVIEW_PRESENCE_CHECKER: (AccessibilityService, Int, Int) -> Boolean = { service, w, h ->
+            HiddenBrowserDetector.isLargeVisibleWebViewPresent(service, w, h)
+        }
         private val clockFallbackLogged = AtomicBoolean(false)
 
         private fun defaultElapsedRealtime(): Long = try {

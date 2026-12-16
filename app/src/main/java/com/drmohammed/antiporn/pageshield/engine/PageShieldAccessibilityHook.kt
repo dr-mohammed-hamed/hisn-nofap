@@ -170,6 +170,37 @@ class PageShieldAccessibilityHook internal constructor(
         return evaluatePackageEvents(service, event, packageName)
     }
 
+    /**
+     * Evaluates settled coalesced `TYPE_WINDOW_CONTENT_CHANGED` events on the background
+     * dispatcher so pages finishing render inside the coalesce window are never starved.
+     */
+    fun evaluateSettledContent(
+        service: AccessibilityService,
+        packageName: String,
+        isStillValid: () -> Boolean = { true }
+    ): ModuleDispatchResult {
+        if (!isStillValid() || packageName.isBlank()) return ModuleDispatchResult.IGNORED
+        val config = cachedConfig
+        if (!config.hasActiveRulesForPackage(packageName)) return ModuleDispatchResult.IGNORED
+        val policy = config.policyForPackage(packageName) ?: return ModuleDispatchResult.IGNORED
+
+        val now = clockMs()
+        val lastTrigger = lastTriggerTime[packageName]
+        if (lastTrigger != null && now - lastTrigger < POST_TRIGGER_COOLDOWN_MS) {
+            return ModuleDispatchResult.OBSERVED
+        }
+        if (!eventThrottle.shouldAllow(THROTTLE_KEY, THROTTLE_INTERVAL_MS)) {
+            return ModuleDispatchResult.OBSERVED
+        }
+        val (width, height) = displaySizeProvider(service) ?: return ModuleDispatchResult.IGNORED
+        if (!isStillValid()) return ModuleDispatchResult.IGNORED
+        if (checkAndExecuteMatch(service, null, packageName, policy, width, height)) {
+            pendingRetryJobs.remove(packageName)?.cancel()
+            return ModuleDispatchResult.ACTION_TAKEN
+        }
+        return ModuleDispatchResult.OBSERVED
+    }
+
     private fun evaluatePackageEvents(
         service: AccessibilityService,
         event: AccessibilityEvent?,

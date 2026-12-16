@@ -1,8 +1,10 @@
 package com.drmohammed.antiporn.curfew
 
 import android.app.admin.DevicePolicyManager
+import android.content.ContextWrapper
 import android.os.Build
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
+import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1182,6 +1184,144 @@ class PrivateDnsFastPathTest {
             StandaloneDotEnforcer.shouldSkipDpmForExhaustedNetwork(
                 suppressResilienceNotify = true,
                 isExhaustedOnNetwork = true
+            )
+        )
+    }
+
+    @Test
+    fun testStandaloneDotEnforcer_offlineShortCircuit_skipsDpmAndPreArmsSettingsGlobal() {
+        val fakeContext = ContextWrapper(null)
+        var onlineDpmCalls = 0
+        val writtenGlobals = linkedMapOf<String, String>()
+        var pendingDpmState: Boolean? = null
+
+        val offlineSetter = StandaloneDotEnforcer.resolveDpmSetterForStandaloneDot(
+            context = fakeContext,
+            isOffline = true,
+            onlineDpmSetter = {
+                onlineDpmCalls++
+                true to DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR
+            }
+        )
+
+        val (resCode, usedFallback) = StandaloneDotEnforcer.applyStandaloneDotInternal(
+            targetHost = expectedHost,
+            currentDpmMode = DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC,
+            currentDpmHost = null,
+            globalMode = "opportunistic",
+            globalHost = "",
+            isDeviceOwner = true,
+            markInternalMutation = {},
+            writeGlobal = { key, value ->
+                writtenGlobals[key] = value
+                true
+            },
+            setDpmPrivateDns = offlineSetter,
+            isDeviceOffline = true,
+            markPendingDpmSync = { pending -> pendingDpmState = pending }
+        )
+
+        assertEquals(0, onlineDpmCalls)
+        assertEquals(CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_ERROR_HOST_NOT_SERVING, resCode)
+        assertTrue("Offline short-circuit must pre-arm via Settings.Global", usedFallback)
+        assertEquals("hostname", writtenGlobals["private_dns_mode"])
+        assertEquals(expectedHost, writtenGlobals["private_dns_specifier"])
+        assertEquals(true, pendingDpmState)
+
+        val onlineSetter = StandaloneDotEnforcer.resolveDpmSetterForStandaloneDot(
+            context = fakeContext,
+            isOffline = false,
+            onlineDpmSetter = {
+                onlineDpmCalls++
+                true to DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR
+            }
+        )
+        val (onlineOk, onlineCode) = onlineSetter(expectedHost)
+        assertEquals(1, onlineDpmCalls)
+        assertTrue(onlineOk)
+        assertEquals(DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR, onlineCode)
+    }
+
+    @Test
+    fun testStandaloneDotEnforcer_twoStepSwitchAllowedBetweenKnownFamilyPresetsAndStageA() {
+        val hostNotServing = CurfewVpnDnsBridge.COMPAT_PRIVATE_DNS_SET_ERROR_HOST_NOT_SERVING
+
+        assertTrue(
+            "2-step switch must be allowed from Cloudflare Family to AdGuard Family",
+            StandaloneDotEnforcer.shouldAttemptTwoStepHostSwitch(
+                dnsSetResult = hostNotServing,
+                isOffline = false,
+                isEvaluationInProgress = false,
+                activeResilienceMode = DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT,
+                currentHost = "family.cloudflare-dns.com",
+                targetHost = "family.adguard-dns.com",
+                isDeviceOwner = true,
+                isTeardownInProgress = false
+            )
+        )
+        assertTrue(
+            "2-step switch must be allowed during Stage A alternate DoT evaluation",
+            StandaloneDotEnforcer.shouldAttemptTwoStepHostSwitch(
+                dnsSetResult = hostNotServing,
+                isOffline = false,
+                isEvaluationInProgress = true,
+                activeResilienceMode = DnsResilienceManager.DnsResilienceMode.FALLBACK_STRICT_DOT,
+                currentHost = "family.cloudflare-dns.com",
+                targetHost = "family.adguard-dns.com",
+                isDeviceOwner = true,
+                isTeardownInProgress = false
+            )
+        )
+        assertTrue(
+            "2-step switch must be allowed back to primary or custom NextDNS host",
+            StandaloneDotEnforcer.shouldAttemptTwoStepHostSwitch(
+                dnsSetResult = hostNotServing,
+                isOffline = false,
+                isEvaluationInProgress = true,
+                activeResilienceMode = DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT,
+                currentHost = "family.adguard-dns.com",
+                targetHost = "abc123.dns.nextdns.io",
+                isDeviceOwner = true,
+                isTeardownInProgress = false
+            )
+        )
+        assertFalse(
+            "2-step switch must NOT run while Level 3 local VPN DoH fallback is active during evaluation",
+            StandaloneDotEnforcer.shouldAttemptTwoStepHostSwitch(
+                dnsSetResult = hostNotServing,
+                isOffline = false,
+                isEvaluationInProgress = true,
+                activeResilienceMode = DnsResilienceManager.DnsResilienceMode.FALLBACK_LOCAL_VPN_DOH,
+                currentHost = "family.cloudflare-dns.com",
+                targetHost = "family.adguard-dns.com",
+                isDeviceOwner = true,
+                isTeardownInProgress = false
+            )
+        )
+        assertFalse(
+            "2-step switch must NOT run when offline or targeting the same host",
+            StandaloneDotEnforcer.shouldAttemptTwoStepHostSwitch(
+                dnsSetResult = hostNotServing,
+                isOffline = true,
+                isEvaluationInProgress = false,
+                activeResilienceMode = DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT,
+                currentHost = "family.cloudflare-dns.com",
+                targetHost = "family.adguard-dns.com",
+                isDeviceOwner = true,
+                isTeardownInProgress = false
+            )
+        )
+        assertFalse(
+            "2-step switch must NOT run when currentHost matches targetHost ignoring case",
+            StandaloneDotEnforcer.shouldAttemptTwoStepHostSwitch(
+                dnsSetResult = hostNotServing,
+                isOffline = false,
+                isEvaluationInProgress = false,
+                activeResilienceMode = DnsResilienceManager.DnsResilienceMode.PRIMARY_STRICT_DOT,
+                currentHost = "FAMILY.CLOUDFLARE-DNS.COM",
+                targetHost = "family.cloudflare-dns.com",
+                isDeviceOwner = true,
+                isTeardownInProgress = false
             )
         )
     }

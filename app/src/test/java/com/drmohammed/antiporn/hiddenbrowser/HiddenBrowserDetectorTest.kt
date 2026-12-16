@@ -127,4 +127,49 @@ class HiddenBrowserDetectorTest {
             )
         )
     }
+
+    @Test
+    fun findQualifyingWebViewInTree_detectsDeepComposeOverlayAfterBuriedFeedSiblings() {
+        data class FakeNode(
+            val className: String,
+            val viewId: String? = null,
+            val isVisible: Boolean = true,
+            val bounds: Rect = rect(0, 0, 1080, 2400),
+            val children: MutableList<FakeNode> = mutableListOf()
+        )
+
+        val buriedFeed = FakeNode("android.widget.FrameLayout").apply {
+            repeat(250) {
+                children.add(FakeNode("android.view.View"))
+            }
+        }
+
+        // Deeply nested (depth 20) Compose ViewFactoryHolder -> RedditWebView as the last overlay sibling
+        val webView = FakeNode(
+            className = "com.reddit.webview.RedditWebView",
+            bounds = rect(0, 276, 1080, 2400)
+        )
+        var deepOverlay = webView
+        repeat(19) {
+            deepOverlay = FakeNode("android.view.View", children = mutableListOf(deepOverlay))
+        }
+
+        val root = FakeNode("android.widget.FrameLayout", children = mutableListOf(buriedFeed, deepOverlay))
+
+        assertTrue(
+            HiddenBrowserDetector.findQualifyingWebViewInTree(
+                root = root,
+                isSensitive = { false },
+                childCountOf = { it.children.size },
+                childAt = { n, idx -> n.children[idx] },
+                recycle = {},
+                classNameOf = { it.className },
+                viewIdOf = { it.viewId },
+                isVisibleOf = { it.isVisible },
+                boundsReader = { it.bounds },
+                screenWidth = 1080,
+                screenHeight = 2400
+            )
+        )
+    }
 }

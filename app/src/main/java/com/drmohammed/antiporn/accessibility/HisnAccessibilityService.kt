@@ -12,9 +12,12 @@ import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+import com.drmohammed.antiporn.accessibility.core.A11yBackgroundEventDispatcher
+import com.drmohammed.antiporn.accessibility.core.A11yEventSnapshot
 import com.drmohammed.antiporn.accessibility.core.AccessibilityCapabilitiesManager
 import com.drmohammed.antiporn.accessibility.core.AccessibilityCoreBootstrap
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
+import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
 import com.drmohammed.antiporn.accessibility.core.StandaloneVisionAiDelegate
 import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
 import com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter
@@ -22,8 +25,12 @@ import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardModule
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
+import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserDetector
+import com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserShieldAccessibilityModule
+import com.drmohammed.antiporn.pageshield.engine.PageShieldAccessibilityHook
 import com.drmohammed.antiporn.telemetry.PerformanceBlackBoxMonitor
 import com.drmohammed.antiporn.wordshield.engine.WordShieldAccessibilityModule
 import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
@@ -52,10 +59,27 @@ class HisnAccessibilityService : AccessibilityService() {
     private lateinit var eventBus: ForegroundAppEventBus
     private lateinit var windowFilter: TransientWindowEventFilter
     private val disconnectNotified = AtomicBoolean(false)
+    private val backgroundDispatcher = A11yBackgroundEventDispatcher(
+        isActiveProvider = { !disconnectNotified.get() && instance === this },
+        currentForegroundProvider = { currentForegroundPackage },
+        isContentPackageVisibleProvider = { pkg ->
+            !BankingAppRegistry.isAllowed(pkg) &&
+                (pkg == currentForegroundPackage || pkg in visibleApplicationPackages)
+        },
+        onInspectForeground = { snapshot, shouldAbort ->
+            dispatchBackgroundForegroundInspection(snapshot, shouldAbort)
+        },
+        onInspectContent = { snapshot, shouldAbort ->
+            dispatchBackgroundContentInspection(snapshot, shouldAbort)
+        }
+    )
 
     @Volatile
     var currentForegroundPackage: String? = null
         private set
+
+    @Volatile
+    private var visibleApplicationPackages: Set<String> = emptySet()
 
     @Volatile
     private var transientSystemUiActive: Boolean = false
@@ -117,6 +141,14 @@ class HisnAccessibilityService : AccessibilityService() {
         }
 
         instance = this
+        val connectEpoch = backgroundDispatcher.bumpEpochAndCancel()
+        val bgScheduler: (Long, Runnable) -> Boolean = { delayMs, runnable ->
+            backgroundDispatcher.scheduleEpochTask(delayMs) { shouldAbort ->
+                if (!shouldAbort()) runnable.run()
+            }
+        }
+        WordShieldAccessibilityModule.getInstance().setBackgroundTaskScheduler(bgScheduler)
+        HiddenBrowserShieldAccessibilityModule.getInstance().setBackgroundDelayedScheduler(bgScheduler)
         OnDemandA11yController.onServiceReconnected(applicationContext)
         eventBus.registerListener(com.drmohammed.antiporn.apptimer.engine.AppTimerSystemActions.foregroundListener)
         AccessibilityModuleRegistry.notifyServiceConnected(this)
@@ -127,6 +159,11 @@ class HisnAccessibilityService : AccessibilityService() {
         AccessibilityCapabilitiesManager.withCapabilityLock {
             if (!initialPkg.isNullOrBlank() && !windowFilter.isTransientOrIgnored(initialPkg, null)) {
                 currentForegroundPackage = initialPkg
+                visibleApplicationPackages = if (BankingAppRegistry.isAllowed(initialPkg)) {
+                    emptySet()
+                } else {
+                    resolveVisibleApplicationPackages(initialPkg)
+                }
             }
             AccessibilityCapabilitiesManager.syncServiceInfo(this) { currentForegroundPackage }
         }
@@ -135,13 +172,18 @@ class HisnAccessibilityService : AccessibilityService() {
 
         val resolvedInitialPkg = currentForegroundPackage
         if (!resolvedInitialPkg.isNullOrBlank()) {
-            AccessibilityModuleRegistry.dispatchForegroundChanged(this, resolvedInitialPkg, null, null)
-            OnDemandA11yController.onForegroundObservedByA11y(applicationContext, resolvedInitialPkg)
-            if (!wakeTriggerPkg.isNullOrBlank() &&
-                policy.wordShieldConfig.isEffectivelyActive() &&
-                WordShieldScopeResolver.isPackageTargeted(applicationContext, policy.wordShieldConfig, wakeTriggerPkg)
-            ) {
-                WordShieldAccessibilityModule.getInstance().schedulePostWakeSafetyScan(this, wakeTriggerPkg)
+            if (BankingAppRegistry.isAllowed(resolvedInitialPkg)) {
+                eventBus.emitFromAccessibility(resolvedInitialPkg, null, emptySet())
+                OnDemandA11yController.onForegroundObservedByA11y(applicationContext, resolvedInitialPkg)
+            } else {
+                dispatchForegroundFastAndScheduleBackground(resolvedInitialPkg, null, null, connectEpoch)
+                OnDemandA11yController.onForegroundObservedByA11y(applicationContext, resolvedInitialPkg)
+                if (!wakeTriggerPkg.isNullOrBlank() &&
+                    policy.wordShieldConfig.isEffectivelyActive() &&
+                    WordShieldScopeResolver.isPackageTargeted(applicationContext, policy.wordShieldConfig, wakeTriggerPkg)
+                ) {
+                    WordShieldAccessibilityModule.getInstance().schedulePostWakeSafetyScan(this, wakeTriggerPkg)
+                }
             }
         }
 
@@ -164,17 +206,40 @@ class HisnAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val evt = event ?: return
-        val eventType = evt.eventType
+        val eventType = try {
+            evt.eventType
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading evt.eventType")
+            return
+        }
         if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
             // تجاهل صريح: استعلام windows/root المتزامن يسبب ثقلاً أثناء حركات الـ Recents
             return
         }
-        if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && evt.isPassword) return
-        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED &&
-            isSensitiveEvent(evt)
-        ) {
+        if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+            handleWindowContentChanged(evt)
             return
+        }
+        val eventIsPassword = try {
+            evt.isPassword
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading evt.isPassword")
+            true
+        }
+        if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && eventIsPassword) return
+        val eventPkg = try {
+            evt.packageName?.toString()
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading evt.packageName")
+            null
+        }
+        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (!eventPkg.isNullOrBlank() && (eventPkg == packageName || BankingAppRegistry.isAllowed(eventPkg))) {
+                return
+            }
+            if (eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED && isSensitiveEvent(evt)) {
+                return
+            }
         }
 
         val startElapsedMs = SystemClock.elapsedRealtime()
@@ -194,12 +259,63 @@ class HisnAccessibilityService : AccessibilityService() {
                 }
             }
         } finally {
-            val elapsedMs = SystemClock.elapsedRealtime() - startElapsedMs
-            val monitor = perfMonitor ?: GlobalContext.getOrNull()
-                ?.getOrNull<PerformanceBlackBoxMonitor>()
-                ?.also { perfMonitor = it }
-            monitor?.recordA11yEventTiming(evt.packageName?.toString(), eventType, elapsedMs)
+            recordA11yEventTiming(evt.packageName?.toString(), eventType, startElapsedMs)
         }
+    }
+
+    private fun handleWindowContentChanged(evt: AccessibilityEvent) {
+        val pkg: String?
+        val className: String?
+        val windowId: Int
+        try {
+            if (evt.isPassword) return
+            pkg = evt.packageName?.toString()
+            if (pkg.isNullOrBlank() || pkg == packageName || BankingAppRegistry.isAllowed(pkg)) {
+                return
+            }
+            className = evt.className?.toString()
+            windowId = evt.windowId
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading AccessibilityEvent fields in handleWindowContentChanged")
+            return
+        }
+        val startElapsedMs = SystemClock.elapsedRealtime()
+        var allowLeadingPageShield = false
+        try {
+            restoreFromTransientSystemUiIfNeeded(evt)
+            val snapshot = A11yEventSnapshot(
+                packageName = pkg,
+                className = className,
+                eventType = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED,
+                windowId = windowId,
+                isPassword = false,
+                epoch = backgroundDispatcher.currentEpoch()
+            )
+            allowLeadingPageShield = backgroundDispatcher.onContentChanged(snapshot)
+            if (allowLeadingPageShield) {
+                val pageShield = PageShieldAccessibilityHook.getInstance()
+                if (pageShield.requiredEventTypes(pkg) != 0) {
+                    pageShield.onEvent(this, evt, alreadyBlockedByHigherPriority = false)
+                }
+            }
+        } finally {
+            val elapsedMs = SystemClock.elapsedRealtime() - startElapsedMs
+            if (allowLeadingPageShield || elapsedMs >= PerformanceBlackBoxMonitor.A11Y_SLOW_EVENT_THRESHOLD_MS) {
+                recordA11yEventTimingElapsed(pkg, AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED, elapsedMs)
+            }
+        }
+    }
+
+    private fun recordA11yEventTiming(packageName: String?, eventType: Int, startElapsedMs: Long) {
+        val elapsedMs = SystemClock.elapsedRealtime() - startElapsedMs
+        recordA11yEventTimingElapsed(packageName, eventType, elapsedMs)
+    }
+
+    private fun recordA11yEventTimingElapsed(packageName: String?, eventType: Int, elapsedMs: Long) {
+        val monitor = perfMonitor ?: GlobalContext.getOrNull()
+            ?.getOrNull<PerformanceBlackBoxMonitor>()
+            ?.also { perfMonitor = it }
+        monitor?.recordA11yEventTiming(packageName, eventType, elapsedMs)
     }
 
     private fun restoreFromTransientSystemUiIfNeeded(evt: AccessibilityEvent) {
@@ -297,25 +413,186 @@ class HisnAccessibilityService : AccessibilityService() {
             return
         }
 
-        // 2. إرسال الحدث إلى الناقل المركزي لتغذية منظومة «وَقْفَة» و«الوقت المتاح» (مع دعم Split-Screen وPiP)
+        // 2. بوابة فورية للتطبيقات البنكية: تصفير المهام المعلقة وإدخال الخدمة الخمول 0ms بدون أي IPC
+        if (BankingAppRegistry.isAllowed(packageName)) {
+            backgroundDispatcher.bumpEpochAndCancel()
+            AccessibilityCapabilitiesManager.withCapabilityLock {
+                transientSystemUiActive = false
+                currentForegroundPackage = packageName
+                visibleApplicationPackages = emptySet()
+            }
+            eventBus.emitFromAccessibility(packageName, className, emptySet())
+            OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName)
+            WordShieldAccessibilityModule.getInstance().onForegroundStateReset(packageName)
+            HiddenBrowserShieldAccessibilityModule.getInstance().cancelPendingAndUpdateForeground(packageName)
+            return
+        }
+
+        // 3. رفع جيل الواجهة قبل التوزيع لإجهاض أي فحص خلفي متقادم فوراً
+        val epoch = backgroundDispatcher.bumpEpochAndCancel()
+
+        // 4. إرسال الحدث إلى الناقل المركزي لتغذية منظومة «وَقْفَة» و«الوقت المتاح» (مع دعم Split-Screen وPiP)
         val visibleAppPackages = resolveVisibleApplicationPackages(packageName)
+        visibleApplicationPackages = visibleAppPackages
         eventBus.emitFromAccessibility(packageName, className, visibleAppPackages)
 
-        // 3. تحديث الحزمة النشطة ومزامنة قدرات الخدمة بشكل ذري
+        // 5. تحديث الحزمة النشطة ومزامنة قدرات الخدمة بشكل ذري
         AccessibilityCapabilitiesManager.withCapabilityLock {
             transientSystemUiActive = false
             currentForegroundPackage = packageName
             AccessibilityCapabilitiesManager.syncServiceInfo(this) { resolveCapabilityPackage() }
         }
 
-        // 4. عدم فحص أحداث حقول كلمات المرور عبر الوحدات المسجلة
+        // 6. عدم فحص أحداث حقول كلمات المرور عبر الوحدات المسجلة
         if (event.isPassword) return
 
-        // 5. توزيع تغير الواجهة على الوحدات المسجلة
-        AccessibilityModuleRegistry.dispatchForegroundChanged(this, packageName, className, event)
+        // 7. توزيع الوحدات السريعة فوراً وترحيل الفحص الشجري الثقيل إلى الخلفية
+        dispatchForegroundFastAndScheduleBackground(packageName, className, event, epoch)
 
-        // 6. تغذية مراقب الخدمة عند الطلب لدخول الخمول أو إلغائه
+        // 8. تغذية مراقب الخدمة عند الطلب لدخول الخمول أو إلغائه
         OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName)
+    }
+
+    private fun dispatchForegroundFastAndScheduleBackground(
+        packageName: String,
+        className: String?,
+        event: AccessibilityEvent?,
+        epoch: Long
+    ) {
+        var actionTaken = false
+        var scheduleWordShieldBg = false
+        var scheduleHiddenBrowserBg = false
+
+        for (module in AccessibilityModuleRegistry.getModules()) {
+            try {
+                when (module) {
+                    is WordShieldAccessibilityModule -> {
+                        module.onForegroundStateReset(packageName)
+                        if (!actionTaken && module.isTargetedForBackgroundScan(this, packageName)) {
+                            scheduleWordShieldBg = true
+                        }
+                    }
+                    is HiddenBrowserShieldAccessibilityModule -> {
+                        val (res, needsBgWebView) = module.onForegroundFastPath(
+                            service = this,
+                            packageName = packageName,
+                            className = className,
+                            event = event,
+                            alreadyBlockedByHigherPriority = actionTaken
+                        )
+                        if (res == ModuleDispatchResult.ACTION_TAKEN) {
+                            actionTaken = true
+                        }
+                        if (!actionTaken && needsBgWebView) {
+                            scheduleHiddenBrowserBg = true
+                        }
+                    }
+                    else -> {
+                        val res = module.onForegroundChanged(
+                            service = this,
+                            packageName = packageName,
+                            className = className,
+                            event = event,
+                            alreadyBlockedByHigherPriority = actionTaken
+                        )
+                        if (res == ModuleDispatchResult.ACTION_TAKEN) {
+                            actionTaken = true
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Timber.tag(TAG).e(e, "Error in fast foreground dispatch for module=%s", module.moduleId)
+            }
+        }
+
+        if (!actionTaken && (scheduleWordShieldBg || scheduleHiddenBrowserBg)) {
+            backgroundDispatcher.enqueueForegroundInspection(
+                A11yEventSnapshot(
+                    packageName = packageName,
+                    className = className,
+                    eventType = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED,
+                    windowId = event?.windowId ?: -1,
+                    isPassword = false,
+                    epoch = epoch,
+                    runWordShield = scheduleWordShieldBg,
+                    runHiddenBrowser = scheduleHiddenBrowserBg
+                )
+            )
+        }
+    }
+
+    private fun dispatchBackgroundForegroundInspection(
+        snapshot: A11yEventSnapshot,
+        shouldAbort: () -> Boolean
+    ) {
+        if (shouldAbort()) return
+        var blocked = false
+        if (snapshot.runWordShield) {
+            val wordShield = WordShieldAccessibilityModule.getInstance()
+            if (wordShield.isTargetedForBackgroundScan(this, snapshot.packageName)) {
+                val res = wordShield.evaluateFromBackground(
+                    service = this,
+                    packageName = snapshot.packageName,
+                    isStillValid = { !shouldAbort() }
+                )
+                if (res == ModuleDispatchResult.ACTION_TAKEN) {
+                    blocked = true
+                }
+            }
+        }
+        if (!blocked && !shouldAbort() && snapshot.runHiddenBrowser &&
+            !HiddenBrowserDetector.isExplicitAdActivity(snapshot.className)
+        ) {
+            HiddenBrowserShieldAccessibilityModule.getInstance().evaluateWebViewFromBackground(
+                service = this,
+                packageName = snapshot.packageName,
+                scheduleRetryIfAbsent = true,
+                isStillValid = { !shouldAbort() }
+            )
+        }
+    }
+
+    private fun dispatchBackgroundContentInspection(
+        snapshot: A11yEventSnapshot,
+        shouldAbort: () -> Boolean
+    ) {
+        if (shouldAbort()) return
+        var blocked = false
+        val pageShield = PageShieldAccessibilityHook.getInstance()
+        if (pageShield.requiredEventTypes(snapshot.packageName) != 0) {
+            val pageRes = pageShield.evaluateSettledContent(
+                service = this,
+                packageName = snapshot.packageName,
+                isStillValid = { !shouldAbort() }
+            )
+            if (pageRes == ModuleDispatchResult.ACTION_TAKEN) {
+                blocked = true
+            }
+        }
+        val wordShield = WordShieldAccessibilityModule.getInstance()
+        if (!blocked && !shouldAbort() && wordShield.requiredEventTypes(snapshot.packageName) != 0) {
+            val res = wordShield.evaluateFromBackground(
+                service = this,
+                packageName = snapshot.packageName,
+                requireForegroundMatch = false,
+                isStillValid = { !shouldAbort() }
+            )
+            if (res == ModuleDispatchResult.ACTION_TAKEN) {
+                blocked = true
+            }
+        }
+        if (!blocked && !shouldAbort()) {
+            val hiddenBrowser = HiddenBrowserShieldAccessibilityModule.getInstance()
+            if (hiddenBrowser.requiredEventTypes(snapshot.packageName) != 0) {
+                hiddenBrowser.evaluateWebViewFromBackground(
+                    service = this,
+                    packageName = snapshot.packageName,
+                    scheduleRetryIfAbsent = false,
+                    requireForegroundMatch = false,
+                    isStillValid = { !shouldAbort() }
+                )
+            }
+        }
     }
 
     private fun shouldRouteSystemUiToRecentsGuard(className: String?): Boolean {
@@ -384,13 +661,17 @@ class HisnAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         Timber.tag(TAG).w("HisnAccessibilityService unbinding from system")
+        backgroundDispatcher.bumpEpochAndCancel()
         transientSystemUiActive = false
+        visibleApplicationPackages = emptySet()
         AccessibilityCapabilitiesManager.invalidateCache(this)
         OnDemandA11yController.cancelPendingStandby()
         // فصل نوافذ التعتيم المرتبطة بهذه النسخة لمنع ثغرة النافذة الميتة
         com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager.notifyServiceDestroyed(this)
         visionAiDelegate.stopStandaloneAiEngine()
         if (instance === this) {
+            WordShieldAccessibilityModule.getInstance().setBackgroundTaskScheduler(null)
+            HiddenBrowserShieldAccessibilityModule.getInstance().setBackgroundDelayedScheduler(null)
             instance = null
         }
         if (::eventBus.isInitialized) {
@@ -407,12 +688,16 @@ class HisnAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        backgroundDispatcher.shutdown()
+        visibleApplicationPackages = emptySet()
         AccessibilityCapabilitiesManager.invalidateCache(this)
         Timber.tag(TAG).i("HisnAccessibilityService destroyed")
         OnDemandA11yController.cancelPendingStandby()
         com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager.notifyServiceDestroyed(this)
         visionAiDelegate.stopStandaloneAiEngine()
         if (instance === this) {
+            WordShieldAccessibilityModule.getInstance().setBackgroundTaskScheduler(null)
+            HiddenBrowserShieldAccessibilityModule.getInstance().setBackgroundDelayedScheduler(null)
             instance = null
         }
         try {

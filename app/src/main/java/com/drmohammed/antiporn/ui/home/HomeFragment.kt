@@ -82,6 +82,7 @@ class HomeFragment : Fragment() {
     private var wasStopped = false
     private var a11yBannerJob: Job? = null
     private var a11yClickJob: Job? = null
+    private var usageAccessJob: Job? = null
     private var batteryExemptionResultJob: Job? = null
     private var lastBannerProtectionState: Any? = null
 
@@ -243,8 +244,9 @@ class HomeFragment : Fragment() {
         homeViewModel.refreshProtectionState(isEnforcing = false, force = forceRefresh)
         homeViewModel.refreshScreenTimeSummary()
         homeViewModel.tickNap()
-        updateSmartBanners()
         val currentState = homeViewModel.uiState.value
+        lastBannerProtectionState = currentState.protectionState
+        updateSmartBanners()
         protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
     }
 
@@ -460,6 +462,7 @@ class HomeFragment : Fragment() {
                             binding.cardA11yRequired.visibility = View.GONE
                         }
                         AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION -> {
+                            if (parentFragmentManager.isStateSaved) return@launch
                             val reasons = policy?.let { AccessibilityPolicyCoordinator.getRequiredReasons(it) } ?: emptySet()
                             val isSupervised = policy?.isSupervised == true
                             val reason = AccessibilityOnboardingBottomSheet.reasonFromSet(
@@ -587,13 +590,23 @@ class HomeFragment : Fragment() {
 
     private fun checkUsageAccess() {
         val ctx = context ?: return
-        val b = _binding ?: return
-        val policy = runCatching { PolicyRepository.getInstance(ctx).getCurrentPolicy() }.getOrNull()
-        val isA11yActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(ctx)
-        val isUsageRequired = policy != null &&
-            AccessibilityPolicyCoordinator.isUsageAccessRequired(policy, isA11yActive)
-        val hasUsage = CurfewForegroundWatcher.hasUsageStatsPermission(ctx)
-        b.btnGrantUsageAccess.visibility = if (isUsageRequired && !hasUsage) View.VISIBLE else View.GONE
+        val appCtx = ctx.applicationContext ?: ctx
+        if (_binding == null) return
+        usageAccessJob?.cancel()
+        usageAccessJob = viewLifecycleOwner.lifecycleScope.launch {
+            val shouldShow = withContext(Dispatchers.IO) {
+                val policy = runCatching {
+                    PolicyRepository.getInstance(appCtx).getCurrentPolicy()
+                }.getOrNull() ?: return@withContext false
+                val isA11yActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(appCtx)
+                val isUsageRequired = AccessibilityPolicyCoordinator.isUsageAccessRequired(policy, isA11yActive)
+                if (!isUsageRequired) return@withContext false
+                !CurfewForegroundWatcher.hasUsageStatsPermission(appCtx)
+            }
+            val b = _binding ?: return@launch
+            if (!isAdded) return@launch
+            b.btnGrantUsageAccess.visibility = if (shouldShow) View.VISIBLE else View.GONE
+        }
     }
 
     private fun showSelectiveProfileResolutionDialog(
@@ -668,6 +681,8 @@ class HomeFragment : Fragment() {
         a11yBannerJob = null
         a11yClickJob?.cancel()
         a11yClickJob = null
+        usageAccessJob?.cancel()
+        usageAccessJob = null
         lastBannerProtectionState = null
         protectionRenderer?.cancel()
         protectionRenderer = null

@@ -50,8 +50,12 @@ object SemanticQueryExtractor {
         val text: String?
     )
 
-    fun extractQueryText(service: AccessibilityService, packageName: String): String? {
-        if (packageName.isBlank()) return null
+    fun extractQueryText(
+        service: AccessibilityService,
+        packageName: String,
+        shouldAbort: () -> Boolean = { false }
+    ): String? {
+        if (packageName.isBlank() || shouldAbort()) return null
 
         val appWindows = try {
             service.windows
@@ -59,9 +63,10 @@ object SemanticQueryExtractor {
             Timber.tag(TAG).d(e, "Failed reading interactive windows")
             null
         }
+        if (shouldAbort()) return null
 
         val windowPairs = appWindows?.mapNotNull { window ->
-            if (window == null) return@mapNotNull null
+            if (window == null || shouldAbort()) return@mapNotNull null
             val windowType = try {
                 window.type
             } catch (e: Exception) {
@@ -99,8 +104,9 @@ object SemanticQueryExtractor {
                     null
                 }
             },
-            rootScanner = { root, out -> scanRoot(root, out) },
-            recycleRoot = { root -> AccessibilityTreeWalker.safeRecycle(root) }
+            rootScanner = { root, out -> scanRoot(root, out, shouldAbort) },
+            recycleRoot = { root -> AccessibilityTreeWalker.safeRecycle(root) },
+            shouldAbort = shouldAbort
         )
     }
 
@@ -110,9 +116,13 @@ object SemanticQueryExtractor {
         fallbackRootProvider: () -> R?,
         rootPackageProvider: (R) -> String?,
         rootScanner: (R, StringBuilder) -> Unit,
-        recycleRoot: (R) -> Unit
+        recycleRoot: (R) -> Unit,
+        shouldAbort: () -> Boolean = { false }
     ): String? {
-        if (packageName.isBlank()) return null
+        if (packageName.isBlank() || shouldAbort()) {
+            windows?.forEach { (_, root) -> recycleRoot(root) }
+            return null
+        }
 
         val sb = StringBuilder()
         var scannedAnyWindow = false
@@ -120,7 +130,8 @@ object SemanticQueryExtractor {
         if (windows != null) {
             for ((windowType, root) in windows) {
                 try {
-                    if (sb.length < MAX_COMBINED_CHARS &&
+                    if (!shouldAbort() &&
+                        sb.length < MAX_COMBINED_CHARS &&
                         windowType == AccessibilityWindowInfo.TYPE_APPLICATION &&
                         rootPackageProvider(root) == packageName
                     ) {
@@ -133,11 +144,11 @@ object SemanticQueryExtractor {
             }
         }
 
-        if (!scannedAnyWindow) {
+        if (!scannedAnyWindow && !shouldAbort()) {
             val root = fallbackRootProvider()
             if (root != null) {
                 try {
-                    if (rootPackageProvider(root) == packageName) {
+                    if (!shouldAbort() && rootPackageProvider(root) == packageName) {
                         rootScanner(root, sb)
                     }
                 } finally {
@@ -146,24 +157,30 @@ object SemanticQueryExtractor {
             }
         }
 
+        if (shouldAbort()) return null
         val combined = sb.toString().trim()
         return if (combined.isBlank()) null else BrowserUrlBarExtractor.normalizeUrlForMatching(combined)
     }
 
-    private fun scanRoot(root: AccessibilityNodeInfo, out: StringBuilder) {
+    private fun scanRoot(
+        root: AccessibilityNodeInfo,
+        out: StringBuilder,
+        shouldAbort: () -> Boolean
+    ) {
         AccessibilityTreeWalker.traverse(
             root = root,
             maxDepth = MAX_SCAN_DEPTH,
             maxNodes = MAX_SCAN_NODES,
             skipSensitiveNodes = true
         ) { node ->
-            if (out.length >= MAX_COMBINED_CHARS) return@traverse true
+            if (shouldAbort() || out.length >= MAX_COMBINED_CHARS) return@traverse true
             val meta = readMetadata(node)
+            if (shouldAbort()) return@traverse true
             val candidate = extractCandidateFromMetadata(meta)
             if (!candidate.isNullOrBlank()) {
                 AccessibilityTreeWalker.appendBounded(out, candidate, MAX_COMBINED_CHARS)
             }
-            out.length >= MAX_COMBINED_CHARS
+            shouldAbort() || out.length >= MAX_COMBINED_CHARS
         }
     }
 

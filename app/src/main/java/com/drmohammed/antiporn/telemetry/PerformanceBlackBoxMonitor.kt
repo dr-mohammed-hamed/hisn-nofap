@@ -199,36 +199,42 @@ class PerformanceBlackBoxMonitor(
     fun recordA11yEventTiming(packageName: String?, eventType: Int, durationMs: Long) {
         val safeDurationMs = durationMs.coerceAtLeast(0L)
         val nowMs = clockElapsedMs()
-        val countInWindow = synchronized(a11yWindowLock) {
-            if (a11yWindowStartMs < 0L || nowMs - a11yWindowStartMs >= A11Y_STORM_WINDOW_MS) {
-                a11yWindowStartMs = nowMs
-                a11yWindowCount = 1
-            } else {
-                a11yWindowCount += 1
-            }
-            a11yWindowCount
-        }
-
-        if (safeDurationMs < A11Y_SLOW_EVENT_THRESHOLD_MS && countInWindow < A11Y_STORM_THRESHOLD_COUNT) {
+        val isSlow = safeDurationMs >= A11Y_SLOW_EVENT_THRESHOLD_MS
+        val stormCooldownReady = isCooldownReady(lastA11yStormEventMs, nowMs, A11Y_EVENT_COOLDOWN_MS)
+        if (!isSlow && !stormCooldownReady) {
             return
         }
 
-        val safePkg = packageName ?: "unknown"
-        val eventHex = "0x${Integer.toHexString(eventType)}"
+        val countInWindow = if (stormCooldownReady) {
+            synchronized(a11yWindowLock) {
+                if (a11yWindowStartMs < 0L || nowMs - a11yWindowStartMs >= A11Y_STORM_WINDOW_MS) {
+                    a11yWindowStartMs = nowMs
+                    a11yWindowCount = 1
+                } else {
+                    a11yWindowCount += 1
+                }
+                a11yWindowCount
+            }
+        } else {
+            0
+        }
 
-        if (safeDurationMs >= A11Y_SLOW_EVENT_THRESHOLD_MS) {
+        if (isSlow) {
             if (tryAcquireCooldown(lastA11ySlowEventMs, nowMs, A11Y_EVENT_COOLDOWN_MS)) {
+                val safePkg = packageName ?: "unknown"
+                val eventHex = "0x${Integer.toHexString(eventType)}"
                 perfSink(
                     "A11Y_SLOW_EVENT",
                     safeDurationMs,
                     "pkg=$safePkg eventType=$eventHex durationMs=$safeDurationMs thermal=${readThermalStatusLabel()}"
                 )
             }
-            return
         }
 
         if (countInWindow >= A11Y_STORM_THRESHOLD_COUNT) {
             if (tryAcquireCooldown(lastA11yStormEventMs, nowMs, A11Y_EVENT_COOLDOWN_MS)) {
+                val safePkg = packageName ?: "unknown"
+                val eventHex = "0x${Integer.toHexString(eventType)}"
                 perfSink(
                     "A11Y_EVENT_STORM",
                     safeDurationMs,

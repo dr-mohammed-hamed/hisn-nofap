@@ -23,6 +23,7 @@ import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityHiddenBrowserShieldSettingsBinding
 import com.drmohammed.antiporn.fortress.model.FortressProfile
+import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserReaction
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
@@ -45,6 +46,9 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
     private var isBindingUi = false
     private var awaitingA11yReturn = false
     private var lastFortressIds: List<String> = emptyList()
+    private var lastRenderedAppRules: Map<String, HiddenBrowserBlockMode>? = null
+    private var lastRenderedDisplayInfo: Map<String, String>? = null
+    private var lastRenderedEditableState: Pair<Boolean, Boolean>? = null
     private val a11yActivationUiHelper = AccessibilityActivationUiHelper()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -101,8 +105,11 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
             return
         }
         viewModel.refreshEngineStatus()
-        val state = viewModel.uiState.value
-        if (awaitingA11yReturn && state.isAccessibilityActive) {
+        consumeAwaitingA11yReturnIfActive(viewModel.uiState.value.isAccessibilityActive)
+    }
+
+    private fun consumeAwaitingA11yReturnIfActive(isAccessibilityActive: Boolean) {
+        if (awaitingA11yReturn && isAccessibilityActive && !isFinishing && !isDestroyed) {
             awaitingA11yReturn = false
             Toast.makeText(this, R.string.a11y_onboarding_enabled_success_toast, Toast.LENGTH_SHORT).show()
             BankingShortcutPromptHelper.maybePrompt(this) {}
@@ -295,6 +302,7 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
     }
 
     private fun renderUi(state: HiddenBrowserShieldUiState) {
+        consumeAwaitingA11yReturnIfActive(state.isAccessibilityActive)
         isBindingUi = true
         try {
             val config = state.config
@@ -314,6 +322,17 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
 
     private fun renderAppsCard(state: HiddenBrowserShieldUiState) {
         val rules = state.config.appRules
+        val editableState = !state.isRemote to !state.isLoading
+        if (rules == lastRenderedAppRules &&
+            state.appDisplayInfo == lastRenderedDisplayInfo &&
+            editableState == lastRenderedEditableState
+        ) {
+            return
+        }
+        lastRenderedAppRules = rules.toMap()
+        lastRenderedDisplayInfo = state.appDisplayInfo
+        lastRenderedEditableState = editableState
+
         binding.tvSelectedAppsCount.text = getString(R.string.hidden_browser_apps_count, rules.size)
         val isEmpty = rules.isEmpty()
         binding.tvEmptyApps.visibility = if (isEmpty) View.VISIBLE else View.GONE
@@ -321,7 +340,7 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
 
         val items = rules.entries.map { (pkg, mode) ->
             SelectedHiddenBrowserAppItem(
-                pkg, state.appDisplayInfo[pkg] ?: pkg, mode, !state.isRemote, !state.isLoading
+                pkg, state.appDisplayInfo[pkg] ?: pkg, mode, editableState.first, editableState.second
             )
         }.sortedBy { it.appName.lowercase(Locale.ROOT) }
         appsAdapter.submitList(items)
