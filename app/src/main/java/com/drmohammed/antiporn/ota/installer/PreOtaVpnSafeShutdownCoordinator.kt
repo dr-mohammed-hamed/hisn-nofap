@@ -25,6 +25,7 @@ object PreOtaVpnSafeShutdownCoordinator {
     private const val TAG = "AntiPorn_PreOtaVpn"
     internal const val NETD_SETTLE_DELAY_MS = 350L
     internal const val DEFAULT_MAX_PENDING_MS = 2 * 60_000L
+    internal const val ACTIVE_INSTALL_PAUSE_MAX_MS = 3 * 60_000L
     internal const val ABANDONED_INSTALL_MAX_PENDING_MS = 10 * 60_000L
 
     private val lock = Any()
@@ -239,6 +240,30 @@ object PreOtaVpnSafeShutdownCoordinator {
             return@synchronized false
         }
         restoreVpnAfterOtaIfNeeded(appContext, "STALE_TIMEOUT")
+    }
+
+    /**
+     * Returns `true` while a pre-OTA VPN pause is actively within its strictly bounded
+     * installation window, preventing policy syncs from re-arming the VPN mid-install.
+     * Triggers restoration if the pause state is stale, expired, or clock-skewed.
+     */
+    fun isPreOtaPauseActive(context: Context): Boolean = synchronized(lock) {
+        val appContext = context.applicationContext ?: context
+        val state = readStateProvider(appContext)
+        if (!state.pendingRestore) {
+            return@synchronized false
+        }
+        val elapsedMs = wallClockMsProvider() - state.pausedAtMs
+        val maxPauseMs = if (hasPendingInstallProvider(appContext)) {
+            ACTIVE_INSTALL_PAUSE_MAX_MS
+        } else {
+            DEFAULT_MAX_PENDING_MS
+        }
+        if (state.pausedAtMs > 0L && elapsedMs in 0L until maxPauseMs) {
+            return@synchronized true
+        }
+        restoreVpnAfterOtaIfNeeded(appContext, "PAUSE_GUARD_EXPIRED")
+        false
     }
 
     private fun ensurePrivateDnsPolicyLocked(context: Context) {

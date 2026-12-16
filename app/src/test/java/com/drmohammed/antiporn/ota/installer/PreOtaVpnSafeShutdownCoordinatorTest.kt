@@ -2,6 +2,8 @@ package com.drmohammed.antiporn.ota.installer
 
 import android.content.Context
 import android.content.ContextWrapper
+import com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService.VpnMode
+import com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -166,5 +168,83 @@ class PreOtaVpnSafeShutdownCoordinatorTest {
         nowWallMs = 1_600_000L
         assertTrue(PreOtaVpnSafeShutdownCoordinator.restoreIfStaleTimeoutElapsed(fakeContext))
         assertFalse(storedState.pendingRestore)
+    }
+
+    @Test
+    fun isPreOtaPauseActive_returnsTrueInsideActiveWindow() {
+        storedState = OtaInstallCompletionTracker.PreOtaVpnState(
+            pendingRestore = true,
+            hadAlwaysOn = false,
+            pausedAtMs = 1_000_000L
+        )
+        PreOtaVpnSafeShutdownCoordinator.restoreVpnAndPolicyProvider = { events.add("restoreVpn") }
+
+        pendingInstall = false
+        nowWallMs = 1_000_000L + PreOtaVpnSafeShutdownCoordinator.DEFAULT_MAX_PENDING_MS - 1L
+        assertTrue(PreOtaVpnSafeShutdownCoordinator.isPreOtaPauseActive(fakeContext))
+        assertTrue(storedState.pendingRestore)
+        assertTrue(events.isEmpty())
+
+        pendingInstall = true
+        nowWallMs = 1_000_000L + PreOtaVpnSafeShutdownCoordinator.ACTIVE_INSTALL_PAUSE_MAX_MS - 1L
+        assertTrue(PreOtaVpnSafeShutdownCoordinator.isPreOtaPauseActive(fakeContext))
+        assertTrue(storedState.pendingRestore)
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun isPreOtaPauseActive_returnsFalseAndRestoresWhenExpiredWithoutPendingInstall() {
+        storedState = OtaInstallCompletionTracker.PreOtaVpnState(
+            pendingRestore = true,
+            hadAlwaysOn = true,
+            pausedAtMs = 1_000_000L
+        )
+        PreOtaVpnSafeShutdownCoordinator.restoreVpnAndPolicyProvider = { events.add("restoreVpn") }
+
+        pendingInstall = false
+        nowWallMs = 1_000_000L + PreOtaVpnSafeShutdownCoordinator.DEFAULT_MAX_PENDING_MS
+
+        assertFalse(PreOtaVpnSafeShutdownCoordinator.isPreOtaPauseActive(fakeContext))
+        assertFalse(storedState.pendingRestore)
+        assertEquals(listOf("restoreVpn"), events)
+        assertEquals("POST_OTA_VPN_RESTORED", recordedNetworkEvents.single().first)
+        assertTrue(recordedNetworkEvents.single().second?.contains("source=PAUSE_GUARD_EXPIRED") == true)
+    }
+
+    @Test
+    fun isPreOtaPauseActive_returnsFalseAndRestoresWhenExpiredWithPendingInstall() {
+        storedState = OtaInstallCompletionTracker.PreOtaVpnState(
+            pendingRestore = true,
+            hadAlwaysOn = false,
+            pausedAtMs = 1_000_000L
+        )
+        PreOtaVpnSafeShutdownCoordinator.restoreVpnAndPolicyProvider = { events.add("restoreVpn") }
+
+        pendingInstall = true
+        nowWallMs = 1_000_000L + PreOtaVpnSafeShutdownCoordinator.ACTIVE_INSTALL_PAUSE_MAX_MS
+
+        assertFalse(PreOtaVpnSafeShutdownCoordinator.isPreOtaPauseActive(fakeContext))
+        assertFalse(storedState.pendingRestore)
+        assertEquals(listOf("restoreVpn"), events)
+        assertEquals("POST_OTA_VPN_RESTORED", recordedNetworkEvents.single().first)
+        assertTrue(recordedNetworkEvents.single().second?.contains("source=PAUSE_GUARD_EXPIRED") == true)
+    }
+
+    @Test
+    fun evaluateRequiredMode_returnsIdleWhilePreOtaPauseIsActive() {
+        storedState = OtaInstallCompletionTracker.PreOtaVpnState(
+            pendingRestore = true,
+            hadAlwaysOn = true,
+            pausedAtMs = 1_000_000L
+        )
+        pendingInstall = true
+        nowWallMs = 1_060_000L
+
+        val mode = CurfewVpnStateCoordinator.evaluateRequiredMode(
+            context = fakeContext,
+            fallbackOnFailure = VpnMode.CURFEW_BLACKHOLE
+        )
+
+        assertEquals(VpnMode.IDLE, mode)
     }
 }

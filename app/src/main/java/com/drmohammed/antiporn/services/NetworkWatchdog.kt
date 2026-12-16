@@ -87,6 +87,16 @@ class NetworkWatchdog {
             return "$iface|$sortedAddresses|$sortedDns"
         }
 
+        internal fun resolvePrimaryState(
+            statesByNetwork: Map<String, NetworkStateSnapshot>,
+            blockedNetworks: Set<String>
+        ): Pair<NetworkStateSnapshot?, Boolean> {
+            val entries = statesByNetwork.entries.toList()
+            val primaryEntry = entries.firstOrNull { it.value.isValidated } ?: entries.firstOrNull()
+            val blocked = primaryEntry != null && primaryEntry.key in blockedNetworks
+            return primaryEntry?.value to blocked
+        }
+
         /**
          * Classifies meaningful capability transitions and suppresses identical snapshots
          * to prevent RSSI/bandwidth callback flapping floods.
@@ -281,24 +291,28 @@ class NetworkWatchdog {
                     override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
                         if (!isRegistered) return
                         val netKey = network.toString()
-                        if (blocked) blockedNetworks.add(netKey) else blockedNetworks.remove(netKey)
+                        val changed = if (blocked) blockedNetworks.add(netKey) else blockedNetworks.remove(netKey)
                         val transport = statesByNetwork[netKey]?.transport ?: run {
                             syncHealthMonitor(appContext)
                             return
                         }
-                        val reason = if (blocked) "net_blocked" else "net_unblocked"
-                        BlackBoxRecorder.recordNetwork(
-                            context = appContext,
-                            action = if (blocked) "NET_BLOCKED" else "NET_UNBLOCKED",
-                            isSuccess = !blocked,
-                            details = "transport=$transport, net=$netKey",
-                            error = if (blocked) "OS blocked network access for app UID" else null
-                        )
+                        if (changed) {
+                            BlackBoxRecorder.recordNetwork(
+                                context = appContext,
+                                action = if (blocked) "NET_BLOCKED" else "NET_UNBLOCKED",
+                                isSuccess = !blocked,
+                                details = "transport=$transport, net=$netKey",
+                                error = if (blocked) "OS blocked network access for app UID" else null
+                            )
+                        }
                         syncHealthMonitor(appContext)
-                        try {
-                            onDetailedNetworkTransition?.invoke(reason, network, transport)
-                        } catch (e: Exception) {
-                            Timber.tag(TAG).w(e, "Failed to relay network restriction change")
+                        if (changed) {
+                            val reason = if (blocked) "net_blocked" else "net_unblocked"
+                            try {
+                                onDetailedNetworkTransition?.invoke(reason, network, transport)
+                            } catch (e: Exception) {
+                                Timber.tag(TAG).w(e, "Failed to relay network restriction change")
+                            }
                         }
                     }
 
@@ -417,14 +431,13 @@ class NetworkWatchdog {
     }
 
     private fun syncHealthMonitor(appContext: Context) {
-        val snapshots = statesByNetwork.values.toList()
-        val primary = snapshots.firstOrNull { it.isValidated } ?: snapshots.firstOrNull()
+        val (primary, isPrimaryBlocked) = resolvePrimaryState(statesByNetwork, blockedNetworks)
         val externalVpn = vpnNetworks.isNotEmpty() && !CurfewBlackholeVpnService.isServiceOrTunnelActive()
         AppNetworkHealthMonitor.onNetworkStateChanged(
             validated = primary?.isValidated == true,
             captive = primary?.isCaptivePortal == true,
             metered = primary?.isMetered == true,
-            blocked = blockedNetworks.isNotEmpty(),
+            blocked = isPrimaryBlocked,
             externalVpn = externalVpn,
             transport = primary?.transport,
             context = appContext

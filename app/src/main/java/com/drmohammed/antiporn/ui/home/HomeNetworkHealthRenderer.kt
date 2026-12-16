@@ -5,6 +5,7 @@ import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.network.AppConnectivityProbe
 import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
 import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor.NetworkHealthIssue
 import com.drmohammed.antiporn.core.network.OemNetworkSettingsRouter
@@ -139,6 +140,7 @@ internal class HomeNetworkHealthRenderer(
                             if (incident != null) {
                                 WifiRecoveryNotice.retry(app, incident)
                             }
+                            AppConnectivityProbe.probeAndUpdateHealth(app)
                             AppNetworkHealthMonitor.evaluate(app)
                         }
                         delay(2_000)

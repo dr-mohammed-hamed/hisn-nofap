@@ -68,6 +68,7 @@ object AppNetworkHealthMonitor {
     private var isBlockedByOs: Boolean = false
     private var hasExternalVpn: Boolean = false
     private var currentTransport: String? = null
+    private var lastNonNullTransport: String? = null
 
     private var hasExplicitPermissionDenial: Boolean = false
     private var hasObservedOutboundFailure: Boolean = false
@@ -119,6 +120,16 @@ object AppNetworkHealthMonitor {
             lastAppContext = appCtx
         }
         synchronized(lock) {
+            if (lastNonNullTransport != null && transport != null && lastNonNullTransport != transport) {
+                hasExplicitPermissionDenial = false
+                hasObservedOutboundFailure = false
+                recentFastRefusalHosts.clear()
+                lastFailureSource = null
+                lastErrno = null
+            }
+            if (transport != null) {
+                lastNonNullTransport = transport
+            }
             isValidated = validated
             isCaptivePortal = captive
             isMetered = metered
@@ -336,6 +347,7 @@ object AppNetworkHealthMonitor {
             isBlockedByOs = false
             hasExternalVpn = false
             currentTransport = null
+            lastNonNullTransport = null
             hasExplicitPermissionDenial = false
             hasObservedOutboundFailure = false
             lastFailureSource = null

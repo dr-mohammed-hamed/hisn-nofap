@@ -70,6 +70,9 @@ class CurfewBootReceiver : BroadcastReceiver() {
                         return@launch
                     }
                     PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(appContext, action)
+                    if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                        AppNetworkHealthMonitor.recordOtaInstallBootMarker(appContext)
+                    }
                     AppNetworkHealthMonitor.evaluate(appContext)
                     if (action == Intent.ACTION_BOOT_COMPLETED) {
                         restoreBankingCloakAfterBoot(appContext)

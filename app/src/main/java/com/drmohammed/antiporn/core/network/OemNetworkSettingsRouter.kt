@@ -22,13 +22,17 @@ object OemNetworkSettingsRouter {
 
     private const val TAG = "AntiPorn_OemSettings"
     private const val ACTION_DATA_SAVER_SETTINGS = "android.settings.DATA_SAVER_SETTINGS"
-    private const val MIUI_FIREWALL_PACKAGE = "com.miui.networkassistant"
+    private const val MIUI_FIREWALL_PACKAGE = "com.miui.securitycenter"
+    private const val LEGACY_MIUI_FIREWALL_PACKAGE = "com.miui.networkassistant"
     private const val MIUI_FIREWALL_ACTIVITY = "com.miui.networkassistant.ui.activity.FirewallActivity"
+    private const val MIUI_NETWORK_ASSISTANT_ACTIVITY = "com.miui.networkassistant.ui.NetworkAssistantActivity"
+    private const val ACTION_MIUI_FIREWALL = "miui.intent.action.NETWORKASSISTANT_FIREWALL"
 
     internal data class ResolvedActivityInfo(
         val packageName: String,
         val className: String,
-        val exported: Boolean
+        val exported: Boolean,
+        val permission: String? = null
     )
 
     internal data class SettingsTarget(
@@ -51,24 +55,7 @@ object OemNetworkSettingsRouter {
 
     @VisibleForTesting
     @Volatile
-    internal var activityResolver: (Context, Intent) -> ResolvedActivityInfo? = { ctx, intent ->
-        try {
-            val resolveInfo = ctx.packageManager?.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            val activityInfo = resolveInfo?.activityInfo
-            if (activityInfo != null) {
-                ResolvedActivityInfo(
-                    packageName = activityInfo.packageName.orEmpty(),
-                    className = activityInfo.name.orEmpty(),
-                    exported = activityInfo.exported
-                )
-            } else {
-                null
-            }
-        } catch (t: Throwable) {
-            Timber.tag(TAG).d(t, "Failed resolving activity for intent=%s", intent.action ?: intent.component)
-            null
-        }
-    }
+    internal var activityResolver: (Context, Intent) -> ResolvedActivityInfo? = ::defaultActivityResolver
 
     @VisibleForTesting
     @Volatile
@@ -107,18 +94,26 @@ object OemNetworkSettingsRouter {
         val pkg = appCtx.packageName
 
         val candidates = mutableListOf<SettingsTarget>()
-        if (sdkIntProvider() >= Build.VERSION_CODES.N) {
-            candidates += SettingsTarget(
-                action = Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS,
-                dataUri = "package:$pkg"
-            )
-        }
-        candidates += SettingsTarget(action = ACTION_DATA_SAVER_SETTINGS)
         if (isXiaomiOrHyperOs()) {
             candidates += SettingsTarget(
                 componentPackage = "com.android.settings",
                 componentClass = "com.android.settings.Settings\$DataSaverSummaryActivity"
             )
+            candidates += SettingsTarget(action = ACTION_DATA_SAVER_SETTINGS)
+            if (sdkIntProvider() >= Build.VERSION_CODES.N) {
+                candidates += SettingsTarget(
+                    action = Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS,
+                    dataUri = "package:$pkg"
+                )
+            }
+        } else {
+            if (sdkIntProvider() >= Build.VERSION_CODES.N) {
+                candidates += SettingsTarget(
+                    action = Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS,
+                    dataUri = "package:$pkg"
+                )
+            }
+            candidates += SettingsTarget(action = ACTION_DATA_SAVER_SETTINGS)
         }
         candidates += buildAppDetailsTarget(pkg)
 
@@ -135,6 +130,15 @@ object OemNetworkSettingsRouter {
                 componentPackage = MIUI_FIREWALL_PACKAGE,
                 componentClass = MIUI_FIREWALL_ACTIVITY
             )
+            candidates += SettingsTarget(
+                componentPackage = MIUI_FIREWALL_PACKAGE,
+                componentClass = MIUI_NETWORK_ASSISTANT_ACTIVITY
+            )
+            candidates += SettingsTarget(
+                componentPackage = LEGACY_MIUI_FIREWALL_PACKAGE,
+                componentClass = MIUI_FIREWALL_ACTIVITY
+            )
+            candidates += SettingsTarget(action = ACTION_MIUI_FIREWALL)
             candidates += SettingsTarget(
                 componentPackage = "com.android.settings",
                 componentClass = "com.android.settings.Settings\$DataSaverSummaryActivity"
@@ -180,11 +184,13 @@ object OemNetworkSettingsRouter {
                 Timber.tag(TAG).d(t, "Failed resolving settings target %s", target.key())
                 null
             } ?: continue
-            if (!resolved.exported) {
+            if (!resolved.exported || !resolved.permission.isNullOrBlank()) {
                 Timber.tag(TAG).d(
-                    "Skipping non-exported settings target %s/%s",
+                    "Skipping inaccessible settings target %s/%s (exported=%s, permission=%s)",
                     resolved.packageName,
-                    resolved.className
+                    resolved.className,
+                    resolved.exported,
+                    resolved.permission
                 )
                 continue
             }
@@ -203,26 +209,30 @@ object OemNetworkSettingsRouter {
         return false
     }
 
-    @VisibleForTesting
-    fun resetForTesting() {
-        activityResolver = { ctx, intent ->
-            try {
-                val resolveInfo = ctx.packageManager?.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
-                val activityInfo = resolveInfo?.activityInfo
-                if (activityInfo != null) {
-                    ResolvedActivityInfo(
-                        packageName = activityInfo.packageName.orEmpty(),
-                        className = activityInfo.name.orEmpty(),
-                        exported = activityInfo.exported
-                    )
-                } else {
-                    null
-                }
-            } catch (t: Throwable) {
-                Timber.tag(TAG).d(t, "Failed resolving activity for intent=%s", intent.action ?: intent.component)
+    private fun defaultActivityResolver(ctx: Context, intent: Intent): ResolvedActivityInfo? {
+        return try {
+            val flags = if (intent.component != null) 0 else PackageManager.MATCH_DEFAULT_ONLY
+            val resolveInfo = ctx.packageManager?.resolveActivity(intent, flags)
+            val activityInfo = resolveInfo?.activityInfo
+            if (activityInfo != null) {
+                ResolvedActivityInfo(
+                    packageName = activityInfo.packageName.orEmpty(),
+                    className = activityInfo.name.orEmpty(),
+                    exported = activityInfo.exported,
+                    permission = activityInfo.permission
+                )
+            } else {
                 null
             }
+        } catch (t: Throwable) {
+            Timber.tag(TAG).d(t, "Failed resolving activity for intent=%s", intent.action ?: intent.component)
+            null
         }
+    }
+
+    @VisibleForTesting
+    fun resetForTesting() {
+        activityResolver = ::defaultActivityResolver
         intentLauncher = { ctx, intent ->
             ctx.startActivity(intent)
         }

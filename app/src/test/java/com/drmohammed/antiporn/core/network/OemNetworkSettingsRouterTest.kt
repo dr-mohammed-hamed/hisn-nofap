@@ -97,4 +97,101 @@ class OemNetworkSettingsRouterTest {
             resolvedTargets
         )
     }
+
+    @Test
+    fun skipsSignaturePermissionGatedExportedTarget() {
+        OemNetworkSettingsRouter.manufacturerProvider = { "Xiaomi" }
+        OemNetworkSettingsRouter.sdkIntProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE }
+
+        val launchedTargets = mutableListOf<String>()
+        OemNetworkSettingsRouter.targetResolver = { _, target ->
+            val cls = target.componentClass.orEmpty()
+            when {
+                cls.contains("FirewallActivity") && target.componentPackage == "com.miui.securitycenter" ->
+                    ResolvedActivityInfo(
+                        packageName = "com.miui.securitycenter",
+                        className = cls,
+                        exported = true,
+                        permission = "miui.permission.USE_INTERNAL_GENERAL_API"
+                    )
+                cls.contains("NetworkAssistantActivity") ->
+                    ResolvedActivityInfo(
+                        packageName = "com.miui.securitycenter",
+                        className = cls,
+                        exported = true,
+                        permission = null
+                    )
+                else -> null
+            }
+        }
+        OemNetworkSettingsRouter.targetLauncher = { _, target ->
+            launchedTargets += "${target.componentPackage}/${target.componentClass}"
+        }
+
+        assertTrue(OemNetworkSettingsRouter.openOemFirewallOrAppSettings(fakeContext))
+        assertEquals(
+            listOf("com.miui.securitycenter/com.miui.networkassistant.ui.NetworkAssistantActivity"),
+            launchedTargets
+        )
+    }
+
+    @Test
+    fun xiaomiDataSaverPrefersSummaryAndDataSaverBeforeBgRestrictions() {
+        OemNetworkSettingsRouter.manufacturerProvider = { "Xiaomi" }
+        OemNetworkSettingsRouter.sdkIntProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE }
+
+        val resolvedOrder = mutableListOf<String>()
+        OemNetworkSettingsRouter.targetResolver = { _, target ->
+            resolvedOrder += target.key()
+            if (target.action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS) {
+                ResolvedActivityInfo("com.android.settings", "AppDetails", exported = true)
+            } else {
+                null
+            }
+        }
+        OemNetworkSettingsRouter.targetLauncher = { _, _ -> }
+
+        assertTrue(OemNetworkSettingsRouter.openDataSaverOrAppSettings(fakeContext))
+        assertEquals(
+            listOf(
+                "com.android.settings.Settings\$DataSaverSummaryActivity",
+                "android.settings.DATA_SAVER_SETTINGS",
+                Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS,
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+            ),
+            resolvedOrder
+        )
+    }
+
+    @Test
+    fun xiaomiFirewallUsesSecurityCenterAndFallbacksBeforeAppDetails() {
+        OemNetworkSettingsRouter.manufacturerProvider = { "Redmi" }
+        OemNetworkSettingsRouter.sdkIntProvider = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE }
+
+        val resolvedOrder = mutableListOf<String>()
+        OemNetworkSettingsRouter.targetResolver = { _, target ->
+            resolvedOrder += "${target.componentPackage.orEmpty()}:${target.key()}"
+            if (target.action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS) {
+                ResolvedActivityInfo("com.android.settings", "AppDetails", exported = true)
+            } else {
+                null
+            }
+        }
+        OemNetworkSettingsRouter.targetLauncher = { _, _ -> }
+
+        assertTrue(OemNetworkSettingsRouter.openOemFirewallOrAppSettings(fakeContext))
+        assertEquals(
+            listOf(
+                "com.miui.securitycenter:com.miui.networkassistant.ui.activity.FirewallActivity",
+                "com.miui.securitycenter:com.miui.networkassistant.ui.NetworkAssistantActivity",
+                "com.miui.networkassistant:com.miui.networkassistant.ui.activity.FirewallActivity",
+                ":miui.intent.action.NETWORKASSISTANT_FIREWALL",
+                "com.android.settings:com.android.settings.Settings\$DataSaverSummaryActivity",
+                ":${Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS}",
+                ":android.settings.DATA_SAVER_SETTINGS",
+                ":${Settings.ACTION_APPLICATION_DETAILS_SETTINGS}"
+            ),
+            resolvedOrder
+        )
+    }
 }

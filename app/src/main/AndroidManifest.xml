@@ -39,6 +39,7 @@
             <action android:name="android.accounts.AccountAuthenticator" />
         </intent>
         <package android:name="com.sec.android.app.samsungapps" />
+        <package android:name="com.miui.securitycenter" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="samsungapps" />

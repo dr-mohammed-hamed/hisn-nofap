@@ -24,6 +24,7 @@ import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
+import com.drmohammed.antiporn.core.network.AppConnectivityProbe
 import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
 import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor.NetworkHealthIssue
 import com.drmohammed.antiporn.core.network.OemNetworkSettingsRouter
@@ -296,6 +297,13 @@ class HomeFragment : Fragment() {
         context?.applicationContext?.let { appCtx ->
             viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                 PreOtaVpnSafeShutdownCoordinator.restoreIfStaleTimeoutElapsed(appCtx)
+                val activeIssue = AppNetworkHealthMonitor.state.value.activeIssue
+                if (activeIssue == NetworkHealthIssue.POST_UPDATE_UID_LOCKOUT ||
+                    activeIssue == NetworkHealthIssue.OEM_FIREWALL_BLOCKED ||
+                    activeIssue == NetworkHealthIssue.EXTERNAL_VPN_CONFLICT
+                ) {
+                    AppConnectivityProbe.probeAndUpdateHealth(appCtx)
+                }
                 AppNetworkHealthMonitor.evaluate(appCtx)
             }
         }

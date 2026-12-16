@@ -434,4 +434,39 @@ class NetworkWatchdogTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun resolvePrimaryState_tracksBlockedStatusOnlyForPrimaryNetwork() {
+        val unvalidatedCell = NetworkStateSnapshot(
+            transport = "CELLULAR",
+            isValidated = false,
+            isCaptivePortal = false
+        )
+        val validatedWifi = NetworkStateSnapshot(
+            transport = "WIFI",
+            isValidated = true,
+            isCaptivePortal = false
+        )
+        val states = linkedMapOf(
+            "net-cell" to unvalidatedCell,
+            "net-wifi" to validatedWifi
+        )
+
+        val (primaryWhenCellBlocked, cellOnlyBlocked) = NetworkWatchdog.resolvePrimaryState(
+            statesByNetwork = states,
+            blockedNetworks = setOf("net-cell")
+        )
+        assertEquals(validatedWifi, primaryWhenCellBlocked)
+        assertFalse(
+            "Blocking a non-primary network must not mark the primary validated network as blocked",
+            cellOnlyBlocked
+        )
+
+        val (primaryWhenWifiBlocked, wifiBlocked) = NetworkWatchdog.resolvePrimaryState(
+            statesByNetwork = states,
+            blockedNetworks = setOf("net-wifi")
+        )
+        assertEquals(validatedWifi, primaryWhenWifiBlocked)
+        assertTrue(wifiBlocked)
+    }
 }

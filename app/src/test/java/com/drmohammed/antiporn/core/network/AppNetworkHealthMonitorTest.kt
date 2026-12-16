@@ -157,4 +157,71 @@ class AppNetworkHealthMonitorTest {
         assertTrue(telemetry.contains("transport=CELLULAR"))
         assertTrue(telemetry.contains("metered=true"))
     }
+
+    @Test
+    fun transportChangeResetsStaleFailureAndFastRefusalEvidence() {
+        AppNetworkHealthMonitor.postUpdateBootStateProvider = {
+            PostUpdateBootState(
+                lastOtaBootCount = 42,
+                lastOtaTimestampMs = wallClock.get() - 60_000L,
+                currentBootCount = 42
+            )
+        }
+        AppNetworkHealthMonitor.onNetworkStateChanged(
+            validated = true,
+            captive = false,
+            metered = false,
+            blocked = false,
+            externalVpn = false,
+            transport = "WIFI",
+            context = fakeContext
+        )
+
+        val wifiFail = AppNetworkHealthMonitor.reportOutboundFailure(
+            context = fakeContext,
+            source = "doh",
+            error = SocketException("EACCES"),
+            elapsedMs = 10L,
+            host = "1.1.1.3"
+        )
+        assertEquals(NetworkHealthIssue.POST_UPDATE_UID_LOCKOUT, wifiFail.activeIssue)
+        assertEquals("doh", wifiFail.lastFailureSource)
+        assertEquals("EACCES", wifiFail.lastErrno)
+
+        // Same-transport update preserves failure state
+        val sameTransport = AppNetworkHealthMonitor.onNetworkStateChanged(
+            validated = true,
+            captive = false,
+            metered = false,
+            blocked = false,
+            externalVpn = false,
+            transport = "WIFI",
+            context = fakeContext
+        )
+        assertEquals(NetworkHealthIssue.POST_UPDATE_UID_LOCKOUT, sameTransport.activeIssue)
+
+        // Switching WIFI -> CELLULAR resets stale failure state and fast refusal hosts
+        val switched = AppNetworkHealthMonitor.onNetworkStateChanged(
+            validated = true,
+            captive = false,
+            metered = true,
+            blocked = false,
+            externalVpn = false,
+            transport = "CELLULAR",
+            context = fakeContext
+        )
+        assertNull(switched.activeIssue)
+        assertNull(switched.lastFailureSource)
+        assertNull(switched.lastErrno)
+
+        // Single fast refusal on CELLULAR must not combine with cleared WIFI host
+        val singleCellRefusal = AppNetworkHealthMonitor.reportOutboundFailure(
+            context = fakeContext,
+            source = "doh",
+            error = ConnectException("refused"),
+            elapsedMs = 10L,
+            host = "8.8.8.8"
+        )
+        assertNull(singleCellRefusal.activeIssue)
+    }
 }

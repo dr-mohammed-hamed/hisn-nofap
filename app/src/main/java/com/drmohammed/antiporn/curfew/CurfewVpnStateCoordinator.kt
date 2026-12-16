@@ -202,6 +202,9 @@ internal object CurfewVpnStateCoordinator {
 
     fun evaluateRequiredMode(context: Context, fallbackOnFailure: VpnMode = currentMode): VpnMode {
         val isDnsFilterRequired = try {
+            if (com.drmohammed.antiporn.ota.installer.PreOtaVpnSafeShutdownCoordinator.isPreOtaPauseActive(context)) {
+                return VpnMode.IDLE
+            }
             if (isBlackoutActive(context)) {
                 return VpnMode.CURFEW_BLACKHOLE
             }
