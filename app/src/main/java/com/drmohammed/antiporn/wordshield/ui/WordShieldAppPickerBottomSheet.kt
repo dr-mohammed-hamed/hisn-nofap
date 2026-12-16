@@ -149,6 +149,12 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
                     loadRemoteApps(appContext, wardId, initialSelected)
                 } else {
                     loadLocalApps(appContext, initialSelected) to null
+                } ?: run {
+                    Timber.tag(TAG).w("Remote inventory unavailable for ward (%s); aborting picker", wardId)
+                    withContext(Dispatchers.Main) {
+                        if (isAdded) dismissAllowingStateLoss()
+                    }
+                    return@launch
                 }
                 list.sortWith(
                     compareByDescending<AppItem> { it.isSelected }
@@ -193,55 +199,51 @@ class WordShieldAppPickerBottomSheet : BottomSheetDialogFragment() {
         appContext: Context,
         wardId: String,
         initialSelected: Set<String>
-    ): Pair<MutableList<AppItem>, Set<String>?> {
+    ): Pair<MutableList<AppItem>, Set<String>?>? {
+        if (wardId.isBlank()) return null
         val list = mutableListOf<AppItem>()
         val seen = mutableSetOf<String>()
-        var loadedBrowsers: Set<String>? = null
-        if (wardId.isNotBlank()) {
-            val firestore = FirebaseFirestore.getInstance()
-            val doc: DocumentSnapshot? = try {
-                firestore.collection("inventories").document(wardId).get().await()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.tag(TAG).w(e, "Network fetch failed for ward inventory (%s), trying cache", wardId)
-                try {
-                    firestore.collection("inventories").document(wardId).get(Source.CACHE).await()
-                } catch (cacheEx: Exception) {
-                    if (cacheEx is CancellationException) throw cacheEx
-                    Timber.tag(TAG).w(cacheEx, "Cache fetch failed for ward inventory (%s)", wardId)
-                    null
-                }
-            }
-            if (doc != null) {
-                val rawApps = (doc.get("apps") as? List<*>) ?: emptyList<Any?>()
-                val parsedApps = rawApps.mapNotNull { raw ->
-                    @Suppress("UNCHECKED_CAST")
-                    (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }
-                }.filter { it.packageName.isNotBlank() }
-
-                val detectedBrowsers = WordShieldScopeResolver.detectBrowsersFromInventory(parsedApps)
-                loadedBrowsers = detectedBrowsers
-
-                val hasScopeConfigArgs = arguments?.containsKey(ARG_TARGET_PACKAGES) == true &&
-                    arguments?.containsKey(ARG_EXCLUDED_PACKAGES) == true
-                val effectiveSelected = currentSavedSelections ?: if (hasScopeConfigArgs) {
-                    val targets = arguments?.getStringArrayList(ARG_TARGET_PACKAGES)?.toSet().orEmpty()
-                    val excluded = arguments?.getStringArrayList(ARG_EXCLUDED_PACKAGES)?.toSet().orEmpty()
-                    val remoteDefaults = WordShieldScopeResolver.getRemoteDefaultSmartPackages(detectedBrowsers)
-                    (remoteDefaults + targets) - excluded
-                } else {
-                    initialSelected + detectedBrowsers
-                }
-
-                parsedApps.forEach { app ->
-                    val pkg = app.packageName
-                    if (seen.add(pkg) && !isExcludedPackage(appContext, pkg, isRemote = true)) {
-                        list.add(AppItem(pkg, app.appName.ifBlank { pkg }, pkg in effectiveSelected))
-                    }
-                }
+        val firestore = FirebaseFirestore.getInstance()
+        val doc: DocumentSnapshot? = try {
+            firestore.collection("inventories").document(wardId).get().await()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Timber.tag(TAG).w(e, "Network fetch failed for ward inventory (%s), trying cache", wardId)
+            try {
+                firestore.collection("inventories").document(wardId).get(Source.CACHE).await()
+            } catch (cacheEx: Exception) {
+                if (cacheEx is CancellationException) throw cacheEx
+                Timber.tag(TAG).w(cacheEx, "Cache fetch failed for ward inventory (%s)", wardId)
+                null
             }
         }
-        return list to loadedBrowsers
+        if (doc == null) return null
+
+        val rawApps = (doc.get("apps") as? List<*>) ?: emptyList<Any?>()
+        val parsedApps = rawApps.mapNotNull { raw ->
+            @Suppress("UNCHECKED_CAST")
+            (raw as? Map<String, Any?>)?.let { InstalledAppDto.fromMap(it) }
+        }.filter { it.packageName.isNotBlank() }
+
+        val detectedBrowsers = WordShieldScopeResolver.detectBrowsersFromInventory(parsedApps)
+        val hasScopeConfigArgs = arguments?.containsKey(ARG_TARGET_PACKAGES) == true &&
+            arguments?.containsKey(ARG_EXCLUDED_PACKAGES) == true
+        val effectiveSelected = currentSavedSelections ?: if (hasScopeConfigArgs) {
+            val targets = arguments?.getStringArrayList(ARG_TARGET_PACKAGES)?.toSet().orEmpty()
+            val excluded = arguments?.getStringArrayList(ARG_EXCLUDED_PACKAGES)?.toSet().orEmpty()
+            val remoteDefaults = WordShieldScopeResolver.getRemoteDefaultSmartPackages(detectedBrowsers)
+            (remoteDefaults + targets) - excluded
+        } else {
+            initialSelected + detectedBrowsers
+        }
+
+        parsedApps.forEach { app ->
+            val pkg = app.packageName
+            if (seen.add(pkg) && !isExcludedPackage(appContext, pkg, isRemote = true)) {
+                list.add(AppItem(pkg, app.appName.ifBlank { pkg }, pkg in effectiveSelected))
+            }
+        }
+        return list to detectedBrowsers
     }
 
     private fun isExcludedPackage(appContext: Context, pkg: String, isRemote: Boolean): Boolean {

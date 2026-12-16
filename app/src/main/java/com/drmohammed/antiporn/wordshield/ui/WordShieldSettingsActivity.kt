@@ -27,6 +27,7 @@ import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityWordShieldSettingsBinding
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
+import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
@@ -231,15 +232,16 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnSelectWordShieldApps.setOnClickListener {
-            if (supportFragmentManager.findFragmentByTag(WordShieldAppPickerBottomSheet.TAG) != null) return@setOnClickListener
             val state = viewModel.uiState.value
-            WordShieldAppPickerBottomSheet.newInstance(
-                isRemote = state.isRemote,
-                wardId = state.wardId.orEmpty(),
-                initialSelectedPackages = viewModel.getEffectiveSelectedPackages(),
-                targetPackages = state.config.targetPackages.toSet(),
-                excludedPackages = state.config.excludedPackages.toSet()
-            ).show(supportFragmentManager, WordShieldAppPickerBottomSheet.TAG)
+            supportFragmentManager.showSafely(WordShieldAppPickerBottomSheet.TAG) {
+                WordShieldAppPickerBottomSheet.newInstance(
+                    isRemote = state.isRemote,
+                    wardId = state.wardId.orEmpty(),
+                    initialSelectedPackages = viewModel.getEffectiveSelectedPackages(),
+                    targetPackages = state.config.targetPackages.toSet(),
+                    excludedPackages = state.config.excludedPackages.toSet()
+                )
+            }
         }
 
         binding.btnSaveWordShieldSettings.setOnClickListener {
@@ -347,7 +349,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
                 )
             }
             is AccessibilityReconcileResult.EnabledSilently -> {
-                val shown = BankingShortcutPromptHelper.maybePrompt(this) {
+                val shown = BankingShortcutPromptHelper.maybePrompt(this, finishHostOnDismiss = true) {
                     if (!isFinishing && !isDestroyed) finish()
                 }
                 if (!shown) finish()

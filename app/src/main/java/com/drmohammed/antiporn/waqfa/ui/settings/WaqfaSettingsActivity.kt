@@ -324,7 +324,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 viewModel.clearPendingPrompts()
             }
             reconcileResult is AccessibilityReconcileResult.EnabledSilently -> {
-                val shown = BankingShortcutPromptHelper.maybePrompt(this) {
+                val shown = BankingShortcutPromptHelper.maybePrompt(this, finishHostOnDismiss = true) {
                     if (!isFinishing && !isDestroyed) finish()
                 }
                 if (!shown) {
@@ -357,6 +357,16 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                                         getString(R.string.waqfa_settings_save_failed_toast),
                                         Toast.LENGTH_SHORT
                                     ).show()
+                                }
+                            }
+                            is WaqfaSettingsEvent.RemoteLoadFailed -> {
+                                if (!isFinishing && !isDestroyed) {
+                                    Toast.makeText(
+                                        this@WaqfaSettingsActivity,
+                                        R.string.toast_guardian_policy_save_failed,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    finish()
                                 }
                             }
                         }

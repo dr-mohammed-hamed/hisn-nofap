@@ -43,6 +43,7 @@ sealed class PageShieldSettingsEvent {
     ) : PageShieldSettingsEvent()
 
     data object SaveFailed : PageShieldSettingsEvent()
+    data object RemoteLoadFailed : PageShieldSettingsEvent()
 }
 
 data class PageShieldSettingsUiState(
@@ -82,13 +83,21 @@ class PageShieldSettingsViewModel(
             return
         }
         isInitialized = true
-        val policy = if (!policyJson.isNullOrBlank()) {
-            try {
-                DevicePolicyBundle.fromJson(policyJson)
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Failed parsing remote policyJson for PageShield; using local")
-                policyRepository.getCurrentPolicy()
+        val parsedJsonPolicy = if (!policyJson.isNullOrBlank()) {
+            DevicePolicyBundle.fromJsonOrNull(policyJson).also {
+                if (it == null) {
+                    Timber.tag(TAG).w("Failed parsing remote policyJson for PageShield")
+                }
             }
+        } else {
+            null
+        }
+
+        val policy = parsedJsonPolicy ?: if (isRemote) {
+            Timber.tag(TAG).e("Missing remote policy for PageShield (wardId=%s); refusing local fallback", wardId)
+            _uiState.update { it.copy(isRemote = true, wardId = wardId) }
+            _events.trySend(PageShieldSettingsEvent.RemoteLoadFailed)
+            return
         } else {
             policyRepository.getCurrentPolicy()
         }

@@ -27,6 +27,7 @@ import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserReaction
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
+import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import kotlinx.coroutines.launch
@@ -178,11 +179,12 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnSelectApps.setOnClickListener {
-            if (supportFragmentManager.findFragmentByTag(HiddenBrowserAppPickerBottomSheet.TAG) != null) return@setOnClickListener
             val state = viewModel.uiState.value
-            HiddenBrowserAppPickerBottomSheet.newInstance(
-                state.isRemote, state.wardId.orEmpty(), state.config.appRules.keys
-            ).show(supportFragmentManager, HiddenBrowserAppPickerBottomSheet.TAG)
+            supportFragmentManager.showSafely(HiddenBrowserAppPickerBottomSheet.TAG) {
+                HiddenBrowserAppPickerBottomSheet.newInstance(
+                    state.isRemote, state.wardId.orEmpty(), state.config.appRules.keys
+                )
+            }
         }
 
         binding.rgHiddenBrowserReaction.setOnCheckedChangeListener { _, checkedId ->
@@ -294,7 +296,7 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                 )
             }
             is AccessibilityReconcileResult.EnabledSilently -> {
-                val shown = BankingShortcutPromptHelper.maybePrompt(this) { if (!isFinishing && !isDestroyed) finish() }
+                val shown = BankingShortcutPromptHelper.maybePrompt(this, finishHostOnDismiss = true) { if (!isFinishing && !isDestroyed) finish() }
                 if (!shown) finish()
             }
             else -> finish()

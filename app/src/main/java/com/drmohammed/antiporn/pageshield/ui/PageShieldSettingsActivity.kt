@@ -234,7 +234,7 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                 )
             }
             is AccessibilityReconcileResult.EnabledSilently -> {
-                val shown = BankingShortcutPromptHelper.maybePrompt(this) {
+                val shown = BankingShortcutPromptHelper.maybePrompt(this, finishHostOnDismiss = true) {
                     if (!isFinishing && !isDestroyed) finish()
                 }
                 if (!shown) {
@@ -267,6 +267,16 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                                         getString(R.string.page_shield_save_failed_toast),
                                         Toast.LENGTH_SHORT
                                     ).show()
+                                }
+                            }
+                            is PageShieldSettingsEvent.RemoteLoadFailed -> {
+                                if (!isFinishing && !isDestroyed) {
+                                    Toast.makeText(
+                                        this@PageShieldSettingsActivity,
+                                        R.string.toast_guardian_policy_save_failed,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    finish()
                                 }
                             }
                         }

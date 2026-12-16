@@ -42,6 +42,7 @@ sealed class WaqfaSettingsEvent {
     ) : WaqfaSettingsEvent()
 
     data object SaveFailed : WaqfaSettingsEvent()
+    data object RemoteLoadFailed : WaqfaSettingsEvent()
 }
 
 enum class WaqfaEngineType {
@@ -91,13 +92,21 @@ class WaqfaSettingsViewModel(
             return
         }
         isInitialized = true
-        val policy = if (!policyJson.isNullOrBlank()) {
-            try {
-                DevicePolicyBundle.fromJson(policyJson)
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Failed parsing remote policyJson for Waqfa, falling back to local policy")
-                policyRepository.getCurrentPolicy()
+        val parsedJsonPolicy = if (!policyJson.isNullOrBlank()) {
+            DevicePolicyBundle.fromJsonOrNull(policyJson).also {
+                if (it == null) {
+                    Timber.tag(TAG).w("Failed parsing remote policyJson for Waqfa")
+                }
             }
+        } else {
+            null
+        }
+
+        val policy = parsedJsonPolicy ?: if (isRemote) {
+            Timber.tag(TAG).e("Missing remote policy for Waqfa (wardId=%s); refusing local fallback", wardId)
+            _uiState.update { it.copy(isRemote = true, wardId = wardId) }
+            _events.trySend(WaqfaSettingsEvent.RemoteLoadFailed)
+            return
         } else {
             policyRepository.getCurrentPolicy()
         }
