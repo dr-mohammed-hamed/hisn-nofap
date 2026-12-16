@@ -1,12 +1,12 @@
 {
-    "versionCode":  65,
-    "versionName":  "1.99.7-beta.5",
+    "versionCode":  66,
+    "versionName":  "1.99.7-beta.6",
     "minSupportedVersion":  1,
-    "apkFileName":  "antiporn-beta-v1.99.7-beta.5-b65.apk",
-    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.5-b65.apk",
-    "fileSizeBytes":  37728174,
-    "sha256ApkHash":  "f8dcd7304b42ac6a3b781022dd9fbf7c46373a6705f3f0d70d37b235a6d48958",
+    "apkFileName":  "antiporn-beta-v1.99.7-beta.6-b66.apk",
+    "downloadUrl":  "https://pub-e568dc85c0ec4f2fb3d1b90e310b4310.r2.dev/antiporn-beta-v1.99.7-beta.6-b66.apk",
+    "fileSizeBytes":  38208108,
+    "sha256ApkHash":  "baf1a23c76a2c9172114bd3df513777f96118104423947ddfc61376cb48fd1a6",
     "sha256CertificateChecksum":  "Cxi7DKn3ddcJXYIuDNXdlKN84EuKu8Bf0L0SkSPCOMk",
-    "releaseNotes":  "إصدار تجريبي 1.99.7-beta.5 (بناء 65): إضافة تأخير تنفسي تدريجي وحماية الجلسات في ميزة الوقفة، وإضافة أدلة بصرية متحركة لإعدادات التقييد وتقسيم الشاشة والبطارية، وتوحيد النصوص الإنجليزية والعربية مع تحسين استقرار الوضع البنكي.",
-    "releaseDate":  "2026-12-15"
+    "releaseNotes":  "إصدار تجريبي 1.99.7-beta.6 (بناء 66): معالجة تجمّد واجهة التطبيق عبر نقل قراءة كاش الوقف للخلفية، وتقليل استهلاك الذاكرة ومكالمات النظام أثناء مزامنة الشركاء والحظر.",
+    "releaseDate":  "2026-12-16"
 }
