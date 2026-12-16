@@ -2,14 +2,12 @@
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    style="@style/Widget.Hisn.Card.Surface"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="12dp"
     app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-    app:cardCornerRadius="16dp"
-    app:cardElevation="0dp"
-    app:strokeColor="?attr/colorOutlineVariant"
-    app:strokeWidth="1dp">
+    app:cardCornerRadius="16dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -43,11 +41,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
-                    android:fontFamily="@font/tajawal"
                     android:maxLines="2"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="15sp"
-                    android:textStyle="bold"
                     tools:text="إنستاباي - InstaPay" />
 
                 <TextView
@@ -57,13 +53,11 @@
                     android:layout_marginTop="4dp"
                     android:background="@drawable/bg_zero_rated_badge"
                     android:backgroundTint="?attr/colorSecondaryContainer"
-                    android:fontFamily="@font/tajawal"
                     android:paddingHorizontal="8dp"
                     android:paddingVertical="2dp"
                     android:text="@string/banking_zero_rated_badge"
+                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
                     android:textColor="?attr/colorOnSecondaryContainer"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
                     android:visibility="gone"
                     tools:visibility="visible" />
             </LinearLayout>
@@ -79,14 +73,12 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSafeLaunch"
-                style="@style/Widget.Material3.Button"
+                style="@style/Widget.Hisn.Button.Primary"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:fontFamily="@font/tajawal"
-                android:minHeight="48dp"
                 android:text="@string/btn_safe_launch"
-                android:textSize="13sp"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                 app:cornerRadius="10dp" />
 
             <com.google.android.material.button.MaterialButton

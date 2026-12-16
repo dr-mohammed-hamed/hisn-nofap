@@ -48,9 +48,8 @@
             android:ellipsize="end"
             android:maxLines="2"
             android:text="@string/title_app_guide"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="17sp"
-            android:textStyle="bold" />
+            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+            android:textColor="?attr/colorOnSurface" />
 
         <TextView
             android:id="@+id/tvSlideCounter"
@@ -64,10 +63,9 @@
             android:minWidth="48dp"
             android:minHeight="48dp"
             android:paddingHorizontal="8dp"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:textDirection="ltr"
-            android:textSize="14sp"
-            android:textStyle="bold"
             tools:text="1 / 15" />
 
         <ImageButton
@@ -93,8 +91,8 @@
         android:paddingHorizontal="14dp"
         android:paddingVertical="6dp"
         android:text="@string/guide_gesture_hint"
+        android:textAppearance="@style/TextAppearance.Hisn.Caption"
         android:textColor="?attr/colorOnSurfaceVariant"
-        android:textSize="12sp"
         app:layout_constrainedWidth="true"
         app:layout_constraintBottom_toTopOf="@id/layoutGuideBottomContainer"
         app:layout_constraintEnd_toEndOf="parent"
@@ -132,23 +130,22 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnPrevSlide"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Hisn.Button.Outlined"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:text="@string/guide_prev_slide"
-                app:cornerRadius="12dp"
                 app:strokeColor="?attr/colorOutlineVariant" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnNextSlide"
+                style="@style/Widget.Hisn.Button.Primary"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
                 android:layout_weight="1"
-                android:text="@string/guide_next_slide"
-                app:cornerRadius="12dp" />
+                android:text="@string/guide_next_slide" />
 
         </LinearLayout>
 

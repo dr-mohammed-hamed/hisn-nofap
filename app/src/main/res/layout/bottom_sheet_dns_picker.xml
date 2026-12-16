@@ -23,9 +23,8 @@
         android:layout_height="wrap_content"
         android:paddingHorizontal="20dp"
         android:text="@string/dns_picker_title"
-        android:textColor="?attr/colorOnSurface"
-        android:textSize="18sp"
-        android:textStyle="bold" />
+        android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+        android:textColor="?attr/colorOnSurface" />
 
     <TextView
         android:id="@+id/tvDnsPickerDesc"
@@ -34,8 +33,8 @@
         android:layout_marginTop="4dp"
         android:paddingHorizontal="20dp"
         android:text="@string/dns_picker_desc"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:textSize="13sp" />
+        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+        android:textColor="?attr/colorOnSurfaceVariant" />
 
     <ScrollView
         android:id="@+id/scrollDnsOptions"
@@ -54,16 +53,13 @@
             <!-- Card 1: Cloudflare Family -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardDnsCloudflare"
+                style="@style/Widget.Hisn.Card.Subtle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="14dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -90,27 +86,24 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/dns_preset_cloudflare_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="@string/web_dns_summary_cloudflare"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/dns_speed_cloudflare"
-                            android:textColor="@color/status_green"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                            android:textColor="@color/status_green" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -118,16 +111,13 @@
             <!-- Card 2: AdGuard Family -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardDnsAdguard"
+                style="@style/Widget.Hisn.Card.Subtle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="14dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -154,27 +144,24 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/dns_preset_adguard_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="@string/web_dns_summary_adguard"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/dns_speed_adguard"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -182,16 +169,13 @@
             <!-- Card 3: Control D -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardDnsControlD"
+                style="@style/Widget.Hisn.Card.Subtle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="14dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -218,27 +202,24 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/dns_preset_controld_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="@string/web_dns_summary_controld"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/dns_speed_controld"
-                            android:textColor="@color/status_orange"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                            android:textColor="@color/status_orange" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -246,16 +227,13 @@
             <!-- Card 4: CleanBrowsing Family -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardDnsCleanBrowsing"
+                style="@style/Widget.Hisn.Card.Subtle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="10dp"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="14dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -282,27 +260,24 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/dns_preset_cleanbrowsing_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="@string/web_dns_summary_cleanbrowsing"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/dns_speed_cleanbrowsing"
-                            android:textColor="@color/status_green"
-                            android:textSize="11sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                            android:textColor="@color/status_green" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -310,15 +285,12 @@
             <!-- Card 5: Custom DoT Host -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardDnsCustom"
+                style="@style/Widget.Hisn.Card.Subtle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:clickable="true"
                 android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="14dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -345,9 +317,8 @@
                             android:layout_marginStart="8dp"
                             android:layout_weight="1"
                             android:text="@string/dns_preset_custom_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
                     </LinearLayout>
 
                     <com.google.android.material.textfield.TextInputLayout
@@ -369,14 +340,13 @@
                             android:id="@+id/etCustomDnsHost"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:hint="@string/guardian_dns_hint"
                             android:imeOptions="actionDone"
                             android:inputType="textUri|textNoSuggestions"
                             android:maxLines="1"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                             android:textColor="?attr/colorOnSurface"
-                            android:textDirection="ltr"
-                            android:textSize="14sp" />
+                            android:textDirection="ltr" />
                     </com.google.android.material.textfield.TextInputLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -407,23 +377,22 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="10dp"
             android:text="@string/dns_picker_validating"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="13sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
     <!-- Confirm Button -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnConfirmDns"
+        style="@style/Widget.Hisn.Button.Primary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="20dp"
         android:layout_marginTop="14dp"
-        android:fontFamily="@font/tajawal"
         android:minHeight="52dp"
         android:text="@string/dns_picker_btn_confirm"
+        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
         android:textColor="?attr/colorOnPrimary"
-        android:textSize="15sp"
-        android:textStyle="bold"
         app:backgroundTint="?attr/colorPrimary"
         app:cornerRadius="14dp" />
 

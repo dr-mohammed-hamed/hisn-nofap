@@ -59,23 +59,20 @@
                     android:id="@+id/tvHeaderTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/tajawal"
                     android:gravity="center"
                     android:text="@string/header_title_unified"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="22sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.DisplayMedium"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <TextView
                     android:id="@+id/tvHeaderAyah"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:fontFamily="@font/tajawal"
                     android:gravity="center"
                     android:text="@string/header_subtitle_slogan"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="13sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
 
             <!-- Notification Bell with Unread Badge -->
@@ -111,9 +108,8 @@
                     android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_notification_badge"
                     android:gravity="center"
+                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
                     android:textColor="?attr/colorOnError"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
                     android:visibility="gone"
                     tools:text="3"
                     tools:visibility="visible" />
@@ -184,9 +180,8 @@
                     android:paddingHorizontal="16dp"
                     android:paddingVertical="7dp"
                     android:text="@string/home_shield_active"
-                    android:textColor="@color/shield_emerald_radiant"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="@color/shield_emerald_radiant" />
 
                 <!-- Subtitle Hint -->
                 <TextView
@@ -195,24 +190,17 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:text="@string/home_shield_tap_hint"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="12sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
 
             <!-- Hero Screen-Time Summary Strip (Tap opens ScreenTimeAnalyticsActivity) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardHomeScreenTime"
-                style="@style/Widget.Hisn.Card"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="@dimen/hisn_card_radius"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginTop="20dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -238,18 +226,15 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/analytics_title"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
 
                         <TextView
                             android:id="@+id/tvHomeScreenTimeDelta"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:textSize="12sp"
-                            android:textStyle="bold"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                             android:visibility="gone" />
                     </LinearLayout>
 
@@ -265,17 +250,16 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
+                            android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="20sp"
-                            android:textStyle="bold"
                             tools:text="2h 15m" />
 
                         <TextView
                             android:id="@+id/tvHomeUnlockCount"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp"
                             tools:text="Unlocks: 18" />
                     </LinearLayout>
 
@@ -293,15 +277,11 @@
             <!-- Center Screen: Emergency Fortress Hero & Custom Fortresses -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardHeroFortresses"
-                style="@style/Widget.Hisn.Card"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="@dimen/hisn_hero_radius"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="@dimen/hisn_hero_radius">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -321,12 +301,10 @@
                             android:id="@+id/tvNightCurfewActiveTitle"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:gravity="center"
                             android:text="@string/home_night_curfew_active_title"
-                            android:textColor="?attr/colorPrimary"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="?attr/colorPrimary" />
 
                         <androidx.constraintlayout.widget.ConstraintLayout
                             android:layout_width="match_parent"
@@ -354,9 +332,8 @@
                                 android:gravity="center"
                                 android:paddingHorizontal="14dp"
                                 android:paddingVertical="8dp"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                                 android:textColor="?attr/colorSuccess"
-                                android:textSize="14sp"
-                                android:textStyle="bold"
                                 app:layout_constrainedWidth="true"
                                 tools:text="المتبقي: 6 س 45 د" />
 
@@ -367,7 +344,7 @@
                                 android:layout_height="wrap_content"
                                 android:minHeight="@dimen/hisn_control_height"
                                 android:text="@string/home_btn_extend_curfew_30m"
-                                android:textSize="13sp"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                                 app:cornerRadius="12dp"
                                 app:layout_constrainedWidth="true" />
                         </androidx.constraintlayout.widget.ConstraintLayout>
@@ -385,12 +362,11 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:fontFamily="@font/tajawal"
                         android:gravity="center"
                         android:text="@string/home_emergency_fortress_desc"
                         android:textAlignment="center"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <androidx.constraintlayout.widget.ConstraintLayout
                         android:id="@+id/layoutEmergencyFortressActive"
@@ -420,9 +396,8 @@
                             android:gravity="center"
                             android:paddingHorizontal="14dp"
                             android:paddingVertical="8dp"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                             android:textColor="?attr/colorSuccess"
-                            android:textSize="14sp"
-                            android:textStyle="bold"
                             app:layout_constrainedWidth="true"
                             tools:text="المتبقي: 59:45" />
 
@@ -433,7 +408,7 @@
                             android:layout_height="wrap_content"
                             android:minHeight="@dimen/hisn_control_height"
                             android:text="@string/notif_action_extend_fortress"
-                            android:textSize="13sp"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                             app:cornerRadius="12dp"
                             app:layout_constrainedWidth="true" />
                     </androidx.constraintlayout.widget.ConstraintLayout>
@@ -454,8 +429,8 @@
                         android:layout_marginTop="@dimen/hisn_card_gap"
                         android:minHeight="@dimen/hisn_control_height"
                         android:text="@string/btn_grant_usage_access"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                         android:textColor="?attr/colorCaution"
-                        android:textSize="12sp"
                         android:visibility="gone" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -463,15 +438,13 @@
             <!-- Smart Accessibility Activation Banner (Shown ONLY when policy requires A11y, A11y is off, and not banking-cloaked) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardA11yRequired"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:visibility="gone"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
-                app:strokeColor="@color/shield_amber_calm"
-                app:strokeWidth="1.5dp"
+                app:strokeColor="?attr/colorCaution"
+                app:strokeWidth="@dimen/hisn_stroke_emphasis"
                 tools:visibility="visible">
 
                 <LinearLayout
@@ -488,9 +461,8 @@
                         android:paddingHorizontal="12dp"
                         android:paddingVertical="4dp"
                         android:text="@string/home_a11y_required_title"
-                        android:textColor="@color/shield_amber_calm"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="@color/shield_amber_calm" />
 
                     <TextView
                         android:id="@+id/tvA11yRequiredDesc"
@@ -499,35 +471,29 @@
                         android:layout_marginTop="8dp"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/home_a11y_required_desc"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="13sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnCompleteA11ySetup"
-                        style="@style/Widget.Material3.Button"
+                        style="@style/Widget.Hisn.Button.Primary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:minHeight="48dp"
-                        android:text="@string/home_a11y_required_btn"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        app:cornerRadius="12dp" />
+                        android:text="@string/home_a11y_required_btn" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Status Card (Shown if auxiliary enforcement needed) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardHomeNotice"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
                 android:visibility="gone"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
-                app:strokeColor="@color/shield_amber_calm"
-                app:strokeWidth="1.5dp">
+                app:strokeColor="?attr/colorCaution"
+                app:strokeWidth="@dimen/hisn_stroke_emphasis">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -543,9 +509,8 @@
                         android:paddingHorizontal="12dp"
                         android:paddingVertical="4dp"
                         android:text="@string/status_need_enforce_title"
-                        android:textColor="@color/shield_amber_calm"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="@color/shield_amber_calm" />
 
                     <TextView
                         android:id="@+id/tvHomeNoticeDesc"
@@ -554,32 +519,25 @@
                         android:layout_marginTop="8dp"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/status_need_enforce_desc"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="13sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnHomeNoticeAction"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Widget.Hisn.Button.Tonal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:minHeight="48dp"
                         android:text="@string/btn_fix_data_saver_now"
-                        android:textSize="13sp"
-                        android:visibility="gone"
-                        app:cornerRadius="12dp" />
+                        android:visibility="gone" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnEnforceNow"
-                        style="@style/Widget.Material3.Button"
+                        style="@style/Widget.Hisn.Button.Primary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:minHeight="48dp"
                         android:layout_marginTop="12dp"
-                        android:text="@string/btn_enforce_now"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
-                        app:cornerRadius="12dp" />
+                        android:text="@string/btn_enforce_now" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -590,17 +548,12 @@
             <!-- ADB Setup Warning (Only if NOT device owner) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardAdbHelp"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:clickable="true"
-                android:focusable="true"
                 android:visibility="gone"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="@color/status_orange"
-                app:strokeWidth="1dp">
+                app:strokeColor="@color/status_orange">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -634,9 +587,8 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/card_adb_help_title"
-                            android:textColor="@color/status_orange"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="@color/status_orange" />
                     </LinearLayout>
 
                     <TextView
@@ -646,19 +598,16 @@
                         android:layout_marginTop="8dp"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/card_adb_help_desc"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="13sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnOpenProvisioningWizard"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Widget.Hisn.Button.Tonal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:minHeight="48dp"
                         android:layout_marginTop="12dp"
                         android:text="@string/btn_open_provisioning_wizard"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
                         app:cornerRadius="10dp"
                         app:icon="@drawable/ic_wifi_tethering" />
 
@@ -667,18 +616,17 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:text="@string/card_adb_pc_toggle_hint"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="11sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Micro"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <TextView
                         android:id="@+id/tvAdbHelpCmd"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
-                        android:fontFamily="monospace"
                         android:text="@string/card_adb_help_cmd"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="11sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Monospace"
+                        android:textColor="?attr/colorOnSurface" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

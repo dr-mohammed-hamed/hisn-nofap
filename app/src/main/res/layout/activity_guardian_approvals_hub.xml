@@ -119,9 +119,8 @@
                 android:layout_marginTop="16dp"
                 android:text="@string/empty_approvals_pending"
                 android:textAlignment="center"
-                android:textColor="?attr/colorOutline"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                android:textColor="?attr/colorOutline" />
         </LinearLayout>
     </FrameLayout>
 

@@ -16,11 +16,8 @@
 
     <!-- Top Drag Handle -->
     <View
-        android:layout_width="44dp"
-        android:layout_height="4dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginBottom="16dp"
-        android:background="@drawable/bg_bottom_sheet_handle" />
+        style="@style/Widget.Hisn.BottomSheet.Handle"
+        android:layout_marginBottom="16dp" />
 
     <!-- Sheet Header Row -->
     <LinearLayout
@@ -54,36 +51,28 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/bottom_sheet_logs_title"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="18sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                android:textColor="?attr/colorOnSurface" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/bottom_sheet_logs_subtitle"
-                android:textColor="?attr/colorOutline"
-                android:textSize="12sp" />
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOutline" />
         </LinearLayout>
     </LinearLayout>
 
     <!-- Option 1: View Logs Card -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardViewLogs"
+        style="@style/Widget.Hisn.Card.InteractiveTile"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:clickable="true"
-        android:focusable="true"
-        android:foreground="?attr/selectableItemBackground"
         app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-        app:cardCornerRadius="16dp"
-        app:cardElevation="0dp"
-        app:strokeColor="?attr/colorOutlineVariant"
-        app:strokeWidth="1dp">
+        app:cardCornerRadius="16dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -117,20 +106,17 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/tajawal"
                     android:text="@string/btn_view_logs"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:fontFamily="@font/tajawal"
                     android:text="@string/title_log_viewer"
-                    android:textColor="?attr/colorOutline"
-                    android:textSize="12sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOutline" />
             </LinearLayout>
 
             <ImageView
@@ -146,17 +132,12 @@
     <!-- Option 2: Share Telemetry Card -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardShareTelemetry"
+        style="@style/Widget.Hisn.Card.InteractiveTile"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:clickable="true"
-        android:focusable="true"
-        android:foreground="?attr/selectableItemBackground"
         app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-        app:cardCornerRadius="16dp"
-        app:cardElevation="0dp"
-        app:strokeColor="?attr/colorOutlineVariant"
-        app:strokeWidth="1dp">
+        app:cardCornerRadius="16dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -190,20 +171,17 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/tajawal"
                     android:text="@string/btn_share_telemetry"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:fontFamily="@font/tajawal"
                     android:text="@string/share_telemetry_chooser_title"
-                    android:textColor="?attr/colorOutline"
-                    android:textSize="12sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOutline" />
             </LinearLayout>
 
             <ImageView
@@ -219,17 +197,12 @@
     <!-- Option 3: Send Logs Directly to Developer Card -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardSendToDeveloper"
+        style="@style/Widget.Hisn.Card.InteractiveTile"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
-        android:clickable="true"
-        android:focusable="true"
-        android:foreground="?attr/selectableItemBackground"
         app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-        app:cardCornerRadius="16dp"
-        app:cardElevation="0dp"
-        app:strokeColor="?attr/colorOutlineVariant"
-        app:strokeWidth="1dp">
+        app:cardCornerRadius="16dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -263,20 +236,17 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/tajawal"
                     android:text="@string/diag_send_developer_title"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:fontFamily="@font/tajawal"
                     android:text="@string/diag_send_developer_subtitle"
-                    android:textColor="?attr/colorOutline"
-                    android:textSize="12sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOutline" />
             </LinearLayout>
 
             <ImageView

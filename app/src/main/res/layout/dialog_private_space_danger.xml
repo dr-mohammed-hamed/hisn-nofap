@@ -37,12 +37,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
-            android:fontFamily="@font/tajawal"
             android:gravity="center"
             android:text="@string/dialog_danger_private_space_title"
-            android:textColor="@color/status_red"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+            android:textColor="@color/status_red" />
 
         <!-- Warning Description -->
         <TextView
@@ -50,11 +48,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
-            android:fontFamily="@font/tajawal"
             android:lineSpacingMultiplier="1.25"
             android:text="@string/dialog_danger_private_space_desc"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="14sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <!-- Acknowledgment Checkbox -->
         <com.google.android.material.checkbox.MaterialCheckBox
@@ -63,10 +60,9 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="20dp"
             android:minHeight="48dp"
-            android:fontFamily="@font/tajawal"
             android:text="@string/dialog_danger_private_space_checkbox"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="13sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+            android:textColor="?attr/colorOnSurface" />
 
         <!-- Action Buttons Container -->
         <LinearLayout
@@ -77,44 +73,35 @@
             <!-- Re-check Button -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnDialogRecheck"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Hisn.Button.Outlined"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="8dp"
-                android:minHeight="48dp"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/dialog_danger_private_space_btn_recheck"
-                android:textSize="14sp"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                 app:cornerRadius="12dp" />
 
             <!-- Proceed at Own Risk Button (Contained with Error/Danger Background Tint, Disabled by Default) -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnDialogProceed"
-                style="@style/Widget.Material3.Button"
+                style="@style/Widget.Hisn.Button.Destructive"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="4dp"
-                android:minHeight="48dp"
                 android:enabled="false"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/dialog_danger_private_space_btn_proceed"
-                android:textColor="@color/white"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                app:backgroundTint="@color/status_red"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                 app:cornerRadius="12dp" />
 
             <!-- Cancel / Dismiss Button -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnDialogCancel"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Widget.Hisn.Button.Text"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:fontFamily="@font/tajawal"
                 android:text="@android:string/cancel"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                 android:textColor="?attr/colorOutline"
-                android:textSize="13sp"
                 app:cornerRadius="12dp" />
         </LinearLayout>
 

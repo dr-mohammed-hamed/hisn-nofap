@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="ShapeAppearance.Hisn.Small" parent="ShapeAppearance.Material3.Corner.Small">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">@dimen/hisn_radius_sm</item>
+    </style>
+
+    <style name="ShapeAppearance.Hisn.Medium" parent="ShapeAppearance.Material3.Corner.Medium">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">@dimen/hisn_radius_md</item>
+    </style>
+
+    <style name="ShapeAppearance.Hisn.Large" parent="ShapeAppearance.Material3.Corner.Large">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">@dimen/hisn_radius_lg</item>
+    </style>
+
+    <style name="ShapeAppearance.Hisn.Hero" parent="ShapeAppearance.Material3.Corner.ExtraLarge">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">@dimen/hisn_radius_xl</item>
+    </style>
+
+    <style name="ShapeAppearance.Hisn.Pill" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+</resources>

@@ -35,22 +35,23 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/tvPickerTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/waqfa_picker_title"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                android:textColor="?attr/colorOnSurface" />
 
             <TextView
+                android:id="@+id/tvPickerDesc"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="@string/waqfa_picker_desc"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp" />
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
 
         <com.google.android.material.textfield.TextInputLayout
@@ -76,9 +77,9 @@
                 android:imeOptions="actionDone"
                 android:inputType="text"
                 android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                 android:textColor="?attr/colorOnSurface"
-                android:textColorHint="?attr/colorOnSurfaceVariant"
-                android:textSize="13.5sp" />
+                android:textColorHint="?attr/colorOnSurfaceVariant" />
         </com.google.android.material.textfield.TextInputLayout>
     </LinearLayout>
 
@@ -96,16 +97,14 @@
     <!-- Confirm Button -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnConfirmSelection"
+        style="@style/Widget.Hisn.Button.Primary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:minHeight="48dp"
+        android:minHeight="52dp"
         android:layout_marginHorizontal="16dp"
         android:layout_marginTop="6dp"
         android:text="@string/waqfa_btn_confirm_selection"
-        android:textColor="?attr/colorOnPrimary"
-        android:textSize="14sp"
-        android:textStyle="bold"
-        app:backgroundTint="?attr/colorPrimary"
-        app:cornerRadius="12dp" />
+        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+        app:cornerRadius="14dp" />
 
 </LinearLayout>

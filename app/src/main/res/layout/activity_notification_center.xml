@@ -47,13 +47,12 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnMarkAllRead"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Widget.Hisn.Button.Text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:minHeight="48dp"
                 android:text="@string/action_mark_all_read"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                 android:textColor="?attr/colorPrimary"
-                android:textSize="12sp"
                 app:icon="@drawable/ic_done_all"
                 app:iconSize="16dp"
                 app:iconTint="?attr/colorPrimary"
@@ -61,13 +60,12 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnClearAll"
-                style="@style/Widget.Material3.Button.TextButton"
+                style="@style/Widget.Hisn.Button.Text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:minHeight="48dp"
                 android:text="@string/action_clear_notifications"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                 android:textColor="?attr/colorError"
-                android:textSize="12sp"
                 app:icon="@drawable/ic_delete"
                 app:iconSize="16dp"
                 app:iconTint="?attr/colorError"

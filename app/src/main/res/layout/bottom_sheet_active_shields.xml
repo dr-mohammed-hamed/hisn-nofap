@@ -10,12 +10,7 @@
     android:paddingBottom="24dp">
 
     <!-- Top Drag Handle -->
-    <View
-        android:layout_width="44dp"
-        android:layout_height="4dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginBottom="16dp"
-        android:background="@drawable/bg_bottom_sheet_handle" />
+    <View style="@style/Widget.Hisn.BottomSheet.Handle" />
 
     <!-- Scrollable Shields List -->
     <androidx.core.widget.NestedScrollView
@@ -62,11 +57,9 @@
                         android:id="@+id/tvBottomSheetTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/bottom_sheet_shields_title"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <!-- Count Pill -->
                     <TextView
@@ -77,9 +70,8 @@
                         android:background="@drawable/bg_active_shields_pill"
                         android:paddingHorizontal="12dp"
                         android:paddingVertical="4dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                         android:textColor="@color/shield_emerald_radiant"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
                         tools:text="6 دروع نشطة" />
 
                     <TextView
@@ -88,8 +80,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:text="@string/bottom_sheet_shields_subtitle"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
             </LinearLayout>
 
@@ -106,11 +98,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/hisn_card_gap"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/active_modes_sheet_title"
                 android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                 android:textColor="?attr/colorPrimary"
-                android:textSize="13sp"
                 android:visibility="gone" />
 
             <LinearLayout
@@ -141,11 +132,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:fontFamily="@font/tajawal"
                     android:text="@string/bottom_sheet_empty_title"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <TextView
                     android:layout_width="wrap_content"
@@ -154,8 +143,8 @@
                     android:gravity="center"
                     android:paddingHorizontal="24dp"
                     android:text="@string/bottom_sheet_empty_desc"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="13sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
@@ -166,10 +155,10 @@
         style="@style/Widget.Material3.Button.TonalButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:minHeight="52dp"
         android:layout_marginTop="12dp"
+        android:minHeight="52dp"
         android:text="@string/btn_close"
-        android:textSize="14sp"
+        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
         app:cornerRadius="14dp" />
 
 </LinearLayout>

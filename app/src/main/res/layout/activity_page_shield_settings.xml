@@ -35,13 +35,9 @@
 
             <!-- 1. Master Switch Card -->
             <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Elevated"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="2dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_height="wrap_content">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -60,17 +56,16 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/page_shield_master_switch"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
                             android:text="@string/page_shield_master_switch_desc"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
                     <com.google.android.material.materialswitch.MaterialSwitch
@@ -84,16 +79,11 @@
             <!-- 1b. Accessibility Engine Status Pill Card -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardPageShieldEngineStatus"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="14dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -118,9 +108,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                         android:textColor="?attr/colorOnSurface"
-                        android:textSize="12.5sp"
-                        android:textStyle="bold"
                         tools:text="@string/page_shield_engine_status_active" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -128,15 +117,12 @@
             <!-- 1c. Remote QR Capability Warning Card (Conditional for Guardian) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardPageShieldRemoteWarning"
+                style="@style/Widget.Hisn.Card.StatusWarning"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:visibility="gone"
-                app:cardBackgroundColor="@color/status_orange_bg"
                 app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="@color/shield_amber_calm"
-                app:strokeWidth="1.5dp"
                 tools:visibility="visible">
 
                 <LinearLayout
@@ -162,8 +148,8 @@
                         android:layout_weight="1"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/page_shield_remote_warning_a11y_qr"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="12.5sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurface" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -174,9 +160,8 @@
                 android:layout_marginTop="24dp"
                 android:layout_marginBottom="8dp"
                 android:text="@string/page_shield_registered_apps_header"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
             <!-- 3. Dynamic RecyclerView for Protected Apps -->
             <androidx.recyclerview.widget.RecyclerView
@@ -205,12 +190,11 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSavePageShieldSettings"
+            style="@style/Widget.Hisn.Button.Primary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="52dp"
             android:text="@string/page_shield_save_btn"
-            android:textSize="15sp"
-            android:textStyle="bold"
-            app:cornerRadius="12dp" />
+            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall" />
     </LinearLayout>
 </LinearLayout>

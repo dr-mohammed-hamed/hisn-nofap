@@ -4,6 +4,6 @@
     <corners android:radius="4dp" />
     <solid android:color="?attr/colorOutlineVariant" />
     <size
-        android:width="40dp"
-        android:height="4dp" />
+        android:width="@dimen/hisn_sheet_handle_width"
+        android:height="@dimen/hisn_sheet_handle_height" />
 </shape>

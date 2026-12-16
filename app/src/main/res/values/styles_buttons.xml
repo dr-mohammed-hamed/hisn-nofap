@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Widget.Hisn.Button.Primary" parent="Widget.Material3.Button">
+        <item name="android:minHeight">@dimen/hisn_control_height</item>
+        <item name="android:textAppearance">@style/TextAppearance.Hisn.LabelLarge</item>
+        <item name="cornerRadius">@dimen/hisn_radius_sm</item>
+    </style>
+
+    <style name="Widget.Hisn.Button.Tonal" parent="Widget.Material3.Button.TonalButton">
+        <item name="android:minHeight">@dimen/hisn_control_height</item>
+        <item name="android:textAppearance">@style/TextAppearance.Hisn.LabelMedium</item>
+        <item name="cornerRadius">@dimen/hisn_radius_sm</item>
+    </style>
+
+    <style name="Widget.Hisn.Button.Outlined" parent="Widget.Material3.Button.OutlinedButton">
+        <item name="android:minHeight">@dimen/hisn_control_height</item>
+        <item name="android:textAppearance">@style/TextAppearance.Hisn.LabelMedium</item>
+        <item name="cornerRadius">@dimen/hisn_radius_sm</item>
+    </style>
+
+    <style name="Widget.Hisn.Button.Destructive" parent="Widget.Material3.Button">
+        <item name="android:minHeight">@dimen/hisn_control_height</item>
+        <item name="android:textAppearance">@style/TextAppearance.Hisn.LabelLarge</item>
+        <item name="backgroundTint">@color/hisn_destructive_button_bg</item>
+        <item name="android:textColor">@color/hisn_destructive_button_fg</item>
+        <item name="iconTint">@color/hisn_destructive_button_fg</item>
+        <item name="cornerRadius">@dimen/hisn_radius_sm</item>
+    </style>
+
+    <style name="Widget.Hisn.Button.Text" parent="Widget.Material3.Button.TextButton">
+        <item name="android:minHeight">@dimen/hisn_control_height</item>
+        <item name="android:textAppearance">@style/TextAppearance.Hisn.LabelMedium</item>
+    </style>
+</resources>

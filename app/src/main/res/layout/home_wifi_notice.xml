@@ -2,15 +2,13 @@
 <com.google.android.material.card.MaterialCardView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    style="@style/Widget.Hisn.Card.Surface"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginTop="16dp"
     android:visibility="gone"
-    app:cardBackgroundColor="?attr/colorSurfaceContainer"
-    app:cardCornerRadius="20dp"
-    app:cardElevation="0dp"
-    app:strokeColor="@color/shield_amber_calm"
-    app:strokeWidth="1.5dp">
+    app:strokeColor="?attr/colorCaution"
+    app:strokeWidth="@dimen/hisn_stroke_emphasis">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -23,8 +21,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:accessibilityLiveRegion="polite"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="14sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+            android:textColor="?attr/colorOnSurface" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/settingsButton"

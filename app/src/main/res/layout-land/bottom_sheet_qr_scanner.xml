@@ -16,11 +16,8 @@
 
         <!-- Top Drag Handle -->
         <View
-            android:layout_width="44dp"
-            android:layout_height="4dp"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/bg_bottom_sheet_handle" />
+            style="@style/Widget.Hisn.BottomSheet.Handle"
+            android:layout_marginBottom="10dp" />
 
         <!-- Compact Header Row -->
         <LinearLayout
@@ -40,21 +37,18 @@
                     android:id="@+id/tvScannerTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:fontFamily="@font/tajawal"
                     android:text="@string/qr_scanner_title"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="17sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <TextView
                     android:id="@+id/tvScannerSubtitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:fontFamily="@font/tajawal"
                     android:text="@string/qr_scanner_subtitle"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="12sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
@@ -79,15 +73,12 @@
             <!-- Start: Compact Camera Container -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardCameraContainer"
+                style="@style/Widget.Hisn.Card.Elevated"
                 android:layout_width="0dp"
                 android:layout_height="210dp"
                 android:layout_marginEnd="10dp"
                 android:layout_weight="1"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerHighest"
-                app:cardCornerRadius="16dp"
-                app:cardElevation="2dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardBackgroundColor="?attr/colorSurfaceContainerHighest">
 
                 <FrameLayout
                     android:layout_width="match_parent"
@@ -138,11 +129,10 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:gravity="center"
                                 android:text="@string/qr_scan_camera_permission_required"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="13sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnGrantPermission"
@@ -150,7 +140,6 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="10dp"
-                                android:fontFamily="@font/tajawal"
                                 android:minHeight="48dp"
                                 android:text="@string/qr_scan_camera_permission_grant" />
                         </LinearLayout>
@@ -173,24 +162,20 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="10dp"
-                    android:fontFamily="@font/tajawal"
                     android:gravity="center"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="6dp"
                     android:text="@string/qr_scan_aim_camera"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="13.5sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/layoutEmergencyBypass"
+                    style="@style/Widget.Hisn.Card.Surface"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                    app:cardCornerRadius="14dp"
-                    app:cardElevation="0dp"
-                    app:strokeColor="?attr/colorOutlineVariant"
-                    app:strokeWidth="1dp">
+                    app:cardCornerRadius="14dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -216,11 +201,9 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginStart="8dp"
                                 android:layout_weight="1"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/qr_emergency_bypass_title"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="13.5sp"
-                                android:textStyle="bold" />
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                android:textColor="?attr/colorOnSurface" />
                         </LinearLayout>
 
                         <TextView
@@ -229,9 +212,8 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="6dp"
                             android:layout_marginBottom="8dp"
-                            android:fontFamily="@font/tajawal"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp"
                             tools:text="طلب الطوارئ قيد الانتظار: متبقي 23 ساعة و 45 دقيقة" />
 
                         <com.google.android.material.button.MaterialButton
@@ -239,9 +221,8 @@
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:minHeight="48dp"
-                            android:textSize="13sp"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                             tools:text="@string/qr_emergency_bypass_action" />
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>

@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  HISN TYPOGRAPHY SCALE (Material 3 aligned, tuned for Arabic legibility & diacritics).
+  Line heights are calibrated at ~1.35x–1.5x to prevent Arabic ascender/descender clipping.
+  API 28+ android:lineHeight overrides live in values-v28/type.xml to satisfy minSdk 24 lint
+  while overriding TextAppearance.Material3.BodyMedium's inherited android:lineHeight="20sp".
+-->
+<resources>
+    <!-- Base Parent (Single Font Family Anchor) -->
+    <style name="Base.TextAppearance.Hisn" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/hisn_font_primary</item>
+        <item name="fontFamily">@font/hisn_font_primary</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="lineHeight">21sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn" parent="Base.TextAppearance.Hisn" />
+
+    <!-- Display (Splash, Hero Timers, Big Stats) -->
+    <style name="Base.TextAppearance.Hisn.DisplayLarge" parent="TextAppearance.Hisn">
+        <item name="android:textSize">34sp</item>
+        <item name="lineHeight">44sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.DisplayLarge" parent="Base.TextAppearance.Hisn.DisplayLarge" />
+
+    <style name="Base.TextAppearance.Hisn.DisplayMedium" parent="TextAppearance.Hisn">
+        <item name="android:textSize">24sp</item>
+        <item name="lineHeight">34sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.DisplayMedium" parent="Base.TextAppearance.Hisn.DisplayMedium" />
+
+    <!-- Headline (Screen / Hero Titles) -->
+    <style name="Base.TextAppearance.Hisn.HeadlineSmall" parent="TextAppearance.Hisn">
+        <item name="android:textSize">20sp</item>
+        <item name="lineHeight">28sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.HeadlineSmall" parent="Base.TextAppearance.Hisn.HeadlineSmall" />
+
+    <!-- Titles (Toolbars, Sheet Headers, Card Titles) -->
+    <style name="Base.TextAppearance.Hisn.TitleLarge" parent="TextAppearance.Hisn">
+        <item name="android:textSize">18sp</item>
+        <item name="lineHeight">26sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.TitleLarge" parent="Base.TextAppearance.Hisn.TitleLarge" />
+
+    <style name="Base.TextAppearance.Hisn.TitleMedium" parent="TextAppearance.Hisn">
+        <item name="android:textSize">16sp</item>
+        <item name="lineHeight">24sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.TitleMedium" parent="Base.TextAppearance.Hisn.TitleMedium" />
+
+    <style name="Base.TextAppearance.Hisn.TitleSmall" parent="TextAppearance.Hisn">
+        <item name="android:textSize">15sp</item>
+        <item name="lineHeight">22sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.TitleSmall" parent="Base.TextAppearance.Hisn.TitleSmall" />
+
+    <!-- Body Copy -->
+    <style name="Base.TextAppearance.Hisn.BodyLarge" parent="TextAppearance.Hisn">
+        <item name="android:textSize">15sp</item>
+        <item name="lineHeight">22sp</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.BodyLarge" parent="Base.TextAppearance.Hisn.BodyLarge" />
+
+    <style name="Base.TextAppearance.Hisn.BodyMedium" parent="TextAppearance.Hisn">
+        <item name="android:textSize">14sp</item>
+        <item name="lineHeight">21sp</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.BodyMedium" parent="Base.TextAppearance.Hisn.BodyMedium" />
+
+    <style name="Base.TextAppearance.Hisn.BodySmall" parent="TextAppearance.Hisn">
+        <item name="android:textSize">13sp</item>
+        <item name="lineHeight">19sp</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.BodySmall" parent="Base.TextAppearance.Hisn.BodySmall" />
+
+    <!-- Labels (Buttons, Tabs, Section Headers, Chips) -->
+    <style name="Base.TextAppearance.Hisn.LabelLarge" parent="TextAppearance.Hisn">
+        <item name="android:textSize">14sp</item>
+        <item name="lineHeight">20sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.LabelLarge" parent="Base.TextAppearance.Hisn.LabelLarge" />
+
+    <style name="Base.TextAppearance.Hisn.LabelMedium" parent="TextAppearance.Hisn">
+        <item name="android:textSize">13sp</item>
+        <item name="lineHeight">18sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.LabelMedium" parent="Base.TextAppearance.Hisn.LabelMedium" />
+
+    <style name="Base.TextAppearance.Hisn.LabelSmall" parent="TextAppearance.Hisn">
+        <item name="android:textSize">12sp</item>
+        <item name="lineHeight">17sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.LabelSmall" parent="Base.TextAppearance.Hisn.LabelSmall" />
+
+    <!-- Caption & Helper Text -->
+    <style name="Base.TextAppearance.Hisn.Caption" parent="TextAppearance.Hisn">
+        <item name="android:textSize">12sp</item>
+        <item name="lineHeight">18sp</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Caption" parent="Base.TextAppearance.Hisn.Caption" />
+
+    <style name="Base.TextAppearance.Hisn.Overline" parent="TextAppearance.Hisn">
+        <item name="android:textSize">11sp</item>
+        <item name="lineHeight">15sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Overline" parent="Base.TextAppearance.Hisn.Overline" />
+
+    <style name="Base.TextAppearance.Hisn.Micro" parent="TextAppearance.Hisn">
+        <item name="android:textSize">11sp</item>
+        <item name="lineHeight">15sp</item>
+        <item name="android:textStyle">normal</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Micro" parent="Base.TextAppearance.Hisn.Micro" />
+
+    <!-- Specialized Numeric & Technical Tokens -->
+    <style name="Base.TextAppearance.Hisn.NumericStat" parent="TextAppearance.Hisn">
+        <item name="android:textSize">22sp</item>
+        <item name="lineHeight">28sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:fontFeatureSettings">tnum</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.NumericStat" parent="Base.TextAppearance.Hisn.NumericStat" />
+
+    <style name="Base.TextAppearance.Hisn.Monospace" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">monospace</item>
+        <item name="fontFamily">monospace</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:textSize">11sp</item>
+        <item name="lineHeight">16sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Monospace" parent="Base.TextAppearance.Hisn.Monospace" />
+</resources>

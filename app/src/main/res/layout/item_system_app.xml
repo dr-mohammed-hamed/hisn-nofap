@@ -3,15 +3,12 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    style="@style/Widget.Hisn.Card.Surface"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="16dp"
     android:layout_marginVertical="4dp"
-    app:cardBackgroundColor="?attr/colorSurfaceContainer"
-    app:cardCornerRadius="14dp"
-    app:cardElevation="0dp"
-    app:strokeColor="?attr/colorOutlineVariant"
-    app:strokeWidth="1dp">
+    app:cardCornerRadius="14dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -42,9 +39,8 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="2"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="15sp"
-                android:textStyle="bold"
                 tools:text="اسم التطبيق" />
 
             <TextView
@@ -54,8 +50,7 @@
                 android:layout_marginTop="2dp"
                 android:paddingHorizontal="6dp"
                 android:paddingVertical="2dp"
-                android:textSize="11sp"
-                android:textStyle="bold"
+                android:textAppearance="@style/TextAppearance.Hisn.Overline"
                 android:textColor="?attr/colorPrimary"
                 tools:text="نظام" />
 
@@ -66,8 +61,8 @@
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
                 tools:text="com.example.package" />
 
             <TextView
@@ -77,8 +72,8 @@
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Hisn.Micro"
                 android:textColor="?attr/colorOutline"
-                android:textSize="11sp"
                 tools:text="نشط" />
 
         </LinearLayout>

@@ -99,7 +99,8 @@ internal class GuardianActiveModesViewBinder(
 
     fun hasActiveCountdown(state: GuardianControlUiState): Boolean =
         !state.wardActiveFortressId.isNullOrBlank() &&
-            state.wardActiveFortressEndsAtWall > com.drmohammed.antiporn.core.time.TrustedTimeProvider.currentTimeMillis(activity.applicationContext)
+            (state.wardActiveFortressEndsAtWall > com.drmohammed.antiporn.core.time.TrustedTimeProvider.currentTimeMillis(activity.applicationContext) ||
+                btnUnlockFortressGuardian?.isVisible == true)
 
     fun needsCountdownTick(state: GuardianControlUiState): Boolean = hasActiveCountdown(state)
 
@@ -114,6 +115,9 @@ internal class GuardianActiveModesViewBinder(
             .setMessage(activity.getString(msgRes, displayName))
             .setPositiveButton(android.R.string.ok) { d, _ ->
                 d.dismiss()
+                if (activity.isFinishing || activity.isDestroyed || latestState.isSaving || latestState.isLoading) {
+                    return@setPositiveButton
+                }
                 onUnlockModeRequested(target)
             }
             .setNegativeButton(R.string.dialog_btn_cancel, null)
@@ -133,34 +137,38 @@ internal class GuardianActiveModesViewBinder(
         )
         when {
             state.wardA11yTamperAt > 0L && state.wardHasAccessibilityService == false && isA11yRequired -> {
-                val red = ContextCompat.getColor(activity, R.color.status_red)
+                val red = MaterialColors.getColor(card, R.attr.colorDanger, ContextCompat.getColor(activity, R.color.status_red))
+                val redBg = MaterialColors.getColor(card, R.attr.colorDangerContainer, ContextCompat.getColor(activity, R.color.status_red_bg))
+                val onRedBg = MaterialColors.getColor(card, R.attr.colorOnDangerContainer, red)
                 applyCapabilityStyle(
                     card = card,
                     strokeAndTint = red,
-                    bgColor = ContextCompat.getColor(activity, R.color.status_red_bg),
-                    textColor = red,
+                    bgColor = redBg,
+                    textColor = onRedBg,
                     titleRes = R.string.guardian_alert_a11y_tamper_title,
                     msgRes = R.string.guardian_alert_a11y_tamper_msg
                 )
             }
             state.wardHasAccessibilityService == false && state.wardCanWriteSecureSettings == false && isA11yRequired -> {
-                val amber = ContextCompat.getColor(activity, R.color.shield_amber_calm)
+                val amber = MaterialColors.getColor(card, R.attr.colorCaution, ContextCompat.getColor(activity, R.color.shield_amber_calm))
+                val amberBg = MaterialColors.getColor(card, R.attr.colorCautionContainer, ContextCompat.getColor(activity, R.color.shield_amber_soft_bg))
                 applyCapabilityStyle(
                     card = card,
                     strokeAndTint = amber,
-                    bgColor = ContextCompat.getColor(activity, R.color.shield_amber_subtle),
-                    textColor = MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnSurface),
+                    bgColor = amberBg,
+                    textColor = MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnSurface, amber),
                     titleRes = R.string.guardian_alert_a11y_pending_qr_title,
                     msgRes = R.string.guardian_alert_a11y_pending_qr_msg
                 )
             }
             state.wardHasUsageStats == false && isUsageRequired -> {
-                val amber = ContextCompat.getColor(activity, R.color.shield_amber_calm)
+                val amber = MaterialColors.getColor(card, R.attr.colorCaution, ContextCompat.getColor(activity, R.color.shield_amber_calm))
+                val amberBg = MaterialColors.getColor(card, R.attr.colorCautionContainer, ContextCompat.getColor(activity, R.color.shield_amber_soft_bg))
                 applyCapabilityStyle(
                     card = card,
                     strokeAndTint = amber,
-                    bgColor = ContextCompat.getColor(activity, R.color.shield_amber_subtle),
-                    textColor = MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnSurface),
+                    bgColor = amberBg,
+                    textColor = MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnSurface, amber),
                     titleRes = R.string.guardian_alert_usage_access_pending_title,
                     msgRes = R.string.guardian_alert_usage_access_pending_msg
                 )

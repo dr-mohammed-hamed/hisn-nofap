@@ -40,9 +40,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
             android:text="@string/provisioning_setup_title"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="22sp"
-            android:textStyle="bold" />
+            android:textAppearance="@style/TextAppearance.Hisn.DisplayMedium"
+            android:textColor="?attr/colorOnSurface" />
 
         <TextView
             android:id="@+id/tvProvisioningSubtitle"
@@ -51,8 +50,8 @@
             android:layout_marginTop="8dp"
             android:gravity="center"
             android:text="@string/provisioning_setup_subtitle"
-            android:textColor="?attr/colorOutline"
-            android:textSize="14sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+            android:textColor="?attr/colorOutline" />
 
         <com.google.android.material.progressindicator.CircularProgressIndicator
             android:id="@+id/progressProvisioning"
@@ -74,25 +73,25 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnCompleteProvisioning"
+                style="@style/Widget.Hisn.Button.Primary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="56dp"
                 android:text="@string/btn_complete_setup"
-                android:textSize="16sp"
-                android:textStyle="bold"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                 app:cornerRadius="16dp"
                 app:icon="@drawable/ic_check_small"
                 app:iconGravity="textStart" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnManageSystemApps"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Hisn.Button.Outlined"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="56dp"
                 android:layout_marginTop="12dp"
                 android:text="@string/btn_manage_system_apps"
-                android:textSize="15sp"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                 app:cornerRadius="16dp"
                 app:icon="@drawable/ic_apps"
                 app:iconGravity="textStart" />
@@ -108,8 +107,8 @@
         android:layout_marginBottom="16dp"
         android:gravity="center"
         android:text="@string/provisioning_setup_notice"
+        android:textAppearance="@style/TextAppearance.Hisn.Caption"
         android:textColor="?attr/colorOutline"
-        android:textSize="12sp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />

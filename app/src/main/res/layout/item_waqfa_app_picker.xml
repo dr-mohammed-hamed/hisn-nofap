@@ -33,9 +33,8 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="15sp"
-            android:textStyle="bold"
             tools:text="يوتيوب" />
 
         <TextView
@@ -45,8 +44,8 @@
             android:layout_marginTop="2dp"
             android:ellipsize="end"
             android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.Hisn.Caption"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="12sp"
             tools:text="com.google.android.youtube" />
     </LinearLayout>
 

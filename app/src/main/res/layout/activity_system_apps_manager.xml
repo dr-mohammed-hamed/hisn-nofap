@@ -59,7 +59,7 @@
                         android:inputType="text"
                         android:maxLines="1"
                         android:singleLine="true"
-                        android:textSize="14sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                 </com.google.android.material.textfield.TextInputLayout>
 
                 <HorizontalScrollView
@@ -126,8 +126,8 @@
                 android:gravity="center"
                 android:padding="24dp"
                 android:text="@string/empty_apps_search"
+                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                 android:textColor="?attr/colorOutline"
-                android:textSize="14sp"
                 android:visibility="gone" />
 
             <androidx.recyclerview.widget.RecyclerView

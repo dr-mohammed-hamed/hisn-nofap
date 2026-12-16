@@ -2,14 +2,10 @@
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
+    style="@style/Widget.Hisn.Card.Surface"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="10dp"
-    app:cardBackgroundColor="?attr/colorSurfaceContainer"
-    app:cardCornerRadius="16dp"
-    app:cardElevation="0dp"
-    app:strokeColor="?attr/colorOutlineVariant"
-    app:strokeWidth="1dp">
+    android:layout_marginBottom="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -45,10 +41,8 @@
                 android:id="@+id/tvShieldTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/tajawal"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="14sp"
-                android:textStyle="bold"
                 tools:text="درع الصلاحية الكاملة" />
 
             <TextView
@@ -57,8 +51,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="3dp"
                 android:lineSpacingExtra="2dp"
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
                 tools:text="صلاحية إدارة الجهاز نشطة وتتحكم بالنظام بالكامل" />
 
             <!-- Verified Active Badge -->
@@ -71,9 +65,8 @@
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="4dp"
                 android:text="@string/shield_active_badge"
-                android:textColor="@color/shield_emerald_radiant"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                android:textColor="@color/shield_emerald_radiant" />
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

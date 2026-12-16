@@ -38,18 +38,16 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:text="@string/guide_slide_load_error"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="15sp" />
+                android:textAppearance="@style/TextAppearance.Hisn.BodyLarge"
+                android:textColor="?attr/colorOnSurfaceVariant" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRetrySlide"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Hisn.Button.Outlined"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:minHeight="48dp"
-                android:text="@string/guide_retry"
-                app:cornerRadius="12dp" />
+                android:text="@string/guide_retry" />
         </LinearLayout>
     </androidx.core.widget.NestedScrollView>
 

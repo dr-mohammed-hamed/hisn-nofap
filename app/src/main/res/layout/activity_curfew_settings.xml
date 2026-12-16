@@ -34,14 +34,10 @@
 
             <!-- Card 1: Master Curfew Switch -->
             <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -55,11 +51,9 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/curfew_master_switch"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switchCurfewMaster"
@@ -71,14 +65,10 @@
             <!-- Card 2: Weekday Curfew Hours -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardWeekdayHours"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -89,11 +79,9 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/curfew_weekday_label"
-                        android:textColor="?attr/colorPrimary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="?attr/colorPrimary" />
 
                     <!-- Start Time Row -->
                     <LinearLayout
@@ -109,8 +97,8 @@
                             android:layout_marginEnd="8dp"
                             android:layout_weight="1"
                             android:text="@string/guardian_curfew_start_label"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnChangeStartTime"
@@ -119,8 +107,7 @@
                             android:layout_height="wrap_content"
                             android:minHeight="48dp"
                             android:minWidth="80dp"
-                            android:textSize="13sp"
-                            android:textStyle="bold"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                             app:cornerRadius="10dp"
                             tools:text="08:30 PM" />
                     </LinearLayout>
@@ -144,8 +131,8 @@
                             android:layout_marginEnd="8dp"
                             android:layout_weight="1"
                             android:text="@string/guardian_curfew_end_label"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnChangeEndTime"
@@ -154,8 +141,7 @@
                             android:layout_height="wrap_content"
                             android:minHeight="48dp"
                             android:minWidth="80dp"
-                            android:textSize="13sp"
-                            android:textStyle="bold"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                             app:cornerRadius="10dp"
                             tools:text="07:00 AM" />
                     </LinearLayout>
@@ -165,14 +151,10 @@
             <!-- Card 3: Weekend Curfew Hours -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardWeekendHours"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -190,11 +172,9 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/curfew_weekend_switch"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchWeekendCurfew"
@@ -227,8 +207,8 @@
                                 android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
                                 android:text="@string/guardian_weekend_curfew_start_label"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="14sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnChangeWeekendStartTime"
@@ -237,8 +217,7 @@
                                 android:layout_height="wrap_content"
                                 android:minHeight="48dp"
                                 android:minWidth="80dp"
-                                android:textSize="13sp"
-                                android:textStyle="bold"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                                 app:cornerRadius="10dp"
                                 tools:text="08:30 PM" />
                         </LinearLayout>
@@ -262,8 +241,8 @@
                                 android:layout_marginEnd="8dp"
                                 android:layout_weight="1"
                                 android:text="@string/guardian_weekend_curfew_end_label"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="14sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnChangeWeekendEndTime"
@@ -272,8 +251,7 @@
                                 android:layout_height="wrap_content"
                                 android:minHeight="48dp"
                                 android:minWidth="80dp"
-                                android:textSize="13sp"
-                                android:textStyle="bold"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                                 app:cornerRadius="10dp"
                                 tools:text="07:00 AM" />
                         </LinearLayout>
@@ -284,14 +262,10 @@
             <!-- Card 3.5: Curfew App Restriction Mode -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardCurfewAppMode"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -302,11 +276,9 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/app_mode_section_title"
-                        android:textColor="?attr/colorPrimary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="?attr/colorPrimary" />
 
                     <RadioGroup
                         android:id="@+id/rgCurfewAppMode"
@@ -319,33 +291,27 @@
                             android:id="@+id/rbCurfewModeBlockList"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/app_mode_block_list_label"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <com.google.android.material.radiobutton.MaterialRadioButton
                             android:id="@+id/rbCurfewModeAllowList"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/app_mode_allow_list_label"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
                     </RadioGroup>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Card 4: Cut Internet During Curfew -->
             <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -364,11 +330,9 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/curfew_internet_kill_switch"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchCurfewInternetKill"
@@ -381,10 +345,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/app_mode_internet_cut_disabled_note"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp"
                         android:visibility="gone"
                         tools:visibility="visible" />
                 </LinearLayout>
@@ -393,14 +356,10 @@
             <!-- Card 5: Allowed Apps During Curfew -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardCurfewAllowedApps"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -421,19 +380,17 @@
                             android:id="@+id/tvCurfewAppsTitle"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/curfew_allowed_apps_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:id="@+id/tvCurfewAllowedAppsCount"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp"
                             tools:text="جميع التطبيقات معلقة أثناء الحظر" />
                     </LinearLayout>
 
@@ -445,8 +402,7 @@
                         android:minHeight="48dp"
                         android:minWidth="80dp"
                         android:text="@string/curfew_btn_edit_allowed_apps"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                         app:cornerRadius="10dp" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -457,13 +413,9 @@
     <!-- Sticky Bottom Save Bar -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardBottomBarCurfew"
+        style="@style/Widget.Hisn.Card.StickyBar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        app:cardBackgroundColor="?attr/colorSurfaceContainer"
-        app:cardCornerRadius="0dp"
-        app:cardElevation="8dp"
-        app:strokeColor="?attr/colorOutlineVariant"
-        app:strokeWidth="1dp">
+        android:layout_height="wrap_content">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -475,14 +427,12 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSaveCurfewChanges"
-                style="@style/Widget.Material3.Button"
+                style="@style/Widget.Hisn.Button.Primary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="52dp"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/btn_save_changes"
-                android:textSize="15sp"
-                android:textStyle="bold"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                 app:cornerRadius="14dp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

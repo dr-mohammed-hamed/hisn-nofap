@@ -1,7 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <declare-styleable name="HisnTheme">
+        <!-- Semantic Status Colors -->
         <attr name="colorSuccess" format="color|reference" />
+        <attr name="colorSuccessContainer" format="color|reference" />
+        <attr name="colorOnSuccessContainer" format="color|reference" />
+
         <attr name="colorCaution" format="color|reference" />
+        <attr name="colorCautionContainer" format="color|reference" />
+        <attr name="colorOnCautionContainer" format="color|reference" />
+
+        <attr name="colorDanger" format="color|reference" />
+        <attr name="colorOnDanger" format="color|reference" />
+        <attr name="colorDangerContainer" format="color|reference" />
+        <attr name="colorOnDangerContainer" format="color|reference" />
+
+        <!-- Hero Shield Semantic Tokens (Immutable Dark Identity) -->
+        <attr name="colorHeroSurface" format="color|reference" />
+        <attr name="colorHeroStroke" format="color|reference" />
+        <attr name="colorHeroAccent" format="color|reference" />
+        <attr name="colorHeroAccentContainer" format="color|reference" />
+        <attr name="colorHeroOnSurfaceVariant" format="color|reference" />
+
+        <!-- Feedback / Snackbar Semantic Tokens -->
+        <attr name="colorFeedbackSurface" format="color|reference" />
+        <attr name="colorFeedbackOnSurface" format="color|reference" />
+        <attr name="colorFeedbackActionSuccess" format="color|reference" />
+        <attr name="colorFeedbackActionPrimary" format="color|reference" />
+        <attr name="colorFeedbackActionCaution" format="color|reference" />
     </declare-styleable>
 </resources>

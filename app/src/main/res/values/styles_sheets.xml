@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Widget.Hisn.BottomSheet.Handle" parent="">
+        <item name="android:layout_width">@dimen/hisn_sheet_handle_width</item>
+        <item name="android:layout_height">@dimen/hisn_sheet_handle_height</item>
+        <item name="android:layout_gravity">center_horizontal</item>
+        <item name="android:layout_marginBottom">@dimen/hisn_space_md</item>
+        <item name="android:background">@drawable/bg_bottom_sheet_handle</item>
+    </style>
+
+    <style name="Widget.Hisn.SectionHeader" parent="">
+        <item name="android:textAppearance">@style/TextAppearance.Hisn.LabelMedium</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+    </style>
+
+    <style name="Widget.Hisn.SettingRow" parent="">
+        <item name="android:minHeight">@dimen/hisn_touch_min</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingStart">@dimen/hisn_space_md</item>
+        <item name="android:paddingEnd">@dimen/hisn_space_md</item>
+        <item name="android:paddingTop">@dimen/hisn_space_sm</item>
+        <item name="android:paddingBottom">@dimen/hisn_space_sm</item>
+        <item name="android:background">?attr/selectableItemBackground</item>
+    </style>
+</resources>

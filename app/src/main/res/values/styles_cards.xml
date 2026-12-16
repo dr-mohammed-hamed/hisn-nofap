@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Default Surface Card (replaces ad-hoc colorSurfaceContainer + 1dp outline cards) -->
+    <style name="Widget.Hisn.Card.Surface" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainer</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
+        <item name="strokeWidth">@dimen/hisn_stroke_thin</item>
+        <item name="cardCornerRadius">@dimen/hisn_card_radius</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <!-- Elevated Card (2dp elevation for floating/list emphasis) -->
+    <style name="Widget.Hisn.Card.Elevated" parent="Widget.Hisn.Card.Surface">
+        <item name="cardCornerRadius">@dimen/hisn_radius_md</item>
+        <item name="cardElevation">2dp</item>
+    </style>
+
+    <!-- Subtle / Nested Card (inside another card or bottom sheet) -->
+    <style name="Widget.Hisn.Card.Subtle" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
+        <item name="strokeWidth">@dimen/hisn_stroke_thin</item>
+        <item name="cardCornerRadius">@dimen/hisn_radius_md</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <!-- Outlined Card (transparent/surface background with outline border) -->
+    <style name="Widget.Hisn.Card.Outlined" parent="Widget.Material3.CardView.Outlined">
+        <item name="cardBackgroundColor">?attr/colorSurface</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
+        <item name="strokeWidth">@dimen/hisn_stroke_thin</item>
+        <item name="cardCornerRadius">@dimen/hisn_card_radius</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <!-- Interactive Tile (clickable settings / policy grid tile) -->
+    <style name="Widget.Hisn.Card.InteractiveTile" parent="Widget.Hisn.Card.Surface">
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+    </style>
+
+    <!-- Hero Shield Card (Immutable dark slate card with 24dp radius) -->
+    <style name="Widget.Hisn.Card.Hero" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorHeroSurface</item>
+        <item name="strokeColor">?attr/colorHeroStroke</item>
+        <item name="strokeWidth">@dimen/hisn_stroke_thin</item>
+        <item name="cardCornerRadius">@dimen/hisn_hero_radius</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <!-- Status Banners (Warning / Danger / Success) -->
+    <style name="Widget.Hisn.Card.StatusWarning" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorCautionContainer</item>
+        <item name="strokeColor">?attr/colorCaution</item>
+        <item name="strokeWidth">@dimen/hisn_stroke_emphasis</item>
+        <item name="cardCornerRadius">@dimen/hisn_radius_md</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <style name="Widget.Hisn.Card.StatusDanger" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorDangerContainer</item>
+        <item name="strokeColor">?attr/colorDanger</item>
+        <item name="strokeWidth">@dimen/hisn_stroke_emphasis</item>
+        <item name="cardCornerRadius">@dimen/hisn_radius_md</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <style name="Widget.Hisn.Card.StatusSuccess" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorSuccessContainer</item>
+        <item name="strokeColor">?attr/colorSuccess</item>
+        <item name="strokeWidth">@dimen/hisn_stroke_thin</item>
+        <item name="cardCornerRadius">@dimen/hisn_radius_md</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+
+    <!-- Sticky Bottom Action Bar Container (0dp radius, 8dp elevation) -->
+    <style name="Widget.Hisn.Card.StickyBar" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainer</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
+        <item name="strokeWidth">@dimen/hisn_stroke_thin</item>
+        <item name="cardCornerRadius">0dp</item>
+        <item name="cardElevation">8dp</item>
+    </style>
+
+    <!-- Compact Badge / Pill Card (8dp radius, no border) -->
+    <style name="Widget.Hisn.Card.Badge" parent="Widget.Material3.CardView.Filled">
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerHigh</item>
+        <item name="strokeWidth">0dp</item>
+        <item name="cardCornerRadius">@dimen/hisn_radius_xs</item>
+        <item name="cardElevation">0dp</item>
+    </style>
+</resources>

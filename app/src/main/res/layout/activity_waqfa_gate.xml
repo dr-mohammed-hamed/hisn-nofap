@@ -26,13 +26,11 @@
             android:paddingVertical="24dp">
 
             <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Elevated"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="24dp"
-                app:cardElevation="4dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="@dimen/hisn_hero_radius"
+                app:cardElevation="4dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -55,9 +53,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/waqfa_title"
-                            android:textColor="?attr/colorPrimary"
-                            android:textSize="18sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                            android:textColor="?attr/colorPrimary" />
                     </LinearLayout>
 
                     <!-- Target App Subtitle -->
@@ -67,8 +64,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
                         android:gravity="center"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="14sp"
                         tools:text="أنت تحاول فتح: يوتيوب" />
 
                     <!-- Daily Open Attempt Counter Badge -->
@@ -82,9 +79,8 @@
                         android:gravity="center"
                         android:paddingHorizontal="12dp"
                         android:paddingVertical="4dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                         android:textColor="@color/shield_amber_calm"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
                         android:visibility="gone"
                         tools:text="محاولة الفتح رقم 3 لهذا التطبيق اليوم"
                         tools:visibility="visible" />
@@ -100,9 +96,8 @@
                         android:gravity="center"
                         android:paddingHorizontal="12dp"
                         android:paddingVertical="4dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                         android:textColor="@color/shield_amber_calm"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
                         android:visibility="gone"
                         tools:text="الوقت المتاح اليوم: متبقي 12 د من 30 د"
                         tools:visibility="visible" />
@@ -118,9 +113,8 @@
                         android:gravity="center"
                         android:paddingHorizontal="12dp"
                         android:paddingVertical="5dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                         android:textColor="@color/status_green"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
                         android:visibility="gone"
                         tools:text="تراجعتَ 5 مرة هذا الأسبوع — أحسنت"
                         tools:visibility="visible" />
@@ -154,9 +148,8 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_gravity="center"
+                                android:textAppearance="@style/TextAppearance.Hisn.DisplayLarge"
                                 android:textColor="?attr/colorPrimary"
-                                android:textSize="28sp"
-                                android:textStyle="bold"
                                 tools:text="4" />
                         </FrameLayout>
 
@@ -167,9 +160,8 @@
                             android:layout_marginTop="16dp"
                             android:gravity="center"
                             android:text="@string/waqfa_breathing_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="17sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                            android:textColor="?attr/colorOnSurface" />
                     </LinearLayout>
 
                     <!-- Phase 2: Mindful Decision & Progressive Disclosure -->
@@ -187,9 +179,8 @@
                             android:layout_marginTop="8dp"
                             android:gravity="center"
                             android:text="@string/waqfa_mindful_prompt"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="17sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <View
                             android:layout_width="match_parent"
@@ -202,9 +193,8 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/waqfa_question_intent"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -214,24 +204,20 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnIntentPurposeful"
-                                style="@style/Widget.Material3.Button.TonalButton"
+                                style="@style/Widget.Hisn.Button.Tonal"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:minHeight="48dp"
                                 android:text="@string/waqfa_intent_purposeful"
-                                android:textSize="13sp"
-                                app:cornerRadius="12dp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnIntentEscapism"
-                                style="@style/Widget.Material3.Button.TonalButton"
+                                style="@style/Widget.Hisn.Button.Tonal"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="8dp"
-                                android:minHeight="48dp"
                                 android:text="@string/waqfa_intent_escapism"
-                                android:textSize="13sp"
-                                app:cornerRadius="12dp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
                         </LinearLayout>
 
                         <!-- Escapism Reflection Text -->
@@ -243,8 +229,8 @@
                             android:background="?attr/colorSurfaceContainerHigh"
                             android:padding="12dp"
                             android:text="@string/waqfa_escapism_reflection"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="13sp"
                             android:visibility="gone"
                             tools:visibility="visible" />
 
@@ -263,9 +249,8 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="18dp"
                                 android:text="@string/waqfa_label_reason_header"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="14sp"
-                                android:textStyle="bold" />
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <com.google.android.material.textfield.TextInputLayout
                                 android:id="@+id/tilReason"
@@ -289,9 +274,9 @@
                                     android:imeOptions="actionDone"
                                     android:inputType="textCapSentences|textMultiLine"
                                     android:maxLines="3"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                     android:textColor="?attr/colorOnSurface"
-                                    android:textColorHint="?attr/colorOnSurfaceVariant"
-                                    android:textSize="14sp" />
+                                    android:textColorHint="?attr/colorOnSurfaceVariant" />
                             </com.google.android.material.textfield.TextInputLayout>
 
                             <TextView
@@ -299,9 +284,8 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="18dp"
                                 android:text="@string/waqfa_duration_label"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="14sp"
-                                android:textStyle="bold" />
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <com.google.android.material.chip.ChipGroup
                                 android:id="@+id/cgDurations"
@@ -321,11 +305,9 @@
     <!-- Pinned Keyboard-Safe Bottom Action Bar (Retreat Primary, Open Secondary) -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardWaqfaGateActions"
+        style="@style/Widget.Hisn.Card.StickyBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:cardBackgroundColor="?attr/colorSurfaceContainer"
-        app:cardCornerRadius="0dp"
-        app:cardElevation="8dp"
         app:strokeWidth="0dp">
 
         <LinearLayout
@@ -337,13 +319,13 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnRetreatHome"
+                style="@style/Widget.Hisn.Button.Primary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="54dp"
                 android:text="@string/waqfa_retreat_primary_button"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                 android:textColor="?attr/colorOnPrimary"
-                android:textSize="15sp"
-                android:textStyle="bold"
                 app:backgroundTint="?attr/colorPrimary"
                 app:cornerRadius="14dp" />
 
@@ -355,8 +337,8 @@
                 android:layout_marginTop="4dp"
                 android:minHeight="@dimen/hisn_control_height"
                 android:text="@string/waqfa_continue_to_options_button"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="13sp"
                 android:visibility="gone" />
 
             <com.google.android.material.button.MaterialButton
@@ -367,8 +349,8 @@
                 android:layout_marginTop="8dp"
                 android:minHeight="48dp"
                 android:text="@string/waqfa_start_session_button"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="14sp"
                 android:visibility="gone"
                 app:cornerRadius="14dp"
                 app:strokeColor="?attr/colorOutlineVariant" />

@@ -16,11 +16,8 @@
 
     <!-- Top Drag Handle -->
     <View
-        android:layout_width="44dp"
-        android:layout_height="4dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginBottom="16dp"
-        android:background="@drawable/bg_bottom_sheet_handle" />
+        style="@style/Widget.Hisn.BottomSheet.Handle"
+        android:layout_marginBottom="16dp" />
 
     <!-- Sheet Header Row -->
     <LinearLayout
@@ -55,33 +52,30 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/bottom_sheet_banking_title"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="18sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                android:textColor="?attr/colorOnSurface" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/bottom_sheet_banking_subtitle"
-                android:textColor="?attr/colorOutline"
-                android:textSize="12sp" />
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOutline" />
         </LinearLayout>
     </LinearLayout>
 
     <!-- Developer Options Warning Banner (Banking Apps Compatibility) -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardBankingDevOptsWarning"
+        style="@style/Widget.Hisn.Card.Surface"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginBottom="12dp"
         android:visibility="gone"
         app:cardBackgroundColor="@color/status_orange_bg"
         app:cardCornerRadius="14dp"
-        app:cardElevation="0dp"
         app:strokeColor="@color/status_orange"
         app:strokeWidth="1dp"
         tools:visibility="visible">
@@ -97,32 +91,28 @@
                 android:id="@+id/tvBankingDevOptsWarningTitle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/banking_dev_opts_warning_title"
-                android:textColor="@color/status_orange"
-                android:textSize="13.5sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                android:textColor="@color/status_orange" />
 
             <TextView
                 android:id="@+id/tvBankingDevOptsWarningDesc"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:fontFamily="@font/tajawal"
                 android:lineSpacingExtra="2dp"
                 android:text="@string/banking_dev_opts_warning_msg"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="12.5sp" />
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOnSurface" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnDisableDevOptions"
-                style="@style/Widget.Material3.Button.TonalButton"
+                style="@style/Widget.Hisn.Button.Tonal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:minHeight="48dp"
                 android:text="@string/btn_disable_dev_options_now"
-                android:textSize="13sp"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                 app:cornerRadius="10dp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
@@ -130,26 +120,22 @@
     <!-- Dynamic Banking Mode Status Hint -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardBankingModeHint"
+        style="@style/Widget.Hisn.Card.Surface"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginBottom="14dp"
         android:visibility="gone"
-        app:cardBackgroundColor="?attr/colorSurfaceContainer"
-        app:cardCornerRadius="14dp"
-        app:cardElevation="0dp"
-        app:strokeColor="?attr/colorOutlineVariant"
-        app:strokeWidth="1dp">
+        app:cardCornerRadius="14dp">
 
         <TextView
             android:id="@+id/tvBankingModeHint"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/tajawal"
             android:lineSpacingExtra="2dp"
             android:paddingHorizontal="14dp"
             android:paddingVertical="10dp"
+            android:textAppearance="@style/TextAppearance.Hisn.Caption"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="12.5sp"
             tools:text="@string/banking_mode_hint_a11y_off" />
     </com.google.android.material.card.MaterialCardView>
 
@@ -168,10 +154,9 @@
             android:id="@+id/tvEmptyState"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/tajawal"
             android:text="@string/no_banking_apps_installed"
-            android:textColor="?attr/colorOutline"
-            android:textSize="14sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+            android:textColor="?attr/colorOutline" />
     </LinearLayout>
 
     <!-- Installed Banking Apps List -->

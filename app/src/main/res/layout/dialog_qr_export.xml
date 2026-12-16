@@ -16,24 +16,17 @@
         android:paddingBottom="24dp">
 
         <!-- Top Drag Handle -->
-        <View
-            android:layout_width="44dp"
-            android:layout_height="4dp"
-            android:layout_gravity="center_horizontal"
-            android:layout_marginBottom="16dp"
-            android:background="@drawable/bg_bottom_sheet_handle" />
+        <View style="@style/Widget.Hisn.BottomSheet.Handle" />
 
         <!-- Sheet Title -->
         <TextView
             android:id="@+id/tvExportTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/tajawal"
             android:gravity="center"
             android:text="@string/qr_export_dialog_title"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+            android:textColor="?attr/colorOnSurface" />
 
         <!-- Sheet Subtitle -->
         <TextView
@@ -42,24 +35,21 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:layout_marginBottom="16dp"
-            android:fontFamily="@font/tajawal"
             android:gravity="center"
             android:paddingHorizontal="8dp"
             android:text="@string/qr_export_dialog_subtitle"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="13sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <!-- QR Code Container (Pure White background to ensure QR readability in dark mode) -->
         <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.Hisn.Card.Outlined"
             android:layout_width="@dimen/hisn_qr_box_size"
             android:layout_height="@dimen/hisn_qr_box_size"
             android:layout_gravity="center_horizontal"
             android:layout_marginBottom="16dp"
-            app:cardBackgroundColor="#FFFFFFFF"
-            app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+            app:cardBackgroundColor="@color/hisn_qr_surface_pure_white"
+            app:cardCornerRadius="@dimen/hisn_radius_md">
 
             <ImageView
                 android:id="@+id/ivExportQrCode"
@@ -95,26 +85,19 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/qr_export_warning"
-                android:textColor="@color/shield_amber_calm"
-                android:textSize="12sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                android:textColor="@color/shield_amber_calm" />
         </LinearLayout>
 
         <!-- Share Button -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnShareQr"
-            style="@style/Widget.Material3.Button.TonalButton"
+            style="@style/Widget.Hisn.Button.Tonal"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="48dp"
             android:layout_marginBottom="8dp"
-            android:fontFamily="@font/tajawal"
             android:text="@string/qr_export_share"
-            android:textSize="13sp"
-            android:textStyle="bold"
-            app:cornerRadius="12dp"
             app:icon="@drawable/ic_share"
             app:iconGravity="textStart"
             app:iconSize="18dp" />
@@ -135,9 +118,8 @@
                 android:minHeight="48dp"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/qr_export_print"
-                android:textSize="13sp"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                 app:cornerRadius="12dp"
                 app:icon="@drawable/ic_print"
                 app:iconGravity="textStart"
@@ -152,9 +134,8 @@
                 android:minHeight="48dp"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/qr_export_save"
-                android:textSize="13sp"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                 app:cornerRadius="12dp"
                 app:icon="@drawable/ic_save"
                 app:iconGravity="textStart"
@@ -168,42 +149,34 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:layout_marginBottom="8dp"
-            android:fontFamily="@font/tajawal"
             android:text="@string/qr_wizard_acknowledge_checkbox"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="12sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+            android:textColor="?attr/colorOnSurface" />
 
         <!-- Confirm & Activate Lock Button (Enabled only when checkbox is checked) -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnProceedTestScan"
-            style="@style/Widget.Material3.Button"
+            style="@style/Widget.Hisn.Button.Primary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="50dp"
             android:layout_marginBottom="6dp"
             android:enabled="false"
-            android:fontFamily="@font/tajawal"
             android:text="@string/qr_wizard_btn_activate_lock"
-            android:textColor="?attr/colorOnPrimary"
-            android:textSize="14sp"
-            android:textStyle="bold"
-            app:backgroundTint="?attr/colorPrimary"
             app:cornerRadius="14dp"
             app:icon="@drawable/ic_verified"
             app:iconGravity="textStart"
-            app:iconSize="20dp"
-            app:iconTint="?attr/colorOnPrimary" />
+            app:iconSize="20dp" />
 
         <!-- Close Button -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCloseExportDialog"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/Widget.Hisn.Button.Text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/tajawal"
             android:text="@string/qr_export_close"
-            android:textColor="?attr/colorOutline"
-            android:textSize="13sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+            android:textColor="?attr/colorOutline" />
 
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

@@ -35,14 +35,10 @@
             <!-- 1. Top Protection Status Banner -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardEngineStatus"
+                style="@style/Widget.Hisn.Card.StatusSuccess"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="@color/status_green_bg"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="@color/status_green"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -70,35 +66,28 @@
                             android:id="@+id/tvEngineStatusTitle"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/web_engine_status_light_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:id="@+id/tvEngineStatusDesc"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/web_engine_status_light_desc"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- 2. Card 1: Websites & Browsing -->
             <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -110,11 +99,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="10dp"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/web_card_content_title"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <!-- Website Mode Selector -->
                     <com.google.android.material.button.MaterialButtonToggleGroup
@@ -130,11 +117,10 @@
                             android:layout_width="0dp"
                             android:layout_height="match_parent"
                             android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
                             android:minHeight="48dp"
                             android:paddingVertical="4dp"
                             android:text="@string/web_sites_mode_blocklist"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnModeWhitelist"
@@ -142,11 +128,10 @@
                             android:layout_width="0dp"
                             android:layout_height="match_parent"
                             android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
                             android:minHeight="48dp"
                             android:paddingVertical="4dp"
                             android:text="@string/web_sites_mode_whitelist"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
                     </com.google.android.material.button.MaterialButtonToggleGroup>
 
                     <!-- Website Summary + Scope Badge + Manage Button -->
@@ -166,31 +151,25 @@
                                 android:id="@+id/tvWebsitesSummary"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                                 android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="13sp"
                                 tools:text="0 مواقع محظورة" />
 
                             <com.google.android.material.card.MaterialCardView
+                                style="@style/Widget.Hisn.Card.Badge"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginStart="8dp"
-                                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                                app:cardCornerRadius="8dp"
-                                app:cardElevation="0dp"
-                                app:strokeWidth="0dp">
+                                android:layout_marginStart="8dp">
 
                                 <TextView
                                     android:id="@+id/tvWebsiteRulesScopeBadge"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:fontFamily="@font/tajawal"
                                     android:paddingHorizontal="8dp"
                                     android:paddingVertical="2dp"
                                     android:text="@string/web_scope_badge_browsers"
-                                    android:textColor="?attr/colorOnSurfaceVariant"
-                                    android:textSize="10sp"
-                                    android:textStyle="bold" />
+                                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
                             </com.google.android.material.card.MaterialCardView>
                         </LinearLayout>
 
@@ -200,10 +179,9 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="8dp"
-                            android:fontFamily="@font/tajawal"
                             android:minHeight="48dp"
                             android:text="@string/web_sites_btn_manage"
-                            android:textSize="13sp"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                             app:cornerRadius="12dp"
                             app:icon="@drawable/ic_edit"
                             app:iconSize="16dp" />
@@ -216,11 +194,10 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:background="?attr/colorSurfaceContainerHigh"
-                        android:fontFamily="@font/tajawal"
                         android:padding="10dp"
                         android:text="@string/web_sites_full_filter_upsell_hint"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp"
                         android:visibility="gone"
                         tools:visibility="visible" />
 
@@ -249,41 +226,34 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:labelFor="@id/switchBlockIncognito"
                                 android:text="@string/switch_block_incognito"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="14sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <com.google.android.material.card.MaterialCardView
+                                style="@style/Widget.Hisn.Card.Badge"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                                app:cardCornerRadius="8dp"
-                                app:cardElevation="0dp"
-                                app:strokeWidth="0dp">
+                                android:layout_marginTop="4dp">
 
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:fontFamily="@font/tajawal"
                                     android:paddingHorizontal="8dp"
                                     android:paddingVertical="2dp"
                                     android:text="@string/web_scope_badge_browsers"
-                                    android:textColor="?attr/colorOnSurfaceVariant"
-                                    android:textSize="10sp"
-                                    android:textStyle="bold" />
+                                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
                             </com.google.android.material.card.MaterialCardView>
 
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/switch_block_incognito_desc"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -317,42 +287,35 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:labelFor="@id/switchBlockTelegramWeb"
                                 android:text="@string/switch_block_telegram_web"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="14sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <com.google.android.material.card.MaterialCardView
+                                style="@style/Widget.Hisn.Card.Badge"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                                app:cardCornerRadius="8dp"
-                                app:cardElevation="0dp"
-                                app:strokeWidth="0dp">
+                                android:layout_marginTop="4dp">
 
                                 <TextView
                                     android:id="@+id/tvBadgeTelegramScope"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:fontFamily="@font/tajawal"
                                     android:paddingHorizontal="8dp"
                                     android:paddingVertical="2dp"
                                     android:text="@string/web_scope_badge_browsers"
-                                    android:textColor="?attr/colorOnSurfaceVariant"
-                                    android:textSize="10sp"
-                                    android:textStyle="bold" />
+                                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
                             </com.google.android.material.card.MaterialCardView>
 
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/switch_block_telegram_web_desc"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -386,42 +349,35 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:labelFor="@id/switchYouTubeRestricted"
                                 android:text="@string/switch_youtube_restricted"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="14sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <com.google.android.material.card.MaterialCardView
+                                style="@style/Widget.Hisn.Card.Badge"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginTop="4dp"
-                                app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-                                app:cardCornerRadius="8dp"
-                                app:cardElevation="0dp"
-                                app:strokeWidth="0dp">
+                                android:layout_marginTop="4dp">
 
                                 <TextView
                                     android:id="@+id/tvBadgeYouTubeScope"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:fontFamily="@font/tajawal"
                                     android:paddingHorizontal="8dp"
                                     android:paddingVertical="2dp"
                                     android:text="@string/web_scope_badge_browsers"
-                                    android:textColor="?attr/colorOnSurfaceVariant"
-                                    android:textSize="10sp"
-                                    android:textStyle="bold" />
+                                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
                             </com.google.android.material.card.MaterialCardView>
 
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/switch_youtube_restricted_desc"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -462,31 +418,26 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:fontFamily="@font/tajawal"
                                     android:labelFor="@id/switchFullSystemFilter"
                                     android:text="@string/switch_full_system_filter_title"
-                                    android:textColor="?attr/colorOnSurface"
-                                    android:textSize="14sp" />
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                    android:textColor="?attr/colorOnSurface" />
 
                                 <com.google.android.material.card.MaterialCardView
+                                    style="@style/Widget.Hisn.Card.Badge"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginStart="8dp"
-                                    app:cardBackgroundColor="?attr/colorSecondaryContainer"
-                                    app:cardCornerRadius="8dp"
-                                    app:cardElevation="0dp"
-                                    app:strokeWidth="0dp">
+                                    app:cardBackgroundColor="?attr/colorSecondaryContainer">
 
                                     <TextView
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:fontFamily="@font/tajawal"
                                         android:paddingHorizontal="8dp"
                                         android:paddingVertical="2dp"
                                         android:text="@string/web_badge_local_vpn"
-                                        android:textColor="?attr/colorOnSecondaryContainer"
-                                        android:textSize="10sp"
-                                        android:textStyle="bold" />
+                                        android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                        android:textColor="?attr/colorOnSecondaryContainer" />
                                 </com.google.android.material.card.MaterialCardView>
                             </LinearLayout>
 
@@ -494,10 +445,9 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/switch_full_system_filter_desc"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -509,15 +459,12 @@
                     <!-- Calm Inline Warning: Whitelist + Full System -->
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/layoutWhitelistWarning"
+                        style="@style/Widget.Hisn.Card.StatusWarning"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:visibility="gone"
-                        app:cardBackgroundColor="@color/status_orange_bg"
-                        app:cardCornerRadius="12dp"
-                        app:cardElevation="0dp"
-                        app:strokeColor="@color/status_orange"
-                        app:strokeWidth="1dp">
+                        app:cardCornerRadius="12dp">
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -542,10 +489,9 @@
                                     android:layout_height="wrap_content"
                                     android:layout_marginStart="8dp"
                                     android:layout_weight="1"
-                                    android:fontFamily="@font/tajawal"
                                     android:text="@string/web_whitelist_inline_warning"
-                                    android:textColor="?attr/colorOnSurface"
-                                    android:textSize="12sp" />
+                                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                    android:textColor="?attr/colorOnSurface" />
                             </LinearLayout>
 
                             <com.google.android.material.button.MaterialButton
@@ -555,11 +501,9 @@
                                 android:layout_height="wrap_content"
                                 android:layout_gravity="end"
                                 android:layout_marginTop="4dp"
-                                android:fontFamily="@font/tajawal"
                                 android:minHeight="48dp"
                                 android:text="@string/web_whitelist_btn_disable_full"
-                                android:textSize="12sp"
-                                android:textStyle="bold" />
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
                 </LinearLayout>
@@ -567,14 +511,10 @@
 
             <!-- 3. Card 2: Network & Ads -->
             <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -586,11 +526,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="8dp"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/web_card_network_title"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <!-- Switch: Block Ads & Trackers -->
                     <LinearLayout
@@ -618,32 +556,27 @@
                                     android:layout_width="0dp"
                                     android:layout_height="wrap_content"
                                     android:layout_weight="1"
-                                    android:fontFamily="@font/tajawal"
                                     android:labelFor="@id/switchBlockAds"
                                     android:text="@string/switch_block_ads"
-                                    android:textColor="?attr/colorOnSurface"
-                                    android:textSize="14sp" />
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                    android:textColor="?attr/colorOnSurface" />
 
                                 <com.google.android.material.card.MaterialCardView
+                                    style="@style/Widget.Hisn.Card.Badge"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginStart="8dp"
-                                    app:cardBackgroundColor="?attr/colorSecondaryContainer"
-                                    app:cardCornerRadius="8dp"
-                                    app:cardElevation="0dp"
-                                    app:strokeWidth="0dp">
+                                    app:cardBackgroundColor="?attr/colorSecondaryContainer">
 
                                     <TextView
                                         android:id="@+id/tvBlockAdsBadge"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
-                                        android:fontFamily="@font/tajawal"
                                         android:paddingHorizontal="8dp"
                                         android:paddingVertical="2dp"
                                         android:text="@string/web_badge_local_vpn"
-                                        android:textColor="?attr/colorOnSecondaryContainer"
-                                        android:textSize="10sp"
-                                        android:textStyle="bold" />
+                                        android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                        android:textColor="?attr/colorOnSecondaryContainer" />
                                 </com.google.android.material.card.MaterialCardView>
                             </LinearLayout>
 
@@ -651,10 +584,9 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/switch_block_ads_desc"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -670,10 +602,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:background="?attr/colorSurfaceContainerHigh"
-                        android:fontFamily="@font/tajawal"
                         android:padding="10dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp"
                         android:visibility="gone"
                         tools:text="@string/web_ads_dns_custom_hint" />
 
@@ -701,20 +632,18 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:labelFor="@id/switchBlockExternalVpn"
                                 android:text="@string/switch_block_external_vpn"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="14sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/switch_block_external_vpn_desc"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -752,20 +681,17 @@
                             <TextView
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/web_dns_active_label"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
 
                             <TextView
                                 android:id="@+id/tvDnsActiveSummary"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:fontFamily="@font/tajawal"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                                 android:textColor="?attr/colorOnSurface"
-                                android:textSize="14sp"
-                                android:textStyle="bold"
                                 tools:text="@string/web_dns_summary_cloudflare" />
 
                             <TextView
@@ -773,9 +699,8 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:fontFamily="@font/tajawal"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
                                 android:textColor="@color/status_green"
-                                android:textSize="12sp"
                                 tools:text="السرعة: الأسرع (موصى به)" />
 
                             <TextView
@@ -783,10 +708,9 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:fontFamily="monospace"
+                                android:textAppearance="@style/TextAppearance.Hisn.Monospace"
                                 android:textColor="?attr/colorOnSurfaceVariant"
                                 android:textDirection="ltr"
-                                android:textSize="12sp"
                                 tools:text="family.cloudflare-dns.com" />
                         </LinearLayout>
 
@@ -795,10 +719,9 @@
                             style="@style/Widget.Material3.Button.TonalButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:minHeight="48dp"
                             android:text="@string/web_dns_btn_change"
-                            android:textSize="13sp"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                             app:cornerRadius="12dp" />
                     </LinearLayout>
                 </LinearLayout>
@@ -807,15 +730,12 @@
             <!-- Inline Unaffiliated / Secondary Profile Warning (hidden unless detected) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/layoutUnaffiliatedWarning"
+                style="@style/Widget.Hisn.Card.StatusWarning"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
                 android:visibility="gone"
-                app:cardBackgroundColor="@color/status_orange_bg"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="@color/status_orange"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="14dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -840,10 +760,9 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="8dp"
                             android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/web_unaffiliated_inline_warning"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurface" />
                     </LinearLayout>
 
                     <com.google.android.material.button.MaterialButton
@@ -853,25 +772,19 @@
                         android:layout_height="wrap_content"
                         android:layout_gravity="end"
                         android:layout_marginTop="4dp"
-                        android:fontFamily="@font/tajawal"
                         android:minHeight="48dp"
                         android:text="@string/btn_resolve_secondary_profile_now"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- 4. Collapsible Advanced Section -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/layoutAdvancedSection"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -895,11 +808,9 @@
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/web_advanced_section_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <ImageView
                             android:id="@+id/ivAdvancedArrow"
@@ -952,31 +863,26 @@
                                         android:layout_width="0dp"
                                         android:layout_height="wrap_content"
                                         android:layout_weight="1"
-                                        android:fontFamily="@font/tajawal"
                                         android:labelFor="@id/switchLocalVpnFallback"
                                         android:text="@string/switch_local_vpn_fallback_title"
-                                        android:textColor="?attr/colorOnSurface"
-                                        android:textSize="14sp" />
+                                        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                        android:textColor="?attr/colorOnSurface" />
 
                                     <com.google.android.material.card.MaterialCardView
+                                        style="@style/Widget.Hisn.Card.Badge"
                                         android:layout_width="wrap_content"
                                         android:layout_height="wrap_content"
                                         android:layout_marginStart="8dp"
-                                        app:cardBackgroundColor="?attr/colorSecondaryContainer"
-                                        app:cardCornerRadius="8dp"
-                                        app:cardElevation="0dp"
-                                        app:strokeWidth="0dp">
+                                        app:cardBackgroundColor="?attr/colorSecondaryContainer">
 
                                         <TextView
                                             android:layout_width="wrap_content"
                                             android:layout_height="wrap_content"
-                                            android:fontFamily="@font/tajawal"
                                             android:paddingHorizontal="8dp"
                                             android:paddingVertical="2dp"
                                             android:text="@string/web_badge_local_vpn"
-                                            android:textColor="?attr/colorOnSecondaryContainer"
-                                            android:textSize="10sp"
-                                            android:textStyle="bold" />
+                                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                            android:textColor="?attr/colorOnSecondaryContainer" />
                                     </com.google.android.material.card.MaterialCardView>
                                 </LinearLayout>
 
@@ -984,10 +890,9 @@
                                     android:layout_width="match_parent"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
-                                    android:fontFamily="@font/tajawal"
                                     android:text="@string/switch_local_vpn_fallback_desc"
-                                    android:textColor="?attr/colorOnSurfaceVariant"
-                                    android:textSize="12sp" />
+                                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
                             </LinearLayout>
 
                             <com.google.android.material.materialswitch.MaterialSwitch
@@ -1010,13 +915,10 @@
             <!-- 5. Trust Footer -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardTrustFooter"
+                style="@style/Widget.Hisn.Card.Subtle"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="14dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -1037,10 +939,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="10dp"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/web_trust_footer_text"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -1050,13 +951,9 @@
     <!-- Sticky Bottom Save Bar -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardBottomBarWebFilter"
+        style="@style/Widget.Hisn.Card.StickyBar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        app:cardBackgroundColor="?attr/colorSurfaceContainer"
-        app:cardCornerRadius="0dp"
-        app:cardElevation="8dp"
-        app:strokeColor="?attr/colorOutlineVariant"
-        app:strokeWidth="1dp">
+        android:layout_height="wrap_content">
 
         <LinearLayout
             android:id="@+id/layoutSaveBar"
@@ -1072,25 +969,21 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="6dp"
-                android:fontFamily="@font/tajawal"
                 android:gravity="center"
                 android:text="@string/web_unsaved_changes_hint"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                 android:textColor="@color/status_orange"
-                android:textSize="12sp"
-                android:textStyle="bold"
                 android:visibility="gone"
                 tools:visibility="visible" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSaveWebFilterChanges"
-                style="@style/Widget.Material3.Button"
+                style="@style/Widget.Hisn.Button.Primary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/tajawal"
                 android:minHeight="52dp"
                 android:text="@string/web_filter_btn_save_apply"
-                android:textSize="15sp"
-                android:textStyle="bold"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                 app:cornerRadius="14dp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

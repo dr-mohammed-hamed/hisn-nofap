@@ -117,8 +117,8 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.Hisn.Caption"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="12sp"
             tools:text="50 أحداث مسجلة" />
 
         <TextView
@@ -126,10 +126,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:fontFamily="@font/tajawal"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
             android:textColor="?attr/colorPrimary"
-            android:textSize="12sp"
-            android:textStyle="bold"
             tools:text="السياسة: v3 (الحظر مفعل 23:00)" />
     </LinearLayout>
 
@@ -154,8 +152,8 @@
             android:gravity="center"
             android:padding="24dp"
             android:text="@string/empty_logs_text"
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="14sp"
             android:visibility="gone"
             tools:visibility="visible" />
     </FrameLayout>

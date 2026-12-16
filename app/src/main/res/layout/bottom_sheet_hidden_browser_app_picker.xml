@@ -23,35 +23,30 @@
         android:id="@+id/tvPickerTitle"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:fontFamily="@font/tajawal"
         android:paddingHorizontal="20dp"
         android:text="@string/hidden_browser_picker_title"
-        android:textColor="?attr/colorOnSurface"
-        android:textSize="18sp"
-        android:textStyle="bold" />
+        android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+        android:textColor="?attr/colorOnSurface" />
 
     <TextView
         android:id="@+id/tvPickerDesc"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
-        android:fontFamily="@font/tajawal"
         android:paddingHorizontal="20dp"
         android:text="@string/hidden_browser_picker_desc"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:textSize="13sp" />
+        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+        android:textColor="?attr/colorOnSurfaceVariant" />
 
     <!-- Hybrid / Banking Warning Banner -->
     <com.google.android.material.card.MaterialCardView
+        style="@style/Widget.Hisn.Card.StatusWarning"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="20dp"
         android:layout_marginTop="12dp"
-        app:cardBackgroundColor="@color/status_orange_bg"
         app:cardCornerRadius="12dp"
-        app:cardElevation="0dp"
-        app:strokeColor="@color/shield_amber_calm"
-        app:strokeWidth="1dp">
+        app:strokeWidth="@dimen/hisn_stroke_thin">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -73,11 +68,10 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:fontFamily="@font/tajawal"
                 android:lineSpacingExtra="2dp"
                 android:text="@string/hidden_browser_picker_warning_banner"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="12sp" />
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOnSurface" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
@@ -102,14 +96,13 @@
             android:id="@+id/etSearchApp"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/tajawal"
             android:hint="@string/hidden_browser_picker_search_hint"
             android:imeOptions="actionDone"
             android:inputType="text"
             android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
             android:textColor="?attr/colorOnSurface"
-            android:textColorHint="?attr/colorOnSurfaceVariant"
-            android:textSize="14sp" />
+            android:textColorHint="?attr/colorOnSurfaceVariant" />
     </com.google.android.material.textfield.TextInputLayout>
 
     <!-- Empty Search State -->
@@ -118,12 +111,11 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:fontFamily="@font/tajawal"
         android:gravity="center"
         android:padding="24dp"
         android:text="@string/hidden_browser_picker_empty"
+        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
         android:textColor="?attr/colorOnSurfaceVariant"
-        android:textSize="14sp"
         android:visibility="gone" />
 
     <!-- Apps List -->
@@ -140,15 +132,14 @@
     <!-- Confirm Button -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnConfirmSelection"
+        style="@style/Widget.Hisn.Button.Primary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="20dp"
         android:layout_marginTop="10dp"
-        android:fontFamily="@font/tajawal"
         android:minHeight="52dp"
+        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
         android:textColor="?attr/colorOnPrimary"
-        android:textSize="15sp"
-        android:textStyle="bold"
         app:backgroundTint="?attr/colorPrimary"
         app:cornerRadius="14dp"
         tools:text="@string/hidden_browser_picker_confirm_count" />

@@ -3,18 +3,12 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/cardApp"
+    style="@style/Widget.Hisn.Card.InteractiveTile"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="16dp"
     android:layout_marginVertical="5dp"
-    android:clickable="true"
-    android:focusable="true"
-    android:foreground="?attr/selectableItemBackground"
-    app:cardBackgroundColor="?attr/colorSurfaceContainer"
-    app:cardCornerRadius="14dp"
-    app:cardElevation="0dp"
-    app:strokeColor="?attr/colorOutlineVariant"
-    app:strokeWidth="1dp">
+    app:cardCornerRadius="14dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -45,9 +39,8 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="2"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="14sp"
-                android:textStyle="bold"
                 tools:text="Google Chrome" />
 
             <TextView
@@ -56,10 +49,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
-                android:fontFamily="monospace"
                 android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Hisn.Monospace"
                 android:textColor="?attr/colorOutline"
-                android:textSize="11sp"
                 tools:text="com.android.chrome" />
 
             <!-- Compact Status & Quota Badges -->
@@ -93,9 +85,8 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:text="@string/badge_high_risk_app"
+                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
                     android:textColor="@color/status_red"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
                     android:visibility="gone"
                     app:layout_constrainedWidth="true"
                     tools:visibility="visible" />
@@ -107,9 +98,8 @@
                     android:background="@drawable/bg_shield_status_badge_red"
                     android:ellipsize="end"
                     android:maxLines="1"
+                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
                     android:textColor="@color/status_red"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
                     android:visibility="gone"
                     app:layout_constrainedWidth="true"
                     tools:text="مجمّد 24/7"
@@ -122,9 +112,8 @@
                     android:background="@drawable/bg_app_badge_green"
                     android:ellipsize="end"
                     android:maxLines="1"
+                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
                     android:textColor="@color/status_green"
-                    android:textSize="11sp"
-                    android:textStyle="bold"
                     android:visibility="gone"
                     app:layout_constrainedWidth="true"
                     tools:text="متبقي 20 د / 30 د"
@@ -137,8 +126,8 @@
                     android:background="@drawable/bg_app_badge_neutral"
                     android:ellipsize="end"
                     android:maxLines="1"
+                    android:textAppearance="@style/TextAppearance.Hisn.Micro"
                     android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp"
                     android:visibility="gone"
                     app:layout_constrainedWidth="true"
                     tools:text="وَقْفَة • متاح ليلاً"
@@ -151,8 +140,8 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
                 android:text="@string/app_manager_card_tap_hint"
+                android:textAppearance="@style/TextAppearance.Hisn.Micro"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="11sp"
                 android:visibility="gone" />
         </LinearLayout>
 

@@ -37,9 +37,8 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="2"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="15sp"
-                android:textStyle="bold"
                 tools:text="واتساب" />
 
             <TextView
@@ -49,8 +48,8 @@
                 android:layout_marginTop="2dp"
                 android:ellipsize="end"
                 android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="12sp"
                 tools:text="com.whatsapp" />
         </LinearLayout>
     </LinearLayout>
@@ -70,8 +69,8 @@
             android:layout_marginEnd="12dp"
             android:minHeight="48dp"
             android:text="@string/curfew_picker_opt_run"
+            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="13sp"
             app:buttonTint="?attr/colorPrimary" />
 
         <com.google.android.material.checkbox.MaterialCheckBox
@@ -80,8 +79,8 @@
             android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:text="@string/curfew_picker_opt_net"
+            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
             android:textColor="?attr/colorOnSurface"
-            android:textSize="13sp"
             app:buttonTint="?attr/colorPrimary" />
     </LinearLayout>
 

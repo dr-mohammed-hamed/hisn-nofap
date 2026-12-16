@@ -3,15 +3,12 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/cardApproval"
+    style="@style/Widget.Hisn.Card.Surface"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="16dp"
     android:layout_marginVertical="6dp"
-    app:cardBackgroundColor="?attr/colorSurfaceContainer"
-    app:cardCornerRadius="14dp"
-    app:cardElevation="0dp"
-    app:strokeColor="?attr/colorOutlineVariant"
-    app:strokeWidth="1dp">
+    app:cardCornerRadius="14dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -47,9 +44,8 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:maxLines="2"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                     android:textColor="?attr/colorOnSurface"
-                    android:textSize="15sp"
-                    android:textStyle="bold"
                     tools:text="Tandem" />
 
                 <TextView
@@ -58,10 +54,9 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
                     android:ellipsize="end"
-                    android:fontFamily="monospace"
                     android:maxLines="1"
+                    android:textAppearance="@style/TextAppearance.Hisn.Monospace"
                     android:textColor="?attr/colorOutline"
-                    android:textSize="11sp"
                     tools:text="net.tandem" />
 
                 <TextView
@@ -69,9 +64,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                     android:textColor="?attr/colorPrimary"
-                    android:textSize="12sp"
-                    android:textStyle="bold"
                     tools:text="المكفول: هاتف محمد" />
 
                 <androidx.constraintlayout.widget.ConstraintLayout
@@ -99,9 +93,8 @@
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_badge_high_risk"
                         android:text="@string/badge_high_risk"
+                        android:textAppearance="@style/TextAppearance.Hisn.Overline"
                         android:textColor="@color/status_red"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
                         android:visibility="gone"
                         tools:visibility="visible" />
 
@@ -111,8 +104,7 @@
                         android:layout_height="wrap_content"
                         android:paddingHorizontal="8dp"
                         android:paddingVertical="4dp"
-                        android:textSize="11sp"
-                        android:textStyle="bold"
+                        android:textAppearance="@style/TextAppearance.Hisn.Overline"
                         tools:text="معلق" />
                 </androidx.constraintlayout.widget.ConstraintLayout>
             </LinearLayout>
@@ -134,8 +126,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
+            android:textAppearance="@style/TextAppearance.Hisn.Micro"
             android:textColor="?attr/colorOutline"
-            android:textSize="11sp"
             tools:text="وقت الطلب: منذ 15 دقيقة" />
 
         <TextView
@@ -143,8 +135,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:textSize="11sp"
-            android:textStyle="bold"
+            android:textAppearance="@style/TextAppearance.Hisn.Overline"
             android:visibility="gone"
             tools:visibility="visible"
             tools:text="تمت الموافقة ذاتياً عبر QR" />
@@ -154,7 +145,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:textSize="11sp"
+            android:textAppearance="@style/TextAppearance.Hisn.Micro"
             android:visibility="gone"
             tools:visibility="visible"
             tools:text="تم التنفيذ: التطبيق مفتوح على جهاز المكفول" />
@@ -170,24 +161,25 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnApprove"
+                style="@style/Widget.Hisn.Button.Primary"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginEnd="6dp"
                 android:text="@string/btn_approve_app"
-                android:textSize="12sp"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                 app:cornerRadius="8dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnReject"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Hisn.Button.Outlined"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
                 android:text="@string/btn_reject_app"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                 android:textColor="@color/status_red"
-                android:textSize="12sp"
                 app:cornerRadius="8dp"
                 app:strokeColor="@color/status_red" />
         </LinearLayout>
@@ -203,10 +195,10 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnChangeDecision"
-                style="@style/Widget.Material3.Button.TonalButton"
+                style="@style/Widget.Hisn.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textSize="12sp"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                 app:cornerRadius="8dp"
                 tools:text="إلغاء الموافقة وحظر" />
         </LinearLayout>

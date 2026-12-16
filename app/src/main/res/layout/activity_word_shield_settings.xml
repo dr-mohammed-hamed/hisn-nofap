@@ -35,13 +35,10 @@
 
             <!-- Card 1: Master Switch + Engine Status -->
             <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Elevated"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="2dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="20dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -59,20 +56,17 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_master_switch"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_master_switch_desc"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
                     <com.google.android.material.materialswitch.MaterialSwitch
@@ -86,16 +80,11 @@
             <!-- 1b. Accessibility Engine Status Pill Card -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardWordShieldEngineStatus"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="14dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -120,10 +109,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                         android:textColor="?attr/colorOnSurface"
-                        android:textSize="12.5sp"
-                        android:textStyle="bold"
                         tools:text="@string/word_shield_engine_status_active" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -131,15 +118,12 @@
             <!-- 1c. Remote QR Capability Warning Card (Conditional for Guardian) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardWordShieldRemoteWarning"
+                style="@style/Widget.Hisn.Card.StatusWarning"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:visibility="gone"
-                app:cardBackgroundColor="@color/status_orange_bg"
                 app:cardCornerRadius="14dp"
-                app:cardElevation="0dp"
-                app:strokeColor="@color/shield_amber_calm"
-                app:strokeWidth="1.5dp"
                 tools:visibility="visible">
 
                 <LinearLayout
@@ -163,24 +147,20 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/word_shield_remote_warning_a11y_qr"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="12.5sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurface" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Card 2: Blocked Words List -->
             <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="20dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -200,20 +180,17 @@
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
                             android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_words_header"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="16sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:id="@+id/tvWordCount"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginEnd="6dp"
-                            android:fontFamily="@font/tajawal"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="14sp"
                             tools:text="(0)" />
 
                         <ImageButton
@@ -252,23 +229,20 @@
                                 android:id="@+id/etAddWord"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:imeOptions="actionDone"
                                 android:inputType="textMultiLine"
                                 android:maxLines="3"
-                                android:textSize="14sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                         </com.google.android.material.textfield.TextInputLayout>
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnAddWord"
+                            style="@style/Widget.Hisn.Button.Primary"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:minHeight="52dp"
                             android:layout_marginStart="8dp"
-                            android:fontFamily="@font/tajawal"
-                            android:text="@string/word_shield_add_btn"
-                            android:textStyle="bold"
-                            app:cornerRadius="12dp" />
+                            android:text="@string/word_shield_add_btn" />
                     </LinearLayout>
 
                     <!-- Empty State -->
@@ -277,12 +251,11 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
-                        android:fontFamily="@font/tajawal"
                         android:gravity="center"
                         android:paddingVertical="12dp"
                         android:text="@string/word_shield_empty_list"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="13.5sp"
                         android:visibility="visible" />
 
                     <!-- Word List -->
@@ -299,14 +272,11 @@
 
             <!-- Card 3: Reaction Upon Detection -->
             <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="20dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -317,11 +287,9 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/word_shield_reaction_header"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <RadioGroup
                         android:id="@+id/rgWordShieldReaction"
@@ -334,37 +302,33 @@
                             android:id="@+id/rbReactionEraseOnly"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_reaction_erase_only"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <com.google.android.material.radiobutton.MaterialRadioButton
                             android:id="@+id/rbReactionExitOnly"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_reaction_exit_only"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <com.google.android.material.radiobutton.MaterialRadioButton
                             android:id="@+id/rbReactionExitAndFreeze"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_reaction_exit_and_freeze"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <com.google.android.material.radiobutton.MaterialRadioButton
                             android:id="@+id/rbReactionApplyFortress"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_reaction_apply_fortress"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
                     </RadioGroup>
 
                     <!-- Conditional Freeze Duration Input -->
@@ -386,11 +350,10 @@
                             android:id="@+id/etFreezeDuration"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:hint="@string/word_shield_freeze_duration_hint"
                             android:inputType="number"
                             android:maxLength="4"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <!-- Conditional Fortress Dropdown -->
@@ -412,23 +375,19 @@
                             android:id="@+id/actvTargetFortress"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:inputType="none"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                     </com.google.android.material.textfield.TextInputLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Card 4: Monitoring Scope & Target Apps -->
             <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="20dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -439,11 +398,9 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/word_shield_scope_header"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <RadioGroup
                         android:id="@+id/rgWordShieldScope"
@@ -456,38 +413,34 @@
                             android:id="@+id/rbScopeSmartAuto"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_scope_smart_auto"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="32dp"
                             android:layout_marginBottom="8dp"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_scope_smart_auto_desc"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
 
                         <com.google.android.material.radiobutton.MaterialRadioButton
                             android:id="@+id/rbScopeAllApps"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_scope_all_apps"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="32dp"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_scope_all_apps_desc"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
                     </RadioGroup>
 
                     <LinearLayout
@@ -502,23 +455,17 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginBottom="8dp"
-                            android:fontFamily="@font/tajawal"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                             android:textColor="?attr/colorPrimary"
-                            android:textSize="13sp"
-                            android:textStyle="bold"
                             tools:text="20 تطبيقاً محدداً (المتصفحات والتطبيقات)" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnSelectWordShieldApps"
-                            style="@style/Widget.Material3.Button.OutlinedButton"
+                            style="@style/Widget.Hisn.Button.Outlined"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:minHeight="48dp"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/word_shield_select_apps_btn"
-                            android:textSize="14sp"
-                            android:textStyle="bold"
-                            app:cornerRadius="12dp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -534,13 +481,11 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnSaveWordShieldSettings"
+            style="@style/Widget.Hisn.Button.Primary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="52dp"
-            android:fontFamily="@font/tajawal"
             android:text="@string/word_shield_save_btn"
-            android:textSize="15sp"
-            android:textStyle="bold"
-            app:cornerRadius="12dp" />
+            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall" />
     </LinearLayout>
 </LinearLayout>

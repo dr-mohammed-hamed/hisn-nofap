@@ -31,9 +31,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/provisioning_wizard_title"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="24sp"
-            android:textStyle="bold" />
+            android:textAppearance="@style/TextAppearance.Hisn.DisplayMedium"
+            android:textColor="?attr/colorOnSurface" />
 
         <TextView
             android:id="@+id/tvWizardSubtitle"
@@ -42,8 +41,8 @@
             android:layout_marginTop="6dp"
             android:lineSpacingExtra="3dp"
             android:text="@string/provisioning_wizard_subtitle"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="14sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <!-- Horizontal Stepper Header -->
         <LinearLayout
@@ -78,9 +77,8 @@
                         android:layout_height="wrap_content"
                         android:layout_gravity="center"
                         android:text="@string/stepper_number_1"
-                        android:textColor="?attr/colorOnPrimary"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                        android:textColor="?attr/colorOnPrimary" />
 
                     <ImageView
                         android:id="@+id/step1Check"
@@ -118,9 +116,8 @@
                         android:layout_height="wrap_content"
                         android:layout_gravity="center"
                         android:text="@string/stepper_number_2"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <ImageView
                         android:id="@+id/step2Check"
@@ -155,9 +152,8 @@
                         android:layout_height="wrap_content"
                         android:layout_gravity="center"
                         android:text="@string/stepper_number_2"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <ImageView
                         android:id="@+id/step3Check"
@@ -187,9 +183,8 @@
                     android:gravity="start"
                     android:paddingHorizontal="6dp"
                     android:text="@string/stepper_step_1"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <TextView
                     android:id="@+id/step2Label"
@@ -199,8 +194,8 @@
                     android:gravity="end"
                     android:paddingHorizontal="6dp"
                     android:text="@string/stepper_step_2"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="12sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <TextView
                     android:id="@+id/step3Label"
@@ -214,12 +209,11 @@
         <!-- Reassuring Zero-Account Banner -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardReassuringBanner"
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
             app:strokeColor="@color/status_green"
             app:strokeWidth="1.5dp">
 
@@ -255,9 +249,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/provisioning_zero_account_banner_title"
-                        android:textColor="@color/status_green"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="@color/status_green" />
 
                     <TextView
                         android:layout_width="match_parent"
@@ -265,8 +258,8 @@
                         android:layout_marginTop="3dp"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/provisioning_zero_account_banner_desc"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -274,13 +267,12 @@
         <!-- Proactive Wi-Fi Connection Gate Card -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardWifiWarning"
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:visibility="gone"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
             app:strokeColor="@color/status_orange"
             app:strokeWidth="1.5dp">
 
@@ -309,9 +301,8 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="@string/provisioning_wifi_required_title"
-                        android:textColor="@color/status_orange"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                        android:textColor="@color/status_orange" />
                 </LinearLayout>
 
                 <TextView
@@ -320,31 +311,30 @@
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="2dp"
                     android:text="@string/provisioning_wifi_required_desc"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="13sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnConnectWifi"
+                    style="@style/Widget.Hisn.Button.Primary"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:text="@string/provisioning_wifi_btn_connect"
                     android:textColor="?attr/colorOnPrimary"
-                    app:backgroundTint="?attr/colorPrimary"
-                    app:cornerRadius="12dp" />
+                    app:backgroundTint="?attr/colorPrimary" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- Non-blocking Notification Health Warning Card -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardNotificationHealthWarning"
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:visibility="gone"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
             app:strokeColor="@color/status_orange"
             app:strokeWidth="1.5dp">
 
@@ -373,9 +363,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:textColor="@color/status_orange"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                        android:textColor="@color/status_orange" />
                 </LinearLayout>
 
                 <TextView
@@ -384,8 +373,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="2dp"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="13sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -395,21 +384,18 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnFixNotificationSettings"
+                        style="@style/Widget.Hisn.Button.Primary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:minHeight="48dp"
-                        android:text="@string/provisioning_notif_health_btn_fix"
-                        app:cornerRadius="12dp" />
+                        android:text="@string/provisioning_notif_health_btn_fix" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnHealthUseSplitScreen"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        style="@style/Widget.Hisn.Button.Outlined"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:minHeight="48dp"
-                        android:text="@string/provisioning_notif_health_btn_split"
-                        app:cornerRadius="12dp" />
+                        android:text="@string/provisioning_notif_health_btn_split" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -417,13 +403,12 @@
         <!-- OEM-Specific Guidance & Warning Card -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardOemWarning"
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:visibility="gone"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
             app:strokeColor="?attr/colorPrimary"
             app:strokeWidth="1.5dp">
 
@@ -453,9 +438,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:textColor="?attr/colorPrimary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="?attr/colorPrimary" />
                 </LinearLayout>
 
                 <TextView
@@ -464,21 +448,20 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="3dp"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="12sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- Secondary OEM Permission Warning Card (never shadowed by profile warnings) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardOemPermissionWarning"
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:visibility="gone"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="16dp"
-            app:cardElevation="0dp"
             app:strokeColor="@color/status_orange"
             app:strokeWidth="1.5dp">
 
@@ -507,9 +490,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:textColor="@color/status_orange"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="@color/status_orange" />
                 </LinearLayout>
 
                 <TextView
@@ -518,8 +500,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="3dp"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="12sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -528,13 +510,12 @@
         <!-- Legacy Android 7-10 PureSite Card -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardLegacyPureSite"
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:visibility="gone"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="20dp"
-            app:cardElevation="0dp"
             app:strokeColor="?attr/colorPrimary"
             app:strokeWidth="1.5dp">
 
@@ -548,9 +529,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/provisioning_legacy_title"
-                    android:textColor="?attr/colorPrimary"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                    android:textColor="?attr/colorPrimary" />
 
                 <TextView
                     android:layout_width="match_parent"
@@ -558,31 +538,28 @@
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="3dp"
                     android:text="@string/provisioning_legacy_desc"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="13sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnOpenPureSite"
+                    style="@style/Widget.Hisn.Button.Primary"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="@string/provisioning_btn_open_puresite"
-                    app:cornerRadius="12dp" />
+                    android:text="@string/provisioning_btn_open_puresite" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- Step 1: Accounts Pre-flight Guard (Archived / Replaced by Zero-Account Engine) -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardStep1"
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:visibility="gone"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="20dp"
-            app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+            app:cardCornerRadius="20dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -625,9 +602,8 @@
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/provisioning_step1_success_title"
-                            android:textColor="@color/status_green"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="@color/status_green" />
 
                         <TextView
                             android:id="@+id/tvStep1SuccessDesc"
@@ -636,8 +612,8 @@
                             android:layout_marginTop="4dp"
                             android:lineSpacingExtra="2dp"
                             android:text="@string/provisioning_step1_success_desc"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
                 </LinearLayout>
 
@@ -654,9 +630,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/provisioning_step1_title"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <TextView
                         android:id="@+id/tvStep1Status"
@@ -664,17 +639,16 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="@string/provisioning_step1_ready"
-                        android:textColor="@color/status_green"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                        android:textColor="@color/status_green" />
 
                     <TextView
                         android:id="@+id/tvAccountsList"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp"
                         android:visibility="gone" />
 
                     <TextView
@@ -684,16 +658,16 @@
                         android:layout_marginTop="8dp"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/provisioning_step1_warning_reassurance"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnOpenAccounts"
+                        style="@style/Widget.Hisn.Button.Primary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="@string/provisioning_btn_open_accounts"
-                        app:cornerRadius="12dp" />
+                        android:text="@string/provisioning_btn_open_accounts" />
                 </LinearLayout>
 
             </LinearLayout>
@@ -702,14 +676,11 @@
         <!-- Step 2: Developer Options & Wireless Debugging -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardStep2"
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="20dp"
-            app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+            app:cardCornerRadius="20dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -722,9 +693,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/provisioning_step2_title"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <TextView
                     android:id="@+id/tvStep2Desc"
@@ -733,30 +703,27 @@
                     android:layout_marginTop="8dp"
                     android:lineSpacingExtra="4dp"
                     android:text="@string/provisioning_step2_desc"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="13sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnOpenDevOptions"
+                    style="@style/Widget.Hisn.Button.Primary"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
-                    android:text="@string/provisioning_btn_open_dev_options"
-                    app:cornerRadius="12dp" />
+                    android:text="@string/provisioning_btn_open_dev_options" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- Step 3: Pairing Code & Status Radar -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardStep3"
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="20dp"
-            app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+            app:cardCornerRadius="20dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -769,9 +736,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/provisioning_step3_title"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <!-- Radar Status Pill Container -->
                 <LinearLayout
@@ -798,9 +764,8 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:text="@string/provisioning_radar_waiting"
-                        android:textColor="@color/status_orange"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                        android:textColor="@color/status_orange" />
                 </LinearLayout>
 
                 <!-- Pro-Tip Callout Card (Non-Xiaomi Devices) -->
@@ -817,9 +782,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/provisioning_tip_notification_title"
-                        android:textColor="?attr/colorOnSecondaryContainer"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                        android:textColor="?attr/colorOnSecondaryContainer" />
 
                     <TextView
                         android:id="@+id/tvTipNotificationBody"
@@ -828,18 +792,17 @@
                         android:layout_marginTop="4dp"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/provisioning_tip_notification_body"
-                        android:textColor="?attr/colorOnSecondaryContainer"
-                        android:textSize="12sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSecondaryContainer" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnTrySplitScreen"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Widget.Hisn.Button.Tonal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="@string/provisioning_btn_try_split_screen"
-                        android:textSize="12sp"
-                        app:cornerRadius="12dp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
                 </LinearLayout>
 
                 <!-- Smart Split-Screen Callout Card (Xiaomi / MIUI / HyperOS) -->
@@ -857,9 +820,8 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="@string/provisioning_xiaomi_split_title"
-                        android:textColor="?attr/colorPrimary"
-                        android:textSize="13sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                        android:textColor="?attr/colorPrimary" />
 
                     <TextView
                         android:id="@+id/tvXiaomiSplitCue"
@@ -868,8 +830,8 @@
                         android:layout_marginTop="4dp"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/provisioning_xiaomi_split_cue"
-                        android:textColor="?attr/colorOnSecondaryContainer"
-                        android:textSize="12sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSecondaryContainer" />
 
                     <TextView
                         android:id="@+id/tvXiaomiSecurityReminder"
@@ -878,30 +840,27 @@
                         android:layout_marginTop="6dp"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/provisioning_xiaomi_security_reminder"
-                        android:textColor="@color/status_orange"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                        android:textColor="@color/status_orange" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnStartXiaomiSplit"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Widget.Hisn.Button.Tonal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="@string/provisioning_btn_start_split"
-                        app:cornerRadius="12dp" />
+                        android:text="@string/provisioning_btn_start_split" />
                 </LinearLayout>
 
                 <!-- Stuck Notification Fallback Escalation Card -->
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/cardStuckNotificationFallback"
+                    style="@style/Widget.Hisn.Card.Surface"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="12dp"
                     android:visibility="gone"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainer"
                     app:cardCornerRadius="14dp"
-                    app:cardElevation="0dp"
                     app:strokeColor="@color/status_orange"
                     app:strokeWidth="1.5dp">
 
@@ -916,9 +875,8 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/provisioning_stuck_fallback_title"
-                            android:textColor="@color/status_orange"
-                            android:textSize="14sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="@color/status_orange" />
 
                         <TextView
                             android:id="@+id/tvStuckFallbackDesc"
@@ -927,8 +885,8 @@
                             android:layout_marginTop="4dp"
                             android:lineSpacingExtra="2dp"
                             android:text="@string/provisioning_stuck_fallback_desc"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -938,21 +896,18 @@
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnStuckUseSplitScreen"
+                                style="@style/Widget.Hisn.Button.Primary"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
-                                android:minHeight="48dp"
-                                android:text="@string/provisioning_stuck_fallback_btn"
-                                app:cornerRadius="12dp" />
+                                android:text="@string/provisioning_stuck_fallback_btn" />
 
                             <com.google.android.material.button.MaterialButton
                                 android:id="@+id/btnDismissStuckFallback"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
+                                style="@style/Widget.Hisn.Button.Outlined"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="8dp"
-                                android:minHeight="48dp"
-                                android:text="@string/provisioning_stuck_fallback_btn_dismiss"
-                                app:cornerRadius="12dp" />
+                                android:text="@string/provisioning_stuck_fallback_btn_dismiss" />
                         </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
@@ -978,20 +933,19 @@
                         android:inputType="number"
                         android:letterSpacing="0.15"
                         android:maxLength="6"
+                        android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
                         android:textColor="?attr/colorOnSurface"
-                        android:textDirection="ltr"
-                        android:textSize="20sp"
-                        android:textStyle="bold" />
+                        android:textDirection="ltr" />
                 </com.google.android.material.textfield.TextInputLayout>
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnToggleManualPorts"
-                    style="@style/Widget.Material3.Button.TextButton"
+                    style="@style/Widget.Hisn.Button.Text"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:text="@string/provisioning_manual_port_toggle"
-                    android:textSize="12sp"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                     android:visibility="gone" />
 
                 <LinearLayout
@@ -1007,8 +961,8 @@
                         android:layout_height="wrap_content"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/provisioning_manual_port_helper"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="11sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Micro"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -1037,9 +991,9 @@
                                 android:inputType="number"
                                 android:maxLength="5"
                                 android:maxLines="1"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                 android:textColor="?attr/colorOnSurface"
-                                android:textDirection="ltr"
-                                android:textSize="14sp" />
+                                android:textDirection="ltr" />
                         </com.google.android.material.textfield.TextInputLayout>
 
                         <com.google.android.material.textfield.TextInputLayout
@@ -1064,35 +1018,32 @@
                                 android:inputType="number"
                                 android:maxLength="20"
                                 android:maxLines="1"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                 android:textColor="?attr/colorOnSurface"
-                                android:textDirection="ltr"
-                                android:textSize="14sp" />
+                                android:textDirection="ltr" />
                         </com.google.android.material.textfield.TextInputLayout>
                     </LinearLayout>
                 </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnPairAndActivate"
+                    style="@style/Widget.Hisn.Button.Primary"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="14dp"
                     android:enabled="false"
-                    android:text="@string/provisioning_btn_pair_and_activate"
-                    app:cornerRadius="12dp" />
+                    android:text="@string/provisioning_btn_pair_and_activate" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- Informational OTG Guidance Card -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardOtg"
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="20dp"
-            app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+            app:cardCornerRadius="20dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -1105,9 +1056,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/provisioning_otg_title"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="14sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                    android:textColor="?attr/colorOnSurface" />
 
                 <TextView
                     android:id="@+id/tvOtgDesc"
@@ -1116,20 +1066,19 @@
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="3dp"
                     android:text="@string/provisioning_otg_desc"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="12sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- Persistent Bottom WebADB Fallback Card -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardWebAdbFallback"
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="20dp"
-            app:cardElevation="0dp"
             app:strokeColor="?attr/colorPrimary"
             app:strokeWidth="1.5dp">
 
@@ -1144,9 +1093,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/provisioning_webadb_title"
-                    android:textColor="?attr/colorPrimary"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorPrimary" />
 
                 <TextView
                     android:id="@+id/tvWebAdbDesc"
@@ -1155,8 +1103,8 @@
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="3dp"
                     android:text="@string/provisioning_webadb_desc"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="12sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <TextView
                     android:id="@+id/tvWebAdbUrl"
@@ -1167,9 +1115,8 @@
                     android:gravity="center"
                     android:paddingVertical="8dp"
                     android:text="@string/provisioning_webadb_url"
-                    android:textColor="?attr/colorPrimary"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                    android:textColor="?attr/colorPrimary" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -1179,21 +1126,18 @@
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnCopyWebAdbLink"
-                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        style="@style/Widget.Hisn.Button.Outlined"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:minHeight="48dp"
-                        android:text="@string/provisioning_webadb_copy_link"
-                        app:cornerRadius="12dp" />
+                        android:text="@string/provisioning_webadb_copy_link" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnOpenWebAdb"
+                        style="@style/Widget.Hisn.Button.Primary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:minHeight="48dp"
-                        android:text="@string/provisioning_btn_open_puresite"
-                        app:cornerRadius="12dp" />
+                        android:text="@string/provisioning_btn_open_puresite" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -1212,11 +1156,10 @@
             android:visibility="gone">
 
             <com.google.android.material.card.MaterialCardView
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
                 app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
                 app:strokeColor="?attr/colorPrimary"
                 app:strokeWidth="1.5dp">
 
@@ -1230,9 +1173,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/provisioning_split_mode_title"
-                        android:textColor="?attr/colorPrimary"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                        android:textColor="?attr/colorPrimary" />
 
                     <TextView
                         android:layout_width="match_parent"
@@ -1240,8 +1182,8 @@
                         android:layout_marginTop="4dp"
                         android:lineSpacingExtra="2dp"
                         android:text="@string/provisioning_split_mode_subtitle"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <!-- Live Radar Status Pill in Split Mode -->
                     <LinearLayout
@@ -1268,9 +1210,8 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:text="@string/provisioning_radar_waiting"
-                            android:textColor="@color/status_orange"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                            android:textColor="@color/status_orange" />
                     </LinearLayout>
 
                     <!-- High Contrast 6-Digit Code Input -->
@@ -1293,20 +1234,19 @@
                             android:inputType="number"
                             android:letterSpacing="0.15"
                             android:maxLength="6"
+                            android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
                             android:textColor="?attr/colorOnSurface"
-                            android:textDirection="ltr"
-                            android:textSize="20sp"
-                            android:textStyle="bold" />
+                            android:textDirection="ltr" />
                     </com.google.android.material.textfield.TextInputLayout>
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSplitToggleManualPorts"
-                        style="@style/Widget.Material3.Button.TextButton"
+                        style="@style/Widget.Hisn.Button.Text"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:text="@string/provisioning_manual_port_toggle"
-                        android:textSize="12sp"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                         android:visibility="gone" />
 
                     <LinearLayout
@@ -1322,8 +1262,8 @@
                             android:layout_height="wrap_content"
                             android:lineSpacingExtra="2dp"
                             android:text="@string/provisioning_manual_port_helper"
-                            android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="11sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Micro"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
 
                         <LinearLayout
                             android:layout_width="match_parent"
@@ -1352,9 +1292,9 @@
                                     android:inputType="number"
                                     android:maxLength="5"
                                     android:maxLines="1"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                     android:textColor="?attr/colorOnSurface"
-                                    android:textDirection="ltr"
-                                    android:textSize="14sp" />
+                                    android:textDirection="ltr" />
                             </com.google.android.material.textfield.TextInputLayout>
 
                             <com.google.android.material.textfield.TextInputLayout
@@ -1379,9 +1319,9 @@
                                     android:inputType="number"
                                     android:maxLength="20"
                                     android:maxLines="1"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                     android:textColor="?attr/colorOnSurface"
-                                    android:textDirection="ltr"
-                                    android:textSize="14sp" />
+                                    android:textDirection="ltr" />
                             </com.google.android.material.textfield.TextInputLayout>
                         </LinearLayout>
                     </LinearLayout>
@@ -1389,17 +1329,17 @@
                     <!-- Pair Button in Split Mode -->
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSplitPairAndActivate"
+                        style="@style/Widget.Hisn.Button.Primary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
                         android:enabled="false"
-                        android:text="@string/provisioning_btn_pair_and_activate"
-                        app:cornerRadius="12dp" />
+                        android:text="@string/provisioning_btn_pair_and_activate" />
 
                     <!-- Re-launch Adjacent Settings Button -->
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnSplitReopenSettings"
-                        style="@style/Widget.Material3.Button.TextButton"
+                        style="@style/Widget.Hisn.Button.Text"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"

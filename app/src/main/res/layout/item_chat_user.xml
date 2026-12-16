@@ -7,13 +7,12 @@
     android:paddingVertical="4dp">
 
     <com.google.android.material.card.MaterialCardView
+        style="@style/Widget.Hisn.Card.Surface"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="end"
         android:layout_marginStart="32dp"
         app:cardBackgroundColor="?attr/colorPrimaryContainer"
-        app:cardCornerRadius="18dp"
-        app:cardElevation="0dp"
         app:strokeWidth="0dp">
 
         <TextView
@@ -24,9 +23,9 @@
             android:linksClickable="false"
             android:paddingHorizontal="14dp"
             android:paddingVertical="10dp"
+            android:textAppearance="@style/TextAppearance.Hisn.BodyLarge"
             android:textColor="?attr/colorOnPrimaryContainer"
-            android:textIsSelectable="true"
-            android:textSize="15sp" />
+            android:textIsSelectable="true" />
 
     </com.google.android.material.card.MaterialCardView>
 

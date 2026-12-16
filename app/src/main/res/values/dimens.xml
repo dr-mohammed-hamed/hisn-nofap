@@ -20,4 +20,32 @@
     <dimen name="hisn_qr_image_size">168dp</dimen>
     <dimen name="hisn_feature_guide_preview_width">136dp</dimen>
     <dimen name="hisn_feature_guide_preview_height">242dp</dimen>
+
+    <!-- Standard 4dp / 8dp Spacing Grid -->
+    <dimen name="hisn_space_xxs">4dp</dimen>
+    <dimen name="hisn_space_xs">8dp</dimen>
+    <dimen name="hisn_space_sm">12dp</dimen>
+    <dimen name="hisn_space_md">16dp</dimen>
+    <dimen name="hisn_space_lg">20dp</dimen>
+    <dimen name="hisn_space_xl">24dp</dimen>
+    <dimen name="hisn_space_xxl">32dp</dimen>
+
+    <!-- Radii Scale -->
+    <dimen name="hisn_radius_xs">8dp</dimen>
+    <dimen name="hisn_radius_sm">12dp</dimen>
+    <dimen name="hisn_radius_md">16dp</dimen>
+    <dimen name="hisn_radius_lg">18dp</dimen>
+    <dimen name="hisn_radius_xl">24dp</dimen>
+
+    <!-- Accessibility Touch Targets & Stroke Widths -->
+    <dimen name="hisn_touch_min">48dp</dimen>
+    <dimen name="hisn_stroke_thin">1dp</dimen>
+    <dimen name="hisn_stroke_emphasis">1.5dp</dimen>
+
+    <!-- Icon Sizes -->
+    <dimen name="hisn_icon_sm">18dp</dimen>
+    <dimen name="hisn_icon_md">20dp</dimen>
+    <dimen name="hisn_icon_lg">24dp</dimen>
+    <dimen name="hisn_sheet_handle_width">44dp</dimen>
+    <dimen name="hisn_sheet_handle_height">4dp</dimen>
 </resources>

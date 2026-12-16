@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  API 28+ android:lineHeight overrides for TextAppearance.Hisn.* so MaterialTextView
+  (which checks android:lineHeight before app:lineHeight) does not inherit 20sp from
+  TextAppearance.Material3.BodyMedium.
+-->
+<resources>
+    <style name="TextAppearance.Hisn" parent="Base.TextAppearance.Hisn">
+        <item name="android:lineHeight">21sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.DisplayLarge" parent="Base.TextAppearance.Hisn.DisplayLarge">
+        <item name="android:lineHeight">44sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.DisplayMedium" parent="Base.TextAppearance.Hisn.DisplayMedium">
+        <item name="android:lineHeight">34sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.HeadlineSmall" parent="Base.TextAppearance.Hisn.HeadlineSmall">
+        <item name="android:lineHeight">28sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.TitleLarge" parent="Base.TextAppearance.Hisn.TitleLarge">
+        <item name="android:lineHeight">26sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.TitleMedium" parent="Base.TextAppearance.Hisn.TitleMedium">
+        <item name="android:lineHeight">24sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.TitleSmall" parent="Base.TextAppearance.Hisn.TitleSmall">
+        <item name="android:lineHeight">22sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.BodyLarge" parent="Base.TextAppearance.Hisn.BodyLarge">
+        <item name="android:lineHeight">22sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.BodyMedium" parent="Base.TextAppearance.Hisn.BodyMedium">
+        <item name="android:lineHeight">21sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.BodySmall" parent="Base.TextAppearance.Hisn.BodySmall">
+        <item name="android:lineHeight">19sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.LabelLarge" parent="Base.TextAppearance.Hisn.LabelLarge">
+        <item name="android:lineHeight">20sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.LabelMedium" parent="Base.TextAppearance.Hisn.LabelMedium">
+        <item name="android:lineHeight">18sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.LabelSmall" parent="Base.TextAppearance.Hisn.LabelSmall">
+        <item name="android:lineHeight">17sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Caption" parent="Base.TextAppearance.Hisn.Caption">
+        <item name="android:lineHeight">18sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Overline" parent="Base.TextAppearance.Hisn.Overline">
+        <item name="android:lineHeight">15sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Micro" parent="Base.TextAppearance.Hisn.Micro">
+        <item name="android:lineHeight">15sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.NumericStat" parent="Base.TextAppearance.Hisn.NumericStat">
+        <item name="android:lineHeight">28sp</item>
+    </style>
+
+    <style name="TextAppearance.Hisn.Monospace" parent="Base.TextAppearance.Hisn.Monospace">
+        <item name="android:lineHeight">16sp</item>
+    </style>
+</resources>

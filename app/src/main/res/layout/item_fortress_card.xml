@@ -3,16 +3,10 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/cardFortressItem"
+    style="@style/Widget.Hisn.Card.InteractiveTile"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="12dp"
-    android:clickable="true"
-    android:focusable="true"
-    app:cardBackgroundColor="?attr/colorSurfaceContainer"
-    app:cardCornerRadius="18dp"
-    app:cardElevation="0dp"
-    app:strokeColor="?attr/colorOutlineVariant"
-    app:strokeWidth="1dp">
+    android:layout_marginBottom="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -42,12 +36,10 @@
                 android:layout_marginStart="10dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
-                android:fontFamily="@font/tajawal"
                 android:maxLines="2"
                 android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                 android:textColor="?attr/colorOnSurface"
-                android:textSize="16sp"
-                android:textStyle="bold"
                 tools:text="حصن الطوارئ" />
         </LinearLayout>
 
@@ -76,13 +68,11 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_shield_status_badge"
-                android:fontFamily="@font/tajawal"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="4dp"
                 android:text="@string/fortress_badge_emergency"
+                android:textAppearance="@style/TextAppearance.Hisn.Overline"
                 android:textColor="@color/shield_emerald_radiant"
-                android:textSize="11sp"
-                android:textStyle="bold"
                 android:visibility="gone"
                 tools:visibility="visible" />
 
@@ -91,13 +81,11 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:background="@drawable/bg_shield_status_badge_amber"
-                android:fontFamily="@font/tajawal"
                 android:paddingHorizontal="10dp"
                 android:paddingVertical="4dp"
                 android:text="@string/fortress_badge_active"
+                android:textAppearance="@style/TextAppearance.Hisn.Overline"
                 android:textColor="@color/shield_amber_calm"
-                android:textSize="11sp"
-                android:textStyle="bold"
                 android:visibility="gone"
                 tools:visibility="visible" />
         </androidx.constraintlayout.widget.ConstraintLayout>
@@ -114,10 +102,8 @@
                 android:id="@+id/tvFortressDuration"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:fontFamily="@font/tajawal"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                 android:textColor="?attr/colorPrimary"
-                android:textSize="13sp"
-                android:textStyle="bold"
                 tools:text="60 دقيقة" />
 
             <TextView
@@ -125,18 +111,17 @@
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="8dp"
                 android:text="@string/fortress_meta_separator"
-                android:textColor="?attr/colorOutline"
-                android:textSize="13sp" />
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                android:textColor="?attr/colorOutline" />
 
             <TextView
                 android:id="@+id/tvFortressInternetStatus"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:fontFamily="@font/tajawal"
                 android:textAlignment="viewStart"
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                 android:textColor="?attr/colorOnSurfaceVariant"
-                android:textSize="13sp"
                 tools:text="عزل الإنترنت: مفعّل" />
         </LinearLayout>
 
@@ -145,10 +130,9 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
-            android:fontFamily="@font/tajawal"
             android:textAlignment="viewStart"
+            android:textAppearance="@style/TextAppearance.Hisn.Caption"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="12sp"
             tools:text="3 تطبيقات مسموحة" />
 
         <!-- Actions Row -->
@@ -167,8 +151,8 @@
                 android:minHeight="48dp"
                 android:layout_marginEnd="8dp"
                 android:text="@string/fortress_btn_delete"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                 android:textColor="?attr/colorError"
-                android:textSize="12sp"
                 app:icon="@drawable/ic_delete"
                 app:iconTint="?attr/colorError" />
 
@@ -179,7 +163,7 @@
                 android:layout_height="wrap_content"
                 android:minHeight="48dp"
                 android:text="@string/fortress_btn_edit"
-                android:textSize="12sp"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                 app:cornerRadius="10dp"
                 app:icon="@drawable/ic_edit"
                 app:iconSize="16dp" />

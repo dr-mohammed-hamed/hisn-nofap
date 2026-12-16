@@ -21,22 +21,17 @@
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/tajawal"
             android:text="@string/nav_settings"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="24sp"
-            android:textStyle="bold" />
+            android:textAppearance="@style/TextAppearance.Hisn.DisplayMedium"
+            android:textColor="?attr/colorOnSurface" />
 
         <!-- Card: Classic List Preference Container -->
         <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="18dp"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
-            app:cardCornerRadius="20dp"
-            app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+            app:cardCornerRadius="20dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -82,11 +77,9 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/settings_device_name_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:id="@+id/tvDeviceDisplayName"
@@ -94,10 +87,9 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:ellipsize="end"
-                            android:fontFamily="@font/tajawal"
                             android:maxLines="1"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOutline"
-                            android:textSize="12sp"
                             tools:text="محمد حامد" />
                     </LinearLayout>
 
@@ -146,11 +138,9 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/settings_language_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:id="@+id/tvCurrentLanguage"
@@ -158,10 +148,9 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:ellipsize="end"
-                            android:fontFamily="@font/tajawal"
                             android:maxLines="1"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
                             android:textColor="?attr/colorOutline"
-                            android:textSize="12sp"
                             tools:text="العربية" />
                     </LinearLayout>
 
@@ -212,11 +201,9 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/settings_ai_title"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="15sp"
-                                android:textStyle="bold" />
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <TextView
                                 android:id="@+id/tvAiStatusSubtext"
@@ -224,20 +211,19 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:text="@string/settings_ai_desc"
-                                android:textColor="?attr/colorOutline"
-                                android:textSize="12sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOutline" />
 
                             <TextView
                                 android:id="@+id/tvAiBankingWarningNote"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="4dp"
-                                android:fontFamily="@font/tajawal"
                                 android:lineSpacingExtra="2dp"
                                 android:text="@string/settings_ai_experimental_banking_note"
                                 android:textAlignment="viewStart"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="11.5sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Micro"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
                         <!-- Toggle Switch -->
@@ -255,10 +241,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="54dp"
                         android:layout_marginTop="4dp"
-                        android:fontFamily="monospace"
                         android:text="@string/ai_no_detections_yet"
-                        android:textColor="?attr/colorOutline"
-                        android:textSize="11sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Monospace"
+                        android:textColor="?attr/colorOutline" />
                 </LinearLayout>
 
                 <!-- 2. OTA Updates Preference Item -->
@@ -304,19 +289,17 @@
                                 <TextView
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
-                                    android:fontFamily="@font/tajawal"
                                     android:text="@string/settings_ota_title"
-                                    android:textColor="?attr/colorOnSurface"
-                                    android:textSize="15sp"
-                                    android:textStyle="bold" />
+                                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                    android:textColor="?attr/colorOnSurface" />
 
                                 <TextView
                                     android:id="@+id/tvOtaVersion"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
+                                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
                                     android:textColor="?attr/colorOutline"
-                                    android:textSize="12sp"
                                     tools:text="الإصدار الحالي: 1.1 (2)" />
 
                                 <TextView
@@ -324,8 +307,8 @@
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:layout_marginTop="2dp"
+                                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
                                     android:textColor="?attr/colorOutline"
-                                    android:textSize="12sp"
                                     android:visibility="gone" />
                             </LinearLayout>
                         </LinearLayout>
@@ -333,14 +316,13 @@
                         <!-- Check / Update Button -->
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnCheckUpdate"
-                            style="@style/Widget.Material3.Button.TonalButton"
+                            style="@style/Widget.Hisn.Button.Tonal"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginStart="54dp"
                             android:layout_marginTop="8dp"
-                            android:minHeight="48dp"
                             android:text="@string/btn_check_update_short"
-                            android:textSize="12sp"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                             app:cornerRadius="10dp" />
                     </LinearLayout>
 
@@ -375,11 +357,9 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/ota_beta_channel_title"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="14sp"
-                                android:textStyle="bold" />
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <TextView
                                 android:id="@+id/tvBetaChannelSubtitle"
@@ -387,8 +367,8 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:text="@string/ota_beta_channel_subtitle_off"
-                                android:textColor="?attr/colorOutline"
-                                android:textSize="11sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Micro"
+                                android:textColor="?attr/colorOutline" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -437,11 +417,9 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/settings_google_title"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="15sp"
-                                android:textStyle="bold" />
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <TextView
                                 android:id="@+id/tvGoogleAccountStatus"
@@ -449,22 +427,21 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:text="@string/settings_google_unlinked"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
                     </LinearLayout>
 
                     <!-- Google Action Button -->
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnLinkGoogle"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Widget.Hisn.Button.Tonal"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="54dp"
                         android:layout_marginTop="8dp"
-                        android:minHeight="48dp"
                         android:text="@string/btn_secure_with_google"
-                        android:textSize="12sp"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                         app:cornerRadius="10dp" />
                 </LinearLayout>
 
@@ -506,20 +483,17 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/card_banking_list_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/card_banking_list_desc"
-                            android:textColor="?attr/colorOutline"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOutline" />
                     </LinearLayout>
 
                     <ImageView
@@ -567,11 +541,9 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/card_device_owner_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:id="@+id/tvDeviceOwnerStatus"
@@ -579,8 +551,8 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="2dp"
                             android:text="@string/card_device_owner_active"
-                            android:textColor="@color/shield_emerald_radiant"
-                            android:textSize="12sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="@color/shield_emerald_radiant" />
                     </LinearLayout>
 
                     <ImageView
@@ -597,17 +569,13 @@
         <!-- Developer Support Entry Card -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/cardWaqfSupport"
+            style="@style/Widget.Hisn.Card.InteractiveTile"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:clickable="true"
-            android:focusable="true"
-            app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="20dp"
-            app:cardElevation="0dp"
             app:rippleColor="@color/shield_emerald_soft_bg"
-            app:strokeColor="@color/shield_hero_stroke"
-            app:strokeWidth="1dp">
+            app:strokeColor="@color/shield_hero_stroke">
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -642,21 +610,18 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/waqf_settings_card_title"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="15sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:fontFamily="@font/tajawal"
                         android:lineSpacingMultiplier="1.15"
                         android:text="@string/waqf_settings_card_subtitle"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
                 </LinearLayout>
 
                 <ImageView

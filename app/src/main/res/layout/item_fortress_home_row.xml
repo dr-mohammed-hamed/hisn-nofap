@@ -42,9 +42,8 @@
             android:gravity="center"
             android:paddingHorizontal="14dp"
             android:paddingVertical="8dp"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
             android:textColor="?attr/colorSuccess"
-            android:textSize="14sp"
-            android:textStyle="bold"
             app:layout_constrainedWidth="true"
             tools:text="المتبقي: 59:45" />
 
@@ -54,7 +53,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:minHeight="@dimen/hisn_control_height"
-            android:textSize="13sp"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
             app:cornerRadius="12dp"
             app:layout_constrainedWidth="true"
             tools:text="تمديد" />

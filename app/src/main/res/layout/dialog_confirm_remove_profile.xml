@@ -17,9 +17,8 @@
             android:id="@+id/tvProfileRemoveHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textColor="@color/status_orange"
-            android:textSize="14sp"
-            android:textStyle="bold" />
+            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+            android:textColor="@color/status_orange" />
 
         <TextView
             android:id="@+id/tvProfileRemoveWarning"
@@ -27,8 +26,8 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
             android:lineSpacingExtra="3dp"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="14sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <com.google.android.material.checkbox.MaterialCheckBox
             android:id="@+id/chkConfirmProfileRemoval"
@@ -38,8 +37,8 @@
             android:minHeight="48dp"
             android:checked="false"
             android:text="@string/dialog_confirm_remove_profile_checkbox"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="13sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+            android:textColor="?attr/colorOnSurface" />
 
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

@@ -25,9 +25,8 @@
         android:layout_height="wrap_content"
         android:paddingHorizontal="20dp"
         android:text="@string/curfew_picker_title"
-        android:textColor="?attr/colorOnSurface"
-        android:textSize="18sp"
-        android:textStyle="bold" />
+        android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+        android:textColor="?attr/colorOnSurface" />
 
     <TextView
         android:id="@+id/tvPickerDesc"
@@ -36,8 +35,8 @@
         android:layout_marginTop="4dp"
         android:paddingHorizontal="20dp"
         android:text="@string/curfew_picker_desc"
-        android:textColor="?attr/colorOnSurfaceVariant"
-        android:textSize="13sp" />
+        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+        android:textColor="?attr/colorOnSurfaceVariant" />
 
     <!-- Search Input -->
     <com.google.android.material.textfield.TextInputLayout
@@ -64,9 +63,9 @@
             android:imeOptions="actionDone"
             android:inputType="text"
             android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
             android:textColor="?attr/colorOnSurface"
-            android:textColorHint="?attr/colorOnSurfaceVariant"
-            android:textSize="14sp" />
+            android:textColorHint="?attr/colorOnSurfaceVariant" />
     </com.google.android.material.textfield.TextInputLayout>
 
     <!-- Apps List -->
@@ -83,15 +82,15 @@
     <!-- Confirm Button -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnConfirmSelection"
+        style="@style/Widget.Hisn.Button.Primary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:minHeight="52dp"
         android:layout_marginHorizontal="20dp"
         android:layout_marginTop="10dp"
         android:text="@string/curfew_picker_btn_confirm"
+        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
         android:textColor="?attr/colorOnPrimary"
-        android:textSize="15sp"
-        android:textStyle="bold"
         app:backgroundTint="?attr/colorPrimary"
         app:cornerRadius="14dp" />
 

@@ -34,15 +34,10 @@
 
             <!-- Card 1: Name -->
             <com.google.android.material.card.MaterialCardView
-                style="@style/Widget.Hisn.Card"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="@dimen/hisn_card_radius"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -65,26 +60,21 @@
                             android:id="@+id/etFortressName"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:hint="@string/fortress_editor_name_hint"
                             android:inputType="textCapSentences"
                             android:maxLength="40"
-                            android:maxLines="1" />
+                            android:maxLines="1"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                     </com.google.android.material.textfield.TextInputLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Card 2: Duration -->
             <com.google.android.material.card.MaterialCardView
-                style="@style/Widget.Hisn.Card"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="@dimen/hisn_card_radius"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -95,11 +85,9 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/fortress_editor_duration_label"
-                        android:textColor="?attr/colorPrimary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="?attr/colorPrimary" />
 
                     <com.google.android.material.chip.ChipGroup
                         android:id="@+id/chipGroupDuration"
@@ -166,15 +154,10 @@
             <!-- Card 2.5: App Restriction Mode (Custom Fortresses Only) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardFortressAppMode"
-                style="@style/Widget.Hisn.Card"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="@dimen/hisn_card_radius"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -185,11 +168,9 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/app_mode_section_title"
-                        android:textColor="?attr/colorPrimary"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="?attr/colorPrimary" />
 
                     <RadioGroup
                         android:id="@+id/rgFortressAppMode"
@@ -202,34 +183,27 @@
                             android:id="@+id/rbFortressModeBlockList"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/app_mode_block_list_label"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <com.google.android.material.radiobutton.MaterialRadioButton
                             android:id="@+id/rbFortressModeAllowList"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/app_mode_allow_list_label"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="14sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                            android:textColor="?attr/colorOnSurface" />
                     </RadioGroup>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
             <!-- Card 3: Internet Cut -->
             <com.google.android.material.card.MaterialCardView
-                style="@style/Widget.Hisn.Card"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="@dimen/hisn_card_radius"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="12dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -253,20 +227,17 @@
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/fortress_editor_internet_cut_title"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="15sp"
-                                android:textStyle="bold" />
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/fortress_editor_internet_cut_desc"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -281,12 +252,11 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
                         android:background="@drawable/bg_shield_status_badge"
-                        android:fontFamily="@font/tajawal"
                         android:paddingHorizontal="12dp"
                         android:paddingVertical="8dp"
                         android:text="@string/fortress_editor_emergency_internet_note"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="@color/shield_emerald_radiant"
-                        android:textSize="12sp"
                         android:visibility="gone"
                         tools:visibility="visible" />
 
@@ -295,10 +265,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/app_mode_internet_cut_disabled_note"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp"
                         android:visibility="gone"
                         tools:visibility="visible" />
                 </LinearLayout>
@@ -306,15 +275,10 @@
 
             <!-- Card 4: Allowed Apps -->
             <com.google.android.material.card.MaterialCardView
-                style="@style/Widget.Hisn.Card"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="@dimen/hisn_card_radius"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="16dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -331,20 +295,17 @@
                             android:id="@+id/tvFortressAppsTitle"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/fortress_editor_allowed_apps_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
 
                         <TextView
                             android:id="@+id/tvFortressAllowedAppsCount"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"
-                            android:fontFamily="@font/tajawal"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                             android:textColor="?attr/colorOnSurfaceVariant"
-                            android:textSize="13sp"
                             tools:text="لا توجد تطبيقات مستثناة" />
 
                         <com.google.android.material.button.MaterialButton
@@ -355,8 +316,7 @@
                             android:layout_marginTop="10dp"
                             android:minHeight="48dp"
                             android:text="@string/fortress_editor_btn_select_apps"
-                            android:textSize="13sp"
-                            android:textStyle="bold"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
                             app:cornerRadius="10dp" />
                     </LinearLayout>
 
@@ -365,10 +325,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/fortress_editor_emergency_apps_note"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp"
                         android:visibility="gone"
                         tools:visibility="visible" />
                 </LinearLayout>
@@ -377,17 +336,13 @@
             <!-- Delete Button (Custom Existing Only) -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnDeleteFortress"
-                style="@style/Widget.Material3.Button.OutlinedButton"
+                style="@style/Widget.Hisn.Button.Outlined"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="48dp"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/fortress_btn_delete"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                 android:textColor="?attr/colorError"
-                android:textSize="14sp"
-                android:textStyle="bold"
                 android:visibility="gone"
-                app:cornerRadius="12dp"
                 app:icon="@drawable/ic_delete"
                 app:iconTint="?attr/colorError"
                 app:strokeColor="?attr/colorError"
@@ -398,13 +353,9 @@
 
     <!-- Bottom Save Bar -->
     <com.google.android.material.card.MaterialCardView
+        style="@style/Widget.Hisn.Card.StickyBar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        app:cardBackgroundColor="?attr/colorSurfaceContainer"
-        app:cardCornerRadius="0dp"
-        app:cardElevation="8dp"
-        app:strokeColor="?attr/colorOutlineVariant"
-        app:strokeWidth="1dp">
+        android:layout_height="wrap_content">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -414,14 +365,12 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSaveFortress"
-                style="@style/Widget.Material3.Button"
+                style="@style/Widget.Hisn.Button.Primary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="52dp"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/btn_save_changes"
-                android:textSize="15sp"
-                android:textStyle="bold"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                 app:cornerRadius="14dp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

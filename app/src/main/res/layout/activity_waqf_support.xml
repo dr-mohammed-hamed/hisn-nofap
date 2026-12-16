@@ -65,13 +65,11 @@
             <!-- Hero Card: Hadith & Waqf Purpose -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardWaqfHero"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="24dp"
-                app:cardElevation="0dp"
-                app:strokeColor="@color/shield_hero_stroke"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="@dimen/hisn_hero_radius"
+                app:strokeColor="@color/shield_hero_stroke">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -107,13 +105,11 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="10dp"
                             android:background="@drawable/bg_active_shields_pill"
-                            android:fontFamily="@font/tajawal"
                             android:paddingHorizontal="12dp"
                             android:paddingVertical="4dp"
                             android:text="@string/waqf_hero_badge"
-                            android:textColor="@color/status_green"
-                            android:textSize="12sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                            android:textColor="@color/status_green" />
                     </LinearLayout>
 
                     <!-- Hadith Box -->
@@ -123,14 +119,12 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
                         android:background="@drawable/bg_shield_status_badge"
-                        android:fontFamily="@font/tajawal"
                         android:lineSpacingMultiplier="1.3"
                         android:paddingHorizontal="14dp"
                         android:paddingVertical="12dp"
                         android:text="@string/waqf_hero_hadith"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="14sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <!-- Hero Title -->
                     <TextView
@@ -138,11 +132,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="16dp"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/waqf_hero_title"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="19sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <!-- Hero Body -->
                     <TextView
@@ -150,36 +142,33 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:fontFamily="@font/tajawal"
                         android:lineSpacingMultiplier="1.28"
                         android:text="@string/waqf_hero_body"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="14sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <!-- Transparency & Legal Notice Callout -->
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/cardHeroNotice"
+                        style="@style/Widget.Hisn.Card.Surface"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
                         android:visibility="visible"
                         app:cardBackgroundColor="@color/shield_amber_soft_bg"
                         app:cardCornerRadius="14dp"
-                        app:cardElevation="0dp"
-                        app:strokeColor="@color/shield_amber_calm"
-                        app:strokeWidth="1dp">
+                        app:strokeColor="@color/shield_amber_calm">
 
                         <TextView
                             android:id="@+id/tvHeroNotice"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:fontFamily="@font/tajawal"
                             android:lineSpacingMultiplier="1.2"
                             android:paddingHorizontal="14dp"
                             android:paddingVertical="10dp"
                             android:text="@string/waqf_hero_notice"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="13sp" />
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnSurface" />
                     </com.google.android.material.card.MaterialCardView>
 
                 </LinearLayout>
@@ -188,15 +177,14 @@
             <!-- Subtle Inline Offline / Cold Fallback Retry Banner -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardOfflineRetry"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
                 android:visibility="gone"
                 app:cardBackgroundColor="@color/status_orange_bg"
                 app:cardCornerRadius="16dp"
-                app:cardElevation="0dp"
                 app:strokeColor="@color/status_orange"
-                app:strokeWidth="1dp"
                 tools:visibility="visible">
 
                 <LinearLayout
@@ -229,38 +217,31 @@
                                 android:id="@+id/tvOfflineTitle"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/waqf_offline_banner_title"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="13sp"
-                                android:textStyle="bold" />
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <TextView
                                 android:id="@+id/tvOfflineDesc"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
-                                android:fontFamily="@font/tajawal"
                                 android:lineSpacingMultiplier="1.15"
                                 android:text="@string/waqf_offline_banner_desc"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
                     </LinearLayout>
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnRetryWaqf"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Widget.Hisn.Button.Tonal"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:fontFamily="@font/tajawal"
-                        android:minHeight="48dp"
                         android:paddingHorizontal="12dp"
                         android:text="@string/waqf_btn_retry"
-                        android:textSize="12sp"
-                        android:textStyle="bold"
-                        app:cornerRadius="12dp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall" />
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -272,11 +253,9 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="20dp"
                 android:layout_marginBottom="10dp"
-                android:fontFamily="@font/tajawal"
                 android:text="@string/waqf_channels_section_title"
-                android:textColor="?attr/colorOnSurface"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                android:textColor="?attr/colorOnSurface" />
 
             <!-- Dynamic Waqf Channels List -->
             <androidx.recyclerview.widget.RecyclerView
@@ -291,14 +270,11 @@
             <!-- Bottom "الدلالة على الخير" (Spread the Reward) Share Card -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardShareWaqf"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="22dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                app:cardCornerRadius="22dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -311,47 +287,39 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:background="@drawable/bg_header_badge_ismah"
-                        android:fontFamily="@font/tajawal"
                         android:paddingHorizontal="10dp"
                         android:paddingVertical="4dp"
                         android:text="@string/waqf_share_card_badge"
-                        android:textColor="?attr/colorPrimary"
-                        android:textSize="11sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                        android:textColor="?attr/colorPrimary" />
 
                     <TextView
                         android:id="@+id/tvShareTitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/waqf_share_card_title"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="17sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <TextView
                         android:id="@+id/tvShareBody"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
-                        android:fontFamily="@font/tajawal"
                         android:lineSpacingMultiplier="1.25"
                         android:text="@string/waqf_share_card_body"
-                        android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="13sp" />
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnShareApp"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Widget.Hisn.Button.Tonal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="14dp"
-                        android:fontFamily="@font/tajawal"
-                        android:minHeight="48dp"
                         android:text="@string/waqf_share_btn_label"
-                        android:textSize="14sp"
-                        android:textStyle="bold"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
                         app:cornerRadius="14dp"
                         app:icon="@drawable/ic_share"
                         app:iconGravity="textStart"

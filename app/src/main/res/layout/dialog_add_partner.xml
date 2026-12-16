@@ -17,8 +17,8 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="12dp"
             android:text="@string/dialog_add_ward_hint"
-            android:textColor="?attr/colorOutline"
-            android:textSize="13sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+            android:textColor="?attr/colorOutline" />
 
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/tilPartnerCode"
@@ -40,7 +40,8 @@
                 android:inputType="textCapCharacters"
                 android:letterSpacing="0.1"
                 android:maxLength="6"
-                android:textSize="18sp" />
+                android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                android:textStyle="normal" />
         </com.google.android.material.textfield.TextInputLayout>
 
     </LinearLayout>

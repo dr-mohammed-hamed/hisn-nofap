@@ -19,11 +19,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="14dp"
-            android:fontFamily="@font/tajawal"
             android:lineSpacingMultiplier="1.25"
             android:text="@string/provisioning_blocking_dialog_intro"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="14sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <!-- Dynamic List of Detected Blocking Profiles/Users -->
         <LinearLayout
@@ -35,12 +34,12 @@
 
         <!-- Irreversible Warning + Explicit Consent Box -->
         <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="16dp"
             app:cardBackgroundColor="@color/status_red_bg"
             app:cardCornerRadius="12dp"
-            app:cardElevation="0dp"
             app:strokeColor="@color/status_red"
             app:strokeWidth="1dp">
 
@@ -55,12 +54,10 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="10dp"
-                    android:fontFamily="@font/tajawal"
                     android:lineSpacingMultiplier="1.25"
                     android:text="@string/provisioning_blocking_irreversible_warning"
-                    android:textColor="@color/status_red"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                    android:textColor="@color/status_red" />
 
                 <com.google.android.material.checkbox.MaterialCheckBox
                     android:id="@+id/chkBlockingConsent"
@@ -68,52 +65,44 @@
                     android:layout_height="wrap_content"
                     android:minHeight="48dp"
                     android:checked="false"
-                    android:fontFamily="@font/tajawal"
                     android:text="@string/provisioning_blocking_consent_checkbox"
-                    android:textColor="?attr/colorOnSurface"
-                    android:textSize="13sp" />
+                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                    android:textColor="?attr/colorOnSurface" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- Open Settings to Back Up Data First -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnOpenBlockingSettings"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/Widget.Hisn.Button.Outlined"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
-            android:fontFamily="@font/tajawal"
-            android:minHeight="48dp"
             android:text="@string/provisioning_blocking_btn_open_settings"
-            android:textSize="14sp"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
             app:cornerRadius="12dp" />
 
         <!-- Confirm Delete & Activate (Disabled until 5s countdown finishes AND checkbox checked) -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnConfirmRemoveAndActivate"
-            style="@style/Widget.Material3.Button"
+            style="@style/Widget.Hisn.Button.Primary"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="6dp"
             android:enabled="false"
-            android:fontFamily="@font/tajawal"
-            android:minHeight="48dp"
             android:text="@string/provisioning_blocking_btn_confirm_ready"
-            android:textSize="14sp"
-            android:textStyle="bold"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
             app:cornerRadius="12dp" />
 
         <!-- Cancel Without Deleting -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCancelBlockingUsers"
-            style="@style/Widget.Material3.Button.TextButton"
+            style="@style/Widget.Hisn.Button.Text"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:fontFamily="@font/tajawal"
-            android:minHeight="48dp"
             android:text="@string/provisioning_blocking_btn_cancel"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
             android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="13sp"
             app:cornerRadius="12dp" />
 
     </LinearLayout>

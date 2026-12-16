@@ -34,13 +34,11 @@
             android:paddingVertical="24dp">
 
         <com.google.android.material.card.MaterialCardView
+            style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="96dp"
             android:layout_height="96dp"
             app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
-            app:cardCornerRadius="48dp"
-            app:cardElevation="0dp"
-            app:strokeColor="?attr/colorOutlineVariant"
-            app:strokeWidth="1dp">
+            app:cardCornerRadius="48dp">
 
             <ImageView
                 android:layout_width="48dp"
@@ -56,24 +54,21 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:fontFamily="@font/tajawal"
             android:gravity="center"
             android:text="@string/self_control_locked_title"
-            android:textColor="?attr/colorOnSurface"
-            android:textSize="20sp"
-            android:textStyle="bold" />
+            android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
+            android:textColor="?attr/colorOnSurface" />
 
         <TextView
             android:id="@+id/tvSelfControlLockedDesc"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:fontFamily="@font/tajawal"
             android:gravity="center"
             android:lineSpacingExtra="4dp"
             android:text="@string/self_control_locked_desc"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:textSize="14sp" />
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnGoToAccountability"
@@ -84,8 +79,7 @@
             android:paddingHorizontal="24dp"
             android:paddingVertical="12dp"
             android:text="@string/btn_go_to_accountability"
-            android:textSize="14sp"
-            android:textStyle="bold"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
             app:cornerRadius="16dp"
             app:icon="@drawable/ic_nav_accountability"
             app:iconGravity="textStart"
@@ -112,16 +106,11 @@
             <!-- 0. ACTIVE MODES UNLOCK CARD (Visible only when mode active & unlock allowed) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardActiveModesUnlock"
-                style="@style/Widget.Hisn.StatusRow"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="@dimen/hisn_card_gap"
                 android:visibility="gone"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="@dimen/hisn_card_radius"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp"
                 tools:visibility="visible">
 
                 <LinearLayout
@@ -149,44 +138,33 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="10dp"
                             android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
                             android:textAlignment="viewStart"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
                             android:textColor="?attr/colorOnSurface"
-                            android:textSize="13sp"
                             tools:text="حصن نشط: حصن المذاكرة (المتبقي 42:10)" />
                     </LinearLayout>
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnUnlockFortressSelfControl"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Widget.Hisn.Button.Tonal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="@dimen/hisn_card_gap"
-                        android:fontFamily="@font/tajawal"
                         android:gravity="center"
-                        android:minHeight="@dimen/hisn_control_height"
                         android:text="@string/guardian_btn_unlock_fortress"
                         android:textAlignment="center"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:visibility="gone"
-                        app:cornerRadius="12dp" />
+                        android:visibility="gone" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnUnlockCurfewSelfControl"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                        style="@style/Widget.Hisn.Button.Tonal"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:fontFamily="@font/tajawal"
                         android:gravity="center"
-                        android:minHeight="@dimen/hisn_control_height"
                         android:text="@string/guardian_btn_unlock_curfew"
                         android:textAlignment="center"
-                        android:textSize="13sp"
-                        android:textStyle="bold"
-                        android:visibility="gone"
-                        app:cornerRadius="12dp" />
+                        android:visibility="gone" />
 
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
@@ -194,15 +172,13 @@
             <!-- 0. PENDING APP APPROVALS (Appears at the very top only when items > 0) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardPendingApps"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
                 android:visibility="gone"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
                 app:strokeColor="@color/status_orange"
-                app:strokeWidth="1.5dp">
+                app:strokeWidth="@dimen/hisn_stroke_emphasis">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -228,11 +204,9 @@
                             android:layout_height="wrap_content"
                             android:layout_marginStart="10dp"
                             android:layout_weight="1"
-                            android:fontFamily="@font/tajawal"
                             android:text="@string/self_control_pending_apps_title"
-                            android:textColor="?attr/colorOnSurface"
-                            android:textSize="15sp"
-                            android:textStyle="bold" />
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
                     </LinearLayout>
 
                     <TextView
@@ -241,8 +215,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:text="@string/self_control_no_pending_apps"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
                         android:textColor="?attr/colorOnSurfaceVariant"
-                        android:textSize="12sp"
                         android:visibility="gone" />
 
                     <LinearLayout
@@ -257,14 +231,10 @@
             <!-- 1. QR CODE LOCK (First Permanent Item) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardQrBarrier"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="14dp"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="20dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="14dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -288,11 +258,9 @@
                                 android:id="@+id/tvSelfControlLockTitle"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:fontFamily="@font/tajawal"
                                 android:text="@string/qr_card_title_concise"
-                                android:textColor="?attr/colorOnSurface"
-                                android:textSize="16sp"
-                                android:textStyle="bold" />
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                                android:textColor="?attr/colorOnSurface" />
 
                             <TextView
                                 android:id="@+id/tvSelfControlLockDesc"
@@ -300,8 +268,8 @@
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="2dp"
                                 android:text="@string/qr_card_desc_concise"
-                                android:textColor="?attr/colorOnSurfaceVariant"
-                                android:textSize="12sp" />
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
                         <com.google.android.material.materialswitch.MaterialSwitch
@@ -328,7 +296,7 @@
                             android:minHeight="48dp"
                             android:layout_weight="1"
                             android:text="@string/self_control_qr_btn_show"
-                            android:textSize="12sp"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                             app:cornerRadius="12dp" />
 
                         <com.google.android.material.button.MaterialButton
@@ -340,7 +308,7 @@
                             android:layout_marginStart="8dp"
                             android:layout_weight="1"
                             android:text="@string/self_control_qr_btn_regenerate"
-                            android:textSize="12sp"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
                             app:cornerRadius="12dp" />
                     </LinearLayout>
                 </LinearLayout>
@@ -353,18 +321,11 @@
             <!-- Tile: Screen Time & Productivity (Always readable) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/tileScreenTimeProductivity"
-                style="@style/Widget.Hisn.Tile"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="@dimen/hisn_card_radius"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -387,12 +348,10 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="14dp"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/analytics_title"
                         android:textAlignment="viewStart"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <ImageView
                         android:layout_width="20dp"
@@ -406,18 +365,11 @@
             <!-- Tile: Fortresses -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/tileFortresses"
-                style="@style/Widget.Hisn.Tile"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="@dimen/hisn_card_radius"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -440,12 +392,10 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="14dp"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/hub_title_fortresses"
                         android:textAlignment="viewStart"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <ImageView
                         android:layout_width="20dp"
@@ -459,18 +409,11 @@
             <!-- Tile 1: Night Curfew -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/tileCurfew"
-                style="@style/Widget.Material3.CardView.Filled"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -493,11 +436,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="14dp"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/hub_title_curfew"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <ImageView
                         android:layout_width="20dp"
@@ -511,18 +452,11 @@
             <!-- Tile 2: Sites & Network -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/tileWebFilter"
-                style="@style/Widget.Material3.CardView.Filled"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -545,11 +479,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="14dp"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/hub_title_web_filter"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <ImageView
                         android:layout_width="20dp"
@@ -563,18 +495,11 @@
             <!-- Tile 3: App Management -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/tileAppManager"
-                style="@style/Widget.Material3.CardView.Filled"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -597,11 +522,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="14dp"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/hub_title_app_manager"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <ImageView
                         android:layout_width="20dp"
@@ -615,18 +538,11 @@
             <!-- Tile 4: Waqfa System -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/tileWaqfa"
-                style="@style/Widget.Material3.CardView.Filled"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -649,11 +565,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="14dp"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/hub_title_waqfa"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <ImageView
                         android:layout_width="20dp"
@@ -667,18 +581,11 @@
             <!-- Tile: Page Shield -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/tilePageShield"
-                style="@style/Widget.Material3.CardView.Filled"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -701,11 +608,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="14dp"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/self_control_tile_page_shield_title"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <ImageView
                         android:layout_width="20dp"
@@ -719,18 +624,11 @@
             <!-- Tile: Word Shield -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/tileWordShield"
-                style="@style/Widget.Material3.CardView.Filled"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -753,11 +651,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="14dp"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/self_control_tile_word_shield_title"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <ImageButton
                         android:id="@+id/btnQuickAddWord"
@@ -785,18 +681,11 @@
             <!-- Tile 5: Other Settings -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/tileOtherSettings"
-                style="@style/Widget.Material3.CardView.Filled"
+                style="@style/Widget.Hisn.Card.InteractiveTile"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:minHeight="@dimen/hisn_tile_height"
-                android:layout_marginBottom="10dp"
-                android:clickable="true"
-                android:focusable="true"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="18dp"
-                app:cardElevation="0dp"
-                app:strokeColor="?attr/colorOutlineVariant"
-                app:strokeWidth="1dp">
+                android:layout_marginBottom="10dp">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -819,11 +708,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="14dp"
                         android:layout_weight="1"
-                        android:fontFamily="@font/tajawal"
                         android:text="@string/hub_title_other_settings"
-                        android:textColor="?attr/colorOnSurface"
-                        android:textSize="16sp"
-                        android:textStyle="bold" />
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSurface" />
 
                     <ImageView
                         android:layout_width="20dp"
