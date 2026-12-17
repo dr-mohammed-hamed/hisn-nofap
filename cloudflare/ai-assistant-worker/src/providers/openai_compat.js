@@ -76,7 +76,7 @@ export async function callOpenAiCompat({
     Authorization: `Bearer ${resolvedApiKey}`,
   };
   if (isOpenRouter || resolvedBaseUrl.includes("openrouter.ai")) {
-    headers["HTTP-Referer"] = "https://hisn.app";
+    headers["HTTP-Referer"] = "https://hisn.uk";
     headers["X-Title"] = "Hisn AI Assistant";
   }
 
@@ -103,6 +103,7 @@ export async function callOpenAiCompat({
   }
 
   if (!response.ok) {
+    await response.body?.cancel?.().catch(() => {});
     const retryable = response.status === 429 || response.status >= 500;
     throw new ProviderError(`OpenAI-compat HTTP ${response.status}`, {
       status: response.status,
@@ -129,7 +130,7 @@ export async function callOpenAiCompat({
   if (!text) {
     throw new ProviderError("OpenAI-compat returned empty response", {
       status: 502,
-      retryable: false,
+      retryable: true,
       provider: providerId,
       code: "empty_response",
     });

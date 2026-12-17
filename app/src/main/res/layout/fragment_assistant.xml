@@ -7,109 +7,117 @@
     android:background="?attr/colorSurface"
     android:orientation="vertical">
 
-    <!-- Top Header Bar -->
+    <!-- Slim Single-Row Top Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorSurfaceContainer"
-        android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="10dp">
+        android:background="?attr/colorSurface"
+        android:gravity="center_vertical"
+        android:minHeight="56dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="4dp">
+
+        <ImageButton
+            android:id="@+id/btnHistory"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/assistant_history"
+            android:padding="12dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_history"
+            app:tint="?attr/colorOnSurfaceVariant" />
 
         <LinearLayout
-            android:layout_width="match_parent"
+            android:id="@+id/layoutModePill"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackground"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
-
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:contentDescription="@string/assistant_title"
-                android:src="@drawable/ic_nav_assistant"
-                app:tint="?attr/colorPrimary" />
-
-            <LinearLayout
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginHorizontal="10dp"
-                android:layout_weight="1"
-                android:orientation="vertical">
-
-                <TextView
-                    android:id="@+id/tvAssistantHeaderTitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/assistant_title"
-                    android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
-                    android:textColor="?attr/colorOnSurface" />
-
-                <TextView
-                    android:id="@+id/tvAssistantHeaderSubtitle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="2"
-                    android:text="@string/assistant_subtitle_normal"
-                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-            </LinearLayout>
-
-            <ImageButton
-                android:id="@+id/btnNewChat"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/assistant_new_session"
-                android:padding="12dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_edit"
-                app:tint="?attr/colorOnSurfaceVariant" />
-
-            <ImageButton
-                android:id="@+id/btnClearChat"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/assistant_clear_chat"
-                android:padding="12dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_delete"
-                app:tint="?attr/colorOnSurfaceVariant" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:minHeight="48dp"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp">
 
             <TextView
-                android:id="@+id/tvQuotaBadge"
+                android:id="@+id/tvAssistantHeaderTitle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="8dp"
-                android:background="?attr/colorSurfaceContainerHigh"
-                android:paddingHorizontal="8dp"
-                android:paddingVertical="4dp"
-                android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:visibility="gone" />
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="@string/assistant_title"
+                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                android:textColor="?attr/colorOnSurface" />
 
-            <com.google.android.material.chip.Chip
-                android:id="@+id/chipIncognito"
-                style="@style/Widget.Material3.Chip.Filter"
+            <TextView
+                android:id="@+id/tvActiveModeBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:checkable="true"
-                android:text="@string/assistant_incognito"
-                android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                app:ensureMinTouchTargetSize="true" />
+                android:layout_marginStart="8dp"
+                android:background="?attr/colorSecondaryContainer"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="3dp"
+                android:text="@string/assistant_mode_chat"
+                android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                android:textColor="?attr/colorOnSecondaryContainer" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvQuotaBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:background="?attr/colorSurfaceContainerHigh"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="4dp"
+            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:visibility="gone" />
+
+        <ImageButton
+            android:id="@+id/btnIncognitoToggle"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/assistant_incognito_toggle_desc"
+            android:padding="12dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_shield_incognito"
+            app:tint="?attr/colorOnSurfaceVariant" />
+
+        <ImageButton
+            android:id="@+id/btnNewChat"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/assistant_new_session"
+            android:padding="12dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_edit"
+            app:tint="?attr/colorOnSurfaceVariant" />
+
+        <ImageButton
+            android:id="@+id/btnMoreOptions"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/assistant_menu_more"
+            android:padding="12dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_more_vert"
+            app:tint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
-    <!-- Incognito Active Banner -->
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?attr/colorOutlineVariant" />
+
+    <!-- Incognito Mode Banner -->
     <TextView
         android:id="@+id/tvIncognitoBanner"
         android:layout_width="match_parent"
@@ -130,10 +138,7 @@
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="12dp"
         android:layout_marginTop="8dp"
-        android:visibility="gone"
-        app:cardBackgroundColor="?attr/colorErrorContainer"
-        app:cardCornerRadius="12dp"
-        app:strokeWidth="0dp">
+        android:visibility="gone">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -149,7 +154,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                android:textColor="?attr/colorOnErrorContainer" />
+                android:textColor="?attr/colorOnDangerContainer" />
 
             <ImageButton
                 android:id="@+id/btnDismissError"
@@ -160,157 +165,398 @@
                 android:padding="12dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_close"
-                app:tint="?attr/colorOnErrorContainer" />
+                app:tint="?attr/colorOnDangerContainer" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
-    <!-- Main Chat / Empty Area -->
+    <!-- Main Content Area (Curated Empty State vs Chat Stream + Scroll FAB) -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
 
-        <!-- Empty State with 4 Quick-Start Chips -->
         <ScrollView
             android:id="@+id/layoutEmptyState"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:fillViewport="true">
+            android:clipToPadding="false"
+            android:fillViewport="true"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="20dp">
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
-                android:orientation="vertical"
-                android:padding="24dp">
+                android:orientation="vertical">
 
-                <ImageView
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
-                    android:layout_marginBottom="12dp"
-                    android:contentDescription="@string/assistant_title"
-                    android:src="@drawable/ic_nav_assistant"
-                    app:tint="?attr/colorPrimary" />
+                <FrameLayout
+                    android:layout_width="64dp"
+                    android:layout_height="64dp"
+                    android:background="@drawable/bg_circle_soft"
+                    android:backgroundTint="?attr/colorPrimaryContainer">
+
+                    <ImageView
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:layout_gravity="center"
+                        android:contentDescription="@string/assistant_title"
+                        android:src="@drawable/ic_nav_assistant"
+                        app:tint="?attr/colorPrimary" />
+                </FrameLayout>
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
                     android:gravity="center"
                     android:text="@string/assistant_empty_title"
                     android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
                     android:textColor="?attr/colorOnSurface" />
 
                 <TextView
-                    android:layout_width="wrap_content"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:layout_marginBottom="20dp"
                     android:gravity="center"
                     android:text="@string/assistant_empty_subtitle"
                     android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
-                <com.google.android.material.chip.ChipGroup
+                <!-- 2x2 Curated Prompt Cards Grid -->
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    app:chipSpacingHorizontal="8dp"
-                    app:chipSpacingVertical="8dp">
+                    android:layout_marginTop="20dp"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
 
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipQuickDo"
-                        style="@style/Widget.Material3.Chip.Assist"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/assistant_chip_do_title" />
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardQuickDo"
+                        style="@style/Widget.Hisn.Card.InteractiveTile"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1">
 
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipQuickLoophole"
-                        style="@style/Widget.Material3.Chip.Assist"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/assistant_chip_loophole_title" />
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="12dp">
 
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipQuickUrge"
-                        style="@style/Widget.Material3.Chip.Assist"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/assistant_chip_urge_title" />
+                            <ImageView
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_shield_device_owner"
+                                app:tint="?attr/colorPrimary" />
 
-                    <com.google.android.material.chip.Chip
-                        android:id="@+id/chipQuickFeature"
-                        style="@style/Widget.Material3.Chip.Assist"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/assistant_chip_feature_title" />
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/assistant_chip_do_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
 
-                </com.google.android.material.chip.ChipGroup>
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/assistant_chip_do_desc"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardQuickLoophole"
+                        style="@style/Widget.Hisn.Card.InteractiveTile"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="12dp">
+
+                            <ImageView
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_shield_dns"
+                                app:tint="?attr/colorPrimary" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/assistant_chip_loophole_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/assistant_chip_loophole_desc"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:baselineAligned="false"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardQuickUrge"
+                        style="@style/Widget.Hisn.Card.InteractiveTile"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="12dp">
+
+                            <ImageView
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_shield_waqfa"
+                                app:tint="?attr/colorPrimary" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/assistant_chip_urge_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/assistant_chip_urge_desc"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardQuickFeature"
+                        style="@style/Widget.Hisn.Card.InteractiveTile"
+                        android:layout_width="0dp"
+                        android:layout_height="match_parent"
+                        android:layout_marginStart="4dp"
+                        android:layout_weight="1">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="12dp">
+
+                            <ImageView
+                                android:layout_width="22dp"
+                                android:layout_height="22dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_nav_assistant"
+                                app:tint="?attr/colorPrimary" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/assistant_chip_feature_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="2dp"
+                                android:ellipsize="end"
+                                android:maxLines="2"
+                                android:text="@string/assistant_chip_feature_desc"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
 
             </LinearLayout>
         </ScrollView>
 
-        <!-- Chat Messages List -->
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/rvAssistantMessages"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
-            android:paddingVertical="8dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="16dp"
             android:visibility="gone" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnScrollToBottom"
+            style="@style/Widget.Hisn.Button.Tonal"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="8dp"
+            android:contentDescription="@string/assistant_scroll_to_bottom"
+            android:insetLeft="4dp"
+            android:insetTop="4dp"
+            android:insetRight="4dp"
+            android:insetBottom="4dp"
+            android:minWidth="48dp"
+            android:minHeight="48dp"
+            android:padding="0dp"
+            android:visibility="gone"
+            app:backgroundTint="?attr/colorSurfaceContainerHigh"
+            app:cornerRadius="20dp"
+            app:icon="@drawable/ic_arrow_down"
+            app:iconGravity="textStart"
+            app:iconPadding="0dp"
+            app:iconTint="?attr/colorOnSurface" />
     </FrameLayout>
 
-    <!-- Loading Indicator -->
-    <com.google.android.material.progressindicator.LinearProgressIndicator
-        android:id="@+id/progressAssistantLoading"
+    <!-- Floating Modular Composer -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardInputComposer"
+        style="@style/Widget.Hisn.Card.Elevated"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:indeterminate="true"
-        android:visibility="gone" />
+        android:layout_marginHorizontal="12dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginBottom="8dp"
+        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+        app:cardCornerRadius="24dp">
 
-    <!-- Bottom Input Bar -->
-    <LinearLayout
-        android:id="@+id/layoutInputBar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="?attr/colorSurfaceContainer"
-        android:gravity="bottom"
-        android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="8dp">
-
-        <com.google.android.material.textfield.TextInputLayout
-            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
-            android:layout_width="0dp"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            app:boxCornerRadiusBottomEnd="22dp"
-            app:boxCornerRadiusBottomStart="22dp"
-            app:boxCornerRadiusTopEnd="22dp"
-            app:boxCornerRadiusTopStart="22dp"
-            app:hintEnabled="false">
+            android:orientation="vertical"
+            android:paddingHorizontal="12dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="6dp">
 
-            <com.google.android.material.textfield.TextInputEditText
+            <!-- Slot 1: Context / Active Mode Chip Strip -->
+            <LinearLayout
+                android:id="@+id/layoutComposerContextRail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingBottom="4dp"
+                android:visibility="gone">
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipComposerContextMode"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    app:closeIconVisible="true" />
+            </LinearLayout>
+
+            <!-- Slot 2: Clean Multi-Line Input -->
+            <EditText
                 android:id="@+id/etAssistantInput"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="@null"
                 android:hint="@string/assistant_input_hint"
                 android:imeOptions="actionSend"
+                android:importantForAutofill="no"
                 android:inputType="textMultiLine|textCapSentences"
-                android:maxLines="4"
-                android:paddingVertical="10dp"
-                android:textAppearance="@style/TextAppearance.Hisn.BodyLarge" />
-        </com.google.android.material.textfield.TextInputLayout>
+                android:maxLength="2000"
+                android:maxLines="5"
+                android:minHeight="40dp"
+                android:paddingHorizontal="4dp"
+                android:paddingVertical="6dp"
+                android:textAppearance="@style/TextAppearance.Hisn.BodyLarge"
+                android:textColor="?attr/colorOnSurface"
+                android:textColorHint="?attr/colorOnSurfaceVariant" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnSendMessage"
-            style="@style/Widget.Hisn.Button.Primary"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:text="@string/assistant_send"
-            app:cornerRadius="22dp" />
+            <!-- Slot 3: Extensible Tool Rail -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingTop="2dp">
 
-    </LinearLayout>
+                <ImageButton
+                    android:id="@+id/btnAssistantTools"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/assistant_tools_open_desc"
+                    android:padding="12dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_add_circle"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+
+                <com.google.android.material.chip.Chip
+                    android:id="@+id/chipComposerMode"
+                    style="@style/Widget.Material3.Chip.Assist"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="4dp"
+                    android:text="@string/assistant_mode_chat"
+                    app:chipIcon="@drawable/ic_tune"
+                    app:chipIconSize="16dp" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnSendOrStop"
+                    style="@style/Widget.Hisn.Button.Primary"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:contentDescription="@string/assistant_send"
+                    android:insetLeft="4dp"
+                    android:insetTop="4dp"
+                    android:insetRight="4dp"
+                    android:insetBottom="4dp"
+                    android:minWidth="48dp"
+                    android:minHeight="48dp"
+                    android:padding="0dp"
+                    app:cornerRadius="20dp"
+                    app:icon="@drawable/ic_send"
+                    app:iconGravity="textStart"
+                    app:iconPadding="0dp" />
+            </LinearLayout>
+
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
 
 </LinearLayout>

@@ -130,6 +130,7 @@ val appModule = module {
     single { com.drmohammed.antiporn.appmanager.domain.ManagedAppStateAggregator() }
     single { com.drmohammed.antiporn.ui.accountability.RemoteAppManagerDataLoader(get(), get(), get(), get()) }
     single { com.drmohammed.antiporn.ui.accountability.RemoteAppManagerSaveUseCase(get(), get(), get()) }
+    single { com.drmohammed.antiporn.assistant.data.local.AssistantPreferencesStore(androidContext()) }
     single { com.drmohammed.antiporn.assistant.data.remote.AssistantApiClient(androidContext()) }
     single { com.drmohammed.antiporn.assistant.domain.AssistantRepository(androidContext(), get(), get()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore(androidContext()) }
@@ -182,7 +183,7 @@ val appModule = module {
     viewModel { com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserShieldSettingsViewModel(androidApplication(), get(), get()) }
-    viewModel { com.drmohammed.antiporn.assistant.ui.AssistantViewModel(androidApplication(), get()) }
+    viewModel { com.drmohammed.antiporn.assistant.ui.AssistantViewModel(androidApplication(), get(), get()) }
     viewModel { com.drmohammed.antiporn.analytics.ui.AppGroupsViewModel(androidApplication(), get(), get()) }
     viewModel { com.drmohammed.antiporn.analytics.ui.ScreenTimeAnalyticsViewModel(androidApplication(), get(), get()) }
 

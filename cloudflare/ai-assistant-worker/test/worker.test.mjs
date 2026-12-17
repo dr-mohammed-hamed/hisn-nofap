@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createWorkerHandler } from "../src/index.js";
 import { resetInMemoryRateLimits } from "../src/security.js";
 import { resetProviderCooldowns } from "../src/providers/router.js";
-import { scrubModelOutput, sanitizeUserMessage, ALLOWED_ACTION_TAGS } from "../src/guardrails.js";
+import { scrubModelOutput, sanitizeUserMessage, sanitizeMode, sanitizePreferences, ALLOWED_ACTION_TAGS } from "../src/guardrails.js";
 import { KB_DOCUMENTS, KB_SYSTEM_PREFIX } from "../src/kb_bundle.js";
 
 const BASE_ENV = {
@@ -365,13 +365,13 @@ describe("Hisn AI Assistant Worker", () => {
 
     const freeCall = calls[2];
     assert.equal(freeCall.body.model, "openrouter/free");
-    assert.equal(freeCall.headers["HTTP-Referer"], "https://hisn.app");
+    assert.equal(freeCall.headers["HTTP-Referer"], "https://hisn.uk");
     assert.equal(freeCall.headers["X-Title"], "Hisn AI Assistant");
     assert.equal(typeof freeCall.body.messages[0].content, "string");
 
     const paidCall = calls[3];
     assert.equal(paidCall.body.model, "meta/muse-ember");
-    assert.equal(paidCall.headers["HTTP-Referer"], "https://hisn.app");
+    assert.equal(paidCall.headers["HTTP-Referer"], "https://hisn.uk");
     assert.equal(paidCall.headers["X-Title"], "Hisn AI Assistant");
     assert.ok(Array.isArray(paidCall.body.messages[0].content));
     assert.deepEqual(paidCall.body.messages[0].content[0].cache_control, { type: "ephemeral" });
@@ -532,5 +532,82 @@ describe("Hisn AI Assistant Worker", () => {
     assert.equal(capturedContents[1].parts[0].text, "first answer");
     assert.equal(capturedContents[2].role, "user");
     assert.ok(capturedContents[2].parts[0].text.includes("<user_message>\nsame msg\n</user_message>"));
+  });
+
+  it("sanitizeMode whitelists known modes and defaults unknown values to chat", () => {
+    assert.equal(sanitizeMode("urge"), "urge");
+    assert.equal(sanitizeMode(" LOOPHOLE_AUDIT "), "loophole_audit");
+    assert.equal(sanitizeMode("do_setup"), "do_setup");
+    assert.equal(sanitizeMode("recovery_coach"), "recovery_coach");
+    assert.equal(sanitizeMode("unknown_mode"), "chat");
+    assert.equal(sanitizeMode(null), "chat");
+  });
+
+  it("sanitizePreferences accepts valid verbosity/tone and rejects arbitrary keys", () => {
+    assert.deepEqual(
+      sanitizePreferences({ verbosity: "concise", tone: "direct", evil: "drop table" }),
+      { verbosity: "concise", tone: "direct" }
+    );
+    assert.equal(sanitizePreferences({ verbosity: "invalid", tone: "bogus" }), null);
+    assert.equal(sanitizePreferences(["not", "object"]), null);
+  });
+
+  it("POST /v1/chat injects [ASSISTANT_MODE] and [RESPONSE_PREFERENCES] into upstream prompt", async () => {
+    let capturedPrompt = "";
+    const mockFetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      capturedPrompt = body.contents?.[body.contents.length - 1]?.parts?.[0]?.text || "";
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "تم الاستلام" }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const res = await worker.fetch(
+      makeChatRequest({
+        message: "أحتاج مساعدة",
+        mode: "urge",
+        preferences: { verbosity: "concise", tone: "direct" },
+      }),
+      BASE_ENV
+    );
+
+    assert.equal(res.status, 200);
+    assert.ok(capturedPrompt.includes("[ASSISTANT_MODE]\nurge"));
+    assert.ok(capturedPrompt.includes('[RESPONSE_PREFERENCES]\n{"verbosity":"concise","tone":"direct"}'));
+  });
+
+  it("fails over to next provider when openai_compat returns empty response", async () => {
+    let callCount = 0;
+    const mockFetch = async (url) => {
+      callCount += 1;
+      if (String(url).includes("api.openai.example")) {
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: "   " } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "رد احتياطي" }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const envWithOpenAiPrimary = {
+      ...BASE_ENV,
+      PRIMARY_PROVIDER: "openai_compat",
+      FALLBACK_PROVIDER: "gemini",
+    };
+    const res = await worker.fetch(makeChatRequest({ message: "اختبار" }), envWithOpenAiPrimary);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.provider, "gemini");
+    assert.equal(callCount, 2);
   });
 });

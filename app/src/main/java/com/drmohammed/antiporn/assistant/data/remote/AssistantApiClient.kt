@@ -3,17 +3,25 @@ package com.drmohammed.antiporn.assistant.data.remote
 import android.content.Context
 import com.drmohammed.antiporn.BuildConfig
 import com.drmohammed.antiporn.assistant.domain.AssembledContextWindow
+import com.drmohammed.antiporn.assistant.domain.AssistantResponsePreferences
 import com.drmohammed.antiporn.assistant.domain.DeviceContextSnapshot
 import com.drmohammed.antiporn.ota.channel.OtaChannelManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import timber.log.Timber
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
+import java.util.concurrent.atomic.AtomicReference
 
 data class SuggestedMemoryNote(
     val category: String,
@@ -38,13 +46,16 @@ sealed class AssistantApiResult {
 
 /**
  * HTTP client for the Hisn AI Assistant Cloudflare Worker proxy.
- * Uses [HttpURLConnection] with a 20s timeout and anonymous install-id headers.
+ * Uses [HttpURLConnection] with a 45s timeout and anonymous install-id headers.
  */
-class AssistantApiClient(private val appContext: Context) {
+class AssistantApiClient(context: Context) {
+
+    private val appContext: Context = context.applicationContext
 
     companion object {
         private const val TAG = "Hisn_AssistantApi"
         private const val TIMEOUT_MS = 45_000
+        private const val MAX_RESPONSE_BYTES = 128 * 1024
         private const val CHAT_PATH = "/v1/chat"
     }
 
@@ -64,7 +75,8 @@ class AssistantApiClient(private val appContext: Context) {
         userMessage: String,
         mode: String,
         contextWindow: AssembledContextWindow,
-        deviceContext: DeviceContextSnapshot
+        deviceContext: DeviceContextSnapshot,
+        preferences: AssistantResponsePreferences = AssistantResponsePreferences()
     ): AssistantApiResult = withContext(Dispatchers.IO) {
         val endpoint = normalizeEndpoint(BuildConfig.ASSISTANT_API_URL)
         val clientKey = BuildConfig.ASSISTANT_CLIENT_KEY.trim()
@@ -77,16 +89,23 @@ class AssistantApiClient(private val appContext: Context) {
             userMessage = userMessage,
             mode = mode,
             contextWindow = contextWindow,
-            deviceContext = deviceContext
+            deviceContext = deviceContext,
+            preferences = preferences
         ).toString().toByteArray(Charsets.UTF_8)
 
-        var connection: HttpURLConnection? = null
+        val connectionRef = AtomicReference<HttpURLConnection?>(null)
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause is CancellationException) {
+                runCatching { connectionRef.get()?.disconnect() }
+            }
+        }
         try {
+            currentCoroutineContext().ensureActive()
             val installId = OtaChannelManager.getOrCreateAnonymousInstallId(appContext)
             val channel = OtaChannelManager.getChannel(appContext).wireName
             val url = URI.create(endpoint).toURL()
 
-            connection = (url.openConnection() as HttpURLConnection).apply {
+            val conn = (url.openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = TIMEOUT_MS
                 readTimeout = TIMEOUT_MS
@@ -99,32 +118,50 @@ class AssistantApiClient(private val appContext: Context) {
                 setRequestProperty("X-Hisn-Version-Code", deviceContext.appVersionCode.toString())
                 setFixedLengthStreamingMode(payloadBytes.size)
             }
+            connectionRef.set(conn)
 
-            connection.outputStream.use { out ->
+            conn.outputStream.use { out ->
                 out.write(payloadBytes)
                 out.flush()
             }
 
-            val statusCode = connection.responseCode
+            val statusCode = conn.responseCode
             val responseBody = if (statusCode in 200..299) {
-                connection.inputStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                readBoundedUtf8(conn.inputStream)
             } else {
-                runCatching {
-                    connection.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                }.getOrDefault("")
+                runCatching { readBoundedUtf8(conn.errorStream) }.getOrDefault("")
             }
 
-            return@withContext mapHttpResponse(statusCode, responseBody, connection)
+            currentCoroutineContext().ensureActive()
+            return@withContext mapHttpResponse(statusCode, responseBody, conn)
         } catch (ce: CancellationException) {
             throw ce
         } catch (ioe: IOException) {
+            currentCoroutineContext().ensureActive()
             Timber.tag(TAG).w(ioe, "Assistant network I/O failure")
             return@withContext AssistantApiResult.Offline(ioe.message ?: "Network unavailable")
-        } catch (t: Throwable) {
-            Timber.tag(TAG).e(t, "Unexpected assistant request failure")
-            return@withContext AssistantApiResult.Error(-1, t.message ?: "Unexpected error")
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Unexpected assistant request failure")
+            return@withContext AssistantApiResult.Error(-1, e.message ?: "Unexpected error")
         } finally {
-            connection?.disconnect()
+            cancelHandle?.dispose()
+            runCatching { connectionRef.getAndSet(null)?.disconnect() }
+        }
+    }
+
+    private fun readBoundedUtf8(stream: InputStream?): String {
+        if (stream == null) return ""
+        return stream.use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(4096)
+            var remaining = MAX_RESPONSE_BYTES
+            while (remaining > 0) {
+                val read = input.read(buffer, 0, minOf(buffer.size, remaining))
+                if (read <= 0) break
+                out.write(buffer, 0, read)
+                remaining -= read
+            }
+            out.toString(Charsets.UTF_8.name())
         }
     }
 
@@ -133,7 +170,8 @@ class AssistantApiClient(private val appContext: Context) {
         userMessage: String,
         mode: String,
         contextWindow: AssembledContextWindow,
-        deviceContext: DeviceContextSnapshot
+        deviceContext: DeviceContextSnapshot,
+        preferences: AssistantResponsePreferences = AssistantResponsePreferences()
     ): JSONObject {
         val historyArray = JSONArray().apply {
             contextWindow.recentMessages.forEach { msg ->
@@ -166,6 +204,13 @@ class AssistantApiClient(private val appContext: Context) {
             put("memoryNotes", notesArray)
             put("history", historyArray)
             put("deviceContext", deviceContext.toJsonObject())
+            put(
+                "preferences",
+                JSONObject().apply {
+                    put("verbosity", preferences.verbosity.wireName)
+                    put("tone", preferences.tone.wireName)
+                }
+            )
         }
     }
 
@@ -174,7 +219,16 @@ class AssistantApiClient(private val appContext: Context) {
         body: String,
         connection: HttpURLConnection
     ): AssistantApiResult {
-        val json = runCatching { if (body.isNotBlank()) JSONObject(body) else null }.getOrNull()
+        val json = if (body.isNotBlank()) {
+            try {
+                JSONObject(body)
+            } catch (e: JSONException) {
+                Timber.tag(TAG).w(e, "Failed to parse assistant JSON response (status=%d)", statusCode)
+                null
+            }
+        } else {
+            null
+        }
         val isArabic = java.util.Locale.getDefault().language.startsWith("ar", ignoreCase = true)
         val localizedMsg = if (isArabic) {
             json?.optString("messageAr")?.takeIf { it.isNotBlank() }
@@ -224,7 +278,8 @@ class AssistantApiClient(private val appContext: Context) {
             }
 
             HttpURLConnection.HTTP_UNAVAILABLE -> {
-                val code = json?.optString("code").orEmpty()
+                val code = json?.optString("error")?.takeIf { it.isNotBlank() }
+                    ?: json?.optString("code").orEmpty()
                 val paused = code == "service_paused" || body.contains("service_paused", ignoreCase = true)
                 if (paused) {
                     AssistantApiResult.ServicePaused(serverMsg.ifBlank { "Service temporarily paused" })

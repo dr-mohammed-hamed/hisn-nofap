@@ -1,98 +1,163 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingHorizontal="12dp"
-    android:paddingVertical="4dp">
+    android:orientation="vertical"
+    android:paddingHorizontal="16dp"
+    android:paddingTop="12dp"
+    android:paddingBottom="8dp">
 
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/cardAssistantBubble"
-        style="@style/Widget.Hisn.Card.Surface"
+    <!-- Editorial Assistant Header Row -->
+    <LinearLayout
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="start"
-        android:layout_marginEnd="36dp"
-        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh">
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
-        <LinearLayout
+        <FrameLayout
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:background="@drawable/bg_circle_soft"
+            android:backgroundTint="?attr/colorPrimaryContainer">
+
+            <ImageView
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:layout_gravity="center"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_nav_assistant"
+                app:tint="?attr/colorPrimary" />
+        </FrameLayout>
+
+        <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="@string/assistant_title"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+    </LinearLayout>
+
+    <!-- Full-Width Markdown Body -->
+    <TextView
+        android:id="@+id/tvAssistantMessage"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:autoLink="none"
+        android:linksClickable="false"
+        android:textAppearance="@style/TextAppearance.Hisn.BodyLarge"
+        android:textColor="?attr/colorOnSurface"
+        android:textIsSelectable="true" />
+
+    <!-- Crisis Helpline 1-Tap Dialer Container (shown only for crisis override messages) -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/layoutCrisisDialer"
+        style="@style/Widget.Hisn.Card.StatusDanger"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="10dp">
+            android:padding="12dp">
 
             <TextView
-                android:id="@+id/tvAssistantMessage"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:autoLink="none"
-                android:lineSpacingExtra="2dp"
-                android:linksClickable="false"
-                android:textAppearance="@style/TextAppearance.Hisn.BodyLarge"
-                android:textColor="?attr/colorOnSurface"
-                android:textIsSelectable="true" />
+                android:layout_marginBottom="8dp"
+                android:text="@string/assistant_crisis_dial_title"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                android:textColor="?attr/colorOnDangerContainer" />
 
-            <!-- Crisis Helpline 1-Tap Dialer Container (shown only for crisis override messages) -->
-            <LinearLayout
-                android:id="@+id/layoutCrisisDialer"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDialEgypt"
+                style="@style/Widget.Hisn.Button.Tonal"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="10dp"
-                android:orientation="vertical"
-                android:visibility="gone">
+                android:layout_marginBottom="4dp"
+                android:text="@string/assistant_crisis_dial_eg"
+                android:textColor="?attr/colorOnDangerContainer"
+                app:backgroundTint="?attr/colorSurface" />
 
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="6dp"
-                    android:text="@string/assistant_crisis_dial_title"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                    android:textColor="?attr/colorError" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDialEgypt"
-                    style="@style/Widget.Hisn.Button.Tonal"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="4dp"
-                    android:text="@string/assistant_crisis_dial_eg"
-                    app:backgroundTint="?attr/colorErrorContainer"
-                    android:textColor="?attr/colorOnErrorContainer" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDialKsa"
-                    style="@style/Widget.Hisn.Button.Tonal"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="4dp"
-                    android:text="@string/assistant_crisis_dial_sa"
-                    app:backgroundTint="?attr/colorErrorContainer"
-                    android:textColor="?attr/colorOnErrorContainer" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnDialUs"
-                    style="@style/Widget.Hisn.Button.Tonal"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/assistant_crisis_dial_us"
-                    app:backgroundTint="?attr/colorErrorContainer"
-                    android:textColor="?attr/colorOnErrorContainer" />
-
-            </LinearLayout>
-
-            <!-- Whitelisted Action Chips -->
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/chipGroupActions"
-                android:layout_width="wrap_content"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDialKsa"
+                style="@style/Widget.Hisn.Button.Tonal"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:visibility="gone"
-                app:chipSpacingHorizontal="6dp"
-                app:chipSpacingVertical="4dp" />
+                android:layout_marginBottom="4dp"
+                android:text="@string/assistant_crisis_dial_sa"
+                android:textColor="?attr/colorOnDangerContainer"
+                app:backgroundTint="?attr/colorSurface" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnDialUs"
+                style="@style/Widget.Hisn.Button.Tonal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/assistant_crisis_dial_us"
+                android:textColor="?attr/colorOnDangerContainer"
+                app:backgroundTint="?attr/colorSurface" />
 
         </LinearLayout>
-
     </com.google.android.material.card.MaterialCardView>
 
-</FrameLayout>
+    <!-- Whitelisted Action Chips -->
+    <com.google.android.material.chip.ChipGroup
+        android:id="@+id/chipGroupActions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:visibility="gone"
+        app:chipSpacingHorizontal="6dp"
+        app:chipSpacingVertical="4dp" />
+
+    <!-- Per-Message Action Row -->
+    <LinearLayout
+        android:id="@+id/layoutMessageActions"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/btnCopyMessage"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/assistant_action_copy"
+            android:padding="12dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_copy"
+            app:tint="?attr/colorOnSurfaceVariant" />
+
+        <ImageButton
+            android:id="@+id/btnSaveToMemory"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/assistant_action_save_memory"
+            android:padding="12dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_bookmark_add"
+            app:tint="?attr/colorOnSurfaceVariant" />
+
+        <ImageButton
+            android:id="@+id/btnRegenerateMessage"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/assistant_action_regenerate"
+            android:padding="12dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_refresh"
+            android:visibility="gone"
+            app:tint="?attr/colorOnSurfaceVariant" />
+    </LinearLayout>
+
+</LinearLayout>

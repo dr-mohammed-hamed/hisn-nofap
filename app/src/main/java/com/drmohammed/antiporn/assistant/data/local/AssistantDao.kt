@@ -28,11 +28,23 @@ interface AssistantDao {
     @Query("UPDATE assistant_sessions SET title = :title, updated_at_ms = :updatedAtMs WHERE id = :sessionId")
     suspend fun updateSessionTitleAndTimestamp(sessionId: String, title: String, updatedAtMs: Long)
 
+    @Query("UPDATE assistant_sessions SET updated_at_ms = :updatedAtMs WHERE id = :sessionId")
+    suspend fun updateSessionTimestamp(sessionId: String, updatedAtMs: Long)
+
+    @Query("SELECT COUNT(*) FROM assistant_messages WHERE session_id = :sessionId")
+    suspend fun countMessagesInSession(sessionId: String): Int
+
     @Query("UPDATE assistant_sessions SET rolling_summary = :summary, updated_at_ms = :updatedAtMs WHERE id = :sessionId")
     suspend fun updateRollingSummary(sessionId: String, summary: String, updatedAtMs: Long)
 
     @Query("DELETE FROM assistant_sessions WHERE id = :sessionId")
     suspend fun deleteSessionById(sessionId: String)
+
+    @Transaction
+    suspend fun deleteSessionWithMessages(sessionId: String) {
+        clearSessionMessages(sessionId)
+        deleteSessionById(sessionId)
+    }
 
     @Query(
         "SELECT * FROM assistant_messages WHERE session_id = :sessionId AND is_compacted = 0 ORDER BY created_at_ms ASC, id ASC"

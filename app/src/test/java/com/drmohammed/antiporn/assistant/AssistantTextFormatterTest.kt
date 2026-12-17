@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.assistant
 
 import com.drmohammed.antiporn.assistant.ui.AssistantTextFormatter
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -25,5 +26,32 @@ class AssistantTextFormatterTest {
 
         assertEquals(input, plain)
         assertTrue(ranges.isEmpty())
+    }
+
+    @Test
+    fun `parseMarkdownLines strips heading hashes and normalizes bullet prefixes`() {
+        val input = "### خطة الحماية\n- فعّل **حارس DNS**\n* راجع `adb shell` لاحقاً"
+        val doc = AssistantTextFormatter.parseStructuredLines(input)
+
+        assertEquals("خطة الحماية\n• فعّل حارس DNS\n• راجع adb shell لاحقاً", doc.plainText)
+        assertEquals(3, doc.lineRanges.size)
+        assertEquals(AssistantTextFormatter.LineKind.HEADING, doc.lineRanges[0].kind)
+        assertEquals(AssistantTextFormatter.LineKind.BULLET, doc.lineRanges[1].kind)
+        assertEquals(AssistantTextFormatter.LineKind.BULLET, doc.lineRanges[2].kind)
+        assertEquals(2, doc.inlineRanges.size)
+        assertEquals(AssistantTextFormatter.InlineKind.BOLD, doc.inlineRanges[0].kind)
+        assertEquals(AssistantTextFormatter.InlineKind.CODE, doc.inlineRanges[1].kind)
+    }
+
+    @Test
+    fun `formatRichText preserves plain text safety with no URL spans`() {
+        val input = "زر https://example.com أو استخدم *التركيز* مع **حِصن**"
+        val doc = AssistantTextFormatter.parseStructuredLines(input)
+
+        assertTrue(doc.plainText.contains("https://example.com"))
+        assertFalse(doc.plainText.contains("*"))
+        assertEquals(2, doc.inlineRanges.size)
+        assertEquals(AssistantTextFormatter.InlineKind.ITALIC, doc.inlineRanges[0].kind)
+        assertEquals(AssistantTextFormatter.InlineKind.BOLD, doc.inlineRanges[1].kind)
     }
 }

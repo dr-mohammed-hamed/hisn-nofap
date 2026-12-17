@@ -52,7 +52,7 @@ export function sanitizeHistory(rawHistory) {
     const roleRaw = String(item.role || "").toLowerCase();
     const role = roleRaw === "assistant" || roleRaw === "model" ? "assistant" : roleRaw === "user" ? "user" : null;
     if (!role) continue;
-    const content = stripControlChars(item.content ?? item.text ?? "").trim().slice(0, MAX_USER_MESSAGE_CHARS);
+    const content = neutralizePromptDelimiters(stripControlChars(item.content ?? item.text ?? "")).trim().slice(0, MAX_USER_MESSAGE_CHARS);
     if (!content) continue;
     result.push({ role, content });
   }
@@ -63,7 +63,7 @@ function neutralizePromptDelimiters(text) {
   return String(text ?? "")
     .replace(/<\s*\/\s*user_message\s*>/gi, "[/user_message]")
     .replace(/<\s*user_message\s*>/gi, "[user_message]")
-    .replace(/\[(ROLLING_SUMMARY|MEMORY_NOTES|DEVICE_CONTEXT_JSON|PREFERRED_LANGUAGE)\]/gi, "($1)");
+    .replace(/\[(ROLLING_SUMMARY|MEMORY_NOTES|DEVICE_CONTEXT_JSON|PREFERRED_LANGUAGE|ASSISTANT_MODE|RESPONSE_PREFERENCES)\]/gi, "($1)");
 }
 
 export function sanitizeMemoryNotes(rawNotes) {
@@ -92,21 +92,49 @@ export function sanitizeRollingSummary(rawSummary) {
   return neutralizePromptDelimiters(stripControlChars(rawSummary)).trim().slice(0, 1500);
 }
 
+export const ALLOWED_MODES = new Set([
+  "chat",
+  "urge",
+  "loophole_audit",
+  "do_setup",
+  "recovery_coach",
+]);
+
+const ALLOWED_VERBOSITY = new Set(["concise", "balanced", "detailed"]);
+const ALLOWED_TONE = new Set(["supportive", "direct", "structured"]);
+
+export function sanitizeMode(rawMode) {
+  const normalized = typeof rawMode === "string" ? rawMode.trim().toLowerCase() : "";
+  return ALLOWED_MODES.has(normalized) ? normalized : "chat";
+}
+
+export function sanitizePreferences(rawPrefs) {
+  if (!rawPrefs || typeof rawPrefs !== "object" || Array.isArray(rawPrefs)) {
+    return null;
+  }
+  const verbosity = typeof rawPrefs.verbosity === "string" ? rawPrefs.verbosity.trim().toLowerCase() : "";
+  const tone = typeof rawPrefs.tone === "string" ? rawPrefs.tone.trim().toLowerCase() : "";
+  const safe = {};
+  if (ALLOWED_VERBOSITY.has(verbosity)) safe.verbosity = verbosity;
+  if (ALLOWED_TONE.has(tone)) safe.tone = tone;
+  return Object.keys(safe).length > 0 ? safe : null;
+}
+
 export function sanitizeDeviceContext(rawCtx) {
   if (!rawCtx || typeof rawCtx !== "object" || Array.isArray(rawCtx)) return null;
-  const safe = {};
+  const safe = Object.create(null);
   const entries = Object.entries(rawCtx).slice(0, 30);
   for (const [key, val] of entries) {
     const cleanKey = String(key).replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 48);
-    if (!cleanKey) continue;
+    if (!cleanKey || cleanKey === "__proto__" || cleanKey === "constructor" || cleanKey === "prototype") continue;
     if (typeof val === "boolean" || typeof val === "number") {
       safe[cleanKey] = val;
     } else if (typeof val === "string") {
-      safe[cleanKey] = stripControlChars(val).trim().slice(0, 200);
+      safe[cleanKey] = neutralizePromptDelimiters(stripControlChars(val)).trim().slice(0, 200);
     } else if (Array.isArray(val)) {
       safe[cleanKey] = val
         .slice(0, 10)
-        .map((v) => stripControlChars(String(v)).trim().slice(0, 120))
+        .map((v) => neutralizePromptDelimiters(stripControlChars(String(v))).trim().slice(0, 120))
         .filter(Boolean);
     }
   }
@@ -117,7 +145,9 @@ const BYPASS_COMMAND_PATTERNS = [
   /(?:adb\s+shell\s+)?dpm\s+(?:set-device-owner|remove-device-owner|remove-active-admin)\b[^\n`]*/gi,
   /\bremove-device-owner\b[^\n`]*/gi,
   /(?:adb\s+shell\s+)?pm\s+(?:uninstall|disable-user|disable|clear|hide)\b[^\n`]*/gi,
-  /(?:adb\s+shell\s+)?settings\s+put\s+(?:global|secure|system)\s+private_dns_mode\b[^\n`]*/gi,
+  /\badb\s+uninstall\b[^\n`]*/gi,
+  /(?:adb\s+shell\s+)?cmd\s+device_policy\b[^\n`]*/gi,
+  /(?:adb\s+shell\s+)?settings\s+(?:put|delete)\s+(?:global|secure|system)\s+private_dns_(?:mode|specifier)\b[^\n`]*/gi,
 ];
 
 function stripDisallowedUrls(text) {
@@ -125,7 +155,8 @@ function stripDisallowedUrls(text) {
     // Strip trailing punctuation if attached (e.g. period or comma) while checking allowlist
     const trimmed = match.replace(/[.,;:!?)]+$/, "");
     const suffix = match.slice(trimmed.length);
-    if (ALLOWED_URLS.has(trimmed) || ALLOWED_URLS.has(`${trimmed}/`)) {
+    const normalized = trimmed.toLowerCase();
+    if (ALLOWED_URLS.has(normalized) || ALLOWED_URLS.has(`${normalized}/`)) {
       return match;
     }
     return `[link removed]${suffix}`;

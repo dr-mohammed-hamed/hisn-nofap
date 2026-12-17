@@ -8,7 +8,10 @@ import com.drmohammed.antiporn.assistant.data.local.AssistantSessionEntity
 import com.drmohammed.antiporn.assistant.data.remote.AssistantApiClient
 import com.drmohammed.antiporn.assistant.data.remote.AssistantApiResult
 import com.drmohammed.antiporn.assistant.data.remote.SuggestedMemoryNote
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,9 +36,9 @@ sealed class SendMessageOutcome {
         val actions: List<ParsedAction>
     ) : SendMessageOutcome()
 
-    data class ServicePaused(val message: String) : SendMessageOutcome()
-    data class RateLimited(val retryAfterSeconds: Int?, val message: String) : SendMessageOutcome()
-    data class Error(val statusCode: Int, val message: String) : SendMessageOutcome()
+    data class ServicePaused(val message: String, val failedUserText: String = "") : SendMessageOutcome()
+    data class RateLimited(val retryAfterSeconds: Int?, val message: String, val failedUserText: String = "") : SendMessageOutcome()
+    data class Error(val statusCode: Int, val message: String, val failedUserText: String = "") : SendMessageOutcome()
 }
 
 /**
@@ -46,10 +49,20 @@ sealed class SendMessageOutcome {
  * strictly in an in-memory [MutableStateFlow] map for the lifetime of the session.
  */
 class AssistantRepository(
-    private val appContext: Context,
+    context: Context,
     private val dao: AssistantDao,
     private val apiClient: AssistantApiClient
 ) {
+    private val appContext: Context = context.applicationContext
+
+    companion object {
+        private val ALLOWED_MEMORY_CATEGORIES = setOf(
+            AssistantMemoryNoteEntity.CATEGORY_TRIGGER,
+            AssistantMemoryNoteEntity.CATEGORY_HABIT,
+            AssistantMemoryNoteEntity.CATEGORY_PREFERENCE,
+            AssistantMemoryNoteEntity.CATEGORY_DEVICE_NOTE
+        )
+    }
     private val incognitoMessages = ConcurrentHashMap<String, MutableStateFlow<List<AssistantMessageEntity>>>()
     private val incognitoSessions = ConcurrentHashMap<String, AssistantSessionEntity>()
     private var incognitoSeqId = 1L
@@ -121,8 +134,7 @@ class AssistantRepository(
             incognitoMessages.remove(sessionId)
             incognitoSessions.remove(sessionId)
         } else {
-            dao.clearSessionMessages(sessionId)
-            dao.deleteSessionById(sessionId)
+            dao.deleteSessionWithMessages(sessionId)
         }
     }
 
@@ -137,12 +149,16 @@ class AssistantRepository(
         userText: String,
         isArabic: Boolean,
         isIncognito: Boolean = false,
-        mode: String = "chat"
+        mode: String = "chat",
+        preferences: AssistantResponsePreferences = AssistantResponsePreferences()
     ): SendMessageOutcome = withContext(Dispatchers.IO) {
         val trimmedInput = userText.trim()
+        if (trimmedInput.isEmpty()) {
+            return@withContext SendMessageOutcome.Error(400, "Empty message")
+        }
         val now = System.currentTimeMillis()
 
-        ensureSessionExists(sessionId, trimmedInput, isIncognito, now)
+        val createdNewSession = ensureSessionExists(sessionId, trimmedInput, isIncognito, now)
         val userMsg = appendMessage(
             sessionId = sessionId,
             isIncognito = isIncognito,
@@ -154,122 +170,141 @@ class AssistantRepository(
             )
         )
 
-        // 1. Deterministic on-device safety guard BEFORE any network call.
-        when (val guardResult = LocalSafetyGuard.evaluate(trimmedInput, isArabic)) {
-            is LocalSafetyGuard.SafetyPrecheckResult.CrisisOverride -> {
-                val crisisMsg = appendMessage(
-                    sessionId = sessionId,
-                    isIncognito = isIncognito,
-                    message = AssistantMessageEntity(
+        try {
+            // 1. Deterministic on-device safety guard BEFORE any network call.
+            when (val guardResult = LocalSafetyGuard.evaluate(trimmedInput, isArabic)) {
+                is LocalSafetyGuard.SafetyPrecheckResult.CrisisOverride -> {
+                    val crisisMsg = appendMessage(
                         sessionId = sessionId,
-                        role = AssistantMessageEntity.ROLE_ASSISTANT,
-                        content = guardResult.displayMessage,
-                        actionTagsJson = "[]",
-                        createdAtMs = System.currentTimeMillis()
+                        isIncognito = isIncognito,
+                        message = AssistantMessageEntity(
+                            sessionId = sessionId,
+                            role = AssistantMessageEntity.ROLE_ASSISTANT,
+                            content = guardResult.displayMessage,
+                            actionTagsJson = "[]",
+                            createdAtMs = System.currentTimeMillis()
+                        )
                     )
-                )
-                return@withContext SendMessageOutcome.CrisisOverride(crisisMsg)
+                    return@withContext SendMessageOutcome.CrisisOverride(crisisMsg)
+                }
+                LocalSafetyGuard.SafetyPrecheckResult.Allow -> Unit
             }
-            LocalSafetyGuard.SafetyPrecheckResult.Allow -> Unit
-        }
 
-        // 2. Collect strict allowlist-only device diagnostics & bounded context window.
-        val deviceContext = DeviceContextCollector.collect(appContext)
-        val rollingSummary = if (isIncognito) "" else dao.getSessionById(sessionId)?.rollingSummary.orEmpty()
-        val memoryNotes = if (isIncognito) emptyList() else dao.getAllMemoryNotes()
-        val recentHistory = if (isIncognito) {
-            incognitoMessages[sessionId]?.value.orEmpty()
-        } else {
-            dao.getRecentActiveMessages(sessionId, ContextWindowAssembler.MAX_RECENT_MESSAGES)
-        }.let { history ->
-            // Exclude the just-inserted current user turn so apiClient.sendChat does not receive it in both history and userMessage.
-            if (userMsg.id > 0L) {
-                history.filter { it.id != userMsg.id }
-            } else if (history.lastOrNull()?.id == userMsg.id) {
-                history.dropLast(1)
+            // 2. Collect strict allowlist-only device diagnostics & bounded context window.
+            val deviceContext = DeviceContextCollector.collect(appContext)
+            val rollingSummary = if (isIncognito) "" else dao.getSessionById(sessionId)?.rollingSummary.orEmpty()
+            val memoryNotes = if (isIncognito) emptyList() else dao.getAllMemoryNotes()
+            val recentHistory = if (isIncognito) {
+                incognitoMessages[sessionId]?.value.orEmpty()
             } else {
-                history
+                dao.getRecentActiveMessages(sessionId, ContextWindowAssembler.MAX_RECENT_MESSAGES)
+            }.let { history ->
+                // Exclude the just-inserted current user turn so apiClient.sendChat does not receive it in both history and userMessage.
+                if (userMsg.id > 0L) {
+                    history.filter { it.id != userMsg.id }
+                } else if (history.lastOrNull()?.id == userMsg.id) {
+                    history.dropLast(1)
+                } else {
+                    history
+                }
             }
-        }
-        val window = ContextWindowAssembler.assemble(
-            rollingSummary = rollingSummary,
-            memoryNotes = memoryNotes,
-            activeMessages = recentHistory
-        )
+            val window = ContextWindowAssembler.assemble(
+                rollingSummary = rollingSummary,
+                memoryNotes = memoryNotes,
+                activeMessages = recentHistory
+            )
 
-        // 3. Call remote assistant API.
-        when (
+            // 3. Call remote assistant API.
             val apiResult = apiClient.sendChat(
                 sessionId = sessionId,
                 userMessage = trimmedInput,
                 mode = mode,
                 contextWindow = window,
-                deviceContext = deviceContext
+                deviceContext = deviceContext,
+                preferences = preferences
             )
-        ) {
-            is AssistantApiResult.Success -> {
-                val (cleanText, parsedActions) = AiActionRegistry.parseTags(apiResult.reply)
-                val savedMsg = appendMessage(
-                    sessionId = sessionId,
-                    isIncognito = isIncognito,
-                    message = AssistantMessageEntity(
-                        sessionId = sessionId,
-                        role = AssistantMessageEntity.ROLE_ASSISTANT,
-                        content = cleanText,
-                        actionTagsJson = AiActionRegistry.toJsonArray(parsedActions),
-                        createdAtMs = System.currentTimeMillis()
-                    )
-                )
+            currentCoroutineContext().ensureActive()
 
-                if (!isIncognito) {
-                    apiResult.updatedSummary?.let { summary ->
-                        dao.updateRollingSummary(sessionId, summary, System.currentTimeMillis())
+            when (apiResult) {
+                is AssistantApiResult.Success -> {
+                    val (cleanText, parsedActions) = AiActionRegistry.parseTags(apiResult.reply)
+                    val savedMsg = appendMessage(
+                        sessionId = sessionId,
+                        isIncognito = isIncognito,
+                        message = AssistantMessageEntity(
+                            sessionId = sessionId,
+                            role = AssistantMessageEntity.ROLE_ASSISTANT,
+                            content = cleanText,
+                            actionTagsJson = AiActionRegistry.toJsonArray(parsedActions),
+                            createdAtMs = System.currentTimeMillis()
+                        )
+                    )
+
+                    if (!isIncognito) {
+                        apiResult.updatedSummary?.let { summary ->
+                            dao.updateRollingSummary(sessionId, summary, System.currentTimeMillis())
+                        }
+                        persistSuggestedNotes(apiResult.suggestedMemoryNotes)
                     }
-                    persistSuggestedNotes(apiResult.suggestedMemoryNotes)
+                    SendMessageOutcome.Success(savedMsg, parsedActions, apiResult.remainingToday)
                 }
-                SendMessageOutcome.Success(savedMsg, parsedActions, apiResult.remainingToday)
-            }
 
-            is AssistantApiResult.Offline,
-            AssistantApiResult.NotConfigured -> {
-                val isUrge = LocalSafetyGuard.isUrgeMessage(trimmedInput) || mode == "urge"
-                val fallbackText = LocalSafetyGuard.buildOfflineFallbackResponse(isArabic, isUrge)
-                val actions = if (isUrge) {
-                    listOf(ParsedAction(SafeAiAction.OPEN_FORTRESS, "[[ACTION:OPEN_FORTRESS]]"))
-                } else {
-                    emptyList()
-                }
-                val savedMsg = appendMessage(
-                    sessionId = sessionId,
-                    isIncognito = isIncognito,
-                    message = AssistantMessageEntity(
+                is AssistantApiResult.Offline,
+                AssistantApiResult.NotConfigured -> {
+                    val isUrge = LocalSafetyGuard.isUrgeMessage(trimmedInput) || mode == "urge"
+                    val fallbackText = LocalSafetyGuard.buildOfflineFallbackResponse(isArabic, isUrge)
+                    val actions = if (isUrge) {
+                        listOf(ParsedAction(SafeAiAction.OPEN_FORTRESS, "[[ACTION:OPEN_FORTRESS]]"))
+                    } else {
+                        emptyList()
+                    }
+                    val savedMsg = appendMessage(
                         sessionId = sessionId,
-                        role = AssistantMessageEntity.ROLE_ASSISTANT,
-                        content = fallbackText,
-                        actionTagsJson = AiActionRegistry.toJsonArray(actions),
-                        createdAtMs = System.currentTimeMillis()
+                        isIncognito = isIncognito,
+                        message = AssistantMessageEntity(
+                            sessionId = sessionId,
+                            role = AssistantMessageEntity.ROLE_ASSISTANT,
+                            content = fallbackText,
+                            actionTagsJson = AiActionRegistry.toJsonArray(actions),
+                            createdAtMs = System.currentTimeMillis()
+                        )
                     )
-                )
-                SendMessageOutcome.OfflineFallback(savedMsg, actions)
-            }
+                    SendMessageOutcome.OfflineFallback(savedMsg, actions)
+                }
 
-            is AssistantApiResult.ServicePaused -> {
-                deleteMessage(userMsg.id, sessionId, isIncognito)
-                SendMessageOutcome.ServicePaused(apiResult.message)
+                is AssistantApiResult.ServicePaused -> {
+                    rollbackUserMessage(userMsg.id, sessionId, isIncognito, createdNewSession)
+                    SendMessageOutcome.ServicePaused(apiResult.message, trimmedInput)
+                }
+                is AssistantApiResult.RateLimited -> {
+                    rollbackUserMessage(userMsg.id, sessionId, isIncognito, createdNewSession)
+                    SendMessageOutcome.RateLimited(apiResult.retryAfterSeconds, apiResult.message, trimmedInput)
+                }
+                is AssistantApiResult.Unauthorized -> {
+                    rollbackUserMessage(userMsg.id, sessionId, isIncognito, createdNewSession)
+                    SendMessageOutcome.Error(401, apiResult.message, trimmedInput)
+                }
+                is AssistantApiResult.Error -> {
+                    rollbackUserMessage(userMsg.id, sessionId, isIncognito, createdNewSession)
+                    SendMessageOutcome.Error(apiResult.statusCode, apiResult.message, trimmedInput)
+                }
             }
-            is AssistantApiResult.RateLimited -> {
-                deleteMessage(userMsg.id, sessionId, isIncognito)
-                SendMessageOutcome.RateLimited(apiResult.retryAfterSeconds, apiResult.message)
-            }
-            is AssistantApiResult.Unauthorized -> {
-                deleteMessage(userMsg.id, sessionId, isIncognito)
-                SendMessageOutcome.Error(401, apiResult.message)
-            }
-            is AssistantApiResult.Error -> {
-                deleteMessage(userMsg.id, sessionId, isIncognito)
-                SendMessageOutcome.Error(apiResult.statusCode, apiResult.message)
-            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            runCatching { rollbackUserMessage(userMsg.id, sessionId, isIncognito, createdNewSession) }
+            throw e
         }
+    }
+
+    suspend fun renameSession(sessionId: String, newTitle: String) {
+        val cleanTitle = newTitle.trim().take(60)
+        if (cleanTitle.isEmpty()) return
+        dao.updateSessionTitleAndTimestamp(sessionId, cleanTitle, System.currentTimeMillis())
+    }
+
+    suspend fun deleteMessageById(messageId: Long, sessionId: String, isIncognito: Boolean) {
+        deleteMessage(messageId, sessionId, isIncognito)
     }
 
     private suspend fun deleteMessage(messageId: Long, sessionId: String, isIncognito: Boolean) {
@@ -280,15 +315,27 @@ class AssistantRepository(
         }
     }
 
+    private suspend fun rollbackUserMessage(
+        messageId: Long,
+        sessionId: String,
+        isIncognito: Boolean,
+        createdNewSession: Boolean
+    ) {
+        deleteMessage(messageId, sessionId, isIncognito)
+        if (createdNewSession && !isIncognito && dao.countMessagesInSession(sessionId) == 0) {
+            dao.deleteSessionById(sessionId)
+        }
+    }
+
     private suspend fun ensureSessionExists(
         sessionId: String,
         firstMessage: String,
         isIncognito: Boolean,
         nowMs: Long
-    ) {
+    ): Boolean {
         val defaultTitle = firstMessage.take(40).ifBlank { "Hisn AI" }
         if (isIncognito) {
-            incognitoSessions.putIfAbsent(
+            val prev = incognitoSessions.putIfAbsent(
                 sessionId,
                 AssistantSessionEntity(
                     id = sessionId,
@@ -299,6 +346,7 @@ class AssistantRepository(
                 )
             )
             incognitoMessages.putIfAbsent(sessionId, MutableStateFlow(emptyList()))
+            return prev == null
         } else {
             val existing = dao.getSessionById(sessionId)
             if (existing == null) {
@@ -311,7 +359,11 @@ class AssistantRepository(
                         updatedAtMs = nowMs
                     )
                 )
+                return true
+            } else if (dao.countMessagesInSession(sessionId) == 0) {
+                dao.updateSessionTitleAndTimestamp(sessionId, defaultTitle, nowMs)
             }
+            return false
         }
     }
 
@@ -327,20 +379,26 @@ class AssistantRepository(
             assigned
         } else {
             val rowId = dao.insertMessage(message)
+            dao.updateSessionTimestamp(sessionId, message.createdAtMs)
             message.copy(id = rowId)
         }
     }
 
     private suspend fun persistSuggestedNotes(notes: List<SuggestedMemoryNote>) {
         if (notes.isEmpty()) return
-        val existing = dao.getAllMemoryNotes().map { it.content.lowercase() }.toSet()
+        val existing = dao.getAllMemoryNotes().map { it.content.lowercase() }.toMutableSet()
         val now = System.currentTimeMillis()
         notes.take(3).forEach { note ->
-            if (!existing.contains(note.content.trim().lowercase())) {
+            val trimmedContent = note.content.trim()
+            val normalizedKey = trimmedContent.lowercase()
+            if (trimmedContent.isNotEmpty() && existing.add(normalizedKey)) {
+                val safeCategory = note.category.trim().uppercase()
+                    .takeIf { it in ALLOWED_MEMORY_CATEGORIES }
+                    ?: AssistantMemoryNoteEntity.CATEGORY_PREFERENCE
                 dao.upsertMemoryNote(
                     AssistantMemoryNoteEntity(
-                        category = note.category,
-                        content = note.content.trim(),
+                        category = safeCategory,
+                        content = trimmedContent,
                         isUserEditable = true,
                         createdAtMs = now,
                         updatedAtMs = now

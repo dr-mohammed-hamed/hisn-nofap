@@ -13,6 +13,8 @@ import {
   sanitizeMemoryNotes,
   sanitizeRollingSummary,
   sanitizeDeviceContext,
+  sanitizeMode,
+  sanitizePreferences,
   scrubModelOutput,
 } from "./guardrails.js";
 import { routeChatCompletion, getConfiguredProvidersSummary } from "./providers/router.js";
@@ -55,11 +57,19 @@ function deduplicateTrailingUserMessage(history, cleanUserMessage) {
   return history;
 }
 
-function buildUserTurnPrompt({ rollingSummary, memoryNotes, deviceContext, language, wrappedMessage }) {
+function buildUserTurnPrompt({ rollingSummary, memoryNotes, deviceContext, language, mode, preferences, wrappedMessage }) {
   const sections = [];
 
   if (language === "en" || language === "ar") {
     sections.push(`[PREFERRED_LANGUAGE]\n${language}`);
+  }
+
+  if (mode && mode !== "chat") {
+    sections.push(`[ASSISTANT_MODE]\n${mode}`);
+  }
+
+  if (preferences) {
+    sections.push(`[RESPONSE_PREFERENCES]\n${JSON.stringify(preferences)}`);
   }
 
   if (rollingSummary) {
@@ -107,6 +117,16 @@ function validateChatPayload(parsed) {
   }
   if (parsed.language !== undefined && typeof parsed.language !== "string") {
     return { ok: false, error: "invalid_language" };
+  }
+  if (parsed.mode !== undefined && typeof parsed.mode !== "string") {
+    return { ok: false, error: "invalid_mode" };
+  }
+  if (
+    parsed.preferences !== undefined &&
+    parsed.preferences !== null &&
+    (typeof parsed.preferences !== "object" || Array.isArray(parsed.preferences))
+  ) {
+    return { ok: false, error: "invalid_preferences" };
   }
   return { ok: true };
 }
@@ -199,7 +219,21 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
         // 4. Rate limits
         const installId = request.headers.get("X-Hisn-Install-Id") || "anon";
         const clientIp = request.headers.get("CF-Connecting-IP") || null;
-        const rateResult = await checkAndIncrementRateLimits(env, installId, Date.now(), clientIp);
+        let rateResult;
+        try {
+          rateResult = await checkAndIncrementRateLimits(env, installId, Date.now(), clientIp);
+        } catch {
+          logAnonymousMetric({ route: "/v1/chat", status: 503, latencyMs: Date.now() - startMs, errorCode: "rate_limiter_unavailable" });
+          return jsonResponse(
+            {
+              ok: false,
+              error: "rate_limiter_unavailable",
+              messageAr: "خدمة المساعد الذكي مشغولة مؤقتاً. يرجى المحاولة بعد قليل.",
+              messageEn: "The AI Assistant is temporarily busy. Please try again shortly.",
+            },
+            503
+          );
+        }
         if (!rateResult.allowed) {
           logAnonymousMetric({ route: "/v1/chat", status: 429, latencyMs: Date.now() - startMs, errorCode: rateResult.reason });
           return jsonResponse(
@@ -222,6 +256,8 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
         const rollingSummary = sanitizeRollingSummary(parsed.rollingSummary);
         const deviceContext = sanitizeDeviceContext(parsed.deviceContext);
         const language = typeof parsed.language === "string" ? parsed.language.trim().toLowerCase().slice(0, 5) : "ar";
+        const mode = sanitizeMode(parsed.mode);
+        const preferences = sanitizePreferences(parsed.preferences);
 
         // 6. Assemble prompt (static KB_SYSTEM_PREFIX first for Gemini Implicit Caching)
         const userPrompt = buildUserTurnPrompt({
@@ -229,6 +265,8 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
           memoryNotes,
           deviceContext,
           language,
+          mode,
+          preferences,
           wrappedMessage,
         });
 

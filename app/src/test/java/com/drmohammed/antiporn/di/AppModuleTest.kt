@@ -127,6 +127,7 @@ class AppModuleTest : KoinTest {
             com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserShieldSettingsViewModel::class,
             com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserShieldAccessibilityModule::class,
             com.drmohammed.antiporn.assistant.data.local.AssistantDao::class,
+            com.drmohammed.antiporn.assistant.data.local.AssistantPreferencesStore::class,
             com.drmohammed.antiporn.assistant.data.remote.AssistantApiClient::class,
             com.drmohammed.antiporn.assistant.domain.AssistantRepository::class,
             com.drmohammed.antiporn.assistant.ui.AssistantViewModel::class,
@@ -166,7 +167,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(78, registeredTypes.size)
+        assertEquals(79, registeredTypes.size)
     }
 
     @Test
