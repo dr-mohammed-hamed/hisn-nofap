@@ -156,6 +156,7 @@ class GuardianSupervisionCoordinatorTest {
         assertEquals(8004, NotificationRegistry.EVENT_BREAKOUT_REQUEST_ID)
         assertEquals(7001, NotificationRegistry.EVENT_SYSTEM_TAMPER_ID)
         assertEquals(8500, NotificationRegistry.EVENT_SELF_CONTROL_ALERT_ID)
+        assertEquals("antiporn_ward_self_control", NotificationRegistry.CHANNEL_ID_WARD_SELF_CONTROL)
     }
 
     @Test
@@ -520,6 +521,53 @@ class GuardianSupervisionCoordinatorTest {
         val updated = fakeDao.getByDedupKey(dedupKey)
         assertNotNull(updated)
         assertFalse("Ward self-QR decision must keep notification unread for guardian", updated?.isRead == true)
+    }
+
+    @Test
+    fun testWardSelfControlMuted_savesNotificationAsReadWithoutUnreadDot() = runBlocking {
+        val prefsStore = com.drmohammed.antiporn.notification.preferences.NotificationPreferencesStore(fakeApp)
+        prefsStore.setEnabled(
+            com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGroup.WARD_SELF_CONTROL,
+            false
+        )
+
+        val mutedKey = "alert_self_mod_ward1_1000"
+        notifManager.postEventNotificationAndAwait(
+            category = NotificationCategory.GUARDIAN,
+            title = "Self-Control Update",
+            message = "Muted update",
+            dedupKey = mutedKey,
+            cooldownMs = 0L,
+            channelId = NotificationRegistry.CHANNEL_ID_WARD_SELF_CONTROL,
+            postSystemNotification = true,
+            importance = 2,
+            preferenceGroup = com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGroup.WARD_SELF_CONTROL
+        )
+
+        val savedMuted = fakeDao.getByDedupKey(mutedKey)
+        assertNotNull(savedMuted)
+        assertTrue("Muted ward self-control alert must be saved as read (no red dot)", savedMuted?.isRead == true)
+
+        prefsStore.setEnabled(
+            com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGroup.WARD_SELF_CONTROL,
+            true
+        )
+        val enabledKey = "alert_self_mod_ward1_2000"
+        notifManager.postEventNotificationAndAwait(
+            category = NotificationCategory.GUARDIAN,
+            title = "Self-Control Update",
+            message = "Enabled update",
+            dedupKey = enabledKey,
+            cooldownMs = 0L,
+            channelId = NotificationRegistry.CHANNEL_ID_WARD_SELF_CONTROL,
+            postSystemNotification = true,
+            importance = 2,
+            preferenceGroup = com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGroup.WARD_SELF_CONTROL
+        )
+
+        val savedEnabled = fakeDao.getByDedupKey(enabledKey)
+        assertNotNull(savedEnabled)
+        assertFalse("Enabled ward self-control alert must be saved as unread", savedEnabled?.isRead == true)
     }
 
     private class FakeInAppNotificationDao : InAppNotificationDao {

@@ -56,7 +56,9 @@ class AppNotificationManager(
             createNotificationChannels()
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (manager.getNotificationChannel(NotificationRegistry.CHANNEL_ID_PROTECTION_VPN) == null) {
+            if (manager.getNotificationChannel(NotificationRegistry.CHANNEL_ID_PROTECTION_VPN) == null ||
+                manager.getNotificationChannel(NotificationRegistry.CHANNEL_ID_WARD_SELF_CONTROL) == null
+            ) {
                 createNotificationChannels()
             }
         }
@@ -111,7 +113,7 @@ class AppNotificationManager(
             Log.w(TAG, "Failed deleting legacy watchdog fallback channel", e)
         }
 
-        // 3. Modesty AI Screen Channel (LOW)
+        // 2. Modesty AI Screen Channel (LOW)
         val channelAi = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_AI,
             localizedCtx.getString(R.string.ai_service_channel_name),
@@ -121,7 +123,7 @@ class AppNotificationManager(
             setShowBadge(false)
         }
 
-        // 4. OTA Update Channel (LOW)
+        // 3. OTA Update Channel (LOW)
         val channelOta = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_OTA,
             localizedCtx.getString(R.string.ota_notification_channel_name),
@@ -131,7 +133,7 @@ class AppNotificationManager(
             setShowBadge(false)
         }
 
-        // 5. Protection Events & Approvals Channel (HIGH)
+        // 4. Protection Events & Approvals Channel (HIGH)
         val channelEvents = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
             localizedCtx.getString(R.string.protection_events_channel_name),
@@ -142,7 +144,7 @@ class AppNotificationManager(
             enableVibration(true)
         }
 
-        // 6. ADB Pairing Channel (HIGH)
+        // 5. ADB Pairing Channel (HIGH)
         val channelPairing = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_PAIRING,
             localizedCtx.getString(R.string.provisioning_channel_name),
@@ -152,7 +154,7 @@ class AppNotificationManager(
             setShowBadge(true)
         }
 
-        // 7. Critical Alerts Channel (HIGH)
+        // 6. Critical Alerts Channel (HIGH)
         val channelCritical = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_CRITICAL_ALERTS,
             localizedCtx.getString(R.string.critical_alerts_channel_name),
@@ -163,7 +165,7 @@ class AppNotificationManager(
             enableVibration(true)
         }
 
-        // 8. Waqfa Ongoing Countdown Channel (LOW)
+        // 7. Waqfa Ongoing Countdown Channel (LOW)
         val channelWaqfa = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_WAQFA_ONGOING,
             localizedCtx.getString(R.string.waqfa_ongoing_channel_name),
@@ -173,7 +175,7 @@ class AppNotificationManager(
             setShowBadge(false)
         }
 
-        // 9. Quiet Informational Updates Channel (LOW, silent)
+        // 8. Quiet Informational Updates Channel (LOW, silent)
         val channelInfoQuiet = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_INFO_QUIET,
             localizedCtx.getString(R.string.info_quiet_channel_name),
@@ -185,7 +187,7 @@ class AppNotificationManager(
             setSound(null, null)
         }
 
-        // 10. Broadcast Announcements Channel (HIGH)
+        // 9. Broadcast Announcements Channel (HIGH)
         val channelAnnouncements = NotificationChannel(
             NotificationRegistry.CHANNEL_ID_ANNOUNCEMENTS,
             localizedCtx.getString(R.string.announcements_channel_name),
@@ -194,6 +196,16 @@ class AppNotificationManager(
             description = localizedCtx.getString(R.string.announcements_channel_desc)
             setShowBadge(true)
             enableVibration(true)
+        }
+
+        // 10. Ward Self-Control Policy Modifications Channel (DEFAULT)
+        val channelWardSelfControl = NotificationChannel(
+            NotificationRegistry.CHANNEL_ID_WARD_SELF_CONTROL,
+            localizedCtx.getString(R.string.ward_self_control_channel_name),
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = localizedCtx.getString(R.string.ward_self_control_channel_desc)
+            setShowBadge(true)
         }
 
         manager.createNotificationChannels(
@@ -206,11 +218,12 @@ class AppNotificationManager(
                 channelCritical,
                 channelWaqfa,
                 channelInfoQuiet,
-                channelAnnouncements
+                channelAnnouncements,
+                channelWardSelfControl
             )
         )
         channelsInitialized.set(true)
-        Log.i(TAG, "All 9 NotificationChannels created/verified centrally via NotificationRegistry")
+        Log.i(TAG, "All 10 NotificationChannels created/verified centrally via NotificationRegistry")
     }
 
     /**
@@ -266,16 +279,25 @@ class AppNotificationManager(
         postSystemNotification: Boolean = true,
         importance: Int = 1,
         preferenceGroup: NotificationPreferenceGroup? = null
-    ) {
+    ): Boolean {
         try {
             val timestamp = TrustedTimeProvider.currentTimeMillis(appContext)
+            val resolvedGroup = NotificationPreferenceGroup.resolve(
+                category = category,
+                channelId = channelId,
+                explicitGroup = preferenceGroup
+            )
+            val allowedByUserPrefs = resolvedGroup == null || preferencesStore.isEnabled(resolvedGroup)
+            val markReadQuietly =
+                resolvedGroup == NotificationPreferenceGroup.WARD_SELF_CONTROL && !allowedByUserPrefs
+
             val notification = InAppNotification(
                 dedupKey = dedupKey,
                 category = category,
                 title = title,
                 message = message,
                 timestamp = timestamp,
-                isRead = false,
+                isRead = markReadQuietly,
                 actionType = actionType,
                 actionPayload = actionPayload,
                 importance = importance
@@ -283,19 +305,16 @@ class AppNotificationManager(
 
             // 1. Save to local database with cooldown guard
             val rowId = repository.saveNotification(notification, cooldownMs)
-            if (rowId <= 0L && cooldownMs > 0L) {
-                Log.d(TAG, "Notification throttled by cooldown (dedupKey: $dedupKey)")
-                return
+            if (rowId <= 0L) {
+                if (cooldownMs > 0L) {
+                    Log.d(TAG, "Notification throttled by cooldown (dedupKey: $dedupKey)")
+                } else {
+                    Log.w(TAG, "Failed persisting notification [$title] (rowId=$rowId)")
+                }
+                return false
             }
 
             // 2. Dispatch system notification if requested, allowed by user prefs, and permitted
-            val resolvedGroup = NotificationPreferenceGroup.resolve(
-                category = category,
-                channelId = channelId,
-                explicitGroup = preferenceGroup
-            )
-            val allowedByUserPrefs = resolvedGroup == null || preferencesStore.isEnabled(resolvedGroup)
-
             if (postSystemNotification && allowedByUserPrefs && canPostNotification()) {
                 val notifId = systemNotificationId ?: (dedupKey?.hashCode() ?: rowId.toInt())
                 displaySystemNotification(
@@ -308,10 +327,12 @@ class AppNotificationManager(
                     actionPayload = actionPayload
                 )
             }
+            return true
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
             Log.e(TAG, "Error posting event notification [$title]", e)
+            return false
         }
     }
 

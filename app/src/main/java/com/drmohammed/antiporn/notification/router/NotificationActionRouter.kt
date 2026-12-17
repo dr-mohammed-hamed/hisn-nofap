@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
 import com.drmohammed.antiporn.MainActivity
@@ -232,9 +233,44 @@ object NotificationActionRouter {
                 }
             }
 
+            NotificationActionType.OPEN_ACCESSIBILITY_SETTINGS -> {
+                openSystemSettings(
+                    context = context,
+                    action = Settings.ACTION_ACCESSIBILITY_SETTINGS,
+                    failureLog = "Failed opening Accessibility Settings from notification"
+                )
+            }
+
+            NotificationActionType.OPEN_USAGE_ACCESS_SETTINGS -> {
+                openSystemSettings(
+                    context = context,
+                    action = Settings.ACTION_USAGE_ACCESS_SETTINGS,
+                    failureLog = "Failed opening Usage Access Settings from notification"
+                )
+            }
+
             NotificationActionType.NONE -> {
                 // Informational notification, no navigation required
             }
+        }
+    }
+
+    private fun openSystemSettings(context: Context, action: String, failureLog: String) {
+        val intent = Intent(action).apply {
+            if (context !is Activity) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        runCatching {
+            context.startActivity(intent)
+        }.onFailure { error ->
+            Timber.tag(TAG).w(error, failureLog)
+            val fallbackIntent = Intent(Settings.ACTION_SETTINGS).apply {
+                if (context !is Activity) {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            runCatching { context.startActivity(fallbackIntent) }
         }
     }
 }

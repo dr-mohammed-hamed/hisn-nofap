@@ -103,5 +103,24 @@ class NotificationPreferenceResolverTest {
                 explicitGroup = NotificationPreferenceGroup.WAQFA
             )
         )
+        assertEquals(
+            NotificationPreferenceGroup.WARD_SELF_CONTROL,
+            NotificationPreferenceGroup.resolve(
+                category = NotificationCategory.GUARDIAN,
+                channelId = NotificationRegistry.CHANNEL_ID_WARD_SELF_CONTROL,
+                explicitGroup = NotificationPreferenceGroup.WARD_SELF_CONTROL
+            )
+        )
+    }
+
+    @Test
+    fun resolve_guardianOnCriticalChannel_remainsMandatoryEvenWithWardSelfControl() {
+        assertNull(
+            NotificationPreferenceGroup.resolve(
+                category = NotificationCategory.GUARDIAN,
+                channelId = NotificationRegistry.CHANNEL_ID_CRITICAL_ALERTS,
+                explicitGroup = NotificationPreferenceGroup.WARD_SELF_CONTROL
+            )
+        )
     }
 }

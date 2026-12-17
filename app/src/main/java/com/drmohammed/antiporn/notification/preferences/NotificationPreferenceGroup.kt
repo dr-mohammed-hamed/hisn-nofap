@@ -17,7 +17,8 @@ enum class NotificationPreferenceGroup(
     WAQFA("notif_pref_waqfa"),
     QUIET_SHIELDS("notif_pref_quiet_shields"),
     OTA("notif_pref_ota"),
-    ANNOUNCEMENTS("notif_pref_announcements");
+    ANNOUNCEMENTS("notif_pref_announcements"),
+    WARD_SELF_CONTROL("notif_pref_ward_self_control");
 
     companion object {
         /**
@@ -39,7 +40,9 @@ enum class NotificationPreferenceGroup(
                 NotificationCategory.SHIELDS -> {
                     if (channelId == NotificationRegistry.CHANNEL_ID_INFO_QUIET) QUIET_SHIELDS else null
                 }
-                NotificationCategory.GUARDIAN,
+                NotificationCategory.GUARDIAN -> {
+                    if (channelId == NotificationRegistry.CHANNEL_ID_WARD_SELF_CONTROL) WARD_SELF_CONTROL else null
+                }
                 NotificationCategory.APPROVALS,
                 NotificationCategory.SYSTEM,
                 NotificationCategory.AI -> null

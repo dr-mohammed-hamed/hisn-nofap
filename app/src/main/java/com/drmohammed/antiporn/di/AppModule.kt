@@ -173,7 +173,7 @@ val appModule = module {
     viewModel { SystemAppsManagerViewModel(androidApplication()) }
     viewModel { com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardViewModel(androidApplication()) }
     viewModel { SettingsViewModel(androidApplication(), get(), get(), get(), get(), get()) }
-    viewModel { NotificationSettingsViewModel(androidApplication(), get()) }
+    viewModel { NotificationSettingsViewModel(androidApplication(), get(), get()) }
     viewModel { WaqfSupportViewModel(androidApplication(), get()) }
     viewModel { NotificationCenterViewModel(get()) }
     viewModel { WaqfaGateViewModel(androidApplication(), get(), get(), get(), get(), get()) }

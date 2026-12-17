@@ -64,6 +64,7 @@ class NotificationSettingsActivity : AppCompatActivity() {
         bindGroupToggle(binding.rowNotifAppTimers, binding.switchNotifAppTimers, NotificationPreferenceGroup.APP_TIMERS)
         bindGroupToggle(binding.rowNotifWaqfa, binding.switchNotifWaqfa, NotificationPreferenceGroup.WAQFA)
         bindGroupToggle(binding.rowNotifQuietShields, binding.switchNotifQuietShields, NotificationPreferenceGroup.QUIET_SHIELDS)
+        bindGroupToggle(binding.rowNotifWardSelfControl, binding.switchNotifWardSelfControl, NotificationPreferenceGroup.WARD_SELF_CONTROL)
         bindGroupToggle(binding.rowNotifOta, binding.switchNotifOta, NotificationPreferenceGroup.OTA)
         bindGroupToggle(binding.rowNotifAnnouncements, binding.switchNotifAnnouncements, NotificationPreferenceGroup.ANNOUNCEMENTS)
     }
@@ -104,6 +105,8 @@ class NotificationSettingsActivity : AppCompatActivity() {
                         binding.switchNotifAppTimers.isChecked = state.isEnabled(NotificationPreferenceGroup.APP_TIMERS)
                         binding.switchNotifWaqfa.isChecked = state.isEnabled(NotificationPreferenceGroup.WAQFA)
                         binding.switchNotifQuietShields.isChecked = state.isEnabled(NotificationPreferenceGroup.QUIET_SHIELDS)
+                        binding.rowNotifWardSelfControl.isVisible = state.hasWards
+                        binding.switchNotifWardSelfControl.isChecked = state.isEnabled(NotificationPreferenceGroup.WARD_SELF_CONTROL)
                         binding.switchNotifOta.isChecked = state.isEnabled(NotificationPreferenceGroup.OTA)
                         binding.switchNotifAnnouncements.isChecked = state.isEnabled(NotificationPreferenceGroup.ANNOUNCEMENTS)
                     } finally {

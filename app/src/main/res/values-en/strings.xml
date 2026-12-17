@@ -32,6 +32,8 @@
     <string name="critical_alerts_channel_desc">Urgent alerts for security tampering and protection bypass attempts</string>
     <string name="info_quiet_channel_name">Quiet Status Updates</string>
     <string name="info_quiet_channel_desc">Silent informational updates without sound or vibration</string>
+    <string name="ward_self_control_channel_name">Ward Self-Control Updates</string>
+    <string name="ward_self_control_channel_desc">Alerts when a supervised member modifies protection settings via Self-Control</string>
 
     <string name="notif_nap_active_title">Nap Mode is Active</string>
     <string name="notif_nap_active_desc">Internet isolated and apps paused to protect your time and focus.</string>
@@ -2520,6 +2522,8 @@
     <string name="notif_pref_waqfa_desc">Final 60-second warning and cooldown period notifications</string>
     <string name="notif_pref_quiet_shields_title">Quiet Shield Alerts</string>
     <string name="notif_pref_quiet_shields_desc">Shorts, keyword, hidden browser, and banking mode notices</string>
+    <string name="notif_pref_ward_self_control_title">Ward Self-Control Updates</string>
+    <string name="notif_pref_ward_self_control_desc">Show a status bar alert when a ward modifies settings via Self-Control (always saved in history)</string>
     <string name="notif_pref_ota_title">App Updates</string>
     <string name="notif_pref_ota_desc">Alerts when a new version is available or update completes</string>
     <string name="notif_pref_announcements_title">Developer Announcements</string>

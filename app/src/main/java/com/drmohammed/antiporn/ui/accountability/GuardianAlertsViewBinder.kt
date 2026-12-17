@@ -18,10 +18,6 @@ import com.drmohammed.antiporn.data.repository.rejectDeviceOwnerDeactivation
 import com.drmohammed.antiporn.data.repository.requestGuardianImmediateTeardown
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
-import com.drmohammed.antiporn.notification.manager.AppNotificationManager
-import com.drmohammed.antiporn.notification.model.NotificationActionType
-import com.drmohammed.antiporn.notification.model.NotificationCategory
-import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.ui.common.showSafely
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -404,37 +400,6 @@ class GuardianAlertsViewBinder(
                 tvBreakoutAlertMsg.text = activity.getString(R.string.guardian_deactivation_alert_msg, wardName, timeStr)
             } else {
                 tvBreakoutAlertMsg.text = activity.getString(R.string.guardian_breakout_alert_msg, wardName, timeStr)
-            }
-
-            val wardId = wardIdProvider()
-            if (wardId.isNotBlank()) {
-                try {
-                    val notifTitle = if (isDeactivationPending) {
-                        activity.getString(R.string.toast_guardian_deactivation_alert)
-                    } else {
-                        activity.getString(R.string.notif_breakout_alert_title)
-                    }
-                    val notifMessage = if (isDeactivationPending) {
-                        activity.getString(R.string.guardian_deactivation_alert_msg, wardName, timeStr)
-                    } else {
-                        activity.getString(R.string.notif_breakout_alert_desc, wardName, timeStr)
-                    }
-                    AppNotificationManager.getInstance(activity.applicationContext).postEventNotification(
-                        category = NotificationCategory.GUARDIAN,
-                        title = notifTitle,
-                        message = notifMessage,
-                        dedupKey = "alert_${wardId}_$unlockAt",
-                        cooldownMs = 60 * 60 * 1000L,
-                        actionType = NotificationActionType.OPEN_GUARDIAN_PANEL,
-                        actionPayload = wardId,
-                        systemNotificationId = NotificationRegistry.EVENT_BREAKOUT_REQUEST_ID,
-                        channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-                        postSystemNotification = true,
-                        importance = 3
-                    )
-                } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Error logging breakout alert notification")
-                }
             }
         } else {
             cardBreakoutAlertBanner.visibility = View.GONE

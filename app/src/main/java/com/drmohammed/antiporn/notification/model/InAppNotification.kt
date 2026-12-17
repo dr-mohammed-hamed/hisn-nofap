@@ -34,6 +34,8 @@ enum class NotificationActionType(val key: String) {
     OPEN_WAQF_SUPPORT("OPEN_WAQF_SUPPORT"),     // Open Waqf support activity
     OPEN_URL("OPEN_URL"),                       // Open validated HTTPS URL in external browser
     OPEN_ANNOUNCEMENT("OPEN_ANNOUNCEMENT"),     // Open rich broadcast announcement bottom sheet
+    OPEN_ACCESSIBILITY_SETTINGS("OPEN_ACCESSIBILITY_SETTINGS"), // Open Android Accessibility Settings
+    OPEN_USAGE_ACCESS_SETTINGS("OPEN_USAGE_ACCESS_SETTINGS"),   // Open Android Usage Access Settings
     NONE("NONE");                               // Informational notification with no navigation
 
     companion object {

@@ -4,6 +4,7 @@ import com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGr
 
 data class NotificationSettingsUiState(
     val areSystemNotificationsEnabled: Boolean = true,
+    val hasWards: Boolean = false,
     val groupStates: Map<NotificationPreferenceGroup, Boolean> = NotificationPreferenceGroup.entries.associateWith { true }
 ) {
     fun isEnabled(group: NotificationPreferenceGroup): Boolean =

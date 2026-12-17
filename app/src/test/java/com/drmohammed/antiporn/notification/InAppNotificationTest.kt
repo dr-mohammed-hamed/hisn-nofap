@@ -37,6 +37,14 @@ class InAppNotificationTest {
             NotificationActionType.APPROVE_LOCAL_DNS_FALLBACK,
             NotificationActionType.fromKey("APPROVE_LOCAL_DNS_FALLBACK")
         )
+        assertEquals(
+            NotificationActionType.OPEN_ACCESSIBILITY_SETTINGS,
+            NotificationActionType.fromKey("OPEN_ACCESSIBILITY_SETTINGS")
+        )
+        assertEquals(
+            NotificationActionType.OPEN_USAGE_ACCESS_SETTINGS,
+            NotificationActionType.fromKey("OPEN_USAGE_ACCESS_SETTINGS")
+        )
         assertEquals(NotificationActionType.NONE, NotificationActionType.fromKey("NONE"))
         assertEquals(NotificationActionType.NONE, NotificationActionType.fromKey("INVALID"))
         assertEquals(NotificationActionType.NONE, NotificationActionType.fromKey(null))

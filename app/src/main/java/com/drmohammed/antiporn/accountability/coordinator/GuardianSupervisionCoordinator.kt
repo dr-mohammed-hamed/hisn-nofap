@@ -12,6 +12,7 @@ import com.drmohammed.antiporn.data.repository.isPendingGuardianTeardown
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
+import com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGroup
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.notification.repository.NotificationRepository
 import com.google.firebase.auth.FirebaseAuth
@@ -357,6 +358,10 @@ class GuardianSupervisionCoordinator(
             wardSnapshotMutexes.remove("${wardUid}_approvals")
         }
         removeWardPendingCount(wardUid)
+        appContext.getSharedPreferences(notificationPrefsName, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.remove("last_notified_self_mod_$wardUid")
+            ?.apply()
         accountabilityRepository.completeGuardianSideTeardownCleanup(wardUid, wardName)
     }
 
@@ -660,28 +665,38 @@ class GuardianSupervisionCoordinator(
         // 4. Ward Self-Control Policy Modifications
         val snapshotJson = snapshot.getString("guardianPolicySnapshot")
         val lastSelfModifiedAt = snapshot.getLong("lastSelfModifiedAt") ?: 0L
-        val selfModNotifId = NotificationRegistry.EVENT_SELF_CONTROL_ALERT_ID + ((wardUid.hashCode() and 0x7FFFFFFF) % 1000)
+        val selfModNotifId = NotificationRegistry.EVENT_SELF_CONTROL_ALERT_ID + ((wardUid.hashCode() and 0x7FFFFFFF) % 500)
+        val prefs = appContext.getSharedPreferences(notificationPrefsName, Context.MODE_PRIVATE)
+        val seenSelfModKey = "last_notified_self_mod_$wardUid"
 
         if (!snapshotJson.isNullOrBlank() && lastSelfModifiedAt > 0L) {
-            val sdf = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-            val formattedTime = sdf.format(Date(lastSelfModifiedAt))
+            val lastNotifiedAt = prefs?.getLong(seenSelfModKey, 0L) ?: 0L
+            if (lastSelfModifiedAt > lastNotifiedAt) {
+                val sdf = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
+                val formattedTime = sdf.format(Date(lastSelfModifiedAt))
 
-            notificationManager.postEventNotification(
-                category = NotificationCategory.GUARDIAN,
-                title = appContext.getString(R.string.guardian_self_control_alert_title),
-                message = appContext.getString(R.string.guardian_self_control_alert_msg, wardName, formattedTime),
-                dedupKey = "alert_self_mod_${wardUid}_$lastSelfModifiedAt",
-                cooldownMs = 2 * 60 * 60 * 1000L,
-                actionType = NotificationActionType.OPEN_GUARDIAN_PANEL,
-                actionPayload = wardUid,
-                systemNotificationId = selfModNotifId,
-                channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
-                postSystemNotification = true,
-                importance = 2
-            )
+                val posted = notificationManager.postEventNotificationAndAwait(
+                    category = NotificationCategory.GUARDIAN,
+                    title = appContext.getString(R.string.guardian_self_control_alert_title),
+                    message = appContext.getString(R.string.guardian_self_control_alert_msg, wardName, formattedTime),
+                    dedupKey = "alert_self_mod_${wardUid}_$lastSelfModifiedAt",
+                    cooldownMs = 0L,
+                    actionType = NotificationActionType.OPEN_GUARDIAN_PANEL,
+                    actionPayload = wardUid,
+                    systemNotificationId = selfModNotifId,
+                    channelId = NotificationRegistry.CHANNEL_ID_WARD_SELF_CONTROL,
+                    postSystemNotification = true,
+                    importance = 2,
+                    preferenceGroup = NotificationPreferenceGroup.WARD_SELF_CONTROL
+                )
+                if (posted) {
+                    prefs?.edit()?.putLong(seenSelfModKey, lastSelfModifiedAt)?.apply()
+                }
+            }
         } else {
             // Cancel obsolete self-control alert when dismissed or reverted
             notificationManager.cancelSystemNotification(selfModNotifId)
+            prefs?.edit()?.remove(seenSelfModKey)?.apply()
         }
     }
 

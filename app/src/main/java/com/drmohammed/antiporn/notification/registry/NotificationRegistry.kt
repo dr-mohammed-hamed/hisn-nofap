@@ -52,6 +52,9 @@ object NotificationRegistry {
     /** High-priority channel for developer broadcast announcements and important notices. */
     const val CHANNEL_ID_ANNOUNCEMENTS = "antiporn_announcements"
 
+    /** Default-priority channel for ward self-control policy modification alerts. */
+    const val CHANNEL_ID_WARD_SELF_CONTROL = "antiporn_ward_self_control"
+
     // ==========================================
     // Foreground Service Notification Identifiers (Unique per service)
     // ==========================================

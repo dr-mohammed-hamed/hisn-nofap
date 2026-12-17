@@ -298,6 +298,8 @@
     <string name="critical_alerts_channel_desc">إشعارات عاجلة لمحاولات التلاعب الأمني وتجاوز الحماية</string>
     <string name="info_quiet_channel_name">تحديثات صامتة</string>
     <string name="info_quiet_channel_desc">إشعارات معلوماتية صامتة بدون صوت أو اهتزاز</string>
+    <string name="ward_self_control_channel_name">تعديلات المُتابَعين الذاتية</string>
+    <string name="ward_self_control_channel_desc">تنبيهات عند قيام المُتابَع بتعديل إعدادات الحماية ذاتياً</string>
 
     <string name="notif_nap_active_title">وضع القيلولة قيد التشغيل</string>
     <string name="notif_nap_active_desc">تم عزل الإنترنت وتجميد التطبيقات لحفظ وقتك وتركيزك.</string>
@@ -2811,6 +2813,8 @@
     <string name="notif_pref_waqfa_desc">تحذير آخر 60 ثانية وإشعارات فترة التهدئة</string>
     <string name="notif_pref_quiet_shields_title">تنبيهات الدروع الهادئة</string>
     <string name="notif_pref_quiet_shields_desc">تجميد المقاطع القصيرة والكلمات والمتصفح المخفي والدخول البنكي</string>
+    <string name="notif_pref_ward_self_control_title">تعديلات المُتابَعين الذاتية</string>
+    <string name="notif_pref_ward_self_control_desc">إظهار إشعار في شريط النظام عند تعديل المُتابَع لإعداداته ذاتياً (تُحفظ دائماً في السجل)</string>
     <string name="notif_pref_ota_title">تحديثات التطبيق</string>
     <string name="notif_pref_ota_desc">التنبيه عند توفر إصدار جديد أو اكتمال التحديث</string>
     <string name="notif_pref_announcements_title">إعلانات وتنبيهات المطور</string>

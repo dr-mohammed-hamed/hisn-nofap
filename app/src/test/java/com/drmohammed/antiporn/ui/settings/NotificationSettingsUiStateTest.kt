@@ -8,7 +8,7 @@ import org.junit.Test
 class NotificationSettingsUiStateTest {
 
     @Test
-    fun defaultState_enablesAllSixControllableGroups() {
+    fun defaultState_enablesAllControllableGroups() {
         val state = NotificationSettingsUiState()
         assertTrue(state.areSystemNotificationsEnabled)
         NotificationPreferenceGroup.entries.forEach { group ->

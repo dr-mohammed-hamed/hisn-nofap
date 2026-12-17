@@ -1,15 +1,11 @@
 package com.drmohammed.antiporn.data.repository
 
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.UserManager
-import android.provider.Settings
-import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
@@ -33,6 +29,9 @@ import com.drmohammed.antiporn.curfew.ZeroTrustForegroundWatcher
 import com.drmohammed.antiporn.curfew.notification.ProtectionNotificationCoordinator
 import com.drmohammed.antiporn.data.local.db.entity.PendingApprovalEntity
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
+import com.drmohammed.antiporn.notification.manager.AppNotificationManager
+import com.drmohammed.antiporn.notification.model.NotificationActionType
+import com.drmohammed.antiporn.notification.model.NotificationCategory
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.shields.BrowserShield
 import com.drmohammed.antiporn.shields.DnsShield
@@ -637,12 +636,18 @@ internal class PolicyEnforcementHandler(
                 reconcileResult.reasons == setOf(AccessibilityRequirementReason.VISION_AI) &&
                     (ScreenAiProjectionService.isRunning || !bundle.isSupervised)
             if (isLocalVisionFallbackOnly) {
-                cancelUrgentNotification(NotificationRegistry.EVENT_REMOTE_A11Y_REQUIRED_ID)
+                cancelUrgentNotification(
+                    NotificationRegistry.EVENT_REMOTE_A11Y_REQUIRED_ID,
+                    dedupKey = "remote_a11y_required"
+                )
             } else {
                 postRemoteAccessibilityRequiredNotification(reconcileResult.reasons)
             }
         } else {
-            cancelUrgentNotification(NotificationRegistry.EVENT_REMOTE_A11Y_REQUIRED_ID)
+            cancelUrgentNotification(
+                NotificationRegistry.EVENT_REMOTE_A11Y_REQUIRED_ID,
+                dedupKey = "remote_a11y_required"
+            )
         }
 
         val isA11yActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(appContext)
@@ -651,7 +656,10 @@ internal class PolicyEnforcementHandler(
         ) {
             postRemoteUsageAccessRequiredNotification()
         } else {
-            cancelUrgentNotification(NotificationRegistry.EVENT_REMOTE_USAGE_ACCESS_REQUIRED_ID)
+            cancelUrgentNotification(
+                NotificationRegistry.EVENT_REMOTE_USAGE_ACCESS_REQUIRED_ID,
+                dedupKey = "remote_usage_access_required"
+            )
         }
 
         if (!bundle.isScreenAiEnabledGlobally && ScreenAiProjectionService.isRunning) {
@@ -671,8 +679,8 @@ internal class PolicyEnforcementHandler(
     }
 
     private fun postRemoteAccessibilityRequiredNotification(reasons: Set<AccessibilityRequirementReason>) {
+        if (reasons.isEmpty()) return
         try {
-            val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val separator = appContext.getString(R.string.list_separator)
             val featureNames = reasons.map { reason ->
                 when (reason) {
@@ -687,70 +695,54 @@ internal class PolicyEnforcementHandler(
                 }
             }.joinToString(separator)
 
-            val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val pendingIntent = PendingIntent.getActivity(
-                appContext,
-                NotificationRegistry.EVENT_REMOTE_A11Y_REQUIRED_ID,
-                settingsIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
             val title = appContext.getString(R.string.notif_remote_a11y_required_title)
             val message = appContext.getString(R.string.notif_remote_a11y_required_msg, featureNames)
-            val notification = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
-                .setSmallIcon(R.drawable.ic_shield_device_owner)
-                .setContentTitle(title)
-                .setContentText(message)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .setContentIntent(pendingIntent)
-                .build()
-
-            manager.notify(NotificationRegistry.EVENT_REMOTE_A11Y_REQUIRED_ID, notification)
-        } catch (e: Throwable) {
+            AppNotificationManager.getInstance(appContext).postEventNotification(
+                category = NotificationCategory.SYSTEM,
+                title = title,
+                message = message,
+                dedupKey = "remote_a11y_required",
+                cooldownMs = 15 * 60 * 1000L,
+                actionType = NotificationActionType.OPEN_ACCESSIBILITY_SETTINGS,
+                systemNotificationId = NotificationRegistry.EVENT_REMOTE_A11Y_REQUIRED_ID,
+                channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
+                postSystemNotification = true,
+                importance = 3
+            )
+        } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Could not post remote accessibility required notification")
         }
     }
 
     private fun postRemoteUsageAccessRequiredNotification() {
         try {
-            val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            val settingsIntent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            val pendingIntent = PendingIntent.getActivity(
-                appContext,
-                NotificationRegistry.EVENT_REMOTE_USAGE_ACCESS_REQUIRED_ID,
-                settingsIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
             val title = appContext.getString(R.string.notif_remote_usage_access_required_title)
             val message = appContext.getString(R.string.notif_remote_usage_access_required_msg)
-            val notification = NotificationCompat.Builder(appContext, NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
-                .setSmallIcon(R.drawable.ic_shield_device_owner)
-                .setContentTitle(title)
-                .setContentText(message)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(message))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .setContentIntent(pendingIntent)
-                .build()
-
-            manager.notify(NotificationRegistry.EVENT_REMOTE_USAGE_ACCESS_REQUIRED_ID, notification)
-        } catch (e: Throwable) {
+            AppNotificationManager.getInstance(appContext).postEventNotification(
+                category = NotificationCategory.SYSTEM,
+                title = title,
+                message = message,
+                dedupKey = "remote_usage_access_required",
+                cooldownMs = 15 * 60 * 1000L,
+                actionType = NotificationActionType.OPEN_USAGE_ACCESS_SETTINGS,
+                systemNotificationId = NotificationRegistry.EVENT_REMOTE_USAGE_ACCESS_REQUIRED_ID,
+                channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
+                postSystemNotification = true,
+                importance = 3
+            )
+        } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Could not post remote usage access required notification")
         }
     }
 
-    private fun cancelUrgentNotification(notificationId: Int) {
+    private fun cancelUrgentNotification(notificationId: Int, dedupKey: String? = null) {
         try {
-            val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            manager.cancel(notificationId)
-        } catch (e: Throwable) {
+            val notifManager = AppNotificationManager.getInstance(appContext)
+            notifManager.cancelSystemNotification(notificationId)
+            if (!dedupKey.isNullOrBlank()) {
+                notifManager.dismissNotificationsByDedupKeys(listOf(dedupKey))
+            }
+        } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Could not cancel notification $notificationId")
         }
     }
