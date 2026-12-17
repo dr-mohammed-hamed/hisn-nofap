@@ -20,6 +20,7 @@ import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
+import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
@@ -55,6 +56,10 @@ class AdbPairingNotificationService : Service() {
     private var lastKnownConnectPortBeforeDestroy = 0
     @Volatile
     private var lastLoggedMdnsPorts: Pair<Int, Int>? = null
+    @Volatile
+    private var currentFlowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
+    @Volatile
+    private var currentAllowDirectEnable: Boolean = false
     private var mdnsDiscovery: AdbMdnsDiscovery? = null
     private var adbWifiObserver: ContentObserver? = null
 
@@ -64,6 +69,7 @@ class AdbPairingNotificationService : Service() {
         isStopping = false
         hasForegroundStartFailed = false
         lastKnownConnectPortBeforeDestroy = 0
+        restorePersistedFlowState()
         activeInstance = WeakReference(this)
         AdbPairingNotificationFactory.createNotificationChannels(this)
         registerAdbWifiObserver()
@@ -101,6 +107,27 @@ class AdbPairingNotificationService : Service() {
             stopForegroundAndSelf()
             return START_NOT_STICKY
         }
+        val canMutateFlow = !promptState.isPromoting && !DeviceOwnerPromoter.isPromotionActive
+        if (canMutateFlow) {
+            if (action == ACTION_START_SERVICE) {
+                currentFlowMode = WirelessAdbFlowMode.fromIntent(intent)
+                currentAllowDirectEnable = WirelessAdbFlowMode.allowDirectEnableFromIntent(intent, false)
+                persistFlowState(currentFlowMode, currentAllowDirectEnable)
+            } else if (intent != null) {
+                var changed = false
+                if (intent.hasExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE)) {
+                    currentFlowMode = WirelessAdbFlowMode.fromIntent(intent)
+                    changed = true
+                }
+                if (intent.hasExtra(WirelessAdbFlowMode.EXTRA_ALLOW_DIRECT_ENABLE)) {
+                    currentAllowDirectEnable = WirelessAdbFlowMode.allowDirectEnableFromIntent(intent, currentAllowDirectEnable)
+                    changed = true
+                }
+                if (changed) {
+                    persistFlowState(currentFlowMode, currentAllowDirectEnable)
+                }
+            }
+        }
         if (isStopping) {
             try {
                 promoteToForeground(isWirelessAdbEnabled())
@@ -112,11 +139,20 @@ class AdbPairingNotificationService : Service() {
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
+        } else if (action == ACTION_START_SERVICE) {
+            AdbPairingOutcomeDispatcher.notifyGuideStatus(this, isWirelessAdbEnabled(), currentFlowMode)
         }
         when (action) {
             ACTION_REFRESH_ACK_STATE -> {
                 promptState.refreshPromptPorts(DeviceOwnerPromoter.isPromotionActive)?.let { (pairPort, connPort) ->
-                    AdbPairingOutcomeDispatcher.notifyPairingPrompt(this, pairPort, connPort, alertOnce = true)
+                    AdbPairingOutcomeDispatcher.notifyPairingPrompt(
+                        this,
+                        pairPort,
+                        connPort,
+                        alertOnce = true,
+                        flowMode = currentFlowMode,
+                        allowDirectEnable = currentAllowDirectEnable
+                    )
                 }
                 return START_STICKY
             }
@@ -156,12 +192,21 @@ class AdbPairingNotificationService : Service() {
         if (code.length == 6 && port > 0) {
             handlePairingCodeSubmission(code, port, connectPort)
         } else {
-            AdbPairingOutcomeDispatcher.dispatchInvalidPairingInput(this, rawCode == null, code.length, port, ports)
+            AdbPairingOutcomeDispatcher.dispatchInvalidPairingInput(
+                this,
+                rawCode == null,
+                code.length,
+                port,
+                ports,
+                currentFlowMode,
+                currentAllowDirectEnable
+            )
         }
     }
 
     private fun handlePairingCodeSubmission(code: String, port: Int, connectPort: Int) {
-        if (OemProvisioningHelper.requiresPreActivationDangerAck(this) && !ProvisioningAckStore.hasValidAck(this)) {
+        val isSilentUpgrade = currentFlowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+        if (!isSilentUpgrade && OemProvisioningHelper.requiresPreActivationDangerAck(this) && !ProvisioningAckStore.hasValidAck(this)) {
             AdbPairingOutcomeDispatcher.dispatchAckRequiredBlocked(this, port, promptState.currentPorts())
             return
         }
@@ -171,13 +216,25 @@ class AdbPairingNotificationService : Service() {
         }
         (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.notify(
             PAIRING_PROMPT_NOTIFICATION_ID,
-            AdbPairingNotificationFactory.buildInProgressNotification(this)
+            AdbPairingNotificationFactory.buildInProgressNotification(this, flowMode = currentFlowMode)
         )
 
-        val dispatchCtx = OutcomeDispatchContext(this, promptState, port, connectPort, ::stopForegroundAndSelf)
+        val dispatchCtx = OutcomeDispatchContext(
+            context = this,
+            promptState = promptState,
+            pairingPort = port,
+            connectPort = connectPort,
+            onStopService = ::stopForegroundAndSelf,
+            flowMode = currentFlowMode,
+            allowDirectEnable = currentAllowDirectEnable
+        )
         serviceScope.launch {
             try {
-                val result = DeviceOwnerPromoter.pairAndPromote(this@AdbPairingNotificationService, port, 0, code)
+                val result = if (isSilentUpgrade) {
+                    DeviceOwnerPromoter.pairAndUpgradeSilentPermissions(this@AdbPairingNotificationService, port, 0, code)
+                } else {
+                    DeviceOwnerPromoter.pairAndPromote(this@AdbPairingNotificationService, port, 0, code)
+                }
                 AdbPairingOutcomeDispatcher.dispatchResult(dispatchCtx, result)
             } catch (t: Throwable) {
                 if (t is CancellationException) {
@@ -225,7 +282,7 @@ class AdbPairingNotificationService : Service() {
 
     private fun handleClearStickyOutcome(refreshPrompt: Boolean = true) {
         val snapshot = promptState.clearStickyOutcome(DeviceOwnerPromoter.isPromotionActive, refreshPrompt)
-        AdbPairingOutcomeDispatcher.dispatchClearSticky(this, snapshot)
+        AdbPairingOutcomeDispatcher.dispatchClearSticky(this, snapshot, currentFlowMode, currentAllowDirectEnable)
     }
 
     private fun registerAdbWifiObserver() {
@@ -236,7 +293,7 @@ class AdbPairingNotificationService : Service() {
                     if (isStopping || isServiceDestroyed) return
                     val isEnabled = isWirelessAdbEnabled()
                     Timber.tag(TAG).i("Observed adb_wifi_enabled change: $isEnabled")
-                    AdbPairingOutcomeDispatcher.notifyGuideStatus(this@AdbPairingNotificationService, isEnabled)
+                    AdbPairingOutcomeDispatcher.notifyGuideStatus(this@AdbPairingNotificationService, isEnabled, currentFlowMode)
                 }
             }
             adbWifiObserver = observer
@@ -256,7 +313,13 @@ class AdbPairingNotificationService : Service() {
     private fun startMdnsRadar() {
         val initialSnapshot = promptState.currentPortSnapshot(DeviceOwnerPromoter.isPromotionActive)
         if (initialSnapshot.pairingPort > 0 || initialSnapshot.connectPort > 0) {
-            AdbPairingOutcomeDispatcher.dispatchPortSnapshot(this, initialSnapshot, syncCompanionPortsFromState())
+            AdbPairingOutcomeDispatcher.dispatchPortSnapshot(
+                this,
+                initialSnapshot,
+                syncCompanionPortsFromState(),
+                currentFlowMode,
+                currentAllowDirectEnable
+            )
         }
         mdnsDiscovery?.stopDiscovery()
         mdnsDiscovery = AdbMdnsDiscovery(
@@ -264,13 +327,25 @@ class AdbPairingNotificationService : Service() {
             onPairingPortDiscovered = { port ->
                 postMdnsEventOnMain {
                     val snapshot = promptState.onPairingPortDiscovered(port, DeviceOwnerPromoter.isPromotionActive)
-                    AdbPairingOutcomeDispatcher.dispatchPortSnapshot(this, snapshot, syncCompanionPortsFromState())
+                    AdbPairingOutcomeDispatcher.dispatchPortSnapshot(
+                        this,
+                        snapshot,
+                        syncCompanionPortsFromState(),
+                        currentFlowMode,
+                        currentAllowDirectEnable
+                    )
                 }
             },
             onConnectPortDiscovered = { port ->
                 postMdnsEventOnMain {
                     val snapshot = promptState.onConnectPortDiscovered(port, DeviceOwnerPromoter.isPromotionActive)
-                    AdbPairingOutcomeDispatcher.dispatchPortSnapshot(this, snapshot, syncCompanionPortsFromState())
+                    AdbPairingOutcomeDispatcher.dispatchPortSnapshot(
+                        this,
+                        snapshot,
+                        syncCompanionPortsFromState(),
+                        currentFlowMode,
+                        currentAllowDirectEnable
+                    )
                 }
             },
             onPairingServiceLost = {
@@ -323,7 +398,7 @@ class AdbPairingNotificationService : Service() {
     }
 
     private fun promoteToForeground(wirelessAdb: Boolean) {
-        val notification = AdbPairingNotificationFactory.buildGuideNotification(this, wirelessAdb)
+        val notification = AdbPairingNotificationFactory.buildGuideNotification(this, wirelessAdb, currentFlowMode)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
@@ -344,6 +419,7 @@ class AdbPairingNotificationService : Service() {
 
     private fun stopForegroundAndSelf() {
         isStopping = true
+        clearPersistedFlowState()
         unregisterAdbWifiObserver()
         try {
             AdbPairingOutcomeDispatcher.cancelPairingPromptNotification(this)
@@ -366,16 +442,59 @@ class AdbPairingNotificationService : Service() {
         mdnsDiscovery?.stopDiscovery()
         mdnsDiscovery = null
         promptState.reset()
+        currentFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
+        currentAllowDirectEnable = false
+        clearPersistedFlowState()
         syncCompanionPortsFromState()
         AdbPairingOutcomeDispatcher.cancelPairingPromptNotification(this)
         super.onDestroy()
+    }
+
+    private fun persistFlowState(mode: WirelessAdbFlowMode, allowDirectEnable: Boolean) {
+        try {
+            getSharedPreferences(FLOW_STATE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_PERSISTED_FLOW_MODE, mode.name)
+                .putBoolean(KEY_PERSISTED_ALLOW_DIRECT_ENABLE, allowDirectEnable)
+                .apply()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed persisting wireless ADB flow state")
+        }
+    }
+
+    private fun restorePersistedFlowState() {
+        try {
+            val prefs = getSharedPreferences(FLOW_STATE_PREFS, Context.MODE_PRIVATE)
+            val savedName = prefs.getString(KEY_PERSISTED_FLOW_MODE, null)
+            currentFlowMode = savedName?.let { raw ->
+                WirelessAdbFlowMode.entries.firstOrNull { it.name == raw }
+            } ?: WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
+            currentAllowDirectEnable = prefs.getBoolean(KEY_PERSISTED_ALLOW_DIRECT_ENABLE, false)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed restoring persisted wireless ADB flow state")
+        }
+    }
+
+    private fun clearPersistedFlowState() {
+        try {
+            getSharedPreferences(FLOW_STATE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed clearing persisted wireless ADB flow state")
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     sealed class StickyOutcomePayload {
         data class BlockingUsers(val usersJson: String, val connectPort: Int) : StickyOutcomePayload()
-        data class OemPermission(val oemTypeName: String, val connectPort: Int) : StickyOutcomePayload()
+        data class OemPermission(
+            val oemTypeName: String,
+            val connectPort: Int,
+            val flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
+        ) : StickyOutcomePayload()
         data class AccountsBlocking(val accountsJson: String, val connectPort: Int) : StickyOutcomePayload()
     }
 
@@ -383,6 +502,9 @@ class AdbPairingNotificationService : Service() {
         fun discoveredConnectCandidates(): List<Pair<Int, String?>> =
             activeInstance?.get()?.mdnsDiscovery?.connectCandidates().orEmpty()
         private const val TAG = "AntiPorn_PairingSvc"
+        private const val FLOW_STATE_PREFS = "adb_pairing_flow_state_prefs"
+        private const val KEY_PERSISTED_FLOW_MODE = "persisted_flow_mode"
+        private const val KEY_PERSISTED_ALLOW_DIRECT_ENABLE = "persisted_allow_direct_enable"
         const val CHANNEL_ID_GUIDE = "provisioning_guide_silent_v1"
         const val CHANNEL_ID_HEADS_UP = "provisioning_pairing_heads_up_v2"
         const val NOTIFICATION_ID = NotificationRegistry.ADB_PAIRING_ID
@@ -397,7 +519,7 @@ class AdbPairingNotificationService : Service() {
                 if (!svc.isServiceDestroyed && !svc.isStopping && activeInstance?.get() === svc && svc.promptState.isPromoting && DeviceOwnerPromoter.isPromotionActive) {
                     (svc.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.notify(
                         PAIRING_PROMPT_NOTIFICATION_ID,
-                        AdbPairingNotificationFactory.buildInProgressNotification(svc, attempt)
+                        AdbPairingNotificationFactory.buildInProgressNotification(svc, attempt, svc.currentFlowMode)
                     )
                 }
             }
@@ -434,7 +556,14 @@ class AdbPairingNotificationService : Service() {
                 svc.mainHandler.post {
                     if (!svc.isServiceDestroyed && !svc.isStopping) {
                         svc.promptState.refreshPromptPorts(DeviceOwnerPromoter.isPromotionActive)?.let { (pairPort, connPort) ->
-                            AdbPairingOutcomeDispatcher.notifyPairingPrompt(svc, pairPort, connPort, alertOnce = true)
+                            AdbPairingOutcomeDispatcher.notifyPairingPrompt(
+                                svc,
+                                pairPort,
+                                connPort,
+                                alertOnce = true,
+                                flowMode = svc.currentFlowMode,
+                                allowDirectEnable = svc.currentAllowDirectEnable
+                            )
                         }
                     }
                 }
@@ -464,7 +593,12 @@ class AdbPairingNotificationService : Service() {
             }
         }
 
-        fun refreshMdns(context: Context, forConnectPort: Boolean = false) {
+        fun refreshMdns(
+            context: Context,
+            forConnectPort: Boolean = false,
+            flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+            allowDirectEnable: Boolean = false
+        ) {
             if (!forConnectPort && (capturedPairingPort > 0 || DeviceOwnerPromoter.isPromotionActive)) return
             if (forConnectPort && capturedConnectPort > 0) return
             val svc = activeInstance?.get()
@@ -480,11 +614,19 @@ class AdbPairingNotificationService : Service() {
                 }
                 return
             }
-            start(context.applicationContext ?: context)
+            start(context.applicationContext ?: context, flowMode = flowMode, allowDirectEnable = allowDirectEnable)
         }
 
-        fun start(context: Context) {
-            val intent = Intent(context, AdbPairingNotificationService::class.java).apply { action = ACTION_START_SERVICE }
+        fun start(
+            context: Context,
+            flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+            allowDirectEnable: Boolean = false
+        ) {
+            val intent = Intent(context, AdbPairingNotificationService::class.java).apply {
+                action = ACTION_START_SERVICE
+                putExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE, flowMode.name)
+                putExtra(WirelessAdbFlowMode.EXTRA_ALLOW_DIRECT_ENABLE, allowDirectEnable)
+            }
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
             } catch (e: Exception) {

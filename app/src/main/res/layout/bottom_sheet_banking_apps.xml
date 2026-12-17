@@ -127,16 +127,34 @@
         android:visibility="gone"
         app:cardCornerRadius="14dp">
 
-        <TextView
-            android:id="@+id/tvBankingModeHint"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:lineSpacingExtra="2dp"
+            android:orientation="vertical"
             android:paddingHorizontal="14dp"
-            android:paddingVertical="10dp"
-            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-            android:textColor="?attr/colorOnSurface"
-            tools:text="@string/banking_mode_hint_a11y_off" />
+            android:paddingVertical="10dp">
+
+            <TextView
+                android:id="@+id/tvBankingModeHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingExtra="2dp"
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOnSurface"
+                tools:text="@string/banking_mode_hint_a11y_off" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUpgradeSilentBanking"
+                style="@style/Widget.Hisn.Button.Tonal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="@string/banking_upgrade_silent_btn"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                android:visibility="gone"
+                app:cornerRadius="10dp"
+                tools:visibility="visible" />
+        </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
     <!-- Empty State (Minimal text as requested) -->

@@ -11,6 +11,8 @@ import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
@@ -27,6 +29,11 @@ import com.drmohammed.antiporn.ui.control.web.LocalDnsFallbackConsentActivity
 import com.drmohammed.antiporn.ui.notification.AnnouncementBottomSheetDialogFragment
 import com.drmohammed.antiporn.ui.notification.NotificationCenterActivity
 import com.drmohammed.antiporn.ui.waqf.WaqfSupportActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 
 /**
@@ -36,6 +43,7 @@ import timber.log.Timber
 object NotificationActionRouter {
 
     private const val TAG = "AntiPorn_NotifRouter"
+    private val routerIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     const val EXTRA_NAVIGATE_TAB = "extra_navigate_tab"
     const val TAB_HOME = 0
     const val TAB_ASSISTANT = 1
@@ -234,11 +242,41 @@ object NotificationActionRouter {
             }
 
             NotificationActionType.OPEN_ACCESSIBILITY_SETTINGS -> {
-                openSystemSettings(
-                    context = context,
-                    action = Settings.ACTION_ACCESSIBILITY_SETTINGS,
-                    failureLog = "Failed opening Accessibility Settings from notification"
-                )
+                val appCtx = context.applicationContext ?: context
+                routerIoScope.launch {
+                    val isEligible = runCatching {
+                        SilentActivationEligibility.isEligible(appCtx)
+                    }.onFailure { error ->
+                        Timber.tag(TAG).w(error, "Failed checking silent activation eligibility from notification action")
+                    }.getOrDefault(false)
+                    withContext(Dispatchers.Main) {
+                        if (isEligible) {
+                            val onboardingIntent = Intent(appCtx, MainActivity::class.java).apply {
+                                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                putExtra(
+                                    MainActivity.EXTRA_OPEN_A11Y_ONBOARDING_REASON,
+                                    AccessibilityOnboardingBottomSheet.REASON_GENERAL
+                                )
+                            }
+                            runCatching {
+                                appCtx.startActivity(onboardingIntent)
+                            }.onFailure { error ->
+                                Timber.tag(TAG).w(error, "Failed opening MainActivity A11y onboarding from notification")
+                                openSystemSettings(
+                                    context = appCtx,
+                                    action = Settings.ACTION_ACCESSIBILITY_SETTINGS,
+                                    failureLog = "Failed opening Accessibility Settings from notification"
+                                )
+                            }
+                        } else {
+                            openSystemSettings(
+                                context = appCtx,
+                                action = Settings.ACTION_ACCESSIBILITY_SETTINGS,
+                                failureLog = "Failed opening Accessibility Settings from notification"
+                            )
+                        }
+                    }
+                }
             }
 
             NotificationActionType.OPEN_USAGE_ACCESS_SETTINGS -> {

@@ -38,6 +38,8 @@ import androidx.viewpager2.widget.ViewPager2
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
+import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.util.BatteryExemptionHelper
@@ -232,6 +234,36 @@ class MainActivity : AppCompatActivity(),
             }
         }
 
+        supportFragmentManager.setFragmentResultListener(REQ_VISION_AI_A11Y, this) { _, bundle ->
+            when (bundle.getString(AccessibilityOnboardingBottomSheet.RESULT_ACTION)) {
+                AccessibilityOnboardingBottomSheet.RESULT_UPGRADED -> {
+                    HisnAccessibilityService.instance?.syncStandaloneAiState(true)
+                    refreshSettingsAiUi()
+                }
+                AccessibilityOnboardingBottomSheet.RESULT_MEDIA_PROJECTION_FALLBACK -> {
+                    lifecycleScope.launch {
+                        if (!isFinishing && !isDestroyed) {
+                            launchMediaProjectionFlow()
+                        }
+                    }
+                }
+                else -> {
+                    lifecycleScope.launch {
+                        val isA11yActive = withContext(Dispatchers.IO) {
+                            HisnAccessibilityService.instance != null &&
+                                AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(applicationContext)
+                        }
+                        if (!isA11yActive && !isFinishing && !isDestroyed) {
+                            revertScreenAiPolicyToDisabled()
+                            if (!isFinishing && !isDestroyed) {
+                                refreshSettingsAiUi()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         setupNavigation(savedInstanceState)
         handleIntentNavigation(intent)
         setupOtaTracking()
@@ -325,6 +357,30 @@ class MainActivity : AppCompatActivity(),
         if (intent.getBooleanExtra("EXTRA_REQUEST_AI_TOGGLE", false)) {
             intent.removeExtra("EXTRA_REQUEST_AI_TOGGLE")
             onToggleAiRequested(true)
+        }
+        if (intent.hasExtra(EXTRA_OPEN_A11Y_ONBOARDING_REASON)) {
+            val reason = intent.getStringExtra(EXTRA_OPEN_A11Y_ONBOARDING_REASON)
+                ?: AccessibilityOnboardingBottomSheet.REASON_GENERAL
+            val isGuardian = intent.getBooleanExtra(EXTRA_OPEN_A11Y_IS_GUARDIAN, false)
+            intent.removeExtra(EXTRA_OPEN_A11Y_ONBOARDING_REASON)
+            intent.removeExtra(EXTRA_OPEN_A11Y_IS_GUARDIAN)
+            if (supportFragmentManager.isStateSaved) {
+                lifecycleScope.launch {
+                    lifecycle.withStarted {
+                        AccessibilityOnboardingBottomSheet.showIfNotShowing(
+                            fragmentManager = supportFragmentManager,
+                            reason = reason,
+                            isFromGuardian = isGuardian
+                        )
+                    }
+                }
+            } else {
+                AccessibilityOnboardingBottomSheet.showIfNotShowing(
+                    fragmentManager = supportFragmentManager,
+                    reason = reason,
+                    isFromGuardian = isGuardian
+                )
+            }
         }
         if (intent.hasExtra(BroadcastAnnouncementHandler.KEY_GOOGLE_MESSAGE_ID)) {
             BroadcastAnnouncementHandler.parseFromIntent(intent)?.let { payload ->
@@ -555,8 +611,35 @@ class MainActivity : AppCompatActivity(),
                             return@launch
                         }
                         else -> {
-                            // Fall back to MediaProjection flow on QR OOBE / manual activation without forcing A11y
-                            launchMediaProjectionFlow()
+                            val isEligible = withContext(Dispatchers.IO) {
+                                SilentActivationEligibility.isEligible(appCtx)
+                            }
+                            if (isFinishing || isDestroyed) return@launch
+                            if (isEligible) {
+                                val showSheet = {
+                                    AccessibilityOnboardingBottomSheet.showIfNotShowing(
+                                        fragmentManager = supportFragmentManager,
+                                        reason = AccessibilityOnboardingBottomSheet.REASON_VISION_AI,
+                                        allowDirectEnable = true,
+                                        offerMediaProjectionFallback = true,
+                                        requestKey = REQ_VISION_AI_A11Y
+                                    )
+                                }
+                                if (supportFragmentManager.isStateSaved) {
+                                    lifecycleScope.launch {
+                                        lifecycle.withStarted {
+                                            if (!isFinishing && !isDestroyed) {
+                                                showSheet()
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    showSheet()
+                                }
+                            } else {
+                                // Fall back to MediaProjection flow when not eligible for Silent Upgrade
+                                launchMediaProjectionFlow()
+                            }
                         }
                     }
                 } else {
@@ -810,12 +893,15 @@ class MainActivity : AppCompatActivity(),
     }
 
     companion object {
+        const val EXTRA_OPEN_A11Y_ONBOARDING_REASON = "extra_open_a11y_onboarding_reason"
+        const val EXTRA_OPEN_A11Y_IS_GUARDIAN = "extra_open_a11y_is_guardian"
         private const val TAG = "AntiPorn_MainActivity"
         private const val KEY_SELECTED_TAB = "key_selected_tab"
         private const val KEY_HAS_SHOWN_OTA_PROMPT = "key_has_shown_ota_prompt"
         private const val KEY_HAS_LAUNCHED_PENDING_OTA_ACTION = "key_has_launched_pending_ota_action"
         private const val KEY_HAS_SHOWN_COLOROS_GUIDANCE = "key_has_shown_coloros_guidance"
         private const val REQ_OTA_UPDATE_CONFIRM = "req_ota_update_confirm"
+        private const val REQ_VISION_AI_A11Y = "req_vision_ai_a11y"
         private const val TAG_OTA_UPDATE_CONFIRM = "tag_ota_update_confirm"
         private const val KEY_OTA_INFO_JSON = "key_ota_info_json"
     }

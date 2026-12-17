@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.accessibility.core
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -17,6 +18,17 @@ import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
 import com.drmohammed.antiporn.ai.service.AiInferenceCoordinator
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
+import com.drmohammed.antiporn.data.repository.PolicyRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.util.concurrent.ExecutorService
 
@@ -31,6 +43,10 @@ internal class StandaloneVisionAiDelegate(
 ) {
 
     private val aiEngineLock = Any()
+    private val handoffScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var handoffJob: Job? = null
     private val reusableBitmapLock = Any()
     private val scaledSlots = arrayOfNulls<Bitmap>(2)
     private val scaledCanvases = arrayOfNulls<Canvas>(2)
@@ -168,7 +184,16 @@ internal class StandaloneVisionAiDelegate(
      * محمي بقفل متزامن وفحص مزدوج لضمان عدم تشغيل نسختين من [AiInferenceCoordinator] بالتوازي أبداً.
      */
     fun syncStandaloneAiState(enabled: Boolean) {
+        if (enabled &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            ScreenAiProjectionService.isRunning
+        ) {
+            handoffFromProjectionToStandalone()
+            return
+        }
         synchronized(aiEngineLock) {
+            handoffJob?.cancel()
+            handoffJob = null
             if (enabled &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
                 !ScreenAiProjectionService.isRunning
@@ -180,10 +205,61 @@ internal class StandaloneVisionAiDelegate(
         }
     }
 
+    private fun handoffFromProjectionToStandalone() {
+        val appContext = service.applicationContext ?: return
+        synchronized(aiEngineLock) {
+            if (handoffJob?.isActive == true) return
+            lateinit var launched: Job
+            launched = handoffScope.launch {
+                try {
+                    appContext.stopService(Intent(appContext, ScreenAiProjectionService::class.java))
+                    withTimeoutOrNull(2_000L) {
+                        ScreenAiProjectionService.isRunningFlow.first { !it }
+                    }
+                    val stillEnabled = try {
+                        PolicyRepository.getInstance(appContext).getCurrentPolicy().isScreenAiEnabledGlobally
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        Timber.tag(TAG).w(e, "Failed reading policy during Vision AI handoff")
+                        false
+                    }
+                    synchronized(aiEngineLock) {
+                        if (coroutineContext.isActive &&
+                            stillEnabled &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                            !ScreenAiProjectionService.isRunning &&
+                            HisnAccessibilityService.instance === service
+                        ) {
+                            initStandaloneAiEngineLocked()
+                        } else {
+                            Timber.tag(TAG).w(
+                                "Aborted Vision AI handoff (active=${coroutineContext.isActive}, stillEnabled=$stillEnabled, projectionRunning=${ScreenAiProjectionService.isRunning})"
+                            )
+                        }
+                    }
+                } finally {
+                    synchronized(aiEngineLock) {
+                        if (handoffJob === launched) {
+                            handoffJob = null
+                        }
+                    }
+                }
+            }
+            handoffJob = launched
+        }
+    }
+
     fun stopStandaloneAiEngine() {
         synchronized(aiEngineLock) {
+            handoffJob?.cancel()
+            handoffJob = null
             stopStandaloneAiEngineLocked()
         }
+    }
+
+    fun destroy() {
+        stopStandaloneAiEngine()
+        handoffScope.cancel()
     }
 
     private fun initStandaloneAiEngineLocked() {

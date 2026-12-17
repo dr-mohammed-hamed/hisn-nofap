@@ -804,15 +804,7 @@ object BankingCloakManager {
                 return@launch
             }
 
-            try {
-                val settingsIntent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                appContext.startActivity(settingsIntent)
-                Timber.tag(TAG).i("Opened Android Accessibility Settings after banking session")
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Failed opening Android Accessibility Settings after banking session")
-            }
+            BankingCloakRecoveryLauncher.openPostSessionRecoveryUi(appContext)
         }
     }
 

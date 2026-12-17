@@ -88,62 +88,16 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
-        <!-- Step 2: Direct Action Card -->
+        <!-- Primary Card: Silent Automatic Activation Upgrade (Eligible API 30+ Device Owner) -->
         <com.google.android.material.card.MaterialCardView
-            style="@style/Widget.Hisn.Card.Surface"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            app:cardCornerRadius="16dp"
-            app:strokeColor="?attr/colorPrimary">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="vertical"
-                android:padding="14dp">
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_shield_status_badge"
-                    android:paddingHorizontal="10dp"
-                    android:paddingVertical="3dp"
-                    android:text="@string/a11y_onboarding_step2_badge"
-                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                    android:textColor="@color/shield_emerald_radiant" />
-
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:lineSpacingExtra="3dp"
-                    android:text="@string/a11y_onboarding_step2_desc"
-                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnOpenAccessibilitySettings"
-                    style="@style/Widget.Hisn.Button.Primary"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:minHeight="50dp"
-                    android:text="@string/a11y_onboarding_open_settings_btn"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <!-- Step 3: Conditional Android 13+ Restricted Settings Helper Card -->
-        <com.google.android.material.card.MaterialCardView
-            android:id="@+id/cardRestrictedSettingsHelper"
+            android:id="@+id/cardSilentUpgradePrimary"
             style="@style/Widget.Hisn.Card.Surface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:visibility="gone"
             app:cardCornerRadius="16dp"
-            app:strokeColor="@color/shield_amber_calm"
+            app:strokeColor="?attr/colorPrimary"
             app:strokeWidth="1.5dp"
             tools:visibility="visible">
 
@@ -151,75 +105,340 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="14dp">
+                android:padding="16dp">
 
-                <LinearLayout
-                    android:layout_width="match_parent"
+                <TextView
+                    android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:layout_marginEnd="8dp"
-                        android:contentDescription="@null"
-                        android:src="@drawable/ic_warning_amber"
-                        app:tint="@color/shield_amber_calm" />
-
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:background="@drawable/bg_shield_status_badge_amber"
-                        android:paddingHorizontal="10dp"
-                        android:paddingVertical="3dp"
-                        android:text="@string/a11y_onboarding_step3_badge"
-                        android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                        android:textColor="@color/shield_amber_calm" />
-                </LinearLayout>
+                    android:background="@drawable/bg_shield_status_badge"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="3dp"
+                    android:text="@string/a11y_onboarding_silent_upgrade_badge"
+                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                    android:textColor="@color/shield_emerald_radiant" />
 
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="@string/a11y_onboarding_restricted_title"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                    android:text="@string/a11y_onboarding_silent_upgrade_title"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                     android:textColor="?attr/colorOnSurface" />
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:lineSpacingExtra="3dp"
-                    android:text="@string/a11y_onboarding_restricted_desc"
-                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnOpenAppInfo"
-                    style="@style/Widget.Hisn.Button.Tonal"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
-                    android:text="@string/a11y_onboarding_open_app_info_btn"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                    app:cornerRadius="10dp" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_marginEnd="8dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_check_small"
+                        app:tint="@color/shield_emerald_radiant" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/a11y_onboarding_silent_upgrade_bullet_auto"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_marginEnd="8dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_check_small"
+                        app:tint="@color/shield_emerald_radiant" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/a11y_onboarding_silent_upgrade_bullet_standby"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_marginEnd="8dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_check_small"
+                        app:tint="@color/shield_emerald_radiant" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/a11y_onboarding_silent_upgrade_bullet_banking"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_marginEnd="8dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_check_small"
+                        app:tint="@color/shield_emerald_radiant" />
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/a11y_onboarding_silent_upgrade_bullet_vision"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnRestrictedSettingsGuide"
-                    style="@style/Widget.Material3.Button.TextButton.Icon"
-                    android:layout_width="wrap_content"
+                    android:id="@+id/btnStartSilentUpgrade"
+                    style="@style/Widget.Hisn.Button.Primary"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center_horizontal"
-                    android:layout_marginTop="4dp"
-                    android:minHeight="48dp"
-                    android:text="@string/btn_how_it_works"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                    app:icon="@drawable/ic_guide_book"
-                    app:iconGravity="textStart"
-                    app:iconSize="16dp" />
+                    android:layout_marginTop="14dp"
+                    android:minHeight="50dp"
+                    android:text="@string/a11y_onboarding_silent_upgrade_btn"
+                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+
+        <!-- Legacy Manual Section (Collapsible when Silent Upgrade is eligible; Expanded directly otherwise) -->
+        <com.google.android.material.card.MaterialCardView
+            android:id="@+id/cardLegacyManualSection"
+            style="@style/Widget.Hisn.Card.Surface"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            app:cardCornerRadius="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/layoutLegacyHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:padding="14dp"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <LinearLayout
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/a11y_onboarding_legacy_header_title"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="@string/a11y_onboarding_legacy_header_subtitle"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+
+                    <ImageView
+                        android:id="@+id/ivLegacyChevron"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginStart="8dp"
+                        android:contentDescription="@null"
+                        android:rotation="90"
+                        android:src="@drawable/ic_chevron_forward"
+                        app:tint="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/layoutLegacyManualContent"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- Step 2: Direct Action Card -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_shield_status_badge"
+                            android:paddingHorizontal="10dp"
+                            android:paddingVertical="3dp"
+                            android:text="@string/a11y_onboarding_step2_badge"
+                            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                            android:textColor="@color/shield_emerald_radiant" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:lineSpacingExtra="3dp"
+                            android:text="@string/a11y_onboarding_step2_desc"
+                            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnOpenAccessibilitySettings"
+                            style="@style/Widget.Hisn.Button.Primary"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:minHeight="50dp"
+                            android:text="@string/a11y_onboarding_open_settings_btn"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge" />
+                    </LinearLayout>
+
+                    <!-- Step 3: Conditional Android 13+ Restricted Settings Helper Card -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/cardRestrictedSettingsHelper"
+                        style="@style/Widget.Hisn.Card.Surface"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="12dp"
+                        android:layout_marginBottom="12dp"
+                        android:visibility="gone"
+                        app:cardCornerRadius="14dp"
+                        app:strokeColor="@color/shield_amber_calm"
+                        app:strokeWidth="1.5dp"
+                        tools:visibility="visible">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="vertical"
+                            android:padding="14dp">
+
+                            <LinearLayout
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal">
+
+                                <ImageView
+                                    android:layout_width="18dp"
+                                    android:layout_height="18dp"
+                                    android:layout_marginEnd="8dp"
+                                    android:contentDescription="@null"
+                                    android:src="@drawable/ic_warning_amber"
+                                    app:tint="@color/shield_amber_calm" />
+
+                                <TextView
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:background="@drawable/bg_shield_status_badge_amber"
+                                    android:paddingHorizontal="10dp"
+                                    android:paddingVertical="3dp"
+                                    android:text="@string/a11y_onboarding_step3_badge"
+                                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                                    android:textColor="@color/shield_amber_calm" />
+                            </LinearLayout>
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:text="@string/a11y_onboarding_restricted_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                android:textColor="?attr/colorOnSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="4dp"
+                                android:lineSpacingExtra="3dp"
+                                android:text="@string/a11y_onboarding_restricted_desc"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnOpenAppInfo"
+                                style="@style/Widget.Hisn.Button.Tonal"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:text="@string/a11y_onboarding_open_app_info_btn"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                app:cornerRadius="10dp" />
+
+                            <com.google.android.material.button.MaterialButton
+                                android:id="@+id/btnRestrictedSettingsGuide"
+                                style="@style/Widget.Material3.Button.TextButton.Icon"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center_horizontal"
+                                android:layout_marginTop="4dp"
+                                android:minHeight="48dp"
+                                android:text="@string/btn_how_it_works"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                app:icon="@drawable/ic_guide_book"
+                                app:iconGravity="textStart"
+                                app:iconSize="16dp" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+
+        <!-- Optional MediaProjection Fallback Action (Vision AI on API 34+) -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnUseScreenCaptureFallback"
+            style="@style/Widget.Hisn.Button.Text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/a11y_onboarding_mp_fallback_btn"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+            android:visibility="gone"
+            tools:visibility="visible" />
 
         <!-- Dismiss / Later Action -->
         <com.google.android.material.button.MaterialButton

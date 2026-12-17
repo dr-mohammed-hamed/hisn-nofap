@@ -1,0 +1,131 @@
+package com.drmohammed.antiporn.provisioning.engine
+
+import android.app.Application
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class OemPermissionMonitorHelperTest {
+
+    private val context = Application()
+
+    @After
+    fun tearDown() {
+        OemPermissionMonitorHelper.resetForTesting()
+    }
+
+    @Test
+    fun `inspect returns NOT_APPLICABLE on non-Xiaomi non-Realme devices`() {
+        OemPermissionMonitorHelper.deps = OemPermissionMonitorDeps(
+            isRealmeOrOppo = { false },
+            isXiaomi = { false }
+        )
+
+        val result = OemPermissionMonitorHelper.inspect(context)
+        assertEquals(OemPreFlightStatus.NOT_APPLICABLE, result.status)
+        assertNull(result.oemType)
+        assertFalse(OemPermissionMonitorHelper.isPermissionMonitoringAlreadyDisabled(context))
+    }
+
+    @Test
+    fun `inspect returns READY on Realme when disable_permission_monitor global int is 1`() {
+        OemPermissionMonitorHelper.deps = OemPermissionMonitorDeps(
+            isRealmeOrOppo = { true },
+            isXiaomi = { false },
+            readGlobalInt = { _, key, _ ->
+                if (key == "disable_permission_monitor") 1 else -1
+            },
+            readSystemProperty = { null }
+        )
+
+        val result = OemPermissionMonitorHelper.inspect(context)
+        assertEquals(OemPreFlightStatus.READY, result.status)
+        assertEquals(OemPermissionType.REALME_OPPO_PERMISSION_MONITORING, result.oemType)
+        assertTrue(OemPermissionMonitorHelper.isPermissionMonitoringAlreadyDisabled(context))
+    }
+
+    @Test
+    fun `inspect returns READY on Realme when persist_sys_permission_enable is false or 0`() {
+        OemPermissionMonitorHelper.deps = OemPermissionMonitorDeps(
+            isRealmeOrOppo = { true },
+            isXiaomi = { false },
+            readGlobalInt = { _, _, defaultVal -> defaultVal },
+            readSystemProperty = { prop ->
+                if (prop == "persist.sys.permission.enable") "false" else null
+            }
+        )
+        assertEquals(OemPreFlightStatus.READY, OemPermissionMonitorHelper.inspect(context).status)
+
+        OemPermissionMonitorHelper.deps = OemPermissionMonitorHelper.deps.copy(
+            readSystemProperty = { prop ->
+                if (prop == "persist.sys.permission.enable") "0" else null
+            }
+        )
+        assertEquals(OemPreFlightStatus.READY, OemPermissionMonitorHelper.inspect(context).status)
+    }
+
+    @Test
+    fun `inspect returns NEEDS_ACTION on Realme when neither flag is disabled`() {
+        OemPermissionMonitorHelper.deps = OemPermissionMonitorDeps(
+            isRealmeOrOppo = { true },
+            isXiaomi = { false },
+            readGlobalInt = { _, _, defaultVal -> defaultVal },
+            readSystemProperty = { "true" }
+        )
+
+        val result = OemPermissionMonitorHelper.inspect(context)
+        assertEquals(OemPreFlightStatus.NEEDS_ACTION, result.status)
+        assertEquals(OemPermissionType.REALME_OPPO_PERMISSION_MONITORING, result.oemType)
+        assertFalse(OemPermissionMonitorHelper.isPermissionMonitoringAlreadyDisabled(context))
+    }
+
+    @Test
+    fun `inspect returns READY on Xiaomi when persist_security_adbinput is 1 or true`() {
+        OemPermissionMonitorHelper.deps = OemPermissionMonitorDeps(
+            isRealmeOrOppo = { false },
+            isXiaomi = { true },
+            readSystemProperty = { prop ->
+                if (prop == "persist.security.adbinput") "1" else null
+            }
+        )
+
+        val result = OemPermissionMonitorHelper.inspect(context)
+        assertEquals(OemPreFlightStatus.READY, result.status)
+        assertEquals(OemPermissionType.XIAOMI_SECURITY_SETTINGS, result.oemType)
+
+        OemPermissionMonitorHelper.deps = OemPermissionMonitorHelper.deps.copy(
+            readSystemProperty = { "true" }
+        )
+        assertEquals(OemPreFlightStatus.READY, OemPermissionMonitorHelper.inspect(context).status)
+    }
+
+    @Test
+    fun `inspect returns NEEDS_ACTION on Xiaomi when persist_security_adbinput is 0 or missing`() {
+        OemPermissionMonitorHelper.deps = OemPermissionMonitorDeps(
+            isRealmeOrOppo = { false },
+            isXiaomi = { true },
+            readSystemProperty = { "0" }
+        )
+
+        val result = OemPermissionMonitorHelper.inspect(context)
+        assertEquals(OemPreFlightStatus.NEEDS_ACTION, result.status)
+        assertEquals(OemPermissionType.XIAOMI_SECURITY_SETTINGS, result.oemType)
+    }
+
+    @Test
+    fun `inspect handles exceptions from providers gracefully`() {
+        OemPermissionMonitorHelper.deps = OemPermissionMonitorDeps(
+            isRealmeOrOppo = { true },
+            isXiaomi = { false },
+            readGlobalInt = { _, _, _ -> throw SecurityException("denied") },
+            readSystemProperty = { throw IllegalStateException("unavailable") }
+        )
+
+        val result = OemPermissionMonitorHelper.inspect(context)
+        assertEquals(OemPreFlightStatus.NEEDS_ACTION, result.status)
+        assertEquals(OemPermissionType.REALME_OPPO_PERMISSION_MONITORING, result.oemType)
+    }
+}

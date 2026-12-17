@@ -172,6 +172,7 @@ val appModule = module {
     viewModel { GuardianApprovalsHubViewModel(androidApplication(), get(), get(), get(), get()) }
     viewModel { SystemAppsManagerViewModel(androidApplication()) }
     viewModel { com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardViewModel(androidApplication()) }
+    viewModel { com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeViewModel(androidApplication()) }
     viewModel { SettingsViewModel(androidApplication(), get(), get(), get(), get(), get()) }
     viewModel { NotificationSettingsViewModel(androidApplication(), get(), get()) }
     viewModel { WaqfSupportViewModel(androidApplication(), get()) }

@@ -53,7 +53,8 @@ class AccessibilityActivationUiHelper {
                     AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION -> {
                         val shown = AccessibilityOnboardingBottomSheet.showIfNotShowing(
                             fragmentManager = activity.supportFragmentManager,
-                            reason = reason
+                            reason = reason,
+                            allowDirectEnable = true
                         )
                         if (shown) {
                             onSheetShown()

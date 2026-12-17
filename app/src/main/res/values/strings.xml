@@ -755,6 +755,16 @@
     <string name="provisioning_error_xiaomi_security_settings">تنبيه لأجهزة شاومي / ريدمي:\nيرجى الدخول إلى خيارات المطور وتفعيل خيار \'تصحيح أخطاء USB (إعدادات الأمان)\'، ثم إعادة المحاولة.</string>
     <string name="provisioning_error_realme_permission_monitoring">تنبيه لأجهزة ريلمي / أوبو:\nيرجى الدخول إلى خيارات المطور وتفعيل خيار \'تعطيل مراقبة الأذونات\' (Disable permission monitoring)، ثم إعادة المحاولة.</string>
 
+    <!-- Self-Service Silent Activation Upgrade Strings -->
+    <string name="silent_upgrade_guide_notif_title">تفعيل الحماية التلقائية لحِصْن</string>
+    <string name="silent_upgrade_prompt_title">أدخل رمز إقران التفعيل التلقائي</string>
+    <string name="silent_upgrade_in_progress_title">جاري تفعيل الحماية التلقائية...</string>
+    <string name="silent_upgrade_in_progress_desc">يتم الآن منح أذونات التشغيل التلقائي الآمنة.</string>
+    <string name="silent_upgrade_success_title">تم تفعيل الحماية التلقائية بنجاح</string>
+    <string name="silent_upgrade_success_desc">أصبح بإمكان حِصْن الآن إعادة تفعيل الحماية تلقائياً عند الحاجة.</string>
+    <string name="silent_upgrade_failed_title">تعذر إكمال التفعيل التلقائي</string>
+    <string name="silent_upgrade_error_grant_failed">تعذر منح أذونات التفعيل التلقائي. يرجى المحاولة مرة أخرى.</string>
+
     <!-- Split-Screen Auto-Pilot & Smart OEM Strings -->
     <string name="provisioning_split_mode_title">وضع تقسيم الشاشة للاقتران</string>
     <string name="provisioning_split_mode_subtitle">الإعدادات مفتوحة في النصف الآخر. أدخل رمز الـ 6 أرقام واضغط اقتران:</string>
@@ -1566,7 +1576,7 @@
     <string name="btn_save_changes">حفظ التعديلات</string>
 
     <!-- Accessibility Service & Waqfa Engine Strings -->
-    <string name="accessibility_service_name">محرك حماية الوصول (الحصن)</string>
+    <string name="accessibility_service_name">الحِصْن — درع حماية الوصول</string>
     <string name="accessibility_service_description">تُستخدم هذه الخدمة لرصد فتح التطبيقات المقيدة في منظومة «وَقْفَة» وحماية التركيز على الجهاز محلياً دون جمع أو مشاركة أي بيانات شخصية.</string>
     <string name="waqfa_engine_status_instant">الوضع الفوري نشط</string>
     <string name="waqfa_engine_status_fallback">مراقب الاستخدام الدوري (احتياطي)</string>
@@ -1752,13 +1762,36 @@
     <string name="a11y_onboarding_reason_custom_shield">لتشغيل «الدرع المخصص» وحماية القواعد التي تم ضبطها فورياً، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
     <string name="a11y_onboarding_reason_guardian">قام مشرفك بتفعيل درع حماية يتطلب تشغيل خدمة إمكانية الوصول لتطبيق «الحِصْن» ليعمل بشكل كامل على جهازك.</string>
     <string name="a11y_onboarding_reason_general">لتشغيل دروع الحماية الفورية المفعّلة بكفاءة تامة، يحتاج تطبيق «الحِصْن» إلى تشغيل خدمة إمكانية الوصول.</string>
-    <string name="a11y_onboarding_step2_desc">ابحث عن «الحِصْن» داخل قائمة الخدمات المثبّتة، ثم قم بتفعيل المفتاح والموافقة على التشغيل.</string>
+    <string name="a11y_onboarding_step2_desc">ابحث عن «الحِصْن — درع حماية الوصول» داخل قائمة الخدمات المثبّتة، ثم قم بتفعيل المفتاح والموافقة على التشغيل.</string>
     <string name="a11y_onboarding_open_settings_btn">فتح إعدادات إمكانية الوصول الآن</string>
     <string name="a11y_onboarding_restricted_title">هل ظهرت رسالة «إعداد مقيد»؟</string>
     <string name="a11y_onboarding_restricted_desc">إذا ظهرت الخدمة رمادية في أندرويد 13+، افتح معلومات التطبيق ثم القائمة (⋮) واختر «السماح بالإعدادات المقيدة».</string>
     <string name="a11y_onboarding_open_app_info_btn">فتح معلومات التطبيق</string>
     <string name="a11y_onboarding_later_btn">لاحقاً</string>
     <string name="a11y_onboarding_enabled_success_toast">تم تفعيل خدمة إمكانية الوصول بنجاح! الحماية نشطة الآن.</string>
+    <string name="a11y_onboarding_silent_upgrade_badge">ترقية ذكية (مرة واحدة)</string>
+    <string name="a11y_onboarding_silent_upgrade_title">التفعيل التلقائي الصامت</string>
+    <string name="a11y_onboarding_silent_upgrade_bullet_auto">يعمل تلقائياً بدون تدخل يدوي في كل مرة</string>
+    <string name="a11y_onboarding_silent_upgrade_bullet_standby">توفير ذكي للطاقة ووضع الاستعداد التلقائي</string>
+    <string name="a11y_onboarding_silent_upgrade_bullet_banking">توافق كامل وسريع مع التطبيقات البنكية</string>
+    <string name="a11y_onboarding_silent_upgrade_bullet_vision" formatted="false">تعتيم فوري 100% لحارس غض البصر بدون إشعار مشاركة الشاشة</string>
+    <string name="a11y_onboarding_silent_upgrade_btn">ترقية للتفعيل التلقائي الصامت (موصى به)</string>
+    <string name="a11y_onboarding_legacy_header_title">الطريقة التقليدية (التفعيل اليدوي من الإعدادات)</string>
+    <string name="a11y_onboarding_legacy_header_subtitle">يتطلب إعادة التفعيل يدوياً عند الحاجة</string>
+    <string name="a11y_onboarding_mp_fallback_btn">المتابعة بالوضع البديل (مشاركة الشاشة)</string>
+
+    <string name="do_silent_activation_title">التفعيل التلقائي الصامت</string>
+    <string name="do_silent_activation_status_active">مفعّل ويعمل تلقائياً</string>
+    <string name="do_silent_activation_status_available">متاح للترقية</string>
+    <string name="do_silent_activation_desc_active">يعمل درع الحماية تلقائياً بسلاسة دون الحاجة لتدخل يدوي أو خطوات متكررة.</string>
+    <string name="do_silent_activation_desc_available">رقِّ جهازك في خطوتين بسيطتين ليعمل درع الحماية والتوافق البنكي تلقائياً بالكامل.</string>
+    <string name="do_silent_activation_upgrade_btn">ترقية الآن</string>
+
+    <string name="banking_upgrade_silent_btn">ترقية للعودة التلقائية بعد البنوك</string>
+
+    <string name="home_a11y_silent_upgrade_title">فعّل التشغيل التلقائي الذكي مرة واحدة</string>
+    <string name="home_a11y_silent_upgrade_desc">قم بترقية خدمة الحماية بخطوتين بسيطتين لتعمل تلقائياً في الخلفية وبأعلى توافق مع تطبيقاتك البنكية.</string>
+    <string name="home_a11y_silent_upgrade_btn">ترقية التفعيل التلقائي</string>
 
     <string name="banking_shortcut_prompt_title">اختصار الدخول البنكي الآمن</string>
     <string name="banking_shortcut_prompt_msg">يمكنك إضافة اختصار «الدخول البنكي الآمن» للشاشة الرئيسية لفتح تطبيقات البنوك بسهولة.</string>
@@ -2004,6 +2037,12 @@
     <string name="provisioning_oem_btn_retry_now">إعادة المحاولة الآن</string>
     <string name="provisioning_oem_btn_open_dev_options">فتح خيارات المطور</string>
     <string name="provisioning_oem_notif_title">إجراء مطلوب: فعّل خيار المطور للمتابعة</string>
+    <string name="provisioning_oem_dialog_realme_reboot_hint">اطمئن: لم يتم تعطيل أو إخفاء أي تطبيقات على جهازك.\n\nيبدو أن خيار «تعطيل مراقبة الأذونات» مفعّل بالفعل على جهازك، لكن النظام يحتاج إعادة تشغيل سريعة لتطبيق التغيير.\n\n١. أعد تشغيل الجهاز الآن.\n٢. افتح التطبيق واضغط «إعادة المحاولة الآن».</string>
+    <string name="provisioning_oem_btn_jump_realme">الانتقال مباشرة لتعطيل مراقبة الأذونات</string>
+    <string name="provisioning_oem_btn_jump_xiaomi">الانتقال مباشرة لإعدادات الأمان</string>
+    <string name="provisioning_oem_preflight_ready_title">تم تجهيز الجهاز — مراقبة الأذونات معطلة</string>
+    <string name="provisioning_oem_preflight_ready_xiaomi_title">تم تجهيز الجهاز — إعدادات الأمان مفعّلة</string>
+    <string name="provisioning_oem_preflight_ready_desc">تم استيفاء إعداد الأذونات المطلوب. يمكنك الآن المتابعة لإكمال التفعيل.</string>
 
     <!-- Freeze Recovery Apology & Action Dialog -->
     <string name="provisioning_recovery_dialog_title">نعتذر: بقيت بعض التطبيقات معطلة مؤقتاً</string>
@@ -2826,4 +2865,48 @@
     <string name="notif_settings_os_channels_desc">تخصيص الصوت وشاشة القفل من إعدادات أندرويد مباشرة</string>
     <string name="notif_settings_history_title">سجل الإشعارات الداخلي</string>
     <string name="notif_settings_history_desc">الإشعارات المكتومة تظل محفوظة هنا للمراجعة في أي وقت</string>
+
+    <!-- Self-Service Silent Activation Upgrade -->
+    <string name="silent_upgrade_title">التفعيل التلقائي الصامت</string>
+    <string name="silent_upgrade_subtitle">إعداد لمرة واحدة يمكّن حِصْن من تفعيل الحماية تلقائياً في الخلفية دون تكرار الخطوات اليدوية.</string>
+    <string name="silent_upgrade_wifi_desc">يتطلب هذا الإعداد اتصالاً نشطاً بشبكة Wi-Fi لإتمامه لمرة واحدة فقط، ولا يعمل عبر بيانات الهاتف.</string>
+    <string name="silent_upgrade_step1_title">الخطوة ١: تفعيل التصحيح اللاسلكي</string>
+    <string name="silent_upgrade_step1_desc_dev_off">خيارات المطور غير مفعّلة حالياً. افتح «حول الهاتف» واضغط على «رقم الإصدار» ٧ مرات لتفعيلها.</string>
+    <string name="silent_upgrade_step1_desc_dev_on">خيارات المطور مفعّلة. افتحها الآن وفعّل خيار «التصحيح اللاسلكي» ثم اختر «إقران الجهاز باستخدام رمز الإقران».</string>
+    <string name="silent_upgrade_step1_desc_wireless_on">التصحيح اللاسلكي مفعّل وجاهز. افتح شاشة «إقران الجهاز باستخدام رمز الإقران» لعرض الرمز المكوّن من ٦ أرقام.</string>
+    <string name="silent_upgrade_btn_about_phone">الانتقال إلى حول الهاتف (٧ نقرات)</string>
+    <string name="silent_upgrade_btn_open_dev_options">فتح خيارات المطور</string>
+    <string name="silent_upgrade_btn_split_screen">تقسيم الشاشة</string>
+    <string name="silent_upgrade_oem_hint_xiaomi">تنبيه لأجهزة شاومي / ريدمي / بوكو: قد يلزم تفعيل خيار «إعدادات الأمان» داخل خيارات المطور.</string>
+    <string name="silent_upgrade_oem_hint_realme">تنبيه لأجهزة ريلمي / أوبو / ون بلس: قد يلزم تفعيل خيار «تعطيل مراقبة الأذونات» أسفل خيارات المطور.</string>
+    <string name="silent_upgrade_step2_title">الخطوة ٢: إتمام التفعيل</string>
+    <string name="silent_upgrade_fast_path_title">جهازك مقترن مسبقاً</string>
+    <string name="silent_upgrade_fast_path_desc">تم العثور على ربط سابق مع هذا الجهاز. يمكنك إكمال التفعيل مباشرة بضغطة واحدة دون إدخال رمز جديد.</string>
+    <string name="silent_upgrade_btn_fast_path">إكمال التفعيل الفوري الآن</string>
+    <string name="silent_upgrade_radar_waiting">بانتظار رصد خدمة التصحيح اللاسلكي تلقائياً…</string>
+    <string name="silent_upgrade_radar_ready">تم رصد الجهاز تلقائياً (المنفذ %1$d) — جاهز لإدخال الرمز.</string>
+    <string name="silent_upgrade_code_hint">رمز الإقران (٦ أرقام)</string>
+    <string name="silent_upgrade_btn_manual_ports">إدخال المنافذ يدوياً</string>
+    <string name="silent_upgrade_manual_ports_helper">إذا لم يتم الرصد تلقائياً، أدخل رقم المنفذ الظاهر أسفل عنوان IP في شاشة الإقران.</string>
+    <string name="silent_upgrade_manual_pairing_port_hint">منفذ الإقران (مثال: 37123)</string>
+    <string name="silent_upgrade_manual_connect_port_hint">منفذ الاتصال — اختياري (مثال: 41234)</string>
+    <string name="silent_upgrade_btn_submit">تفعيل الخدمة الصامتة</string>
+    <string name="silent_upgrade_btn_activating">جاري التفعيل…</string>
+    <string name="silent_upgrade_oem_card_title">مطلوب إذن إضافي من خيارات المطور</string>
+    <string name="silent_upgrade_oem_card_xiaomi_desc">تمنع أجهزة شاومي / ريدمي / بوكو إتمام التفعيل قبل تفعيل خيار الأمان الإضافي داخل خيارات المطور. افتح خيارات المطور، مرّر للأسفل وفعّل «إعدادات الأمان»، ثم ارجع واضغط «إعادة المحاولة الآن».</string>
+    <string name="silent_upgrade_oem_card_realme_desc">تمنع أجهزة ريلمي / أوبو / ون بلس إتمام التفعيل قبل تعطيل مراقبة الأذونات. افتح خيارات المطور، مرّر للأسفل وفعّل «تعطيل مراقبة الأذونات»، ثم ارجع واضغط «إعادة المحاولة الآن».</string>
+    <string name="silent_upgrade_oem_card_realme_reboot_hint">تم تعطيل مراقبة الأذونات على جهازك، ولكن أجهزة ريلمي / أوبو تتطلب إعادة تشغيل الهاتف مرة واحدة لتطبيق الإعداد قبل إتمام التفعيل. أعد تشغيل الهاتف ثم اضغط «إعادة المحاولة الآن».</string>
+    <string name="silent_upgrade_prestep_realme_title">خطوة تجهيز لجهاز ريلمي / أوبو</string>
+    <string name="silent_upgrade_prestep_realme_desc">قبل البدء بالتصحيح اللاسلكي، يلزم تفعيل خيار «تعطيل مراقبة الأذونات» داخل خيارات المطور ثم إعادة تشغيل الهاتف إذا لزم الأمر.</string>
+    <string name="silent_upgrade_prestep_realme_btn">الانتقال مباشرة لتعطيل مراقبة الأذونات</string>
+    <string name="silent_upgrade_prestep_realme_ready">تم تجهيز الجهاز — مراقبة الأذونات معطلة</string>
+    <string name="silent_upgrade_prestep_xiaomi_title">خطوة تجهيز لجهاز شاومي / ريدمي / بوكو</string>
+    <string name="silent_upgrade_prestep_xiaomi_desc">قبل البدء بالتصحيح اللاسلكي، يلزم تفعيل خيار «إعدادات الأمان» داخل خيارات المطور لإتمام التفعيل بنجاح.</string>
+    <string name="silent_upgrade_prestep_xiaomi_btn">الانتقال مباشرة لإعدادات الأمان</string>
+    <string name="silent_upgrade_prestep_xiaomi_ready">تم تجهيز الجهاز — إعدادات الأمان مفعّلة</string>
+    <string name="silent_upgrade_btn_retry_now">إعادة المحاولة الآن</string>
+    <string name="silent_upgrade_error_invalid_code">يرجى إدخال رمز إقران صحيح مكوّن من ٦ أرقام.</string>
+    <string name="silent_upgrade_error_missing_port">لم يتم رصد منفذ الإقران بعد. افتح شاشة الإقران أو أدخل المنفذ يدوياً.</string>
+    <string name="silent_upgrade_error_wifi_required">يرجى الاتصال بشبكة Wi-Fi أولاً للمتابعة.</string>
+    <string name="silent_upgrade_success_toast">تم تفعيل الخدمة الصامتة التلقائية بنجاح</string>
 </resources>

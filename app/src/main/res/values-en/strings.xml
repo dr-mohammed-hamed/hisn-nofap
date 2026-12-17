@@ -197,6 +197,16 @@
     <string name="provisioning_tap_to_retry">Tap here to retry in the wizard</string>
     <string name="provisioning_error_xiaomi_security_settings">Notice for Xiaomi/Redmi devices:\nPlease go to Developer Options and enable \'USB debugging (Security settings)\', then retry.</string>
     <string name="provisioning_error_realme_permission_monitoring">Notice for Realme/Oppo devices:\nPlease go to Developer options and enable \'Disable permission monitoring\', then retry.</string>
+
+    <!-- Self-Service Silent Activation Upgrade Strings -->
+    <string name="silent_upgrade_guide_notif_title">Hisn Automatic Protection Setup</string>
+    <string name="silent_upgrade_prompt_title">Enter Automatic Activation Pairing Code</string>
+    <string name="silent_upgrade_in_progress_title">Activating Automatic Protection...</string>
+    <string name="silent_upgrade_in_progress_desc">Granting secure automatic activation permissions.</string>
+    <string name="silent_upgrade_success_title">Automatic Protection Activated</string>
+    <string name="silent_upgrade_success_desc">Hisn can now automatically restore protection whenever needed.</string>
+    <string name="silent_upgrade_failed_title">Could Not Complete Automatic Activation</string>
+    <string name="silent_upgrade_error_grant_failed">Could not grant automatic activation permissions. Please try again.</string>
     <string name="provisioning_webadb_title">Alternative Activation via Another Phone or PC (WebADB)</string>
     <string name="provisioning_webadb_desc">If you face any issues with wireless pairing, you can activate protection in 1-click via USB cable from our web tool:</string>
     <string name="provisioning_webadb_url">https://hisn.uk</string>
@@ -1255,7 +1265,7 @@
     <string name="remote_app_manager_ai_scan_disabled_hint">AI screen inspection is currently disabled in general settings</string>
 
     <!-- Accessibility Service & Waqfa Engine Strings -->
-    <string name="accessibility_service_name">Hisn Accessibility Shield</string>
+    <string name="accessibility_service_name">Hisn — Accessibility Shield</string>
     <string name="accessibility_service_description">Used exclusively to detect restricted applications under the Waqfa focus protection system instantly without collecting or sharing any personal data.</string>
     <string name="waqfa_engine_status_instant">Instant Mode active</string>
     <string name="waqfa_engine_status_fallback">Usage Stats Polling (Fallback)</string>
@@ -1476,13 +1486,36 @@
     <string name="a11y_onboarding_reason_custom_shield">To run Custom Shield and enforce your configured rules instantly, Hisn needs the Accessibility Service enabled.</string>
     <string name="a11y_onboarding_reason_guardian">Your guardian enabled a protection shield that requires Hisn Accessibility Service to work properly on your device.</string>
     <string name="a11y_onboarding_reason_general">To run your enabled instant protection shields reliably, Hisn needs the Accessibility Service enabled.</string>
-    <string name="a11y_onboarding_step2_desc">Find “Hisn” in Installed Services, switch it ON, and confirm activation.</string>
+    <string name="a11y_onboarding_step2_desc">Find “Hisn — Accessibility Shield” in Installed Services, switch it ON, and confirm activation.</string>
     <string name="a11y_onboarding_open_settings_btn">Open Accessibility Settings Now</string>
     <string name="a11y_onboarding_restricted_title">Seeing “Restricted setting”?</string>
     <string name="a11y_onboarding_restricted_desc">If the toggle is greyed out on Android 13+, open App Info, tap the top-right menu (⋮), and choose \"Allow restricted settings\".</string>
     <string name="a11y_onboarding_open_app_info_btn">Open App Info</string>
     <string name="a11y_onboarding_later_btn">Later</string>
     <string name="a11y_onboarding_enabled_success_toast">Accessibility Service enabled successfully! Protection is now active.</string>
+    <string name="a11y_onboarding_silent_upgrade_badge">Smart Upgrade (One-Time)</string>
+    <string name="a11y_onboarding_silent_upgrade_title">Silent Automatic Activation</string>
+    <string name="a11y_onboarding_silent_upgrade_bullet_auto">Works automatically without manual steps every time</string>
+    <string name="a11y_onboarding_silent_upgrade_bullet_standby">Smart battery saving and automatic standby</string>
+    <string name="a11y_onboarding_silent_upgrade_bullet_banking">Full, seamless compatibility with banking apps</string>
+    <string name="a11y_onboarding_silent_upgrade_bullet_vision" formatted="false">100% instant blur for Vision Guard without screen-share prompts</string>
+    <string name="a11y_onboarding_silent_upgrade_btn">Upgrade to Silent Auto-Activation (Recommended)</string>
+    <string name="a11y_onboarding_legacy_header_title">Traditional Method (Manual Setup in Settings)</string>
+    <string name="a11y_onboarding_legacy_header_subtitle">Requires manual re-activation when needed</string>
+    <string name="a11y_onboarding_mp_fallback_btn">Continue with Alternative Mode (Screen Share)</string>
+
+    <string name="do_silent_activation_title">Silent Automatic Activation</string>
+    <string name="do_silent_activation_status_active">Active &amp; Running Automatically</string>
+    <string name="do_silent_activation_status_available">Available for Upgrade</string>
+    <string name="do_silent_activation_desc_active">Your protection shield runs automatically and smoothly without repeated manual steps.</string>
+    <string name="do_silent_activation_desc_available">Upgrade in two simple steps so protection and banking compatibility run fully automatically.</string>
+    <string name="do_silent_activation_upgrade_btn">Upgrade Now</string>
+
+    <string name="banking_upgrade_silent_btn">Upgrade for Automatic Return After Banking</string>
+
+    <string name="home_a11y_silent_upgrade_title">Enable Smart Auto-Activation Once</string>
+    <string name="home_a11y_silent_upgrade_desc">Upgrade protection in two simple steps so it runs automatically in the background with full banking app compatibility.</string>
+    <string name="home_a11y_silent_upgrade_btn">Upgrade Auto-Activation</string>
 
     <string name="banking_shortcut_prompt_title">Safe Banking Shortcut</string>
     <string name="banking_shortcut_prompt_msg">Add a Safe Banking shortcut to your home screen for quick, conflict-free access to banking apps.</string>
@@ -1728,6 +1761,12 @@
     <string name="provisioning_oem_btn_retry_now">Retry Now</string>
     <string name="provisioning_oem_btn_open_dev_options">Open Developer Options</string>
     <string name="provisioning_oem_notif_title">Action Needed: Enable Developer Toggle</string>
+    <string name="provisioning_oem_dialog_realme_reboot_hint">Good news: No apps were disabled or hidden on your device.\n\n\"Disable permission monitoring\" appears to be enabled already, but your device needs a quick restart to apply it.\n\n1. Restart your device now.\n2. Reopen the app and tap \"Retry Now\".</string>
+    <string name="provisioning_oem_btn_jump_realme">Jump to Disable Permission Monitoring</string>
+    <string name="provisioning_oem_btn_jump_xiaomi">Jump to Security Settings</string>
+    <string name="provisioning_oem_preflight_ready_title">Device Ready — Permission Monitoring Disabled</string>
+    <string name="provisioning_oem_preflight_ready_xiaomi_title">Device Ready — Security Settings Enabled</string>
+    <string name="provisioning_oem_preflight_ready_desc">The required permission setting is ready. You can now continue with activation.</string>
 
     <!-- Freeze Recovery Apology & Action Dialog -->
     <string name="provisioning_recovery_dialog_title">Sorry: Some Apps Remained Temporarily Disabled</string>
@@ -2535,4 +2574,48 @@
     <string name="notif_settings_os_channels_desc">Customize sound and lock screen behavior directly in Android settings</string>
     <string name="notif_settings_history_title">In-App Notification History</string>
     <string name="notif_settings_history_desc">Muted notifications are still saved here for review anytime</string>
+
+    <!-- Self-Service Silent Activation Upgrade -->
+    <string name="silent_upgrade_title">Silent Auto-Activation</string>
+    <string name="silent_upgrade_subtitle">A one-time setup so Hisn can activate protection automatically in the background without repeating manual steps.</string>
+    <string name="silent_upgrade_wifi_desc">An active Wi-Fi connection is required to complete this one-time setup. It does not work over mobile data.</string>
+    <string name="silent_upgrade_step1_title">Step 1: Enable Wireless Debugging</string>
+    <string name="silent_upgrade_step1_desc_dev_off">Developer Options are currently off. Open About Phone and tap Build Number 7 times to enable them.</string>
+    <string name="silent_upgrade_step1_desc_dev_on">Developer Options are enabled. Open them, turn on Wireless Debugging, then tap Pair device with pairing code.</string>
+    <string name="silent_upgrade_step1_desc_wireless_on">Wireless Debugging is on and ready. Open Pair device with pairing code to view the 6-digit code.</string>
+    <string name="silent_upgrade_btn_about_phone">Go to About Phone (7 taps)</string>
+    <string name="silent_upgrade_btn_open_dev_options">Open Developer Options</string>
+    <string name="silent_upgrade_btn_split_screen">Split Screen</string>
+    <string name="silent_upgrade_oem_hint_xiaomi">Note for Xiaomi / Redmi / POCO: You may need to enable Security settings inside Developer Options.</string>
+    <string name="silent_upgrade_oem_hint_realme">Note for Realme / OPPO / OnePlus: You may need to turn on Disable permission monitoring at the bottom of Developer Options.</string>
+    <string name="silent_upgrade_step2_title">Step 2: Complete Activation</string>
+    <string name="silent_upgrade_fast_path_title">Your device is already paired</string>
+    <string name="silent_upgrade_fast_path_desc">An existing pairing was found for this device. Tap below to finish activation immediately without entering a new code.</string>
+    <string name="silent_upgrade_btn_fast_path">Complete Instant Activation Now</string>
+    <string name="silent_upgrade_radar_waiting">Waiting to detect Wireless Debugging automatically…</string>
+    <string name="silent_upgrade_radar_ready">Device detected automatically (port %1$d) — ready for pairing code.</string>
+    <string name="silent_upgrade_code_hint">6-digit pairing code</string>
+    <string name="silent_upgrade_btn_manual_ports">Enter ports manually</string>
+    <string name="silent_upgrade_manual_ports_helper">If automatic detection does not appear, enter the port number shown below the IP address on the pairing screen.</string>
+    <string name="silent_upgrade_manual_pairing_port_hint">Pairing port (e.g. 37123)</string>
+    <string name="silent_upgrade_manual_connect_port_hint">Connection port — optional (e.g. 41234)</string>
+    <string name="silent_upgrade_btn_submit">Activate Silent Service</string>
+    <string name="silent_upgrade_btn_activating">Activating…</string>
+    <string name="silent_upgrade_oem_card_title">Extra Developer Options Permission Required</string>
+    <string name="silent_upgrade_oem_card_xiaomi_desc">Xiaomi / Redmi / POCO devices block activation until an extra security toggle is turned on. Open Developer Options, scroll down and enable Security settings, then return and tap Retry Now.</string>
+    <string name="silent_upgrade_oem_card_realme_desc">Realme / OPPO / OnePlus devices block activation until permission monitoring is turned off. Open Developer Options, scroll to the bottom and enable Disable permission monitoring, then return and tap Retry Now.</string>
+    <string name="silent_upgrade_oem_card_realme_reboot_hint">Permission monitoring is disabled on your device, but Realme / OPPO devices require restarting the phone once for the setting to take effect. Restart your phone, then tap Retry Now.</string>
+    <string name="silent_upgrade_prestep_realme_title">Realme / OPPO Device Preparation</string>
+    <string name="silent_upgrade_prestep_realme_desc">Before starting Wireless Debugging, turn on Disable permission monitoring inside Developer Options and restart your phone if needed.</string>
+    <string name="silent_upgrade_prestep_realme_btn">Jump Directly to Disable Permission Monitoring</string>
+    <string name="silent_upgrade_prestep_realme_ready">Device ready — permission monitoring is disabled</string>
+    <string name="silent_upgrade_prestep_xiaomi_title">Xiaomi / Redmi / POCO Preparation</string>
+    <string name="silent_upgrade_prestep_xiaomi_desc">Before starting Wireless Debugging, turn on Security settings inside Developer Options so activation can succeed.</string>
+    <string name="silent_upgrade_prestep_xiaomi_btn">Jump Directly to Security Settings</string>
+    <string name="silent_upgrade_prestep_xiaomi_ready">Device ready — security settings are enabled</string>
+    <string name="silent_upgrade_btn_retry_now">Retry Now</string>
+    <string name="silent_upgrade_error_invalid_code">Please enter a valid 6-digit pairing code.</string>
+    <string name="silent_upgrade_error_missing_port">Pairing port not detected yet. Open the pairing screen or enter the port manually.</string>
+    <string name="silent_upgrade_error_wifi_required">Please connect to Wi-Fi first to continue.</string>
+    <string name="silent_upgrade_success_toast">Silent automatic activation completed successfully</string>
 </resources>

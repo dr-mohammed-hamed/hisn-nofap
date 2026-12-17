@@ -6,18 +6,21 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
+import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.banking.BankingCloakManager
 import com.drmohammed.antiporn.banking.BankingShortcutHelper
 import com.drmohammed.antiporn.banking.DeveloperOptionsDisabler
 import com.drmohammed.antiporn.databinding.BottomSheetBankingAppsBinding
+import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
@@ -44,6 +47,15 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
     private var actionJob: Job? = null
     private var appsLoadJob: Job? = null
     private var bannerRefreshJob: Job? = null
+
+    private val silentUpgradeLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { _ ->
+        val appCtx = context?.applicationContext ?: return@registerForActivityResult
+        if (isAdded && _binding != null) {
+            refreshWarningBanners(appCtx)
+        }
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -121,6 +133,13 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
         binding.rvBankingApps.layoutManager = LinearLayoutManager(ctx)
         binding.rvBankingApps.adapter = adapter
 
+        binding.btnUpgradeSilentBanking.setOnClickListener {
+            val currentCtx = context ?: return@setOnClickListener
+            silentUpgradeLauncher.launch(
+                SilentActivationUpgradeActivity.createIntent(currentCtx, allowDirectEnable = false)
+            )
+        }
+
         binding.btnDisableDevOptions.setOnClickListener {
             val currentCtx = context ?: return@setOnClickListener
             val currentAppCtx = currentCtx.applicationContext ?: currentCtx
@@ -134,13 +153,17 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                         val isA11yActiveOrEnabled = HisnAccessibilityService.instance != null ||
                             AccessibilitySelfActivator.isServiceEnabledInSettings(currentAppCtx)
                         val canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(currentAppCtx)
-                        Pair(silentOutcome, Triple(stillEnabled, isA11yActiveOrEnabled, canWriteSecure))
+                        val isSilentEligible = SilentActivationEligibility.isEligible(currentAppCtx)
+                        Pair(silentOutcome, listOf(stillEnabled, isA11yActiveOrEnabled, canWriteSecure, isSilentEligible))
                     }
                     if (!isAdded || _binding == null) return@launch
                     val hostCtx = context ?: return@launch
                     val (silentOutcome, status) = result
-                    val (stillEnabled, isA11yActiveOrEnabled, canWriteSecure) = status
-                    updateWarningBanners(stillEnabled, isA11yActiveOrEnabled, canWriteSecure)
+                    val stillEnabled = status[0]
+                    val isA11yActiveOrEnabled = status[1]
+                    val canWriteSecure = status[2]
+                    val isSilentEligible = status[3]
+                    updateWarningBanners(stillEnabled, isA11yActiveOrEnabled, canWriteSecure, isSilentEligible)
                     if (!stillEnabled || silentOutcome == DeveloperOptionsDisabler.DisableOutcome.DISABLED_SILENTLY) {
                         Toast.makeText(currentAppCtx, R.string.toast_dev_options_disabled_success, Toast.LENGTH_SHORT).show()
                     } else {
@@ -214,7 +237,8 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                     val isA11yActiveOrEnabled = HisnAccessibilityService.instance != null ||
                         AccessibilitySelfActivator.isServiceEnabledInSettings(appCtx)
                     val canWriteSecure = AccessibilitySelfActivator.canWriteSecureSettings(appCtx)
-                    Triple(devOptsEnabled, isA11yActiveOrEnabled, canWriteSecure)
+                    val isSilentEligible = SilentActivationEligibility.isEligible(appCtx)
+                    listOf(devOptsEnabled, isA11yActiveOrEnabled, canWriteSecure, isSilentEligible)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -223,15 +247,20 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
                 return@launch
             }
             if (!isAdded || _binding == null) return@launch
-            val (devOptsEnabled, isA11yActiveOrEnabled, canWriteSecure) = status
-            updateWarningBanners(devOptsEnabled, isA11yActiveOrEnabled, canWriteSecure)
+            updateWarningBanners(
+                devOptsEnabled = status[0],
+                isA11yActiveOrEnabled = status[1],
+                canWriteSecure = status[2],
+                isSilentEligible = status[3]
+            )
         }
     }
 
     private fun updateWarningBanners(
         devOptsEnabled: Boolean,
         isA11yActiveOrEnabled: Boolean,
-        canWriteSecure: Boolean
+        canWriteSecure: Boolean,
+        isSilentEligible: Boolean
     ) {
         binding.cardBankingDevOptsWarning.visibility = if (devOptsEnabled) View.VISIBLE else View.GONE
         val isVisionAiRunning = HisnAccessibilityService.isStandaloneAiActive || ScreenAiProjectionService.isRunning
@@ -240,13 +269,19 @@ class BankingAppsBottomSheet : BottomSheetDialogFragment() {
             binding.cardBankingModeHint.visibility = View.GONE
         } else {
             binding.cardBankingModeHint.visibility = View.VISIBLE
-            bindBankingModeHint(isA11yActiveOrEnabled, canWriteSecure)
+            bindBankingModeHint(isA11yActiveOrEnabled, canWriteSecure, isSilentEligible)
         }
     }
 
-    private fun bindBankingModeHint(isA11yActiveOrEnabled: Boolean, canWriteSecure: Boolean) {
+    private fun bindBankingModeHint(
+        isA11yActiveOrEnabled: Boolean,
+        canWriteSecure: Boolean,
+        isSilentEligible: Boolean
+    ) {
         val ctx = context ?: return
         val isVisionAiRunning = HisnAccessibilityService.isStandaloneAiActive || ScreenAiProjectionService.isRunning
+        val showUpgradeBtn = !isVisionAiRunning && !canWriteSecure && isSilentEligible
+        binding.btnUpgradeSilentBanking.visibility = if (showUpgradeBtn) View.VISIBLE else View.GONE
         when {
             isVisionAiRunning -> {
                 val amber = ContextCompat.getColor(ctx, R.color.status_orange)

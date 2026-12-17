@@ -128,6 +128,98 @@ object DeviceOwnerPromoter {
         }
     }
 
+    /**
+     * Pairs over Wireless ADB and grants only the non-destructive silent activation
+     * permissions (`WRITE_SECURE_SETTINGS` and AppOps) without touching accounts,
+     * secondary users, package freezing, or `dpm set-device-owner`.
+     */
+    suspend fun pairAndUpgradeSilentPermissions(
+        context: Context,
+        pairingPort: Int,
+        connectPort: Int,
+        pairingCode: String
+    ): PromotionResult = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext ?: context
+        val timeoutMs = promotionTimeoutMs()
+        runWithPromotionLockAndTimeout(
+            appContext,
+            timeoutMs,
+            checkDangerAck = false,
+            operationName = "pairAndUpgradeSilentPermissions",
+            exceptionEventName = "SILENT_UPGRADE_PAIR_EXCEPTION",
+            ownsRecovery = true
+        ) { startTime ->
+            ConnectRecoveryStore.clear(appContext)
+            val filesDir = appContext.filesDir ?: return@runWithPromotionLockAndTimeout PromotionResult.Failure(
+                localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
+            )
+            val keyProvider = FileKeyProvider(File(filesDir, ADB_KEY_FILENAME))
+            BlackBoxRecorder.recordPairing(appContext, "SILENT_UPGRADE_PAIR_TLS_START", isSuccess = true)
+            pairWithHostFallback(pairingPort, pairingCode.trim(), keyProvider)
+
+            val pairDuration = SystemClock.elapsedRealtime() - startTime
+            Timber.tag(TAG).i("Silent upgrade pairing handshake succeeded in ${pairDuration}ms")
+            BlackBoxRecorder.recordPairing(appContext, "SILENT_UPGRADE_PAIR_TLS_SUCCESS", isSuccess = true, executionTimeMs = pairDuration)
+            delay(500)
+
+            val finalResult = connectWithRetry(
+                appContext,
+                connectPort,
+                keyProvider,
+                trackRecovery = true,
+                flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+            ) { client, reconnectProvider ->
+                AdbSilentUpgradeExecutor.executeSilentPermissionUpgrade(appContext, client, reconnectProvider)
+            }
+            recordSilentUpgradeOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime)
+            finalResult
+        }
+    }
+
+    /**
+     * Connects over an already-paired Wireless ADB session and grants only the
+     * non-destructive silent activation permissions.
+     */
+    suspend fun upgradeSilentPermissionsIfAlreadyPaired(
+        context: Context,
+        connectPort: Int,
+        resumeAttempt: Int? = null
+    ): PromotionResult = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext ?: context
+        val timeoutMs = promotionTimeoutMs()
+        runWithPromotionLockAndTimeout(
+            appContext,
+            timeoutMs,
+            checkDangerAck = false,
+            operationName = "upgradeSilentPermissionsIfAlreadyPaired",
+            exceptionEventName = "SILENT_UPGRADE_CONNECT_EXCEPTION",
+            ownsRecovery = true
+        ) { startTime ->
+            val filesDir = appContext.filesDir ?: return@runWithPromotionLockAndTimeout PromotionResult.Failure(
+                localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
+            )
+            val keyFile = File(filesDir, ADB_KEY_FILENAME)
+            if (!keyFile.exists()) {
+                return@runWithPromotionLockAndTimeout PromotionResult.Failure(
+                    localizedString(appContext, R.string.provisioning_error_not_paired) ?: "Device has not been paired yet."
+                )
+            }
+            val keyProvider = FileKeyProvider(keyFile)
+            val finalResult = connectWithRetry(
+                appContext,
+                connectPort,
+                keyProvider,
+                trackRecovery = resumeAttempt != null,
+                startAttempt = resumeAttempt ?: 1,
+                flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+            ) { client, reconnectProvider ->
+                AdbSilentUpgradeExecutor.executeSilentPermissionUpgrade(appContext, client, reconnectProvider)
+            }
+            recordSilentUpgradeOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime)
+            finalResult
+        }
+    }
+
     @VisibleForTesting
     internal fun isTransportConnectFailure(t: Throwable): Boolean {
         var cur: Throwable? = t
@@ -395,11 +487,17 @@ object DeviceOwnerPromoter {
         }
     }
 
-    private suspend fun resolveConnectPort(appContext: Context, connectPort: Int, trackRecovery: Boolean = false, startAttempt: Int = 1): Int {
+    private suspend fun resolveConnectPort(
+        appContext: Context,
+        connectPort: Int,
+        trackRecovery: Boolean = false,
+        startAttempt: Int = 1,
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
+    ): Int {
         return ConnectPortDiscoveryCoordinator.resolve(
             explicitPort = connectPort,
             currentPort = { AdbPairingNotificationService.capturedConnectPort },
-            refresh = { AdbPairingNotificationService.refreshMdns(appContext, forConnectPort = true) },
+            refresh = { AdbPairingNotificationService.refreshMdns(appContext, forConnectPort = true, flowMode = flowMode) },
             now = { SystemClock.elapsedRealtime() },
             wait = { delay(it) },
             onAttempt = { attempt ->
@@ -437,10 +535,11 @@ object DeviceOwnerPromoter {
         keyProvider: FileKeyProvider,
         trackRecovery: Boolean = false,
         startAttempt: Int = 1,
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
         block: suspend (AdbClient, suspend () -> AdbClient?) -> PromotionResult
     ): PromotionResult {
         val hasExplicitPort = connectPort in 1..65535
-        var effectiveConnectPort = resolveConnectPort(appContext, connectPort, trackRecovery, startAttempt)
+        var effectiveConnectPort = resolveConnectPort(appContext, connectPort, trackRecovery, startAttempt, flowMode)
         if (effectiveConnectPort <= 0) {
             val timeoutErr = localizedString(appContext, R.string.provisioning_error_connect_port_timeout)
                 ?: "Connect port discovery timed out after successful pairing"
@@ -512,6 +611,25 @@ object DeviceOwnerPromoter {
             is PromotionResult.Failure -> BlackBoxRecorder.recordPairing(
                 appContext, if (afterCleanup) "PROMOTION_FAILURE_AFTER_USER_CLEANUP" else "PROMOTION_FAILURE",
                 isSuccess = false, executionTimeMs = durationMs, error = result.message
+            )
+        }
+    }
+
+    private fun recordSilentUpgradeOutcome(appContext: Context, result: PromotionResult, durationMs: Long) {
+        when (result) {
+            is PromotionResult.Success -> BlackBoxRecorder.recordPairing(
+                appContext, "SILENT_UPGRADE_ADB_SUCCESS", isSuccess = true, executionTimeMs = durationMs
+            )
+            is PromotionResult.OemPermissionRequired -> BlackBoxRecorder.recordPairing(
+                appContext, "SILENT_UPGRADE_OEM_PERMISSION_REQUIRED", isSuccess = false, executionTimeMs = durationMs,
+                details = "oemType=${result.oemType.name}", error = result.message
+            )
+            is PromotionResult.Failure -> BlackBoxRecorder.recordPairing(
+                appContext, "SILENT_UPGRADE_ADB_FAILURE", isSuccess = false, executionTimeMs = durationMs, error = result.message
+            )
+            is PromotionResult.SecondaryUsersBlocking,
+            is PromotionResult.AccountsBlocking -> BlackBoxRecorder.recordPairing(
+                appContext, "SILENT_UPGRADE_UNEXPECTED_RESULT", isSuccess = false, executionTimeMs = durationMs
             )
         }
     }

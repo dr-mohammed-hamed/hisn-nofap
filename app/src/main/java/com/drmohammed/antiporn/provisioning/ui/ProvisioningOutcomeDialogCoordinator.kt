@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
+import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 
 /**
@@ -101,6 +102,7 @@ internal class ProvisioningOutcomeDialogCoordinator {
         if (DeviceOwnerPromoter.isPromotionActive || isLocalPromoting || hasAnyPendingOutcome()) return
         when (val pending = AdbPairingNotificationService.pendingStickyOutcome ?: return) {
             is AdbPairingNotificationService.StickyOutcomePayload.OemPermission -> {
+                if (pending.flowMode != WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING) return
                 if (pending.connectPort > 0) onConnectPortDiscovered(pending.connectPort)
                 runCatching { OemPermissionType.valueOf(pending.oemTypeName) }.getOrNull()?.let {
                     showOemPermission(activity, it, onRetryAlreadyPaired)

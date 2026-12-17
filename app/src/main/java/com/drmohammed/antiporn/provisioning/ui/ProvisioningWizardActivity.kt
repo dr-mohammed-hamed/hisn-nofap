@@ -34,6 +34,7 @@ import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningNotificationHealthChecker
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningWifiWatcher
+import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore
@@ -99,6 +100,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                     )
                 }
                 PairingCodeReceiver.ACTION_PROVISIONING_RESULT -> {
+                    if (WirelessAdbFlowMode.fromIntent(intent) != WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING) return
                     viewModel.setConnectDiscoveryAttempt(0)
                     if (isFinishing || isDestroyed) return
                     if (intent.getBooleanExtra(PairingCodeReceiver.EXTRA_SUCCESS, false)) {
@@ -145,6 +147,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         setupListeners()
         observeViewModel()
         viewBinder.setupOemGuidance(this)
+        viewBinder.refreshOemPreFlightStatus(this)
         viewBinder.setupLegacyPureSite()
 
         if (isInMultiWindowMode) {
@@ -641,6 +644,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             AdbPairingNotificationService.start(this)
         }
         wifiWatcher.startWatching()
+        viewBinder.startOemSettingsObserver(this)
     }
 
     override fun onResume() {
@@ -669,6 +673,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         )
         refreshNotificationHealthBanner()
         viewBinder.setupOemGuidance(this)
+        viewBinder.refreshOemPreFlightStatus(this)
         viewBinder.updateDevOptionsStatus(
             this,
             isDevOptionsEnabled(),
@@ -778,6 +783,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         super.onStop()
         cancelAutoDiscoveryEscalation()
         wifiWatcher.stopWatching()
+        viewBinder.stopOemSettingsObserver(this)
         try { unregisterReceiver(provisioningReceiver) } catch (_: Exception) {}
     }
 

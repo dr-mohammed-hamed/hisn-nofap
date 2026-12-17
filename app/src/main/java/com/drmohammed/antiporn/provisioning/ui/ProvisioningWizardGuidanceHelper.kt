@@ -9,12 +9,18 @@ import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.annotation.StringRes
+import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.NotificationBlockReason
 import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
+import com.drmohammed.antiporn.provisioning.engine.OemPermissionMonitorHelper
+import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
+import com.drmohammed.antiporn.provisioning.engine.OemPreFlightInspection
+import com.drmohammed.antiporn.provisioning.engine.OemPreFlightStatus
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import timber.log.Timber
@@ -33,10 +39,16 @@ internal class ProvisioningWizardGuidanceHelper(
     private val tvOemWarningTitle: TextView,
     private val tvOemWarningDesc: TextView,
     private val ivOemWarningIcon: ImageView?,
+    private val btnOemWarningJump: MaterialButton?,
     private val cardOemPermissionWarning: MaterialCardView,
     private val tvOemPermissionWarningTitle: TextView,
-    private val tvOemPermissionWarningDesc: TextView
+    private val tvOemPermissionWarningDesc: TextView,
+    private val ivOemPermissionWarningIcon: ImageView?,
+    private val btnOemPermissionJump: MaterialButton?
 ) {
+
+    private var primaryWarning: OemProvisioningHelper.OemWarning? = null
+    private var secondaryWarning: OemProvisioningHelper.OemWarning? = null
 
     fun updateNotificationHealth(readiness: NotificationReadiness) {
         when (readiness) {
@@ -69,40 +81,162 @@ internal class ProvisioningWizardGuidanceHelper(
         cardNotificationTip.visibility = if (isXiaomi) View.GONE else View.VISIBLE
 
         val warnings = OemProvisioningHelper.getAllOemWarnings(context)
-        val primaryWarning = warnings.getOrNull(0)
-        if (primaryWarning != null) {
+        val primary = warnings.getOrNull(0)
+        primaryWarning = primary
+        if (primary != null) {
             cardOemWarning.visibility = View.VISIBLE
-            tvOemWarningTitle.setText(primaryWarning.titleRes)
-            tvOemWarningDesc.setText(primaryWarning.descRes)
-            val tintColor = if (primaryWarning.isCritical) {
-                MaterialColors.getColor(
-                    context,
-                    androidx.appcompat.R.attr.colorError,
-                    ContextCompat.getColor(context, R.color.status_red)
-                )
-            } else {
-                MaterialColors.getColor(
-                    context,
-                    androidx.appcompat.R.attr.colorPrimary,
-                    ContextCompat.getColor(context, R.color.md_theme_light_primary)
-                )
-            }
+            tvOemWarningTitle.setText(primary.titleRes)
+            tvOemWarningDesc.setText(primary.descRes)
+            val tintColor = resolvePrimaryWarningColor(context, primary.isCritical)
             cardOemWarning.strokeColor = tintColor
             tvOemWarningTitle.setTextColor(tintColor)
+            ivOemWarningIcon?.setImageResource(R.drawable.ic_warning_amber)
             ivOemWarningIcon?.setColorFilter(tintColor)
         } else {
             cardOemWarning.visibility = View.GONE
         }
+        btnOemWarningJump?.visibility = View.GONE
 
-        val secondaryWarning = warnings.getOrNull(1)
-        if (secondaryWarning != null) {
+        val secondary = warnings.getOrNull(1)
+        secondaryWarning = secondary
+        if (secondary != null) {
             cardOemPermissionWarning.visibility = View.VISIBLE
-            tvOemPermissionWarningTitle.setText(secondaryWarning.titleRes)
-            tvOemPermissionWarningDesc.setText(secondaryWarning.descRes)
+            tvOemPermissionWarningTitle.setText(secondary.titleRes)
+            tvOemPermissionWarningDesc.setText(secondary.descRes)
+            val orange = ContextCompat.getColor(context, R.color.status_orange)
+            cardOemPermissionWarning.strokeColor = orange
+            tvOemPermissionWarningTitle.setTextColor(orange)
+            ivOemPermissionWarningIcon?.setImageResource(R.drawable.ic_warning_amber)
+            ivOemPermissionWarningIcon?.setColorFilter(orange)
         } else {
             cardOemPermissionWarning.visibility = View.GONE
         }
+        btnOemPermissionJump?.visibility = View.GONE
+
+        applyPreFlightStatus(context, context as? AppCompatActivity)
     }
+
+    fun refreshOemPreFlightStatus(activity: AppCompatActivity) {
+        if (primaryWarning == null && secondaryWarning == null) {
+            setupOemGuidance(activity)
+            return
+        }
+        applyPreFlightStatus(activity, activity)
+    }
+
+    private fun applyPreFlightStatus(context: Context, activity: AppCompatActivity?) {
+        val inspection = OemPermissionMonitorHelper.inspect(context)
+        val devEnabled = ProvisioningDangerDialogHelper.isDevOptionsEnabled(context)
+
+        primaryWarning?.takeIf(::isPermissionMonitorWarning)?.let { primary ->
+            applyPermissionCardState(
+                context = context,
+                activity = activity,
+                warning = primary,
+                card = cardOemWarning,
+                titleView = tvOemWarningTitle,
+                descView = tvOemWarningDesc,
+                iconView = ivOemWarningIcon,
+                jumpButton = btnOemWarningJump,
+                defaultColor = resolvePrimaryWarningColor(context, primary.isCritical),
+                inspection = inspection,
+                devEnabled = devEnabled
+            )
+        }
+
+        secondaryWarning?.takeIf(::isPermissionMonitorWarning)?.let { secondary ->
+            applyPermissionCardState(
+                context = context,
+                activity = activity,
+                warning = secondary,
+                card = cardOemPermissionWarning,
+                titleView = tvOemPermissionWarningTitle,
+                descView = tvOemPermissionWarningDesc,
+                iconView = ivOemPermissionWarningIcon,
+                jumpButton = btnOemPermissionJump,
+                defaultColor = ContextCompat.getColor(context, R.color.status_orange),
+                inspection = inspection,
+                devEnabled = devEnabled
+            )
+        }
+    }
+
+    private fun applyPermissionCardState(
+        context: Context,
+        activity: AppCompatActivity?,
+        warning: OemProvisioningHelper.OemWarning,
+        card: MaterialCardView,
+        titleView: TextView,
+        descView: TextView,
+        iconView: ImageView?,
+        jumpButton: MaterialButton?,
+        defaultColor: Int,
+        inspection: OemPreFlightInspection,
+        devEnabled: Boolean
+    ) {
+        when (inspection.status) {
+            OemPreFlightStatus.READY -> {
+                val green = ContextCompat.getColor(context, R.color.status_green)
+                val readyTitleRes = if (inspection.oemType == OemPermissionType.XIAOMI_SECURITY_SETTINGS) {
+                    R.string.provisioning_oem_preflight_ready_xiaomi_title
+                } else {
+                    R.string.provisioning_oem_preflight_ready_title
+                }
+                titleView.setText(readyTitleRes)
+                descView.setText(R.string.provisioning_oem_preflight_ready_desc)
+                titleView.setTextColor(green)
+                card.strokeColor = green
+                iconView?.setImageResource(R.drawable.ic_check_small)
+                iconView?.setColorFilter(green)
+                jumpButton?.visibility = View.GONE
+            }
+            OemPreFlightStatus.NEEDS_ACTION -> {
+                titleView.setText(warning.titleRes)
+                descView.setText(warning.descRes)
+                titleView.setTextColor(defaultColor)
+                card.strokeColor = defaultColor
+                iconView?.setImageResource(R.drawable.ic_warning_amber)
+                iconView?.setColorFilter(defaultColor)
+                if (devEnabled && activity != null) {
+                    val btnTextRes = if (inspection.oemType == OemPermissionType.XIAOMI_SECURITY_SETTINGS) {
+                        R.string.provisioning_oem_btn_jump_xiaomi
+                    } else {
+                        R.string.provisioning_oem_btn_jump_realme
+                    }
+                    jumpButton?.setText(btnTextRes)
+                    jumpButton?.visibility = View.VISIBLE
+                    jumpButton?.setOnClickListener {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            OemDeveloperSettingNavigator.openPermissionMonitorSetting(activity, inspection.oemType)
+                        }
+                    }
+                } else {
+                    jumpButton?.visibility = View.GONE
+                }
+            }
+            OemPreFlightStatus.NOT_APPLICABLE -> {
+                jumpButton?.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun isPermissionMonitorWarning(warning: OemProvisioningHelper.OemWarning?): Boolean =
+        warning?.titleRes == R.string.oem_realme_oppo_title || warning?.titleRes == R.string.oem_xiaomi_title
+
+    private fun resolvePrimaryWarningColor(context: Context, isCritical: Boolean): Int =
+        if (isCritical) {
+            MaterialColors.getColor(
+                context,
+                androidx.appcompat.R.attr.colorError,
+                ContextCompat.getColor(context, R.color.status_red)
+            )
+        } else {
+            MaterialColors.getColor(
+                context,
+                androidx.appcompat.R.attr.colorPrimary,
+                ContextCompat.getColor(context, R.color.md_theme_light_primary)
+            )
+        }
 
     fun openExternalUrl(context: Context, @StringRes urlRes: Int) {
         try {

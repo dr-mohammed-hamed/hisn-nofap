@@ -114,6 +114,73 @@
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
+    <!-- Card 1.5: Silent Automatic Activation Upgrade -->
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardSilentActivationUpgrade"
+        style="@style/Widget.Hisn.Card.Surface"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="12dp"
+        android:visibility="gone"
+        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+        app:cardCornerRadius="16dp"
+        tools:visibility="visible">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/do_silent_activation_title"
+                    android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                    android:textColor="?attr/colorOnSurface" />
+
+                <TextView
+                    android:id="@+id/tvSilentActivationStatusBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:background="@drawable/bg_shield_status_badge"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="3dp"
+                    android:text="@string/do_silent_activation_status_available"
+                    android:textAppearance="@style/TextAppearance.Hisn.Overline"
+                    android:textColor="@color/shield_emerald_radiant" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvSilentActivationDesc"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/do_silent_activation_desc_available"
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSilentActivationUpgrade"
+                style="@style/Widget.Hisn.Button.Tonal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="@string/do_silent_activation_upgrade_btn"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
     <!-- Card 2: Deactivation Management (48h Wait) -->
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/cardDeactivation"

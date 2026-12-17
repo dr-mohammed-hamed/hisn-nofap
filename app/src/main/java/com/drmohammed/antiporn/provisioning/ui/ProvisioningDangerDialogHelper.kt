@@ -224,11 +224,7 @@ internal class ProvisioningDangerDialogHelper(
         }
     }
 
-    fun isDevOptionsEnabled(context: Context): Boolean = try {
-        Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
-    } catch (_: Exception) {
-        false
-    }
+    fun isDevOptionsEnabled(context: Context): Boolean = Companion.isDevOptionsEnabled(context)
 
     fun openBlockingUsersSettings(context: Context, users: List<BlockingSecondaryUser>) {
         try {
@@ -267,6 +263,14 @@ internal class ProvisioningDangerDialogHelper(
 
     companion object {
         private const val TAG = "AntiPorn_DangerDlg"
+
+        internal fun isDevOptionsEnabled(context: Context): Boolean = try {
+            val resolver = context.contentResolver ?: return false
+            Settings.Global.getInt(resolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading DEVELOPMENT_SETTINGS_ENABLED")
+            false
+        }
 
         internal fun startSettingsWithFallback(context: Context, candidates: List<Intent>) {
             for (intent in candidates) {

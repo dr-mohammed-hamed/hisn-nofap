@@ -392,6 +392,17 @@
             android:windowSoftInputMode="adjustResize"
             android:label="@string/provisioning_wizard_title" />
 
+        <!-- Self-Service Silent Activation Upgrade -->
+        <activity
+            android:name=".provisioning.ui.SilentActivationUpgradeActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/Theme.Antiporn"
+            android:label="@string/silent_upgrade_title" />
+
         <!-- In-App Notification Center -->
         <activity
             android:name=".ui.notification.NotificationCenterActivity"

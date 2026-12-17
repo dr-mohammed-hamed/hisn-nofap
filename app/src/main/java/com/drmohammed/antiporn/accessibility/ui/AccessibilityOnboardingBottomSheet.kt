@@ -1,5 +1,7 @@
 package com.drmohammed.antiporn.accessibility.ui
 
+import android.app.Activity
+import android.content.DialogInterface
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -10,21 +12,26 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.os.bundleOf
+import androidx.core.view.isVisible
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason
+import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
 import com.drmohammed.antiporn.databinding.BottomSheetAccessibilityOnboardingBinding
+import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
-import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
 import com.drmohammed.antiporn.ui.guide.FeatureGuideId
 import com.drmohammed.antiporn.ui.guide.FeatureGuideMode
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -41,7 +48,51 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
     private val binding get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
     private var resumeCheckJob: Job? = null
     private var activationJob: Job? = null
+    private var eligibilityCheckJob: Job? = null
     private var lastGuideClickTime: Long = 0L
+    private var allowDirectEnable: Boolean = false
+    private var requestKey: String? = null
+    private var hasDeliveredActionResult: Boolean = false
+
+    private val silentUpgradeLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            if (requestKey == null) {
+                requestKey = arguments?.getString(ARG_REQUEST_KEY)
+            }
+            deliverResult(RESULT_UPGRADED)
+            val ctx = context ?: return@registerForActivityResult
+            val appCtx = ctx.applicationContext ?: ctx
+            lifecycleScope.launch {
+                val isProtected = try {
+                    withContext(Dispatchers.IO) {
+                        AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(appCtx)
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Timber.tag(TAG).w(e, "Failed checking protection status after silent upgrade")
+                    false
+                }
+                if (isProtected && isAdded) {
+                    Toast.makeText(
+                        appCtx,
+                        R.string.a11y_onboarding_enabled_success_toast,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                if (isAdded) {
+                    dismissAllowingStateLoss()
+                }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        allowDirectEnable = arguments?.getBoolean(ARG_ALLOW_DIRECT_ENABLE, false) ?: false
+        requestKey = arguments?.getString(ARG_REQUEST_KEY)
+    }
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -60,11 +111,65 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
 
         val reason = arguments?.getString(ARG_REASON).orEmpty()
         val isFromGuardian = arguments?.getBoolean(ARG_IS_FROM_GUARDIAN, false) ?: false
+        allowDirectEnable = arguments?.getBoolean(ARG_ALLOW_DIRECT_ENABLE, false) ?: false
+        val offerMediaProjectionFallback = arguments?.getBoolean(ARG_OFFER_MP_FALLBACK, false) ?: false
+        requestKey = arguments?.getString(ARG_REQUEST_KEY)
 
         if (!isFromGuardian && reason == REASON_RECENTS_LOCK_GUARD) {
             binding.tvOnboardingTitle.text = getString(R.string.a11y_onboarding_recents_lock_guard_title)
         }
         binding.tvOnboardingReason.text = resolveReasonText(reason, isFromGuardian)
+
+        binding.btnStartSilentUpgrade.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            silentUpgradeLauncher.launch(
+                SilentActivationUpgradeActivity.createIntent(
+                    context = ctx,
+                    allowDirectEnable = allowDirectEnable
+                )
+            )
+        }
+
+        binding.layoutLegacyHeader.setOnClickListener {
+            val shouldExpand = !binding.layoutLegacyManualContent.isVisible
+            binding.layoutLegacyManualContent.visibility = if (shouldExpand) View.VISIBLE else View.GONE
+            binding.ivLegacyChevron.rotation = chevronRotation(shouldExpand)
+        }
+
+        binding.btnUseScreenCaptureFallback.visibility =
+            if (offerMediaProjectionFallback) View.VISIBLE else View.GONE
+        binding.btnUseScreenCaptureFallback.setOnClickListener {
+            deliverResult(RESULT_MEDIA_PROJECTION_FALLBACK)
+            dismissAllowingStateLoss()
+        }
+
+        val ctx = context
+        val appCtx = ctx?.applicationContext ?: ctx
+        if (appCtx != null) {
+            eligibilityCheckJob?.cancel()
+            eligibilityCheckJob = viewLifecycleOwner.lifecycleScope.launch {
+                val isEligible = try {
+                    withContext(Dispatchers.IO) {
+                        SilentActivationEligibility.isEligible(appCtx)
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Timber.tag(TAG).w(e, "Failed checking silent activation eligibility")
+                    false
+                }
+                if (!isAdded || _binding == null) return@launch
+                if (isEligible) {
+                    binding.cardSilentUpgradePrimary.visibility = View.VISIBLE
+                    binding.layoutLegacyHeader.visibility = View.VISIBLE
+                    binding.layoutLegacyManualContent.visibility = View.GONE
+                    binding.ivLegacyChevron.rotation = chevronRotation(expanded = false)
+                } else {
+                    binding.cardSilentUpgradePrimary.visibility = View.GONE
+                    binding.layoutLegacyHeader.visibility = View.GONE
+                    binding.layoutLegacyManualContent.visibility = View.VISIBLE
+                }
+            }
+        }
 
         binding.btnOpenAccessibilitySettings.setOnClickListener {
             handleOpenAccessibilitySettingsClick()
@@ -117,6 +222,7 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
                 _binding != null &&
                 viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
             ) {
+                deliverResult(RESULT_UPGRADED)
                 dismissAllowingStateLoss()
             }
         }
@@ -150,13 +256,14 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
                 val outcome = withContext(Dispatchers.IO) {
                     AccessibilityActivationGate.ensureActivatedOrRequireManual(
                         context = appCtx,
-                        allowDirectEnableWhenPolicyNotRequired = true,
+                        allowDirectEnableWhenPolicyNotRequired = allowDirectEnable,
                         source = "onboarding_sheet"
                     )
                 }
                 if (!isAdded || _binding == null) return@launch
                 when (outcome) {
                     AccessibilityActivationOutcome.ENABLED_SILENTLY -> {
+                        deliverResult(RESULT_UPGRADED)
                         Toast.makeText(
                             appCtx,
                             R.string.a11y_onboarding_enabled_success_toast,
@@ -164,7 +271,10 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
                         ).show()
                         dismissAllowingStateLoss()
                     }
-                    AccessibilityActivationOutcome.ALREADY_PROTECTED,
+                    AccessibilityActivationOutcome.ALREADY_PROTECTED -> {
+                        deliverResult(RESULT_UPGRADED)
+                        dismissAllowingStateLoss()
+                    }
                     AccessibilityActivationOutcome.NOT_REQUIRED,
                     AccessibilityActivationOutcome.CLOAKED -> {
                         dismissAllowingStateLoss()
@@ -179,6 +289,15 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
                     binding.btnOpenAccessibilitySettings.isEnabled = true
                 }
             }
+        }
+    }
+
+    private fun chevronRotation(expanded: Boolean): Float {
+        val isRtl = resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        return if (expanded) {
+            if (isRtl) 90f else 270f
+        } else {
+            if (isRtl) 270f else 90f
         }
     }
 
@@ -210,11 +329,28 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    private fun deliverResult(action: String) {
+        if (hasDeliveredActionResult) return
+        hasDeliveredActionResult = true
+        val key = requestKey?.takeIf { it.isNotBlank() } ?: return
+        if (!isAdded) return
+        parentFragmentManager.setFragmentResult(key, bundleOf(RESULT_ACTION to action))
+    }
+
+    override fun onDismiss(dialog: DialogInterface) {
+        if (!hasDeliveredActionResult && activity?.isChangingConfigurations != true) {
+            deliverResult(RESULT_DISMISSED)
+        }
+        super.onDismiss(dialog)
+    }
+
     override fun onDestroyView() {
         resumeCheckJob?.cancel()
         resumeCheckJob = null
         activationJob?.cancel()
         activationJob = null
+        eligibilityCheckJob?.cancel()
+        eligibilityCheckJob = null
         super.onDestroyView()
         _binding = null
     }
@@ -232,17 +368,33 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
         const val REASON_GUARDIAN = "GUARDIAN"
         const val REASON_GENERAL = "GENERAL"
 
+        const val RESULT_ACTION = "result_action"
+        const val RESULT_UPGRADED = "result_upgraded"
+        const val RESULT_MEDIA_PROJECTION_FALLBACK = "result_media_projection_fallback"
+        const val RESULT_DISMISSED = "result_dismissed"
+
         private const val ARG_REASON = "arg_reason"
         private const val ARG_IS_FROM_GUARDIAN = "arg_is_from_guardian"
+        private const val ARG_ALLOW_DIRECT_ENABLE = "arg_allow_direct_enable"
+        private const val ARG_OFFER_MP_FALLBACK = "arg_offer_mp_fallback"
+        private const val ARG_REQUEST_KEY = "arg_request_key"
 
         fun newInstance(
             reason: String,
-            isFromGuardian: Boolean = false
+            isFromGuardian: Boolean = false,
+            allowDirectEnable: Boolean = false,
+            offerMediaProjectionFallback: Boolean = false,
+            requestKey: String? = null
         ): AccessibilityOnboardingBottomSheet {
             return AccessibilityOnboardingBottomSheet().apply {
                 arguments = Bundle().apply {
                     putString(ARG_REASON, reason)
                     putBoolean(ARG_IS_FROM_GUARDIAN, isFromGuardian)
+                    putBoolean(ARG_ALLOW_DIRECT_ENABLE, allowDirectEnable)
+                    putBoolean(ARG_OFFER_MP_FALLBACK, offerMediaProjectionFallback)
+                    if (!requestKey.isNullOrBlank()) {
+                        putString(ARG_REQUEST_KEY, requestKey)
+                    }
                 }
             }
         }
@@ -271,11 +423,20 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
         fun showIfNotShowing(
             fragmentManager: FragmentManager,
             reason: String,
-            isFromGuardian: Boolean = false
+            isFromGuardian: Boolean = false,
+            allowDirectEnable: Boolean = false,
+            offerMediaProjectionFallback: Boolean = false,
+            requestKey: String? = null
         ): Boolean {
             return try {
                 fragmentManager.showSafely(TAG) {
-                    newInstance(reason = reason, isFromGuardian = isFromGuardian)
+                    newInstance(
+                        reason = reason,
+                        isFromGuardian = isFromGuardian,
+                        allowDirectEnable = allowDirectEnable,
+                        offerMediaProjectionFallback = offerMediaProjectionFallback,
+                        requestKey = requestKey
+                    )
                 }
             } catch (e: Throwable) {
                 Timber.tag(TAG).w(e, "Could not show AccessibilityOnboardingBottomSheet")

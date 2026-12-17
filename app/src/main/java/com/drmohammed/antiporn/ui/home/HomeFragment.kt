@@ -19,6 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
+import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
@@ -604,13 +605,13 @@ class HomeFragment : Fragment() {
         if (_binding == null) return
         a11yBannerJob?.cancel()
         a11yBannerJob = viewLifecycleOwner.lifecycleScope.launch {
-            val (outcome, isSupervised) = withContext(Dispatchers.IO) {
+            val (outcome, isSupervised, isSilentEligible) = withContext(Dispatchers.IO) {
                 val policy = try {
                     PolicyRepository.getInstance(appCtx).getCurrentPolicy()
                 } catch (e: Exception) {
                     Timber.tag(TAG).w(e, "Failed reading current policy for A11y banner check")
                     null
-                } ?: return@withContext AccessibilityActivationOutcome.NOT_REQUIRED to false
+                } ?: return@withContext Triple(AccessibilityActivationOutcome.NOT_REQUIRED, false, false)
                 val result = AccessibilityActivationGate.ensureActivatedOrRequireManual(
                     context = appCtx,
                     policy = policy,
@@ -618,17 +619,29 @@ class HomeFragment : Fragment() {
                     source = "home_banner_check",
                     recordFallbackTelemetry = false
                 )
-                result to policy.isSupervised
+                val silentEligible = !policy.isSupervised && SilentActivationEligibility.isEligible(appCtx)
+                Triple(result, policy.isSupervised, silentEligible)
             }
             val b = _binding ?: return@launch
             if (!isAdded) return@launch
             if (outcome == AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION) {
-                b.tvA11yRequiredTitle.setText(
-                    if (isSupervised) R.string.home_a11y_required_title_guardian else R.string.home_a11y_required_title
-                )
-                b.tvA11yRequiredDesc.setText(
-                    if (isSupervised) R.string.home_a11y_required_desc_guardian else R.string.home_a11y_required_desc
-                )
+                when {
+                    isSupervised -> {
+                        b.tvA11yRequiredTitle.setText(R.string.home_a11y_required_title_guardian)
+                        b.tvA11yRequiredDesc.setText(R.string.home_a11y_required_desc_guardian)
+                        b.btnCompleteA11ySetup.setText(R.string.home_a11y_required_btn)
+                    }
+                    isSilentEligible -> {
+                        b.tvA11yRequiredTitle.setText(R.string.home_a11y_silent_upgrade_title)
+                        b.tvA11yRequiredDesc.setText(R.string.home_a11y_silent_upgrade_desc)
+                        b.btnCompleteA11ySetup.setText(R.string.home_a11y_silent_upgrade_btn)
+                    }
+                    else -> {
+                        b.tvA11yRequiredTitle.setText(R.string.home_a11y_required_title)
+                        b.tvA11yRequiredDesc.setText(R.string.home_a11y_required_desc)
+                        b.btnCompleteA11ySetup.setText(R.string.home_a11y_required_btn)
+                    }
+                }
                 b.cardA11yRequired.visibility = View.VISIBLE
             } else {
                 b.cardA11yRequired.visibility = View.GONE

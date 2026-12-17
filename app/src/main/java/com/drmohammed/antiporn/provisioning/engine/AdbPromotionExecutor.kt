@@ -54,7 +54,7 @@ internal object AdbPromotionExecutor {
         (output.contains("Success", ignoreCase = true) || output.contains("device owner set", ignoreCase = true)) &&
             !output.contains("error", ignoreCase = true) && !output.contains("exception", ignoreCase = true)
 
-    private fun isPermissionDenialOutput(lower: String): Boolean =
+    internal fun isPermissionDenialOutput(lower: String): Boolean =
         lower.contains("securityexception") || lower.contains("permission denial") ||
             lower.contains("usb debugging (security settings)") || lower.contains("permission monitoring")
 
@@ -63,7 +63,7 @@ internal object AdbPromotionExecutor {
             lower.contains("has accounts") || lower.contains("account(s) on the device") ||
             lower.contains("existing accounts")
 
-    private fun buildOemPermissionOutcome(context: Context?, rawOutput: String, isRealmeOrOppo: Boolean): SetupBypassOutcome.OemPermissionRequired {
+    internal fun buildOemPermissionOutcome(context: Context?, rawOutput: String, isRealmeOrOppo: Boolean): SetupBypassOutcome.OemPermissionRequired {
         val oemType = if (isRealmeOrOppo) OemPermissionType.REALME_OPPO_PERMISSION_MONITORING else OemPermissionType.XIAOMI_SECURITY_SETTINGS
         val defaultMsg = if (isRealmeOrOppo) {
             "Disable permission monitoring in Developer options and retry."

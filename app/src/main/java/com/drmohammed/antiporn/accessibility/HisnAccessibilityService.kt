@@ -701,7 +701,7 @@ class HisnAccessibilityService : AccessibilityService() {
         Timber.tag(TAG).i("HisnAccessibilityService destroyed")
         OnDemandA11yController.cancelPendingStandby()
         com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager.notifyServiceDestroyed(this)
-        visionAiDelegate.stopStandaloneAiEngine()
+        visionAiDelegate.destroy()
         if (instance === this) {
             WordShieldAccessibilityModule.getInstance().setBackgroundTaskScheduler(null)
             HiddenBrowserShieldAccessibilityModule.getInstance().setBackgroundDelayedScheduler(null)

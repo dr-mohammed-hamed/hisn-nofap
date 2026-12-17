@@ -1,6 +1,10 @@
 package com.drmohammed.antiporn.provisioning.ui
 
 import android.content.Context
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -16,6 +20,7 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import timber.log.Timber
 
 internal data class WizardClickCallbacks(
     val onConnectWifi: () -> Unit,
@@ -53,9 +58,12 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var tvOemWarningTitle: TextView
     private lateinit var tvOemWarningDesc: TextView
     private var ivOemWarningIcon: ImageView? = null
+    private var btnOemWarningJump: MaterialButton? = null
     private lateinit var cardOemPermissionWarning: MaterialCardView
     private lateinit var tvOemPermissionWarningTitle: TextView
     private lateinit var tvOemPermissionWarningDesc: TextView
+    private var ivOemPermissionWarningIcon: ImageView? = null
+    private var btnOemPermissionJump: MaterialButton? = null
 
     private lateinit var layoutStandardWizard: View
     private lateinit var layoutSplitScreenMode: View
@@ -108,6 +116,7 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var guidanceHelper: ProvisioningWizardGuidanceHelper
     private lateinit var statusRenderer: ProvisioningWizardStatusRenderer
     private var wasConnectRecovery = false
+    private var oemSettingsObserver: ContentObserver? = null
 
     fun bindViews(
         activity: AppCompatActivity,
@@ -149,9 +158,12 @@ internal class ProvisioningWizardViewBinder {
         tvOemWarningTitle = activity.findViewById(R.id.tvOemWarningTitle)
         tvOemWarningDesc = activity.findViewById(R.id.tvOemWarningDesc)
         ivOemWarningIcon = activity.findViewById(R.id.ivOemWarningIcon)
+        btnOemWarningJump = activity.findViewById(R.id.btnOemWarningJump)
         cardOemPermissionWarning = activity.findViewById(R.id.cardOemPermissionWarning)
         tvOemPermissionWarningTitle = activity.findViewById(R.id.tvOemPermissionWarningTitle)
         tvOemPermissionWarningDesc = activity.findViewById(R.id.tvOemPermissionWarningDesc)
+        ivOemPermissionWarningIcon = activity.findViewById(R.id.ivOemPermissionWarningIcon)
+        btnOemPermissionJump = activity.findViewById(R.id.btnOemPermissionJump)
 
         layoutStandardWizard = activity.findViewById(R.id.layoutStandardWizard)
         layoutSplitScreenMode = activity.findViewById(R.id.layoutSplitScreenMode)
@@ -222,9 +234,12 @@ internal class ProvisioningWizardViewBinder {
             tvOemWarningTitle = tvOemWarningTitle,
             tvOemWarningDesc = tvOemWarningDesc,
             ivOemWarningIcon = ivOemWarningIcon,
+            btnOemWarningJump = btnOemWarningJump,
             cardOemPermissionWarning = cardOemPermissionWarning,
             tvOemPermissionWarningTitle = tvOemPermissionWarningTitle,
-            tvOemPermissionWarningDesc = tvOemPermissionWarningDesc
+            tvOemPermissionWarningDesc = tvOemPermissionWarningDesc,
+            ivOemPermissionWarningIcon = ivOemPermissionWarningIcon,
+            btnOemPermissionJump = btnOemPermissionJump
         )
         statusRenderer = ProvisioningWizardStatusRenderer(
             step1Circle = step1Circle,
@@ -382,6 +397,39 @@ internal class ProvisioningWizardViewBinder {
 
     fun setupOemGuidance(context: Context) {
         guidanceHelper.setupOemGuidance(context)
+    }
+
+    fun refreshOemPreFlightStatus(activity: AppCompatActivity) {
+        guidanceHelper.refreshOemPreFlightStatus(activity)
+    }
+
+    fun startOemSettingsObserver(activity: AppCompatActivity) {
+        if (oemSettingsObserver != null) return
+        val uri = Settings.Global.getUriFor(OemDeveloperSettingNavigator.KEY_DISABLE_PERMISSION_MONITOR) ?: return
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    refreshOemPreFlightStatus(activity)
+                }
+            }
+        }
+        try {
+            val resolver = activity.contentResolver ?: return
+            resolver.registerContentObserver(uri, false, observer)
+            oemSettingsObserver = observer
+        } catch (e: Exception) {
+            Timber.tag("AntiPorn_WizBinder").d(e, "Failed registering OEM settings observer")
+        }
+    }
+
+    fun stopOemSettingsObserver(activity: AppCompatActivity) {
+        val observer = oemSettingsObserver ?: return
+        oemSettingsObserver = null
+        try {
+            activity.contentResolver?.unregisterContentObserver(observer)
+        } catch (e: Exception) {
+            Timber.tag("AntiPorn_WizBinder").d(e, "Failed unregistering OEM settings observer")
+        }
     }
 
     fun setupLegacyPureSite() {

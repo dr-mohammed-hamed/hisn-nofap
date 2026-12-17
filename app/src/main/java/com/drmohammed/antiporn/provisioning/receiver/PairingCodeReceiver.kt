@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import androidx.core.app.RemoteInput
+import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import timber.log.Timber
 
@@ -37,6 +38,15 @@ class PairingCodeReceiver : BroadcastReceiver() {
             action = AdbPairingNotificationService.ACTION_SUBMIT_PAIRING_CODE
             putExtra(AdbPairingNotificationService.EXTRA_PAIRING_PORT, pairingPort)
             putExtra(AdbPairingNotificationService.EXTRA_CONNECT_PORT, connectPort)
+            if (intent.hasExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE)) {
+                putExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE, WirelessAdbFlowMode.fromIntent(intent).name)
+            }
+            if (intent.hasExtra(WirelessAdbFlowMode.EXTRA_ALLOW_DIRECT_ENABLE)) {
+                putExtra(
+                    WirelessAdbFlowMode.EXTRA_ALLOW_DIRECT_ENABLE,
+                    WirelessAdbFlowMode.allowDirectEnableFromIntent(intent, false)
+                )
+            }
             val bundle = Bundle().apply {
                 putCharSequence(EXTRA_PAIRING_CODE, pairingCode)
             }

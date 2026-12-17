@@ -15,8 +15,10 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
+import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
+import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
 
 /**
  * Builds notification channels and notifications for [AdbPairingNotificationService].
@@ -62,16 +64,25 @@ internal object AdbPairingNotificationFactory {
         manager.createNotificationChannel(criticalChannel)
     }
 
-    fun buildGuideNotification(context: Context, isWirelessAdbOn: Boolean): Notification {
+    fun buildGuideNotification(
+        context: Context,
+        isWirelessAdbOn: Boolean,
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
+    ): Notification {
         val message = if (isWirelessAdbOn) {
             context.getString(R.string.provisioning_guide_notif_toggle_done)
         } else {
             context.getString(R.string.provisioning_guide_notif_waiting_toggle)
         }
+        val titleRes = if (flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE) {
+            R.string.silent_upgrade_guide_notif_title
+        } else {
+            R.string.provisioning_guide_notif_title
+        }
 
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_GUIDE)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
-            .setContentTitle(context.getString(R.string.provisioning_guide_notif_title))
+            .setContentTitle(context.getString(titleRes))
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -79,26 +90,44 @@ internal object AdbPairingNotificationFactory {
             .build()
     }
 
-    fun buildInProgressNotification(context: Context, discoveryAttempt: Int? = null): Notification {
+    fun buildInProgressNotification(
+        context: Context,
+        discoveryAttempt: Int? = null,
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
+    ): Notification {
+        val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+        val titleRes = if (isSilentUpgrade) R.string.silent_upgrade_in_progress_title else R.string.provisioning_in_progress_title
+        val desc = if (discoveryAttempt != null && discoveryAttempt in 1..2) {
+            context.getString(R.string.provisioning_connect_discovery_attempt, discoveryAttempt)
+        } else {
+            context.getString(if (isSilentUpgrade) R.string.silent_upgrade_in_progress_desc else R.string.provisioning_in_progress_desc)
+        }
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
-            .setContentTitle(context.getString(R.string.provisioning_in_progress_title))
-            .setContentText(if (discoveryAttempt != null && discoveryAttempt in 1..2) context.getString(R.string.provisioning_connect_discovery_attempt, discoveryAttempt) else context.getString(R.string.provisioning_in_progress_desc))
+            .setContentTitle(context.getString(titleRes))
+            .setContentText(desc)
             .setOngoing(true)
             .build()
     }
 
-    fun buildSuccessNotification(context: Context, mainIntent: Intent): Notification {
+    fun buildSuccessNotification(
+        context: Context,
+        mainIntent: Intent,
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
+    ): Notification {
         val successPending = PendingIntent.getActivity(
             context,
             NotificationRegistry.REQUEST_CODE_PROVISIONING_SUCCESS,
             mainIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+        val titleRes = if (isSilentUpgrade) R.string.silent_upgrade_success_title else R.string.provisioning_success_title
+        val descRes = if (isSilentUpgrade) R.string.silent_upgrade_success_desc else R.string.provisioning_success_desc
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
-            .setContentTitle(context.getString(R.string.provisioning_success_title))
-            .setContentText(context.getString(R.string.provisioning_success_desc))
+            .setContentTitle(context.getString(titleRes))
+            .setContentText(context.getString(descRes))
             .setContentIntent(successPending)
             .setAutoCancel(true)
             .build()
@@ -208,10 +237,18 @@ internal object AdbPairingNotificationFactory {
     fun buildFailureNotification(
         context: Context,
         errorMessage: String,
-        targetIntent: Intent? = null
+        targetIntent: Intent? = null,
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
     ): Notification {
-        val wizardIntent = targetIntent ?: Intent(context, ProvisioningWizardActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+        val wizardIntent = targetIntent ?: if (isSilentUpgrade) {
+            Intent(context, SilentActivationUpgradeActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+        } else {
+            Intent(context, ProvisioningWizardActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
         }
         val wizardPending = PendingIntent.getActivity(
             context,
@@ -219,9 +256,10 @@ internal object AdbPairingNotificationFactory {
             wizardIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val titleRes = if (isSilentUpgrade) R.string.silent_upgrade_failed_title else R.string.provisioning_failed_title
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
-            .setContentTitle(context.getString(R.string.provisioning_failed_title))
+            .setContentTitle(context.getString(titleRes))
             .setContentText(errorMessage)
             .setStyle(NotificationCompat.BigTextStyle().bigText(errorMessage))
             .setContentIntent(wizardPending)
@@ -234,9 +272,13 @@ internal object AdbPairingNotificationFactory {
         context: Context,
         capturedPairingPort: Int,
         capturedConnectPort: Int,
-        alertOnce: Boolean = false
+        alertOnce: Boolean = false,
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+        allowDirectEnable: Boolean = false
     ): Notification {
-        val canSubmitFromNotif = !OemProvisioningHelper.requiresPreActivationDangerAck(context) ||
+        val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+        val canSubmitFromNotif = isSilentUpgrade ||
+            !OemProvisioningHelper.requiresPreActivationDangerAck(context) ||
             ProvisioningAckStore.hasValidAck(context)
 
         if (!canSubmitFromNotif) {
@@ -276,6 +318,8 @@ internal object AdbPairingNotificationFactory {
             action = AdbPairingNotificationService.ACTION_SUBMIT_PAIRING_CODE
             putExtra(AdbPairingNotificationService.EXTRA_PAIRING_PORT, capturedPairingPort)
             putExtra(AdbPairingNotificationService.EXTRA_CONNECT_PORT, capturedConnectPort)
+            putExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE, flowMode.name)
+            putExtra(WirelessAdbFlowMode.EXTRA_ALLOW_DIRECT_ENABLE, allowDirectEnable)
         }
 
         val replyPendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -306,9 +350,10 @@ internal object AdbPairingNotificationFactory {
             .build()
 
         val promptDesc = context.getString(R.string.provisioning_prompt_desc, capturedPairingPort)
+        val titleRes = if (isSilentUpgrade) R.string.silent_upgrade_prompt_title else R.string.provisioning_prompt_title
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
-            .setContentTitle(context.getString(R.string.provisioning_prompt_title))
+            .setContentTitle(context.getString(titleRes))
             .setContentText(promptDesc)
             .setStyle(NotificationCompat.BigTextStyle().bigText(promptDesc))
             .setPriority(NotificationCompat.PRIORITY_MAX)

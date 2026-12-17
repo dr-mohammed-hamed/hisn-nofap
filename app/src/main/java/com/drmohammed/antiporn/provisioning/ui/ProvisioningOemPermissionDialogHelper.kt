@@ -1,10 +1,9 @@
 package com.drmohammed.antiporn.provisioning.ui
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.provisioning.engine.OemPermissionMonitorHelper
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
@@ -37,7 +36,12 @@ internal class ProvisioningOemPermissionDialogHelper {
 
         val messageRes = when (oemType) {
             OemPermissionType.XIAOMI_SECURITY_SETTINGS -> R.string.provisioning_oem_dialog_xiaomi_desc
-            OemPermissionType.REALME_OPPO_PERMISSION_MONITORING -> R.string.provisioning_oem_dialog_realme_desc
+            OemPermissionType.REALME_OPPO_PERMISSION_MONITORING ->
+                if (OemPermissionMonitorHelper.isPermissionMonitoringAlreadyDisabled(activity)) {
+                    R.string.provisioning_oem_dialog_realme_reboot_hint
+                } else {
+                    R.string.provisioning_oem_dialog_realme_desc
+                }
         }
 
         val dialog = MaterialAlertDialogBuilder(activity)
@@ -68,7 +72,7 @@ internal class ProvisioningOemPermissionDialogHelper {
         // and leaves "Retry Now" immediately ready when the user presses Back.
         dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
             if (!activity.isFinishing && !activity.isDestroyed) {
-                openDeveloperOptions(activity)
+                OemDeveloperSettingNavigator.openPermissionMonitorSetting(activity, oemType)
             }
         }
     }
@@ -81,14 +85,5 @@ internal class ProvisioningOemPermissionDialogHelper {
                 runCatching { dialog.dismiss() }
             }
         }
-    }
-
-    private fun openDeveloperOptions(activity: AppCompatActivity) {
-        val adjacentFlag = if (activity.isInMultiWindowMode) Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT else 0
-        val candidates = listOf(
-            Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply { flags = adjacentFlag },
-            Intent(Settings.ACTION_SETTINGS).apply { flags = adjacentFlag }
-        )
-        ProvisioningDangerDialogHelper.startSettingsWithFallback(activity, candidates)
     }
 }
