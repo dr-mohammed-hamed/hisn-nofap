@@ -394,6 +394,13 @@
             android:launchMode="singleTop"
             android:label="@string/title_notification_center" />
 
+        <!-- Dedicated Notification Settings Activity -->
+        <activity
+            android:name=".ui.settings.NotificationSettingsActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:label="@string/settings_notifications_title" />
+
         <!-- Developer Support Activity -->
         <activity
             android:name=".ui.waqf.WaqfSupportActivity"

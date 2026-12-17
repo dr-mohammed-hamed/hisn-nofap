@@ -1,0 +1,179 @@
+package com.drmohammed.antiporn.ui.settings
+
+import com.drmohammed.antiporn.ota.model.OtaUpdateState
+import com.drmohammed.antiporn.ota.model.OtaVersionInfo
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SettingsHubListBuilderTest {
+
+    private val testStrings = SettingsHubStrings(
+        deviceNameNotSet = "Not set",
+        googleLinkedFormat = { email -> "Linked ($email)" },
+        googleUnlinkedSubtitle = "Local-only mode",
+        sectionProtection = "Protection & Privacy",
+        sectionGeneral = "General & Appearance",
+        sectionSystem = "System & Diagnostics",
+        deviceOwnerTitle = "Device Owner",
+        deviceOwnerActiveSubtitle = "Active and protecting",
+        deviceOwnerInactiveSubtitle = "Inactive",
+        deviceOwnerActiveBadge = "Active",
+        deviceOwnerInactiveBadge = "Inactive",
+        aiTitle = "AI Screen Inspection",
+        aiRunningFormat = { fps -> "Active · ${"%.1f".format(fps)} FPS" },
+        aiStoppedSubtitle = "Stopped",
+        bankingTitle = "Safe Banking Entry",
+        bankingSubtitle = "Open banking apps safely",
+        languageTitle = "App Language",
+        themeTitle = "App Theme",
+        notificationsTitle = "Notification Settings",
+        notificationsSubtitle = "Manage app alerts",
+        otaTitle = "App Updates",
+        otaUpdateBadge = "Update",
+        otaStatusUpToDate = "Up to date",
+        otaStatusChecking = "Checking...",
+        otaStatusAvailableFormat = { ver -> "Update $ver available" },
+        otaStatusDownloadingFormat = { pct -> "Downloading $pct%" },
+        otaStatusVerifying = "Verifying...",
+        otaStatusInstalling = "Installing...",
+        otaStatusActionRequired = "Action required",
+        otaStatusError = "Update error",
+        diagnosticsTitle = "Diagnostics & Logs",
+        diagnosticsSubtitle = "View logs or share report",
+        supportTitle = "Support Developer",
+        supportSubtitle = "Help sustain Hisn",
+        footerFormat = { ver, code -> "Hisn v$ver ($code) · GPL-3.0" }
+    )
+
+    private fun buildWith(
+        state: SettingsUiState = SettingsUiState(appVersionName = "1.99.7", appVersionCode = 66L),
+        query: String = ""
+    ): List<SettingsHubItem> {
+        return SettingsHubListBuilder.build(
+            state = state,
+            strings = testStrings,
+            currentLanguageLabel = "English",
+            currentThemeLabel = "Automatic (System)",
+            searchQuery = query
+        )
+    }
+
+    @Test
+    fun build_blankQuery_returnsIdentityThreeGroupsSupportAndFooterInExactOrder() {
+        val items = buildWith()
+        assertEquals(6, items.size)
+        assertTrue(items[0] is SettingsHubItem.IdentityCard)
+        assertEquals("group_protection", items[1].stableId)
+        assertEquals("group_general", items[2].stableId)
+        assertEquals("group_system", items[3].stableId)
+        assertTrue(items[4] is SettingsHubItem.SupportBanner)
+        assertTrue(items[5] is SettingsHubItem.Footer)
+    }
+
+    @Test
+    fun build_deviceOwnerActive_showsSuccessBadgeAndInactiveShowsWarningBadge() {
+        val activeItems = buildWith(state = SettingsUiState(isDeviceOwner = true))
+        val activeProtection = activeItems[1] as SettingsHubItem.GroupCard
+        val activeDoRow = activeProtection.rows.first { it.action == SettingsRowAction.DEVICE_OWNER }
+        assertEquals("Active", activeDoRow.badgeText)
+        assertEquals(SettingsBadgeTone.SUCCESS, activeDoRow.badgeTone)
+
+        val inactiveItems = buildWith(state = SettingsUiState(isDeviceOwner = false))
+        val inactiveProtection = inactiveItems[1] as SettingsHubItem.GroupCard
+        val inactiveDoRow = inactiveProtection.rows.first { it.action == SettingsRowAction.DEVICE_OWNER }
+        assertEquals("Inactive", inactiveDoRow.badgeText)
+        assertEquals(SettingsBadgeTone.WARNING, inactiveDoRow.badgeTone)
+    }
+
+    @Test
+    fun build_otaUpdateAvailable_showsPrimaryUpdateBadge() {
+        val idleItems = buildWith(state = SettingsUiState(otaState = OtaUpdateState.Idle))
+        val idleSystem = idleItems[3] as SettingsHubItem.GroupCard
+        val idleOtaRow = idleSystem.rows.first { it.action == SettingsRowAction.OTA_UPDATES }
+        assertNull(idleOtaRow.badgeText)
+        assertEquals(SettingsBadgeTone.NONE, idleOtaRow.badgeTone)
+
+        val updateInfo = OtaVersionInfo(
+            versionCode = 67L,
+            versionName = "2.0.0",
+            minSupportedVersion = 1L,
+            apkFileName = "hisn-release.apk",
+            downloadUrl = "https://example.com/hisn.apk",
+            fileSizeBytes = 1024L,
+            releaseNotes = "Notes"
+        )
+        val availableItems = buildWith(state = SettingsUiState(otaState = OtaUpdateState.UpdateAvailable(updateInfo)))
+        val availableSystem = availableItems[3] as SettingsHubItem.GroupCard
+        val availableOtaRow = availableSystem.rows.first { it.action == SettingsRowAction.OTA_UPDATES }
+        assertEquals("Update", availableOtaRow.badgeText)
+        assertEquals(SettingsBadgeTone.PRIMARY, availableOtaRow.badgeTone)
+    }
+
+    @Test
+    fun build_searchArabicThemeKeyword_returnsOnlyGeneralGroupWithThemeRow() {
+        val items = buildWith(query = "مظهر")
+        assertEquals(1, items.size)
+        val group = items[0] as SettingsHubItem.GroupCard
+        assertEquals("general", group.groupId)
+        assertEquals(1, group.rows.size)
+        assertEquals(SettingsRowAction.THEME, group.rows[0].action)
+    }
+
+    @Test
+    fun build_searchEnglishDiagnosticsKeyword_returnsOnlySystemGroupWithDiagnosticsRow() {
+        val items = buildWith(query = "diagnostics")
+        assertEquals(1, items.size)
+        val group = items[0] as SettingsHubItem.GroupCard
+        assertEquals("system", group.groupId)
+        assertEquals(1, group.rows.size)
+        assertEquals(SettingsRowAction.DIAGNOSTICS, group.rows[0].action)
+    }
+
+    @Test
+    fun build_searchNotificationsKeyword_returnsNotificationsRow() {
+        val items = buildWith(query = "اشعارات")
+        assertEquals(1, items.size)
+        val group = items[0] as SettingsHubItem.GroupCard
+        assertEquals("general", group.groupId)
+        assertEquals(1, group.rows.size)
+        assertEquals(SettingsRowAction.NOTIFICATIONS, group.rows[0].action)
+    }
+
+    @Test
+    fun build_searchUnmatchedQuery_returnsEmptySearchItemOnly() {
+        val items = buildWith(query = "zzzz_nonexistent_setting_xyz")
+        assertEquals(1, items.size)
+        assertTrue(items[0] is SettingsHubItem.EmptySearch)
+    }
+
+    @Test
+    fun build_searchArabicNormalization_matchesTaaMarbutaHamzaAndDiacritics() {
+        val items = buildWith(query = "إِشْعَارَات")
+        assertEquals(1, items.size)
+        val group = items[0] as SettingsHubItem.GroupCard
+        assertEquals(SettingsRowAction.NOTIFICATIONS, group.rows[0].action)
+
+        val taaMarbutaItems = buildWith(query = "حمايه")
+        assertTrue(taaMarbutaItems.any { it is SettingsHubItem.GroupCard })
+    }
+
+    @Test
+    fun build_otaStateBranches_renderExpectedSubtitlesAndBadges() {
+        val checkingRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Checking))[3] as SettingsHubItem.GroupCard)
+            .rows.first { it.action == SettingsRowAction.OTA_UPDATES }
+        assertTrue(checkingRow.subtitle.contains("Checking..."))
+        assertNull(checkingRow.badgeText)
+
+        val downloadingRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Downloading(42, downloadedBytes = 420L, totalBytes = 1000L)))[3] as SettingsHubItem.GroupCard)
+            .rows.first { it.action == SettingsRowAction.OTA_UPDATES }
+        assertTrue(downloadingRow.subtitle.contains("Downloading 42%"))
+        assertNull(downloadingRow.badgeText)
+
+        val errorRow = (buildWith(state = SettingsUiState(otaState = OtaUpdateState.Error("network")))[3] as SettingsHubItem.GroupCard)
+            .rows.first { it.action == SettingsRowAction.OTA_UPDATES }
+        assertTrue(errorRow.subtitle.contains("Update error"))
+        assertNull(errorRow.badgeText)
+    }
+}

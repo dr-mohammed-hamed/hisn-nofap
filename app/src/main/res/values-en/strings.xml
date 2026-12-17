@@ -2472,4 +2472,36 @@
         <item quantity="one">%1$d day</item>
         <item quantity="other">%1$d days</item>
     </plurals>
+
+    <!-- Central Settings Hub -->
+    <string name="settings_section_protection">Protection &amp; Privacy</string>
+    <string name="settings_section_general">General &amp; Appearance</string>
+    <string name="settings_section_system">System &amp; Diagnostics</string>
+    <string name="settings_search_hint">Search settings…</string>
+    <string name="settings_search_cd">Search settings</string>
+    <string name="settings_search_close_cd">Close search</string>
+    <string name="settings_search_empty_title">No matching settings</string>
+    <string name="settings_search_empty_desc">Try searching for another keyword such as Language, Theme, Updates, or AI.</string>
+    <string name="settings_identity_edit_cd">Edit device name</string>
+    <string name="settings_identity_local_mode">Local-only mode — not linked to Google</string>
+    <string name="settings_theme_title">App Theme</string>
+    <string name="settings_theme_dialog_title">Choose App Theme</string>
+    <string name="settings_theme_system">Automatic (System)</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_notifications_title">Notification Settings</string>
+    <string name="settings_notifications_subtitle">Manage app alerts and notifications</string>
+    <string name="settings_notifications_empty_title">Notification Settings Coming Soon</string>
+    <string name="settings_notifications_empty_desc">Granular controls for Hisn notification channels and alerts will be available here soon.</string>
+    <string name="settings_diagnostics_title">Diagnostics &amp; Logs</string>
+    <string name="settings_diagnostics_subtitle">View logs or share a technical report</string>
+    <string name="settings_ai_sheet_title">AI Screen Inspection</string>
+    <string name="settings_ai_summary_running">Active · %.1f FPS</string>
+    <string name="settings_ai_summary_stopped">Stopped · Tap to configure</string>
+    <string name="settings_ota_sheet_title">Hisn Updates</string>
+    <string name="settings_ota_badge_update">Update</string>
+    <string name="settings_do_badge_active">Active</string>
+    <string name="settings_do_badge_inactive">Inactive</string>
+    <string name="settings_footer_version_format">Hisn v%1$s (%2$d) · Open Source (GPL-3.0)</string>
+    <string name="settings_footer_copied">Version info copied to clipboard</string>
 </resources>

@@ -2763,4 +2763,36 @@
         <item quantity="many">%1$d يوماً</item>
         <item quantity="other">%1$d يوم</item>
     </plurals>
+
+    <!-- Central Settings Hub -->
+    <string name="settings_section_protection">الحماية والخصوصية</string>
+    <string name="settings_section_general">عام والمظهر</string>
+    <string name="settings_section_system">النظام والتشخيص</string>
+    <string name="settings_search_hint">ابحث في الإعدادات…</string>
+    <string name="settings_search_cd">البحث في الإعدادات</string>
+    <string name="settings_search_close_cd">إغلاق البحث</string>
+    <string name="settings_search_empty_title">لا توجد نتائج مطابقة</string>
+    <string name="settings_search_empty_desc">جرّب البحث بكلمة أخرى مثل: اللغة، المظهر، التحديثات، أو الذكاء الاصطناعي.</string>
+    <string name="settings_identity_edit_cd">تعديل اسم الجهاز</string>
+    <string name="settings_identity_local_mode">وضع محلي فقط — غير مرتبط بجوجل</string>
+    <string name="settings_theme_title">مظهر التطبيق</string>
+    <string name="settings_theme_dialog_title">اختر مظهر التطبيق</string>
+    <string name="settings_theme_system">تلقائي (حسب النظام)</string>
+    <string name="settings_theme_light">فاتح</string>
+    <string name="settings_theme_dark">داكن</string>
+    <string name="settings_notifications_title">إعدادات الإشعارات</string>
+    <string name="settings_notifications_subtitle">إدارة تنبيهات التطبيق والإشعارات</string>
+    <string name="settings_notifications_empty_title">إعدادات الإشعارات قيد التجهيز</string>
+    <string name="settings_notifications_empty_desc">ستتوفر هنا قريبًا خيارات التحكم المفصل في قنوات وتنبيهات حِصْن.</string>
+    <string name="settings_diagnostics_title">سجل الفحص والتشخيص</string>
+    <string name="settings_diagnostics_subtitle">عرض السجلات أو إرسال تقرير تقني للمطور</string>
+    <string name="settings_ai_sheet_title">فحص الشاشة بالذكاء الاصطناعي</string>
+    <string name="settings_ai_summary_running">نشط الآن · %.1f FPS</string>
+    <string name="settings_ai_summary_stopped">متوقف · اضغط للإعداد والتشغيل</string>
+    <string name="settings_ota_sheet_title">تحديثات «حِصْن»</string>
+    <string name="settings_ota_badge_update">تحديث جديد</string>
+    <string name="settings_do_badge_active">مفعّلة</string>
+    <string name="settings_do_badge_inactive">غير مفعّلة</string>
+    <string name="settings_footer_version_format">حِصْن v%1$s (%2$d) · مفتوح المصدر (GPL-3.0)</string>
+    <string name="settings_footer_copied">تم نسخ بيانات الإصدار إلى الحافظة</string>
 </resources>

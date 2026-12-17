@@ -60,6 +60,7 @@ class AntiPornApplication : Application(), Configuration.Provider {
 
         val oldThreadPolicy = if (BuildConfig.DEBUG) StrictMode.allowThreadDiskReads() else null
         try {
+            com.drmohammed.antiporn.core.theme.AppThemeManager.applySavedTheme(this)
             if (GlobalContext.getOrNull() == null) {
                 startKoin {
                     androidLogger(Level.ERROR)
