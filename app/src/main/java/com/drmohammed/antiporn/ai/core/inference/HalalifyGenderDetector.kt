@@ -12,12 +12,9 @@ import androidx.core.graphics.createBitmap
 import timber.log.Timber
 import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
 import org.tensorflow.lite.Interpreter
-import org.tensorflow.lite.gpu.CompatibilityList
 import org.tensorflow.lite.gpu.GpuDelegate
-import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.nio.channels.FileChannel
 import kotlin.math.roundToInt
 
 /**
@@ -42,6 +39,16 @@ class HalalifyGenderDetector(
 
     constructor(context: Context) : this() {
         initialize(context)
+    }
+
+    constructor(
+        context: Context,
+        backendMode: AiBackendMode,
+        serializationDir: String? = null,
+        modelToken: String? = null,
+        allowXnnpackFallback: Boolean = true
+    ) : this() {
+        initialize(context, backendMode, serializationDir, modelToken, allowXnnpackFallback)
     }
 
     internal constructor(
@@ -149,64 +156,42 @@ class HalalifyGenderDetector(
     }
 
     /**
-     * تهيئة المفسر وتحميل أوزان النموذج من مجلد Assets بأمان
+     * تهيئة المفسر وتحميل أوزان النموذج من مجلد Assets بأمان مع اختيار المسرّع المطلوب
      */
-    fun initialize(context: Context): Boolean {
+    @JvmOverloads
+    fun initialize(
+        context: Context,
+        backendMode: AiBackendMode = AiBackendMode.GPU_FP16,
+        serializationDir: String? = null,
+        modelToken: String? = null,
+        allowXnnpackFallback: Boolean = true
+    ): Boolean {
         synchronized(inferenceLock) {
             close()
             return try {
-                val assetFd = context.assets.openFd(modelAssetPath)
-                val modelBuffer = try {
-                    FileInputStream(assetFd.fileDescriptor).use { inputStream ->
-                        inputStream.channel.map(
-                            FileChannel.MapMode.READ_ONLY,
-                            assetFd.startOffset,
-                            assetFd.declaredLength
-                        )
-                    }
-                } finally {
-                    try { assetFd.close() } catch (e: Exception) { safeLogW("Error closing assetFd: ${e.message}") }
+                val modelBuffer = HalalifyInterpreterBridge.loadModelBuffer(
+                    context = context,
+                    modelAssetPath = modelAssetPath,
+                    onWarn = ::safeLogW
+                )
+                val result = HalalifyInterpreterBridge.createInterpreter(
+                    modelBuffer = modelBuffer,
+                    backendMode = backendMode,
+                    numThreads = numThreads,
+                    serializationDir = serializationDir,
+                    modelToken = modelToken,
+                    allowXnnpackFallback = allowXnnpackFallback,
+                    onInfo = ::safeLogI,
+                    onWarn = ::safeLogW
+                )
+                if (result == null) {
+                    close()
+                    return false
                 }
-
-                var createdGpuDelegate: GpuDelegate? = null
-                val interp = try {
-                    val compatList = CompatibilityList()
-                    if (compatList.isDelegateSupportedOnThisDevice) {
-                        val delegateOptions = compatList.bestOptionsForThisDevice
-                        val delegate = GpuDelegate(delegateOptions)
-                        createdGpuDelegate = delegate
-                        val gpuOptions = Interpreter.Options().apply {
-                            addDelegate(delegate)
-                        }
-                        val gpuInterpreter = Interpreter(modelBuffer, gpuOptions)
-                        this.gpuDelegate = delegate
-                        this.activeDelegateName = "GPU"
-                        safeLogI("Halalify v2 initialized with LiteRT GPU Delegate")
-                        gpuInterpreter
-                    } else {
-                        null
-                    }
-                } catch (gpuError: Throwable) {
-                    safeLogW("GPU Delegate unavailable, falling back to XNNPACK: ${gpuError.message}")
-                    try {
-                        createdGpuDelegate?.close()
-                    } catch (cleanupErr: Throwable) {
-                        safeLogW("Error closing failed GPU delegate: ${cleanupErr.message}")
-                    }
-                    this.gpuDelegate = null
-                    null
-                } ?: run {
-                    val cpuOptions = Interpreter.Options().apply {
-                        setNumThreads(numThreads)
-                        setUseNNAPI(false)
-                        setUseXNNPACK(true)
-                    }
-                    this.activeDelegateName = "XNNPACK"
-                    safeLogI("Halalify v2 initialized with XNNPACK ($numThreads threads)")
-                    Interpreter(modelBuffer, cpuOptions)
-                }
-                this.interpreter = interp
-                safeLogI("Halalify v2 model initialized successfully from $modelAssetPath")
+                this.interpreter = result.interpreter
+                this.gpuDelegate = result.gpuDelegate
+                this.activeDelegateName = result.activeDelegateName
+                safeLogI("Halalify v2 model initialized successfully from $modelAssetPath (delegate=$activeDelegateName)")
                 true
             } catch (e: Throwable) {
                 safeLogE("Failed to initialize Halalify v2 model from $modelAssetPath", e)
@@ -346,6 +331,41 @@ class HalalifyGenderDetector(
 
             return parseDetections(outputArray, sourceWidth, sourceHeight, scale, padX, padY)
         }
+    }
+
+    /**
+     * تشغيل استدلال خام مباشر لأغراض المسبار والقياس المرجعي دون فك التشفير اللاحق.
+     * يعيد زمن التنفيذ بالميكروثانية (>= 1L)، أو -1L إذا لم يكن المفسر مهيأً أو فشل الاستدلال.
+     */
+    fun runRawInferenceMicrosForProbe(
+        inputBuffer: ByteBuffer,
+        targetOutput: Array<Array<FloatArray>>
+    ): Long {
+        synchronized(inferenceLock) {
+            val interp = interpreter ?: return -1L
+            return try {
+                inputBuffer.rewind()
+                val startNs = System.nanoTime()
+                interp.run(inputBuffer, targetOutput)
+                ((System.nanoTime() - startNs) / 1_000L).coerceAtLeast(1L)
+            } catch (t: Throwable) {
+                safeLogE("Raw probe inference failed on $activeDelegateName", t)
+                -1L
+            }
+        }
+    }
+
+    /**
+     * تشغيل استدلال خام مباشر لأغراض المسبار والقياس المرجعي دون فك التشفير اللاحق.
+     * يعيد زمن التنفيذ بالمللي ثانية، أو -1L إذا لم يكن المفسر مهيأً أو فشل الاستدلال.
+     */
+    fun runRawInferenceForProbe(
+        inputBuffer: ByteBuffer,
+        targetOutput: Array<Array<FloatArray>>
+    ): Long {
+        val micros = runRawInferenceMicrosForProbe(inputBuffer, targetOutput)
+        if (micros < 0L) return -1L
+        return ((micros + 500L) / 1_000L).coerceAtLeast(1L)
     }
 
     /**

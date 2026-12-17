@@ -222,7 +222,10 @@ internal object TelemetryEnvironmentMapper {
         val recentExitReasons = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             try {
                 val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                val exits = am?.getHistoricalProcessExitReasons(context.packageName, 0, 5).orEmpty()
+                val exits = am?.getHistoricalProcessExitReasons(context.packageName, 0, 10)
+                    .orEmpty()
+                    .filter { it != null && it.processName == context.packageName }
+                    .take(5)
                 var fatalTracesRead = 0
                 exits.mapNotNull { info ->
                     if (info == null) return@mapNotNull null

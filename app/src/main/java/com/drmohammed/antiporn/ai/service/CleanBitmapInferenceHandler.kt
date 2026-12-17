@@ -35,7 +35,11 @@ internal class CleanBitmapInferenceHandler(
     private val roiPreFilter: VisualRoiPreFilter = VisualRoiPreFilter(),
     private val sceneCommitLock: Any = Any(),
     private val physicalScreenSizeProvider: () -> Pair<Int, Int> = { InferenceBitmapPool.getPhysicalScreenSize(context) },
-    private val nowElapsedMsProvider: () -> Long = { SystemClock.elapsedRealtime() }
+    private val nowElapsedMsProvider: () -> Long = { SystemClock.elapsedRealtime() },
+    private val onInferenceAttemptStarted: (String) -> Unit = {},
+    private val onInferenceAttemptFinished: () -> Unit = {},
+    private val onInferenceAttemptSucceeded: () -> Unit = {},
+    private val onInferenceAttemptError: (String, Throwable) -> Unit = { _, _ -> }
 ) {
     @Volatile
     private var pendingTextSkipVerification: Boolean = false
@@ -182,13 +186,24 @@ internal class CleanBitmapInferenceHandler(
                 roiPreFilter.extractRois(cleanBitmap, maxCrops = limit)
             },
             detectCrop = { crop ->
-                detector.detectRegion(
-                    inputBitmap = cleanBitmap,
-                    cropLeft = crop.left,
-                    cropTop = crop.top,
-                    cropRight = crop.right,
-                    cropBottom = crop.bottom
-                )
+                val delegateName = detector.activeDelegateName
+                onInferenceAttemptStarted(delegateName)
+                try {
+                    val result = detector.detectRegion(
+                        inputBitmap = cleanBitmap,
+                        cropLeft = crop.left,
+                        cropTop = crop.top,
+                        cropRight = crop.right,
+                        cropBottom = crop.bottom
+                    )
+                    onInferenceAttemptSucceeded()
+                    result
+                } catch (t: Throwable) {
+                    onInferenceAttemptError(delegateName, t)
+                    throw t
+                } finally {
+                    onInferenceAttemptFinished()
+                }
             }
         )
     }

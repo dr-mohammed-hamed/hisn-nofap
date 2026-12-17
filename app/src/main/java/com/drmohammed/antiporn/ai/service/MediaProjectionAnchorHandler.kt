@@ -32,13 +32,37 @@ internal class MediaProjectionAnchorHandler(
     private val getKltTracker: () -> KltOpticalFlowTracker?,
     private val notifyDetectionUpdated: (List<HalalifyDetection>) -> Unit,
     private val onMetricsUpdated: (VisionAiMetricsSnapshot) -> Unit,
-    private val renderOverlayAfterAnchor: (Long) -> Unit
+    private val renderOverlayAfterAnchor: (Long) -> Unit,
+    private val onInferenceAttemptStarted: (String) -> Unit = {},
+    private val onInferenceAttemptFinished: () -> Unit = {},
+    private val onInferenceAttemptSucceeded: () -> Unit = {},
+    private val onInferenceAttemptError: (String, Throwable) -> Unit = { _, _ -> }
 ) {
     companion object {
         private const val TAG = "MediaProjectionAnchor"
     }
 
     private var tileStepIndex: Int = 0
+
+    private inline fun runTimedDetectorAttempt(
+        detector: HalalifyGenderDetector,
+        block: () -> List<HalalifyDetection>
+    ): Pair<List<HalalifyDetection>, Long> {
+        val delegateName = detector.activeDelegateName
+        onInferenceAttemptStarted(delegateName)
+        return try {
+            val startHalalify = SystemClock.elapsedRealtime()
+            val detections = block()
+            val latency = (SystemClock.elapsedRealtime() - startHalalify).coerceAtLeast(0L)
+            onInferenceAttemptSucceeded()
+            detections to latency
+        } catch (t: Throwable) {
+            onInferenceAttemptError(delegateName, t)
+            throw t
+        } finally {
+            onInferenceAttemptFinished()
+        }
+    }
 
     fun reset() {
         tileStepIndex = 0
@@ -81,9 +105,9 @@ internal class MediaProjectionAnchorHandler(
                     Timber.tag(TAG).w("Halalify detector not ready, skipping full frame inference")
                     return@post
                 }
-                val startHalalify = SystemClock.elapsedRealtime()
-                val detections = detector.detect(fullBitmapInstance)
-                val halalifyLatency = (SystemClock.elapsedRealtime() - startHalalify).coerceAtLeast(0L)
+                val (detections, halalifyLatency) = runTimedDetectorAttempt(detector) {
+                    detector.detect(fullBitmapInstance)
+                }
                 val femaleDetections = detections.filter { it.isFemale }
 
                 val (curScrollX, curScrollY) = getScrollDelta()
@@ -189,9 +213,9 @@ internal class MediaProjectionAnchorHandler(
                     Timber.tag(TAG).w("Halalify detector not ready, skipping tile inference")
                     return@post
                 }
-                val startHalalify = SystemClock.elapsedRealtime()
-                val detections = detector.detect(tileBitmapInstance)
-                val halalifyLatency = (SystemClock.elapsedRealtime() - startHalalify).coerceAtLeast(0L)
+                val (detections, halalifyLatency) = runTimedDetectorAttempt(detector) {
+                    detector.detect(tileBitmapInstance)
+                }
                 val femaleDetections = detections.filter { it.isFemale }
 
                 val (curScrollX, curScrollY) = getScrollDelta()

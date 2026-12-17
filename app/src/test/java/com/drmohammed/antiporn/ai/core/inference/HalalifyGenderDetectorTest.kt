@@ -338,6 +338,14 @@ class HalalifyGenderDetectorTest {
     }
 
     @Test
+    fun testRunRawInferenceForProbe_whenUninitialized_returnsNegativeOne() {
+        val inputBuffer = AiOutputSanityValidator.createDeterministicTestInputBuffer()
+        val output = Array(1) { Array(HalalifyGenderDetector.OUTPUT_CHANNELS) { FloatArray(HalalifyGenderDetector.NUM_CANDIDATES) } }
+        assertEquals(-1L, detector.runRawInferenceForProbe(inputBuffer, output))
+        assertEquals(-1L, detector.runRawInferenceMicrosForProbe(inputBuffer, output))
+    }
+
+    @Test
     fun testClampCropBounds_clampsValidAndRejectsDegenerateRegions() {
         val valid = HalalifyGenderDetector.clampCropBounds(-20, 50, 500, 300, 416, 924)
         assertTrue(valid != null)

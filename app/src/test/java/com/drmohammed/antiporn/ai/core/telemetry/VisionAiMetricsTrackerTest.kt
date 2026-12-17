@@ -11,7 +11,7 @@ class VisionAiMetricsTrackerTest {
     fun testSnapshot_rollingAveragesAndEffectiveFps() {
         val tracker = VisionAiMetricsTracker()
         tracker.setMode("STANDALONE_A11Y")
-        tracker.setDelegateName("GPU")
+        tracker.setDelegateName("GPU_FP16")
         tracker.setAdaptiveIntervalMs(450L)
 
         for (i in 0 until 5) {
@@ -23,7 +23,7 @@ class VisionAiMetricsTrackerTest {
 
         val snap = tracker.snapshot()
         assertEquals("STANDALONE_A11Y", snap.mode)
-        assertEquals("GPU", snap.delegateName)
+        assertEquals("GPU_FP16", snap.delegateName)
         assertEquals(450L, snap.currentAdaptiveIntervalMs)
         assertEquals(40L, snap.avgCaptureMs)
         assertEquals(100L, snap.avgInferenceMs)
@@ -47,7 +47,7 @@ class VisionAiMetricsTrackerTest {
     fun testReset_clearsCountersAndRollingBuffers() {
         val tracker = VisionAiMetricsTracker()
         tracker.setMode("STANDALONE_A11Y")
-        tracker.setDelegateName("GPU")
+        tracker.setDelegateName("GPU_FP16")
         tracker.setAdaptiveIntervalMs(500L)
         tracker.setInitError("Some error")
         tracker.recordCaptureDuration(50L)
@@ -58,6 +58,7 @@ class VisionAiMetricsTrackerTest {
         tracker.recordPreFilterDurationMicros(1000L)
         tracker.recordSkippedStaticFrame()
         tracker.recordSkippedTextOnlyFrame()
+        tracker.setAcceleratorDiagnostics("GPU_FP16_VERIFIED", "GPU_VERIFIED_FP16", 24L, 78L)
 
         tracker.reset()
         val snap = tracker.snapshot()
@@ -75,6 +76,34 @@ class VisionAiMetricsTrackerTest {
         assertEquals(0L, snap.avgPreFilterMicros)
         assertEquals(0L, snap.skippedStaticFrames)
         assertEquals(0L, snap.skippedTextOnlyFrames)
+        assertEquals("UNKNOWN", snap.probeStatus)
+        assertEquals("NONE", snap.probeReason)
+        assertEquals(0L, snap.benchmarkGpuMs)
+        assertEquals(0L, snap.benchmarkXnnpackMs)
+    }
+
+    @Test
+    fun testSetAcceleratorDiagnostics_updatesSnapshotAndResetRestoresDefaults() {
+        val tracker = VisionAiMetricsTracker()
+        tracker.setAcceleratorDiagnostics(
+            probeStatus = "GPU_FP16_VERIFIED",
+            probeReason = "GPU_VERIFIED_FP16",
+            gpuMedianMs = 19L,
+            xnnpackMedianMs = 64L
+        )
+
+        val snap = tracker.snapshot()
+        assertEquals("GPU_FP16_VERIFIED", snap.probeStatus)
+        assertEquals("GPU_VERIFIED_FP16", snap.probeReason)
+        assertEquals(19L, snap.benchmarkGpuMs)
+        assertEquals(64L, snap.benchmarkXnnpackMs)
+
+        tracker.reset()
+        val resetSnap = tracker.snapshot()
+        assertEquals("UNKNOWN", resetSnap.probeStatus)
+        assertEquals("NONE", resetSnap.probeReason)
+        assertEquals(0L, resetSnap.benchmarkGpuMs)
+        assertEquals(0L, resetSnap.benchmarkXnnpackMs)
     }
 
     @Test

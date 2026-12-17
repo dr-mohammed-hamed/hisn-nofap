@@ -21,7 +21,11 @@ data class VisionAiMetricsSnapshot(
     val initError: String = "",
     val avgPreFilterMicros: Long = 0L,
     val skippedStaticFrames: Long = 0L,
-    val skippedTextOnlyFrames: Long = 0L
+    val skippedTextOnlyFrames: Long = 0L,
+    val probeStatus: String = "UNKNOWN",
+    val probeReason: String = "NONE",
+    val benchmarkGpuMs: Long = 0L,
+    val benchmarkXnnpackMs: Long = 0L
 )
 
 /**
@@ -72,6 +76,18 @@ class VisionAiMetricsTracker(
     @Volatile
     private var currentInitError: String = ""
 
+    @Volatile
+    private var currentProbeStatus: String = "UNKNOWN"
+
+    @Volatile
+    private var currentProbeReason: String = "NONE"
+
+    @Volatile
+    private var currentBenchmarkGpuMs: Long = 0L
+
+    @Volatile
+    private var currentBenchmarkXnnpackMs: Long = 0L
+
     fun setMode(mode: String) {
         currentMode = mode
     }
@@ -86,6 +102,23 @@ class VisionAiMetricsTracker(
 
     fun setInitError(error: String) {
         currentInitError = error
+    }
+
+    /**
+     * Atomically updates accelerator probe status, reason, and median benchmark latencies.
+     */
+    fun setAcceleratorDiagnostics(
+        probeStatus: String,
+        probeReason: String,
+        gpuMedianMs: Long,
+        xnnpackMedianMs: Long
+    ) {
+        synchronized(lock) {
+            currentProbeStatus = probeStatus
+            currentProbeReason = probeReason
+            currentBenchmarkGpuMs = gpuMedianMs
+            currentBenchmarkXnnpackMs = xnnpackMedianMs
+        }
     }
 
     fun recordCaptureDuration(durationMs: Long) {
@@ -172,6 +205,10 @@ class VisionAiMetricsTracker(
             currentDelegate = "UNKNOWN"
             currentAdaptiveIntervalMs = 0L
             currentInitError = ""
+            currentProbeStatus = "UNKNOWN"
+            currentProbeReason = "NONE"
+            currentBenchmarkGpuMs = 0L
+            currentBenchmarkXnnpackMs = 0L
         }
     }
 
@@ -206,7 +243,11 @@ class VisionAiMetricsTracker(
                 initError = currentInitError,
                 avgPreFilterMicros = avgPreFilter,
                 skippedStaticFrames = skippedStaticCounter.get(),
-                skippedTextOnlyFrames = skippedTextOnlyCounter.get()
+                skippedTextOnlyFrames = skippedTextOnlyCounter.get(),
+                probeStatus = currentProbeStatus,
+                probeReason = currentProbeReason,
+                benchmarkGpuMs = currentBenchmarkGpuMs,
+                benchmarkXnnpackMs = currentBenchmarkXnnpackMs
             )
         }
     }

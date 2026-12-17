@@ -178,8 +178,10 @@ internal object VpnProcessResilienceGuard {
     private fun readRecentExitRecords(context: Context, am: ActivityManager?): List<ExitRecord> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || am == null) return emptyList()
         return try {
-            am.getHistoricalProcessExitReasons(context.packageName, 0, 5)
+            am.getHistoricalProcessExitReasons(context.packageName, 0, 10)
                 .orEmpty()
+                .filter { it != null && it.processName == context.packageName }
+                .take(5)
                 .mapNotNull { info ->
                     if (info == null) return@mapNotNull null
                     ExitRecord(

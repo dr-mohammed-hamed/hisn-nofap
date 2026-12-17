@@ -146,42 +146,48 @@ class ContextualGatingWatcher(
         Timber.tag(TAG).d("Contextual gating watcher stopped")
     }
 
-    @Synchronized
     private fun evaluatePackageDirectly(pkg: String) {
-        lastQueryFailed = false
-        lastQueryTimeMs = System.currentTimeMillis()
+        var stateChangeToNotify: Pair<Boolean, String>? = null
+        synchronized(this) {
+            lastQueryFailed = false
+            lastQueryTimeMs = System.currentTimeMillis()
 
-        // فحص النوافذ المتعددة والنافذة داخل نافذة (Split-screen & PiP Aware)
-        val a11y = com.drmohammed.antiporn.accessibility.HisnAccessibilityService.instance
-        var hasVisibleTargetWindow = false
-        if (a11y != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            try {
-                hasVisibleTargetWindow = a11y.windows.any { win ->
-                    if (win.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) return@any false
-                    val root = win.root
-                    val winPkg = root?.packageName?.toString()
-                    try { root?.recycle() } catch (_: Exception) {}
-                    winPkg != null && isTargetPackage(winPkg)
+            // فحص النوافذ المتعددة والنافذة داخل نافذة (Split-screen & PiP Aware)
+            val a11y = com.drmohammed.antiporn.accessibility.HisnAccessibilityService.instance
+            var hasVisibleTargetWindow = false
+            if (a11y != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                try {
+                    hasVisibleTargetWindow = a11y.windows.any { win ->
+                        if (win.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) return@any false
+                        val root = win.root
+                        val winPkg = root?.packageName?.toString()
+                        try { root?.recycle() } catch (_: Exception) {}
+                        winPkg != null && isTargetPackage(winPkg)
+                    }
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed inspecting accessibility windows for multi-window gating")
                 }
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Failed inspecting accessibility windows for multi-window gating")
+            }
+
+            if (pkg != currentForegroundPackage || (hasVisibleTargetWindow && !isTargetAppForeground)) {
+                currentForegroundPackage = pkg
+                val isTarget = hasVisibleTargetWindow || try {
+                    isTargetPackage(pkg)
+                } catch (e: Exception) {
+                    Timber.tag(TAG).e(e, "Policy check failed, fail-closed")
+                    true
+                }
+
+                if (isTarget != isTargetAppForeground) {
+                    isTargetAppForeground = isTarget
+                    Timber.tag(TAG).d("Foreground changed (0ms A11y) -> Target: $isTarget (pkg: $pkg, multiWindowTarget=$hasVisibleTargetWindow)")
+                    stateChangeToNotify = isTarget to pkg
+                }
             }
         }
-
-        if (pkg != currentForegroundPackage || (hasVisibleTargetWindow && !isTargetAppForeground)) {
-            currentForegroundPackage = pkg
-            val isTarget = hasVisibleTargetWindow || try {
-                isTargetPackage(pkg)
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Policy check failed, fail-closed")
-                true
-            }
-
-            if (isTarget != isTargetAppForeground) {
-                isTargetAppForeground = isTarget
-                Timber.tag(TAG).d("Foreground changed (0ms A11y) -> Target: $isTarget (pkg: $pkg, multiWindowTarget=$hasVisibleTargetWindow)")
-                onStateChanged?.invoke(isTarget, pkg)
-            }
+        // Invoke callback outside this monitor to eliminate AB-BA deadlock with AiInferenceCoordinator.stop().
+        stateChangeToNotify?.let { (isTarget, notifiedPkg) ->
+            onStateChanged?.invoke(isTarget, notifiedPkg)
         }
     }
 

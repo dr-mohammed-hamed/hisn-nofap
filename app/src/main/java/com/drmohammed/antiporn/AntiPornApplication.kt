@@ -1,8 +1,13 @@
 package com.drmohammed.antiporn
 
+import android.app.ActivityManager
 import android.app.Application
+import android.content.Context
 import android.os.Build
+import android.os.Process
 import android.os.StrictMode
+import android.util.Log
+import java.io.File
 import androidx.work.Configuration
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
@@ -52,6 +57,12 @@ class AntiPornApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        if (isIsolatedAiProbeProcess()) {
+            if (BuildConfig.DEBUG) {
+                Timber.plant(Timber.DebugTree())
+            }
+            return
+        }
 
         if (BuildConfig.DEBUG) {
             Timber.plant(Timber.DebugTree())
@@ -120,6 +131,48 @@ class AntiPornApplication : Application(), Configuration.Provider {
         performanceMonitor?.onTrimMemory(level)
     }
 
+    /**
+     * Returns true when running inside the isolated `:ai_probe` process so heavy app-wide
+     * singletons (Koin, Room, WorkManager, CrashHandler, StrictMode) are skipped cleanly.
+     */
+    internal fun isIsolatedAiProbeProcess(): Boolean =
+        isIsolatedAiProbeProcessName(resolveCurrentProcessName())
+
+    private fun resolveCurrentProcessName(): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                val api28Name = getProcessName()
+                if (!api28Name.isNullOrBlank()) return api28Name
+            } catch (t: Throwable) {
+                safeLogProcessWarn("getProcessName() failed", t)
+            }
+        }
+        try {
+            val cmdline = File("/proc/self/cmdline").readText(Charsets.UTF_8)
+                .substringBefore('\u0000')
+                .trim()
+            if (cmdline.isNotEmpty()) return cmdline
+        } catch (t: Throwable) {
+            safeLogProcessWarn("Reading /proc/self/cmdline failed", t)
+        }
+        return try {
+            val pid = Process.myPid()
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            am?.runningAppProcesses?.filterNotNull()?.firstOrNull { it.pid == pid }?.processName
+        } catch (t: Throwable) {
+            safeLogProcessWarn("ActivityManager.runningAppProcesses lookup failed", t)
+            null
+        }
+    }
+
+    private fun safeLogProcessWarn(msg: String, tr: Throwable) {
+        try {
+            Log.w(TAG, msg, tr)
+        } catch (_: RuntimeException) {
+        } catch (_: LinkageError) {
+        }
+    }
+
     private fun installDebugStrictMode() {
         val strictModeExecutor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "AntiPorn-StrictMode").apply {
@@ -170,5 +223,15 @@ class AntiPornApplication : Application(), Configuration.Provider {
             current = current.cause
         }
         return hasAnyFrame
+    }
+
+    internal companion object {
+        private const val TAG = "AntiPornApplication"
+        private const val AI_PROBE_PROCESS_SUFFIX = ":ai_probe"
+
+        internal fun isIsolatedAiProbeProcessName(processName: String?): Boolean {
+            if (processName.isNullOrBlank()) return false
+            return processName.endsWith(AI_PROBE_PROCESS_SUFFIX)
+        }
     }
 }

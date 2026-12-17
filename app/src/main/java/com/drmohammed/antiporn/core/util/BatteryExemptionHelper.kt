@@ -193,8 +193,12 @@ object BatteryExemptionHelper {
         if (currentSdkInt() < Build.VERSION_CODES.R) return false
         return try {
             val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            val reasons = am?.getHistoricalProcessExitReasons(context.packageName, 0, 5) ?: return false
-            reasons.any { it?.description?.contains("o-stop", ignoreCase = true) == true }
+            val reasons = am?.getHistoricalProcessExitReasons(context.packageName, 0, 10) ?: return false
+            reasons.any {
+                it != null &&
+                    it.processName == context.packageName &&
+                    it.description?.contains("o-stop", ignoreCase = true) == true
+            }
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed querying ActivityManager.getHistoricalProcessExitReasons")
             false

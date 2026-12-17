@@ -1,0 +1,137 @@
+package com.drmohammed.antiporn.ai.service
+
+import android.content.Context
+import android.graphics.RectF
+import android.os.SystemClock
+import com.drmohammed.antiporn.ai.core.inference.HalalifyGenderDetector
+import com.drmohammed.antiporn.ai.core.tracking.KltOpticalFlowTracker
+import com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager
+import timber.log.Timber
+import kotlin.math.abs
+
+/**
+ * Isolates overlay bounding-box diffing, pixel-space redraw gating, and post-anchor overlay rendering
+ * from [AiInferenceCoordinator] to keep the coordinator modular per Constitution III.4.
+ */
+internal class OverlayBoxRenderDelegate(
+    private val appContext: Context,
+    private val isKltEnabled: Boolean
+) {
+    private val drawnBoxesLock = Any()
+    private val lastDrawnPixelBoxes = ArrayList<RectF>(32)
+    private var lastHalalifyIdleLogMs: Long = 0L
+
+    fun clearDrawnBoxes() {
+        synchronized(drawnBoxesLock) {
+            lastDrawnPixelBoxes.clear()
+        }
+    }
+
+    fun renderTrackedBoxesIfChanged(
+        paddedBoxes: List<RectF>,
+        blurOverlayManager: ScreenBlurOverlayManager
+    ) {
+        val (screenWidth, screenHeight) = InferenceBitmapPool.getPhysicalScreenSize(appContext)
+        val overlayNeedsRedraw = !blurOverlayManager.hasActiveRegions ||
+            hasBoxesChangedSignificantly(paddedBoxes, screenWidth, screenHeight)
+        if (overlayNeedsRedraw) {
+            blurOverlayManager.updateRegionsMapped(
+                rawRegions = paddedBoxes,
+                targetWidth = screenWidth,
+                targetHeight = screenHeight,
+                sourceWidth = 1,
+                sourceHeight = 1
+            )
+        }
+    }
+
+    fun renderOverlayAfterAnchor(
+        halalifyLatency: Long,
+        kltTracker: KltOpticalFlowTracker?,
+        blurOverlayManager: ScreenBlurOverlayManager,
+        detector: HalalifyGenderDetector?
+    ) {
+        if (kltTracker == null) return
+        if (kltTracker.hasActiveTracks()) {
+            val paddedBoxes = kltTracker.getPaddedBoxes()
+            val (screenWidth, screenHeight) = InferenceBitmapPool.getPhysicalScreenSize(appContext)
+            val overlayNeedsRedraw = !blurOverlayManager.hasActiveRegions ||
+                hasBoxesChangedSignificantly(paddedBoxes, screenWidth, screenHeight)
+            if (overlayNeedsRedraw) {
+                blurOverlayManager.updateRegionsMapped(
+                    rawRegions = paddedBoxes,
+                    targetWidth = screenWidth,
+                    targetHeight = screenHeight,
+                    sourceWidth = 1,
+                    sourceHeight = 1
+                )
+            } else if (!isKltEnabled) {
+                blurOverlayManager.refreshPersistenceTimer()
+            }
+        } else {
+            clearDrawnBoxes()
+            blurOverlayManager.updateRegions(emptyList())
+            val nowMs = SystemClock.elapsedRealtime()
+            if (nowMs - lastHalalifyIdleLogMs >= 2000L) {
+                lastHalalifyIdleLogMs = nowMs
+                val rawConfPercent = ((detector?.lastMaxRawFemaleConfidence ?: 0f) * 100).toInt()
+                Timber.tag(TAG).i("[Halalify Shield] Idle | Max Raw Conf: %d%% | Latency: %dms", rawConfPercent, halalifyLatency)
+            }
+        }
+    }
+
+    private fun hasBoxesChangedSignificantly(
+        newBoxes: List<RectF>,
+        screenWidth: Int,
+        screenHeight: Int
+    ): Boolean {
+        synchronized(drawnBoxesLock) {
+            if (newBoxes.size != lastDrawnPixelBoxes.size) {
+                updateLastDrawnPixelBoxesLocked(newBoxes, screenWidth, screenHeight)
+                return true
+            }
+            val sw = screenWidth.toFloat()
+            val sh = screenHeight.toFloat()
+            for (i in newBoxes.indices) {
+                val nb = newBoxes[i]
+                val ob = lastDrawnPixelBoxes[i]
+                if (abs(nb.left * sw - ob.left) >= 1.0f ||
+                    abs(nb.top * sh - ob.top) >= 1.0f ||
+                    abs(nb.right * sw - ob.right) >= 1.0f ||
+                    abs(nb.bottom * sh - ob.bottom) >= 1.0f
+                ) {
+                    updateLastDrawnPixelBoxesLocked(newBoxes, screenWidth, screenHeight)
+                    return true
+                }
+            }
+            return false
+        }
+    }
+
+    private fun updateLastDrawnPixelBoxesLocked(
+        boxes: List<RectF>,
+        screenWidth: Int,
+        screenHeight: Int
+    ) {
+        val sw = screenWidth.toFloat()
+        val sh = screenHeight.toFloat()
+        while (lastDrawnPixelBoxes.size < boxes.size) {
+            lastDrawnPixelBoxes.add(RectF())
+        }
+        while (lastDrawnPixelBoxes.size > boxes.size) {
+            lastDrawnPixelBoxes.removeAt(lastDrawnPixelBoxes.size - 1)
+        }
+        for (i in boxes.indices) {
+            val src = boxes[i]
+            val dst = lastDrawnPixelBoxes[i]
+            dst.left = src.left * sw
+            dst.top = src.top * sh
+            dst.right = src.right * sw
+            dst.bottom = src.bottom * sh
+        }
+    }
+
+    private companion object {
+        private const val TAG = "AiInferenceCoord"
+    }
+}

@@ -763,7 +763,7 @@ class TelemetryAndGatewayTest {
     fun testAiTelemetryReporter_formatVisionAiSnapshotSection_rendersSanitizedTable() {
         val snapshot = com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot(
             mode = "STANDALONE_A11Y",
-            delegateName = "GPU",
+            delegateName = "GPU_FP16",
             avgCaptureMs = 35L,
             avgInferenceMs = 78L,
             effectiveFps = 2.45f,
@@ -774,12 +774,22 @@ class TelemetryAndGatewayTest {
             initError = "Bad|Pipe`Tick\nLine",
             avgPreFilterMicros = 1250L,
             skippedStaticFrames = 9L,
-            skippedTextOnlyFrames = 4L
+            skippedTextOnlyFrames = 4L,
+            probeStatus = "GPU_FP16_VERIFIED",
+            probeReason = "GPU_VERIFIED_FP16",
+            benchmarkGpuMs = 22L,
+            benchmarkXnnpackMs = 78L
         )
         val section = AiTelemetryReporter.formatVisionAiSnapshotSection(snapshot)
         assertTrue(section.contains("## 11.5 Vision AI Engine Snapshot"))
         assertTrue(section.contains("`STANDALONE_A11Y`"))
-        assertTrue(section.contains("`GPU`"))
+        assertTrue(section.contains("`GPU_FP16`"))
+        assertTrue(section.contains("**Accelerator Probe**"))
+        assertTrue(section.contains("`GPU_FP16_VERIFIED` (`GPU_VERIFIED_FP16`)"))
+        assertTrue(section.contains("GPU: 22 ms / XNNPACK: 78 ms"))
+        // Verify VisionAiSnapshotMapper itself contains no unescaped Markdown pipe inside benchmarkText
+        val rawSection = VisionAiSnapshotMapper.formatMarkdownSection(snapshot) { it }
+        assertTrue(rawSection.contains("`GPU: 22 ms / XNNPACK: 78 ms`"))
         assertTrue(section.contains("`35 ms` / `78 ms`"))
         assertTrue(section.contains("`2.45 fps` (`42` frames)"))
         assertTrue(section.contains("`380 ms`"))

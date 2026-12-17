@@ -264,6 +264,9 @@ object AiTelemetryReporter {
         val (perfEvents, perfReadError) = queryEventsSafely("perf") {
             diagDao.getDiagnosticEventsBlocking(25, BlackBoxRecorder.TAG_PERF).map { it.toDto() }
         }
+        val (visionAiEvents, visionAiReadError) = queryEventsSafely("vision_ai") {
+            diagDao.getDiagnosticEventsBlocking(20, BlackBoxRecorder.TAG_VISION_AI).map { it.toDto() }
+        }
 
         val totalEventsCount = try {
             diagDao.getEventsCountBlocking()
@@ -659,11 +662,19 @@ object AiTelemetryReporter {
             events = otaEvents.take(25)
         )
 
-        val visionSnapshot = com.drmohammed.antiporn.ai.service.AiInferenceCoordinator.activeInstance
+        val rawVisionSnapshot = com.drmohammed.antiporn.ai.service.AiInferenceCoordinator.activeInstance
             ?.getMetricsSnapshot()
             ?: com.drmohammed.antiporn.accessibility.HisnAccessibilityService.standaloneMetricsSnapshot
+        val visionSnapshot = hydrateVisionSnapshotWithPersistedPolicy(appContext, rawVisionSnapshot)
         sb.appendLine("---")
         sb.append(formatVisionAiSnapshotSection(visionSnapshot))
+        appendEventSection(
+            sb = sb,
+            title = "### Vision AI & Accelerator Probe Events (أحداث محرك غض البصر ومسبار الـ GPU)",
+            emptyMessage = "[INFO] *No Vision AI or GPU accelerator probe events recorded yet.*",
+            readError = visionAiReadError,
+            events = visionAiEvents.take(20)
+        )
 
         appendEventSection(
             sb = sb,
@@ -696,6 +707,22 @@ Please analyze the telemetry and black-box log above and provide an actionable d
     internal fun formatVisionAiSnapshotSection(
         snapshot: com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
     ): String = VisionAiSnapshotMapper.formatMarkdownSection(snapshot, ::sanitizeMarkdownCell)
+
+    private fun hydrateVisionSnapshotWithPersistedPolicy(
+        appContext: Context,
+        snapshot: com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
+    ): com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot {
+        if (snapshot.probeStatus != "UNKNOWN") return snapshot
+        return runCatching {
+            val persisted = com.drmohammed.antiporn.ai.core.inference.AiAcceleratorPolicyStore.readDecision(appContext)
+            snapshot.copy(
+                probeStatus = persisted.status.name,
+                probeReason = persisted.reason.name,
+                benchmarkGpuMs = persisted.gpuMedianMs,
+                benchmarkXnnpackMs = persisted.xnnpackMedianMs
+            )
+        }.getOrDefault(snapshot)
+    }
 
     private inline fun queryEventsSafely(
         categoryName: String,

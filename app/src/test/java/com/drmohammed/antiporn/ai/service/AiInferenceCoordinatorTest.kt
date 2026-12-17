@@ -2,6 +2,9 @@ package com.drmohammed.antiporn.ai.service
 
 import android.graphics.Rect
 import android.graphics.RectF
+import com.drmohammed.antiporn.ai.core.inference.AiAcceleratorDecision
+import com.drmohammed.antiporn.ai.core.inference.AiProbeReason
+import com.drmohammed.antiporn.ai.core.inference.AiProbeStatus
 import com.drmohammed.antiporn.ai.core.tracking.KltOpticalFlowTracker
 import com.drmohammed.antiporn.ai.core.tracking.TrackedModestyBox
 import com.drmohammed.antiporn.ai.overlay.OverlayScheduler
@@ -347,5 +350,208 @@ class AiInferenceCoordinatorTest {
         assertEquals(650L, AiInferenceCoordinator.computeEffectiveCaptureDelayMs(380L, consecutiveStaticSkips = 3))
         assertEquals(900L, AiInferenceCoordinator.computeEffectiveCaptureDelayMs(380L, consecutiveStaticSkips = 6))
         assertEquals(1100L, AiInferenceCoordinator.computeEffectiveCaptureDelayMs(1100L, consecutiveStaticSkips = 10))
+    }
+
+    @Test
+    fun testShouldExecuteIdleHotSwap_enforcesRunningIdlePendingAndCpuOnly() {
+        assertTrue(
+            AiInferenceCoordinator.shouldExecuteIdleHotSwap(
+                isRunning = true,
+                isTargetForeground = false,
+                hasPendingDecision = true,
+                currentDelegateName = "XNNPACK"
+            )
+        )
+        assertFalse(
+            AiInferenceCoordinator.shouldExecuteIdleHotSwap(
+                isRunning = false,
+                isTargetForeground = false,
+                hasPendingDecision = true,
+                currentDelegateName = "XNNPACK"
+            )
+        )
+        assertFalse(
+            AiInferenceCoordinator.shouldExecuteIdleHotSwap(
+                isRunning = true,
+                isTargetForeground = true,
+                hasPendingDecision = true,
+                currentDelegateName = "XNNPACK"
+            )
+        )
+        assertFalse(
+            AiInferenceCoordinator.shouldExecuteIdleHotSwap(
+                isRunning = true,
+                isTargetForeground = false,
+                hasPendingDecision = false,
+                currentDelegateName = "XNNPACK"
+            )
+        )
+        assertFalse(
+            AiInferenceCoordinator.shouldExecuteIdleHotSwap(
+                isRunning = true,
+                isTargetForeground = false,
+                hasPendingDecision = true,
+                currentDelegateName = "GPU_FP16"
+            )
+        )
+    }
+
+    @Test
+    fun testIsGpuRuntimeHangDetected_respectsZeroStartAndThreshold() {
+        assertFalse(
+            AiInferenceCoordinator.isGpuRuntimeHangDetected(
+                startedAtMs = 0L,
+                nowMs = 20_000L
+            )
+        )
+        assertFalse(
+            AiInferenceCoordinator.isGpuRuntimeHangDetected(
+                startedAtMs = 1_000L,
+                nowMs = 6_999L
+            )
+        )
+        assertTrue(
+            AiInferenceCoordinator.isGpuRuntimeHangDetected(
+                startedAtMs = 1_000L,
+                nowMs = 7_000L
+            )
+        )
+        assertTrue(
+            AiInferenceCoordinator.isGpuRuntimeHangDetected(
+                startedAtMs = 1_000L,
+                nowMs = 10_000L
+            )
+        )
+    }
+
+    @Test
+    fun testStop_cancelsWatchdogClearsPendingHotSwapAndIgnoresLateProbeCallback() {
+        val scheduledWatchdogs = mutableListOf<Pair<Runnable, Long>>()
+        var cancelledCount = 0
+        val coordinator = AiInferenceCoordinator(context = stubContext).apply {
+            watchdogPostDelayed = { runnable, delayMs ->
+                scheduledWatchdogs.add(runnable to delayMs)
+            }
+            watchdogRemoveCallbacks = { runnable ->
+                if (scheduledWatchdogs.removeAll { it.first === runnable }) {
+                    cancelledCount++
+                }
+            }
+        }
+
+        coordinator.start()
+        assertEquals(1, scheduledWatchdogs.size)
+        assertEquals(AiInferenceCoordinator.GPU_RUNTIME_WATCHDOG_POLL_MS, scheduledWatchdogs[0].second)
+
+        coordinator.pendingGpuHotSwapDecision = AiAcceleratorDecision(
+            status = AiProbeStatus.GPU_FP16_VERIFIED,
+            reason = AiProbeReason.GPU_VERIFIED_FP16,
+            deviceModelKey = "test_key",
+            gpuMedianMs = 18L,
+            xnnpackMedianMs = 60L
+        )
+
+        coordinator.stop()
+
+        assertTrue("Watchdog runnable must be cancelled on stop()", scheduledWatchdogs.isEmpty())
+        assertTrue("Watchdog removal must be invoked on stop()", cancelledCount >= 1)
+        assertEquals(null, coordinator.pendingGpuHotSwapDecision)
+
+        // Late probe completion after stop() must be ignored
+        coordinator.onProbeCompleted(
+            AiAcceleratorDecision(
+                status = AiProbeStatus.GPU_FP16_VERIFIED,
+                reason = AiProbeReason.GPU_VERIFIED_FP16,
+                deviceModelKey = "late_key",
+                gpuMedianMs = 15L,
+                xnnpackMedianMs = 55L
+            )
+        )
+        assertEquals(null, coordinator.pendingGpuHotSwapDecision)
+        assertEquals("UNKNOWN", coordinator.getMetricsSnapshot().probeStatus)
+
+        // Duplicate stop() call must be strictly idempotent (no additional removals or races)
+        val cancelCountAfterFirstStop = cancelledCount
+        coordinator.stop()
+        assertEquals(cancelCountAfterFirstStop, cancelledCount)
+    }
+
+    @Test
+    fun testGpuRuntimeHangWatcher_revalidatesStartTimestampAndFiresOnce() {
+        var nowUptime = 1_000L
+        val hangElapsedReports = mutableListOf<Long>()
+        val watcher = GpuRuntimeHangWatcher(
+            isActive = { true },
+            postDelayed = { _, _ -> },
+            removeCallbacks = {},
+            uptimeMsProvider = { nowUptime },
+            hangThresholdMs = 6_000L,
+            onHangDetected = { hangElapsedReports.add(it) }
+        )
+
+        watcher.onInferenceAttemptStarted("XNNPACK")
+        nowUptime = 20_000L
+        watcher.checkOnce()
+        assertTrue("CPU inference must never trip GPU hang watcher", hangElapsedReports.isEmpty())
+
+        watcher.onInferenceAttemptStarted("GPU_FP16")
+        nowUptime = 25_999L
+        watcher.checkOnce()
+        assertTrue("Below threshold must not fire", hangElapsedReports.isEmpty())
+
+        nowUptime = 26_000L
+        watcher.checkOnce()
+        watcher.checkOnce()
+        assertEquals(listOf(6_000L), hangElapsedReports)
+        assertTrue(watcher.hasReportedHang())
+    }
+
+    @Test
+    fun testAiAcceleratorLifecycleHandler_startupExceptionDowngradesPolicyToXnnpack() {
+        val metrics = com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsTracker()
+        val savedDecisions = mutableListOf<AiAcceleratorDecision>()
+        var purgeCount = 0
+        var latchStates = mutableListOf<Boolean>()
+
+        val verified = AiAcceleratorDecision(
+            status = AiProbeStatus.GPU_FP16_VERIFIED,
+            reason = AiProbeReason.GPU_VERIFIED_FP16,
+            deviceModelKey = "valid_key",
+            gpuMedianMs = 12L,
+            xnnpackMedianMs = 45L
+        )
+        var createCount = 0
+        val handler = AiAcceleratorLifecycleHandler(
+            appContext = stubContext,
+            metricsTracker = metrics,
+            sceneCommitLock = Any(),
+            isStopped = { false },
+            isRunning = { true },
+            isTargetAppForeground = { false },
+            isHalalifyInferring = { false },
+            getInferenceHandler = { null },
+            getCurrentDetector = { null },
+            swapDetectorLocked = { null },
+            onMetricsUpdated = {},
+            onInferenceAttemptStarted = {},
+            onInferenceAttemptFinished = {},
+            readPolicyDecision = { verified },
+            savePolicyDecision = { savedDecisions.add(it) },
+            purgeAllGpuCaches = { purgeCount++ },
+            setRuntimeGpuLoadInProgress = { latchStates.add(it) },
+            getProductionCacheDirPath = {
+                if (++createCount == 1) throw IllegalStateException("Corrupt storage")
+                "/tmp/cache"
+            },
+            nowTrustedTimeMs = { 999L }
+        )
+
+        handler.initializeDetectorWithPolicy()
+
+        assertEquals(1, savedDecisions.size)
+        assertEquals(AiProbeStatus.XNNPACK_ONLY, savedDecisions.single().status)
+        assertEquals(AiProbeReason.GPU_INIT_ERROR, savedDecisions.single().reason)
+        assertEquals(1, purgeCount)
+        assertEquals("XNNPACK_ONLY", metrics.snapshot().probeStatus)
     }
 }

@@ -296,6 +296,11 @@
             android:foregroundServiceType="mediaProjection" />
 
         <service
+            android:name=".ai.service.AiAcceleratorProbeService"
+            android:exported="false"
+            android:process=":ai_probe" />
+
+        <service
             android:name=".cloud.fcm.AntiPornFirebaseMessagingService"
             android:exported="false">
             <intent-filter>
