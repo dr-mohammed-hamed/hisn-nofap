@@ -10,6 +10,8 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationCategory
+import com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGroup
+import com.drmohammed.antiporn.notification.preferences.NotificationPreferencesStore
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.waqfa.model.WaqfaSession
 
@@ -137,6 +139,10 @@ object WaqfaNotificationHelper {
     fun postPreTimeoutWarningNotification(context: Context, session: WaqfaSession) {
         try {
             val appContext = context.applicationContext
+            if (!NotificationPreferencesStore.isEnabled(appContext, NotificationPreferenceGroup.WAQFA)) {
+                Timber.tag(TAG).d("Skipping Waqfa pre-timeout warning (muted by user preference)")
+                return
+            }
             val notificationManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
             // النقر على التنبيه يعيد المستخدم للتطبيق المستهدف
@@ -229,7 +235,8 @@ object WaqfaNotificationHelper {
                 systemNotificationId = packageName?.takeUnless { it.isBlank() }?.let { computeCooldownNotificationId(it) },
                 channelId = NotificationRegistry.CHANNEL_ID_INFO_QUIET,
                 postSystemNotification = true,
-                importance = 2
+                importance = 2,
+                preferenceGroup = NotificationPreferenceGroup.WAQFA
             )
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed posting cooldown started notification")
@@ -251,7 +258,8 @@ object WaqfaNotificationHelper {
                 dedupKey = "waqfa_unfreeze_${appName}_${System.currentTimeMillis() / 60_000}",
                 cooldownMs = 10_000L,
                 postSystemNotification = false,
-                importance = 1
+                importance = 1,
+                preferenceGroup = NotificationPreferenceGroup.WAQFA
             )
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed posting cooldown ended notification")

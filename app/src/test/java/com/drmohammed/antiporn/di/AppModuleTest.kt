@@ -154,7 +154,9 @@ class AppModuleTest : KoinTest {
             CloudSyncWorker::class,
             WatchdogHealthWorker::class,
             com.drmohammed.antiporn.work.BetaTelemetryUploadWorker::class,
-            com.drmohammed.antiporn.cloud.fcm.FcmTopicSyncWorker::class
+            com.drmohammed.antiporn.cloud.fcm.FcmTopicSyncWorker::class,
+            com.drmohammed.antiporn.notification.preferences.NotificationPreferencesStore::class,
+            com.drmohammed.antiporn.ui.settings.NotificationSettingsViewModel::class
         )
 
         for (expected in expectedTypes) {
@@ -163,7 +165,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(75, registeredTypes.size)
+        assertEquals(77, registeredTypes.size)
     }
 
     @Test

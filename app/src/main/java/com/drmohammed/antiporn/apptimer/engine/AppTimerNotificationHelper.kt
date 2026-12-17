@@ -7,6 +7,7 @@ import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
+import com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGroup
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import timber.log.Timber
 
@@ -53,7 +54,8 @@ object AppTimerNotificationHelper {
                 systemNotificationId = warningNotifId(packageName),
                 channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
                 postSystemNotification = true,
-                importance = 2
+                importance = 2,
+                preferenceGroup = NotificationPreferenceGroup.APP_TIMERS
             )
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed posting app timer warning notification for %s", packageName)
@@ -87,7 +89,8 @@ object AppTimerNotificationHelper {
                 systemNotificationId = FreezeLeaseNotificationHelper.appTimerFrozenNotifId(packageName),
                 channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
                 postSystemNotification = true,
-                importance = 3
+                importance = 3,
+                preferenceGroup = NotificationPreferenceGroup.APP_TIMERS
             )
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed posting app timer frozen notification for %s", packageName)
@@ -120,7 +123,8 @@ object AppTimerNotificationHelper {
                 systemNotificationId = FreezeLeaseNotificationHelper.appTimerFrozenNotifId(packageName),
                 channelId = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
                 postSystemNotification = true,
-                importance = 3
+                importance = 3,
+                preferenceGroup = NotificationPreferenceGroup.APP_TIMERS
             )
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed posting session cooldown notification for %s", packageName)

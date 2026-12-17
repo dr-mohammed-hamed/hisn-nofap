@@ -2795,4 +2795,31 @@
     <string name="settings_do_badge_inactive">غير مفعّلة</string>
     <string name="settings_footer_version_format">حِصْن v%1$s (%2$d) · مفتوح المصدر (GPL-3.0)</string>
     <string name="settings_footer_copied">تم نسخ بيانات الإصدار إلى الحافظة</string>
+
+    <!-- Notification Settings -->
+    <string name="notif_settings_perm_disabled_title">إشعارات التطبيق متوقفة من النظام</string>
+    <string name="notif_settings_perm_disabled_desc">لن تصلك تنبيهات الحماية أو حظر التجوال حتى تسمح بالإشعارات لحِصْن من إعدادات أندرويد.</string>
+    <string name="notif_settings_perm_enable_btn">تفعيل الإشعارات الآن</string>
+    <string name="notif_settings_section_protection">الحماية والانضباط الذاتي</string>
+    <string name="notif_settings_section_updates">التحديثات والأخبار</string>
+    <string name="notif_settings_section_system">الأمان وإعدادات النظام</string>
+    <string name="notif_pref_curfew_title">حظر التجوال والقيلولة</string>
+    <string name="notif_pref_curfew_desc">التحذير المسبق قبل 15 دقيقة وبداية وانتهاء الحظر والقيلولة</string>
+    <string name="notif_pref_app_timers_title">مؤقتات وجداول التطبيقات</string>
+    <string name="notif_pref_app_timers_desc">تحذيرات بقاء 5 دقائق ودقيقة واحدة، وتجميد وفك التطبيقات</string>
+    <string name="notif_pref_waqfa_title">تنبيهات «وَقْفَة»</string>
+    <string name="notif_pref_waqfa_desc">تحذير آخر 60 ثانية وإشعارات فترة التهدئة</string>
+    <string name="notif_pref_quiet_shields_title">تنبيهات الدروع الهادئة</string>
+    <string name="notif_pref_quiet_shields_desc">تجميد المقاطع القصيرة والكلمات والمتصفح المخفي والدخول البنكي</string>
+    <string name="notif_pref_ota_title">تحديثات التطبيق</string>
+    <string name="notif_pref_ota_desc">التنبيه عند توفر إصدار جديد أو اكتمال التحديث</string>
+    <string name="notif_pref_announcements_title">إعلانات وتنبيهات المطور</string>
+    <string name="notif_pref_announcements_desc">الرسائل المهمة والإشعارات العامة من فريق حِصْن</string>
+    <string name="notif_settings_mandatory_title">التنبيهات الأمنية والمساءلة وخدمات الخلفية</string>
+    <string name="notif_settings_mandatory_desc">تبقى مفعّلة تلقائيًا لحماية الجهاز وتنبيهات الشريك وعدم انقطاع الخدمة</string>
+    <string name="notif_settings_mandatory_badge">دائمًا نشطة</string>
+    <string name="notif_settings_os_channels_title">النغمة والاهتزاز وقنوات النظام</string>
+    <string name="notif_settings_os_channels_desc">تخصيص الصوت وشاشة القفل من إعدادات أندرويد مباشرة</string>
+    <string name="notif_settings_history_title">سجل الإشعارات الداخلي</string>
+    <string name="notif_settings_history_desc">الإشعارات المكتومة تظل محفوظة هنا للمراجعة في أي وقت</string>
 </resources>

@@ -15,6 +15,7 @@ import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.ota.repository.OtaRepository
 import com.drmohammed.antiporn.waqf.repository.WaqfRepository
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
+import com.drmohammed.antiporn.notification.preferences.NotificationPreferencesStore
 import com.drmohammed.antiporn.notification.repository.NotificationRepository
 import com.drmohammed.antiporn.waqfa.data.WaqfaDao
 import com.drmohammed.antiporn.waqfa.data.WaqfaRepository
@@ -33,6 +34,7 @@ import com.drmohammed.antiporn.ui.control.web.WebFilterViewModel
 import com.drmohammed.antiporn.ui.home.HomeViewModel
 import com.drmohammed.antiporn.ui.main.MainViewModel
 import com.drmohammed.antiporn.ui.notification.NotificationCenterViewModel
+import com.drmohammed.antiporn.ui.settings.NotificationSettingsViewModel
 import com.drmohammed.antiporn.ui.settings.SettingsViewModel
 import com.drmohammed.antiporn.ui.waqf.WaqfSupportViewModel
 import com.drmohammed.antiporn.work.BetaTelemetryUploadWorker
@@ -105,9 +107,10 @@ val appModule = module {
     single { GoogleAuthManager.getInstance(androidContext()) }
     single { OtaRepository.getInstance(androidContext()) }
     single { WaqfRepository.getInstance(androidContext()) }
+    single { NotificationPreferencesStore(androidContext()) }
     single { NotificationRepository(get()) }
     single {
-        AppNotificationManager(androidContext(), get()).also {
+        AppNotificationManager(androidContext(), get(), preferencesStore = get()).also {
             AppNotificationManager.setInstance(it)
         }
     }
@@ -170,6 +173,7 @@ val appModule = module {
     viewModel { SystemAppsManagerViewModel(androidApplication()) }
     viewModel { com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardViewModel(androidApplication()) }
     viewModel { SettingsViewModel(androidApplication(), get(), get(), get(), get(), get()) }
+    viewModel { NotificationSettingsViewModel(androidApplication(), get()) }
     viewModel { WaqfSupportViewModel(androidApplication(), get()) }
     viewModel { NotificationCenterViewModel(get()) }
     viewModel { WaqfaGateViewModel(androidApplication(), get(), get(), get(), get(), get()) }

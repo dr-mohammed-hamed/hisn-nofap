@@ -15,6 +15,8 @@ import com.drmohammed.antiporn.core.locale.withAppLocale
 import com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker.formatVersionLtr
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
+import com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGroup
+import com.drmohammed.antiporn.notification.preferences.NotificationPreferencesStore
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 
 /**
@@ -134,6 +136,10 @@ object OtaNotificationManager {
      * Displays a notification confirming successful update completion.
      */
     fun showSuccessNotification(context: Context, versionName: String) {
+        if (!NotificationPreferencesStore.isEnabled(context, NotificationPreferenceGroup.OTA)) {
+            Log.d(TAG, "OTA notifications muted by user preference, skipping success notification")
+            return
+        }
         if (!canPostNotification(context)) {
             Log.d(TAG, "POST_NOTIFICATIONS permission not granted, skipping success notification")
             return

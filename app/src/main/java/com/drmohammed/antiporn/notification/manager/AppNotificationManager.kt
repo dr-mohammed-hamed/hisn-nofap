@@ -18,6 +18,8 @@ import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.notification.model.InAppNotification
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
+import com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGroup
+import com.drmohammed.antiporn.notification.preferences.NotificationPreferencesStore
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.notification.repository.NotificationRepository
 import com.drmohammed.antiporn.ui.notification.NotificationCenterActivity
@@ -35,7 +37,8 @@ import kotlinx.coroutines.launch
 class AppNotificationManager(
     context: Context,
     private val repository: NotificationRepository,
-    private val managerScope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val managerScope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob()),
+    private val preferencesStore: NotificationPreferencesStore = NotificationPreferencesStore(context)
 ) {
 
     private val appContext = context.applicationContext
@@ -225,7 +228,8 @@ class AppNotificationManager(
         systemNotificationId: Int? = null,
         channelId: String = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
         postSystemNotification: Boolean = true,
-        importance: Int = 1
+        importance: Int = 1,
+        preferenceGroup: NotificationPreferenceGroup? = null
     ) {
         managerScope.launch {
             postEventNotificationAndAwait(
@@ -239,7 +243,8 @@ class AppNotificationManager(
                 systemNotificationId = systemNotificationId,
                 channelId = channelId,
                 postSystemNotification = postSystemNotification,
-                importance = importance
+                importance = importance,
+                preferenceGroup = preferenceGroup
             )
         }
     }
@@ -259,7 +264,8 @@ class AppNotificationManager(
         systemNotificationId: Int? = null,
         channelId: String = NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS,
         postSystemNotification: Boolean = true,
-        importance: Int = 1
+        importance: Int = 1,
+        preferenceGroup: NotificationPreferenceGroup? = null
     ) {
         try {
             val timestamp = TrustedTimeProvider.currentTimeMillis(appContext)
@@ -282,8 +288,15 @@ class AppNotificationManager(
                 return
             }
 
-            // 2. Dispatch system notification if requested and permitted
-            if (postSystemNotification && canPostNotification()) {
+            // 2. Dispatch system notification if requested, allowed by user prefs, and permitted
+            val resolvedGroup = NotificationPreferenceGroup.resolve(
+                category = category,
+                channelId = channelId,
+                explicitGroup = preferenceGroup
+            )
+            val allowedByUserPrefs = resolvedGroup == null || preferencesStore.isEnabled(resolvedGroup)
+
+            if (postSystemNotification && allowedByUserPrefs && canPostNotification()) {
                 val notifId = systemNotificationId ?: (dedupKey?.hashCode() ?: rowId.toInt())
                 displaySystemNotification(
                     id = notifId,

@@ -2504,4 +2504,31 @@
     <string name="settings_do_badge_inactive">Inactive</string>
     <string name="settings_footer_version_format">Hisn v%1$s (%2$d) · Open Source (GPL-3.0)</string>
     <string name="settings_footer_copied">Version info copied to clipboard</string>
+
+    <!-- Notification Settings -->
+    <string name="notif_settings_perm_disabled_title">App Notifications Disabled in System</string>
+    <string name="notif_settings_perm_disabled_desc">You will not receive protection or curfew alerts until notifications are enabled for Hisn in Android settings.</string>
+    <string name="notif_settings_perm_enable_btn">Enable Notifications Now</string>
+    <string name="notif_settings_section_protection">Protection &amp; Self-Control</string>
+    <string name="notif_settings_section_updates">Updates &amp; News</string>
+    <string name="notif_settings_section_system">Security &amp; System Settings</string>
+    <string name="notif_pref_curfew_title">Curfew &amp; Nap</string>
+    <string name="notif_pref_curfew_desc">15-minute advance warning, curfew start/end, and nap alerts</string>
+    <string name="notif_pref_app_timers_title">App Timers &amp; Schedules</string>
+    <string name="notif_pref_app_timers_desc">5-minute and 1-minute warnings, app freeze and unfreeze alerts</string>
+    <string name="notif_pref_waqfa_title">Waqfa Alerts</string>
+    <string name="notif_pref_waqfa_desc">Final 60-second warning and cooldown period notifications</string>
+    <string name="notif_pref_quiet_shields_title">Quiet Shield Alerts</string>
+    <string name="notif_pref_quiet_shields_desc">Shorts, keyword, hidden browser, and banking mode notices</string>
+    <string name="notif_pref_ota_title">App Updates</string>
+    <string name="notif_pref_ota_desc">Alerts when a new version is available or update completes</string>
+    <string name="notif_pref_announcements_title">Developer Announcements</string>
+    <string name="notif_pref_announcements_desc">Important notices and broadcast messages from the Hisn team</string>
+    <string name="notif_settings_mandatory_title">Security, Accountability &amp; Background Services</string>
+    <string name="notif_settings_mandatory_desc">Automatically kept enabled to protect the device, notify partners, and keep services running</string>
+    <string name="notif_settings_mandatory_badge">Always Active</string>
+    <string name="notif_settings_os_channels_title">Sound, Vibration &amp; System Channels</string>
+    <string name="notif_settings_os_channels_desc">Customize sound and lock screen behavior directly in Android settings</string>
+    <string name="notif_settings_history_title">In-App Notification History</string>
+    <string name="notif_settings_history_desc">Muted notifications are still saved here for review anytime</string>
 </resources>

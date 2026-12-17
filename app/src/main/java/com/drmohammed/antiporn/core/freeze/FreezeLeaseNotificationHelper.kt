@@ -5,6 +5,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
+import com.drmohammed.antiporn.notification.preferences.NotificationPreferenceGroup
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.pageshield.engine.PageShieldNotificationHelper
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
@@ -78,7 +79,8 @@ internal object FreezeLeaseNotificationHelper {
                 systemNotificationId = appTimerUnfrozenNotifId(released.packageName),
                 channelId = NotificationRegistry.CHANNEL_ID_INFO_QUIET,
                 postSystemNotification = false,
-                importance = 1
+                importance = 1,
+                preferenceGroup = NotificationPreferenceGroup.APP_TIMERS
             )
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed posting app timer unfreeze notice for %s", released.packageName)
@@ -105,7 +107,8 @@ internal object FreezeLeaseNotificationHelper {
                 systemNotificationId = appScheduleUnfrozenNotifId(released.packageName),
                 channelId = NotificationRegistry.CHANNEL_ID_INFO_QUIET,
                 postSystemNotification = false,
-                importance = 1
+                importance = 1,
+                preferenceGroup = NotificationPreferenceGroup.APP_TIMERS
             )
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed posting app schedule unfreeze notice for %s", released.packageName)
