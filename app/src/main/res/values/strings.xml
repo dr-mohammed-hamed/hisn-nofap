@@ -1944,10 +1944,10 @@
     <string name="web_scope_badge_browsers">المتصفحات</string>
     <string name="web_scope_badge_all_device">كامل الجهاز</string>
     <string name="web_sites_mode_blocklist">حظر مواقع محددة</string>
-    <string name="web_sites_mode_whitelist">وضع الدراسة: المسموحة فقط</string>
+    <string name="web_sites_mode_whitelist">حظر الكل باستثناء...</string>
     <string name="web_sites_summary_format">%1$d محظور • %2$d مسموح</string>
     <string name="web_sites_summary_blocked_only">%1$d مواقع محظورة</string>
-    <string name="web_sites_summary_allowed_only">%1$d مواقع مسموحة</string>
+    <string name="web_sites_summary_allowed_only">يُسمح بـ %1$d موقع فقط (وباقي المواقع محظورة)</string>
     <string name="web_sites_btn_manage">إدارة القائمة</string>
     <string name="web_whitelist_inline_warning">تشغيل وضع الدراسة مع فلترة كامل الجهاز قد يمنع اتصالات بعض التطبيقات. يُنصح بإيقاف فلترة كامل الجهاز.</string>
     <string name="web_whitelist_btn_disable_full">إيقاف فلترة النظام</string>
@@ -1995,16 +1995,41 @@
     <string name="dns_picker_btn_confirm">اختيار</string>
     <string name="dns_picker_validating">جاري التحقق من الخادم...</string>
 
-    <string name="website_rules_title">إدارة قائمة المواقع</string>
+    <string name="website_rules_title">المواقع المحظورة</string>
     <string name="website_rules_desc">أضف أو احذف المواقع المحظورة والمسموحة في المتصفحات أو النظام</string>
-    <string name="website_rules_search_hint">ابحث في المواقع...</string>
-    <string name="website_rules_btn_done">اختيار</string>
+    <string name="website_rules_search_hint">أضف موقعاً أو ابحث (مثال: tiktok.com)</string>
+    <string name="website_rules_btn_done">تأكيد القائمة</string>
     <string name="website_quick_add_title">إضافة سريعة:</string>
     <string name="website_preset_x_twitter">X / تويتر</string>
     <string name="website_preset_reddit">ريديت</string>
     <string name="website_preset_instagram">إنستغرام ويب</string>
     <string name="website_preset_facebook">فيسبوك ويب</string>
     <string name="website_preset_telegram">تيليجرام ويب</string>
+    <string name="website_preset_tiktok">تيك توك</string>
+    <string name="website_rules_title_allow_only">المواقع المسموحة فقط</string>
+    <string name="website_rules_title_exceptions">الاستثناءات المسموحة</string>
+    <string name="website_rules_exceptions_desc">مواقع مسموحة تُستثنى من الحظر التلقائي أو الإعلانات</string>
+    <string name="website_rules_allow_only_warning">تنبيه: تشغيل وضع «حظر الكل باستثناء» يقطع الإنترنت عن جميع المواقع في المتصفحات عدا المواقع التي تسمح بها هنا فقط.</string>
+    <string name="website_rules_btn_exceptions">استثناءات (%1$d)</string>
+    <string name="website_rules_btn_allow_exception">السماح بموقع مستثنى</string>
+    <string name="website_rules_btn_back_to_blocked">العودة للمحظورة</string>
+    <string name="website_rules_btn_add_group">إضافة مجموعة</string>
+    <string name="website_rules_btn_add_inline">إضافة</string>
+    <string name="website_rules_group_count">%1$d نطاق</string>
+    <string name="website_rules_group_deleted">تم حذف مجموعة «%1$s»</string>
+    <string name="website_rules_deleted_with_undo">تم حذف %1$s</string>
+    <string name="website_rules_group_added">تمت إضافة مجموعة «%1$s» (%2$d نطاق)</string>
+    <string name="website_rules_multi_added">تمت إضافة %1$d موقع بنجاح</string>
+    <string name="website_rules_added_single">تمت إضافة %1$s</string>
+    <string name="website_rules_badge_browser_only">متصفح فقط</string>
+    <string name="website_rules_group_delete_cd">حذف المجموعة بالكامل</string>
+    <string name="website_rules_group_toggle_cd">توسيع أو طي المجموعة</string>
+    <string name="dialog_create_group_title">إضافة مجموعة مواقع</string>
+    <string name="dialog_create_group_name_hint">اسم المجموعة (مثال: ألعاب، بوابة الجامعة)</string>
+    <string name="dialog_create_group_domains_hint">النطاقات (كل موقع في سطر أو مفصول بمسافة)</string>
+    <string name="dialog_create_group_error_name">يرجى إدخال اسم للمجموعة</string>
+    <string name="dialog_create_group_error_domains">يرجى إدخال نطاق واحد صالح على الأقل مثل example.com</string>
+    <string name="dialog_create_group_btn_create">حفظ المجموعة</string>
 
     <!-- Smart ADB Secondary-User Detection & Explicit-Consent Cleanup -->
     <string name="provisioning_blocking_dialog_title">تم إيقاف التفعيل مؤقتاً لحماية بياناتك</string>

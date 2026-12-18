@@ -5,25 +5,26 @@
     style="@style/Widget.Hisn.Card.Subtle"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="8dp"
+    android:layout_marginBottom="6dp"
     app:cardCornerRadius="12dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
+        android:minHeight="48dp"
         android:orientation="horizontal"
-        android:paddingHorizontal="14dp"
-        android:paddingVertical="10dp">
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="4dp">
 
         <ImageView
             android:id="@+id/ivGlobeIcon"
-            android:layout_width="22dp"
-            android:layout_height="22dp"
-            android:layout_marginEnd="12dp"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="10dp"
             android:contentDescription="@null"
             android:src="@drawable/ic_globe"
-            app:tint="?attr/colorPrimary" />
+            app:tint="?attr/colorError" />
 
         <TextView
             android:id="@+id/tvUrlDomain"
@@ -32,10 +33,24 @@
             android:layout_weight="1"
             android:ellipsize="middle"
             android:maxLines="1"
-            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+            android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
             android:textColor="?attr/colorOnSurface"
             android:textDirection="ltr"
             tools:text="example.com" />
+
+        <TextView
+            android:id="@+id/tvBrowserOnlyBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_shield_status_badge"
+            android:paddingHorizontal="6dp"
+            android:paddingVertical="2dp"
+            android:text="@string/website_rules_badge_browser_only"
+            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:visibility="gone"
+            tools:visibility="visible" />
 
         <ImageButton
             android:id="@+id/btnDeleteUrl"

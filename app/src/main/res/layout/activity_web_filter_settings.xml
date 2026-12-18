@@ -235,6 +235,40 @@
                         app:icon="@drawable/ic_edit"
                         app:iconSize="16dp" />
 
+                    <!-- Clear Inline Notice: Block-All-Except Mode cuts off all other browser sites -->
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/layoutWhitelistBrowserNotice"
+                        style="@style/Widget.Hisn.Card.StatusWarning"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:visibility="gone"
+                        app:cardCornerRadius="12dp">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:padding="12dp">
+
+                            <ImageView
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_warning_amber" />
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="8dp"
+                                android:layout_weight="1"
+                                android:text="@string/website_rules_allow_only_warning"
+                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                                android:textColor="?attr/colorOnSurface" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
                     <!-- Calm Inline Warning: Whitelist + Full System -->
                     <com.google.android.material.card.MaterialCardView
                         android:id="@+id/layoutWhitelistWarning"

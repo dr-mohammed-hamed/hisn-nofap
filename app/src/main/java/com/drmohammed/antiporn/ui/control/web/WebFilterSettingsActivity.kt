@@ -305,7 +305,9 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                     blockedUrls = s.blockedUrls,
                     allowedUrls = s.allowedUrls,
                     initialTabIsAllowed = s.isWhitelistOnlyMode,
-                    isWhitelistMode = s.isWhitelistOnlyMode
+                    isWhitelistMode = s.isWhitelistOnlyMode,
+                    isFullSystemFiltering = s.isFullSystemFiltering,
+                    isRemote = s.isRemote
                 )
             }
         }
@@ -440,6 +442,8 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         } else {
             getString(R.string.web_sites_summary_blocked_only, state.blockedUrls.size)
         }
+        layoutWhitelistBrowserNotice.visibility =
+            if (state.isWhitelistOnlyMode && !state.showWhitelistFullSystemWarning) View.VISIBLE else View.GONE
         layoutWhitelistWarning.visibility = if (state.showWhitelistFullSystemWarning) View.VISIBLE else View.GONE
         layoutUnaffiliatedWarning.visibility = if (state.showUnaffiliatedLocalWarning) View.VISIBLE else View.GONE
         layoutBlockAdsRow.visibility = if (state.showBlockAdsToggle) View.VISIBLE else View.GONE
@@ -518,7 +522,9 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                         blockedUrls = s.blockedUrls,
                         allowedUrls = s.allowedUrls,
                         initialTabIsAllowed = true,
-                        isWhitelistMode = true
+                        isWhitelistMode = true,
+                        isFullSystemFiltering = s.isFullSystemFiltering,
+                        isRemote = s.isRemote
                     )
                 }
             }

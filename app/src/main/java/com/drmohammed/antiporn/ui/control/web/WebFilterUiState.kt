@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.ui.control.web
 
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.network.dns.DnsPolicyEvaluator
 
 enum class EngineMode {
     LIGHT_PRIVATE_DNS,
@@ -102,16 +103,7 @@ data class WebFilterUiState(
     }
 
     companion object {
-        val TELEGRAM_WEB_MIGRATION_DOMAINS = setOf(
-            "telegram.org",
-            "web.telegram.org",
-            "t.me",
-            "telegram.me",
-            "telegram.dog",
-            "telegra.ph",
-            "graph.org",
-            "telesco.pe"
-        )
+        val TELEGRAM_WEB_MIGRATION_DOMAINS: Set<String> = DnsPolicyEvaluator.TELEGRAM_WEB_DOMAINS
 
         fun fromPolicy(
             isRemote: Boolean,

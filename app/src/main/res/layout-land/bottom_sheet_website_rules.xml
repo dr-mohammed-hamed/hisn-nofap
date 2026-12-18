@@ -9,165 +9,265 @@
     android:orientation="vertical"
     android:paddingBottom="10dp">
 
-    <!-- Compact Top Drag Handle -->
+    <!-- Compact Drag Handle -->
     <View
         android:layout_width="40dp"
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:layout_marginBottom="6dp"
         android:background="?attr/colorOutlineVariant" />
 
-    <!-- Compact Header -->
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:paddingHorizontal="16dp"
-        android:text="@string/website_rules_title"
-        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-        android:textColor="?attr/colorOnSurface" />
-
-    <!-- Compact Two-Row Control Header: Tabs on Row 1, Search + Add on Row 2 -->
-    <com.google.android.material.button.MaterialButtonToggleGroup
-        android:id="@+id/toggleGroupWebsiteTab"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
-        android:layout_marginTop="6dp"
-        app:selectionRequired="true"
-        app:singleSelection="true">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnTabBlocked"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:minHeight="48dp"
-            android:text="@string/tab_blocked_websites"
-            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnTabAllowed"
-            style="?attr/materialButtonOutlinedStyle"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:minHeight="48dp"
-            android:text="@string/tab_allowed_websites"
-            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium" />
-    </com.google.android.material.button.MaterialButtonToggleGroup>
-
+    <!-- Compact Single-Row Header -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingHorizontal="16dp">
 
+        <ImageButton
+            android:id="@+id/btnBackFromExceptions"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginEnd="4dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/website_rules_btn_back_to_blocked"
+            android:padding="12dp"
+            android:src="@drawable/ic_arrow_back"
+            android:visibility="gone"
+            app:tint="?attr/colorOnSurface" />
+
+        <TextView
+            android:id="@+id/tvSheetTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/website_rules_title"
+            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+            android:textColor="?attr/colorOnSurface" />
+
+        <TextView
+            android:id="@+id/tvSheetScopeBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/bg_shield_status_badge"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="2dp"
+            android:textAppearance="@style/TextAppearance.Hisn.Overline"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+        <TextView
+            android:id="@+id/tvSheetCountBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+            android:textColor="?attr/colorPrimary" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tvExceptionsSubtitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:paddingHorizontal="16dp"
+        android:text="@string/website_rules_exceptions_desc"
+        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:visibility="gone" />
+
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/cardAllowOnlyWarning"
+        style="@style/Widget.Hisn.Card.StatusWarning"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="6dp"
+        android:visibility="gone"
+        app:cardCornerRadius="12dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="8dp">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_warning_amber" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:text="@string/website_rules_allow_only_warning"
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOnSurface" />
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+
+    <!-- Unified Add & Filter Omnibar -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
         <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/tilWebsiteOmnibar"
             style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
             android:layout_weight="1"
             app:boxBackgroundColor="?attr/colorSurfaceContainerHigh"
             app:boxCornerRadiusBottomEnd="12dp"
             app:boxCornerRadiusBottomStart="12dp"
             app:boxCornerRadiusTopEnd="12dp"
             app:boxCornerRadiusTopStart="12dp"
-            app:boxStrokeColor="?attr/colorPrimary"
-            app:hintTextColor="?attr/colorOnSurfaceVariant"
-            app:startIconDrawable="@android:drawable/ic_menu_search"
+            app:endIconMode="clear_text"
+            app:startIconDrawable="@drawable/ic_search"
             app:startIconTint="?attr/colorOnSurfaceVariant">
 
             <com.google.android.material.textfield.TextInputEditText
-                android:id="@+id/etSearchWebsite"
+                android:id="@+id/etWebsiteOmnibar"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:hint="@string/website_rules_search_hint"
                 android:imeOptions="actionDone"
-                android:inputType="text"
-                android:maxLines="1"
+                android:inputType="textUri|textNoSuggestions"
+                android:singleLine="true"
                 android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-                android:textColor="?attr/colorOnSurface"
-                android:textColorHint="?attr/colorOnSurfaceVariant" />
+                android:textColor="?attr/colorOnSurface" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnAddWebsite"
+            android:id="@+id/btnInlineAddWebsite"
             style="@style/Widget.Hisn.Button.Tonal"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/btn_add_blocked_url"
-            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-            app:icon="@android:drawable/ic_input_add"
+            android:layout_marginStart="8dp"
+            android:text="@string/website_rules_btn_add_inline"
+            app:icon="@drawable/ic_add_circle"
             app:iconGravity="textStart" />
     </LinearLayout>
 
-    <!-- Quick-Add Presets (Visible in Blocklist Tab) -->
-    <LinearLayout
+    <HorizontalScrollView
         android:id="@+id/layoutQuickAddPresets"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="16dp"
         android:layout_marginTop="4dp"
-        android:orientation="vertical"
-        android:visibility="gone"
-        tools:visibility="visible">
+        android:clipToPadding="false"
+        android:paddingHorizontal="16dp"
+        android:scrollbars="none">
 
-        <TextView
-            android:layout_width="match_parent"
+        <com.google.android.material.chip.ChipGroup
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/website_quick_add_title"
-            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            app:singleLine="true">
 
-        <HorizontalScrollView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
-            android:scrollbars="none">
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/chipGroupQuickAdd"
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipQuickTelegram"
+                style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                app:singleLine="true">
+                android:checkable="true"
+                android:text="@string/website_preset_telegram"
+                app:checkedIconVisible="true" />
 
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipQuickXTwitter"
-                    style="@style/Widget.Material3.Chip.Assist"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/website_preset_x_twitter" />
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipQuickXTwitter"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:text="@string/website_preset_x_twitter"
+                app:checkedIconVisible="true" />
 
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipQuickReddit"
-                    style="@style/Widget.Material3.Chip.Assist"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/website_preset_reddit" />
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipQuickFacebook"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:text="@string/website_preset_facebook"
+                app:checkedIconVisible="true" />
 
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipQuickInstagram"
-                    style="@style/Widget.Material3.Chip.Assist"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/website_preset_instagram" />
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipQuickInstagram"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:text="@string/website_preset_instagram"
+                app:checkedIconVisible="true" />
 
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipQuickFacebook"
-                    style="@style/Widget.Material3.Chip.Assist"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/website_preset_facebook" />
-            </com.google.android.material.chip.ChipGroup>
-        </HorizontalScrollView>
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipQuickReddit"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:text="@string/website_preset_reddit"
+                app:checkedIconVisible="true" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/chipQuickTiktok"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:text="@string/website_preset_tiktok"
+                app:checkedIconVisible="true" />
+        </com.google.android.material.chip.ChipGroup>
+    </HorizontalScrollView>
+
+    <LinearLayout
+        android:id="@+id/layoutSecondaryActions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCreateGroup"
+            style="@style/Widget.Hisn.Button.Text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/website_rules_btn_add_group"
+            app:icon="@drawable/ic_add_circle"
+            app:iconSize="18dp" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnOpenExceptions"
+            style="@style/Widget.Hisn.Button.Text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:visibility="gone"
+            app:icon="@drawable/ic_check_small"
+            app:iconSize="18dp" />
     </LinearLayout>
 
-    <!-- Empty State -->
     <TextView
         android:id="@+id/tvEmptyWebsites"
         android:layout_width="match_parent"
@@ -180,29 +280,24 @@
         android:textColor="?attr/colorOnSurfaceVariant"
         android:visibility="gone" />
 
-    <!-- Websites RecyclerView (>= 55% height in landscape) -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/rvWebsites"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="2dp"
         android:layout_weight="1"
         android:clipToPadding="false"
         android:paddingHorizontal="16dp"
-        android:paddingVertical="4dp"
+        android:paddingBottom="6dp"
         tools:listitem="@layout/item_filtered_url" />
 
-    <!-- Done Button -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnDoneWebsites"
         style="@style/Widget.Hisn.Button.Primary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:minHeight="52dp"
         android:layout_marginHorizontal="16dp"
         android:layout_marginTop="6dp"
-        android:text="@string/website_rules_btn_done"
-        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-        app:cornerRadius="14dp" />
+        android:text="@string/website_rules_btn_done" />
 
 </LinearLayout>

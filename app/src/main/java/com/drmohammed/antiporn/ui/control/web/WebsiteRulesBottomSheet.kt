@@ -1,51 +1,59 @@
 package com.drmohammed.antiporn.ui.control.web
 
-import android.content.res.Configuration
 import android.os.Bundle
-import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
-import androidx.core.os.bundleOf
+import android.view.inputmethod.EditorInfo
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
-import com.drmohammed.antiporn.core.util.BrowserUrlSanitizer
 import com.drmohammed.antiporn.databinding.BottomSheetWebsiteRulesBinding
-import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.common.HisnFeedback.Severity
+import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.isCompactViewportForIme
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import com.google.android.material.chip.Chip
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
+import java.util.UUID
 
 /**
- * BottomSheet for managing blocked and allowed website lists with search and mutual exclusivity.
+ * Minimal, group-aware BottomSheet for managing blocked websites, allowed exceptions,
+ * or Allow-Only ("Block All Except...") rules.
  */
 class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
 
     private var _binding: BottomSheetWebsiteRulesBinding? = null
     private val binding: BottomSheetWebsiteRulesBinding
-        get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
+        get() = _binding ?: throw IllegalStateException("Binding accessed outside view lifecycle")
+
+    private val groupStore: WebsiteGroupMetadataStore by inject()
 
     private val blockedUrls = linkedSetOf<String>()
     private val allowedUrls = linkedSetOf<String>()
-    private var isAllowedTab: Boolean = false
-    private var isWhitelistMode: Boolean = false
-    private var searchQuery: String = ""
+    private val customGroups = mutableListOf<CustomWebsiteGroup>()
+    private val expandedGroupIds = linkedSetOf<String>()
 
+    private var isWhitelistMode: Boolean = false
+    private var isViewingExceptions: Boolean = false
+    private var isFullSystemFiltering: Boolean = false
+    private var isRemote: Boolean = false
+    private var searchQuery: String = ""
+    private var isProgrammaticChipUpdate: Boolean = false
+
+    private val isEditingAllowed: Boolean get() = isWhitelistMode || isViewingExceptions
     private lateinit var adapter: WebsiteRulesAdapter
 
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup?,
-        savedInstanceState: Bundle?
-    ): View {
-        _binding = BottomSheetWebsiteRulesBinding.inflate(inflater, container, false)
-        return binding.root
-    }
+    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View =
+        BottomSheetWebsiteRulesBinding.inflate(inflater, container, false).also { _binding = it }.root
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -55,251 +63,347 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         applyBottomSheetInsets(view, includeIme = true) { imeVisible ->
             if (_binding != null && compactForIme) {
                 binding.btnDoneWebsites.isVisible = !imeVisible
-                binding.layoutQuickAddPresets?.isVisible = !imeVisible
+                binding.layoutQuickAddPresets.isVisible = !imeVisible && !isEditingAllowed
+                binding.layoutSecondaryActions.isVisible = !imeVisible
             }
         }
 
         restoreState(savedInstanceState)
 
-        adapter = WebsiteRulesAdapter { item ->
-            val targetSet = if (item.isAllowed) allowedUrls else blockedUrls
-            targetSet.remove(item.domain)
-            refreshUi()
-        }
-
+        adapter = WebsiteRulesAdapter(::handleToggleGroup, ::handleDeleteGroup, ::handleDeleteDomain)
         binding.rvWebsites.layoutManager = LinearLayoutManager(requireContext())
         binding.rvWebsites.adapter = adapter
 
-        binding.toggleGroupWebsiteTab.check(
-            if (isAllowedTab) R.id.btnTabAllowed else R.id.btnTabBlocked
-        )
         if (searchQuery.isNotEmpty()) {
-            binding.etSearchWebsite.setText(searchQuery)
+            binding.etWebsiteOmnibar.setText(searchQuery)
         }
 
         setupListeners()
-        childFragmentManager.setFragmentResultListener(REQ_ADD_WEBSITE, viewLifecycleOwner) { _, bundle ->
-            if (bundle.getBoolean(TextInputDialogFragment.RESULT_CONFIRMED, false)) {
-                val raw = bundle.getString(TextInputDialogFragment.RESULT_TEXT).orEmpty()
-                handleAddWebsite(raw)
-            }
-        }
+        setupCreateGroupResultListener()
+        loadCustomGroups()
         refreshUi()
     }
 
+    private fun loadCustomGroups() {
+        if (isRemote) return
+        viewLifecycleOwner.lifecycleScope.launch {
+            val loaded = groupStore.loadGroups()
+            val pruned = WebsiteGroupMetadataStore.pruneAgainstActiveDomains(loaded, blockedUrls, allowedUrls)
+            val inFlight = customGroups.toList()
+            val loadedIds = pruned.map { it.id }.toSet()
+            customGroups.clear()
+            customGroups.addAll(pruned)
+            customGroups.addAll(inFlight.filter { it.id !in loadedIds })
+            if (_binding != null) refreshUi()
+        }
+    }
+
+    private fun persistCustomGroups() {
+        if (isRemote) return
+        val snapshot = customGroups.toList()
+        lifecycleScope.launch(NonCancellable) {
+            groupStore.saveGroups(snapshot)
+        }
+    }
+
     private fun restoreState(savedInstanceState: Bundle?) {
+        val src = savedInstanceState ?: arguments
         blockedUrls.clear()
         allowedUrls.clear()
-        if (savedInstanceState != null) {
-            blockedUrls.addAll(savedInstanceState.getStringArrayList(STATE_BLOCKED_URLS).orEmpty())
-            allowedUrls.addAll(savedInstanceState.getStringArrayList(STATE_ALLOWED_URLS).orEmpty())
-            isWhitelistMode = savedInstanceState.getBoolean(STATE_IS_WHITELIST_MODE, false)
-            isAllowedTab = if (isWhitelistMode) {
-                savedInstanceState.getBoolean(STATE_IS_ALLOWED_TAB, false)
-            } else {
-                false
-            }
-            searchQuery = savedInstanceState.getString(STATE_SEARCH_QUERY).orEmpty()
-        } else {
-            blockedUrls.addAll(arguments?.getStringArrayList(ARG_BLOCKED_URLS).orEmpty())
-            allowedUrls.addAll(arguments?.getStringArrayList(ARG_ALLOWED_URLS).orEmpty())
-            isWhitelistMode = arguments?.getBoolean(ARG_IS_WHITELIST_MODE, false) ?: false
-            isAllowedTab = if (isWhitelistMode) {
-                arguments?.getBoolean(ARG_INITIAL_TAB_ALLOWED, false) ?: false
-            } else {
-                false
-            }
-            searchQuery = ""
-        }
-        binding.btnTabAllowed.isVisible = isWhitelistMode
+        expandedGroupIds.clear()
+        blockedUrls.addAll(src?.getStringArrayList(KEY_BLOCKED_URLS).orEmpty())
+        allowedUrls.addAll(src?.getStringArrayList(KEY_ALLOWED_URLS).orEmpty())
+        expandedGroupIds.addAll(savedInstanceState?.getStringArrayList(KEY_EXPANDED_GROUPS).orEmpty())
+        isWhitelistMode = src?.getBoolean(KEY_IS_WHITELIST_MODE, false) ?: false
+        val initialAllowed = arguments?.getBoolean(KEY_INITIAL_TAB_ALLOWED, false) ?: false
+        isViewingExceptions = !isWhitelistMode &&
+            (savedInstanceState?.getBoolean(KEY_IS_VIEWING_EXCEPTIONS, false) ?: initialAllowed)
+        isFullSystemFiltering = src?.getBoolean(KEY_IS_FULL_SYSTEM, false) ?: false
+        isRemote = src?.getBoolean(KEY_IS_REMOTE, false) ?: false
+        searchQuery = savedInstanceState?.getString(KEY_SEARCH_QUERY).orEmpty()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putStringArrayList(STATE_BLOCKED_URLS, ArrayList(blockedUrls))
-        outState.putStringArrayList(STATE_ALLOWED_URLS, ArrayList(allowedUrls))
-        outState.putBoolean(STATE_IS_WHITELIST_MODE, isWhitelistMode)
-        outState.putBoolean(STATE_IS_ALLOWED_TAB, isAllowedTab)
-        outState.putString(STATE_SEARCH_QUERY, searchQuery)
+        outState.putStringArrayList(KEY_BLOCKED_URLS, ArrayList(blockedUrls))
+        outState.putStringArrayList(KEY_ALLOWED_URLS, ArrayList(allowedUrls))
+        outState.putStringArrayList(KEY_EXPANDED_GROUPS, ArrayList(expandedGroupIds))
+        outState.putBoolean(KEY_IS_WHITELIST_MODE, isWhitelistMode)
+        outState.putBoolean(KEY_IS_VIEWING_EXCEPTIONS, isViewingExceptions)
+        outState.putBoolean(KEY_IS_FULL_SYSTEM, isFullSystemFiltering)
+        outState.putBoolean(KEY_IS_REMOTE, isRemote)
+        outState.putString(KEY_SEARCH_QUERY, searchQuery)
     }
 
     private fun setupListeners() {
-        binding.toggleGroupWebsiteTab.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            isAllowedTab = checkedId == R.id.btnTabAllowed
+        binding.btnBackFromExceptions.setOnClickListener {
+            HisnHaptics.toggle(it)
+            isViewingExceptions = false
             refreshUi()
         }
 
-        binding.etSearchWebsite.doAfterTextChanged { editable ->
+        binding.etWebsiteOmnibar.doAfterTextChanged { editable ->
             searchQuery = editable?.toString().orEmpty()
+            binding.tilWebsiteOmnibar.error = null
             refreshList()
         }
 
-        binding.btnAddWebsite.setOnClickListener {
-            showAddWebsiteDialog()
+        binding.etWebsiteOmnibar.setOnEditorActionListener { _, actionId, _ ->
+            (actionId == EditorInfo.IME_ACTION_DONE).also { if (it) handleOmnibarAdd() }
         }
 
-        binding.chipQuickTelegram?.setOnClickListener {
-            addPresetDomains(WebFilterUiState.TELEGRAM_WEB_MIGRATION_DOMAINS.toList())
+        binding.btnInlineAddWebsite.setOnClickListener { handleOmnibarAdd() }
+
+        presetChips().forEach { (chip, preset) -> bindPresetChip(chip, preset) }
+
+        binding.btnCreateGroup.setOnClickListener {
+            HisnHaptics.toggle(it)
+            childFragmentManager.showSafely(CreateWebsiteGroupDialogFragment.TAG) {
+                CreateWebsiteGroupDialogFragment.newInstance(isAllowed = isEditingAllowed)
+            }
         }
-        binding.chipQuickXTwitter?.setOnClickListener {
-            addPresetDomains(listOf("x.com", "twitter.com"))
-        }
-        binding.chipQuickReddit?.setOnClickListener {
-            addPresetDomains(listOf("reddit.com"))
-        }
-        binding.chipQuickInstagram?.setOnClickListener {
-            addPresetDomains(listOf("instagram.com"))
-        }
-        binding.chipQuickFacebook?.setOnClickListener {
-            addPresetDomains(listOf("facebook.com", "m.facebook.com"))
+
+        binding.btnOpenExceptions.setOnClickListener {
+            HisnHaptics.toggle(it)
+            isViewingExceptions = true
+            refreshUi()
         }
 
         binding.btnDoneWebsites.setOnClickListener {
-            parentFragmentManager.setFragmentResult(
-                REQUEST_KEY,
-                bundleOf(
-                    RESULT_BLOCKED_URLS to ArrayList(blockedUrls),
-                    RESULT_ALLOWED_URLS to ArrayList(allowedUrls)
-                )
-            )
+            HisnHaptics.confirm(it)
+            persistCustomGroups()
+            val result = Bundle().apply {
+                putStringArrayList(RESULT_BLOCKED_URLS, ArrayList(blockedUrls))
+                putStringArrayList(RESULT_ALLOWED_URLS, ArrayList(allowedUrls))
+            }
+            parentFragmentManager.setFragmentResult(REQUEST_KEY, result)
             dismiss()
         }
     }
 
-    private fun refreshUi() {
-        binding.btnTabBlocked.text = getString(R.string.tab_blocked_websites, blockedUrls.size)
-        binding.btnTabAllowed.text = getString(R.string.tab_allowed_websites, allowedUrls.size)
-        binding.layoutQuickAddPresets?.isVisible = !isAllowedTab
-        binding.chipQuickTelegram?.isEnabled = !WebFilterUiState.TELEGRAM_WEB_MIGRATION_DOMAINS.all { blockedUrls.contains(it) }
-        binding.chipQuickXTwitter?.isEnabled = !listOf("x.com", "twitter.com").all { blockedUrls.contains(it) }
-        binding.chipQuickReddit?.isEnabled = !blockedUrls.contains("reddit.com")
-        binding.chipQuickInstagram?.isEnabled = !blockedUrls.contains("instagram.com")
-        binding.chipQuickFacebook?.isEnabled = !listOf("facebook.com", "m.facebook.com").all { blockedUrls.contains(it) }
+    private fun presetChips(): List<Pair<Chip, WebsitePresetRegistry.WebsitePreset>> = listOf(
+        binding.chipQuickTelegram to WebsitePresetRegistry.TELEGRAM_WEB,
+        binding.chipQuickXTwitter to WebsitePresetRegistry.X_TWITTER,
+        binding.chipQuickFacebook to WebsitePresetRegistry.FACEBOOK,
+        binding.chipQuickInstagram to WebsitePresetRegistry.INSTAGRAM,
+        binding.chipQuickReddit to WebsitePresetRegistry.REDDIT,
+        binding.chipQuickTiktok to WebsitePresetRegistry.TIKTOK
+    )
+
+    private fun setupCreateGroupResultListener() {
+        childFragmentManager.setFragmentResultListener(
+            CreateWebsiteGroupDialogFragment.REQUEST_KEY,
+            viewLifecycleOwner
+        ) { _, bundle ->
+            val name = bundle.getString(CreateWebsiteGroupDialogFragment.RESULT_GROUP_NAME)?.trim().orEmpty()
+            val domains = bundle.getStringArrayList(CreateWebsiteGroupDialogFragment.RESULT_DOMAINS).orEmpty()
+            val isAllowed = bundle.getBoolean(CreateWebsiteGroupDialogFragment.RESULT_IS_ALLOWED, false)
+            if (name.isBlank() || domains.isEmpty()) return@setFragmentResultListener
+
+            val targetSet = if (isAllowed) allowedUrls else blockedUrls
+            val oppositeSet = if (isAllowed) blockedUrls else allowedUrls
+            targetSet.addAll(domains)
+            oppositeSet.removeAll(domains.toSet())
+
+            val newGroup = CustomWebsiteGroup(UUID.randomUUID().toString(), name, domains.toSet(), isAllowed)
+            customGroups.add(newGroup)
+            expandedGroupIds.add(newGroup.id)
+            refreshUi()
+            val addedMsg = getString(R.string.website_rules_group_added, name, domains.size)
+            HisnFeedback.show(binding.root, addedMsg, Severity.SUCCESS, anchorView = binding.btnDoneWebsites)
+        }
+    }
+
+    private fun bindPresetChip(chip: Chip, preset: WebsitePresetRegistry.WebsitePreset) {
+        chip.setOnCheckedChangeListener { _, isChecked ->
+            if (isProgrammaticChipUpdate) return@setOnCheckedChangeListener
+            HisnHaptics.toggle(chip)
+            if (isChecked) {
+                blockedUrls.addAll(preset.domains)
+                allowedUrls.removeAll(preset.domains)
+            } else {
+                blockedUrls.removeAll(preset.allRecognizedDomains)
+            }
+            refreshUi()
+        }
+    }
+
+    private fun handleOmnibarAdd() {
+        val raw = binding.etWebsiteOmnibar.text?.toString()?.trim().orEmpty()
+        if (raw.isEmpty()) return
+
+        val tokens = WebsiteRulesListBuilder.tokenizeInput(raw)
+        val (valid, invalid) = WebsiteRulesListBuilder.sanitizeTokens(tokens, isEditingAllowed)
+        if (valid.isEmpty()) {
+            binding.tilWebsiteOmnibar.error = getString(R.string.browser_filter_error_invalid_url)
+            HisnHaptics.reject(binding.root)
+            return
+        }
+
+        val targetSet = if (isEditingAllowed) allowedUrls else blockedUrls
+        val oppositeSet = if (isEditingAllowed) blockedUrls else allowedUrls
+        val newlyAdded = valid.filter { !targetSet.contains(it) }
+        if (newlyAdded.isEmpty()) {
+            binding.tilWebsiteOmnibar.error = getString(R.string.browser_filter_error_duplicate_url)
+            HisnHaptics.reject(binding.root)
+            return
+        }
+
+        targetSet.addAll(newlyAdded)
+        oppositeSet.removeAll(newlyAdded.toSet())
+        if (invalid.isNotEmpty()) {
+            val remainingInvalid = invalid.joinToString(" ")
+            binding.etWebsiteOmnibar.setText(remainingInvalid)
+            binding.etWebsiteOmnibar.setSelection(remainingInvalid.length)
+            searchQuery = remainingInvalid
+            binding.tilWebsiteOmnibar.error = getString(R.string.browser_filter_error_invalid_url)
+        } else {
+            binding.etWebsiteOmnibar.setText("")
+            searchQuery = ""
+        }
+        refreshUi()
+
+        val msg = if (newlyAdded.size == 1) {
+            getString(R.string.website_rules_added_single, newlyAdded.first())
+        } else {
+            getString(R.string.website_rules_multi_added, newlyAdded.size)
+        }
+        HisnFeedback.show(binding.root, msg, Severity.SUCCESS, anchorView = binding.btnDoneWebsites)
+    }
+
+    private fun handleToggleGroup(groupId: String) {
+        HisnHaptics.toggle(binding.rvWebsites)
+        if (!expandedGroupIds.add(groupId)) expandedGroupIds.remove(groupId)
         refreshList()
     }
 
-    private fun addPresetDomains(domains: List<String>) {
-        val sanitized = domains.mapNotNull { BrowserUrlSanitizer.sanitize(it) }
-        if (sanitized.isEmpty()) return
-        blockedUrls.addAll(sanitized)
-        allowedUrls.removeAll(sanitized.toSet())
+    private fun showUndoFeedback(message: String, onUndo: () -> Unit) {
+        HisnFeedback.show(binding.root, message, Severity.INFO, getString(R.string.browser_filter_undo), binding.btnDoneWebsites) {
+            if (_binding == null) return@show
+            onUndo()
+            refreshUi()
+        }
+    }
+
+    private fun handleDeleteGroup(header: WebsiteListRow.GroupHeader) {
+        val targetSet = if (header.isAllowed) allowedUrls else blockedUrls
+        val removedDomains = header.memberDomains.toList()
+        if (!header.isBuiltIn && customGroups.none { it.id == header.groupId }) return
+        if (header.isBuiltIn && removedDomains.none { targetSet.contains(it) }) return
+
+        targetSet.removeAll(removedDomains.toSet())
+        val removedGroup = if (!header.isBuiltIn) {
+            customGroups.indexOfFirst { it.id == header.groupId }.takeIf { it >= 0 }?.let { customGroups.removeAt(it) }
+        } else null
         refreshUi()
+
+        val title = header.customTitle ?: header.builtInTitleRes?.let { getString(it) } ?: header.groupId
+        showUndoFeedback(getString(R.string.website_rules_group_deleted, title)) {
+            targetSet.addAll(removedDomains)
+            if (removedGroup != null) {
+                customGroups.add(removedGroup)
+            }
+        }
+    }
+
+    private fun handleDeleteDomain(domain: String, isAllowed: Boolean, groupId: String?) {
+        val targetSet = if (isAllowed) allowedUrls else blockedUrls
+        if (!targetSet.remove(domain)) return
+        val previousGroup = groupId?.let { id ->
+            customGroups.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { idx ->
+                val orig = customGroups[idx]
+                val remaining = orig.domains - domain
+                if (remaining.isEmpty()) customGroups.removeAt(idx) else customGroups[idx] = orig.copy(domains = remaining)
+                orig
+            }
+        }
+        refreshUi()
+
+        showUndoFeedback(getString(R.string.website_rules_deleted_with_undo, domain)) {
+            targetSet.add(domain)
+            if (previousGroup != null) {
+                val idx = customGroups.indexOfFirst { it.id == previousGroup.id }
+                if (idx >= 0) customGroups[idx] = previousGroup else customGroups.add(previousGroup)
+            }
+        }
+    }
+
+    private fun refreshUi() {
+        val activeSet = if (isEditingAllowed) allowedUrls else blockedUrls
+        binding.btnBackFromExceptions.isVisible = isViewingExceptions
+        binding.tvExceptionsSubtitle.isVisible = isViewingExceptions
+        binding.cardAllowOnlyWarning.isVisible = isWhitelistMode
+        binding.layoutQuickAddPresets.isVisible = !isEditingAllowed
+        binding.btnOpenExceptions.isVisible = !isWhitelistMode && !isViewingExceptions
+
+        val titleRes = when {
+            isWhitelistMode -> R.string.website_rules_title_allow_only
+            isViewingExceptions -> R.string.website_rules_title_exceptions
+            else -> R.string.website_rules_title
+        }
+        binding.tvSheetTitle.setText(titleRes)
+        binding.tvSheetScopeBadge.setText(if (isFullSystemFiltering) R.string.web_scope_badge_all_device else R.string.web_scope_badge_browsers)
+        binding.tvSheetCountBadge.text = activeSet.size.toString()
+
+        if (!isWhitelistMode && !isViewingExceptions) {
+            binding.btnOpenExceptions.text = if (allowedUrls.isNotEmpty()) {
+                getString(R.string.website_rules_btn_exceptions, allowedUrls.size)
+            } else getString(R.string.website_rules_btn_allow_exception)
+        }
+
+        isProgrammaticChipUpdate = true
+        presetChips().forEach { (chip, preset) -> chip.isChecked = preset.isActiveIn(blockedUrls) }
+        isProgrammaticChipUpdate = false
+
+        refreshList()
     }
 
     private fun refreshList() {
-        val activeSet = if (isAllowedTab) allowedUrls else blockedUrls
-        val q = searchQuery.trim().lowercase()
-        val items = if (q.isEmpty()) {
-            activeSet.sorted()
-        } else {
-            activeSet.filter { it.lowercase().contains(q) }.sorted()
-        }
-
-        adapter.submitList(items.map { WebsiteRuleItem(it, isAllowedTab) })
-
-        if (items.isEmpty()) {
-            binding.tvEmptyWebsites.text = if (isAllowedTab) {
-                getString(R.string.empty_allowed_urls)
-            } else {
-                getString(R.string.empty_blocked_urls)
-            }
-            binding.tvEmptyWebsites.visibility = View.VISIBLE
-            binding.rvWebsites.visibility = View.GONE
-        } else {
-            binding.tvEmptyWebsites.visibility = View.GONE
-            binding.rvWebsites.visibility = View.VISIBLE
-        }
+        val activeSet = if (isEditingAllowed) allowedUrls else blockedUrls
+        val rows = WebsiteRulesListBuilder.buildRows(
+            activeDomains = activeSet, isAllowed = isEditingAllowed, customGroups = customGroups,
+            expandedGroupIds = expandedGroupIds, searchQuery = searchQuery, presetTitleResolver = { getString(it) }
+        )
+        adapter.submitList(rows)
+        val isEmpty = rows.isEmpty()
+        binding.tvEmptyWebsites.isVisible = isEmpty
+        binding.rvWebsites.isVisible = !isEmpty
+        if (isEmpty) binding.tvEmptyWebsites.setText(if (isEditingAllowed) R.string.empty_allowed_urls else R.string.empty_blocked_urls)
     }
 
-    private fun showAddWebsiteDialog() {
-        val titleRes = if (isAllowedTab) R.string.dialog_add_allowed_title else R.string.dialog_add_url_title
-        val validationMode = if (isAllowedTab) {
-            TextInputDialogFragment.VALIDATION_WEBSITE_ALLOW
-        } else {
-            TextInputDialogFragment.VALIDATION_WEBSITE_BLOCK
-        }
-        childFragmentManager.showSafely(TAG_ADD_WEBSITE) {
-            TextInputDialogFragment.newInstance(
-                requestKey = REQ_ADD_WEBSITE,
-                titleRes = titleRes,
-                hintRes = R.string.dialog_add_url_hint,
-                positiveRes = R.string.browser_filter_btn_add,
-                negativeRes = android.R.string.cancel,
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
-                singleLine = true,
-                ltrTextDirection = true,
-                validationMode = validationMode
-            )
-        }
-    }
-
-    private fun handleAddWebsite(raw: String) {
-        val ctx = context ?: return
-        val sanitized = if (isAllowedTab) {
-            BrowserUrlSanitizer.sanitizeForAllowlist(raw)
-        } else {
-            BrowserUrlSanitizer.sanitize(raw)
-        }
-
-        if (sanitized == null) {
-            Toast.makeText(ctx, R.string.browser_filter_error_invalid_url, Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val targetSet = if (isAllowedTab) allowedUrls else blockedUrls
-        if (targetSet.contains(sanitized)) {
-            Toast.makeText(ctx, R.string.browser_filter_error_duplicate_url, Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        targetSet.add(sanitized)
-        // Mutual exclusivity between blocked and allowed sets prevents DNS vs Browser rule conflicts
-        if (isAllowedTab) {
-            blockedUrls.remove(sanitized)
-        } else {
-            allowedUrls.remove(sanitized)
-        }
-        refreshUi()
-    }
-
-    override fun onDestroyView() {
-        super.onDestroyView()
-        _binding = null
-    }
+    override fun onDestroyView() { super.onDestroyView(); _binding = null }
 
     companion object {
         const val TAG = "WebsiteRulesBottomSheet"
         const val REQUEST_KEY = "website_rules_request"
         const val RESULT_BLOCKED_URLS = "result_blocked_urls"
         const val RESULT_ALLOWED_URLS = "result_allowed_urls"
-        private const val REQ_ADD_WEBSITE = "req_add_website"
-        private const val TAG_ADD_WEBSITE = "tag_add_website"
 
-        private const val ARG_BLOCKED_URLS = "arg_blocked_urls"
-        private const val ARG_ALLOWED_URLS = "arg_allowed_urls"
-        private const val ARG_INITIAL_TAB_ALLOWED = "arg_initial_tab_allowed"
-        private const val ARG_IS_WHITELIST_MODE = "arg_is_whitelist_mode"
-
-        private const val STATE_BLOCKED_URLS = "state_blocked_urls"
-        private const val STATE_ALLOWED_URLS = "state_allowed_urls"
-        private const val STATE_IS_ALLOWED_TAB = "state_is_allowed_tab"
-        private const val STATE_IS_WHITELIST_MODE = "state_is_whitelist_mode"
-        private const val STATE_SEARCH_QUERY = "state_search_query"
+        private const val KEY_BLOCKED_URLS = "key_blocked_urls"
+        private const val KEY_ALLOWED_URLS = "key_allowed_urls"
+        private const val KEY_INITIAL_TAB_ALLOWED = "key_initial_tab_allowed"
+        private const val KEY_IS_WHITELIST_MODE = "key_is_whitelist_mode"
+        private const val KEY_IS_FULL_SYSTEM = "key_is_full_system"
+        private const val KEY_IS_REMOTE = "key_is_remote"
+        private const val KEY_EXPANDED_GROUPS = "key_expanded_groups"
+        private const val KEY_IS_VIEWING_EXCEPTIONS = "key_is_viewing_exceptions"
+        private const val KEY_SEARCH_QUERY = "key_search_query"
 
         fun newInstance(
             blockedUrls: Set<String>,
             allowedUrls: Set<String>,
             initialTabIsAllowed: Boolean = false,
-            isWhitelistMode: Boolean = initialTabIsAllowed
-        ): WebsiteRulesBottomSheet {
-            return WebsiteRulesBottomSheet().apply {
-                arguments = Bundle().apply {
-                    putStringArrayList(ARG_BLOCKED_URLS, ArrayList(blockedUrls))
-                    putStringArrayList(ARG_ALLOWED_URLS, ArrayList(allowedUrls))
-                    putBoolean(ARG_INITIAL_TAB_ALLOWED, initialTabIsAllowed)
-                    putBoolean(ARG_IS_WHITELIST_MODE, isWhitelistMode)
-                }
+            isWhitelistMode: Boolean = initialTabIsAllowed,
+            isFullSystemFiltering: Boolean = false,
+            isRemote: Boolean = false
+        ): WebsiteRulesBottomSheet = WebsiteRulesBottomSheet().apply {
+            arguments = Bundle().apply {
+                putStringArrayList(KEY_BLOCKED_URLS, ArrayList(blockedUrls))
+                putStringArrayList(KEY_ALLOWED_URLS, ArrayList(allowedUrls))
+                putBoolean(KEY_INITIAL_TAB_ALLOWED, initialTabIsAllowed)
+                putBoolean(KEY_IS_WHITELIST_MODE, isWhitelistMode)
+                putBoolean(KEY_IS_FULL_SYSTEM, isFullSystemFiltering)
+                putBoolean(KEY_IS_REMOTE, isRemote)
             }
         }
     }

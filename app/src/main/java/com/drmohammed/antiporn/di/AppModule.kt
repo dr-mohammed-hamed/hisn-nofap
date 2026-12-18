@@ -164,6 +164,7 @@ val appModule = module {
     viewModel { HomeViewModel(androidApplication(), get(), get()) }
     viewModel { SelfControlViewModel(androidApplication(), get(), get(), get(), get()) }
     viewModel { com.drmohammed.antiporn.ui.control.gate.ui.SelfControlLockSettingsViewModel(get(), get()) }
+    single { com.drmohammed.antiporn.ui.control.web.WebsiteGroupMetadataStore(androidContext()) }
     viewModel { WebFilterViewModel(androidApplication(), get(), get()) }
     viewModel { DnsPickerValidationViewModel() }
     viewModel { AccountabilityViewModel(androidApplication(), get(), get(), get(), get(), get()) }

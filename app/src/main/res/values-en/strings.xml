@@ -1668,10 +1668,10 @@
     <string name="web_scope_badge_browsers">Browsers</string>
     <string name="web_scope_badge_all_device">All Device</string>
     <string name="web_sites_mode_blocklist">Block Specific Sites</string>
-    <string name="web_sites_mode_whitelist">Study Mode: Allowed Only</string>
+    <string name="web_sites_mode_whitelist">Block All Except...</string>
     <string name="web_sites_summary_format">%1$d blocked • %2$d allowed</string>
     <string name="web_sites_summary_blocked_only">%1$d blocked sites</string>
-    <string name="web_sites_summary_allowed_only">%1$d allowed sites</string>
+    <string name="web_sites_summary_allowed_only">Only %1$d sites allowed (all others blocked)</string>
     <string name="web_sites_btn_manage">Manage List</string>
     <string name="web_whitelist_inline_warning">Study Mode with full-system VPN may block background apps. Disabling full-system filtering is recommended.</string>
     <string name="web_whitelist_btn_disable_full">Disable System Filter</string>
@@ -1719,16 +1719,41 @@
     <string name="dns_picker_btn_confirm">Select</string>
     <string name="dns_picker_validating">Validating DNS server...</string>
 
-    <string name="website_rules_title">Manage Website Rules</string>
+    <string name="website_rules_title">Blocked Websites</string>
     <string name="website_rules_desc">Add or remove blocked and allowed websites</string>
-    <string name="website_rules_search_hint">Search websites...</string>
-    <string name="website_rules_btn_done">Select</string>
+    <string name="website_rules_search_hint">Add or search a site (e.g. tiktok.com)</string>
+    <string name="website_rules_btn_done">Confirm List</string>
     <string name="website_quick_add_title">Quick add:</string>
     <string name="website_preset_x_twitter">X / Twitter</string>
     <string name="website_preset_reddit">Reddit</string>
     <string name="website_preset_instagram">Instagram Web</string>
     <string name="website_preset_facebook">Facebook Web</string>
     <string name="website_preset_telegram">Telegram Web</string>
+    <string name="website_preset_tiktok">TikTok</string>
+    <string name="website_rules_title_allow_only">Allowed Sites Only</string>
+    <string name="website_rules_title_exceptions">Allowed Exceptions</string>
+    <string name="website_rules_exceptions_desc">Allowed sites exempted from automatic or ad blocking</string>
+    <string name="website_rules_allow_only_warning">Notice: Enabling "Block All Except" cuts off internet access for all websites in browsers except the sites you explicitly allow here.</string>
+    <string name="website_rules_btn_exceptions">Exceptions (%1$d)</string>
+    <string name="website_rules_btn_allow_exception">Allow an exception site</string>
+    <string name="website_rules_btn_back_to_blocked">Back to Blocked</string>
+    <string name="website_rules_btn_add_group">Add Group</string>
+    <string name="website_rules_btn_add_inline">Add</string>
+    <string name="website_rules_group_count">%1$d domains</string>
+    <string name="website_rules_group_deleted">Deleted group "%1$s"</string>
+    <string name="website_rules_deleted_with_undo">Deleted %1$s</string>
+    <string name="website_rules_group_added">Added group "%1$s" (%2$d domains)</string>
+    <string name="website_rules_multi_added">Added %1$d websites</string>
+    <string name="website_rules_added_single">Added %1$s</string>
+    <string name="website_rules_badge_browser_only">Browser only</string>
+    <string name="website_rules_group_delete_cd">Delete entire group</string>
+    <string name="website_rules_group_toggle_cd">Expand or collapse group</string>
+    <string name="dialog_create_group_title">Add Website Group</string>
+    <string name="dialog_create_group_name_hint">Group name (e.g. Games, University Portal)</string>
+    <string name="dialog_create_group_domains_hint">Domains (one per line or space-separated)</string>
+    <string name="dialog_create_group_error_name">Please enter a group name</string>
+    <string name="dialog_create_group_error_domains">Please enter at least one valid domain like example.com</string>
+    <string name="dialog_create_group_btn_create">Save Group</string>
 
     <!-- Smart ADB Secondary-User Detection & Explicit-Consent Cleanup -->
     <string name="provisioning_blocking_dialog_title">Activation Paused to Protect Your Data</string>
