@@ -80,6 +80,12 @@ data class DevicePolicyBundle(
     val version: Long = 1L,
     val updatedAt: Long = 0L,
     val remoteSelfControlResetRequestedAt: Long? = null,
+    /**
+     * Target lock storage key for remote self-control reset (e.g. "qr_code", "nfc_tag",
+     * "random_secret_code", "time_lock_vault", or "ALL"). Null defaults to "ALL" for
+     * backward compatibility with older Guardian app versions.
+     */
+    val remoteSelfControlResetTarget: String? = null,
     val remoteTeardownRequestedAt: Long? = null,
     // Ward read-only capability telemetry (NEVER written by Guardian toMap() pushes)
     val wardHasAccessibilityService: Boolean? = null,
@@ -95,6 +101,7 @@ data class DevicePolicyBundle(
     val selfControlFortressesAllowed: Boolean = true,
     val selfControlFortressUnlockAllowed: Boolean = true,
     val selfControlOtherSettingsAllowed: Boolean = true,
+    val selfControlLockSettingsAllowed: Boolean = true,
     val remoteModeUnlockTarget: String? = null,
     val remoteModeUnlockRequestedAt: Long? = null,
     // Ward active-mode read-only telemetry (NEVER written by Guardian toMap() pushes)
@@ -104,6 +111,10 @@ data class DevicePolicyBundle(
     val wardActiveFortressEndsAtWall: Long = 0L,
     val wardIsCurfewActiveNow: Boolean = false,
     val wardActiveModesUpdatedAt: Long = 0L,
+    val wardActiveLockTypes: List<String> = emptyList(),
+    val wardLockCombinationMode: String = "and",
+    val wardTimeLockUnlockAtMs: Long = 0L,
+    val wardEmergencyRecoveryLocks: List<String> = emptyList(),
     val curfewAppMode: FortressAppMode = FortressAppMode.ALLOW_LIST,
     val customCurfewBlacklistPackages: Set<String> = emptySet()
 ) {
@@ -120,7 +131,8 @@ data class DevicePolicyBundle(
             selfControlHiddenBrowserAllowed &&
             selfControlFortressesAllowed &&
             selfControlFortressUnlockAllowed &&
-            selfControlOtherSettingsAllowed
+            selfControlOtherSettingsAllowed &&
+            selfControlLockSettingsAllowed
 
     fun withAllSelfControlPermissionsEnabled(): DevicePolicyBundle = copy(
         isSelfControlAllowed = true,
@@ -134,7 +146,8 @@ data class DevicePolicyBundle(
         selfControlHiddenBrowserAllowed = true,
         selfControlFortressesAllowed = true,
         selfControlFortressUnlockAllowed = true,
-        selfControlOtherSettingsAllowed = true
+        selfControlOtherSettingsAllowed = true,
+        selfControlLockSettingsAllowed = true
     )
 
     fun toMap(): Map<String, Any?> {
@@ -210,11 +223,13 @@ data class DevicePolicyBundle(
             "version" to version,
             "updatedAt" to updatedAt,
             "remoteSelfControlResetRequestedAt" to remoteSelfControlResetRequestedAt,
+            "remoteSelfControlResetTarget" to remoteSelfControlResetTarget,
             "remoteTeardownRequestedAt" to remoteTeardownRequestedAt,
             "fortressesConfig" to fortressesConfig.toMap(),
             "selfControlFortressesAllowed" to selfControlFortressesAllowed,
             "selfControlFortressUnlockAllowed" to selfControlFortressUnlockAllowed,
             "selfControlOtherSettingsAllowed" to selfControlOtherSettingsAllowed,
+            "selfControlLockSettingsAllowed" to selfControlLockSettingsAllowed,
             "remoteModeUnlockTarget" to remoteModeUnlockTarget,
             "remoteModeUnlockRequestedAt" to remoteModeUnlockRequestedAt,
             "curfewAppMode" to curfewAppMode.wireValue,
@@ -301,6 +316,7 @@ data class DevicePolicyBundle(
         if (guardianPolicySnapshot != null) json.put("guardianPolicySnapshot", guardianPolicySnapshot)
         if (lastSelfModifiedAt != null) json.put("lastSelfModifiedAt", lastSelfModifiedAt)
         if (remoteSelfControlResetRequestedAt != null) json.put("remoteSelfControlResetRequestedAt", remoteSelfControlResetRequestedAt)
+        if (remoteSelfControlResetTarget != null) json.put("remoteSelfControlResetTarget", remoteSelfControlResetTarget)
         if (remoteTeardownRequestedAt != null) json.put("remoteTeardownRequestedAt", remoteTeardownRequestedAt)
         json.put("waqfaConfig", waqfaConfig.toJson())
         json.put("pageShieldConfig", pageShieldConfig.toJson())
@@ -325,6 +341,7 @@ data class DevicePolicyBundle(
         json.put("selfControlFortressesAllowed", selfControlFortressesAllowed)
         json.put("selfControlFortressUnlockAllowed", selfControlFortressUnlockAllowed)
         json.put("selfControlOtherSettingsAllowed", selfControlOtherSettingsAllowed)
+        json.put("selfControlLockSettingsAllowed", selfControlLockSettingsAllowed)
         if (remoteModeUnlockTarget != null) json.put("remoteModeUnlockTarget", remoteModeUnlockTarget)
         if (remoteModeUnlockRequestedAt != null) json.put("remoteModeUnlockRequestedAt", remoteModeUnlockRequestedAt)
         if (wardActiveFortressId != null) json.put("wardActiveFortressId", wardActiveFortressId)
@@ -333,6 +350,10 @@ data class DevicePolicyBundle(
         json.put("wardActiveFortressEndsAtWall", wardActiveFortressEndsAtWall)
         json.put("wardIsCurfewActiveNow", wardIsCurfewActiveNow)
         json.put("wardActiveModesUpdatedAt", wardActiveModesUpdatedAt)
+        json.put("wardActiveLockTypes", JSONArray(wardActiveLockTypes))
+        json.put("wardLockCombinationMode", wardLockCombinationMode)
+        json.put("wardTimeLockUnlockAtMs", wardTimeLockUnlockAtMs)
+        json.put("wardEmergencyRecoveryLocks", JSONArray(wardEmergencyRecoveryLocks))
         json.put("curfewAppMode", curfewAppMode.wireValue)
         val curfewBlacklistArr = JSONArray().apply { customCurfewBlacklistPackages.forEach { put(it) } }
         json.put("customCurfewBlacklistPackages", curfewBlacklistArr)
@@ -378,6 +399,7 @@ data class DevicePolicyBundle(
         const val REMOTE_MODE_UNLOCK_CURFEW = "CURFEW"
         const val REMOTE_MODE_UNLOCK_FORTRESS = "FORTRESS"
         const val REMOTE_MODE_UNLOCK_ALL = "ALL"
+        const val REMOTE_LOCK_RESET_ALL = "ALL"
 
         fun defaultPolicy(): DevicePolicyBundle = DevicePolicyBundle(
             browserFilterMode = BROWSER_FILTER_OFF,
@@ -520,6 +542,8 @@ data class DevicePolicyBundle(
             val selfControlFortressesAllowed = (map["selfControlFortressesAllowed"] as? Boolean) ?: true
             val selfControlFortressUnlockAllowed = (map["selfControlFortressUnlockAllowed"] as? Boolean) ?: true
             val selfControlOtherSettingsAllowed = (map["selfControlOtherSettingsAllowed"] as? Boolean) ?: true
+            val selfControlLockSettingsAllowed = (map["selfControlLockSettingsAllowed"] as? Boolean) ?: true
+            val remoteSelfControlResetTarget = (map["remoteSelfControlResetTarget"] as? String)?.takeIf { it.isNotBlank() }
             val remoteModeUnlockTarget = (map["remoteModeUnlockTarget"] as? String)?.takeIf { it.isNotBlank() }
             val remoteModeUnlockRequestedAt = (map["remoteModeUnlockRequestedAt"] as? Number)?.toLong()
             val wardActiveFortressId = (map["wardActiveFortressId"] as? String)?.takeIf { it.isNotBlank() }
@@ -528,6 +552,20 @@ data class DevicePolicyBundle(
             val wardActiveFortressEndsAtWall = (map["wardActiveFortressEndsAtWall"] as? Number)?.toLong() ?: 0L
             val wardIsCurfewActiveNow = (map["wardIsCurfewActiveNow"] as? Boolean) ?: false
             val wardActiveModesUpdatedAt = (map["wardActiveModesUpdatedAt"] as? Number)?.toLong() ?: 0L
+            val wardActiveLockTypes = (map["wardActiveLockTypes"] as? List<*>)
+                ?.mapNotNull { it as? String }
+                ?.filter { it.isNotBlank() }
+                ?.distinct()
+                ?: emptyList()
+            val wardLockCombinationMode = (map["wardLockCombinationMode"] as? String)
+                ?.takeIf { it == "and" || it == "or" }
+                ?: "and"
+            val wardTimeLockUnlockAtMs = (map["wardTimeLockUnlockAtMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
+            val wardEmergencyRecoveryLocks = (map["wardEmergencyRecoveryLocks"] as? List<*>)
+                ?.mapNotNull { it as? String }
+                ?.filter { it.isNotBlank() }
+                ?.distinct()
+                ?: emptyList()
             val curfewAppMode = FortressAppMode.fromWire(map["curfewAppMode"] as? String)
             val customCurfewBlacklistPackages = (map["customCurfewBlacklistPackages"] as? List<*>)
                 ?.filterIsInstance<String>()
@@ -597,6 +635,7 @@ data class DevicePolicyBundle(
                 appScheduleConfig = appSchedule,
                 version = version, updatedAt = updatedAt,
                 remoteSelfControlResetRequestedAt = remoteResetAt,
+                remoteSelfControlResetTarget = remoteSelfControlResetTarget,
                 remoteTeardownRequestedAt = remoteTeardownAt,
                 wardHasAccessibilityService = wardHasAccessibilityService,
                 wardHasUsageStats = wardHasUsageStats,
@@ -610,6 +649,7 @@ data class DevicePolicyBundle(
                 selfControlFortressesAllowed = selfControlFortressesAllowed,
                 selfControlFortressUnlockAllowed = selfControlFortressUnlockAllowed,
                 selfControlOtherSettingsAllowed = selfControlOtherSettingsAllowed,
+                selfControlLockSettingsAllowed = selfControlLockSettingsAllowed,
                 remoteModeUnlockTarget = remoteModeUnlockTarget,
                 remoteModeUnlockRequestedAt = remoteModeUnlockRequestedAt,
                 wardActiveFortressId = wardActiveFortressId,
@@ -618,6 +658,10 @@ data class DevicePolicyBundle(
                 wardActiveFortressEndsAtWall = wardActiveFortressEndsAtWall,
                 wardIsCurfewActiveNow = wardIsCurfewActiveNow,
                 wardActiveModesUpdatedAt = wardActiveModesUpdatedAt,
+                wardActiveLockTypes = wardActiveLockTypes,
+                wardLockCombinationMode = wardLockCombinationMode,
+                wardTimeLockUnlockAtMs = wardTimeLockUnlockAtMs,
+                wardEmergencyRecoveryLocks = wardEmergencyRecoveryLocks,
                 curfewAppMode = curfewAppMode,
                 customCurfewBlacklistPackages = customCurfewBlacklistPackages
             )
@@ -634,6 +678,16 @@ data class DevicePolicyBundle(
                 if (!s.isNullOrBlank() && s != "null") set.add(s)
             }
             return set
+        }
+
+        private fun org.json.JSONArray?.toStringList(): List<String> {
+            if (this == null) return emptyList()
+            val list = mutableListOf<String>()
+            for (i in 0 until length()) {
+                val s = optString(i)
+                if (!s.isNullOrBlank() && s != "null" && !list.contains(s)) list.add(s)
+            }
+            return list
         }
 
         fun fromJson(jsonStr: String): DevicePolicyBundle = fromJsonOrNull(jsonStr) ?: defaultPolicy()
@@ -744,6 +798,8 @@ data class DevicePolicyBundle(
                 val selfControlFortressesAllowed = json.optBoolean("selfControlFortressesAllowed", true)
                 val selfControlFortressUnlockAllowed = json.optBoolean("selfControlFortressUnlockAllowed", true)
                 val selfControlOtherSettingsAllowed = json.optBoolean("selfControlOtherSettingsAllowed", true)
+                val selfControlLockSettingsAllowed = json.optBoolean("selfControlLockSettingsAllowed", true)
+                val remoteSelfControlResetTarget = json.optNonBlankStringOrNull("remoteSelfControlResetTarget")
                 val remoteModeUnlockTarget = json.optNonBlankStringOrNull("remoteModeUnlockTarget")
                 val remoteModeUnlockRequestedAt = if (json.has("remoteModeUnlockRequestedAt") && !json.isNull("remoteModeUnlockRequestedAt")) {
                     json.optLong("remoteModeUnlockRequestedAt")
@@ -756,6 +812,12 @@ data class DevicePolicyBundle(
                 val wardActiveFortressEndsAtWall = json.optLong("wardActiveFortressEndsAtWall", 0L)
                 val wardIsCurfewActiveNow = json.optBoolean("wardIsCurfewActiveNow", false)
                 val wardActiveModesUpdatedAt = json.optLong("wardActiveModesUpdatedAt", 0L)
+                val wardActiveLockTypes = json.optJSONArray("wardActiveLockTypes").toStringList()
+                val wardLockCombinationMode = json.optNonBlankStringOrNull("wardLockCombinationMode")
+                    ?.takeIf { it == "and" || it == "or" }
+                    ?: "and"
+                val wardTimeLockUnlockAtMs = json.optLong("wardTimeLockUnlockAtMs", 0L).coerceAtLeast(0L)
+                val wardEmergencyRecoveryLocks = json.optJSONArray("wardEmergencyRecoveryLocks").toStringList()
                 val curfewAppMode = FortressAppMode.fromWire(json.optNonBlankStringOrNull("curfewAppMode"))
                 val customCurfewBlacklistPackages = json.optJSONArray("customCurfewBlacklistPackages").toStringSet()
 
@@ -827,6 +889,7 @@ data class DevicePolicyBundle(
                     version = json.optLong("version", 1L),
                     updatedAt = json.optLong("updatedAt", 0L),
                     remoteSelfControlResetRequestedAt = remoteResetAt,
+                    remoteSelfControlResetTarget = remoteSelfControlResetTarget,
                     remoteTeardownRequestedAt = remoteTeardownAt,
                     wardHasAccessibilityService = wardHasAccessibilityService,
                     wardHasUsageStats = wardHasUsageStats,
@@ -840,6 +903,7 @@ data class DevicePolicyBundle(
                     selfControlFortressesAllowed = selfControlFortressesAllowed,
                     selfControlFortressUnlockAllowed = selfControlFortressUnlockAllowed,
                     selfControlOtherSettingsAllowed = selfControlOtherSettingsAllowed,
+                    selfControlLockSettingsAllowed = selfControlLockSettingsAllowed,
                     remoteModeUnlockTarget = remoteModeUnlockTarget,
                     remoteModeUnlockRequestedAt = remoteModeUnlockRequestedAt,
                     wardActiveFortressId = wardActiveFortressId,
@@ -848,6 +912,10 @@ data class DevicePolicyBundle(
                     wardActiveFortressEndsAtWall = wardActiveFortressEndsAtWall,
                     wardIsCurfewActiveNow = wardIsCurfewActiveNow,
                     wardActiveModesUpdatedAt = wardActiveModesUpdatedAt,
+                    wardActiveLockTypes = wardActiveLockTypes,
+                    wardLockCombinationMode = wardLockCombinationMode,
+                    wardTimeLockUnlockAtMs = wardTimeLockUnlockAtMs,
+                    wardEmergencyRecoveryLocks = wardEmergencyRecoveryLocks,
                     curfewAppMode = curfewAppMode,
                     customCurfewBlacklistPackages = customCurfewBlacklistPackages
                 )

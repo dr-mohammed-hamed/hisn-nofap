@@ -698,6 +698,57 @@ class GuardianSupervisionCoordinator(
             notificationManager.cancelSystemNotification(selfModNotifId)
             prefs?.edit()?.remove(seenSelfModKey)?.apply()
         }
+
+        // 5. Ward Self-Control Lock Emergency Recovery Alert
+        val emergencyLocks = (snapshot.get("wardEmergencyRecoveryLocks") as? List<*>)
+            ?.mapNotNull { it as? String }
+            ?.filter { it.isNotBlank() }
+            ?.sorted()
+            .orEmpty()
+        processWardLockEmergencyAlert(wardUid, wardName, emergencyLocks)
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun processWardLockEmergencyAlert(
+        wardUid: String,
+        wardName: String,
+        emergencyLocks: List<String>
+    ) {
+        val lockEmergencyNotifId =
+            NotificationRegistry.EVENT_WARD_LOCK_EMERGENCY_ID + ((wardUid.hashCode() and 0x7FFFFFFF) % 200)
+        val seenEmergencyKey = "last_notified_lock_emergency_$wardUid"
+        val prefs = appContext.getSharedPreferences(notificationPrefsName, Context.MODE_PRIVATE)
+
+        if (emergencyLocks.isNotEmpty()) {
+            val signature = emergencyLocks.sorted().joinToString(",")
+            val lastSignature = prefs?.getString(seenEmergencyKey, null)
+            if (signature != lastSignature) {
+                val posted = notificationManager.postEventNotificationAndAwait(
+                    category = NotificationCategory.GUARDIAN,
+                    title = appContext.resources.getString(R.string.guardian_alert_lock_emergency_title),
+                    message = appContext.resources.getString(
+                        R.string.guardian_alert_lock_emergency_msg,
+                        wardName,
+                        emergencyLocks.size
+                    ),
+                    dedupKey = "alert_lock_emergency_${wardUid}_$signature",
+                    cooldownMs = 0L,
+                    actionType = NotificationActionType.OPEN_GUARDIAN_PANEL,
+                    actionPayload = wardUid,
+                    systemNotificationId = lockEmergencyNotifId,
+                    channelId = NotificationRegistry.CHANNEL_ID_WARD_SELF_CONTROL,
+                    postSystemNotification = true,
+                    importance = 2,
+                    preferenceGroup = NotificationPreferenceGroup.WARD_SELF_CONTROL
+                )
+                if (posted) {
+                    prefs?.edit()?.putString(seenEmergencyKey, signature)?.apply()
+                }
+            }
+        } else {
+            notificationManager.cancelSystemNotification(lockEmergencyNotifId)
+            prefs?.edit()?.remove(seenEmergencyKey)?.apply()
+        }
     }
 
     private suspend fun detachAllListeners() = listenersMutex.withLock {

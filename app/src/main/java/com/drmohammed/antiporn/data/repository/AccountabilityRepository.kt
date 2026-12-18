@@ -428,6 +428,7 @@ open class AccountabilityRepository(
                     "selfControlFortressesAllowed" to true,
                     "selfControlFortressUnlockAllowed" to true,
                     "selfControlOtherSettingsAllowed" to true,
+                    "selfControlLockSettingsAllowed" to true,
                     "pairingCode" to cleanCode,
                     "version" to targetVersion,
                     "updatedAt" to TrustedTimeProvider.currentTimeMillis(appContext)

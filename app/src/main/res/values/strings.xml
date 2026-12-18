@@ -1051,8 +1051,8 @@
     <string name="self_control_perm_page_shield_desc">السماح للمكفول بضبط وتعديل حجب المقاطع القصيرة داخل التطبيقات</string>
     <string name="self_control_perm_new_apps">السماح بالتطبيقات الجديدة</string>
     <string name="self_control_perm_new_apps_desc">السماح للمكفول بالموافقة الذاتية على التطبيقات المثبتة حديثاً</string>
-    <string name="guardian_qr_reset_section_title">رمز الاستجابة السريعة (QR)</string>
-    <string name="guardian_qr_reset_section_desc">في حال رغبة المكفول بإنشاء رمز باركود جديد لحماية نفسه، يمكنك إلغاء القفل القديم وإعادته للافتراضي</string>
+    <string name="guardian_qr_reset_section_title">أقفال التحكم الذاتي للمكفول</string>
+    <string name="guardian_qr_reset_section_desc">عرض الأقفال المفعّلة لدى المكفول أو فك قفل محدد (مثل فقدان QR أو NFC أو الرمز السري) أو تصفير جميع الأقفال عند الحاجة.</string>
     <string name="self_control_section_locked_by_guardian">عذراً، هذا القسم مدار ومقفل من قبل المشرف</string>
     <string name="toast_guardian_permissions_saved">تم تحديث الصلاحية بنجاح</string>
     <string name="btn_manage_my_device">إدارة جهازي</string>
@@ -1392,8 +1392,8 @@
     <string name="notif_breakout_alert_desc">طلب %1$s فك حظر الطوارئ (متبقي %2$s). يمكنك الرفض لحماية المكفول.</string>
     <string name="notif_ward_approval_req_title">طلب تطبيق جديد للمراجعة</string>
     <string name="notif_ward_approval_req_desc">يطلب المكفول تثبيت واستخدام تطبيق (%1$s).</string>
-    <string name="notif_ward_self_qr_approved_title">تمت الموافقة ذاتياً عبر QR</string>
-    <string name="notif_ward_self_qr_approved_desc">وافق المكفول على تشغيل تطبيق %1$s عبر رمز QR (وفق صلاحياتك).</string>
+    <string name="notif_ward_self_qr_approved_title">تمت الموافقة عبر قفل التحكم الذاتي</string>
+    <string name="notif_ward_self_qr_approved_desc">وافق المكفول على تشغيل %1$s ذاتياً بعد اجتياز أقفال التحكم الذاتي.</string>
     <string name="notif_self_qr_approval_granted_desc">تمت الموافقة الذاتية عبر رمز QR على تشغيل تطبيق %1$s بنجاح.</string>
     <string name="notif_self_qr_approval_deferred_curfew_desc">تمت الموافقة الذاتية على %1$s عبر رمز QR، وسيُتاح للاستخدام فور انتهاء موعد الحظر الصباحي.</string>
     <string name="notif_self_qr_approval_rejected_desc">تم رفض تشغيل تطبيق %1$s ذاتياً ولا يمكن تشغيله إلا بموافقة المشرف.</string>
@@ -1661,13 +1661,13 @@
     <string name="notification_high_risk_app_frozen_title">تطبيق شديد الخطورة معلّق</string>
     <string name="notification_high_risk_app_frozen_msg">تم تجميد %1$s لاحتوائه على مخاطر عالية، وهو بانتظار الموافقة في لوحة التحكم.</string>
     <!-- Remote Self-Control QR Reset Additions -->
-    <string name="btn_reset_ward_qr_lock">إلغاء قفل الـ QR عن المكفول</string>
-    <string name="dialog_reset_ward_qr_title">إلغاء قفل الرقابة الذاتية</string>
-    <string name="dialog_reset_ward_qr_msg">هل أنت متأكد من إلغاء قفل الـ QR عن هاتف المكفول؟\n\nسيتم فك القفل فورياً وحذف التوكن الضائع بمجرد اتصال جهازه بالإنترنت، ليتمكن من الدخول لإعداداته وإنشاء رمز جديد متى شاء.</string>
-    <string name="toast_reset_ward_qr_success">تم إرسال أمر فك قفل الـ QR بنجاح</string>
-    <string name="toast_reset_ward_qr_failed">فشل إرسال أمر فك القفل، تحقق من اتصالك بالإنترنت</string>
-    <string name="notif_self_control_qr_reset_by_guardian_title">تم إلغاء قفل الرقابة الذاتية</string>
-    <string name="notif_self_control_qr_reset_by_guardian_msg">قام المشرف بإلغاء قفل الـ QR وحذف التوكن عن بُعد بنجاح.</string>
+    <string name="btn_reset_ward_qr_lock">تصفير جميع أقفال التحكم الذاتي</string>
+    <string name="dialog_reset_ward_qr_title">تصفير جميع أقفال التحكم الذاتي؟</string>
+    <string name="dialog_reset_ward_qr_msg">سيؤدي هذا إلى إزالة جميع أقفال التحكم الذاتي المفعّلة (بما في ذلك الخزنة الزمنية وQR وNFC والرمز السري) من جهاز المكفول.</string>
+    <string name="toast_reset_ward_qr_success">تم إرسال أمر التصفير الفوري؛ سيتم تفعيل التغيير فور اتصال جهاز المكفول.</string>
+    <string name="toast_reset_ward_qr_failed">تعذر إرسال أمر التصفير. يرجى المحاولة لاحقاً.</string>
+    <string name="notif_self_control_qr_reset_by_guardian_title">تم تصفير أقفال التحكم الذاتي</string>
+    <string name="notif_self_control_qr_reset_by_guardian_msg">قام المشرف بتصفير جميع أقفال التحكم الذاتي عن بُعد.</string>
 
     <!-- Safe Banking Cloak -->
     <string name="banking_app_not_installed">تطبيق البنك غير مثبت على الهاتف</string>
@@ -2998,4 +2998,19 @@
     <string name="silent_upgrade_error_missing_port">لم يتم رصد منفذ الإقران بعد. افتح شاشة الإقران أو أدخل المنفذ يدوياً.</string>
     <string name="silent_upgrade_error_wifi_required">يرجى الاتصال بشبكة Wi-Fi أولاً للمتابعة.</string>
     <string name="silent_upgrade_success_toast">تم تفعيل الخدمة الصامتة التلقائية بنجاح</string>
+    <string name="notif_self_control_single_lock_reset_by_guardian_msg">قام المشرف بفك قفل «%1$s» عن بُعد لصفحة التحكم الذاتي.</string>
+    <string name="self_control_perm_lock_settings_title">إعدادات أقفال التحكم الذاتي</string>
+    <string name="self_control_perm_lock_settings_desc">السماح للمكفول بإدارة أو تعديل أقفال صفحة التحكم الذاتي</string>
+    <string name="guardian_ward_locks_none_active">لا توجد أقفال تحكم ذاتي مفعّلة حالياً لدى المكفول</string>
+    <string name="guardian_ward_locks_summary_and">الأقفال المفعّلة (%1$d) — وضع الدمج: يجب اجتياز جميع الأقفال (AND)</string>
+    <string name="guardian_ward_locks_summary_or">الأقفال المفعّلة (%1$d) — وضع الدمج: يكفي اجتياز قفل واحد (OR)</string>
+    <string name="guardian_ward_lock_emergency_banner">تنبيه: بدأ المكفول عدّاً تنازلياً لفك الطوارئ على (%1$d) قفل</string>
+    <string name="guardian_ward_lock_emergency_row_subtitle">العدّ التنازلي لفك الطوارئ نشط</string>
+    <string name="guardian_ward_lock_unlock_single_btn">فك</string>
+    <string name="guardian_ward_lock_timelock_until">مغلق حتى %1$s</string>
+    <string name="dialog_reset_ward_single_lock_title">فك قفل %1$s للمكفول؟</string>
+    <string name="dialog_reset_ward_single_lock_msg">سيتم إزالة قفل «%1$s» عن بُعد من جهاز المكفول مع الإبقاء على باقي الأقفال المفعّلة كما هي.</string>
+    <string name="toast_guardian_lock_reset_sent">تم إرسال أمر فك القفل للمكفول بنجاح</string>
+    <string name="guardian_alert_lock_emergency_title">بدء فك طوارئ لأقفال التحكم الذاتي</string>
+    <string name="guardian_alert_lock_emergency_msg">بدأ %1$s عدّاً تنازلياً لفك الطوارئ على (%2$d) من أقفال التحكم الذاتي.</string>
 </resources>

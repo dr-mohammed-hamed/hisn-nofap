@@ -745,10 +745,30 @@ class GuardianSupervisionCoordinatorTest {
                 R.string.tab_approvals_rejected -> "Rejected"
                 R.string.notif_ward_approval_req_title -> "Approval Request"
                 R.string.notif_ward_approval_req_desc -> "Ward requested approval for %1\$s"
+                R.string.guardian_alert_lock_emergency_title -> "Lock Emergency Started"
+                R.string.guardian_alert_lock_emergency_msg -> "%1\$s started emergency recovery on %2\$d lock(s)"
                 else -> "res_$resId"
             }
             return if (formatArgs.isEmpty()) template else String.format(template, *formatArgs)
         }
+    }
+
+    @Test
+    fun processWardLockEmergencyAlert_postsOncePerSignature_andClearsWhenEmpty() = runBlocking {
+        val latch = fakeDao.expectInsertLatch(1)
+        coordinator.processWardLockEmergencyAlert("ward1", "Ali", listOf("qr_code"))
+        assertTrue(latch.await(2, TimeUnit.SECONDS))
+        assertNotNull(fakeDao.getByDedupKey("alert_lock_emergency_ward1_qr_code"))
+
+        // Same signature does not duplicate
+        coordinator.processWardLockEmergencyAlert("ward1", "Ali", listOf("qr_code"))
+        assertEquals(1, fakeDao.getTotalCount())
+
+        // Clearing emergency locks resets seen signature so a future recovery notifies again
+        coordinator.processWardLockEmergencyAlert("ward1", "Ali", emptyList())
+        val latch2 = fakeDao.expectInsertLatch(1)
+        coordinator.processWardLockEmergencyAlert("ward1", "Ali", listOf("qr_code"))
+        assertTrue(latch2.await(2, TimeUnit.SECONDS))
     }
 
     private class InMemorySharedPreferences : SharedPreferences {

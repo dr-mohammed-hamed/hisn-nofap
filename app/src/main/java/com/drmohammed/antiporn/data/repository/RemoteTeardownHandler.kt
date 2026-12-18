@@ -9,6 +9,7 @@ import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
+import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -87,25 +88,47 @@ internal class RemoteTeardownHandler(
         val prefs = appContext.getSharedPreferences(PolicyRepository.PREFS_NAME, Context.MODE_PRIVATE)
         val lastProcessed = prefs.getLong(PolicyRepository.KEY_LAST_PROCESSED_REMOTE_RESET_AT, 0L)
         if (remoteResetAt > lastProcessed) {
-            Timber.tag(TAG).i("[SelfControlDiag] Executing remote Self-Control QR reset requested at %d", remoteResetAt)
+            val rawTarget = policy.remoteSelfControlResetTarget?.trim()
+            val isResetAll =
+                rawTarget.isNullOrBlank() ||
+                rawTarget.equals(DevicePolicyBundle.REMOTE_LOCK_RESET_ALL, ignoreCase = true)
+            val targetType = if (isResetAll) null else SelfControlLockType.fromKey(rawTarget)
+            if (!isResetAll && targetType == null) {
+                Timber.tag(TAG).w("Ignoring remote Self-Control reset with unrecognized target: %s", rawTarget)
+                prefs.edit(commit = true) { putLong(PolicyRepository.KEY_LAST_PROCESSED_REMOTE_RESET_AT, remoteResetAt) }
+                return
+            }
+            Timber.tag(TAG).i(
+                "[SelfControlDiag] Executing remote Self-Control lock reset requested at %d (target=%s)",
+                remoteResetAt,
+                targetType?.storageKey ?: DevicePolicyBundle.REMOTE_LOCK_RESET_ALL
+            )
             val lockStore = org.koin.core.context.GlobalContext.getOrNull()
                 ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
-            if (lockStore != null) {
-                lockStore.clearAllLocks()
+                ?: com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore(
+                    appContext,
+                    com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs(appContext)
+                )
+            if (targetType != null) {
+                lockStore.forceClearLock(targetType)
             } else {
-                Timber.tag(TAG).w("SelfControlLockStore unavailable during remote reset; clearing lock prefs directly")
-                SelfControlQrManager.getInstance(appContext).completeEmergencyUnlock()
-                appContext.getSharedPreferences(
-                    com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore.PREFS_NAME,
-                    Context.MODE_PRIVATE
-                ).edit(commit = true) { clear() }
+                lockStore.clearAllLocks()
             }
             prefs.edit(commit = true) { putLong(PolicyRepository.KEY_LAST_PROCESSED_REMOTE_RESET_AT, remoteResetAt) }
+            WardActiveModesTelemetrySyncer.syncAsync(appContext)
+            val notificationMsg = if (targetType != null) {
+                appContext.getString(
+                    R.string.notif_self_control_single_lock_reset_by_guardian_msg,
+                    resolveLockDisplayName(appContext, targetType)
+                )
+            } else {
+                appContext.getString(R.string.notif_self_control_qr_reset_by_guardian_msg)
+            }
             try {
                 AppNotificationManager.getInstance(appContext).postEventNotification(
                     category = NotificationCategory.SYSTEM,
                     title = appContext.getString(R.string.notif_self_control_qr_reset_by_guardian_title),
-                    message = appContext.getString(R.string.notif_self_control_qr_reset_by_guardian_msg),
+                    message = notificationMsg,
                     dedupKey = "qr_reset_$remoteResetAt",
                     cooldownMs = 0L,
                     actionType = NotificationActionType.NONE,
@@ -116,9 +139,19 @@ internal class RemoteTeardownHandler(
                     importance = 2
                 )
             } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Failed posting QR reset notification")
+                Timber.tag(TAG).w(e, "Failed posting lock reset notification")
             }
         }
+    }
+
+    private fun resolveLockDisplayName(context: Context, type: SelfControlLockType): String = when (type) {
+        SelfControlLockType.TIME_LOCK_VAULT -> context.getString(R.string.lock_name_timelock)
+        SelfControlLockType.WILLPOWER_WINDOW -> context.getString(R.string.lock_name_willpower)
+        SelfControlLockType.CHARGER -> context.getString(R.string.lock_name_charger)
+        SelfControlLockType.MOTIVATIONAL_PARAGRAPH -> context.getString(R.string.lock_name_paragraph)
+        SelfControlLockType.RANDOM_SECRET_CODE -> context.getString(R.string.lock_name_secret_code)
+        SelfControlLockType.NFC_TAG -> context.getString(R.string.lock_name_nfc)
+        SelfControlLockType.QR_CODE -> context.getString(R.string.lock_name_qr)
     }
 
     companion object {

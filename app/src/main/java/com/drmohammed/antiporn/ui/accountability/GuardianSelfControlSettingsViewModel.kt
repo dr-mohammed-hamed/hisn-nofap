@@ -188,9 +188,14 @@ class GuardianSelfControlSettingsViewModel(
         }
     }
 
-    fun executeRemoteQrReset() {
+    fun executeRemoteQrReset() = executeRemoteLockReset(DevicePolicyBundle.REMOTE_LOCK_RESET_ALL)
+
+    fun executeRemoteLockReset(target: String = DevicePolicyBundle.REMOTE_LOCK_RESET_ALL) {
         val currentWardId = _uiState.value.wardId
         if (currentWardId.isBlank()) return
+
+        val normalizedTarget = target.trim().ifBlank { DevicePolicyBundle.REMOTE_LOCK_RESET_ALL }
+        val isAll = normalizedTarget.equals(DevicePolicyBundle.REMOTE_LOCK_RESET_ALL, ignoreCase = true)
 
         pendingPushCount.incrementAndGet()
         _uiState.update { it.copy(isPushing = true) }
@@ -205,6 +210,7 @@ class GuardianSelfControlSettingsViewModel(
                         if (customPush != null) {
                             val updated = basePolicy.copy(
                                 remoteSelfControlResetRequestedAt = now,
+                                remoteSelfControlResetTarget = normalizedTarget,
                                 version = basePolicy.version + 1,
                                 updatedAt = now
                             )
@@ -213,6 +219,7 @@ class GuardianSelfControlSettingsViewModel(
                             mergeAndPushPatchAction(currentWardId, basePolicy) { latest ->
                                 latest.copy(
                                     remoteSelfControlResetRequestedAt = now,
+                                    remoteSelfControlResetTarget = normalizedTarget,
                                     version = latest.version + 1,
                                     updatedAt = now
                                 )
@@ -221,14 +228,19 @@ class GuardianSelfControlSettingsViewModel(
                     }
                     if (pushedPolicy != null) {
                         _uiState.update { it.copy(currentPolicy = pushedPolicy) }
-                        _events.send(GuardianSelfControlEvent.ShowToastRes(R.string.toast_reset_ward_qr_success))
+                        val toastRes = if (isAll) {
+                            R.string.toast_reset_ward_qr_success
+                        } else {
+                            R.string.toast_guardian_lock_reset_sent
+                        }
+                        _events.send(GuardianSelfControlEvent.ShowToastRes(toastRes))
                     } else {
                         _events.send(GuardianSelfControlEvent.ShowToastRes(R.string.toast_reset_ward_qr_failed))
                     }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Timber.tag(TAG).e(e, "Failed executing remote QR reset")
+                Timber.tag(TAG).e(e, "Failed executing remote lock reset (target=%s)", normalizedTarget)
                 _events.send(GuardianSelfControlEvent.ShowToastRes(R.string.toast_reset_ward_qr_failed))
             } finally {
                 val remaining = pendingPushCount.decrementAndGet().coerceAtLeast(0)

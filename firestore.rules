@@ -147,6 +147,7 @@ service cloud.firestore {
           request.resource.data.get('selfControlFortressesAllowed', true) == resource.data.get('selfControlFortressesAllowed', true) &&
           request.resource.data.get('selfControlFortressUnlockAllowed', true) == resource.data.get('selfControlFortressUnlockAllowed', true) &&
           request.resource.data.get('selfControlOtherSettingsAllowed', true) == resource.data.get('selfControlOtherSettingsAllowed', true) &&
+          request.resource.data.get('selfControlLockSettingsAllowed', true) == resource.data.get('selfControlLockSettingsAllowed', true) &&
           (
             resource.data.get('selfControlFortressesAllowed', true) == true ||
             request.resource.data.get('fortressesConfig', null) == resource.data.get('fortressesConfig', null) ||
@@ -288,6 +289,7 @@ service cloud.firestore {
           request.resource.data.get('deactivationUnlockAt', null) == resource.data.get('deactivationUnlockAt', null) &&
           request.resource.data.get('deactivationHasQr', false) == resource.data.get('deactivationHasQr', false) &&
           request.resource.data.get('remoteSelfControlResetRequestedAt', null) == resource.data.get('remoteSelfControlResetRequestedAt', null) &&
+          request.resource.data.get('remoteSelfControlResetTarget', null) == resource.data.get('remoteSelfControlResetTarget', null) &&
           request.resource.data.get('remoteTeardownRequestedAt', null) == resource.data.get('remoteTeardownRequestedAt', null)) ||
         // Case 4: Ward updates heartbeat, sync acknowledgment, and device capabilities while supervised
         (resource.data.get('guardianUid', null) != null && isOwner(wardUid) &&
@@ -299,8 +301,14 @@ service cloud.firestore {
             'wardNeedsGalaxyStoreKsp', 'wardHasKnoxServicePlugin',
             'wardActiveFortressId', 'wardActiveFortressName',
             'wardActiveFortressIsEmergency', 'wardActiveFortressEndsAtWall',
-            'wardIsCurfewActiveNow', 'wardActiveModesUpdatedAt'
-          ])) ||
+            'wardIsCurfewActiveNow', 'wardActiveModesUpdatedAt',
+            'wardActiveLockTypes', 'wardLockCombinationMode',
+            'wardTimeLockUnlockAtMs', 'wardEmergencyRecoveryLocks'
+          ]) &&
+          (!('wardActiveLockTypes' in request.resource.data) || (request.resource.data.wardActiveLockTypes is list && request.resource.data.wardActiveLockTypes.size() <= 10)) &&
+          (!('wardLockCombinationMode' in request.resource.data) || request.resource.data.wardLockCombinationMode in ['and', 'or']) &&
+          (!('wardTimeLockUnlockAtMs' in request.resource.data) || (request.resource.data.wardTimeLockUnlockAtMs is int && request.resource.data.wardTimeLockUnlockAtMs >= 0)) &&
+          (!('wardEmergencyRecoveryLocks' in request.resource.data) || (request.resource.data.wardEmergencyRecoveryLocks is list && request.resource.data.wardEmergencyRecoveryLocks.size() <= 10))) ||
         // Case 5: Ward initiates or cancels 24h emergency breakout while supervised (protection stays intact)
         (resource.data.get('guardianUid', null) != null && isOwner(wardUid) &&
           request.resource.data.get('guardianUid', null) == resource.data.get('guardianUid', null) &&

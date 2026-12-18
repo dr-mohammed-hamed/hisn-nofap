@@ -400,6 +400,20 @@ class PolicySanitizationTest {
             selfControlOtherSettingsAllowed = false
         )
         assertFalse(SelfControlAccessGateRegistry.isSectionPermitted(guardianUidOnlyDenied, SelfControlSection.OTHER_SETTINGS))
+
+        val lockDenied = DevicePolicyBundle.defaultPolicy().copy(
+            isSupervised = true,
+            guardianUid = "guardian-1",
+            isSelfControlAllowed = true,
+            selfControlLockSettingsAllowed = false
+        )
+        assertFalse(SelfControlAccessGateRegistry.isSectionPermitted(lockDenied, SelfControlSection.LOCK_SETTINGS))
+        assertTrue(
+            SelfControlAccessGateRegistry.isSectionPermitted(
+                lockDenied.copy(selfControlLockSettingsAllowed = true),
+                SelfControlSection.LOCK_SETTINGS
+            )
+        )
     }
 
     @Test

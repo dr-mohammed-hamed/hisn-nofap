@@ -193,6 +193,7 @@ class SelfControlFragment : Fragment() {
         binding.btnQuickAddWord.isEnabled = quickAddPermitted
         binding.btnQuickAddWord.alpha = if (quickAddPermitted || parentTileDimmed) 1f else 0.45f
         binding.tileOtherSettings.alpha = if (isSupervised && !policy.selfControlOtherSettingsAllowed) 0.45f else 1f
+        binding.cardQrBarrier.alpha = if (isSupervised && !policy.selfControlLockSettingsAllowed) 0.45f else 1f
 
         syncLockCardUi()
     }
@@ -307,6 +308,10 @@ class SelfControlFragment : Fragment() {
         val now = android.os.SystemClock.elapsedRealtime()
         if (now - lastLockFlowClickElapsedMs < 500L) return
         lastLockFlowClickElapsedMs = now
+        if (!SelfControlAccessGateRegistry.isSectionPermitted(requireContext(), SelfControlSection.LOCK_SETTINGS)) {
+            Toast.makeText(requireContext(), R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!selfControlGuard.isLocked()) {
             startActivity(Intent(requireContext(), SelfControlLockSettingsActivity::class.java))
         } else {
@@ -315,7 +320,7 @@ class SelfControlFragment : Fragment() {
                 fragmentManager = childFragmentManager,
                 lifecycleOwner = viewLifecycleOwner,
                 requestKey = TAG_CHANGE_LOCK_MODE,
-                section = SelfControlSection.GENERAL
+                section = SelfControlSection.LOCK_SETTINGS
             ) { result ->
                 if (result.granted) {
                     startActivity(Intent(requireContext(), SelfControlLockSettingsActivity::class.java))
@@ -441,6 +446,7 @@ class SelfControlFragment : Fragment() {
             TAG_NAV_PAGE_SHIELD -> SelfControlSection.PAGE_SHIELD
             TAG_NAV_WORD_SHIELD -> SelfControlSection.WORD_SHIELD
             TAG_NAV_OTHER -> SelfControlSection.OTHER_SETTINGS
+            TAG_REGENERATE_QR_AUTH -> SelfControlSection.LOCK_SETTINGS
             else -> SelfControlSection.GENERAL
         }
         if (!SelfControlAccessGateRegistry.isSectionPermitted(policy, section)) {

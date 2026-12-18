@@ -23,7 +23,8 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     private val legacyRawPrefsProvider: () -> SharedPreferences?,
     private val trustedTimeProvider: () -> Long,
     private val isTrustedTimeProvider: () -> Boolean,
-    private val elapsedRealtimeProvider: () -> Long
+    private val elapsedRealtimeProvider: () -> Long,
+    private val onStateMutated: () -> Unit = {}
 ) {
     constructor(context: Context, legacyPrefs: SelfControlLockPrefs) : this(
         prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
@@ -37,7 +38,12 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         },
         trustedTimeProvider = { TrustedTimeProvider.currentTimeMillis(context.applicationContext ?: context) },
         isTrustedTimeProvider = { TrustedTimeProvider.isTrusted() },
-        elapsedRealtimeProvider = { SystemClock.elapsedRealtime() }
+        elapsedRealtimeProvider = { SystemClock.elapsedRealtime() },
+        onStateMutated = {
+            com.drmohammed.antiporn.data.repository.WardActiveModesTelemetrySyncer.syncAsync(
+                context.applicationContext ?: context
+            )
+        }
     )
 
     private data class VerifiedGrant(
@@ -227,6 +233,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                 qrManagerProvider()?.setQrLockEnabled(enabled)
             }
         }
+        onStateMutated()
     }
 
     fun getCombinationMode(): LockCombinationMode {
@@ -236,6 +243,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
 
     fun setCombinationMode(mode: LockCombinationMode) {
         prefs.edit().putString(KEY_COMBINATION_MODE, mode.storageKey).apply()
+        onStateMutated()
     }
 
     fun getUnlockSessionPolicy(): UnlockSessionPolicy {
@@ -338,8 +346,9 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                 .putBoolean(KEY_TIMELOCK_OFFLINE_MONOTONIC, !isTrusted)
                 .putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet())
                 .commit()
-            return true
         }
+        onStateMutated()
+        return true
     }
 
     fun clearExpiredTimeLockIfElapsed(): Boolean = synchronized(lockSetGuard) {
@@ -457,8 +466,15 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     suspend fun verifyNfcTagUid(uidHex: String): Boolean = nfcStore.verify(uidHex)
     fun getNfcTagCooldownSeconds(): Int = nfcStore.getCooldownSeconds()
 
-    fun requestEmergencyRecovery(type: SelfControlLockType): Boolean = emergencyHelper.request(type)
-    fun cancelEmergencyRecovery(type: SelfControlLockType) = emergencyHelper.cancel(type)
+    fun requestEmergencyRecovery(type: SelfControlLockType): Boolean =
+        emergencyHelper.request(type).also { requested ->
+            if (requested) onStateMutated()
+        }
+
+    fun cancelEmergencyRecovery(type: SelfControlLockType) {
+        emergencyHelper.cancel(type)
+        onStateMutated()
+    }
     fun isEmergencyRecoveryRequested(type: SelfControlLockType): Boolean = emergencyHelper.isRequested(type)
     fun getEmergencyRecoveryRemainingMs(type: SelfControlLockType): Long = emergencyHelper.getRemainingMs(type)
     fun isEmergencyRecoveryElapsed(type: SelfControlLockType): Boolean = emergencyHelper.isElapsed(type)
@@ -483,8 +499,54 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             }
             editor.commit()
             emergencyHelper.clearKeys(type)
-            return true
         }
+        onStateMutated()
+        return true
+    }
+
+    /**
+     * Force-removes a single lock type (used by Guardian remote reset).
+     * Bypasses local Time-Lock Vault immutability guards and clears any stored
+     * credentials and pending emergency recovery timers for [type].
+     * Returns true if the lock was active or had stored state that was cleared.
+     */
+    fun forceClearLock(type: SelfControlLockType): Boolean {
+        ensureMigrated()
+        val wasActive = synchronized(lockSetGuard) {
+            val currentActive = getActiveLocks()
+            val wasActive = currentActive.contains(type)
+            credentialsEpoch.incrementAndGet()
+            verifiedGrant = null
+            val updated = currentActive.toMutableSet().apply { remove(type) }
+            val editor = prefs.edit()
+                .putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet())
+            when (type) {
+                SelfControlLockType.TIME_LOCK_VAULT -> {
+                    editor
+                        .remove(KEY_TIMELOCK_UNLOCK_AT_MS)
+                        .remove(KEY_TIMELOCK_STARTED_ELAPSED_MS)
+                        .remove(KEY_TIMELOCK_DURATION_MS)
+                        .remove(KEY_TIMELOCK_ACCUMULATED_ELAPSED_MS)
+                        .remove(KEY_TIMELOCK_OFFLINE_MONOTONIC)
+                }
+                SelfControlLockType.RANDOM_SECRET_CODE -> secretStore.clearKeys(editor)
+                SelfControlLockType.NFC_TAG -> nfcStore.clearKeys(editor)
+                SelfControlLockType.QR_CODE,
+                SelfControlLockType.WILLPOWER_WINDOW,
+                SelfControlLockType.CHARGER,
+                SelfControlLockType.MOTIVATIONAL_PARAGRAPH -> Unit
+            }
+            editor.commit()
+            when (type) {
+                SelfControlLockType.RANDOM_SECRET_CODE -> emergencyHelper.clearKeys(SelfControlLockType.RANDOM_SECRET_CODE)
+                SelfControlLockType.NFC_TAG -> emergencyHelper.clearKeys(SelfControlLockType.NFC_TAG)
+                SelfControlLockType.QR_CODE -> qrManagerProvider()?.completeEmergencyUnlock()
+                else -> Unit
+            }
+            wasActive
+        }
+        onStateMutated()
+        return wasActive
     }
 
     fun clearAllLocks() {
@@ -505,6 +567,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             emergencyHelper.clearKeys(SelfControlLockType.NFC_TAG)
             qrManagerProvider()?.completeEmergencyUnlock()
         }
+        onStateMutated()
     }
 
     fun migrateFromLegacyIfNeeded() {

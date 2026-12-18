@@ -436,4 +436,55 @@ class DevicePolicyBundleSerializationTest {
         assertTrue(v3RoundTripJson.isScreenAiEnabledGlobally)
         assertEquals(3, v3RoundTripJson.screenAiSchemaVersion)
     }
+
+    @Test
+    fun selfControlLockPermissionsResetTargetAndTelemetry_roundTripCorrectly() {
+        val defaults = DevicePolicyBundle.defaultPolicy()
+        assertTrue(defaults.selfControlLockSettingsAllowed)
+        assertTrue(defaults.hasAllSelfControlPermissionsEnabled())
+
+        val denied = defaults.copy(selfControlLockSettingsAllowed = false)
+        assertFalse(denied.hasAllSelfControlPermissionsEnabled())
+        assertTrue(denied.withAllSelfControlPermissionsEnabled().selfControlLockSettingsAllowed)
+
+        val bundle = DevicePolicyBundle(
+            selfControlLockSettingsAllowed = false,
+            remoteSelfControlResetRequestedAt = 1_750_000_000_000L,
+            remoteSelfControlResetTarget = "nfc_tag",
+            wardActiveLockTypes = listOf("qr_code", "time_lock_vault"),
+            wardLockCombinationMode = "or",
+            wardTimeLockUnlockAtMs = 1_750_100_000_000L,
+            wardEmergencyRecoveryLocks = listOf("qr_code")
+        )
+
+        val map = bundle.toMap()
+        assertEquals(false, map["selfControlLockSettingsAllowed"])
+        assertEquals("nfc_tag", map["remoteSelfControlResetTarget"])
+        assertFalse("toMap must NOT include wardActiveLockTypes", map.containsKey("wardActiveLockTypes"))
+        assertFalse("toMap must NOT include wardLockCombinationMode", map.containsKey("wardLockCombinationMode"))
+        assertFalse("toMap must NOT include wardTimeLockUnlockAtMs", map.containsKey("wardTimeLockUnlockAtMs"))
+        assertFalse("toMap must NOT include wardEmergencyRecoveryLocks", map.containsKey("wardEmergencyRecoveryLocks"))
+
+        val mapWithTelemetry = map.toMutableMap().apply {
+            put("wardActiveLockTypes", listOf("qr_code", "time_lock_vault"))
+            put("wardLockCombinationMode", "or")
+            put("wardTimeLockUnlockAtMs", 1_750_100_000_000L)
+            put("wardEmergencyRecoveryLocks", listOf("qr_code"))
+        }
+        val fromMap = DevicePolicyBundle.fromMap(mapWithTelemetry)
+        assertEquals(false, fromMap.selfControlLockSettingsAllowed)
+        assertEquals("nfc_tag", fromMap.remoteSelfControlResetTarget)
+        assertEquals(listOf("qr_code", "time_lock_vault"), fromMap.wardActiveLockTypes)
+        assertEquals("or", fromMap.wardLockCombinationMode)
+        assertEquals(1_750_100_000_000L, fromMap.wardTimeLockUnlockAtMs)
+        assertEquals(listOf("qr_code"), fromMap.wardEmergencyRecoveryLocks)
+
+        val fromJson = DevicePolicyBundle.fromJsonOrNull(bundle.toJson())!!
+        assertEquals(false, fromJson.selfControlLockSettingsAllowed)
+        assertEquals("nfc_tag", fromJson.remoteSelfControlResetTarget)
+        assertEquals(listOf("qr_code", "time_lock_vault"), fromJson.wardActiveLockTypes)
+        assertEquals("or", fromJson.wardLockCombinationMode)
+        assertEquals(1_750_100_000_000L, fromJson.wardTimeLockUnlockAtMs)
+        assertEquals(listOf("qr_code"), fromJson.wardEmergencyRecoveryLocks)
+    }
 }

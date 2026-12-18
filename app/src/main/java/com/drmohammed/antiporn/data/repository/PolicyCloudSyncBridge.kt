@@ -442,10 +442,12 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.selfControlFortressesAllowed != current.selfControlFortressesAllowed ||
             cloudPolicy.selfControlFortressUnlockAllowed != current.selfControlFortressUnlockAllowed ||
             cloudPolicy.selfControlOtherSettingsAllowed != current.selfControlOtherSettingsAllowed ||
+            cloudPolicy.selfControlLockSettingsAllowed != current.selfControlLockSettingsAllowed ||
             isFortressSupervisoryDiff(cloudPolicy, current) ||
             cloudPolicy.remoteModeUnlockTarget != current.remoteModeUnlockTarget ||
             cloudPolicy.remoteModeUnlockRequestedAt != current.remoteModeUnlockRequestedAt ||
             cloudPolicy.remoteSelfControlResetRequestedAt != current.remoteSelfControlResetRequestedAt ||
+            cloudPolicy.remoteSelfControlResetTarget != current.remoteSelfControlResetTarget ||
             cloudPolicy.remoteTeardownRequestedAt != current.remoteTeardownRequestedAt
     }
 

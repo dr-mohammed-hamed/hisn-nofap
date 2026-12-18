@@ -45,12 +45,16 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (!com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry.isSectionPermitted(this, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.LOCK_SETTINGS)) {
+            Toast.makeText(applicationContext, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            finish(); return
+        }
         TrustedTimeProvider.initialize(applicationContext)
         isAuthenticatedSession = savedInstanceState?.getBoolean(KEY_AUTHENTICATED, false) ?: false
         if (!isAuthenticatedSession) {
             lockStore.clearExpiredTimeLockIfElapsed()
             if (lockStore.hasAnyActiveLock() &&
-                !lockStore.consumeVerifiedAccessWindow(com.drmohammed.antiporn.ui.control.gate.SelfControlSection.GENERAL)
+                !lockStore.consumeVerifiedAccessWindow(com.drmohammed.antiporn.ui.control.gate.SelfControlSection.LOCK_SETTINGS)
             ) {
                 Toast.makeText(this, R.string.gate_access_denied, Toast.LENGTH_SHORT).show()
                 finish()
@@ -97,6 +101,11 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (!com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry.isSectionPermitted(this, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.LOCK_SETTINGS)) {
+            Toast.makeText(applicationContext, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
         viewModel.refresh()
     }
 

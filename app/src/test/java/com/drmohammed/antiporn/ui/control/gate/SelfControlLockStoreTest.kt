@@ -49,14 +49,15 @@ class SelfControlLockStoreTest {
         )
     }
 
-    private fun createStore(): SelfControlLockStore = SelfControlLockStore(
+    private fun createStore(onStateMutated: () -> Unit = {}): SelfControlLockStore = SelfControlLockStore(
         prefs = storePrefs,
         qrManagerProvider = { qrManager },
         legacyPrefs = legacyPrefs,
         legacyRawPrefsProvider = { legacyRawPrefs },
         trustedTimeProvider = { trustedTimeMs },
         isTrustedTimeProvider = { isTrusted },
-        elapsedRealtimeProvider = { elapsedMs }
+        elapsedRealtimeProvider = { elapsedMs },
+        onStateMutated = onStateMutated
     )
 
     @Test
@@ -467,5 +468,30 @@ class SelfControlLockStoreTest {
         // Remaining 7 hours elapse after boot
         elapsedMs += 7L * 3_600_000L
         assertTrue(store.isEmergencyRecoveryElapsed(SelfControlLockType.NFC_TAG))
+    }
+
+    @Test
+    fun forceClearLock_removesOnlyTargetedLock_andBypassesTimeLockGuard() = runBlocking {
+        var mutationCount = 0
+        val store = createStore(onStateMutated = { mutationCount++ })
+        store.saveSecretCode("Ab3#Cd5%Ef7@Gh9")
+        store.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
+        store.setLockEnabled(SelfControlLockType.QR_CODE, true)
+        assertTrue(store.activateOrExtendTimeLock(trustedTimeMs + 3_600_000L, 3_600_000L))
+        val mutationsBeforeForceClear = mutationCount
+
+        // Force-clear QR_CODE only: secret code & time-lock must remain active
+        assertTrue(store.forceClearLock(SelfControlLockType.QR_CODE))
+        assertEquals(mutationsBeforeForceClear + 1, mutationCount)
+        assertFalse(store.isLockEnabled(SelfControlLockType.QR_CODE))
+        assertTrue(store.isLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE))
+        assertTrue(store.isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT))
+
+        // Force-clear TIME_LOCK_VAULT: must bypass local immutability guard
+        assertTrue(store.forceClearLock(SelfControlLockType.TIME_LOCK_VAULT))
+        assertEquals(mutationsBeforeForceClear + 2, mutationCount)
+        assertFalse(store.isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT))
+        assertFalse(store.getTimeLockVaultConfig().isConfigured)
+        assertTrue(store.isLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE))
     }
 }

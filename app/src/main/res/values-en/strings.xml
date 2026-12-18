@@ -921,8 +921,8 @@
     <string name="self_control_perm_page_shield_desc">Allow ward to configure and toggle short-video blocking within apps</string>
     <string name="self_control_perm_new_apps">Approve New Applications</string>
     <string name="self_control_perm_new_apps_desc">Allow ward to self-approve newly installed apps</string>
-    <string name="guardian_qr_reset_section_title">QR Code Lock</string>
-    <string name="guardian_qr_reset_section_desc">If the ward wants to create a new barcode lock to protect themselves, you can remotely reset the old lock to default</string>
+    <string name="guardian_qr_reset_section_title">Ward Self-Control Locks</string>
+    <string name="guardian_qr_reset_section_desc">View the ward\'s active locks, unlock a specific lock (e.g., lost QR, NFC, or secret code), or reset all locks if needed.</string>
     <string name="self_control_section_locked_by_guardian">Sorry, this section is managed and locked by your supervisor</string>
     <string name="toast_guardian_permissions_saved">Permission updated successfully</string>
     <string name="btn_manage_my_device">Manage My Device</string>
@@ -1073,8 +1073,8 @@
     <string name="notif_breakout_alert_desc">%1$s requested an emergency unlock (%2$s remaining). You can reject to protect your ward.</string>
     <string name="notif_ward_approval_req_title">New application review request</string>
     <string name="notif_ward_approval_req_desc">Ward is requesting permission to install and use (%1$s).</string>
-    <string name="notif_ward_self_qr_approved_title">Self-Approved via QR Code</string>
-    <string name="notif_ward_self_qr_approved_desc">Ward approved running application %1$s via QR code (per your permissions).</string>
+    <string name="notif_ward_self_qr_approved_title">Approved via Self-Control Lock</string>
+    <string name="notif_ward_self_qr_approved_desc">Self-approved %1$s after passing Self-Control locks.</string>
     <string name="notif_self_qr_approval_granted_desc">Self-approved %1$s via QR code successfully.</string>
     <string name="notif_self_qr_approval_deferred_curfew_desc">%1$s was self-approved via QR code and will be available after curfew ends.</string>
     <string name="notif_self_qr_approval_rejected_desc">Self-rejected %1$s. It remains blocked unless approved by your guardian.</string>
@@ -1385,13 +1385,13 @@
     <string name="notification_high_risk_app_frozen_title">High-Risk App Suspended</string>
     <string name="notification_high_risk_app_frozen_msg">%1$s was frozen due to high security risks and is awaiting approval in the dashboard.</string>
     <!-- Remote Self-Control QR Reset Additions -->
-    <string name="btn_reset_ward_qr_lock">Reset Ward\'s QR Lock</string>
-    <string name="dialog_reset_ward_qr_title">Reset Self-Control QR Lock</string>
-    <string name="dialog_reset_ward_qr_msg">Are you sure you want to reset the QR lock on the ward\'s device?\n\nThe lock will be removed immediately once the ward connects to the internet.</string>
-    <string name="toast_reset_ward_qr_success">QR unlock command sent successfully</string>
-    <string name="toast_reset_ward_qr_failed">Failed to send QR unlock command, please check your network connection</string>
-    <string name="notif_self_control_qr_reset_by_guardian_title">Self-Control QR Lock Reset</string>
-    <string name="notif_self_control_qr_reset_by_guardian_msg">Your guardian has remotely reset and removed the Self-Control QR lock.</string>
+    <string name="btn_reset_ward_qr_lock">Reset All Self-Control Locks</string>
+    <string name="dialog_reset_ward_qr_title">Reset All Self-Control Locks?</string>
+    <string name="dialog_reset_ward_qr_msg">This will clear all active Self-Control locks (including Time-Lock Vault, QR, NFC, and Secret Code) on the ward\'s device.</string>
+    <string name="toast_reset_ward_qr_success">Remote reset command sent; changes will take effect once the ward device connects.</string>
+    <string name="toast_reset_ward_qr_failed">Failed to send reset command. Please try again later.</string>
+    <string name="notif_self_control_qr_reset_by_guardian_title">Self-Control Locks Reset</string>
+    <string name="notif_self_control_qr_reset_by_guardian_msg">Your guardian remotely reset all Self-Control locks.</string>
 
     <!-- Safe Banking Cloak -->
     <string name="banking_app_not_installed">Banking application is not installed on this device</string>
@@ -2707,4 +2707,19 @@
     <string name="silent_upgrade_error_missing_port">Pairing port not detected yet. Open the pairing screen or enter the port manually.</string>
     <string name="silent_upgrade_error_wifi_required">Please connect to Wi-Fi first to continue.</string>
     <string name="silent_upgrade_success_toast">Silent automatic activation completed successfully</string>
+    <string name="notif_self_control_single_lock_reset_by_guardian_msg">Your guardian remotely unlocked \"%1$s\" for Self-Control.</string>
+    <string name="self_control_perm_lock_settings_title">Self-Control Lock Settings</string>
+    <string name="self_control_perm_lock_settings_desc">Allow the ward to configure or modify Self-Control page locks</string>
+    <string name="guardian_ward_locks_none_active">No self-control locks are currently active on the ward\'s device</string>
+    <string name="guardian_ward_locks_summary_and">Active locks (%1$d) — Mode: All locks required (AND)</string>
+    <string name="guardian_ward_locks_summary_or">Active locks (%1$d) — Mode: Any single lock (OR)</string>
+    <string name="guardian_ward_lock_emergency_banner">Alert: Ward started an emergency recovery countdown on %1$d lock(s)</string>
+    <string name="guardian_ward_lock_emergency_row_subtitle">Emergency recovery countdown active</string>
+    <string name="guardian_ward_lock_unlock_single_btn">Unlock</string>
+    <string name="guardian_ward_lock_timelock_until">Locked until %1$s</string>
+    <string name="dialog_reset_ward_single_lock_title">Unlock Ward\'s %1$s?</string>
+    <string name="dialog_reset_ward_single_lock_msg">This will remotely remove \"%1$s\" on the ward\'s device while keeping all other active locks intact.</string>
+    <string name="toast_guardian_lock_reset_sent">Remote lock unlock command sent to ward</string>
+    <string name="guardian_alert_lock_emergency_title">Self-Control Lock Emergency Recovery Started</string>
+    <string name="guardian_alert_lock_emergency_msg">%1$s started an emergency recovery countdown on %2$d self-control lock(s).</string>
 </resources>

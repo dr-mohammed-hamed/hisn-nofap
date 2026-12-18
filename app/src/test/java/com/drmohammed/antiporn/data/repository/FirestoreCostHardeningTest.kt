@@ -415,5 +415,33 @@ class FirestoreCostHardeningTest {
             "Different UID must not skip active modes sync",
             WardActiveModesTelemetrySyncer.shouldSkipSync(modeFp.copy(uid = "ward-2"), nowElapsedMs = 105_000L)
         )
+        assertFalse(
+            "Changed activeLockTypes must not skip active modes sync",
+            WardActiveModesTelemetrySyncer.shouldSkipSync(
+                modeFp.copy(activeLockTypes = listOf("qr_code")),
+                nowElapsedMs = 105_000L
+            )
+        )
+        assertFalse(
+            "Changed lockCombinationMode must not skip active modes sync",
+            WardActiveModesTelemetrySyncer.shouldSkipSync(
+                modeFp.copy(lockCombinationMode = "or"),
+                nowElapsedMs = 105_000L
+            )
+        )
+        assertFalse(
+            "Changed timeLockUnlockAtMs must not skip active modes sync",
+            WardActiveModesTelemetrySyncer.shouldSkipSync(
+                modeFp.copy(timeLockUnlockAtMs = 123_456L),
+                nowElapsedMs = 105_000L
+            )
+        )
+        assertFalse(
+            "Changed emergencyRecoveryLocks must not skip active modes sync",
+            WardActiveModesTelemetrySyncer.shouldSkipSync(
+                modeFp.copy(emergencyRecoveryLocks = listOf("nfc_tag")),
+                nowElapsedMs = 105_000L
+            )
+        )
     }
 }

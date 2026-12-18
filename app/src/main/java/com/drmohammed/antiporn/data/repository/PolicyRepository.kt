@@ -542,6 +542,7 @@ class PolicyRepository(
                         selfControlFortressesAllowed = current.selfControlFortressesAllowed,
                         selfControlFortressUnlockAllowed = current.selfControlFortressUnlockAllowed,
                         selfControlOtherSettingsAllowed = current.selfControlOtherSettingsAllowed,
+                        selfControlLockSettingsAllowed = current.selfControlLockSettingsAllowed,
                         remoteModeUnlockTarget = current.remoteModeUnlockTarget,
                         remoteModeUnlockRequestedAt = current.remoteModeUnlockRequestedAt
                     )
@@ -661,6 +662,7 @@ class PolicyRepository(
             deactivationUnlockAt = current.deactivationUnlockAt,
             deactivationHasQr = current.deactivationHasQr,
             remoteSelfControlResetRequestedAt = current.remoteSelfControlResetRequestedAt,
+            remoteSelfControlResetTarget = current.remoteSelfControlResetTarget,
             remoteTeardownRequestedAt = current.remoteTeardownRequestedAt,
             remoteModeUnlockTarget = current.remoteModeUnlockTarget,
             remoteModeUnlockRequestedAt = current.remoteModeUnlockRequestedAt

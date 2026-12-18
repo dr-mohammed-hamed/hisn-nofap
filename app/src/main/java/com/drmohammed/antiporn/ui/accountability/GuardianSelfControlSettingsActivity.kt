@@ -17,7 +17,6 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.databinding.ActivityGuardianSelfControlSettingsBinding
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
-import com.drmohammed.antiporn.ui.common.showSafely
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
@@ -29,6 +28,7 @@ import timber.log.Timber
 class GuardianSelfControlSettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityGuardianSelfControlSettingsBinding
+    private lateinit var locksViewBinder: GuardianSelfControlLocksViewBinder
     private val viewModel: GuardianSelfControlSettingsViewModel by viewModel()
 
     private var isBinding = false
@@ -74,6 +74,9 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         }
 
         setupToolbar()
+        locksViewBinder = GuardianSelfControlLocksViewBinder(this, binding) { lockKey, lockLabel ->
+            locksViewBinder.showResetConfirmationDialog(REQ_RESET_WARD_QR, TAG_RESET_WARD_QR, lockKey, lockLabel)
+        }
         setupFragmentResultListeners()
         setupListeners()
         observeViewModel()
@@ -82,7 +85,10 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
     private fun setupFragmentResultListeners() {
         supportFragmentManager.setFragmentResultListener(REQ_RESET_WARD_QR, this) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
-                viewModel.executeRemoteQrReset()
+                val target = bundle.getBundle(ConfirmActionDialogFragment.RESULT_PAYLOAD)
+                    ?.getString(GuardianSelfControlLocksViewBinder.EXTRA_RESET_TARGET)
+                    ?: DevicePolicyBundle.REMOTE_LOCK_RESET_ALL
+                viewModel.executeRemoteLockReset(target)
             }
         }
     }
@@ -163,6 +169,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         binding.switchPermFortresses.isChecked = policy.selfControlFortressesAllowed
         binding.switchPermFortressUnlock.isChecked = policy.selfControlFortressUnlockAllowed
         binding.switchPermOtherSettings.isChecked = policy.selfControlOtherSettingsAllowed
+        binding.switchPermLockSettings.isChecked = policy.selfControlLockSettingsAllowed
 
         updateGranularContainerState(policy.isSelfControlAllowed)
         isBinding = false
@@ -181,6 +188,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         binding.switchPermFortresses.isEnabled = isMasterAllowed
         binding.switchPermFortressUnlock.isEnabled = isMasterAllowed
         binding.switchPermOtherSettings.isEnabled = isMasterAllowed
+        binding.switchPermLockSettings.isEnabled = isMasterAllowed
 
         binding.cardPermCurfew.isEnabled = isMasterAllowed
         binding.cardPermWeb.isEnabled = isMasterAllowed
@@ -193,6 +201,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         binding.cardPermFortresses.isEnabled = isMasterAllowed
         binding.cardPermFortressUnlock.isEnabled = isMasterAllowed
         binding.cardPermOtherSettings.isEnabled = isMasterAllowed
+        binding.cardPermLockSettings.isEnabled = isMasterAllowed
     }
 
     private fun setControlsEnabled(enabled: Boolean) {
@@ -212,6 +221,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
             binding.switchPermFortresses.isEnabled = false
             binding.switchPermFortressUnlock.isEnabled = false
             binding.switchPermOtherSettings.isEnabled = false
+            binding.switchPermLockSettings.isEnabled = false
 
             binding.cardPermCurfew.isEnabled = false
             binding.cardPermWeb.isEnabled = false
@@ -224,74 +234,33 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
             binding.cardPermFortresses.isEnabled = false
             binding.cardPermFortressUnlock.isEnabled = false
             binding.cardPermOtherSettings.isEnabled = false
+            binding.cardPermLockSettings.isEnabled = false
         }
-        binding.btnResetWardQrLock.isEnabled = enabled
+        locksViewBinder.bind(viewModel.uiState.value.currentPolicy, enabled)
+    }
+
+    private fun bindPermCard(card: android.view.View, toggle: android.view.View) {
+        card.setOnClickListener {
+            if (!viewModel.uiState.value.isPushing && toggle.isEnabled) toggle.performClick()
+        }
     }
 
     private fun setupListeners() {
         binding.cardMasterSelfControl.setOnClickListener {
             if (!viewModel.uiState.value.isPushing) binding.switchMasterSelfControl.performClick()
         }
-
-        binding.cardPermCurfew.setOnClickListener {
-            if (!viewModel.uiState.value.isPushing && binding.switchPermCurfew.isEnabled) {
-                binding.switchPermCurfew.performClick()
-            }
-        }
-
-        binding.cardPermWeb.setOnClickListener {
-            if (!viewModel.uiState.value.isPushing && binding.switchPermWeb.isEnabled) {
-                binding.switchPermWeb.performClick()
-            }
-        }
-
-        binding.cardPermApps.setOnClickListener {
-            if (!viewModel.uiState.value.isPushing && binding.switchPermApps.isEnabled) {
-                binding.switchPermApps.performClick()
-            }
-        }
-
-        binding.cardPermWaqfa.setOnClickListener {
-            if (!viewModel.uiState.value.isPushing && binding.switchPermWaqfa.isEnabled) {
-                binding.switchPermWaqfa.performClick()
-            }
-        }
-
-        binding.cardPermPageShield.setOnClickListener {
-            if (!viewModel.uiState.value.isPushing && binding.switchPermPageShield.isEnabled) {
-                binding.switchPermPageShield.performClick()
-            }
-        }
-
-        binding.cardPermWordShield.setOnClickListener {
-            if (!viewModel.uiState.value.isPushing && binding.switchPermWordShield.isEnabled) {
-                binding.switchPermWordShield.performClick()
-            }
-        }
-
-        binding.cardPermHiddenBrowser.setOnClickListener {
-            if (!viewModel.uiState.value.isPushing && binding.switchPermHiddenBrowser.isEnabled) {
-                binding.switchPermHiddenBrowser.performClick()
-            }
-        }
-
-        binding.cardPermNewApps.setOnClickListener {
-            if (!viewModel.uiState.value.isPushing && binding.switchPermNewApps.isEnabled) {
-                binding.switchPermNewApps.performClick()
-            }
-        }
-
-        binding.cardPermFortresses.setOnClickListener {
-            if (!viewModel.uiState.value.isPushing && binding.switchPermFortresses.isEnabled) binding.switchPermFortresses.performClick()
-        }
-
-        binding.cardPermFortressUnlock.setOnClickListener {
-            if (!viewModel.uiState.value.isPushing && binding.switchPermFortressUnlock.isEnabled) binding.switchPermFortressUnlock.performClick()
-        }
-
-        binding.cardPermOtherSettings.setOnClickListener {
-            if (!viewModel.uiState.value.isPushing && binding.switchPermOtherSettings.isEnabled) binding.switchPermOtherSettings.performClick()
-        }
+        bindPermCard(binding.cardPermCurfew, binding.switchPermCurfew)
+        bindPermCard(binding.cardPermWeb, binding.switchPermWeb)
+        bindPermCard(binding.cardPermApps, binding.switchPermApps)
+        bindPermCard(binding.cardPermWaqfa, binding.switchPermWaqfa)
+        bindPermCard(binding.cardPermPageShield, binding.switchPermPageShield)
+        bindPermCard(binding.cardPermWordShield, binding.switchPermWordShield)
+        bindPermCard(binding.cardPermHiddenBrowser, binding.switchPermHiddenBrowser)
+        bindPermCard(binding.cardPermNewApps, binding.switchPermNewApps)
+        bindPermCard(binding.cardPermFortresses, binding.switchPermFortresses)
+        bindPermCard(binding.cardPermFortressUnlock, binding.switchPermFortressUnlock)
+        bindPermCard(binding.cardPermOtherSettings, binding.switchPermOtherSettings)
+        bindPermCard(binding.cardPermLockSettings, binding.switchPermLockSettings)
 
         binding.switchMasterSelfControl.setOnCheckedChangeListener { _, isChecked ->
             if (isBinding) return@setOnCheckedChangeListener
@@ -354,28 +323,23 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
             pushUpdatedPolicy { it.copy(selfControlOtherSettingsAllowed = isChecked) }
         }
 
+        binding.switchPermLockSettings.setOnCheckedChangeListener { _, isChecked ->
+            if (isBinding) return@setOnCheckedChangeListener
+            pushUpdatedPolicy { it.copy(selfControlLockSettingsAllowed = isChecked) }
+        }
+
         binding.btnResetWardQrLock.setOnClickListener {
-            showResetWardQrConfirmationDialog()
+            locksViewBinder.showResetConfirmationDialog(
+                REQ_RESET_WARD_QR,
+                TAG_RESET_WARD_QR,
+                DevicePolicyBundle.REMOTE_LOCK_RESET_ALL
+            )
         }
     }
 
     /** main's entry point, backed by dev's mutex/NonCancellable ViewModel implementation. */
     private fun pushUpdatedPolicy(updater: (DevicePolicyBundle) -> DevicePolicyBundle) {
         viewModel.pushPolicyChange(updater)
-    }
-
-    private fun showResetWardQrConfirmationDialog() {
-        if (isFinishing || isDestroyed) return
-        // dev's rotation-safe path: the Fragment Result listener calls viewModel.executeRemoteQrReset.
-        supportFragmentManager.showSafely(TAG_RESET_WARD_QR) {
-            ConfirmActionDialogFragment.newInstance(
-                requestKey = REQ_RESET_WARD_QR,
-                titleRes = R.string.dialog_reset_ward_qr_title,
-                messageRes = R.string.dialog_reset_ward_qr_msg,
-                positiveRes = R.string.btn_reset_ward_qr_lock,
-                negativeRes = R.string.dialog_btn_cancel
-            )
-        }
     }
 
     private fun navigateBackWithResult() {

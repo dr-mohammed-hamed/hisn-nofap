@@ -22,7 +22,8 @@ enum class SelfControlSection {
     NEW_APPS,
     FORTRESSES,
     FORTRESS_UNLOCK,
-    OTHER_SETTINGS
+    OTHER_SETTINGS,
+    LOCK_SETTINGS
 }
 
 enum class LocalAccessResult {
@@ -155,6 +156,7 @@ object SelfControlAccessGateRegistry {
             SelfControlSection.FORTRESSES -> policy.selfControlFortressesAllowed
             SelfControlSection.FORTRESS_UNLOCK -> policy.selfControlFortressUnlockAllowed
             SelfControlSection.OTHER_SETTINGS -> policy.selfControlOtherSettingsAllowed
+            SelfControlSection.LOCK_SETTINGS -> policy.selfControlLockSettingsAllowed
         }
     }
 

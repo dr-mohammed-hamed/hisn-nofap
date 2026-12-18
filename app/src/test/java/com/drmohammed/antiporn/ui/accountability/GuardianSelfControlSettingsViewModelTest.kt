@@ -192,6 +192,36 @@ class GuardianSelfControlSettingsViewModelTest {
     }
 
     @Test
+    fun `executeRemoteLockReset dispatches single lock target and executeRemoteQrReset dispatches ALL`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var lastPushed: DevicePolicyBundle? = null
+            val vm = createViewModel(scope) { _, updated ->
+                lastPushed = updated
+                true
+            }
+            vm.initialize("ward-1", DevicePolicyBundle.defaultPolicy().copy(version = 2L))
+
+            vm.executeRemoteLockReset(com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.NFC_TAG.storageKey)
+            assertEquals("nfc_tag", lastPushed?.remoteSelfControlResetTarget)
+            assertEquals(1_700_000_000_000L, lastPushed?.remoteSelfControlResetRequestedAt)
+            assertEquals(
+                GuardianSelfControlEvent.ShowToastRes(R.string.toast_guardian_lock_reset_sent),
+                vm.events.first()
+            )
+
+            vm.executeRemoteQrReset()
+            assertEquals(DevicePolicyBundle.REMOTE_LOCK_RESET_ALL, lastPushed?.remoteSelfControlResetTarget)
+            assertEquals(
+                GuardianSelfControlEvent.ShowToastRes(R.string.toast_reset_ward_qr_success),
+                vm.events.first()
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `pushPolicyChange via safe merge preserves cloud lockNewInstallsUntilApproved`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {

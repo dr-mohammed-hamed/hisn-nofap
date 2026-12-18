@@ -117,6 +117,9 @@ object NotificationRegistry {
     /** Ward self-control policy modification alert notification ID. */
     const val EVENT_SELF_CONTROL_ALERT_ID = 8500
 
+    /** Base ID for Guardian alert when a ward initiates self-control lock emergency recovery. */
+    const val EVENT_WARD_LOCK_EMERGENCY_ID = 8200
+
     /** Modesty AI violation detection notification ID. */
     const val EVENT_AI_DETECTION_ID = 3002
 
