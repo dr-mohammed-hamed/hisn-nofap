@@ -146,4 +146,33 @@ class CompositeLockEvaluatorTest {
             choosePlan.unsatisfiedConditions
         )
     }
+
+    @Test
+    fun anyOneModeWithSingleInteractiveAndNoConditionsSkipsChooseDialog() {
+        store.setCombinationMode(LockCombinationMode.ANY_ONE)
+        store.setLockEnabled(SelfControlLockType.QR_CODE, true)
+
+        val plan = evaluator().evaluate()
+        assertEquals(
+            CompositeLockEvaluator.EvaluationPlan.RequireAllInteractive(listOf(SelfControlLockType.QR_CODE)),
+            plan
+        )
+    }
+
+    @Test
+    fun anyOneModeWithSingleInteractiveAndUnsatisfiedConditionStillShowsChooseDialog() {
+        store.setCombinationMode(LockCombinationMode.ANY_ONE)
+        store.setLockEnabled(SelfControlLockType.CHARGER, true)
+        store.setLockEnabled(SelfControlLockType.QR_CODE, true)
+        charging = false
+
+        val plan = evaluator().evaluate()
+        assertTrue(plan is CompositeLockEvaluator.EvaluationPlan.ChooseOneInteractive)
+        val choosePlan = plan as CompositeLockEvaluator.EvaluationPlan.ChooseOneInteractive
+        assertEquals(listOf(SelfControlLockType.QR_CODE), choosePlan.interactiveLocks)
+        assertEquals(
+            listOf(CompositeLockEvaluator.ConditionFailure.ChargerNotConnected),
+            choosePlan.unsatisfiedConditions
+        )
+    }
 }

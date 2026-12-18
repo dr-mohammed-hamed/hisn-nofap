@@ -129,6 +129,8 @@ class CompositeLockEvaluator(
             LockCombinationMode.ANY_ONE -> {
                 if (anyNonInteractiveSatisfied) {
                     EvaluationPlan.GrantImmediately
+                } else if (orderedInteractive.size == 1 && failures.isEmpty()) {
+                    EvaluationPlan.RequireAllInteractive(orderedInteractive)
                 } else if (orderedInteractive.isNotEmpty()) {
                     EvaluationPlan.ChooseOneInteractive(orderedInteractive, failures)
                 } else {
