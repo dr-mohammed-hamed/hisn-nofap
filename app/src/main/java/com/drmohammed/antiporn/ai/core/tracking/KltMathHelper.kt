@@ -111,7 +111,7 @@ internal object KltMathHelper {
             return true
         }
 
-        if (horizOverlapRatio >= 0.70f) {
+        if (horizOverlapRatio >= 0.60f) {
             val widthRatio = minW / maxOf(wA, wB)
             if (widthRatio >= 0.60f) {
                 val verticalGap = if (a.bottom <= b.top) {
@@ -121,7 +121,7 @@ internal object KltMathHelper {
                 } else {
                     0f
                 }
-                if (verticalGap <= (maxGapNorm * 0.5f)) {
+                if (verticalGap <= maxGapNorm) {
                     return true
                 }
             }
@@ -134,11 +134,33 @@ internal object KltMathHelper {
      * تنفيذ الدمج المكاني التكراري لقائمة صناديق لتوحيد أجزاء الجسم الممتدة عبر الشرائح.
      */
     fun mergeBoxesSpatially(boxes: List<RectF>, maxGapNorm: Float): List<RectF> {
-        if (boxes.size <= 1) return boxes
+        return mergeBoxesSpatiallyWithConfidences(boxes, null, maxGapNorm).first
+    }
+
+    /**
+     * تنفيذ الدمج المكاني التكراري مع الحفاظ على أعلى ثقة مرتبطة بكل صندوق مدمج.
+     */
+    fun mergeBoxesSpatiallyWithConfidences(
+        boxes: List<RectF>,
+        confidences: List<Float>?,
+        maxGapNorm: Float
+    ): Pair<List<RectF>, List<Float>> {
+        if (boxes.size <= 1) {
+            val confCopy = if (confidences != null) {
+                ArrayList<Float>(boxes.size).apply {
+                    for (i in boxes.indices) add(confidences.getOrNull(i) ?: 1.0f)
+                }
+            } else {
+                List(boxes.size) { 1.0f }
+            }
+            return boxes to confCopy
+        }
         val result = ArrayList<RectF>(boxes.size)
-        for (b in boxes) {
-            val copy = TrackedModestyBox.createRectF(b.left, b.top, b.right, b.bottom)
-            result.add(copy)
+        val resultConf = ArrayList<Float>(boxes.size)
+        for (i in boxes.indices) {
+            val b = boxes[i]
+            result.add(TrackedModestyBox.createRectF(b.left, b.top, b.right, b.bottom))
+            resultConf.add(confidences?.getOrNull(i) ?: 1.0f)
         }
 
         var mergedAny = true
@@ -155,7 +177,9 @@ internal object KltMathHelper {
                         boxA.top = minOf(boxA.top, boxB.top)
                         boxA.right = maxOf(boxA.right, boxB.right)
                         boxA.bottom = maxOf(boxA.bottom, boxB.bottom)
+                        resultConf[i] = maxOf(resultConf[i], resultConf[j])
                         result.removeAt(j)
+                        resultConf.removeAt(j)
                         mergedAny = true
                     } else {
                         j++
@@ -164,7 +188,7 @@ internal object KltMathHelper {
                 i++
             }
         }
-        return result
+        return result to resultConf
     }
 
     /**

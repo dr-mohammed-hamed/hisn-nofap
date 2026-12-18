@@ -15,7 +15,8 @@ import kotlin.math.abs
  */
 internal class OverlayBoxRenderDelegate(
     private val appContext: Context,
-    private val isKltEnabled: Boolean
+    private val isKltEnabled: Boolean,
+    private val screenSizeProvider: () -> Pair<Int, Int> = { InferenceBitmapPool.getPhysicalScreenSize(appContext) }
 ) {
     private val drawnBoxesLock = Any()
     private val lastDrawnPixelBoxes = ArrayList<RectF>(32)
@@ -31,10 +32,10 @@ internal class OverlayBoxRenderDelegate(
         paddedBoxes: List<RectF>,
         blurOverlayManager: ScreenBlurOverlayManager
     ) {
-        val (screenWidth, screenHeight) = InferenceBitmapPool.getPhysicalScreenSize(appContext)
-        val overlayNeedsRedraw = !blurOverlayManager.hasActiveRegions ||
-            hasBoxesChangedSignificantly(paddedBoxes, screenWidth, screenHeight)
-        if (overlayNeedsRedraw) {
+        val (screenWidth, screenHeight) = screenSizeProvider()
+        val boxesChanged = hasBoxesChangedSignificantly(paddedBoxes, screenWidth, screenHeight)
+        val needsRedraw = !blurOverlayManager.hasActiveRegions || blurOverlayManager.isPendingClear || boxesChanged
+        if (needsRedraw) {
             blurOverlayManager.updateRegionsMapped(
                 rawRegions = paddedBoxes,
                 targetWidth = screenWidth,
@@ -54,10 +55,10 @@ internal class OverlayBoxRenderDelegate(
         if (kltTracker == null) return
         if (kltTracker.hasActiveTracks()) {
             val paddedBoxes = kltTracker.getPaddedBoxes()
-            val (screenWidth, screenHeight) = InferenceBitmapPool.getPhysicalScreenSize(appContext)
-            val overlayNeedsRedraw = !blurOverlayManager.hasActiveRegions ||
-                hasBoxesChangedSignificantly(paddedBoxes, screenWidth, screenHeight)
-            if (overlayNeedsRedraw) {
+            val (screenWidth, screenHeight) = screenSizeProvider()
+            val boxesChanged = hasBoxesChangedSignificantly(paddedBoxes, screenWidth, screenHeight)
+            val needsRedraw = !blurOverlayManager.hasActiveRegions || blurOverlayManager.isPendingClear || boxesChanged
+            if (needsRedraw) {
                 blurOverlayManager.updateRegionsMapped(
                     rawRegions = paddedBoxes,
                     targetWidth = screenWidth,

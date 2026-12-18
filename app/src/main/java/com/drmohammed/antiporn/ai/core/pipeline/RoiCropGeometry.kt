@@ -29,6 +29,7 @@ internal object RoiCropGeometry {
     private const val MERGE_IOU_THRESHOLD = 0.35f
     private const val MERGE_CONTAINMENT_THRESHOLD = 0.70f
     private const val SPLIT_ASPECT_THRESHOLD = 1.45f
+    private const val HORIZONTAL_SPLIT_ASPECT_THRESHOLD = 2.0f
     private const val OVERLAP_SLICE_RATIO = 0.60f
 
     fun buildFullFrameFallbackCrops(width: Int, height: Int): List<RoiCropRect> {
@@ -133,7 +134,7 @@ internal object RoiCropGeometry {
             val sliceH = (h * OVERLAP_SLICE_RATIO).roundToInt().coerceIn(1, h)
             out.add(RoiCropRect(box.left, box.top, box.right, box.top + sliceH))
             out.add(RoiCropRect(box.left, (box.bottom - sliceH).coerceAtLeast(box.top), box.right, box.bottom))
-        } else if (w.toFloat() / h.toFloat() > SPLIT_ASPECT_THRESHOLD) {
+        } else if (w.toFloat() / h.toFloat() > HORIZONTAL_SPLIT_ASPECT_THRESHOLD) {
             val sliceW = (w * OVERLAP_SLICE_RATIO).roundToInt().coerceIn(1, w)
             out.add(RoiCropRect(box.left, box.top, box.left + sliceW, box.bottom))
             out.add(RoiCropRect((box.right - sliceW).coerceAtLeast(box.left), box.top, box.right, box.bottom))

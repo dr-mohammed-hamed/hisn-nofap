@@ -15,6 +15,7 @@ object AiOutputSanityValidator {
     const val DEFAULT_MAX_CONFIDENCE_DELTA = 0.15f
     const val DEFAULT_MAX_BOX_RELATIVE_DELTA = 0.02f
     const val PIXEL_SPACE_MIN_BOX_TOLERANCE = 4.0f
+    const val MEANINGFUL_DETECTION_CONFIDENCE_THRESHOLD = 0.15f
     private const val PIXEL_SPACE_COORDINATE_THRESHOLD = 2.0f
 
     private const val CONFIDENCE_CHANNEL_START = 4
@@ -166,21 +167,41 @@ object AiOutputSanityValidator {
         for (b in referenceOutput.indices) {
             val refBatch = referenceOutput[b]
             val candBatch = candidateOutput[b]
-            for (ch in refBatch.indices) {
-                val refChannel = refBatch[ch]
-                val candChannel = candBatch[ch]
-                val isConfidenceChannel = ch in CONFIDENCE_CHANNEL_START..CONFIDENCE_CHANNEL_END
-                for (i in refChannel.indices) {
-                    val refVal = refChannel[i]
-                    val delta = abs(candChannel[i] - refVal)
-                    if (delta > maxAbsDelta) {
-                        maxAbsDelta = delta
+            val hasFullConfidenceChannels = refBatch.size > CONFIDENCE_CHANNEL_END
+            val numCandidates = refBatch[0].size
+
+            for (i in 0 until numCandidates) {
+                var maxAnchorConfidence = 0f
+                if (hasFullConfidenceChannels) {
+                    for (confCh in CONFIDENCE_CHANNEL_START..CONFIDENCE_CHANNEL_END) {
+                        val refConf = refBatch[confCh][i]
+                        val candConf = candBatch[confCh][i]
+                        val absRefConf = abs(refConf)
+                        val absCandConf = abs(candConf)
+                        if (absRefConf > maxAnchorConfidence) maxAnchorConfidence = absRefConf
+                        if (absCandConf > maxAnchorConfidence) maxAnchorConfidence = absCandConf
                     }
+                }
+                val isMeaningfulAnchor = !hasFullConfidenceChannels ||
+                    maxAnchorConfidence >= MEANINGFUL_DETECTION_CONFIDENCE_THRESHOLD
+
+                for (ch in refBatch.indices) {
+                    val refVal = refBatch[ch][i]
+                    val candVal = candBatch[ch][i]
+                    val delta = abs(candVal - refVal)
+                    val isConfidenceChannel = ch in CONFIDENCE_CHANNEL_START..CONFIDENCE_CHANNEL_END
+
                     if (isConfidenceChannel) {
+                        if (delta > maxAbsDelta) {
+                            maxAbsDelta = delta
+                        }
                         if (delta > maxObservedConfidenceDelta) {
                             maxObservedConfidenceDelta = delta
                         }
-                    } else {
+                    } else if (isMeaningfulAnchor) {
+                        if (delta > maxAbsDelta) {
+                            maxAbsDelta = delta
+                        }
                         val boxLimit = if (isPixelSpaceBoxes) {
                             maxOf(baseBoxFloor, abs(refVal) * maxBoxRelativeDelta)
                         } else {

@@ -9,6 +9,7 @@ import com.drmohammed.antiporn.ai.core.inference.HalalifyGenderDetector
 import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
 import com.drmohammed.antiporn.ai.core.pipeline.ActivityCheckResult
 import com.drmohammed.antiporn.ai.core.pipeline.BitmapFrameActivityDetector
+import com.drmohammed.antiporn.ai.core.pipeline.CropDHashCache
 import com.drmohammed.antiporn.ai.core.pipeline.RoiCropRect
 import com.drmohammed.antiporn.ai.core.pipeline.VisualRoiPreFilter
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
@@ -39,8 +40,13 @@ internal class CleanBitmapInferenceHandler(
     private val onInferenceAttemptStarted: (String) -> Unit = {},
     private val onInferenceAttemptFinished: () -> Unit = {},
     private val onInferenceAttemptSucceeded: () -> Unit = {},
-    private val onInferenceAttemptError: (String, Throwable) -> Unit = { _, _ -> }
+    private val onInferenceAttemptError: (String, Throwable) -> Unit = { _, _ -> },
+    private val cropDHashCache: CropDHashCache = CropDHashCache(),
+    private val onStaticScreenCallback: () -> Unit = {}
 ) {
+    @Volatile
+    var maxCropsOverride: Int? = null
+
     @Volatile
     private var pendingTextSkipVerification: Boolean = false
 
@@ -50,9 +56,14 @@ internal class CleanBitmapInferenceHandler(
     val consecutiveStaticSkips: Int
         get() = activityDetector.consecutiveStaticSkips
 
+    fun clearCropCache() {
+        cropDHashCache.clear()
+    }
+
     fun resetPipelineState() {
         activityDetector.reset()
         roiPreFilter.reset()
+        cropDHashCache.clear()
         pendingTextSkipVerification = false
         firstTextSkipElapsedMs = 0L
     }
@@ -78,6 +89,8 @@ internal class CleanBitmapInferenceHandler(
         detector: HalalifyGenderDetector?,
         kltTracker: KltOpticalFlowTracker?
     ) {
+        val effectiveMaxCrops = maxCropsOverride?.let { minOf(PERIODIC_MAX_CROPS, it.coerceAtLeast(1)) }
+            ?: PERIODIC_MAX_CROPS
         runAtomicRoiInference(
             cleanBitmap = cleanBitmap,
             windowBounds = windowBounds,
@@ -93,7 +106,7 @@ internal class CleanBitmapInferenceHandler(
             detector = detector,
             kltTracker = kltTracker,
             forceScan = false,
-            maxCrops = PERIODIC_MAX_CROPS
+            maxCrops = effectiveMaxCrops
         )
     }
 
@@ -112,6 +125,10 @@ internal class CleanBitmapInferenceHandler(
         detector: HalalifyGenderDetector?,
         kltTracker: KltOpticalFlowTracker?
     ) {
+        val effectiveMaxCrops = maxCropsOverride
+            ?.takeIf { it < PERIODIC_MAX_CROPS }
+            ?.let { minOf(FULL_SWEEP_MAX_CROPS, it.coerceAtLeast(1)) }
+            ?: FULL_SWEEP_MAX_CROPS
         runAtomicRoiInference(
             cleanBitmap = cleanBitmap,
             windowBounds = windowBounds,
@@ -127,7 +144,7 @@ internal class CleanBitmapInferenceHandler(
             detector = detector,
             kltTracker = kltTracker,
             forceScan = true,
-            maxCrops = FULL_SWEEP_MAX_CROPS
+            maxCrops = effectiveMaxCrops
         )
     }
 
@@ -204,6 +221,9 @@ internal class CleanBitmapInferenceHandler(
                 } finally {
                     onInferenceAttemptFinished()
                 }
+            },
+            computeCropDHash = { crop ->
+                cropDHashCache.computeDHash(cleanBitmap, crop.left, crop.top, crop.right, crop.bottom)
             }
         )
     }
@@ -226,7 +246,8 @@ internal class CleanBitmapInferenceHandler(
         maxCrops: Int,
         evaluateActivity: (shortHeartbeatActive: Boolean) -> ActivityCheckResult,
         extractRois: (maxCrops: Int) -> com.drmohammed.antiporn.ai.core.pipeline.RoiFilterResult,
-        detectCrop: (RoiCropRect) -> List<HalalifyDetection>
+        detectCrop: (RoiCropRect) -> List<HalalifyDetection>,
+        computeCropDHash: ((RoiCropRect) -> Long)? = null
     ) {
         if (!isActive() || !isCurrentGen(captureGen)) return
         if (cleanWidth <= 0 || cleanHeight <= 0) {
@@ -249,6 +270,7 @@ internal class CleanBitmapInferenceHandler(
             onMetricsUpdated(metricsTracker.snapshot())
             kltTracker?.renewHealthyTrackTimestamps(captureTimestamp)
             retainActiveOverlay()
+            onStaticScreenCallback()
             return
         }
 
@@ -310,28 +332,45 @@ internal class CleanBitmapInferenceHandler(
         val (physicalW, physicalH) = physicalScreenSizeProvider()
         val allFemaleDetections = ArrayList<HalalifyDetection>(8)
         val allMappedBoxes = ArrayList<RectF>(8)
+        val allMappedConfidences = ArrayList<Float>(8)
 
         val startInf = nowElapsedMsProvider()
         for (crop in crops) {
             if (!isActive() || !isCurrentGen(captureGen)) return
-            val detections = detectCrop(crop)
+            val dHash = computeCropDHash?.invoke(crop) ?: 0L
+            val cachedDetections = if (dHash != 0L) {
+                cropDHashCache.lookup(dHash, crop.width, crop.height, captureTimestamp)
+            } else {
+                null
+            }
+            val detections = if (cachedDetections != null) {
+                cachedDetections
+            } else {
+                detectCrop(crop).also { freshDetections ->
+                    if (dHash != 0L) {
+                        cropDHashCache.put(dHash, crop.width, crop.height, freshDetections, captureTimestamp)
+                    }
+                }
+            }
             val femaleDetections = detections.filter { it.isFemale }
             allFemaleDetections.addAll(femaleDetections)
-            allMappedBoxes.addAll(
-                mapCropDetectionsToScreen(
-                    detections = femaleDetections,
-                    cleanWidth = cleanWidth,
-                    cleanHeight = cleanHeight,
-                    crop = crop,
-                    windowBounds = windowBounds,
-                    frameWidth = frameWidth,
-                    frameHeight = frameHeight,
-                    physicalW = physicalW,
-                    physicalH = physicalH,
-                    dtX = dtX,
-                    dtY = dtY
-                )
+            val mapped = mapCropDetectionsToScreen(
+                detections = femaleDetections,
+                cleanWidth = cleanWidth,
+                cleanHeight = cleanHeight,
+                crop = crop,
+                windowBounds = windowBounds,
+                frameWidth = frameWidth,
+                frameHeight = frameHeight,
+                physicalW = physicalW,
+                physicalH = physicalH,
+                dtX = dtX,
+                dtY = dtY
             )
+            allMappedBoxes.addAll(mapped)
+            for (i in femaleDetections.indices) {
+                allMappedConfidences.add(femaleDetections[i].confidence)
+            }
         }
 
         val totalInfMs = (nowElapsedMsProvider() - startInf).coerceAtLeast(0L)
@@ -345,7 +384,16 @@ internal class CleanBitmapInferenceHandler(
             notifyDetectionUpdated(allFemaleDetections)
 
             val safeFrameH = frameHeight.coerceAtLeast(1)
-            val mergedBoxes = KltMathHelper.mergeBoxesSpatially(allMappedBoxes, 40f / safeFrameH)
+            val (nmsBoxes, nmsConfidences) = applyCrossCropNms(
+                boxes = allMappedBoxes,
+                confidences = allMappedConfidences,
+                iouThreshold = CROSS_CROP_NMS_IOU_THRESHOLD
+            )
+            val (mergedBoxes, mergedConfidences) = KltMathHelper.mergeBoxesSpatiallyWithConfidences(
+                boxes = nmsBoxes,
+                confidences = nmsConfidences,
+                maxGapNorm = 40f / safeFrameH
+            )
             val windowNormRect = computeWindowNormRect(
                 windowBounds = windowBounds,
                 frameWidth = frameWidth,
@@ -360,7 +408,8 @@ internal class CleanBitmapInferenceHandler(
                 frameWidth = frameWidth,
                 frameHeight = frameHeight,
                 timestampMs = captureTimestamp,
-                isCleanSource = true
+                isCleanSource = true,
+                confidences = mergedConfidences
             )
             renderOverlayAfterAnchor(totalInfMs)
         }
@@ -409,6 +458,33 @@ internal class CleanBitmapInferenceHandler(
         private const val TAG = "CleanBitmapInference"
         internal const val PERIODIC_MAX_CROPS = 2
         internal const val FULL_SWEEP_MAX_CROPS = 3
+        internal const val CROSS_CROP_NMS_IOU_THRESHOLD = 0.45f
+
+        internal fun applyCrossCropNms(
+            boxes: List<RectF>,
+            confidences: List<Float>,
+            iouThreshold: Float = CROSS_CROP_NMS_IOU_THRESHOLD
+        ): Pair<List<RectF>, List<Float>> {
+            if (boxes.size <= 1) return boxes to confidences
+            val order = boxes.indices.sortedByDescending { confidences.getOrNull(it) ?: 0f }
+            val keptBoxes = ArrayList<RectF>(boxes.size)
+            val keptConfidences = ArrayList<Float>(boxes.size)
+            for (idx in order) {
+                val candidate = boxes[idx]
+                var suppressed = false
+                for (k in keptBoxes.indices) {
+                    if (KltMathHelper.calculateIoU(candidate, keptBoxes[k]) >= iouThreshold) {
+                        suppressed = true
+                        break
+                    }
+                }
+                if (!suppressed) {
+                    keptBoxes.add(candidate)
+                    keptConfidences.add(confidences.getOrNull(idx) ?: 0f)
+                }
+            }
+            return keptBoxes to keptConfidences
+        }
 
         private fun safeLogW(msg: String) {
             try {

@@ -283,4 +283,32 @@ class VisualRoiPreFilterTest {
     fun testConstructorValidation_rejectsNonPositiveSafetyFallbackInterval() {
         VisualRoiPreFilter(safetyFallbackInterval = 0)
     }
+
+    @Test
+    fun testHorizontalThumbnail16by9_isNotSplitIntoTwoCrops() {
+        val out = ArrayList<RoiCropRect>()
+        // 16:9 horizontal YouTube thumbnail (aspect ~1.78 <= 2.0) must remain a single crop
+        RoiCropGeometry.splitIfElongated(RoiCropRect(0, 100, 356, 300), out)
+        assertEquals(1, out.size)
+        assertEquals(356, out[0].width)
+    }
+
+    @Test
+    fun testMaxCropsOverflow_setsUsedSafetyFallbackTrue() {
+        val filter = VisualRoiPreFilter()
+        val frame = solidFrame(argb(255, 255, 255))
+        for (y in 50..180) {
+            for (x in 50..180) {
+                frame[y * width + x] = argb((x * 9) % 256, (y * 7) % 256, ((x + y) * 5) % 256)
+            }
+        }
+        for (y in 650..780) {
+            for (x in 220..360) {
+                frame[y * width + x] = argb(((x + 40) * 11) % 256, (y * 3) % 256, (x * 7) % 256)
+            }
+        }
+
+        val result = filter.extractRois(frame, width, height, maxCrops = 1)
+        assertTrue("Overflow fallback must report usedSafetyFallback=true", result.usedSafetyFallback)
+    }
 }

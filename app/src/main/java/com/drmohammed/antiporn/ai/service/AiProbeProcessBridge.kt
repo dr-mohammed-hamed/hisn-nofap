@@ -59,19 +59,6 @@ internal class AiProbeProcessBridge(
         stagingCacheDir: String,
         callbacks: ProbeGatewayCallbacks
     ): ProbeBindingHandle? {
-        val incomingMessenger = Messenger(object : Handler(ipcThread.looper) {
-            override fun handleMessage(msg: Message) {
-                when (msg.what) {
-                    AiAcceleratorProbeService.MSG_PID_HANDSHAKE -> callbacks.onPidReceived(msg.arg1)
-                    AiAcceleratorProbeService.MSG_PROBE_RESULT -> {
-                        val result = AiAcceleratorProbeService.fromResultBundle(msg.data)
-                        ioExecutor.execute { callbacks.onResult(result) }
-                    }
-                    else -> super.handleMessage(msg)
-                }
-            }
-        })
-
         val startSent = AtomicBoolean(false)
         val terminated = AtomicBoolean(false)
         val unbound = AtomicBoolean(false)
@@ -86,6 +73,22 @@ internal class AiProbeProcessBridge(
                 }
             }
         }
+
+        val incomingMessenger = Messenger(object : Handler(ipcThread.looper) {
+            override fun handleMessage(msg: Message) {
+                when (msg.what) {
+                    AiAcceleratorProbeService.MSG_PID_HANDSHAKE -> callbacks.onPidReceived(msg.arg1)
+                    AiAcceleratorProbeService.MSG_PROBE_RESULT -> {
+                        if (terminated.compareAndSet(false, true)) {
+                            val result = AiAcceleratorProbeService.fromResultBundle(msg.data)
+                            unbindOnce()
+                            ioExecutor.execute { callbacks.onResult(result) }
+                        }
+                    }
+                    else -> super.handleMessage(msg)
+                }
+            }
+        })
 
         connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName?, service: IBinder?) {

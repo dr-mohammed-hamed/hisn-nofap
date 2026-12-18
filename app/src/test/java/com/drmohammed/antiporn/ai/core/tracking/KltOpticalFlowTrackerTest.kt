@@ -639,7 +639,7 @@ class KltOpticalFlowTrackerTest {
         assertTrue(initial.wasMatchedInCurrentAnchor)
         assertFalse(tracker.hasUnmatchedCleanTracks())
 
-        // Miss #1 -> ageFrames becomes 2 (alive for 1-frame hysteresis)
+        // Miss #1 on clean full-frame -> ageFrames becomes 2, confidence = 0f, compacted immediately (no 3.7s zombie!)
         tracker.updateAnchorsCrossTile(
             detections = emptyList(),
             tileNormRect = fullTile,
@@ -648,20 +648,7 @@ class KltOpticalFlowTrackerTest {
             timestampMs = 1380L,
             isCleanSource = true
         )
-        assertEquals(1, tracker.getActiveTrackCount())
-        assertEquals(2, tracker.getActiveTracks()[0].ageFrames)
-        assertTrue(tracker.hasUnmatchedCleanTracks())
-
-        // Miss #2 -> ageFrames reaches 4, confidence = 0f -> MUST be compacted immediately (no 2.5s zombie!)
-        tracker.updateAnchorsCrossTile(
-            detections = emptyList(),
-            tileNormRect = fullTile,
-            frameWidth = 1080,
-            frameHeight = 2400,
-            timestampMs = 1760L,
-            isCleanSource = true
-        )
-        assertEquals("Dead confidence=0f track must be removed immediately without waiting for TTL", 0, tracker.getActiveTrackCount())
+        assertEquals("Dead confidence=0f track must be removed after 1 clean full-frame miss", 0, tracker.getActiveTrackCount())
         assertFalse(tracker.hasUnmatchedCleanTracks())
     }
 
@@ -682,9 +669,9 @@ class KltOpticalFlowTrackerTest {
         tracker.renewHealthyTrackTimestamps(3000L)
         assertEquals(3000L, tracker.getActiveTracks()[0].lastAnchorTimestampMs)
 
-        // Single miss at T=3400 (2400ms after initial T=1000, but 400ms <= 500ms after renewal) survives hysteresis
+        // Track stays alive on subsequent hit at T=3400 (400ms <= 500ms after renewal)
         tracker.updateAnchorsCrossTile(
-            detections = emptyList(),
+            detections = listOf(box),
             tileNormRect = fullTile,
             frameWidth = 416,
             frameHeight = 924,
@@ -719,5 +706,74 @@ class KltOpticalFlowTrackerTest {
         assertEquals(0.5f * virtualH, raw.top, 2f)
         assertEquals(0.8f * virtualW, raw.right, 2f)
         assertEquals(0.8f * virtualH, raw.bottom, 2f)
+    }
+
+    @Test
+    fun testTwoTierEntryHysteresis_borderlineRequiresSecondConfirmation_highConfInstant() {
+        val fullTile = TrackedModestyBox.createRectF(0f, 0f, 1f, 1f)
+        val borderlineBox = TrackedModestyBox.createRectF(0.2f, 0.2f, 0.5f, 0.5f)
+        val highConfBox = TrackedModestyBox.createRectF(0.6f, 0.6f, 0.9f, 0.9f)
+
+        // Frame 1: borderline (0.42 < 0.55) enters pending only; high-conf (0.72 >= 0.55) confirms immediately
+        tracker.updateAnchorsCrossTile(
+            detections = listOf(borderlineBox, highConfBox),
+            tileNormRect = fullTile,
+            frameWidth = 1000,
+            frameHeight = 1000,
+            timestampMs = 1000L,
+            isCleanSource = true,
+            confidences = listOf(0.42f, 0.72f)
+        )
+        assertEquals(1, tracker.getActiveTrackCount())
+        assertEquals(0.6f, tracker.getActiveTracks()[0].boundingBox.left, 0.01f)
+
+        // Frame 2 within 1500ms: borderline appears again with IoU >= 0.20 -> promoted to active track!
+        val confirmedBorderline = TrackedModestyBox.createRectF(0.22f, 0.22f, 0.52f, 0.52f)
+        tracker.updateAnchorsCrossTile(
+            detections = listOf(confirmedBorderline, highConfBox),
+            tileNormRect = fullTile,
+            frameWidth = 1000,
+            frameHeight = 1000,
+            timestampMs = 1380L,
+            isCleanSource = true,
+            confidences = listOf(0.41f, 0.75f)
+        )
+        assertEquals(2, tracker.getActiveTrackCount())
+    }
+
+    @Test
+    fun testCleanSourceAnchorUpdate_snapsWithoutEmaLag() {
+        val fullTile = TrackedModestyBox.createRectF(0f, 0f, 1f, 1f)
+        val box1 = TrackedModestyBox.createRectF(0.20f, 0.20f, 0.50f, 0.50f)
+        tracker.updateAnchorsCrossTile(
+            detections = listOf(box1),
+            tileNormRect = fullTile,
+            frameWidth = 1000,
+            frameHeight = 1000,
+            timestampMs = 1000L,
+            isCleanSource = true
+        )
+
+        val box2 = TrackedModestyBox.createRectF(0.26f, 0.26f, 0.56f, 0.56f)
+        tracker.updateAnchorsCrossTile(
+            detections = listOf(box2),
+            tileNormRect = fullTile,
+            frameWidth = 1000,
+            frameHeight = 1000,
+            timestampMs = 1100L,
+            isCleanSource = true
+        )
+
+        val updated = tracker.getActiveTracks()[0].boundingBox
+        assertEquals(0.26f, updated.left, 0.001f)
+        assertEquals(0.26f, updated.top, 0.001f)
+    }
+
+    @Test
+    fun testKltMathHelper_canMergeSpatially_usesFullMaxGapNormAnd060Overlap() {
+        val a = TrackedModestyBox.createRectF(0.20f, 0.10f, 0.50f, 0.30f) // width = 0.30
+        // Overlaps horizontally by 0.20 / 0.30 = 0.667 (>= 0.60), vertical gap = 0.04 (<= maxGapNorm 0.05)
+        val b = TrackedModestyBox.createRectF(0.30f, 0.34f, 0.60f, 0.54f)
+        assertTrue(KltMathHelper.canMergeSpatially(a, b, maxGapNorm = 0.05f))
     }
 }

@@ -24,6 +24,8 @@ class FrameDifferencer(
     }
 ) {
     private var previousSamples: IntArray? = null
+    private var currentSamples: IntArray? = null
+    private var hasBaseline: Boolean = false
     private var forcedBurstFrames: Int = BURST_FRAMES_ON_RESET
     private var lastScanTimeMs: Long = 0L
 
@@ -63,9 +65,12 @@ class FrameDifferencer(
 
         if (previousSamples == null || previousSamples?.size != totalSamples) {
             previousSamples = IntArray(totalSamples)
+            currentSamples = IntArray(totalSamples)
+            hasBaseline = false
         }
 
         val prev = previousSamples ?: return true
+        val curr = currentSamples ?: IntArray(totalSamples).also { currentSamples = it }
 
         val now = timeProvider()
         val isHeartbeat = (now - lastScanTimeMs >= heartbeatIntervalMs)
@@ -89,22 +94,30 @@ class FrameDifferencer(
 
                     // حساب الإضاءة السريعة Y = 0.299R + 0.587G + 0.114B (تقريب عدد صحيح دقيق)
                     val luma = (r * 299 + g * 587 + b * 114) / 1000
+                    curr[sampleIdx] = luma
 
-                    if (abs(luma - prev[sampleIdx]) > pixelDiffThreshold) {
+                    if (hasBaseline && abs(luma - prev[sampleIdx]) > pixelDiffThreshold) {
                         changedCount++
                     }
 
-                    prev[sampleIdx] = luma
                     sampleIdx++
                 }
             }
         }
 
-        val changeRatio = if (totalSamples > 0) changedCount.toFloat() / totalSamples.toFloat() else 0f
+        val changeRatio = if (!hasBaseline) {
+            1f
+        } else if (totalSamples > 0) {
+            changedCount.toFloat() / totalSamples.toFloat()
+        } else {
+            0f
+        }
         lastChangeRatio = changeRatio
-        val hasChanged = changeRatio >= changeRatioThreshold || isForced || isHeartbeat
+        val hasChanged = !hasBaseline || changeRatio >= changeRatioThreshold || isForced || isHeartbeat
 
         if (hasChanged) {
+            System.arraycopy(curr, 0, prev, 0, sampleIdx)
+            hasBaseline = true
             lastScanTimeMs = now
         }
 
@@ -114,6 +127,8 @@ class FrameDifferencer(
     @Synchronized
     fun reset() {
         previousSamples = null
+        currentSamples = null
+        hasBaseline = false
         forcedBurstFrames = BURST_FRAMES_ON_RESET
         lastScanTimeMs = 0L
         lastChangeRatio = 0f

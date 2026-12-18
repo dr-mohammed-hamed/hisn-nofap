@@ -19,6 +19,7 @@ data class SettingsHubStrings(
     val deviceOwnerInactiveBadge: String,
     val aiTitle: String,
     val aiRunningFormat: (Float) -> String,
+    val aiStandbyReadySubtitle: String = "",
     val aiStoppedSubtitle: String,
     val bankingTitle: String,
     val bankingSubtitle: String,
@@ -57,6 +58,7 @@ data class SettingsHubStrings(
             deviceOwnerInactiveBadge = context.getString(R.string.settings_do_badge_inactive),
             aiTitle = context.getString(R.string.settings_ai_title),
             aiRunningFormat = { fps -> context.getString(R.string.settings_ai_summary_running, fps) },
+            aiStandbyReadySubtitle = context.getString(R.string.settings_ai_summary_standby),
             aiStoppedSubtitle = context.getString(R.string.settings_ai_summary_stopped),
             bankingTitle = context.getString(R.string.card_banking_list_title),
             bankingSubtitle = context.getString(R.string.card_banking_list_desc),
@@ -129,8 +131,15 @@ object SettingsHubListBuilder {
                     action = SettingsRowAction.AI_SHIELD,
                     iconRes = R.drawable.ic_ai_shield,
                     title = strings.aiTitle,
-                    subtitle = if (state.isAiRunning) strings.aiRunningFormat(state.aiFps) else strings.aiStoppedSubtitle,
-                    searchKeywords = "ai vision screen inspection ذكاء اصطناعي فحص الشاشة"
+                    subtitle = when {
+                        state.isAiEngineActiveNow || (state.isAiRunning && !state.isAiStandbyReady) ->
+                            strings.aiRunningFormat(state.aiFps)
+                        state.isAiStandbyReady ->
+                            strings.aiStandbyReadySubtitle
+                        else ->
+                            strings.aiStoppedSubtitle
+                    },
+                    searchKeywords = "ai vision screen inspection standby sensitivity ذكاء اصطناعي فحص الشاشة استعداد ذكي حساسية"
                 ),
                 SettingsRowModel(
                     action = SettingsRowAction.BANKING_APPS,

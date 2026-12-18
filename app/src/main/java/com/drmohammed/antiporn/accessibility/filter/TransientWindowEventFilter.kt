@@ -1,8 +1,14 @@
 package com.drmohammed.antiporn.accessibility.filter
 
+import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.os.Build
 import android.os.SystemClock
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
+import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import timber.log.Timber
 
 /**
@@ -11,7 +17,7 @@ import timber.log.Timber
  */
 class TransientWindowEventFilter(private val context: Context) {
 
-    private val appContext = context.applicationContext
+    private val appContext = context.applicationContext ?: context
 
     @Volatile
     private var lastImeCacheTimeMs: Long = 0L
@@ -48,6 +54,200 @@ class TransientWindowEventFilter(private val context: Context) {
         return false
     }
 
+    /**
+     * يفحص ما إذا كان حدث تغيير حالة النافذة قادماً من نافذة غير تطبيقية (مثل TYPE_ACCESSIBILITY_OVERLAY / IME / SYSTEM)
+     * أو من طبقة التعتيم الذاتية لتطبيق الحصن، مع الحفاظ الكامل على أنشطة التطبيق الحقيقية (TYPE_APPLICATION).
+     */
+    fun isNonApplicationOrSelfOverlayEvent(
+        service: AccessibilityService?,
+        event: AccessibilityEvent,
+        packageName: String,
+        className: String?
+    ): Boolean {
+        val windowId = try {
+            event.windowId
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading event.windowId")
+            -1
+        }
+        val eventText = try {
+            event.text
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading event.text")
+            null
+        }
+        return isNonApplicationOrSelfOverlayEventInternal(
+            windowsProvider = {
+                try {
+                    service?.windows?.mapNotNull { win ->
+                        if (win == null) return@mapNotNull null
+                        val winId = try {
+                            win.id
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).d(e, "Failed reading window id")
+                            -1
+                        }
+                        val winType = try {
+                            win.type
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).d(e, "Failed reading window type; skipping window")
+                            return@mapNotNull null
+                        }
+                        val focused = try {
+                            win.isFocused
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).d(e, "Failed reading window isFocused")
+                            false
+                        }
+                        val title = try {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) win.title?.toString() else null
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).d(e, "Failed reading window title")
+                            null
+                        }
+                        val rootPkg = resolveWindowRootPackageSafely(win)
+                        WindowSnapshot(
+                            id = winId,
+                            type = winType,
+                            isFocused = focused,
+                            title = title,
+                            rootPackageName = rootPkg
+                        )
+                    }
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Failed inspecting service windows in TransientWindowEventFilter")
+                    null
+                }
+            },
+            windowId = windowId,
+            eventText = eventText,
+            packageName = packageName,
+            className = className
+        )
+    }
+
+    internal data class WindowSnapshot(
+        val id: Int,
+        val type: Int,
+        val isFocused: Boolean,
+        val title: String? = null,
+        val rootPackageName: String? = null
+    )
+
+    @VisibleForTesting
+    internal fun isNonApplicationOrSelfOverlayEventInternal(
+        windowsProvider: () -> List<WindowSnapshot>?,
+        windowId: Int,
+        eventText: List<CharSequence?>?,
+        packageName: String,
+        className: String?
+    ): Boolean {
+        if (isTransientOrIgnored(packageName, className)) return true
+        if (isSelfBlurOverlay(className, eventText)) return true
+
+        val windows = windowsProvider()
+        val matchingWindow = if (windowId >= 0 && !windows.isNullOrEmpty()) {
+            windows.firstOrNull { it.id == windowId }
+        } else {
+            null
+        }
+
+        if (matchingWindow != null) {
+            if (matchingWindow.title == BLUR_OVERLAY_WINDOW_TITLE) {
+                Timber.tag(TAG).d("Ignored self blur overlay window by title: $packageName ($className)")
+                return true
+            }
+            if (matchingWindow.type != AccessibilityWindowInfo.TYPE_APPLICATION) {
+                Timber.tag(TAG).d(
+                    "Ignored non-application window type=${matchingWindow.type} pkg=$packageName class=$className"
+                )
+                return true
+            }
+            return false
+        }
+
+        // Guard when windowId is absent from windows snapshot: prevent self non-Activity overlays/dialogs
+        // from overwriting foreground when a different TYPE_APPLICATION window is still focused.
+        val ownPkg = try {
+            appContext.packageName
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed resolving appContext.packageName")
+            ""
+        }
+        if (ownPkg.isNotBlank() && packageName == ownPkg && isSuspiciousSelfNonActivityClass(className)) {
+            val otherFocusedAppPkg = findDifferentFocusedApplicationPackage(windows, ownPkg)
+            if (otherFocusedAppPkg != null) {
+                Timber.tag(TAG).d(
+                    "Ignored self non-activity event ($className) while $otherFocusedAppPkg TYPE_APPLICATION is focused"
+                )
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private fun isSelfBlurOverlay(className: String?, eventText: List<CharSequence?>?): Boolean {
+        if (!className.isNullOrBlank() &&
+            (className == BLUR_OVERLAY_CLASS_NAME ||
+                className == BLUR_OVERLAY_SIMPLE_NAME ||
+                className.endsWith(".$BLUR_OVERLAY_SIMPLE_NAME"))
+        ) {
+            return true
+        }
+        if (eventText != null) {
+            for (item in eventText) {
+                if (item != null && item.toString().contains(BLUR_OVERLAY_WINDOW_TITLE)) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun isSuspiciousSelfNonActivityClass(className: String?): Boolean {
+        if (className.isNullOrBlank()) return true
+        if (className.contains("BlurOverlayView", ignoreCase = true) ||
+            className.contains("Overlay", ignoreCase = true) ||
+            className.contains("Dialog", ignoreCase = true) ||
+            className.contains("Window", ignoreCase = true)
+        ) {
+            return true
+        }
+        return !className.endsWith("Activity")
+    }
+
+    private fun findDifferentFocusedApplicationPackage(
+        windows: List<WindowSnapshot>?,
+        ownPkg: String
+    ): String? {
+        if (windows.isNullOrEmpty()) return null
+        for (win in windows) {
+            if (win.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                win.isFocused &&
+                !win.rootPackageName.isNullOrBlank() &&
+                win.rootPackageName != ownPkg
+            ) {
+                return win.rootPackageName
+            }
+        }
+        return null
+    }
+
+    private fun resolveWindowRootPackageSafely(win: AccessibilityWindowInfo): String? {
+        return try {
+            val root = win.root ?: return null
+            try {
+                root.packageName?.toString()?.takeIf { it.isNotBlank() }
+            } finally {
+                AccessibilityTreeWalker.safeRecycle(root)
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed resolving window root package")
+            null
+        }
+    }
+
     private fun isImePackage(packageName: String): Boolean {
         val now = try {
             SystemClock.elapsedRealtime()
@@ -77,6 +277,9 @@ class TransientWindowEventFilter(private val context: Context) {
         private const val IME_CACHE_TTL_MS = 60_000L // دقيقة واحدة
         private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
         private const val ANDROID_FRAMEWORK_PACKAGE = "android"
+        private const val BLUR_OVERLAY_CLASS_NAME = "com.drmohammed.antiporn.ai.overlay.BlurOverlayView"
+        private const val BLUR_OVERLAY_SIMPLE_NAME = "BlurOverlayView"
+        private const val BLUR_OVERLAY_WINDOW_TITLE = "AntiPornScreenBlurOverlay"
 
         @Volatile
         private var instance: TransientWindowEventFilter? = null

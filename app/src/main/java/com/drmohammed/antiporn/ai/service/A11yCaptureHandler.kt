@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ai.service
 
+import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -9,6 +10,8 @@ import android.os.SystemClock
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.core.StandaloneVisionAiDelegate
 import com.drmohammed.antiporn.ai.core.inference.HalalifyGenderDetector
+import com.drmohammed.antiporn.ai.core.pipeline.AccessibilityMediaPreGate
+import com.drmohammed.antiporn.ai.core.pipeline.VisionThermalGovernor
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsTracker
 import com.drmohammed.antiporn.ai.core.tracking.KltOpticalFlowTracker
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
@@ -89,11 +92,20 @@ internal class A11yCaptureHandler(
             isSuccess = false,
             metadata = "intervalMs=$intervalMs"
         )
-    }
+    },
+    private val isScreenInteractive: () -> Boolean = { true },
+    private val isSystemUiObscuring: () -> Boolean = { false },
+    private val getTargetPackage: () -> String? = { null },
+    private val thermalBudgetProvider: (Context) -> VisionThermalGovernor.ThermalBudget = { VisionThermalGovernor.evaluate(it) },
+    private val mediaPreGate: AccessibilityMediaPreGate = AccessibilityMediaPreGate(),
+    private val accessibilityServiceProvider: () -> AccessibilityService? = { HisnAccessibilityService.instance },
+    private val onTextOnlyPreGateSkipped: () -> Unit = {}
 ) {
     companion object {
         private const val TAG = "A11yCaptureHandler"
         internal const val IN_FLIGHT_WATCHDOG_TIMEOUT_MS = 5_000L
+        internal const val MIN_OS_COOLDOWN_FLOOR_MS = 350L
+        internal const val POST_SCROLL_COOLDOWN_MS = 360L
 
         private fun safeLogD(msg: String) {
             try {
@@ -125,6 +137,8 @@ internal class A11yCaptureHandler(
     private val nextCaptureToken = AtomicLong(0L)
     private val pendingPostScrollSweepFlag = AtomicBoolean(false)
 
+    private val isCaptureScheduled = AtomicBoolean(false)
+
     val pendingPostScrollSweep: Boolean
         get() = pendingPostScrollSweepFlag.get()
 
@@ -132,40 +146,71 @@ internal class A11yCaptureHandler(
     private var captureInFlightSinceMs: Long = 0L
 
     @Volatile
+    var lastCaptureInvokedMs: Long = 0L
+
+    @Volatile
     var adaptiveIntervalMs: Long = AiInferenceCoordinator.BASE_ADAPTIVE_INTERVAL_MS
 
     @Volatile
     var lastAnchorCheckTimeMs: Long = 0L
 
-    private val a11yCaptureRunnable = Runnable { triggerAdaptiveA11yCapture() }
+    private val a11yCaptureRunnable = Runnable {
+        isCaptureScheduled.set(false)
+        triggerAdaptiveA11yCapture()
+    }
     private val postScrollSettleRunnable = Runnable { executePostScrollSettleSweep() }
 
     fun reset() {
         activeCaptureToken.set(0L)
         captureInFlightSinceMs = 0L
+        lastCaptureInvokedMs = 0L
         isCaptureInFlight.set(false)
+        isCaptureScheduled.set(false)
         pendingPostScrollSweepFlag.set(false)
         adaptiveIntervalMs = AiInferenceCoordinator.BASE_ADAPTIVE_INTERVAL_MS
         lastAnchorCheckTimeMs = 0L
+        mediaPreGate.reset()
     }
 
     fun cancelPendingCaptures() {
         pendingPostScrollSweepFlag.set(false)
+        isCaptureScheduled.set(false)
         removeRunnable(a11yCaptureRunnable)
         removeRunnable(postScrollSettleRunnable)
     }
 
+    private fun canScheduleCapture(): Boolean =
+        isCoordinatorRunning() && isTargetForeground() && isScreenInteractive() && !isSystemUiObscuring()
+
     fun scheduleNextA11yCapture(delayMs: Long) {
-        if (!isCoordinatorRunning() || !isTargetForeground()) return
+        if (!canScheduleCapture()) return
         removeRunnable(a11yCaptureRunnable)
-        if (delayMs <= 0L) {
+        isCaptureScheduled.set(true)
+        val posted = if (delayMs <= 0L) {
             postRunnable(a11yCaptureRunnable)
         } else {
             postDelayedRunnable(a11yCaptureRunnable, delayMs)
         }
+        if (!posted) {
+            isCaptureScheduled.set(false)
+        }
+    }
+
+    fun scheduleNextA11yCaptureIfNotScheduled(delayMs: Long) {
+        if (!canScheduleCapture()) return
+        if (!isCaptureScheduled.compareAndSet(false, true)) return
+        val posted = if (delayMs <= 0L) {
+            postRunnable(a11yCaptureRunnable)
+        } else {
+            postDelayedRunnable(a11yCaptureRunnable, delayMs)
+        }
+        if (!posted) {
+            isCaptureScheduled.set(false)
+        }
     }
 
     fun schedulePostScrollSettleSweep(delayMs: Long) {
+        if (!canScheduleCapture()) return
         removeRunnable(postScrollSettleRunnable)
         if (delayMs <= 0L) {
             postRunnable(postScrollSettleRunnable)
@@ -186,11 +231,8 @@ internal class A11yCaptureHandler(
             isCaptureInFlight.set(false)
         }
 
-        if (isTargetForeground() && !isCaptureInFlight.get() && !isHalalifyInferring) {
-            val effectiveDelayMs = AiInferenceCoordinator.computeEffectiveCaptureDelayMs(
-                baseAdaptiveIntervalMs = adaptiveIntervalMs,
-                consecutiveStaticSkips = cleanBitmapHandler.consecutiveStaticSkips
-            )
+        if (canScheduleCapture() && !isCaptureInFlight.get() && !isHalalifyInferring) {
+            val effectiveDelayMs = computeTargetIntervalMs()
             val minIntervalMs = maxOf(effectiveDelayMs + 100L, AiInferenceCoordinator.HEARTBEAT_INTERVAL_MS)
             if (now - lastAnchorCheckTimeMs >= minIntervalMs) {
                 scheduleNextA11yCapture(0L)
@@ -224,6 +266,7 @@ internal class A11yCaptureHandler(
         val token = nextCaptureToken.incrementAndGet()
         activeCaptureToken.set(token)
         captureInFlightSinceMs = nowMs
+        lastCaptureInvokedMs = nowMs
         return token
     }
 
@@ -235,13 +278,35 @@ internal class A11yCaptureHandler(
         }
     }
 
+    private fun computeTargetIntervalMs(): Long {
+        val baseDelayMs = AiInferenceCoordinator.computeEffectiveCaptureDelayMs(
+            baseAdaptiveIntervalMs = adaptiveIntervalMs,
+            consecutiveStaticSkips = cleanBitmapHandler.consecutiveStaticSkips
+        )
+        val thermalBudget = thermalBudgetProvider(context)
+        cleanBitmapHandler.maxCropsOverride = thermalBudget.maxCropsPerFrame
+        val thermalScaled = (baseDelayMs * thermalBudget.intervalMultiplier).toLong()
+        return maxOf(MIN_OS_COOLDOWN_FLOOR_MS, thermalScaled)
+    }
+
+    private fun computePostScrollCooldownRemainingMs(nowMs: Long): Long {
+        val invokedAt = lastCaptureInvokedMs
+        if (invokedAt <= 0L || nowMs < invokedAt) return 0L
+        return maxOf(0L, (invokedAt + POST_SCROLL_COOLDOWN_MS) - nowMs)
+    }
+
     private fun scheduleNextPeriodicCaptureIfActive() {
-        if (isCoordinatorRunning() && isTargetForeground()) {
-            val nextDelayMs = AiInferenceCoordinator.computeEffectiveCaptureDelayMs(
-                baseAdaptiveIntervalMs = adaptiveIntervalMs,
-                consecutiveStaticSkips = cleanBitmapHandler.consecutiveStaticSkips
-            )
-            scheduleNextA11yCapture(nextDelayMs)
+        if (canScheduleCapture()) {
+            val targetIntervalMs = computeTargetIntervalMs()
+            val now = nowElapsedMsProvider()
+            val invokedAt = lastCaptureInvokedMs
+            val elapsedSinceInvoke = if (invokedAt > 0L && now >= invokedAt) {
+                now - invokedAt
+            } else {
+                targetIntervalMs
+            }
+            val delayMs = maxOf(0L, targetIntervalMs - elapsedSinceInvoke)
+            scheduleNextA11yCapture(delayMs)
         }
     }
 
@@ -273,15 +338,23 @@ internal class A11yCaptureHandler(
      * يعمل بعد 150ms من توقف التمرير ويفحص جميع الشرائح المتبقية للشاشة المستقرة بغض النظر عن وصول إطارات جديدة.
      */
     internal fun executePostScrollSettleSweep() {
-        if (!isCoordinatorRunning() || !isTargetForeground()) return
+        if (!canScheduleCapture()) return
 
         if (captureGateway.isCleanCaptureAvailable()) {
             val captureTimestamp = nowElapsedMsProvider()
+            if (!isCaptureInFlight.get()) {
+                val cooldownRemaining = computePostScrollCooldownRemainingMs(captureTimestamp)
+                if (cooldownRemaining > 0L) {
+                    schedulePostScrollSettleSweep(cooldownRemaining)
+                    return
+                }
+            }
             val token = acquireCaptureSlot(captureTimestamp)
             if (token == 0L) {
                 pendingPostScrollSweepFlag.set(true)
                 if (!isCaptureInFlight.get() && pendingPostScrollSweepFlag.compareAndSet(true, false)) {
-                    schedulePostScrollSettleSweep(0L)
+                    val cooldownRemaining = computePostScrollCooldownRemainingMs(nowElapsedMsProvider())
+                    schedulePostScrollSettleSweep(cooldownRemaining)
                 }
                 return
             }
@@ -313,10 +386,23 @@ internal class A11yCaptureHandler(
     }
 
     internal fun triggerAdaptiveA11yCapture() {
-        if (!isCoordinatorRunning() || !isTargetForeground()) return
+        if (!canScheduleCapture()) return
         if (!captureGateway.isCleanCaptureAvailable()) return
 
         val captureTimestamp = nowElapsedMsProvider()
+        val gateDecision = mediaPreGate.evaluateActiveWindow(
+            service = accessibilityServiceProvider(),
+            targetPackage = getTargetPackage(),
+            nowMs = captureTimestamp
+        )
+        if (gateDecision == AccessibilityMediaPreGate.MediaGateDecision.TEXT_OR_UI_ONLY) {
+            metricsTracker.recordSkippedTextOnlyFrame()
+            onTextOnlyPreGateSkipped()
+            lastAnchorCheckTimeMs = captureTimestamp
+            scheduleNextA11yCapture(computeTargetIntervalMs())
+            return
+        }
+
         val token = acquireCaptureSlot(captureTimestamp)
         if (token == 0L) return
 
@@ -366,14 +452,12 @@ internal class A11yCaptureHandler(
                 return
             }
 
-            if (!isFullSweep) {
-                adaptiveIntervalMs = AiInferenceCoordinator.computeNextAdaptiveIntervalMs(
-                    adaptiveIntervalMs,
-                    succeeded = true,
-                    errorCode = 0
-                )
-                metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
-            }
+            adaptiveIntervalMs = AiInferenceCoordinator.computeNextAdaptiveIntervalMs(
+                adaptiveIntervalMs,
+                succeeded = true,
+                errorCode = 0
+            )
+            metricsTracker.setAdaptiveIntervalMs(adaptiveIntervalMs)
 
             if (!isCoordinatorRunning() || captureGen != getSceneGenerationId()) {
                 releaseCleanBitmap(cleanBitmap)
@@ -451,12 +535,13 @@ internal class A11yCaptureHandler(
     }
 
     private fun scheduleNextCaptureOrPendingSweep() {
-        if (!isCoordinatorRunning() || !isTargetForeground()) {
+        if (!canScheduleCapture()) {
             pendingPostScrollSweepFlag.set(false)
             return
         }
         if (pendingPostScrollSweepFlag.getAndSet(false)) {
-            schedulePostScrollSettleSweep(0L)
+            val cooldownRemaining = computePostScrollCooldownRemainingMs(nowElapsedMsProvider())
+            schedulePostScrollSettleSweep(cooldownRemaining)
         } else {
             scheduleNextPeriodicCaptureIfActive()
         }

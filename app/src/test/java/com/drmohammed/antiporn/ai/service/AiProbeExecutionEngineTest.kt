@@ -214,4 +214,27 @@ class AiProbeExecutionEngineTest {
         assertEquals(AiProbeStatus.XNNPACK_ONLY, result.status)
         assertEquals(AiProbeReason.GPU_OUTPUT_MISMATCH, result.reason)
     }
+
+    @Test
+    fun testExecuteProbe_skipsFp32WhenElapsedExceedsBudgetAfterFp16Failure() {
+        var fakeNanoTime = 0L
+        val runner = FakeBackendRunner().apply {
+            fp16Behavior = {
+                fakeNanoTime += 23_000_000_000L // 23s cold OpenCL compilation failure
+                ProbeBackendRunOutcome.Failure("Cold compile timed out")
+            }
+        }
+        val engine = AiProbeExecutionEngine(
+            runner = runner,
+            outputChannels = 7,
+            numCandidates = 16,
+            nanoTimeProvider = { fakeNanoTime }
+        )
+
+        val result = engine.executeProbe("key_budget", "/tmp/staging")
+        assertEquals(AiProbeStatus.XNNPACK_ONLY, result.status)
+        assertEquals(AiProbeReason.GPU_INIT_ERROR, result.reason)
+        assertEquals(listOf(AiBackendMode.XNNPACK_ONLY, AiBackendMode.GPU_FP16), runner.invokedModes)
+        assertTrue(result.details.contains("SKIPPED_BUDGET_EXCEEDED"))
+    }
 }

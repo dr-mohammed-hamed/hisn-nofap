@@ -21,12 +21,14 @@ class AccessibilityCapabilitiesManagerTest {
         AccessibilityCapabilitiesManager.invalidateCache()
         AccessibilityModuleRegistry.clearForTesting()
         AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = { false }
+        AccessibilityCapabilitiesManager.policyProviderForTesting = null
     }
 
     @After
     fun tearDown() {
         AccessibilityCapabilitiesManager.invalidateCache()
         AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = null
+        AccessibilityCapabilitiesManager.policyProviderForTesting = null
         AccessibilityModuleRegistry.clearForTesting()
     }
 
@@ -425,5 +427,57 @@ class AccessibilityCapabilitiesManagerTest {
         // After invalidation, falls back to service.serviceInfo (which throws in JVM stub and returns false safely).
         AccessibilityCapabilitiesManager.invalidateCache(service)
         assertFalse(AccessibilityCapabilitiesManager.isInteractiveWindowsEnabled(service))
+    }
+
+    @Test
+    fun computeDesiredCapabilities_visionAiSkipsScrollAndInteractiveWindowsOutsideTargets_andSupportsPip() {
+        AccessibilityCapabilitiesManager.visionAiActiveProviderForTesting = { true }
+        AccessibilityCapabilitiesManager.policyProviderForTesting = {
+            DevicePolicyBundle.defaultPolicy().copy(isScreenAiEnabledGlobally = true)
+        }
+
+        // Exempt / non-target / banking apps must NOT receive TYPE_VIEW_SCROLLED or FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+        for (nonTarget in listOf(
+            "com.oppo.launcher",
+            "com.android.settings",
+            "com.whatsapp",
+            "com.egyptianbanks.instapay",
+            "com.drmohammed.antiporn",
+            "com.android.systemui"
+        )) {
+            val (events, flags) = AccessibilityCapabilitiesManager.computeDesiredCapabilities(nonTarget)
+            assertEquals("Expected no scroll bit for $nonTarget", 0, events and AccessibilityEvent.TYPE_VIEW_SCROLLED)
+            assertEquals(
+                "Expected no interactive windows flag for $nonTarget",
+                0,
+                flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            )
+        }
+
+        // Target apps receive both Vision AI bits
+        for (target in listOf("com.google.android.youtube", "com.android.chrome")) {
+            val (events, flags) = AccessibilityCapabilitiesManager.computeDesiredCapabilities(target)
+            assertTrue("Expected scroll bit for $target", (events and AccessibilityEvent.TYPE_VIEW_SCROLLED) != 0)
+            assertTrue(
+                "Expected interactive windows flag for $target",
+                (flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) != 0
+            )
+        }
+
+        // PiP / Split-Screen: YouTube visible over Launcher keeps Vision AI capabilities active
+        val (pipEvents, pipFlags) = AccessibilityCapabilitiesManager.computeDesiredCapabilities(
+            foregroundPackage = "com.oppo.launcher",
+            visiblePackages = setOf("com.oppo.launcher", "com.google.android.youtube")
+        )
+        assertTrue((pipEvents and AccessibilityEvent.TYPE_VIEW_SCROLLED) != 0)
+        assertTrue((pipFlags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) != 0)
+
+        // Banking foreground still strips everything even if another package was in visiblePackages
+        val (bankEvents, bankFlags) = AccessibilityCapabilitiesManager.computeDesiredCapabilities(
+            foregroundPackage = "com.egyptianbanks.instapay",
+            visiblePackages = setOf("com.google.android.youtube")
+        )
+        assertEquals(0, bankEvents and AccessibilityEvent.TYPE_VIEW_SCROLLED)
+        assertEquals(0, bankFlags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS)
     }
 }

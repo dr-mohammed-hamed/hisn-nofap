@@ -15,7 +15,9 @@ import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsTracker
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import timber.log.Timber
+import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Manages LiteRT accelerator policy initialization, crash-on-load latch handling,
@@ -37,7 +39,13 @@ internal class AiAcceleratorLifecycleHandler(
     private val onInferenceAttemptStarted: (String) -> Unit,
     private val onInferenceAttemptFinished: () -> Unit,
     private val readPolicyDecision: () -> AiAcceleratorDecision = { AiAcceleratorPolicyStore.readDecision(appContext) },
-    private val savePolicyDecision: (AiAcceleratorDecision) -> Unit = { AiAcceleratorPolicyStore.saveDecision(appContext, it) },
+    private val savePolicyDecision: (AiAcceleratorDecision) -> Unit = {
+        AiAcceleratorPolicyStore.saveDecision(
+            appContext,
+            it,
+            clearLatch = it.status == AiProbeStatus.XNNPACK_ONLY
+        )
+    },
     private val purgeAllGpuCaches: () -> Unit = { AiAcceleratorPolicyStore.purgeAllGpuCaches(appContext) },
     private val setRuntimeGpuLoadInProgress: (Boolean) -> Unit = { AiAcceleratorPolicyStore.setRuntimeGpuLoadInProgress(appContext, it) },
     private val getProductionCacheDirPath: (String) -> String = { AiAcceleratorPolicyStore.getProductionCacheDir(appContext, it).absolutePath },
@@ -48,15 +56,19 @@ internal class AiAcceleratorLifecycleHandler(
     private val nowTrustedTimeMs: () -> Long = {
         runCatching { TrustedTimeProvider.currentTimeMillis(appContext) }
             .getOrElse { System.currentTimeMillis() }
-    }
+    },
+    private val isCaptureDue: () -> Boolean = { false }
 ) {
     @Volatile
     internal var pendingGpuHotSwapDecision: AiAcceleratorDecision? = null
 
+    private var probeInputScratch: ByteBuffer? = null
     private var probeOutputScratch: Array<Array<FloatArray>>? = null
     private val consecutiveLiveGpuErrors = AtomicInteger(0)
+    private val lifecycleGeneration = AtomicLong(0L)
 
     fun resetState() {
+        lifecycleGeneration.incrementAndGet()
         pendingGpuHotSwapDecision = null
         consecutiveLiveGpuErrors.set(0)
     }
@@ -66,6 +78,7 @@ internal class AiAcceleratorLifecycleHandler(
     }
 
     fun clearScratch() {
+        probeInputScratch = null
         probeOutputScratch = null
     }
 
@@ -89,6 +102,7 @@ internal class AiAcceleratorLifecycleHandler(
     }
 
     fun initializeDetectorWithPolicy(): HalalifyGenderDetector? {
+        val generation = lifecycleGeneration.get()
         val decision = readPolicyDecision()
         metricsTracker.setAcceleratorDiagnostics(
             probeStatus = decision.status.name,
@@ -100,7 +114,7 @@ internal class AiAcceleratorLifecycleHandler(
         return if (decision.status == AiProbeStatus.GPU_FP16_VERIFIED ||
             decision.status == AiProbeStatus.GPU_FP32_VERIFIED
         ) {
-            tryInitializeVerifiedGpuDetector(decision)
+            tryInitializeVerifiedGpuDetector(decision, generation)
         } else {
             val detector = createDetector().apply {
                 initialize(
@@ -109,7 +123,7 @@ internal class AiAcceleratorLifecycleHandler(
                     allowXnnpackFallback = false
                 )
             }
-            if (isStopped()) {
+            if (isStopped() || lifecycleGeneration.get() != generation) {
                 detector.close()
                 return null
             }
@@ -121,7 +135,9 @@ internal class AiAcceleratorLifecycleHandler(
                     xnnpackMedianMs = decision.xnnpackMedianMs
                 )
                 ensureProbedIfNeeded { finalDecision ->
-                    onProbeCompleted(finalDecision)
+                    if (lifecycleGeneration.get() == generation) {
+                        onProbeCompleted(finalDecision)
+                    }
                 }
             }
             detector
@@ -173,8 +189,18 @@ internal class AiAcceleratorLifecycleHandler(
         retryCount: Int = 0,
         allowWhileTargetStatic: Boolean = false
     ) {
+        val generation = lifecycleGeneration.get()
         if (isStopped() || !isRunning()) return
         if (!allowWhileTargetStatic && isTargetAppForeground()) return
+        if (allowWhileTargetStatic && isTargetAppForeground() && isCaptureDue()) {
+            if (retryCount < MAX_HOT_SWAP_INFERENCE_RETRIES) {
+                getInferenceHandler()?.postDelayed(
+                    { performIdleHotSwapIfPending(retryCount + 1, allowWhileTargetStatic) },
+                    HOT_SWAP_RETRY_DELAY_MS
+                )
+            }
+            return
+        }
         if (isHalalifyInferring()) {
             if (retryCount < MAX_HOT_SWAP_INFERENCE_RETRIES) {
                 getInferenceHandler()?.postDelayed(
@@ -195,7 +221,7 @@ internal class AiAcceleratorLifecycleHandler(
         try {
             val outcome = initializeAndWarmupGpuDetector(target, allowXnnpackFallback = false) ?: return
             val newDetector = outcome.detector
-            if (!isRunning() || isStopped()) {
+            if (!isRunning() || isStopped() || lifecycleGeneration.get() != generation) {
                 newDetector.close()
                 return
             }
@@ -204,7 +230,7 @@ internal class AiAcceleratorLifecycleHandler(
                 var swapped = false
                 var oldDetector: HalalifyGenderDetector? = null
                 synchronized(sceneCommitLock) {
-                    if (!isStopped() && isRunning()) {
+                    if (!isStopped() && isRunning() && lifecycleGeneration.get() == generation) {
                         oldDetector = swapDetectorLocked(newDetector)
                         consecutiveLiveGpuErrors.set(0)
                         metricsTracker.setDelegateName(newDetector.activeDelegateName)
@@ -301,6 +327,7 @@ internal class AiAcceleratorLifecycleHandler(
 
     fun persistHangDowngrade() {
         try {
+            clearGpuLoadLatchSafely()
             val current = readPolicyDecision()
             persistXnnpackDowngrade(current, AiProbeReason.GPU_RUNTIME_HANG)
         } catch (t: Throwable) {
@@ -332,17 +359,24 @@ internal class AiAcceleratorLifecycleHandler(
         return downgraded
     }
 
-    private fun tryInitializeVerifiedGpuDetector(decision: AiAcceleratorDecision): HalalifyGenderDetector? {
+    private fun tryInitializeVerifiedGpuDetector(
+        decision: AiAcceleratorDecision,
+        generation: Long
+    ): HalalifyGenderDetector? {
         val outcome = try {
             initializeAndWarmupGpuDetector(decision, allowXnnpackFallback = true)
         } catch (t: Throwable) {
             safeLogE("Startup verified GPU init threw exception; downgrading to XNNPACK_ONLY", t)
-            if (isStopped()) return null
+            if (isStopped() || lifecycleGeneration.get() != generation) return null
             persistXnnpackDowngrade(decision, AiProbeReason.GPU_INIT_ERROR)
             return createXnnpackFallbackDetector()
         } ?: return null
 
         val detector = outcome.detector
+        if (lifecycleGeneration.get() != generation || isStopped()) {
+            detector.close()
+            return null
+        }
         if (outcome.isGpuActive && outcome.warmupMicros <= 0L) {
             safeLogW("Startup GPU warmup inference failed; closing GPU delegate and downgrading to XNNPACK_ONLY")
             detector.close()
@@ -407,8 +441,9 @@ internal class AiAcceleratorLifecycleHandler(
             )
             val isGpuActive = initOk && detector.activeDelegateName.startsWith("GPU")
             val warmupMicros = if (isGpuActive && !isStopped()) {
+                val inputBuf = getOrAllocateProbeInputScratch().apply { rewind() }
                 detector.runRawInferenceMicrosForProbe(
-                    AiOutputSanityValidator.createDeterministicTestInputBuffer(),
+                    inputBuf,
                     getOrAllocateProbeOutputScratch()
                 )
             } else {
@@ -444,6 +479,11 @@ internal class AiAcceleratorLifecycleHandler(
         } catch (t: Throwable) {
             safeLogE("Failed clearing runtime GPU crash-on-load latch", t)
         }
+    }
+
+    private fun getOrAllocateProbeInputScratch(): ByteBuffer {
+        return probeInputScratch ?: AiOutputSanityValidator.createDeterministicTestInputBuffer()
+            .also { probeInputScratch = it }
     }
 
     private fun getOrAllocateProbeOutputScratch(): Array<Array<FloatArray>> {

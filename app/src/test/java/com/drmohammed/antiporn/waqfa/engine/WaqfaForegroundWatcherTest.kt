@@ -2,6 +2,8 @@ package com.drmohammed.antiporn.waqfa.engine
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.SharedPreferences
+import android.os.Build
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
@@ -36,6 +38,33 @@ class WaqfaForegroundWatcherTest {
             delayedRunnables.removeAll { it.first == runnable }
             removedCount++
         }
+    }
+
+    private class FakePrefs : SharedPreferences {
+        private val values = mutableMapOf<String, Any?>()
+        override fun getAll(): MutableMap<String, *> = HashMap(values)
+        override fun getString(key: String?, defValue: String?): String? = values[key] as? String ?: defValue
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            (values[key] as? Set<*>)?.mapNotNull { it as? String }?.toMutableSet() ?: defValues
+        override fun getInt(key: String?, defValue: Int): Int = values[key] as? Int ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long = values[key] as? Long ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float = values[key] as? Float ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean = values[key] as? Boolean ?: defValue
+        override fun contains(key: String?): Boolean = values.containsKey(key)
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            override fun putString(key: String?, value: String?) = also { key?.let { k -> values[k] = value } }
+            override fun putStringSet(key: String?, value: MutableSet<String>?) = also { key?.let { k -> values[k] = value } }
+            override fun putInt(key: String?, value: Int) = also { key?.let { k -> values[k] = value } }
+            override fun putLong(key: String?, value: Long) = also { key?.let { k -> values[k] = value } }
+            override fun putFloat(key: String?, value: Float) = also { key?.let { k -> values[k] = value } }
+            override fun putBoolean(key: String?, value: Boolean) = also { key?.let { k -> values[k] = value } }
+            override fun remove(key: String?) = also { key?.let { k -> values.remove(k) } }
+            override fun clear() = also { values.clear() }
+            override fun commit(): Boolean = true
+            override fun apply() {}
+        }
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
     }
 
     private class DummyWatcherContext : ContextWrapper(null) {
@@ -144,5 +173,72 @@ class WaqfaForegroundWatcherTest {
 
         watcher.ensureRunningAndSyncScreenState()
         assertTrue(watcher.isRunning)
+    }
+
+    @Test
+    fun notifyConfigChanged_restartsFastPollingWhenWakePending() {
+        val watcher = createWatcher(WaqfaConfig(isEnabled = false, targetPackages = emptySet()))
+        testBus.setAccessibilityActive(false)
+        watcher.start()
+        watcher.onScreenStateChanged(true)
+        testScheduler.postedRunnables.clear()
+
+        val fakePrefs = FakePrefs()
+        val standbyScheduler = object : com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.StandbyScheduler {
+            var r: Runnable? = null
+            override fun postDelayed(runnable: Runnable, delayMs: Long): Boolean {
+                r = runnable
+                return true
+            }
+            override fun removeCallbacks(runnable: Runnable) {
+                if (r === runnable) r = null
+            }
+        }
+        com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.resetForTesting()
+        com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.deps =
+            com.drmohammed.antiporn.accessibility.control.OnDemandDeps(
+                canWriteSecure = { true },
+                hasUsageStats = { true },
+                sdkInt = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+                accessibilityRequired = { true },
+                launcherCheck = { _, _ -> false },
+                bankingCheck = { false },
+                cloaked = { false },
+                policyProvider = {
+                    com.drmohammed.antiporn.core.model.DevicePolicyBundle.defaultPolicy().copy(
+                        waqfaConfig = WaqfaConfig(
+                            isEnabled = true,
+                            useInstantAccessibilityMode = true,
+                            targetPackages = setOf("com.youtube.app")
+                        )
+                    )
+                },
+                prefsProvider = { fakePrefs },
+                bootCount = { 1 },
+                scheduler = standbyScheduler,
+                foregroundProvider = { "com.android.calculator2" },
+                disable = { true },
+                enable = { true },
+                wakeWatcher = { },
+                recorder = { _, _, _, _ -> }
+            )
+        try {
+            com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                .onForegroundObservedByA11y(dummyContext, "com.android.calculator2")
+            standbyScheduler.r?.run()
+            com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                .onForegroundObservedByUsageStats(dummyContext, "com.youtube.app")
+            assertTrue(com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.isWakePending())
+
+            testScheduler.postedRunnables.clear()
+            watcher.notifyConfigChanged()
+            assertEquals(1, testScheduler.postedRunnables.size)
+            assertEquals(
+                WaqfaForegroundWatcher.ON_DEMAND_FAST_POLL_INTERVAL_MS,
+                watcher.computeOnDemandPollDelayMs()
+            )
+        } finally {
+            com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.resetForTesting()
+        }
     }
 }

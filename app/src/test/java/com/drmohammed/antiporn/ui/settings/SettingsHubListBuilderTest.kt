@@ -23,6 +23,7 @@ class SettingsHubListBuilderTest {
         deviceOwnerInactiveBadge = "Inactive",
         aiTitle = "AI Screen Inspection",
         aiRunningFormat = { fps -> "Active · ${"%.1f".format(fps)} FPS" },
+        aiStandbyReadySubtitle = "Ready (Smart Standby)",
         aiStoppedSubtitle = "Stopped",
         bankingTitle = "Safe Banking Entry",
         bankingSubtitle = "Open banking apps safely",
@@ -175,5 +176,39 @@ class SettingsHubListBuilderTest {
             .rows.first { it.action == SettingsRowAction.OTA_UPDATES }
         assertTrue(errorRow.subtitle.contains("Update error"))
         assertNull(errorRow.badgeText)
+    }
+
+    @Test
+    fun build_visionAiRow_rendersActiveStandbyAndStoppedStatesAccurately() {
+        val activeItems = buildWith(
+            state = SettingsUiState(
+                isAiRunning = true,
+                isAiEngineActiveNow = true,
+                isAiStandbyReady = false,
+                aiFps = 12.5f
+            )
+        )
+        val activeRow = (activeItems[1] as SettingsHubItem.GroupCard).rows.first { it.action == SettingsRowAction.AI_SHIELD }
+        assertEquals("Active · 12.5 FPS", activeRow.subtitle)
+
+        val standbyItems = buildWith(
+            state = SettingsUiState(
+                isAiRunning = true,
+                isAiEngineActiveNow = false,
+                isAiStandbyReady = true
+            )
+        )
+        val standbyRow = (standbyItems[1] as SettingsHubItem.GroupCard).rows.first { it.action == SettingsRowAction.AI_SHIELD }
+        assertEquals("Ready (Smart Standby)", standbyRow.subtitle)
+
+        val stoppedItems = buildWith(
+            state = SettingsUiState(
+                isAiRunning = false,
+                isAiEngineActiveNow = false,
+                isAiStandbyReady = false
+            )
+        )
+        val stoppedRow = (stoppedItems[1] as SettingsHubItem.GroupCard).rows.first { it.action == SettingsRowAction.AI_SHIELD }
+        assertEquals("Stopped", stoppedRow.subtitle)
     }
 }

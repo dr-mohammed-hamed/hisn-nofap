@@ -49,8 +49,6 @@ class KltOpticalFlowTracker(
 
     private val prevLuma: ByteArray get() = prevPyramid[0]
     private val currLuma: ByteArray get() = currPyramid[0]
-    private val prevLumaL1: ByteArray get() = prevPyramid[1]
-    private val currLumaL1: ByteArray get() = currPyramid[1]
 
     private val allocatedCapacities = IntArray(MAX_PYRAMID_LEVELS)
     private var lastFrameWidth: Int = 0
@@ -67,7 +65,14 @@ class KltOpticalFlowTracker(
 
     // قائمة المسارات النشطة
     private val activeTracks = ArrayList<TrackedModestyBox>(MAX_TRACKS)
+    private val entryHysteresisHandler = KltEntryHysteresisHandler()
     private var nextTrackId: Int = 1
+
+    @Volatile
+    var instantConfidenceThreshold: Float = DEFAULT_INSTANT_CONFIDENCE_THRESHOLD
+
+    @Volatile
+    var enableEntryHysteresis: Boolean = true
 
     // مصفوفات الخدش المؤقتة لتتبع الخلفية والحركة العامة والمحلية (Local Neighborhood Flow)
     private val scratchBgPointsX = FloatArray(MAX_BG_POINTS)
@@ -112,6 +117,9 @@ class KltOpticalFlowTracker(
         const val DEFAULT_SCALE_MAX_CLAMP = 1.05f
         const val DEFAULT_PYRAMID_LEVELS = 5
         const val MAX_PYRAMID_LEVELS = 5
+        const val DEFAULT_INSTANT_CONFIDENCE_THRESHOLD = 0.55f
+        const val PENDING_CANDIDATE_TTL_MS = 1_500L
+        const val PENDING_CONFIRM_IOU_THRESHOLD = 0.20f
 
         const val BG_GRID_X = 8
         const val BG_GRID_Y = 8
@@ -149,18 +157,8 @@ class KltOpticalFlowTracker(
             val t = activeTracks[i]
             copyList.add(
                 t.copy(
-                    boundingBox = TrackedModestyBox.createRectF(
-                        t.boundingBox.left,
-                        t.boundingBox.top,
-                        t.boundingBox.right,
-                        t.boundingBox.bottom
-                    ),
-                    rawBoundingBox = TrackedModestyBox.createRectF(
-                        t.rawBoundingBox.left,
-                        t.rawBoundingBox.top,
-                        t.rawBoundingBox.right,
-                        t.rawBoundingBox.bottom
-                    )
+                    boundingBox = TrackedModestyBox.createRectF(t.boundingBox.left, t.boundingBox.top, t.boundingBox.right, t.boundingBox.bottom),
+                    rawBoundingBox = TrackedModestyBox.createRectF(t.rawBoundingBox.left, t.rawBoundingBox.top, t.rawBoundingBox.right, t.rawBoundingBox.bottom)
                 )
             )
         }
@@ -193,9 +191,35 @@ class KltOpticalFlowTracker(
     @Synchronized
     fun flush() {
         activeTracks.clear()
+        entryHysteresisHandler.clear()
         hasPrevFrame = false
         lastFrameWidth = 0
         lastFrameHeight = 0
+    }
+
+    /**
+     * Translates active tracks and pending entry candidates inside [clipNormBounds]
+     * (or all tracks if null) by normalized scroll delta `(dxNorm, dyNorm)` in 60Hz Standalone mode.
+     */
+    @Synchronized
+    fun translateTracksInNormBounds(dxNorm: Float, dyNorm: Float, clipNormBounds: RectF? = null) {
+        if (!dxNorm.isFinite() || !dyNorm.isFinite()) return
+        if (dxNorm == 0f && dyNorm == 0f) return
+        val fw = if (lastFrameWidth > 0) lastFrameWidth.toFloat() else 1f
+        val fh = if (lastFrameHeight > 0) lastFrameHeight.toFloat() else 1f
+
+        for (i in activeTracks.indices) {
+            val track = activeTracks[i]
+            val box = track.boundingBox
+            if (!KltEntryHysteresisHandler.isCenterInsideNormBounds(box, clipNormBounds)) continue
+            if (KltEntryHysteresisHandler.shiftClampedInNormBounds(box, dxNorm, dyNorm, clipNormBounds)) {
+                syncRawBoundingBox(track, fw, fh)
+            } else {
+                track.confidence = 0f
+            }
+        }
+        compactActiveTracks()
+        entryHysteresisHandler.translateInNormBounds(dxNorm, dyNorm, clipNormBounds)
     }
 
     /**
@@ -224,19 +248,8 @@ class KltOpticalFlowTracker(
      * تهيئة أو إرساء صناديق التتبع من مخرجات كاشف Halalify.
      */
     @Synchronized
-    fun initOrUpdateAnchors(
-        detections: List<RectF>,
-        frameWidth: Int,
-        frameHeight: Int,
-        timestampMs: Long
-    ) {
-        initOrUpdateAnchorsInternal(
-            detections = detections,
-            isFemaleList = null,
-            frameWidth = frameWidth,
-            frameHeight = frameHeight,
-            timestampMs = timestampMs
-        )
+    fun initOrUpdateAnchors(detections: List<RectF>, frameWidth: Int, frameHeight: Int, timestampMs: Long) {
+        initOrUpdateAnchorsInternal(detections, null, frameWidth, frameHeight, timestampMs)
     }
 
     /**
@@ -250,16 +263,9 @@ class KltOpticalFlowTracker(
         timestampMs: Long
     ) {
         if (detections.isEmpty()) {
-            initOrUpdateAnchorsInternal(
-                detections = emptyList(),
-                isFemaleList = null,
-                frameWidth = frameWidth,
-                frameHeight = frameHeight,
-                timestampMs = timestampMs
-            )
+            initOrUpdateAnchorsInternal(emptyList(), null, frameWidth, frameHeight, timestampMs)
             return
         }
-
         val boxes = ArrayList<RectF>(detections.size)
         val females = ArrayList<Boolean>(detections.size)
         for (i in detections.indices) {
@@ -267,27 +273,22 @@ class KltOpticalFlowTracker(
             boxes.add(d.boundingBox)
             females.add(d.isFemale)
         }
-
-        initOrUpdateAnchorsInternal(
-            detections = boxes,
-            isFemaleList = females,
-            frameWidth = frameWidth,
-            frameHeight = frameHeight,
-            timestampMs = timestampMs
-        )
+        initOrUpdateAnchorsInternal(boxes, females, frameWidth, frameHeight, timestampMs)
     }
 
     /**
      * تحديث الإرساء المكاني عبر الشرائح (Cross-Tile Spatial Merge) وقفل الذاكرة ضد الصناديق الزومبي.
      */
     @Synchronized
+    @JvmOverloads
     fun updateAnchorsCrossTile(
         detections: List<RectF>,
         tileNormRect: RectF,
         frameWidth: Int,
         frameHeight: Int,
         timestampMs: Long,
-        isCleanSource: Boolean = false
+        isCleanSource: Boolean = false,
+        confidences: List<Float>? = null
     ) {
         initOrUpdateAnchorsInternal(
             detections = detections,
@@ -296,7 +297,8 @@ class KltOpticalFlowTracker(
             frameHeight = frameHeight,
             timestampMs = timestampMs,
             targetTileRect = tileNormRect,
-            isCleanSource = isCleanSource
+            isCleanSource = isCleanSource,
+            confidences = confidences
         )
     }
 
@@ -310,7 +312,8 @@ class KltOpticalFlowTracker(
         frameHeight: Int,
         timestampMs: Long,
         targetTileRect: RectF? = null,
-        isCleanSource: Boolean = false
+        isCleanSource: Boolean = false,
+        confidences: List<Float>? = null
     ) {
         val safeWidth = if (frameWidth > 0) frameWidth else 1
         val safeHeight = if (frameHeight > 0) frameHeight else 1
@@ -320,9 +323,14 @@ class KltOpticalFlowTracker(
         for (track in activeTracks) {
             track.wasMatchedInCurrentAnchor = false
         }
+        entryHysteresisHandler.pruneExpired(timestampMs)
 
         // 1. تحويل جميع الكشوفات الواردة إلى إحداثيات موحدة [0..1] مع تطبيق الدمج المكاني
-        val mergedDetections = KltMathHelper.mergeBoxesSpatially(detections, maxGapNorm = 40f / safeHeight)
+        val (mergedDetections, mergedConfidences) = KltMathHelper.mergeBoxesSpatiallyWithConfidences(
+            boxes = detections,
+            confidences = confidences,
+            maxGapNorm = 40f / safeHeight
+        )
         val numDetections = minOf(mergedDetections.size, MAX_TRACKS)
         val numTracks = minOf(activeTracks.size, MAX_TRACKS)
 
@@ -365,44 +373,14 @@ class KltOpticalFlowTracker(
                 val track = activeTracks[bestTrackIdx]
                 track.wasMatchedInCurrentAnchor = true
                 val detBox = scratchNormalizedDetections[bestDetIdx]
-                val alpha = anchorSmoothingAlpha
+                // Eliminate double-EMA lag on clean A11y captures
+                val alpha = if (isCleanSource) 1.0f else anchorSmoothingAlpha
 
                 // EMA Smoothing على الإحداثيات الموحدة مع حماية أطراف الشرائح (Tile Boundary Clipping Guard)
-                val rawLeft = if (targetTileRect != null &&
-                    kotlin.math.abs(detBox.left - targetTileRect.left) <= 0.02f &&
-                    track.boundingBox.left < targetTileRect.left
-                ) {
-                    track.boundingBox.left
-                } else {
-                    alpha * detBox.left + (1f - alpha) * track.boundingBox.left
-                }
-
-                val rawTop = if (targetTileRect != null &&
-                    kotlin.math.abs(detBox.top - targetTileRect.top) <= 0.02f &&
-                    track.boundingBox.top < targetTileRect.top
-                ) {
-                    track.boundingBox.top
-                } else {
-                    alpha * detBox.top + (1f - alpha) * track.boundingBox.top
-                }
-
-                val rawRight = if (targetTileRect != null &&
-                    kotlin.math.abs(detBox.right - targetTileRect.right) <= 0.02f &&
-                    track.boundingBox.right > targetTileRect.right
-                ) {
-                    track.boundingBox.right
-                } else {
-                    alpha * detBox.right + (1f - alpha) * track.boundingBox.right
-                }
-
-                val rawBottom = if (targetTileRect != null &&
-                    kotlin.math.abs(detBox.bottom - targetTileRect.bottom) <= 0.02f &&
-                    track.boundingBox.bottom > targetTileRect.bottom
-                ) {
-                    track.boundingBox.bottom
-                } else {
-                    alpha * detBox.bottom + (1f - alpha) * track.boundingBox.bottom
-                }
+                val rawLeft = smoothCoordWithTileGuard(detBox.left, track.boundingBox.left, targetTileRect?.left, true, alpha)
+                val rawTop = smoothCoordWithTileGuard(detBox.top, track.boundingBox.top, targetTileRect?.top, true, alpha)
+                val rawRight = smoothCoordWithTileGuard(detBox.right, track.boundingBox.right, targetTileRect?.right, false, alpha)
+                val rawBottom = smoothCoordWithTileGuard(detBox.bottom, track.boundingBox.bottom, targetTileRect?.bottom, false, alpha)
 
                 val sLeft = rawLeft.coerceIn(0f, 1f)
                 val sTop = rawTop.coerceIn(0f, 1f)
@@ -410,13 +388,7 @@ class KltOpticalFlowTracker(
                 val sBottom = rawBottom.coerceIn(sTop + 0.001f, 1f)
 
                 TrackedModestyBox.setRect(track.boundingBox, sLeft, sTop, sRight, sBottom)
-                TrackedModestyBox.setRect(
-                    track.rawBoundingBox,
-                    sLeft * rawW,
-                    sTop * rawH,
-                    sRight * rawW,
-                    sBottom * rawH
-                )
+                syncRawBoundingBox(track, rawW.toFloat(), rawH.toFloat())
                 track.lastAnchorTimestampMs = timestampMs
                 track.confidence = 1.0f
                 track.validInliers = MAX_POINTS_PER_BOX
@@ -426,10 +398,19 @@ class KltOpticalFlowTracker(
             }
         }
 
-        // 3. إنشاء مسارات جديدة للكشوفات التي لم تتطابق مع أي مسار قائم
+        // 3. إنشاء مسارات جديدة للكشوفات التي لم تتطابق مع أي مسار قائم (مع بوابة 2-Tier Entry Hysteresis للثقة الحدودية)
         for (j in 0 until numDetections) {
             if (!matchedDetectionFlags[j] && activeTracks.size < MAX_TRACKS) {
                 val detBox = scratchNormalizedDetections[j]
+                val detConfidence = mergedConfidences.getOrNull(j) ?: 1.0f
+                val isBorderline = isCleanSource &&
+                    enableEntryHysteresis &&
+                    detConfidence < instantConfidenceThreshold
+
+                if (!entryHysteresisHandler.confirmOrDefer(detBox, detConfidence, timestampMs, isBorderline)) {
+                    continue
+                }
+
                 val rawLeft = detBox.left * rawW
                 val rawTop = detBox.top * rawH
                 val rawRight = detBox.right * rawW
@@ -466,9 +447,9 @@ class KltOpticalFlowTracker(
                     if (coverage >= 0.80f) {
                         if (isCleanSource) {
                             // على مصادر اللقطات النظيفة (أندرويد 14+): الكشف قطعي ولا وجود للتعتيم الذاتي
-                            // الصندوق غير المطابق داخل الشريحة يفقد صلاحيته سريعاً دون زومبي
+                            // الصندوق غير المطابق داخل الشريحة الكاملة يُسقط بعد إخفاق واحد لمنع الصناديق الشبحية
                             track.ageFrames += 2
-                            if (track.ageFrames >= 4) {
+                            if (track.ageFrames >= 2) {
                                 track.confidence = 0f
                             }
                         } else {
@@ -519,15 +500,9 @@ class KltOpticalFlowTracker(
                         val newR = maxOf(a.boundingBox.right, b.boundingBox.right)
                         val newB = maxOf(a.boundingBox.bottom, b.boundingBox.bottom)
                         TrackedModestyBox.setRect(a.boundingBox, newL, newT, newR, newB)
-                        val fw = if (lastFrameWidth > 0) lastFrameWidth else 1
-                        val fh = if (lastFrameHeight > 0) lastFrameHeight else 1
-                        TrackedModestyBox.setRect(
-                            a.rawBoundingBox,
-                            newL * fw,
-                            newT * fh,
-                            newR * fw,
-                            newB * fh
-                        )
+                        val fw = if (lastFrameWidth > 0) lastFrameWidth.toFloat() else 1f
+                        val fh = if (lastFrameHeight > 0) lastFrameHeight.toFloat() else 1f
+                        syncRawBoundingBox(a, fw, fh)
                         a.confidence = maxOf(a.confidence, b.confidence)
                         a.validInliers = maxOf(a.validInliers, b.validInliers)
                         a.ageFrames = minOf(a.ageFrames, b.ageFrames)
@@ -577,14 +552,7 @@ class KltOpticalFlowTracker(
         // إذا كان هذا الإطار الأول أو تغيرت أبعاد الشاشة
         if (!hasPrevFrame || width != lastFrameWidth || height != lastFrameHeight) {
             for (i in activeTracks.indices) {
-                val t = activeTracks[i]
-                TrackedModestyBox.setRect(
-                    t.rawBoundingBox,
-                    t.boundingBox.left * width,
-                    t.boundingBox.top * height,
-                    t.boundingBox.right * width,
-                    t.boundingBox.bottom * height
-                )
+                syncRawBoundingBox(activeTracks[i], width.toFloat(), height.toFloat())
             }
             swapLumaBuffers()
             hasPrevFrame = true
@@ -634,14 +602,7 @@ class KltOpticalFlowTracker(
                 if (insideBox) continue
 
                 val tracked = solver.trackPointPyramidalMulti(
-                    prevPyramid = prevPyramid,
-                    currPyramid = currPyramid,
-                    ptX = px,
-                    ptY = py,
-                    width = width,
-                    height = height,
-                    outDelta = scratchL0Delta,
-                    activeLevels = numPyramidLevels
+                    prevPyramid, currPyramid, px, py, width, height, scratchL0Delta, numPyramidLevels
                 )
                 if (tracked) {
                     scratchBgPointsX[bgValidCount] = px
@@ -781,14 +742,7 @@ class KltOpticalFlowTracker(
                 val py = scratchPrevPointsY[i]
 
                 val success = solver.trackPointPyramidalMulti(
-                    prevPyramid = prevPyramid,
-                    currPyramid = currPyramid,
-                    ptX = px,
-                    ptY = py,
-                    width = width,
-                    height = height,
-                    outDelta = scratchL0Delta,
-                    activeLevels = numPyramidLevels
+                    prevPyramid, currPyramid, px, py, width, height, scratchL0Delta, numPyramidLevels
                 )
 
                 if (success) {
@@ -862,13 +816,7 @@ class KltOpticalFlowTracker(
                 val newBottom = (centerY + newHalfH).coerceIn(newTop + 2f, height.toFloat())
 
                 TrackedModestyBox.setRect(rawBox, newLeft, newTop, newRight, newBottom)
-                TrackedModestyBox.setRect(
-                    track.boundingBox,
-                    newLeft / width,
-                    newTop / height,
-                    newRight / width,
-                    newBottom / height
-                )
+                TrackedModestyBox.setRect(track.boundingBox, newLeft / width, newTop / height, newRight / width, newBottom / height)
                 track.validInliers = validInlierCount
                 track.confidence = (validInlierCount.toFloat() / MAX_POINTS_PER_BOX.toFloat()).coerceIn(0f, 1f)
                 track.ageFrames++
@@ -909,6 +857,26 @@ class KltOpticalFlowTracker(
             w = (w shr 1).coerceAtLeast(1)
             h = (h shr 1).coerceAtLeast(1)
         }
+    }
+
+    private fun smoothCoordWithTileGuard(
+        detVal: Float,
+        trackVal: Float,
+        tileEdge: Float?,
+        isMinEdge: Boolean,
+        alpha: Float
+    ): Float {
+        if (tileEdge != null && kotlin.math.abs(detVal - tileEdge) <= 0.02f) {
+            if ((isMinEdge && trackVal < tileEdge) || (!isMinEdge && trackVal > tileEdge)) {
+                return trackVal
+            }
+        }
+        return alpha * detVal + (1f - alpha) * trackVal
+    }
+
+    private fun syncRawBoundingBox(track: TrackedModestyBox, fw: Float, fh: Float) {
+        val box = track.boundingBox
+        TrackedModestyBox.setRect(track.rawBoundingBox, box.left * fw, box.top * fh, box.right * fw, box.bottom * fh)
     }
 
     private fun pruneExpiredTracks(currentTimestampMs: Long) {

@@ -5,11 +5,14 @@ import android.content.Context
 import android.os.Build
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
+import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
+import com.drmohammed.antiporn.waqfa.engine.WaqfaForegroundWatcher
 import timber.log.Timber
 
 /**
@@ -180,8 +183,32 @@ object AccessibilityPolicyCoordinator {
         val reasons = getRequiredReasons(resolvedPolicy)
 
         if (!forceUncloak && reasons.isNotEmpty() && OnDemandA11yController.isStandbyHealthy(appContext)) {
-            Timber.tag(TAG).d("reconcile skipped: OnDemand standby is active")
-            return AccessibilityReconcileResult.SkippedCloaked
+            val currentFg = ForegroundAppEventBus.getInstance(appContext).activePackage.value
+                ?.takeIf { it.isNotBlank() }
+                ?: try {
+                    WaqfaForegroundWatcher.getInstance(appContext).lastForegroundPackage.takeIf { it.isNotBlank() }
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Failed reading lastForegroundPackage from WaqfaForegroundWatcher")
+                    null
+                }
+                ?: OnDemandA11yController.lastObservedForegroundOrNull()
+            val recentsNeedsWake = resolvedPolicy.isRecentsLockGuardEnabled &&
+                (currentFg.isNullOrBlank() || !BankingAppRegistry.isAllowed(currentFg))
+            val fgRequiresNow = !currentFg.isNullOrBlank() &&
+                OnDemandA11yController.requiresAccessibilityForPackage(appContext, resolvedPolicy, currentFg)
+            if (!recentsNeedsWake && !fgRequiresNow) {
+                Timber.tag(TAG).d("reconcile skipped: OnDemand standby is active for fg=%s", currentFg)
+                return AccessibilityReconcileResult.SkippedCloaked
+            }
+            Timber.tag(TAG).i(
+                "reconcile waking OnDemand standby: policy now requires A11y for fg=%s (recents=%b)",
+                currentFg,
+                recentsNeedsWake
+            )
+            if (!currentFg.isNullOrBlank()) {
+                OnDemandA11yController.recordWakeTriggerForReconcile(currentFg)
+            }
+            OnDemandA11yController.clearStandbyState(appContext)
         }
 
         // 4. مزامنة حالة محرك الذكاء الاصطناعي المستقل داخل الخدمة إن كانت متصلة

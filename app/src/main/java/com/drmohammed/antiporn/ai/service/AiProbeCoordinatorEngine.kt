@@ -71,7 +71,8 @@ internal class ProbeCoordinatorEngine(
     private val scheduler: ProbeScheduler,
     private val clock: ProbeClock = ProbeClock { System.currentTimeMillis() },
     private val isTeardownInProgress: () -> Boolean = { ProtectionTransitionGuard.isTeardownInProgress },
-    private val timeoutMs: Long = AiAcceleratorProbeCoordinator.DEFAULT_PROBE_TIMEOUT_MS
+    private val timeoutMs: Long = AiAcceleratorProbeCoordinator.DEFAULT_PROBE_TIMEOUT_MS,
+    private val bindTimeoutMs: Long = AiAcceleratorProbeCoordinator.DEFAULT_BIND_TIMEOUT_MS
 ) {
     private val policyTransitionLock = Any()
     private val stateLock = Any()
@@ -80,6 +81,7 @@ internal class ProbeCoordinatorEngine(
     private var probeInFlight: Boolean = false
     private var probeGeneration: Long = 0L
     private var knownPid: Int = -1
+    private var pidHandshakeReceived: Boolean = false
     private var bindingHandle: ProbeBindingHandle? = null
     private var timeoutHandle: ProbeScheduledHandle? = null
 
@@ -87,10 +89,7 @@ internal class ProbeCoordinatorEngine(
 
     fun ensureProbedIfNeeded(onComplete: ((AiAcceleratorDecision) -> Unit)? = null) {
         synchronized(stateLock) {
-            if (isTeardownInProgress()) {
-                return
-            }
-            if (probeInFlight) {
+            if (!isTeardownInProgress() && probeInFlight) {
                 if (onComplete != null) {
                     pendingListeners.add(onComplete)
                 }
@@ -98,69 +97,217 @@ internal class ProbeCoordinatorEngine(
             }
         }
 
-        var launchSpec: LaunchSpec? = null
-        var immediateDecision: AiAcceleratorDecision? = null
+        if (isTeardownInProgress()) {
+            if (onComplete != null) {
+                val abortedDecision = synchronized(policyTransitionLock) {
+                    safeReadDecisionOrFallback()
+                }
+                notifyListeners(listOf(onComplete), abortedDecision)
+            }
+            return
+        }
 
+        val prepared: PreparedLaunch
         synchronized(policyTransitionLock) {
             synchronized(stateLock) {
-                if (isTeardownInProgress()) {
-                    return
-                }
-                if (probeInFlight) {
+                if (!isTeardownInProgress() && probeInFlight) {
                     if (onComplete != null) {
                         pendingListeners.add(onComplete)
                     }
                     return
                 }
             }
+            prepared = prepareLaunchLocked(onComplete = onComplete, drainPendingOnImmediate = false)
+        }
 
+        prepared.immediateDecision?.let { decision ->
+            notifyListeners(prepared.immediateListeners, decision)
+            return
+        }
+
+        val spec = prepared.launchSpec ?: return
+        executeLaunch(spec)
+    }
+
+    fun resetAndEnsureProbed(
+        resetAction: () -> Unit,
+        onComplete: ((AiAcceleratorDecision) -> Unit)? = null
+    ) {
+        val prepared: PreparedLaunch
+        synchronized(policyTransitionLock) {
+            var handleToUnbind: ProbeBindingHandle? = null
+            var timeoutToCancel: ProbeScheduledHandle? = null
+            var pidToKill = -1
+            var wasInFlight = false
+
+            synchronized(stateLock) {
+                if (probeInFlight) {
+                    wasInFlight = true
+                    probeInFlight = false
+                    probeGeneration++
+                    handleToUnbind = bindingHandle
+                    bindingHandle = null
+                    timeoutToCancel = timeoutHandle
+                    timeoutHandle = null
+                    pidToKill = knownPid
+                    knownPid = -1
+                    pidHandshakeReceived = false
+                }
+            }
+
+            if (wasInFlight) {
+                timeoutToCancel?.cancel()
+                safeUnbind(handleToUnbind)
+                gateway.killRemoteProbeProcess(pidToKill)
+            }
+
+            var resetFailed = false
+            try {
+                resetAction()
+            } catch (t: Throwable) {
+                safeLogW("Failed resetting probe state for reprobe: ${t.message}")
+                resetFailed = true
+            }
+
+            prepared = if (resetFailed) {
+                val listeners = synchronized(stateLock) {
+                    val drained = drainListenersLocked()
+                    if (onComplete != null) drained + onComplete else drained
+                }
+                PreparedLaunch(
+                    immediateDecision = fallbackErrorDecision(),
+                    immediateListeners = listeners
+                )
+            } else {
+                prepareLaunchLocked(onComplete = onComplete, drainPendingOnImmediate = true)
+            }
+        }
+
+        prepared.immediateDecision?.let { decision ->
+            notifyListeners(prepared.immediateListeners, decision)
+            return
+        }
+
+        val spec = prepared.launchSpec ?: return
+        executeLaunch(spec)
+    }
+
+    private fun prepareLaunchLocked(
+        onComplete: ((AiAcceleratorDecision) -> Unit)?,
+        drainPendingOnImmediate: Boolean
+    ): PreparedLaunch {
+        fun collectImmediateListeners(): List<(AiAcceleratorDecision) -> Unit> {
+            val drained = if (drainPendingOnImmediate) {
+                synchronized(stateLock) { drainListenersLocked() }
+            } else {
+                emptyList()
+            }
+            return if (onComplete != null) drained + onComplete else drained
+        }
+
+        if (isTeardownInProgress()) {
+            return PreparedLaunch(
+                immediateDecision = safeReadDecisionOrFallback(),
+                immediateListeners = collectImmediateListeners()
+            )
+        }
+
+        var resolvedDeviceModelKey = ""
+        return try {
             // Perform all disk I/O outside stateLock so IPC callbacks never block on disk.
             var existing = policyStorage.readDecision()
+            resolvedDeviceModelKey = existing.deviceModelKey
             if (existing.status == AiProbeStatus.PROBING) {
                 // Prior process died or kernel-panicked mid-probe; count against retry cap to avoid infinite loops.
                 safeLogW("Found stale PROBING state from interrupted prior run; recording transient crash")
                 existing = policyStorage.recordTransientFailure(AiProbeReason.GPU_PROBE_CRASH)
+                resolvedDeviceModelKey = existing.deviceModelKey
             }
 
-            if (existing.status.isPermanentlyDecided()) {
-                immediateDecision = existing
+            if (existing.status.isPermanentlyDecided() || isTeardownInProgress()) {
+                PreparedLaunch(
+                    immediateDecision = existing,
+                    immediateListeners = collectImmediateListeners()
+                )
             } else {
                 val transitioned = policyStorage.markProbing()
                 if (!transitioned) {
-                    immediateDecision = policyStorage.readDecision()
+                    PreparedLaunch(
+                        immediateDecision = policyStorage.readDecision(),
+                        immediateListeners = collectImmediateListeners()
+                    )
+                } else if (isTeardownInProgress()) {
+                    PreparedLaunch(
+                        immediateDecision = policyStorage.readDecision(),
+                        immediateListeners = collectImmediateListeners()
+                    )
                 } else {
                     val stagingDir = policyStorage.prepareStagingCacheDir(existing.deviceModelKey)
+                    var spec: LaunchSpec? = null
+                    var abortedDecision: AiAcceleratorDecision? = null
+                    var abortedListeners: List<(AiAcceleratorDecision) -> Unit> = emptyList()
                     synchronized(stateLock) {
                         if (isTeardownInProgress()) {
-                            return
+                            abortedDecision = existing
+                            abortedListeners = if (drainPendingOnImmediate) {
+                                val drained = drainListenersLocked()
+                                if (onComplete != null) drained + onComplete else drained
+                            } else if (onComplete != null) {
+                                listOf(onComplete)
+                            } else {
+                                emptyList()
+                            }
+                        } else {
+                            probeInFlight = true
+                            val generation = ++probeGeneration
+                            knownPid = -1
+                            pidHandshakeReceived = false
+                            bindingHandle = null
+                            if (onComplete != null) {
+                                pendingListeners.add(onComplete)
+                            }
+                            timeoutHandle = scheduler.schedule(bindTimeoutMs) {
+                                handleBindTimeout(generation, existing.deviceModelKey)
+                            }
+                            spec = LaunchSpec(
+                                generation = generation,
+                                deviceModelKey = existing.deviceModelKey,
+                                stagingCacheDir = stagingDir.absolutePath
+                            )
                         }
-                        probeInFlight = true
-                        val generation = ++probeGeneration
-                        knownPid = -1
-                        bindingHandle = null
-                        if (onComplete != null) {
-                            pendingListeners.add(onComplete)
-                        }
-                        timeoutHandle = scheduler.schedule(timeoutMs) {
-                            handleTimeout(generation, existing.deviceModelKey)
-                        }
-                        launchSpec = LaunchSpec(
-                            generation = generation,
-                            deviceModelKey = existing.deviceModelKey,
-                            stagingCacheDir = stagingDir.absolutePath
+                    }
+                    if (abortedDecision != null) {
+                        PreparedLaunch(
+                            immediateDecision = abortedDecision,
+                            immediateListeners = abortedListeners
                         )
+                    } else {
+                        PreparedLaunch(launchSpec = spec)
                     }
                 }
             }
+        } catch (t: Throwable) {
+            safeLogW("Probe preparation I/O failed; falling back to XNNPACK_ONLY: ${t.message}")
+            val listeners = synchronized(stateLock) {
+                if (probeInFlight) {
+                    probeInFlight = false
+                    probeGeneration++
+                    timeoutHandle?.cancel()
+                    timeoutHandle = null
+                    knownPid = -1
+                    pidHandshakeReceived = false
+                }
+                val drained = drainListenersLocked()
+                if (onComplete != null) drained + onComplete else drained
+            }
+            PreparedLaunch(
+                immediateDecision = fallbackErrorDecision(resolvedDeviceModelKey),
+                immediateListeners = listeners
+            )
         }
+    }
 
-        immediateDecision?.let { decision ->
-            onComplete?.let { listener -> notifyListeners(listOf(listener), decision) }
-            return
-        }
-
-        val spec = launchSpec ?: return
-
+    private fun executeLaunch(spec: LaunchSpec) {
         // Re-verify generation immediately before binding in case timeout already fired.
         val stillActiveBeforeBind = synchronized(stateLock) {
             probeInFlight && probeGeneration == spec.generation
@@ -169,7 +316,7 @@ internal class ProbeCoordinatorEngine(
 
         val callbacks = object : ProbeGatewayCallbacks {
             override fun onPidReceived(pid: Int) {
-                handlePidReceived(spec.generation, pid)
+                handlePidReceived(spec.generation, spec.deviceModelKey, pid)
             }
 
             override fun onResult(result: AiProbeResult) {
@@ -200,11 +347,32 @@ internal class ProbeCoordinatorEngine(
         if (handleToCleanUpLate != null) {
             synchronized(policyTransitionLock) {
                 safeUnbind(handleToCleanUpLate)
-                gateway.killRemoteProbeProcess(-1)
-                policyStorage.purgeAllGpuCaches()
+                // NEVER purge production caches if handleResult() already succeeded and promoted a verified cache!
+                val currentStatus = policyStorage.readDecision().status
+                if (currentStatus != AiProbeStatus.GPU_FP16_VERIFIED &&
+                    currentStatus != AiProbeStatus.GPU_FP32_VERIFIED
+                ) {
+                    gateway.killRemoteProbeProcess(-1)
+                    policyStorage.purgeAllGpuCaches()
+                }
             }
         }
     }
+
+    private fun safeReadDecisionOrFallback(): AiAcceleratorDecision = try {
+        policyStorage.readDecision()
+    } catch (t: Throwable) {
+        safeLogW("Failed reading policy decision; returning XNNPACK_ONLY fallback: ${t.message}")
+        fallbackErrorDecision()
+    }
+
+    private fun fallbackErrorDecision(deviceModelKey: String = ""): AiAcceleratorDecision =
+        AiAcceleratorDecision(
+            status = AiProbeStatus.XNNPACK_ONLY,
+            reason = AiProbeReason.GPU_INIT_ERROR,
+            deviceModelKey = deviceModelKey,
+            updatedAtMs = runCatching { clock.nowMs() }.getOrDefault(0L)
+        )
 
     private fun handleBindFailure(generation: Long) {
         var bindFailureTimeoutToCancel: ProbeScheduledHandle? = null
@@ -240,12 +408,53 @@ internal class ProbeCoordinatorEngine(
         }
     }
 
-    private fun handlePidReceived(generation: Long, pid: Int) {
+    private fun handlePidReceived(generation: Long, deviceModelKey: String, pid: Int) {
+        var oldBindTimeout: ProbeScheduledHandle? = null
         synchronized(stateLock) {
-            if (probeInFlight && probeGeneration == generation && pid > 0) {
+            if (!probeInFlight || probeGeneration != generation) return
+            if (pid > 0) {
                 knownPid = pid
             }
+            if (!pidHandshakeReceived) {
+                pidHandshakeReceived = true
+                oldBindTimeout = timeoutHandle
+                timeoutHandle = scheduler.schedule(timeoutMs) {
+                    handleTimeout(generation, deviceModelKey)
+                }
+            }
         }
+        oldBindTimeout?.cancel()
+    }
+
+    private fun handleBindTimeout(generation: Long, deviceModelKey: String) {
+        val listenersToNotify: List<(AiAcceleratorDecision) -> Unit>
+        val pidToKill: Int
+        val recorded: AiAcceleratorDecision
+
+        synchronized(policyTransitionLock) {
+            val handleToUnbind: ProbeBindingHandle?
+            synchronized(stateLock) {
+                if (!probeInFlight || probeGeneration != generation || pidHandshakeReceived) return
+                probeInFlight = false
+                probeGeneration++
+                handleToUnbind = bindingHandle
+                bindingHandle = null
+                timeoutHandle = null
+                pidToKill = knownPid
+                knownPid = -1
+                listenersToNotify = drainListenersLocked()
+            }
+
+            safeUnbind(handleToUnbind)
+            gateway.killRemoteProbeProcess(pidToKill)
+            recorded = policyStorage.recordTransientFailure(AiProbeReason.TRANSIENT_BIND_FAILED)
+            if (recorded.status.isPermanentlyDecided()) {
+                policyStorage.purgeAllGpuCaches()
+            }
+        }
+
+        telemetry.recordTransientBindFailure(recorded)
+        notifyListeners(listenersToNotify, recorded)
     }
 
     private fun handleTimeout(generation: Long, deviceModelKey: String) {
@@ -427,6 +636,12 @@ internal class ProbeCoordinatorEngine(
         } catch (_: LinkageError) {
         }
     }
+
+    private data class PreparedLaunch(
+        val launchSpec: LaunchSpec? = null,
+        val immediateDecision: AiAcceleratorDecision? = null,
+        val immediateListeners: List<(AiAcceleratorDecision) -> Unit> = emptyList()
+    )
 
     private data class LaunchSpec(
         val generation: Long,

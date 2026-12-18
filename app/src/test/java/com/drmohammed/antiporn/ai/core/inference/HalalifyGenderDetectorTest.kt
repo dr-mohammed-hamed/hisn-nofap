@@ -358,4 +358,35 @@ class HalalifyGenderDetectorTest {
         assertTrue(HalalifyGenderDetector.clampCropBounds(300, 100, 200, 200, 416, 924) == null)
         assertTrue(HalalifyGenderDetector.clampCropBounds(0, 0, 100, 100, 0, 924) == null)
     }
+
+    @Test
+    fun testDecode_pixelSpaceTensorWithTinyCornerBoxDoesNotMisScaleAsNormalized() {
+        // 2 candidates in pixel space [0..416]:
+        // cand 0: valid large box (cx=208, cy=208, w=100, h=100)
+        // cand 1: tiny 1px corner box (cx=1.0, cy=1.0, w=1.0, h=1.0) -> largestCoord <= 1.5f individually!
+        // Tensor-level check must keep pixel space and NOT multiply cand 1 by 416.
+        val matrix = Array(7) { FloatArray(2) }
+        setCandidateBox(matrix, 0, cx = 208f, cy = 208f, w = 100f, h = 100f)
+        matrix[4][0] = 0.80f; matrix[5][0] = 0.05f; matrix[6][0] = 0.05f
+
+        setCandidateBox(matrix, 1, cx = 1.0f, cy = 1.0f, w = 1.0f, h = 1.0f)
+        matrix[4][1] = 0.70f; matrix[5][1] = 0.05f; matrix[6][1] = 0.05f
+
+        val detections = detector.parseDetections(arrayOf(matrix), 416, 416)
+        assertEquals(2, detections.size)
+        val tiny = detections[1].boundingBox
+        assertTrue("Tiny 1px pixel-space box must remain small (~1/416), got right=${tiny.right}", tiny.right < 0.02f)
+        assertTrue("Tiny 1px pixel-space box must remain small (~1/416), got bottom=${tiny.bottom}", tiny.bottom < 0.02f)
+    }
+
+    @Test
+    fun testDecode_supportsDynamicConfidenceThresholdMutation() {
+        val matrix = Array(7) { FloatArray(1) }
+        setCandidateBox(matrix, 0, cx = 208f, cy = 208f, w = 100f, h = 100f)
+        matrix[4][0] = 0.30f; matrix[5][0] = 0.05f; matrix[6][0] = 0.05f
+
+        assertTrue(detector.parseDetections(arrayOf(matrix), 416, 416).isEmpty())
+        detector.confidenceThreshold = 0.25f
+        assertEquals(1, detector.parseDetections(arrayOf(matrix), 416, 416).size)
+    }
 }

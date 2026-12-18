@@ -15,6 +15,9 @@ import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.gpu.GpuDelegate
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -32,7 +35,7 @@ import kotlin.math.roundToInt
  */
 class HalalifyGenderDetector(
     val modelAssetPath: String = DEFAULT_MODEL_ASSET,
-    val confidenceThreshold: Float = DEFAULT_CONFIDENCE_THRESHOLD,
+    @Volatile var confidenceThreshold: Float = DEFAULT_CONFIDENCE_THRESHOLD,
     val iouThreshold: Float = DEFAULT_IOU_THRESHOLD,
     private val numThreads: Int = 4
 ) : AutoCloseable {
@@ -71,9 +74,10 @@ class HalalifyGenderDetector(
     var lastMaxRawFemaleConfidence: Float = 0f
         private set
 
-    // مصفوفة الخرج مسبقة الحجز لتفادي ضغط مجمع النفايات [1, 7, 14365]
-    private val outputArray: Array<Array<FloatArray>> =
+    // مصفوفة الخرج مسبقة الحجز لتفادي ضغط مجمع النفايات [1, 7, 14365] (lazy so raw probes skip extra 402KB)
+    private val outputArray: Array<Array<FloatArray>> by lazy {
         Array(1) { Array(OUTPUT_CHANNELS) { FloatArray(NUM_CANDIDATES) } }
+    }
 
     // حاوية بايتات الإدخال مسبقة الحجز لتحويل Bitmap إلى Float32 NHWC
     private val preallocatedInputBuffer: ByteBuffer by lazy {
@@ -81,14 +85,22 @@ class HalalifyGenderDetector(
             order(ByteOrder.nativeOrder())
         }
     }
+    private val preallocatedFloatView: FloatBuffer by lazy {
+        preallocatedInputBuffer.asFloatBuffer()
+    }
 
     private val pixelArray by lazy { IntArray(MODEL_INPUT_SIZE * MODEL_INPUT_SIZE) }
-    private val floatInputArray by lazy { FloatArray(MODEL_INPUT_SIZE * MODEL_INPUT_SIZE * MODEL_CHANNELS) }
 
     private var letterboxedBitmap: Bitmap? = null
     private var letterboxCanvas: Canvas? = null
     private val letterboxPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val srcCropRect = Rect()
+    private val dstLetterboxRect = RectF()
+
+    private var lastContentLeft: Int = -1
+    private var lastContentTop: Int = -1
+    private var lastContentRight: Int = -1
+    private var lastContentBottom: Int = -1
 
     private fun getOrCreateLetterbox(): Pair<Bitmap, Canvas> {
         var b = letterboxedBitmap
@@ -112,6 +124,7 @@ class HalalifyGenderDetector(
         const val DEFAULT_CONFIDENCE_THRESHOLD = 0.35f
         const val DEFAULT_IOU_THRESHOLD = 0.45f
         const val MAX_DETECTIONS = 100
+        private const val LETTERBOX_GRAY_NORM = 114f / 255f
 
         internal fun clampCropBounds(
             cropLeft: Int,
@@ -204,21 +217,43 @@ class HalalifyGenderDetector(
     /**
      * تشغيل الاستدلال على صورة Bitmap كاملة مع تطبيق معالجة Letterbox التلقائية
      */
-    fun detect(inputBitmap: Bitmap): List<HalalifyDetection> {
-        return detectInternal(inputBitmap, hasCrop = false, cropLeft = 0, cropTop = 0, cropRight = 0, cropBottom = 0)
+    @JvmOverloads
+    fun detect(
+        inputBitmap: Bitmap,
+        confidenceThreshold: Float = this.confidenceThreshold
+    ): List<HalalifyDetection> {
+        return detectInternal(
+            inputBitmap = inputBitmap,
+            hasCrop = false,
+            cropLeft = 0,
+            cropTop = 0,
+            cropRight = 0,
+            cropBottom = 0,
+            confidenceThreshold = confidenceThreshold
+        )
     }
 
     /**
      * تشغيل الاستدلال مباشرة على منطقة مقصوصة من Bitmap دون إنشاء Bitmap مؤقت (Zero-Copy ROI)
      */
+    @JvmOverloads
     fun detectRegion(
         inputBitmap: Bitmap,
         cropLeft: Int,
         cropTop: Int,
         cropRight: Int,
-        cropBottom: Int
+        cropBottom: Int,
+        confidenceThreshold: Float = this.confidenceThreshold
     ): List<HalalifyDetection> {
-        return detectInternal(inputBitmap, hasCrop = true, cropLeft, cropTop, cropRight, cropBottom)
+        return detectInternal(
+            inputBitmap = inputBitmap,
+            hasCrop = true,
+            cropLeft = cropLeft,
+            cropTop = cropTop,
+            cropRight = cropRight,
+            cropBottom = cropBottom,
+            confidenceThreshold = confidenceThreshold
+        )
     }
 
     private fun detectInternal(
@@ -227,7 +262,8 @@ class HalalifyGenderDetector(
         cropLeft: Int,
         cropTop: Int,
         cropRight: Int,
-        cropBottom: Int
+        cropBottom: Int,
+        confidenceThreshold: Float
     ): List<HalalifyDetection> {
         synchronized(inferenceLock) {
             val interp = interpreter ?: run {
@@ -277,29 +313,111 @@ class HalalifyGenderDetector(
             val padY = (MODEL_INPUT_SIZE - resizedH) / 2f
 
             val buffer = preallocatedInputBuffer
-            buffer.rewind()
+            val floatView = preallocatedFloatView
 
             val (letterboxed, canvas) = getOrCreateLetterbox()
             canvas.drawColor(Color.rgb(114, 114, 114))
 
-            val dstRect = HalalifyDetection.createRectF(padX, padY, padX + resizedW, padY + resizedH)
-            canvas.drawBitmap(inputBitmap, srcRect, dstRect, letterboxPaint)
+            dstLetterboxRect.set(padX, padY, padX + resizedW, padY + resizedH)
+            canvas.drawBitmap(inputBitmap, srcRect, dstLetterboxRect, letterboxPaint)
 
-            letterboxed.getPixels(pixelArray, 0, MODEL_INPUT_SIZE, 0, 0, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE)
+            val contentLeft = floor(padX).toInt().coerceIn(0, MODEL_INPUT_SIZE)
+            val contentTop = floor(padY).toInt().coerceIn(0, MODEL_INPUT_SIZE)
+            val contentRight = ceil(padX + resizedW).toInt().coerceIn(contentLeft, MODEL_INPUT_SIZE)
+            val contentBottom = ceil(padY + resizedH).toInt().coerceIn(contentTop, MODEL_INPUT_SIZE)
 
-            var floatIdx = 0
-            val inv255 = 1.0f / 255.0f
-            for (pixel in pixelArray) {
-                floatInputArray[floatIdx++] = ((pixel shr 16) and 0xFF) * inv255
-                floatInputArray[floatIdx++] = ((pixel shr 8) and 0xFF) * inv255
-                floatInputArray[floatIdx++] = (pixel and 0xFF) * inv255
+            ensureLetterboxGrayBordersFilled(floatView, contentLeft, contentTop, contentRight, contentBottom)
+
+            val regionW = contentRight - contentLeft
+            val regionH = contentBottom - contentTop
+            if (regionW > 0 && regionH > 0) {
+                letterboxed.getPixels(
+                    pixelArray,
+                    contentTop * MODEL_INPUT_SIZE + contentLeft,
+                    MODEL_INPUT_SIZE,
+                    contentLeft,
+                    contentTop,
+                    regionW,
+                    regionH
+                )
+
+                val inv255 = 1.0f / 255.0f
+                for (y in contentTop until contentBottom) {
+                    val rowPixelStart = y * MODEL_INPUT_SIZE
+                    floatView.position((rowPixelStart + contentLeft) * MODEL_CHANNELS)
+                    for (x in contentLeft until contentRight) {
+                        val pixel = pixelArray[rowPixelStart + x]
+                        floatView.put(((pixel shr 16) and 0xFF) * inv255)
+                        floatView.put(((pixel shr 8) and 0xFF) * inv255)
+                        floatView.put((pixel and 0xFF) * inv255)
+                    }
+                }
             }
-            buffer.asFloatBuffer().put(floatInputArray)
-            buffer.rewind()
 
+            buffer.rewind()
             interp.run(buffer, outputArray)
 
-            return parseDetections(outputArray, origWidth, origHeight, scale, padX, padY)
+            return parseDetections(outputArray, origWidth, origHeight, scale, padX, padY, confidenceThreshold)
+        }
+    }
+
+    private fun ensureLetterboxGrayBordersFilled(
+        floatView: FloatBuffer,
+        contentLeft: Int,
+        contentTop: Int,
+        contentRight: Int,
+        contentBottom: Int
+    ) {
+        if (lastContentLeft == contentLeft &&
+            lastContentTop == contentTop &&
+            lastContentRight == contentRight &&
+            lastContentBottom == contentBottom
+        ) {
+            return
+        }
+        val gray = LETTERBOX_GRAY_NORM
+        if (lastContentTop == -1) {
+            // First frame: pre-fill entire buffer once so all border strips hold exact 114/255f
+            floatView.rewind()
+            val totalFloats = MODEL_INPUT_SIZE * MODEL_INPUT_SIZE * MODEL_CHANNELS
+            for (i in 0 until totalFloats) {
+                floatView.put(gray)
+            }
+        } else {
+            // Only refill the border strips outside [contentLeft, contentTop, contentRight, contentBottom)
+            for (y in 0 until contentTop) {
+                fillRowSpanGray(floatView, y, 0, MODEL_INPUT_SIZE, gray)
+            }
+            for (y in contentBottom until MODEL_INPUT_SIZE) {
+                fillRowSpanGray(floatView, y, 0, MODEL_INPUT_SIZE, gray)
+            }
+            for (y in contentTop until contentBottom) {
+                if (contentLeft > 0) {
+                    fillRowSpanGray(floatView, y, 0, contentLeft, gray)
+                }
+                if (contentRight < MODEL_INPUT_SIZE) {
+                    fillRowSpanGray(floatView, y, contentRight, MODEL_INPUT_SIZE, gray)
+                }
+            }
+        }
+        lastContentLeft = contentLeft
+        lastContentTop = contentTop
+        lastContentRight = contentRight
+        lastContentBottom = contentBottom
+    }
+
+    private fun fillRowSpanGray(
+        floatView: FloatBuffer,
+        y: Int,
+        startX: Int,
+        endX: Int,
+        gray: Float
+    ) {
+        if (endX <= startX) return
+        floatView.position((y * MODEL_INPUT_SIZE + startX) * MODEL_CHANNELS)
+        val floatCount = (endX - startX) * MODEL_CHANNELS
+        for (i in 0 until floatCount) {
+            floatView.put(gray)
         }
     }
 

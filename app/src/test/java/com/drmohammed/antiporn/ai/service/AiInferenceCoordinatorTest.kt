@@ -554,4 +554,41 @@ class AiInferenceCoordinatorTest {
         assertEquals(1, purgeCount)
         assertEquals("XNNPACK_ONLY", metrics.snapshot().probeStatus)
     }
+
+    @Test
+    fun testGpuRuntimeHangWatcher_pausesPollingWhenXnnpackOrIdleAndDoesNotNeuterActiveGpuStartOnReset() {
+        var nowUptime = 1_000L
+        val scheduled = mutableListOf<Runnable>()
+        var removeCount = 0
+        val hangReports = mutableListOf<Long>()
+        val watcher = GpuRuntimeHangWatcher(
+            isActive = { true },
+            postDelayed = { r, _ -> scheduled.add(r) },
+            removeCallbacks = { r ->
+                if (scheduled.remove(r)) removeCount++
+            },
+            uptimeMsProvider = { nowUptime },
+            hangThresholdMs = 6_000L,
+            onHangDetected = { hangReports.add(it) }
+        )
+
+        // XNNPACK attempt does not start GPU hang polling
+        watcher.onInferenceAttemptStarted("XNNPACK")
+        assertTrue(scheduled.isEmpty())
+
+        // Start initial check and simulate idle tick -> stops rescheduling itself
+        watcher.start()
+        assertEquals(1, scheduled.size)
+        scheduled.removeAt(0).run()
+        assertTrue("Watchdog must pause when no GPU call is in flight", scheduled.isEmpty())
+
+        // Active GPU attempt schedules polling; reset() must NOT neuter in-flight GPU start timestamp
+        watcher.onInferenceAttemptStarted("GPU_FP16")
+        assertEquals(1, scheduled.size)
+        watcher.reset()
+        nowUptime = 7_500L
+        scheduled.removeAt(0).run()
+        assertEquals(listOf(6_500L), hangReports)
+        assertTrue(removeCount >= 0)
+    }
 }

@@ -487,4 +487,134 @@ class CleanBitmapInferenceHandlerTest {
         assertFalse("Stale generation must NOT render overlay over newly switched app", rendered)
         assertEquals("Stale generation must NOT populate KLT tracker", 0, klt.getActiveTrackCount())
     }
+
+    @Test
+    fun testCrossCropNms_suppressesOverlappingDuplicateKeepingHigherConfidence() {
+        val highBox = HalalifyDetection.createRectF(0.20f, 0.20f, 0.50f, 0.60f)
+        val dupBox = HalalifyDetection.createRectF(0.22f, 0.21f, 0.51f, 0.61f) // high IoU > 0.45
+        val separateBox = HalalifyDetection.createRectF(0.70f, 0.20f, 0.90f, 0.60f)
+
+        val (keptBoxes, keptConfidences) = CleanBitmapInferenceHandler.applyCrossCropNms(
+            boxes = listOf(dupBox, highBox, separateBox),
+            confidences = listOf(0.60f, 0.88f, 0.72f),
+            iouThreshold = 0.45f
+        )
+
+        assertEquals(2, keptBoxes.size)
+        assertEquals(0.88f, keptConfidences[0], 0.001f)
+        assertEquals(0.72f, keptConfidences[1], 0.001f)
+    }
+
+    @Test
+    fun testDHashCacheAndStaticCallback_skipsRedundantYoloOnCachedCrop() {
+        val w = 416
+        val h = 924
+        val photo = makePhotoFrame(w, h)
+        val activityDetector = BitmapFrameActivityDetector()
+        val roiFilter = VisualRoiPreFilter()
+        val metrics = VisionAiMetricsTracker()
+        val klt = KltOpticalFlowTracker()
+        var staticCallbackCount = 0
+        var now = 1000L
+
+        val handler = CleanBitmapInferenceHandler(
+            context = stubContext,
+            metricsTracker = metrics,
+            onMetricsUpdated = {},
+            notifyDetectionUpdated = {},
+            renderOverlayAfterAnchor = {},
+            activityDetector = activityDetector,
+            roiPreFilter = roiFilter,
+            physicalScreenSizeProvider = { 1080 to 2400 },
+            nowElapsedMsProvider = { now },
+            onStaticScreenCallback = { staticCallbackCount++ }
+        )
+        val fullWin = createRect(0, 0, 1080, 2400)
+        var detectCalls = 0
+
+        // Frame 1: runs YOLO and caches crop by dHash
+        handler.runAtomicPipeline(
+            cleanWidth = w,
+            cleanHeight = h,
+            windowBounds = fullWin,
+            captureGen = 1L,
+            captureTimestamp = now,
+            dtX = 0f,
+            dtY = 0f,
+            frameWidth = 1080,
+            frameHeight = 2400,
+            adaptiveIntervalMs = 380L,
+            isActive = { true },
+            isCurrentGen = { it == 1L },
+            kltTracker = klt,
+            forceScan = false,
+            maxCrops = 2,
+            evaluateActivity = { shortHb -> activityDetector.evaluate(photo, w, h, now, shortHb) },
+            extractRois = { limit -> roiFilter.extractRois(photo, w, h, limit) },
+            detectCrop = {
+                detectCalls++
+                listOf(femaleDetection(0.2f, 0.2f, 0.6f, 0.6f))
+            },
+            computeCropDHash = { crop -> 0x123456789ABCDEF0L xor crop.top.toLong() }
+        )
+        val firstFrameDetectCalls = detectCalls
+        assertTrue(firstFrameDetectCalls > 0)
+
+        // Frame 2: static unchanged -> invokes onStaticScreenCallback and skips YOLO
+        now = 1400L
+        handler.runAtomicPipeline(
+            cleanWidth = w,
+            cleanHeight = h,
+            windowBounds = fullWin,
+            captureGen = 1L,
+            captureTimestamp = now,
+            dtX = 0f,
+            dtY = 0f,
+            frameWidth = 1080,
+            frameHeight = 2400,
+            adaptiveIntervalMs = 380L,
+            isActive = { true },
+            isCurrentGen = { it == 1L },
+            kltTracker = klt,
+            forceScan = false,
+            maxCrops = 2,
+            evaluateActivity = { shortHb -> activityDetector.evaluate(photo, w, h, now, shortHb) },
+            extractRois = { limit -> roiFilter.extractRois(photo, w, h, limit) },
+            detectCrop = {
+                detectCalls++
+                emptyList()
+            },
+            computeCropDHash = { crop -> 0x123456789ABCDEF0L xor crop.top.toLong() }
+        )
+        assertEquals(1, staticCallbackCount)
+        assertEquals(firstFrameDetectCalls, detectCalls)
+
+        // Frame 3: forceScan=true with same dHash -> dHash cache hit avoids calling detectCrop!
+        now = 1800L
+        handler.runAtomicPipeline(
+            cleanWidth = w,
+            cleanHeight = h,
+            windowBounds = fullWin,
+            captureGen = 1L,
+            captureTimestamp = now,
+            dtX = 0f,
+            dtY = 0f,
+            frameWidth = 1080,
+            frameHeight = 2400,
+            adaptiveIntervalMs = 380L,
+            isActive = { true },
+            isCurrentGen = { it == 1L },
+            kltTracker = klt,
+            forceScan = true,
+            maxCrops = 2,
+            evaluateActivity = { shortHb -> activityDetector.evaluate(photo, w, h, now, shortHb) },
+            extractRois = { limit -> roiFilter.extractRois(photo, w, h, limit) },
+            detectCrop = {
+                detectCalls++
+                emptyList()
+            },
+            computeCropDHash = { crop -> 0x123456789ABCDEF0L xor crop.top.toLong() }
+        )
+        assertEquals("dHash cache hit must reuse cached detections without calling YOLO", firstFrameDetectCalls, detectCalls)
+    }
 }

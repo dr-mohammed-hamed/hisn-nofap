@@ -1,6 +1,8 @@
 package com.drmohammed.antiporn.ai.service
 
 import android.content.Context
+import android.graphics.Rect
+import android.graphics.RectF
 import android.media.Image
 import android.os.Build
 import android.os.Handler
@@ -10,18 +12,23 @@ import android.os.SystemClock
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.ai.core.inference.AiAcceleratorDecision
-import com.drmohammed.antiporn.ai.core.inference.AiBackendMode
+import com.drmohammed.antiporn.ai.core.inference.AiProbeReason
+import com.drmohammed.antiporn.ai.core.inference.AiProbeStatus
 import com.drmohammed.antiporn.ai.core.inference.HalalifyGenderDetector
 import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
 import com.drmohammed.antiporn.ai.core.pipeline.ContextualGatingWatcher
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsTracker
 import com.drmohammed.antiporn.ai.core.tracking.KltOpticalFlowTracker
+import com.drmohammed.antiporn.ai.core.tracking.TrackedModestyBox
 import com.drmohammed.antiporn.ai.overlay.ScreenBlurOverlayManager
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 /**
  * Coordinates AI inference models (Halalify), optical flow tracking (KLT),
@@ -40,15 +47,11 @@ class AiInferenceCoordinator(
     val metricsTracker = VisionAiMetricsTracker()
 
     @Volatile
-    internal var watchdogPostDelayed: (Runnable, Long) -> Unit = { runnable, delayMs ->
-        resolvedMainHandler.postDelayed(runnable, delayMs)
-    }
+    internal var watchdogPostDelayed: (Runnable, Long) -> Unit = { r, d -> resolvedMainHandler.postDelayed(r, d) }
 
     @Volatile
-    internal var watchdogRemoveCallbacks: (Runnable) -> Unit = { runnable ->
-        if (mainHandler != null || mainHandlerDelegate.isInitialized()) {
-            resolvedMainHandler.removeCallbacks(runnable)
-        }
+    internal var watchdogRemoveCallbacks: (Runnable) -> Unit = { r ->
+        if (mainHandler != null || mainHandlerDelegate.isInitialized()) resolvedMainHandler.removeCallbacks(r)
     }
 
     fun getMetricsSnapshot(): VisionAiMetricsSnapshot = metricsTracker.snapshot()
@@ -74,11 +77,25 @@ class AiInferenceCoordinator(
     private val isHalalifyInferring = AtomicBoolean(false)
     private val isStopped = AtomicBoolean(false)
     private val isDetectorWedgedOnGpu = AtomicBoolean(false)
+    private val isInitializingDetector = AtomicBoolean(false)
     private val sceneGenerationId = AtomicLong(0L)
+    private var workerGeneration: Long = 0L
     private val sceneCommitLock = Any()
     private val scrollDeltaLock = Any()
     private var accumulatedScrollDx: Float = 0f
     private var accumulatedScrollDy: Float = 0f
+
+    @Volatile
+    private var isScreenInteractive: Boolean = true
+
+    @Volatile
+    private var isSystemUiObscuring: Boolean = false
+
+    @Volatile
+    private var halalifyDetectorConfidenceThreshold: Float = HalalifyGenderDetector.DEFAULT_CONFIDENCE_THRESHOLD
+
+    @Volatile
+    private var instantConfidenceThreshold: Float = KltOpticalFlowTracker.DEFAULT_INSTANT_CONFIDENCE_THRESHOLD
 
     @Volatile
     private var lastVirtualFrameWidth: Int = 0
@@ -89,16 +106,51 @@ class AiInferenceCoordinator(
     private val bitmapPool = InferenceBitmapPool()
     private val overlayRenderDelegate = OverlayBoxRenderDelegate(appContext, isKltEnabled)
 
-    internal val hangWatcher by lazy {
+    internal val hangWatcher: GpuRuntimeHangWatcher by lazy {
         GpuRuntimeHangWatcher(
             isActive = { !isStopped.get() },
             postDelayed = { runnable, delayMs -> watchdogPostDelayed(runnable, delayMs) },
             removeCallbacks = { runnable -> watchdogRemoveCallbacks(runnable) },
-            onHangDetected = ::handleGpuRuntimeHang
+            onHangDetected = { elapsedMs -> hangRecoveryHandler.handleGpuRuntimeHang(elapsedMs) }
         )
     }
 
-    internal val acceleratorHandler by lazy {
+    private val hangRecoveryHandler: GpuHangRecoveryHandler by lazy {
+        GpuHangRecoveryHandler(
+            appContext = appContext,
+            metricsTracker = metricsTracker,
+            sceneCommitLock = sceneCommitLock,
+            isStopped = { isStopped.get() },
+            isDetectorWedgedOnGpu = isDetectorWedgedOnGpu,
+            getWorkerGeneration = { workerGeneration },
+            getConfidenceThreshold = { halalifyDetectorConfidenceThreshold },
+            persistHangDowngrade = { acceleratorHandler.persistHangDowngrade() },
+            onMetricsUpdated = onMetricsUpdated,
+            commitRecoveredWorker = { expectedWorkerGen, recoveryThread, recoveryHandler, recoveryDetector ->
+                synchronized(sceneCommitLock) {
+                    if (!isStopped.get() && workerGeneration == expectedWorkerGen) {
+                        // Abandon wedged GPU worker/detector without blocking on close(); swap to fresh XNNPACK worker.
+                        workerGeneration++
+                        inferenceThread = recoveryThread
+                        inferenceHandler = recoveryHandler
+                        halalifyDetector = recoveryDetector
+                        isDetectorWedgedOnGpu.set(false)
+                        isHalalifyInferring.set(false)
+                        a11yCaptureHandler.reset()
+                        metricsTracker.setDelegateName(recoveryDetector.activeDelegateName)
+                        if (isRunning) {
+                            recoveryHandler.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_MS)
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+            }
+        )
+    }
+
+    internal val acceleratorHandler: AiAcceleratorLifecycleHandler by lazy {
         AiAcceleratorLifecycleHandler(
             appContext = appContext,
             metricsTracker = metricsTracker,
@@ -110,49 +162,51 @@ class AiInferenceCoordinator(
             getInferenceHandler = { inferenceHandler },
             getCurrentDetector = { if (::halalifyDetector.isInitialized) halalifyDetector else null },
             swapDetectorLocked = { nextDetector ->
+                nextDetector.confidenceThreshold = halalifyDetectorConfidenceThreshold
                 val previous = if (::halalifyDetector.isInitialized) halalifyDetector else null
                 halalifyDetector = nextDetector
                 previous
             },
             onMetricsUpdated = onMetricsUpdated,
-            onInferenceAttemptStarted = { delegateName -> hangWatcher.onInferenceAttemptStarted(delegateName) },
-            onInferenceAttemptFinished = { hangWatcher.onInferenceAttemptFinished() }
+            onInferenceAttemptStarted = { hangWatcher.onInferenceAttemptStarted(it) },
+            onInferenceAttemptFinished = { hangWatcher.onInferenceAttemptFinished() },
+            isCaptureDue = {
+                val elapsed = SystemClock.elapsedRealtime() - a11yCaptureHandler.lastAnchorCheckTimeMs
+                val delay = computeEffectiveCaptureDelayMs(
+                    baseAdaptiveIntervalMs = a11yCaptureHandler.adaptiveIntervalMs,
+                    consecutiveStaticSkips = cleanBitmapHandler.consecutiveStaticSkips
+                )
+                a11yCaptureHandler.isCaptureInFlight.get() || elapsed >= (delay - 100L)
+            }
         )
     }
 
     internal var pendingGpuHotSwapDecision: AiAcceleratorDecision?
         get() = acceleratorHandler.pendingGpuHotSwapDecision
-        set(value) {
-            acceleratorHandler.pendingGpuHotSwapDecision = value
-        }
+        set(value) { acceleratorHandler.pendingGpuHotSwapDecision = value }
 
-    private val cleanBitmapHandler by lazy {
+    private val cleanBitmapHandler: CleanBitmapInferenceHandler by lazy {
         CleanBitmapInferenceHandler(
             context = appContext,
             metricsTracker = metricsTracker,
             onMetricsUpdated = onMetricsUpdated,
             notifyDetectionUpdated = ::notifyDetectionUpdated,
             renderOverlayAfterAnchor = ::renderOverlayAfterAnchor,
-            retainActiveOverlay = {
-                if (::blurOverlayManager.isInitialized && blurOverlayManager.hasActiveRegions) {
-                    blurOverlayManager.retainActiveRegions()
-                }
-            },
+            retainActiveOverlay = { if (::blurOverlayManager.isInitialized && blurOverlayManager.hasActiveRegions) blurOverlayManager.retainActiveRegions() },
             clearOverlayImmediately = {
                 overlayRenderDelegate.clearDrawnBoxes()
-                if (::blurOverlayManager.isInitialized && blurOverlayManager.hasActiveRegions) {
-                    blurOverlayManager.dismissFast()
-                }
+                if (::blurOverlayManager.isInitialized && blurOverlayManager.hasActiveRegions) blurOverlayManager.dismissFast()
             },
             sceneCommitLock = sceneCommitLock,
-            onInferenceAttemptStarted = { delegateName -> hangWatcher.onInferenceAttemptStarted(delegateName) },
+            onInferenceAttemptStarted = { hangWatcher.onInferenceAttemptStarted(it) },
             onInferenceAttemptFinished = { hangWatcher.onInferenceAttemptFinished() },
             onInferenceAttemptSucceeded = { acceleratorHandler.onLiveInferenceSucceeded() },
-            onInferenceAttemptError = { delegateName, err -> acceleratorHandler.onLiveGpuInferenceError(delegateName, err) }
+            onInferenceAttemptError = { d, e -> acceleratorHandler.onLiveGpuInferenceError(d, e) },
+            onStaticScreenCallback = ::onStaticScreen
         )
     }
 
-    private val a11yCaptureHandler by lazy {
+    private val a11yCaptureHandler: A11yCaptureHandler by lazy {
         A11yCaptureHandler(
             context = appContext,
             metricsTracker = metricsTracker,
@@ -171,16 +225,16 @@ class AiInferenceCoordinator(
             },
             getDetector = { if (::halalifyDetector.isInitialized) halalifyDetector else null },
             getKltTracker = { if (::kltTracker.isInitialized) kltTracker else null },
-            retainOverlayRegions = {
-                if (isKltEnabled && ::blurOverlayManager.isInitialized && blurOverlayManager.hasActiveRegions) {
-                    blurOverlayManager.retainActiveRegions()
-                }
-            },
-            onStaticScreenFallback = ::onStaticScreen
+            retainOverlayRegions = { if (isKltEnabled && ::blurOverlayManager.isInitialized && blurOverlayManager.hasActiveRegions) blurOverlayManager.retainActiveRegions() },
+            onStaticScreenFallback = ::onStaticScreen,
+            isScreenInteractive = { isScreenInteractive },
+            isSystemUiObscuring = { isSystemUiObscuring },
+            getTargetPackage = { if (::contextualWatcher.isInitialized) contextualWatcher.currentForegroundPackage.takeIf { it.isNotBlank() } else null },
+            onTextOnlyPreGateSkipped = { resetSceneLocked(resetScroll = false) }
         )
     }
 
-    private val mediaProjectionAnchorHandler by lazy {
+    private val mediaProjectionAnchorHandler: MediaProjectionAnchorHandler by lazy {
         MediaProjectionAnchorHandler(
             bitmapPool = bitmapPool,
             metricsTracker = metricsTracker,
@@ -197,10 +251,10 @@ class AiInferenceCoordinator(
             notifyDetectionUpdated = ::notifyDetectionUpdated,
             onMetricsUpdated = onMetricsUpdated,
             renderOverlayAfterAnchor = ::renderOverlayAfterAnchor,
-            onInferenceAttemptStarted = { delegateName -> hangWatcher.onInferenceAttemptStarted(delegateName) },
+            onInferenceAttemptStarted = { hangWatcher.onInferenceAttemptStarted(it) },
             onInferenceAttemptFinished = { hangWatcher.onInferenceAttemptFinished() },
             onInferenceAttemptSucceeded = { acceleratorHandler.onLiveInferenceSucceeded() },
-            onInferenceAttemptError = { delegateName, err -> acceleratorHandler.onLiveGpuInferenceError(delegateName, err) }
+            onInferenceAttemptError = { d, e -> acceleratorHandler.onLiveGpuInferenceError(d, e) }
         )
     }
 
@@ -233,44 +287,41 @@ class AiInferenceCoordinator(
     var isRunning: Boolean = false
         private set
 
-    private fun readScrollDelta(): Pair<Float, Float> = synchronized(scrollDeltaLock) {
-        accumulatedScrollDx to accumulatedScrollDy
-    }
+    private fun readScrollDelta(): Pair<Float, Float> = synchronized(scrollDeltaLock) { accumulatedScrollDx to accumulatedScrollDy }
 
     private fun addScrollDelta(dx: Float, dy: Float) {
-        synchronized(scrollDeltaLock) {
-            accumulatedScrollDx += dx
-            accumulatedScrollDy += dy
-        }
+        synchronized(scrollDeltaLock) { accumulatedScrollDx += dx; accumulatedScrollDy += dy }
     }
 
     private fun resetScrollDelta() {
-        synchronized(scrollDeltaLock) {
-            accumulatedScrollDx = 0f
-            accumulatedScrollDy = 0f
-        }
+        synchronized(scrollDeltaLock) { accumulatedScrollDx = 0f; accumulatedScrollDy = 0f }
     }
 
     fun setGeneralChangeRatio(ratio: Float) {
-        if (::kltTracker.isInitialized) {
-            kltTracker.lastGeneralChangeRatio = ratio
-        }
+        if (::kltTracker.isInitialized) kltTracker.lastGeneralChangeRatio = ratio
     }
 
     fun initialize(onInitialized: (Boolean) -> Unit = {}) {
         isStopped.set(false)
         isDetectorWedgedOnGpu.set(false)
+        isInitializingDetector.set(true)
         acceleratorHandler.resetState()
         hangWatcher.reset()
         hangWatcher.start()
 
+        val initWorkerGen: Long
         val infThread = HandlerThread("AiInferenceWorker", android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE)
         infThread.start()
-        inferenceThread = infThread
         val handler = Handler(infThread.looper)
-        inferenceHandler = handler
+        synchronized(sceneCommitLock) {
+            initWorkerGen = ++workerGeneration
+            inferenceThread = infThread
+            inferenceHandler = handler
+        }
 
-        kltTracker = KltOpticalFlowTracker()
+        kltTracker = KltOpticalFlowTracker().apply {
+            instantConfidenceThreshold = this@AiInferenceCoordinator.instantConfidenceThreshold
+        }
         blurOverlayManager = ScreenBlurOverlayManager(
             context = appContext,
             persistenceMs = if (isKltEnabled) ScreenBlurOverlayManager.DEFAULT_PERSISTENCE_MS else STANDALONE_OVERLAY_PERSISTENCE_MS
@@ -285,24 +336,10 @@ class AiInferenceCoordinator(
             appContext,
             onStateChanged = { isTarget, _ ->
                 if (!isTarget) {
-                    synchronized(sceneCommitLock) {
-                        sceneGenerationId.incrementAndGet()
-                        a11yCaptureHandler.cancelPendingCaptures()
-                        cleanBitmapHandler.resetPipelineState()
-                        if (::kltTracker.isInitialized) kltTracker.flush()
-                        if (::blurOverlayManager.isInitialized) blurOverlayManager.dismissFast()
-                    }
+                    resetSceneLocked(resetScroll = false, resetPipeline = true, cancelCaptures = true)
                     acceleratorHandler.scheduleIdleHotSwapIfNeeded(isTargetForeground = false)
-                } else {
-                    val a11y = HisnAccessibilityService.instance
-                    if (shouldUseCleanA11yCapture(
-                            sdkInt = Build.VERSION.SDK_INT,
-                            isA11yConnected = a11y != null,
-                            isCleanWindowCaptureSupported = a11y?.isCleanWindowCaptureSupported() == true
-                        )
-                    ) {
-                        a11yCaptureHandler.scheduleNextA11yCapture(0L)
-                    }
+                } else if (isScreenInteractive && !isSystemUiObscuring) {
+                    scheduleCleanA11yCaptureIfReady(0L)
                 }
             }
         )
@@ -314,15 +351,18 @@ class AiInferenceCoordinator(
                     resolvedMainHandler.post { onInitialized(false) }
                     return@post
                 }
+                refreshSensitivityFromPolicy()
+
                 val detector = acceleratorHandler.initializeDetectorWithPolicy()
                 if (detector == null) {
                     resolvedMainHandler.post { onInitialized(false) }
                     return@post
                 }
+                detector.confidenceThreshold = halalifyDetectorConfidenceThreshold
 
                 var committed = false
                 synchronized(sceneCommitLock) {
-                    if (!isStopped.get()) {
+                    if (!isStopped.get() && workerGeneration == initWorkerGen) {
                         halalifyDetector = detector
                         metricsTracker.setMode(if (isKltEnabled) "MEDIA_PROJECTION" else "STANDALONE_A11Y")
                         metricsTracker.setAdaptiveIntervalMs(a11yCaptureHandler.adaptiveIntervalMs)
@@ -336,20 +376,9 @@ class AiInferenceCoordinator(
                     return@post
                 }
 
-                val halalifyOk = detector.isInitialized
-                if (!halalifyOk) {
+                if (!detector.isInitialized) {
                     initError = appContext.getString(R.string.ai_shield_error_init_failed)
-                    metricsTracker.setInitError(initError)
-                    if (metricsTracker.shouldEmitCriticalEvent("INIT_FAILED", SystemClock.elapsedRealtime())) {
-                        BlackBoxRecorder.record(
-                            appContext,
-                            BlackBoxRecorder.TAG_VISION_AI,
-                            "INIT_FAILED",
-                            isSuccess = false,
-                            errorDetails = initError
-                        )
-                    }
-                    onMetricsUpdated(metricsTracker.snapshot())
+                    recordInitFailed(initError)
                     Timber.tag(TAG).e("AI initialization failed: %s", initError)
                     resolvedMainHandler.post { onInitialized(false) }
                 } else {
@@ -365,21 +394,28 @@ class AiInferenceCoordinator(
                     return@post
                 }
                 initError = appContext.getString(R.string.ai_shield_error_init_exception, e.message ?: "")
-                metricsTracker.setInitError(initError)
-                if (metricsTracker.shouldEmitCriticalEvent("INIT_FAILED", SystemClock.elapsedRealtime())) {
-                    BlackBoxRecorder.record(
-                        appContext,
-                        BlackBoxRecorder.TAG_VISION_AI,
-                        "INIT_FAILED",
-                        isSuccess = false,
-                        errorDetails = initError
-                    )
-                }
-                onMetricsUpdated(metricsTracker.snapshot())
+                recordInitFailed(initError)
                 Timber.tag(TAG).e(e, "Failed to initialize detector")
                 resolvedMainHandler.post { onInitialized(false) }
+            } finally {
+                isInitializingDetector.set(false)
             }
         }
+    }
+
+    private fun recordInitFailed(errorDetails: String) {
+        metricsTracker.setInitError(errorDetails)
+        if (metricsTracker.shouldEmitCriticalEvent("INIT_FAILED", SystemClock.elapsedRealtime())) {
+            BlackBoxRecorder.record(appContext, BlackBoxRecorder.TAG_VISION_AI, "INIT_FAILED", isSuccess = false, errorDetails = errorDetails)
+        }
+        onMetricsUpdated(metricsTracker.snapshot())
+    }
+
+    private fun refreshSensitivityFromPolicy() {
+        val sensitivity = runCatching {
+            PolicyRepository.getInstance(appContext).getCurrentPolicy().screenAiSensitivity
+        }.getOrDefault(DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED)
+        applySensitivityProfile(sensitivity)
     }
 
     fun start() {
@@ -389,7 +425,7 @@ class AiInferenceCoordinator(
             activeInstance = this
             isHalalifyInferring.set(false)
         }
-        hangWatcher.reset()
+        refreshSensitivityFromPolicy()
         lastVirtualFrameWidth = 0
         lastVirtualFrameHeight = 0
         resetScrollDelta()
@@ -402,22 +438,17 @@ class AiInferenceCoordinator(
         inferenceHandler?.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_MS)
         inferenceHandler?.post { acceleratorHandler.hydrateMetricsDiagnosticsIfUnknown() }
 
-        hangWatcher.start()
+        if (!isInitializingDetector.get()) {
+            hangWatcher.start()
+        }
 
         val isTargetFg = ::contextualWatcher.isInitialized && contextualWatcher.isTargetAppForeground
         if (!isTargetFg) {
             acceleratorHandler.scheduleIdleHotSwapIfNeeded(isTargetForeground = false)
         }
 
-        val a11y = HisnAccessibilityService.instance
-        if (isTargetFg &&
-            shouldUseCleanA11yCapture(
-                sdkInt = Build.VERSION.SDK_INT,
-                isA11yConnected = a11y != null,
-                isCleanWindowCaptureSupported = a11y?.isCleanWindowCaptureSupported() == true
-            )
-        ) {
-            a11yCaptureHandler.scheduleNextA11yCapture(0L)
+        if (isTargetFg && isScreenInteractive && !isSystemUiObscuring) {
+            scheduleCleanA11yCaptureIfReady(0L)
         }
     }
 
@@ -449,21 +480,11 @@ class AiInferenceCoordinator(
 
         // 1. Fast Path: KLT Optical Flow Tracking (60 FPS @ ~1.2ms)
         if (::kltTracker.isInitialized && kltTracker.hasActiveTracks()) {
-            val trackedBoxes = kltTracker.update(
-                rawBuffer = plane.buffer,
-                width = width,
-                height = height,
-                rowStride = rowStride,
-                pixelStride = pixelStride,
-                timestampMs = now
-            )
+            val trackedBoxes = kltTracker.update(plane.buffer, width, height, rowStride, pixelStride, now)
             addScrollDelta(kltTracker.lastGlobalDeltaX, kltTracker.lastGlobalDeltaY)
 
             if (trackedBoxes.isNotEmpty()) {
-                overlayRenderDelegate.renderTrackedBoxesIfChanged(
-                    paddedBoxes = kltTracker.getPaddedBoxes(),
-                    blurOverlayManager = blurOverlayManager
-                )
+                overlayRenderDelegate.renderTrackedBoxesIfChanged(kltTracker.getPaddedBoxes(), blurOverlayManager)
             } else {
                 overlayRenderDelegate.clearDrawnBoxes()
                 blurOverlayManager.updateRegions(emptyList())
@@ -471,27 +492,24 @@ class AiInferenceCoordinator(
         }
 
         // 2. Async Anchor Path: Clean A11y Screenshot (API 34+ with active A11y) OR MediaProjection Fallback
-        val a11y = HisnAccessibilityService.instance
-        val useCleanA11y = shouldUseCleanA11yCapture(
-            sdkInt = Build.VERSION.SDK_INT,
-            isA11yConnected = a11y != null,
-            isCleanWindowCaptureSupported = a11y?.isCleanWindowCaptureSupported() == true
-        )
-        if (useCleanA11y) {
+        if (!isScreenInteractive || isSystemUiObscuring) return
+
+        if (isCleanA11yCaptureReady()) {
             val effectiveIntervalMs = computeEffectiveCaptureDelayMs(
                 baseAdaptiveIntervalMs = a11yCaptureHandler.adaptiveIntervalMs,
                 consecutiveStaticSkips = cleanBitmapHandler.consecutiveStaticSkips
             )
-            val shouldTrigger = !a11yCaptureHandler.isCaptureInFlight.get() &&
-                (now - a11yCaptureHandler.lastAnchorCheckTimeMs >= effectiveIntervalMs)
-            if (shouldTrigger) {
-                a11yCaptureHandler.scheduleNextA11yCapture(0L)
+            if (!a11yCaptureHandler.isCaptureInFlight.get() && (now - a11yCaptureHandler.lastAnchorCheckTimeMs >= effectiveIntervalMs)) {
+                a11yCaptureHandler.scheduleNextA11yCaptureIfNotScheduled(0L)
             }
         } else {
-            val anchorInterval = ANCHOR_INTERVAL_MS
+            val anchorInterval = if (::kltTracker.isInitialized && !kltTracker.hasActiveTracks()) {
+                IDLE_PROJECTION_ANCHOR_INTERVAL_MS
+            } else {
+                ANCHOR_INTERVAL_MS
+            }
             val shouldTriggerAnchor = !isHalalifyInferring.get() &&
-                ((now - a11yCaptureHandler.lastAnchorCheckTimeMs >= anchorInterval) ||
-                    (::kltTracker.isInitialized && !kltTracker.hasActiveTracks() && (now - a11yCaptureHandler.lastAnchorCheckTimeMs >= 50L)))
+                (now - a11yCaptureHandler.lastAnchorCheckTimeMs >= anchorInterval)
 
             if (shouldTriggerAnchor && isHalalifyInferring.compareAndSet(false, true)) {
                 mediaProjectionAnchorHandler.dispatchAnchor(image, width, height, now)
@@ -501,8 +519,7 @@ class AiInferenceCoordinator(
 
     private fun notifyDetectionUpdated(detections: List<HalalifyDetection>) {
         val topFemale = detections.filter { it.isFemale }.maxByOrNull { it.confidence }
-            ?: detections.maxByOrNull { it.confidence }
-        val label = if (topFemale != null) "female" else "clean"
+        val label = if (topFemale != null && topFemale.isFemale) "female" else "clean"
         val maxConfidence = topFemale?.confidence ?: 0f
         resolvedMainHandler.post {
             try {
@@ -538,43 +555,171 @@ class AiInferenceCoordinator(
         }
     }
 
-    fun onHardSceneCut() {
+    private fun isCleanA11yCaptureReady(): Boolean {
+        val a11y = HisnAccessibilityService.instance
+        return shouldUseCleanA11yCapture(
+            sdkInt = Build.VERSION.SDK_INT,
+            isA11yConnected = a11y != null,
+            isCleanWindowCaptureSupported = a11y?.isCleanWindowCaptureSupported() == true
+        )
+    }
+
+    private fun scheduleCleanA11yCaptureIfReady(delayMs: Long = 0L) {
+        if (isCleanA11yCaptureReady()) {
+            a11yCaptureHandler.scheduleNextA11yCapture(delayMs)
+        }
+    }
+
+    private fun resetSceneLocked(
+        resetScroll: Boolean = true,
+        resetPipeline: Boolean = false,
+        cancelCaptures: Boolean = false,
+        resetAnchorTimer: Boolean = false,
+        resetA11yHandler: Boolean = false,
+        flushKlt: Boolean = true
+    ) {
         synchronized(sceneCommitLock) {
             sceneGenerationId.incrementAndGet()
-            resetScrollDelta()
-            a11yCaptureHandler.lastAnchorCheckTimeMs = 0L
+            if (resetScroll) resetScrollDelta()
+            if (resetAnchorTimer) a11yCaptureHandler.lastAnchorCheckTimeMs = 0L
+            if (cancelCaptures) a11yCaptureHandler.cancelPendingCaptures()
+            if (resetA11yHandler) a11yCaptureHandler.reset()
             overlayRenderDelegate.clearDrawnBoxes()
-            cleanBitmapHandler.resetPipelineState()
-            if (::kltTracker.isInitialized) {
-                kltTracker.flush()
-            }
-            if (::blurOverlayManager.isInitialized) {
-                blurOverlayManager.dismissFast()
-            }
+            if (resetPipeline) cleanBitmapHandler.resetPipelineState()
+            if (flushKlt && ::kltTracker.isInitialized) kltTracker.flush()
+            if (::blurOverlayManager.isInitialized) blurOverlayManager.dismissFast()
         }
+    }
+
+    fun onHardSceneCut() {
+        resetSceneLocked(resetPipeline = true, resetAnchorTimer = true)
     }
 
     /**
      * يُستدعى عند حدوث تمرير في التطبيق النشط (TYPE_VIEW_SCROLLED).
-     * يعيد ضبط مؤقت الاستقرار Post-Scroll Settle Sweep ليعمل بعد 150ms من لحظة توقف التمرير.
+     * يترجم الصناديق النشطة لحظياً بمعدل 60Hz وفق إزاحة التمرير [scrollDeltaX]/[scrollDeltaY]
+     * داخل حدود الحاوية [containerBounds]، ويعيد ضبط مؤقت الاستقرار Post-Scroll Settle Sweep.
      */
-    fun onViewScrolled() {
-        if (!isRunning || !contextualWatcher.isTargetAppForeground) return
+    @JvmOverloads
+    fun onViewScrolled(
+        scrollDeltaX: Int = 0,
+        scrollDeltaY: Int = 0,
+        containerBounds: Rect? = null
+    ) {
+        if (!isRunning || !contextualWatcher.isTargetAppForeground || !isScreenInteractive || isSystemUiObscuring) return
         cleanBitmapHandler.forceNextFrameScan()
-        if (!isKltEnabled) {
-            synchronized(sceneCommitLock) {
-                sceneGenerationId.incrementAndGet()
+        if (!isKltEnabled && ::blurOverlayManager.isInitialized && blurOverlayManager.hasActiveRegions) {
+            val safeDx = if (scrollDeltaX == Int.MIN_VALUE) 0 else scrollDeltaX
+            val safeDy = if (scrollDeltaY == Int.MIN_VALUE) 0 else scrollDeltaY
+            val (screenWidth, screenHeight) = InferenceBitmapPool.getPhysicalScreenSize(appContext)
+            val isHugeJump = abs(safeDx) >= screenWidth ||
+                abs(safeDy) >= screenHeight ||
+                abs(safeDy) > (screenHeight * HUGE_SCROLL_JUMP_RATIO)
+            if (isHugeJump) {
+                resetSceneLocked()
+            } else if (safeDx != 0 || safeDy != 0) {
+                val dxPx = -safeDx.toFloat()
+                val dyPx = -safeDy.toFloat()
+                val sw = screenWidth.coerceAtLeast(1).toFloat()
+                val sh = screenHeight.coerceAtLeast(1).toFloat()
+                val clipNorm = containerBounds?.let { bounds ->
+                    TrackedModestyBox.createRectF(
+                        (bounds.left / sw).coerceIn(0f, 1f),
+                        (bounds.top / sh).coerceIn(0f, 1f),
+                        (bounds.right / sw).coerceIn(0f, 1f),
+                        (bounds.bottom / sh).coerceIn(0f, 1f)
+                    )
+                }
                 if (::kltTracker.isInitialized) {
-                    kltTracker.flush()
+                    kltTracker.translateTracksInNormBounds(dxPx / sw, dyPx / sh, clipNorm)
                 }
-                if (::blurOverlayManager.isInitialized &&
-                    shouldDismissOverlayOnScroll(isKltEnabled, blurOverlayManager.hasActiveRegions)
-                ) {
-                    blurOverlayManager.dismissFast()
-                }
+                addScrollDelta(dxPx, dyPx)
+                overlayRenderDelegate.clearDrawnBoxes()
+                blurOverlayManager.translateRegionsInBounds(dx = dxPx, dy = dyPx, clipBounds = containerBounds)
+            } else {
+                resetSceneLocked()
             }
         }
         a11yCaptureHandler.schedulePostScrollSettleSweep(POST_SCROLL_SETTLE_DELAY_MS)
+    }
+
+    fun onScreenInteractiveChanged(isInteractive: Boolean) {
+        isScreenInteractive = isInteractive
+        if (!isInteractive) {
+            a11yCaptureHandler.cancelPendingCaptures()
+            resetSceneLocked(resetPipeline = true)
+            acceleratorHandler.scheduleIdleHotSwapIfNeeded(isTargetForeground = false)
+        } else if (isRunning && !isStopped.get() && !isSystemUiObscuring &&
+            ::contextualWatcher.isInitialized && contextualWatcher.isTargetAppForeground
+        ) {
+            scheduleCleanA11yCaptureIfReady(0L)
+        }
+    }
+
+    fun onDisplayConfigurationChanged() {
+        resetSceneLocked(resetPipeline = true, cancelCaptures = true, resetA11yHandler = true)
+        if (isRunning && !isStopped.get() && isScreenInteractive && !isSystemUiObscuring &&
+            ::contextualWatcher.isInitialized && contextualWatcher.isTargetAppForeground
+        ) {
+            scheduleCleanA11yCaptureIfReady(100L)
+        }
+    }
+
+    fun onSystemUiShadeChanged(isObscuring: Boolean) {
+        isSystemUiObscuring = isObscuring
+        if (isObscuring) {
+            a11yCaptureHandler.cancelPendingCaptures()
+            resetSceneLocked(resetScroll = false, flushKlt = false)
+        } else if (isRunning && !isStopped.get() && isScreenInteractive &&
+            ::contextualWatcher.isInitialized && contextualWatcher.isTargetAppForeground
+        ) {
+            cleanBitmapHandler.forceNextFrameScan()
+            scheduleCleanA11yCaptureIfReady(0L)
+        }
+    }
+
+    fun triggerManualGpuReprobe() {
+        if (isStopped.get()) return
+        metricsTracker.setAcceleratorDiagnostics(
+            probeStatus = AiProbeStatus.PROBING.name,
+            probeReason = AiProbeReason.NONE.name,
+            gpuMedianMs = 0L,
+            xnnpackMedianMs = 0L
+        )
+        onMetricsUpdated(metricsTracker.snapshot())
+        GpuRuntimeHangWatcher.watchdogIoExecutor.execute {
+            try {
+                if (isStopped.get()) return@execute
+                AiAcceleratorProbeCoordinator.resetAndReprobe(appContext) { decision ->
+                    onProbeCompleted(decision)
+                }
+            } catch (t: Throwable) {
+                Timber.tag(TAG).e(t, "Manual GPU reprobe failed")
+                acceleratorHandler.hydrateMetricsDiagnosticsIfUnknown()
+            }
+        }
+    }
+
+    fun applySensitivityProfile(mode: String) {
+        when (DevicePolicyBundle.normalizeScreenAiSensitivity(mode)) {
+            DevicePolicyBundle.SCREEN_AI_SENSITIVITY_STRICT -> applySensitivityThresholds(0.30f, 0.30f)
+            DevicePolicyBundle.SCREEN_AI_SENSITIVITY_QUIET -> applySensitivityThresholds(0.45f, 0.60f)
+            else -> applySensitivityThresholds(0.35f, 0.55f)
+        }
+    }
+
+    fun applySensitivityThresholds(minThreshold: Float, instantThreshold: Float) {
+        val clampedMin = minThreshold.coerceIn(0.15f, 0.90f)
+        val clampedInstant = instantThreshold.coerceIn(clampedMin, 0.95f)
+        halalifyDetectorConfidenceThreshold = clampedMin
+        instantConfidenceThreshold = clampedInstant
+        if (::halalifyDetector.isInitialized) {
+            halalifyDetector.confidenceThreshold = clampedMin
+        }
+        if (::kltTracker.isInitialized) {
+            kltTracker.instantConfidenceThreshold = clampedInstant
+        }
+        cleanBitmapHandler.clearCropCache()
     }
 
     fun scheduleNextA11yCapture(delayMs: Long) {
@@ -583,18 +728,10 @@ class AiInferenceCoordinator(
 
     private fun triggerHeartbeatCheck() {
         val now = SystemClock.elapsedRealtime()
-        val a11y = HisnAccessibilityService.instance
-        val useCleanA11y = shouldUseCleanA11yCapture(
-            sdkInt = Build.VERSION.SDK_INT,
-            isA11yConnected = a11y != null,
-            isCleanWindowCaptureSupported = a11y?.isCleanWindowCaptureSupported() == true
-        )
-        if (useCleanA11y) {
+        if (isCleanA11yCaptureReady()) {
             a11yCaptureHandler.triggerHeartbeatIfIdle(now, isHalalifyInferring.get())
-        } else {
-            if (::blurOverlayManager.isInitialized && blurOverlayManager.hasActiveRegions) {
-                blurOverlayManager.retainActiveRegions()
-            }
+        } else if (::blurOverlayManager.isInitialized && blurOverlayManager.hasActiveRegions) {
+            blurOverlayManager.retainActiveRegions()
         }
     }
 
@@ -604,6 +741,7 @@ class AiInferenceCoordinator(
             // Strictly idempotent so duplicate stop() calls never race cleanupExecutor against AiInferenceWorker.
             if (!isStopped.compareAndSet(false, true)) return
             isRunning = false
+            workerGeneration++
             acceleratorHandler.clearPendingHotSwap()
             hangWatcher.stop()
             sceneGenerationId.incrementAndGet()
@@ -620,17 +758,12 @@ class AiInferenceCoordinator(
 
             watcherToStop = if (::contextualWatcher.isInitialized) contextualWatcher else null
 
-            if (::kltTracker.isInitialized) {
-                kltTracker.flush()
-            }
-
+            if (::kltTracker.isInitialized) kltTracker.flush()
             if (::blurOverlayManager.isInitialized) {
-                try {
+                runCatching {
                     blurOverlayManager.detachOverlay()
                     blurOverlayManager.close()
-                } catch (e: Exception) {
-                    Timber.tag(TAG).e(e, "Error closing blurOverlayManager")
-                }
+                }.onFailure { Timber.tag(TAG).e(it, "Error closing blurOverlayManager") }
             }
 
             val worker = inferenceThread
@@ -642,15 +775,9 @@ class AiInferenceCoordinator(
                 // and release their double-buffer bitmap slots in finally before shutdown.
                 val posted = handler.post {
                     runCleanupSafely()
-                    try {
-                        worker.quitSafely()
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).d("Non-critical: %s", e.message)
-                    }
+                    runCatching { worker.quitSafely() }.onFailure { Timber.tag(TAG).d("Non-critical: %s", it.message) }
                 }
-                if (!posted) {
-                    cleanupExecutor.execute { runCleanupSafely() }
-                }
+                if (!posted) cleanupExecutor.execute { runCleanupSafely() }
             } else {
                 cleanupExecutor.execute { runCleanupSafely() }
             }
@@ -660,101 +787,19 @@ class AiInferenceCoordinator(
     }
 
     private fun runCleanupSafely() {
-        try {
-            cleanBitmapHandler.resetPipelineState()
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Error resetting cleanBitmapHandler pipeline state")
-        }
+        runCatching { cleanBitmapHandler.resetPipelineState() }
+            .onFailure { Timber.tag(TAG).e(it, "Error resetting cleanBitmapHandler pipeline state") }
         if (!isDetectorWedgedOnGpu.get()) {
-            try {
-                if (::halalifyDetector.isInitialized) halalifyDetector.close()
-            } catch (e: Exception) {
-                Timber.tag(TAG).e(e, "Error closing halalify")
-            }
+            runCatching { if (::halalifyDetector.isInitialized) halalifyDetector.close() }
+                .onFailure { Timber.tag(TAG).e(it, "Error closing halalify") }
         }
-        try {
-            bitmapPool.recycleAll()
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Error recycling bitmapPool")
-        }
+        runCatching { bitmapPool.recycleAll() }
+            .onFailure { Timber.tag(TAG).e(it, "Error recycling bitmapPool") }
         acceleratorHandler.clearScratch()
     }
 
     internal fun onProbeCompleted(finalDecision: AiAcceleratorDecision) {
         acceleratorHandler.onProbeCompleted(finalDecision)
-    }
-
-    private fun handleGpuRuntimeHang(elapsedMs: Long) {
-        isDetectorWedgedOnGpu.set(true)
-        BlackBoxRecorder.record(
-            context = appContext,
-            tag = BlackBoxRecorder.TAG_VISION_AI,
-            actionName = "GPU_RUNTIME_HANG",
-            isSuccess = false,
-            executionTimeMs = elapsedMs,
-            errorDetails = "GPU inference exceeded ${GPU_RUNTIME_HANG_THRESHOLD_MS}ms"
-        )
-        Timber.tag(TAG).e(
-            "GPU runtime hang detected (%dms >= %dms); downgrading policy and recovering to XNNPACK_ONLY",
-            elapsedMs,
-            GPU_RUNTIME_HANG_THRESHOLD_MS
-        )
-        GpuRuntimeHangWatcher.watchdogIoExecutor.execute {
-            acceleratorHandler.persistHangDowngrade()
-            recoverToFreshXnnpackWorkerAfterHang()
-        }
-    }
-
-    private fun recoverToFreshXnnpackWorkerAfterHang() {
-        if (isStopped.get()) return
-        try {
-            val recoveryDetector = HalalifyGenderDetector(
-                context = appContext,
-                backendMode = AiBackendMode.XNNPACK_ONLY,
-                allowXnnpackFallback = false
-            )
-            if (!recoveryDetector.isInitialized || isStopped.get()) {
-                recoveryDetector.close()
-                if (!isStopped.get()) {
-                    onMetricsUpdated(metricsTracker.snapshot())
-                }
-                return
-            }
-
-            val recoveryThread = HandlerThread("AiInferenceWorker-Recovery", android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE)
-            recoveryThread.start()
-            val recoveryHandler = Handler(recoveryThread.looper)
-
-            var recovered = false
-            synchronized(sceneCommitLock) {
-                if (!isStopped.get()) {
-                    // Abandon wedged GPU worker/detector without blocking on close(); swap to fresh XNNPACK worker.
-                    inferenceThread = recoveryThread
-                    inferenceHandler = recoveryHandler
-                    halalifyDetector = recoveryDetector
-                    isDetectorWedgedOnGpu.set(false)
-                    isHalalifyInferring.set(false)
-                    a11yCaptureHandler.reset()
-                    metricsTracker.setDelegateName(recoveryDetector.activeDelegateName)
-                    if (isRunning) {
-                        recoveryHandler.postDelayed(heartbeatRunnable, HEARTBEAT_INTERVAL_MS)
-                    }
-                    recovered = true
-                }
-            }
-            if (recovered) {
-                onMetricsUpdated(metricsTracker.snapshot())
-                Timber.tag(TAG).i("Recovered live Vision AI to fresh XNNPACK worker after GPU runtime hang")
-            } else {
-                recoveryDetector.close()
-                recoveryThread.quitSafely()
-            }
-        } catch (t: Throwable) {
-            Timber.tag(TAG).e(t, "Failed recovering fresh XNNPACK worker after GPU runtime hang")
-            if (!isStopped.get()) {
-                onMetricsUpdated(metricsTracker.snapshot())
-            }
-        }
     }
 
     companion object {
@@ -763,6 +808,7 @@ class AiInferenceCoordinator(
             Thread(runnable, "AiCoordinatorCleanup").apply { isDaemon = true }
         }
         const val ANCHOR_INTERVAL_MS = 200L
+        const val IDLE_PROJECTION_ANCHOR_INTERVAL_MS = 250L
         const val BASE_ADAPTIVE_INTERVAL_MS = 380L
         const val CONSTRAINED_ADAPTIVE_INTERVAL_MS = 550L
         const val MID_IDLE_BACKOFF_INTERVAL_MS = 650L
@@ -770,14 +816,12 @@ class AiInferenceCoordinator(
         const val MAX_CONSTRAINED_ADAPTIVE_INTERVAL_MS = 1100L
         const val POST_SCROLL_SETTLE_DELAY_MS = 150L
         const val HEARTBEAT_INTERVAL_MS = 900L
-        const val STANDALONE_OVERLAY_PERSISTENCE_MS = 1800L
+        const val STANDALONE_OVERLAY_PERSISTENCE_MS = 650L
         const val GPU_RUNTIME_WATCHDOG_POLL_MS = 2_000L
         const val GPU_RUNTIME_HANG_THRESHOLD_MS = 6_000L
+        private const val HUGE_SCROLL_JUMP_RATIO = 0.65f
 
-        internal fun computeEffectiveCaptureDelayMs(
-            baseAdaptiveIntervalMs: Long,
-            consecutiveStaticSkips: Int
-        ): Long {
+        internal fun computeEffectiveCaptureDelayMs(baseAdaptiveIntervalMs: Long, consecutiveStaticSkips: Int): Long {
             val idleDelay = when {
                 consecutiveStaticSkips >= 6 -> MAX_IDLE_BACKOFF_INTERVAL_MS
                 consecutiveStaticSkips >= 3 -> MID_IDLE_BACKOFF_INTERVAL_MS
@@ -786,47 +830,29 @@ class AiInferenceCoordinator(
             return maxOf(baseAdaptiveIntervalMs, idleDelay)
         }
 
-        internal fun computeNextAdaptiveIntervalMs(
-            currentIntervalMs: Long,
-            succeeded: Boolean,
-            errorCode: Int
-        ): Long {
-            return when {
-                succeeded -> {
-                    if (currentIntervalMs > BASE_ADAPTIVE_INTERVAL_MS) {
-                        maxOf(BASE_ADAPTIVE_INTERVAL_MS, currentIntervalMs - 100L)
-                    } else {
-                        BASE_ADAPTIVE_INTERVAL_MS
-                    }
-                }
-                errorCode == 3 -> {
-                    when {
-                        currentIntervalMs < CONSTRAINED_ADAPTIVE_INTERVAL_MS -> CONSTRAINED_ADAPTIVE_INTERVAL_MS
-                        currentIntervalMs < 800L -> 800L
-                        else -> MAX_CONSTRAINED_ADAPTIVE_INTERVAL_MS
-                    }
-                }
-                else -> currentIntervalMs
+        internal fun computeNextAdaptiveIntervalMs(currentIntervalMs: Long, succeeded: Boolean, errorCode: Int): Long = when {
+            succeeded -> if (currentIntervalMs > BASE_ADAPTIVE_INTERVAL_MS) {
+                maxOf(BASE_ADAPTIVE_INTERVAL_MS, currentIntervalMs - 100L)
+            } else {
+                BASE_ADAPTIVE_INTERVAL_MS
             }
+            errorCode == 3 -> when {
+                currentIntervalMs < CONSTRAINED_ADAPTIVE_INTERVAL_MS -> CONSTRAINED_ADAPTIVE_INTERVAL_MS
+                currentIntervalMs < 800L -> 800L
+                else -> MAX_CONSTRAINED_ADAPTIVE_INTERVAL_MS
+            }
+            else -> currentIntervalMs
         }
 
         @Volatile
         var activeInstance: AiInferenceCoordinator? = null
             private set
 
-        internal fun shouldDismissOverlayOnScroll(isKltEnabled: Boolean, hasActiveRegions: Boolean): Boolean {
-            return !isKltEnabled && hasActiveRegions
-        }
+        internal fun shouldDismissOverlayOnScroll(isKltEnabled: Boolean, hasActiveRegions: Boolean): Boolean =
+            !isKltEnabled && hasActiveRegions
 
-        internal fun shouldUseCleanA11yCapture(
-            sdkInt: Int,
-            isA11yConnected: Boolean,
-            isCleanWindowCaptureSupported: Boolean
-        ): Boolean {
-            return sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                isA11yConnected &&
-                isCleanWindowCaptureSupported
-        }
+        internal fun shouldUseCleanA11yCapture(sdkInt: Int, isA11yConnected: Boolean, isCleanWindowCaptureSupported: Boolean): Boolean =
+            sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && isA11yConnected && isCleanWindowCaptureSupported
 
         internal fun shouldExecuteIdleHotSwap(
             isRunning: Boolean,
@@ -834,20 +860,13 @@ class AiInferenceCoordinator(
             hasPendingDecision: Boolean,
             currentDelegateName: String
         ): Boolean = AiAcceleratorLifecycleHandler.shouldExecuteIdleHotSwap(
-            isRunning = isRunning,
-            isTargetForeground = isTargetForeground,
-            hasPendingDecision = hasPendingDecision,
-            currentDelegateName = currentDelegateName
+            isRunning, isTargetForeground, hasPendingDecision, currentDelegateName
         )
 
         internal fun isGpuRuntimeHangDetected(
             startedAtMs: Long,
             nowMs: Long,
             thresholdMs: Long = GPU_RUNTIME_HANG_THRESHOLD_MS
-        ): Boolean = GpuRuntimeHangWatcher.isGpuRuntimeHangDetected(
-            startedAtMs = startedAtMs,
-            nowMs = nowMs,
-            thresholdMs = thresholdMs
-        )
+        ): Boolean = GpuRuntimeHangWatcher.isGpuRuntimeHangDetected(startedAtMs, nowMs, thresholdMs)
     }
 }

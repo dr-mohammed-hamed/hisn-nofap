@@ -33,7 +33,6 @@ internal class VisualRoiPreFilter(
         consecutiveSkippedFrames = 0
         rgb333Histogram.fill(0)
         lumaHistogram.fill(0)
-        pixelBuffer = IntArray(0)
     }
 
     @Synchronized
@@ -160,7 +159,8 @@ internal class VisualRoiPreFilter(
         }
 
         val effectiveMaxCrops = maxCrops.coerceAtLeast(1)
-        val finalCrops = if (splitCrops.size > effectiveMaxCrops) {
+        val overflowFallback = splitCrops.size > effectiveMaxCrops
+        val finalCrops = if (overflowFallback) {
             buildFullFrameFallbackCrops(width, height)
         } else {
             splitCrops
@@ -169,7 +169,7 @@ internal class VisualRoiPreFilter(
         return RoiFilterResult(
             crops = finalCrops,
             isTextOrBlankOnly = false,
-            usedSafetyFallback = false,
+            usedSafetyFallback = overflowFallback,
             activeCellCount = activeCellCount
         )
     }
@@ -330,10 +330,11 @@ internal class VisualRoiPreFilter(
                 }
             }
 
+            val expandedMaxRow = (maxRow + 1).coerceAtMost(rows - 1)
             val left = ((minCol.toLong() * frameWidth) / cols).toInt()
             val right = (((maxCol + 1L) * frameWidth) / cols).toInt()
             val top = ((minRow.toLong() * frameHeight) / rows).toInt()
-            val bottom = (((maxRow + 1L) * frameHeight) / rows).toInt()
+            val bottom = (((expandedMaxRow + 1L) * frameHeight) / rows).toInt()
             components.add(RoiCropRect(left, top, right, bottom))
         }
         return components

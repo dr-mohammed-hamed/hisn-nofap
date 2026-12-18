@@ -2,10 +2,17 @@ package com.drmohammed.antiporn.accessibility.core
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Context
 import android.view.accessibility.AccessibilityEvent
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages
+import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
+import com.drmohammed.antiporn.banking.BankingAppRegistry
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import timber.log.Timber
 import java.lang.ref.WeakReference
 
@@ -18,6 +25,7 @@ import java.lang.ref.WeakReference
 object AccessibilityCapabilitiesManager {
 
     private const val TAG = "AntiPorn_A11yCaps"
+    private const val OWN_PACKAGE_FALLBACK = "com.drmohammed.antiporn"
     private val capabilityLock = Any()
 
     const val BASE_EVENT_TYPES = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
@@ -35,6 +43,10 @@ object AccessibilityCapabilitiesManager {
     @VisibleForTesting
     var visionAiActiveProviderForTesting: (() -> Boolean)? = null
 
+    @Volatile
+    @VisibleForTesting
+    internal var policyProviderForTesting: (() -> DevicePolicyBundle?)? = null
+
     fun <T> withCapabilityLock(block: () -> T): T = synchronized(capabilityLock) { block() }
 
     private fun defaultVisionAiActive(): Boolean {
@@ -48,6 +60,79 @@ object AccessibilityCapabilitiesManager {
         }
     }
 
+    private fun resolvePolicySafely(service: AccessibilityService?): DevicePolicyBundle? {
+        policyProviderForTesting?.let { return it.invoke() }
+        val appContext = try {
+            service?.applicationContext ?: service
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed resolving applicationContext for policy lookup")
+            null
+        } ?: return null
+        return try {
+            PolicyRepository.getInstance(appContext).getCurrentPolicy()
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading PolicyRepository in AccessibilityCapabilitiesManager")
+            null
+        }
+    }
+
+    private fun resolveContextSafely(service: AccessibilityService?): Context? {
+        return try {
+            service?.applicationContext ?: service
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed resolving context from service")
+            null
+        }
+    }
+
+    private fun resolveOwnPackage(context: Context?): String {
+        return try {
+            context?.packageName?.takeIf { it.isNotBlank() } ?: OWN_PACKAGE_FALLBACK
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed resolving own package name; using fallback")
+            OWN_PACKAGE_FALLBACK
+        }
+    }
+
+    private fun isVisionAiTarget(
+        pkg: String?,
+        context: Context?,
+        policy: DevicePolicyBundle?
+    ): Boolean {
+        if (pkg == null) return true // Unknown/transitioning state needs initial interactive window inspection.
+        if (pkg.isBlank()) return false
+        if (BankingAppRegistry.isAllowed(pkg)) return false
+        if (pkg == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE) return false
+        val ownPkg = resolveOwnPackage(context)
+        if (pkg == ownPkg) return false
+        if (policy != null) {
+            return AiExemptionRegistry.isVisionAiTargetForPolicy(pkg, ownPkg, policy, context)
+        }
+        if (AiExemptionRegistry.isExempt(pkg)) return false
+        if (AiExemptionRegistry.isTarget(pkg)) return true
+        return context != null && InstalledBrowsersCache.isInstalledBrowser(context, pkg)
+    }
+
+    private fun shouldAttachVisionAiCapabilities(
+        foregroundPackage: String?,
+        visiblePackages: Set<String>,
+        context: Context?,
+        policy: DevicePolicyBundle?
+    ): Boolean {
+        if (foregroundPackage != null && BankingAppRegistry.isAllowed(foregroundPackage)) {
+            return false
+        }
+        if (isVisionAiTarget(foregroundPackage, context, policy)) {
+            return true
+        }
+        if (visiblePackages.isNotEmpty()) {
+            return visiblePackages.any { visiblePkg ->
+                visiblePkg != foregroundPackage && isVisionAiTarget(visiblePkg, context, policy)
+            }
+        }
+        return false
+    }
+
     /**
      * Returns `(eventTypes, flags)` combining least-privilege base capabilities, active Vision AI
      * needs and module requirements for [foregroundPackage].
@@ -56,9 +141,27 @@ object AccessibilityCapabilitiesManager {
         foregroundPackage: String?,
         isVisionAiActive: () -> Boolean = { defaultVisionAiActive() }
     ): Pair<Int, Int> {
+        return computeDesiredCapabilities(
+            foregroundPackage = foregroundPackage,
+            visiblePackages = emptySet(),
+            context = null,
+            policy = policyProviderForTesting?.invoke(),
+            isVisionAiActive = isVisionAiActive
+        )
+    }
+
+    internal fun computeDesiredCapabilities(
+        foregroundPackage: String?,
+        visiblePackages: Set<String>,
+        context: Context? = null,
+        policy: DevicePolicyBundle? = policyProviderForTesting?.invoke(),
+        isVisionAiActive: () -> Boolean = { defaultVisionAiActive() }
+    ): Pair<Int, Int> {
         var desiredEvents = BASE_EVENT_TYPES or AccessibilityModuleRegistry.computeRequiredEventTypes(foregroundPackage)
         var desiredFlags = BASE_FLAGS or AccessibilityModuleRegistry.computeRequiredFlags(foregroundPackage)
-        if (isVisionAiActive.invoke()) {
+        if (isVisionAiActive.invoke() &&
+            shouldAttachVisionAiCapabilities(foregroundPackage, visiblePackages, context, policy)
+        ) {
             desiredEvents = desiredEvents or AccessibilityEvent.TYPE_VIEW_SCROLLED
             desiredFlags = desiredFlags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
@@ -101,7 +204,8 @@ object AccessibilityCapabilitiesManager {
             } else {
                 try {
                     ((service.serviceInfo?.flags ?: 0) and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) != 0
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Failed reading serviceInfo flags")
                     false
                 }
             }
@@ -115,9 +219,22 @@ object AccessibilityCapabilitiesManager {
      * @return true if `serviceInfo` was updated, false if already up to date or an error occurred.
      */
     fun syncServiceInfo(service: AccessibilityService, foregroundPackageProvider: () -> String?): Boolean {
+        return syncServiceInfo(
+            service = service,
+            foregroundPackageProvider = foregroundPackageProvider,
+            visiblePackagesProvider = { emptySet() }
+        )
+    }
+
+    fun syncServiceInfo(
+        service: AccessibilityService,
+        foregroundPackageProvider: () -> String?,
+        visiblePackagesProvider: () -> Set<String>
+    ): Boolean {
         return syncServiceInfoInternal(
             service = service,
             foregroundPackageProvider = foregroundPackageProvider,
+            visiblePackagesProvider = visiblePackagesProvider,
             serviceInfoGetter = { service.serviceInfo },
             serviceInfoSetter = { info -> service.serviceInfo = info },
             serviceInfoFactory = { AccessibilityServiceInfo() }
@@ -129,11 +246,13 @@ object AccessibilityCapabilitiesManager {
         foregroundPackageProvider: () -> String?,
         serviceInfoGetter: () -> AccessibilityServiceInfo?,
         serviceInfoSetter: (AccessibilityServiceInfo) -> Unit,
-        serviceInfoFactory: () -> AccessibilityServiceInfo = { AccessibilityServiceInfo() }
+        serviceInfoFactory: () -> AccessibilityServiceInfo = { AccessibilityServiceInfo() },
+        visiblePackagesProvider: () -> Set<String> = { emptySet() }
     ): Boolean {
         return syncServiceInfoInternal(
             service = service,
             foregroundPackageProvider = foregroundPackageProvider,
+            visiblePackagesProvider = visiblePackagesProvider,
             serviceInfoGetter = serviceInfoGetter,
             serviceInfoSetter = serviceInfoSetter,
             serviceInfoFactory = serviceInfoFactory
@@ -163,6 +282,7 @@ object AccessibilityCapabilitiesManager {
         return syncServiceInfoInternal(
             service = null,
             foregroundPackageProvider = foregroundPackageProvider,
+            visiblePackagesProvider = { emptySet() },
             serviceInfoGetter = serviceInfoGetter,
             serviceInfoSetter = serviceInfoSetter,
             serviceInfoFactory = serviceInfoFactory
@@ -172,6 +292,7 @@ object AccessibilityCapabilitiesManager {
     private fun syncServiceInfoInternal(
         service: AccessibilityService?,
         foregroundPackageProvider: () -> String?,
+        visiblePackagesProvider: () -> Set<String>,
         serviceInfoGetter: () -> AccessibilityServiceInfo?,
         serviceInfoSetter: (AccessibilityServiceInfo) -> Unit,
         serviceInfoFactory: () -> AccessibilityServiceInfo
@@ -180,7 +301,15 @@ object AccessibilityCapabilitiesManager {
             var resolvedPackage: String? = null
             try {
                 resolvedPackage = foregroundPackageProvider()
-                val (desiredEvents, desiredFlags) = computeDesiredCapabilities(resolvedPackage)
+                val visiblePackages = visiblePackagesProvider()
+                val context = resolveContextSafely(service)
+                val policy = resolvePolicySafely(service)
+                val (desiredEvents, desiredFlags) = computeDesiredCapabilities(
+                    foregroundPackage = resolvedPackage,
+                    visiblePackages = visiblePackages,
+                    context = context,
+                    policy = policy
+                )
                 if (service != null &&
                     cachedServiceRef?.get() === service &&
                     cachedEventTypes == desiredEvents &&

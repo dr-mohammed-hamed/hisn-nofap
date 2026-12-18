@@ -76,6 +76,19 @@ class AiAcceleratorPolicyStore internal constructor(
     private val instanceLock = Any()
     private var instanceGpuLoadCount: Int = 0
 
+    @Volatile
+    private var cachedDeviceModelKeyInputs: DeviceModelKeyInputs? = null
+
+    @Volatile
+    private var cachedDeviceModelKeyValue: String? = null
+
+    private data class DeviceModelKeyInputs(
+        val fingerprint: String,
+        val modelAssetPath: String,
+        val modelLength: Long,
+        val schemaVersion: Int
+    )
+
     private fun lockForCall(): Any = if (injectedEnv != null) instanceLock else processLock
 
     private fun currentInProcessGpuLoadCountLocked(): Int =
@@ -97,10 +110,10 @@ class AiAcceleratorPolicyStore internal constructor(
 
     @WorkerThread
     fun computeDeviceModelKey(context: Context): String =
-        computeDeviceModelKeyInternal(resolveEnv(context))
+        synchronized(lockForCall()) { computeDeviceModelKeyInternal(resolveEnv(context)) }
 
     internal fun computeDeviceModelKey(): String =
-        computeDeviceModelKeyInternal(requireInjectedEnv())
+        synchronized(lockForCall()) { computeDeviceModelKeyInternal(requireInjectedEnv()) }
 
     @WorkerThread
     fun readDecision(context: Context): AiAcceleratorDecision =
@@ -109,14 +122,34 @@ class AiAcceleratorPolicyStore internal constructor(
     internal fun readDecision(): AiAcceleratorDecision =
         synchronized(lockForCall()) { readDecisionInternal(requireInjectedEnv()) }
 
+    @JvmOverloads
     @WorkerThread
-    fun saveDecision(context: Context, decision: AiAcceleratorDecision) {
-        synchronized(lockForCall()) { saveDecisionInternal(resolveEnv(context), decision) }
+    fun saveDecision(
+        context: Context,
+        decision: AiAcceleratorDecision,
+        clearLatch: Boolean = false
+    ) {
+        synchronized(lockForCall()) { saveDecisionInternal(resolveEnv(context), decision, clearLatch) }
     }
 
-    internal fun saveDecision(decision: AiAcceleratorDecision) {
-        synchronized(lockForCall()) { saveDecisionInternal(requireInjectedEnv(), decision) }
+    @JvmOverloads
+    internal fun saveDecision(
+        decision: AiAcceleratorDecision,
+        clearLatch: Boolean = false
+    ) {
+        synchronized(lockForCall()) { saveDecisionInternal(requireInjectedEnv(), decision, clearLatch) }
     }
+
+    /**
+     * Purges GPU shader caches, clears any crash latch, and resets persisted policy to
+     * [AiProbeStatus.UNKNOWN] so the user or system can cleanly re-run the GPU probe.
+     */
+    @WorkerThread
+    fun resetForReprobe(context: Context): AiAcceleratorDecision =
+        synchronized(lockForCall()) { resetForReprobeInternal(resolveEnv(context)) }
+
+    internal fun resetForReprobe(): AiAcceleratorDecision =
+        synchronized(lockForCall()) { resetForReprobeInternal(requireInjectedEnv()) }
 
     /**
      * Marks the policy state as [AiProbeStatus.PROBING] unless a terminal decision
@@ -198,13 +231,39 @@ class AiAcceleratorPolicyStore internal constructor(
         synchronized(lockForCall()) { purgeAllGpuCachesInternal(requireInjectedEnv()) }
     }
 
-    private fun computeDeviceModelKeyInternal(env: PolicyStoreEnvironment): String =
-        buildDeviceModelKey(
-            fingerprint = env.buildFingerprint(),
+    private fun computeDeviceModelKeyInternal(env: PolicyStoreEnvironment): String {
+        val fingerprint = env.buildFingerprint()
+        val modelLength = if (injectedEnv == null) {
+            cachedAndroidAssetLengths[modelAssetPath]?.takeIf { it >= 0L }
+                ?: env.modelAssetLength(modelAssetPath).also { len ->
+                    if (len >= 0L) {
+                        cachedAndroidAssetLengths[modelAssetPath] = len
+                    }
+                }
+        } else {
+            env.modelAssetLength(modelAssetPath)
+        }
+        val inputs = DeviceModelKeyInputs(
+            fingerprint = fingerprint,
             modelAssetPath = modelAssetPath,
-            modelLength = env.modelAssetLength(modelAssetPath),
+            modelLength = modelLength,
             schemaVersion = SCHEMA_VERSION
         )
+        val existingInputs = cachedDeviceModelKeyInputs
+        val existingKey = cachedDeviceModelKeyValue
+        if (existingKey != null && existingInputs == inputs) {
+            return existingKey
+        }
+        return buildDeviceModelKey(
+            fingerprint = fingerprint,
+            modelAssetPath = modelAssetPath,
+            modelLength = modelLength,
+            schemaVersion = SCHEMA_VERSION
+        ).also { computed ->
+            cachedDeviceModelKeyInputs = inputs
+            cachedDeviceModelKeyValue = computed
+        }
+    }
 
     private fun readDecisionInternal(env: PolicyStoreEnvironment): AiAcceleratorDecision {
         val prefs = env.prefs()
@@ -277,6 +336,9 @@ class AiAcceleratorPolicyStore internal constructor(
         decision: AiAcceleratorDecision,
         clearLatch: Boolean = false
     ) {
+        if (clearLatch) {
+            updateInProcessGpuLoadCountLocked(0)
+        }
         commitChecked(env.prefs(), "saveDecision(${decision.status})") { editor ->
             editor.putString(KEY_STATUS, decision.status.name)
                 .putString(KEY_REASON, decision.reason.name)
@@ -290,6 +352,16 @@ class AiAcceleratorPolicyStore internal constructor(
                     .remove(KEY_RUNTIME_GPU_LOAD_PID)
             }
         }
+    }
+
+    private fun resetForReprobeInternal(env: PolicyStoreEnvironment): AiAcceleratorDecision {
+        purgeAllGpuCachesInternal(env)
+        clearStoredDecisionAndLatch(env.prefs())
+        return AiAcceleratorDecision(
+            status = AiProbeStatus.UNKNOWN,
+            reason = AiProbeReason.NONE,
+            deviceModelKey = computeDeviceModelKeyInternal(env)
+        )
     }
 
     private fun markProbingInternal(env: PolicyStoreEnvironment): Boolean {
@@ -412,41 +484,60 @@ class AiAcceleratorPolicyStore internal constructor(
         val prodDir = getProductionCacheDirInternal(env, deviceModelKey)
         val parentDir = prodDir.parentFile ?: return false
         val tempDir = File(parentDir, "$deviceModelKey.tmp")
+        val backupDir = File(parentDir, "$deviceModelKey.bak")
         return try {
             parentDir.mkdirs()
             if (tempDir.exists()) {
                 tempDir.deleteRecursively()
             }
-            if (prodDir.exists()) {
-                prodDir.deleteRecursively()
+            if (backupDir.exists()) {
+                backupDir.deleteRecursively()
             }
 
-            if (stagingDir.renameTo(prodDir)) {
-                true
-            } else {
-                val copied = stagingDir.copyRecursively(tempDir, overwrite = true)
-                if (!copied || !tempDir.exists()) {
-                    tempDir.deleteRecursively()
+            if (!prodDir.exists() && stagingDir.renameTo(prodDir)) {
+                return true
+            }
+
+            // Copy staging into tempDir BEFORE touching existing prodDir so failure never loses prodDir.
+            val copied = stagingDir.copyRecursively(tempDir, overwrite = true)
+            if (!copied || !tempDir.exists()) {
+                tempDir.deleteRecursively()
+                stagingDir.deleteRecursively()
+                logStoreWarning("Failed atomic copy fallback for GPU staging cache ($deviceModelKey)")
+                return false
+            }
+
+            var movedProdToBackup = false
+            if (prodDir.exists()) {
+                movedProdToBackup = prodDir.renameTo(backupDir)
+                if (!movedProdToBackup) {
                     prodDir.deleteRecursively()
-                    stagingDir.deleteRecursively()
-                    logStoreWarning("Failed atomic copy fallback for GPU staging cache ($deviceModelKey)")
-                    false
-                } else {
-                    val renamed = tempDir.renameTo(prodDir)
-                    stagingDir.deleteRecursively()
-                    if (!renamed) {
-                        tempDir.deleteRecursively()
-                        prodDir.deleteRecursively()
-                        logStoreWarning("Failed renaming temp GPU cache to production ($deviceModelKey)")
-                        false
-                    } else {
-                        true
-                    }
                 }
+            }
+
+            val renamed = tempDir.renameTo(prodDir)
+            stagingDir.deleteRecursively()
+            if (!renamed) {
+                tempDir.deleteRecursively()
+                if (movedProdToBackup && backupDir.exists() && !prodDir.exists()) {
+                    backupDir.renameTo(prodDir)
+                }
+                logStoreWarning("Failed renaming temp GPU cache to production ($deviceModelKey)")
+                false
+            } else {
+                if (backupDir.exists()) {
+                    backupDir.deleteRecursively()
+                }
+                true
             }
         } catch (t: Throwable) {
             tempDir.deleteRecursively()
-            prodDir.deleteRecursively()
+            stagingDir.deleteRecursively()
+            if (!prodDir.exists() && backupDir.exists()) {
+                runCatching { backupDir.renameTo(prodDir) }
+            } else {
+                backupDir.deleteRecursively()
+            }
             logStoreWarning("Failed to promote GPU staging cache: ${t.message}")
             false
         }
@@ -488,7 +579,7 @@ class AiAcceleratorPolicyStore internal constructor(
     companion object {
         private const val TAG = "AiAcceleratorPolicyStore"
         const val PREFS_NAME = "hisn_ai_accelerator_prefs"
-        const val SCHEMA_VERSION = 1
+        const val SCHEMA_VERSION = PROBE_POLICY_VERSION
         const val MAX_TRANSIENT_FAILURES = 2
 
         internal const val PROD_CACHE_ROOT = "litert_gpu_cache"
@@ -507,6 +598,7 @@ class AiAcceleratorPolicyStore internal constructor(
 
         private val processLock = Any()
         private var processGpuLoadCount: Int = 0
+        private val cachedAndroidAssetLengths = java.util.concurrent.ConcurrentHashMap<String, Long>()
         private val defaultInstance = AiAcceleratorPolicyStore()
 
         /**
@@ -535,8 +627,17 @@ class AiAcceleratorPolicyStore internal constructor(
         @WorkerThread
         fun readDecision(context: Context): AiAcceleratorDecision = defaultInstance.readDecision(context)
 
+        @JvmOverloads
         @WorkerThread
-        fun saveDecision(context: Context, decision: AiAcceleratorDecision) = defaultInstance.saveDecision(context, decision)
+        fun saveDecision(
+            context: Context,
+            decision: AiAcceleratorDecision,
+            clearLatch: Boolean = false
+        ) = defaultInstance.saveDecision(context, decision, clearLatch)
+
+        @WorkerThread
+        fun resetForReprobe(context: Context): AiAcceleratorDecision =
+            defaultInstance.resetForReprobe(context)
 
         @WorkerThread
         fun markProbing(context: Context): Boolean = defaultInstance.markProbing(context)

@@ -38,6 +38,8 @@ class ScreenAiProjectionService : Service() {
     private lateinit var streamManager: ScreenFrameStreamManager
     private lateinit var inferenceCoordinator: AiInferenceCoordinator
     private val mainHandler = Handler(Looper.getMainLooper())
+    private var isCoordinatorInitialized: Boolean = false
+    private var pendingStartAfterInit: Boolean = false
 
     companion object {
         private const val TAG = "ScreenAiProjectionSvc"
@@ -122,6 +124,8 @@ class ScreenAiProjectionService : Service() {
     }
 
     private fun initializeInferenceCoordinator() {
+        isCoordinatorInitialized = false
+        pendingStartAfterInit = false
         val coordinator = AiInferenceCoordinator(
             context = applicationContext,
             mainHandler = mainHandler,
@@ -135,7 +139,18 @@ class ScreenAiProjectionService : Service() {
         coordinator.initialize { success ->
             if (inferenceCoordinator !== coordinator) return@initialize
             initError = coordinator.initError
-            if (!success && isRunning) {
+            if (success) {
+                isCoordinatorInitialized = true
+                if (pendingStartAfterInit && isRunning && !isStopping) {
+                    pendingStartAfterInit = false
+                    val mp = mediaProjection
+                    if (mp != null) {
+                        coordinator.start()
+                        streamManager.start(mp)
+                    }
+                }
+            } else if (isRunning) {
+                pendingStartAfterInit = false
                 val errorMsg = initError.ifBlank { "AI detectors failed to initialize" }
                 Log.e(TAG, "Async detector initialization failed while service is running: $errorMsg")
                 mainHandler.post {
@@ -235,8 +250,10 @@ class ScreenAiProjectionService : Service() {
     }
 
     private fun handleStopAction() {
+        if (isStopping) return
         updateRunningState(false)
         isStopping = true
+        pendingStartAfterInit = false
 
         streamManager.stop()
         inferenceCoordinator.stop()
@@ -296,7 +313,7 @@ class ScreenAiProjectionService : Service() {
                         details = "MediaProjection stopped by system"
                     )
                     showResumeNotificationOnUnlock()
-                    stopSelf()
+                    handleStopAction()
                 }
             }
             projectionCallback = callback
@@ -304,8 +321,13 @@ class ScreenAiProjectionService : Service() {
 
             // Guarantee mutual exclusion even if standalone coordinator was mid-initialization
             HisnAccessibilityService.instance?.syncStandaloneAiState(false)
-            inferenceCoordinator.start()
-            streamManager.start(mp)
+            if (isCoordinatorInitialized) {
+                pendingStartAfterInit = false
+                inferenceCoordinator.start()
+                streamManager.start(mp)
+            } else {
+                pendingStartAfterInit = true
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize MediaProjection", e)
             updateRunningState(false)

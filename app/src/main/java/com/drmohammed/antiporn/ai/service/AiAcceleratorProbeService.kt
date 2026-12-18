@@ -22,7 +22,6 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.system.exitProcess
 
 /**
@@ -39,7 +38,8 @@ class AiAcceleratorProbeService : Service() {
     private var probeRunning: Boolean = false
     private var completedResult: AiProbeResult? = null
     private val replyTargets = mutableListOf<Messenger>()
-    private val exitScheduled = AtomicBoolean(false)
+    private val mainExitHandler = Handler(Looper.getMainLooper())
+    private var pendingExitRunnable: Runnable? = null
 
     private val incomingMessenger = Messenger(object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(msg: Message) {
@@ -51,17 +51,27 @@ class AiAcceleratorProbeService : Service() {
         }
     })
 
-    override fun onBind(intent: Intent?): IBinder = incomingMessenger.binder
+    override fun onBind(intent: Intent?): IBinder {
+        cancelPendingProcessExit()
+        return incomingMessenger.binder
+    }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        val shouldExitNow = synchronized(probeStateLock) { completedResult != null }
+        val shouldExitNow = synchronized(probeStateLock) {
+            val hasCompletedResult = completedResult != null
+            if (hasCompletedResult) {
+                completedResult = null
+            }
+            hasCompletedResult
+        }
         if (shouldExitNow) {
-            scheduleCleanProcessExit(delayMs = 0L)
+            scheduleCleanProcessExit(delayMs = UNBIND_EXIT_DELAY_MS, replaceExisting = true)
         }
         return false
     }
 
     private fun handleStartProbe(replyTo: Messenger?, extras: Bundle?) {
+        cancelPendingProcessExit()
         // Immediately report remote PID before touching LiteRT or starting native driver loading.
         sendPidHandshake(replyTo)
 
@@ -143,7 +153,7 @@ class AiAcceleratorProbeService : Service() {
             stopSelf()
             // Primary exit happens cleanly inside onUnbind() once the main process unbinds;
             // this fallback timer prevents an orphaned `:ai_probe` process if the client dies first.
-            scheduleCleanProcessExit(delayMs = FALLBACK_EXIT_DELAY_MS)
+            scheduleCleanProcessExit(delayMs = FALLBACK_EXIT_DELAY_MS, replaceExisting = false)
         }, "AiProbe-Worker").apply {
             isDaemon = true
             start()
@@ -170,6 +180,7 @@ class AiAcceleratorProbeService : Service() {
             ): ProbeBackendRunOutcome {
                 val detector = HalalifyGenderDetector()
                 return try {
+                    val initStartNs = System.nanoTime()
                     val initialized = detector.initialize(
                         context = safeContext,
                         backendMode = backendMode,
@@ -177,6 +188,7 @@ class AiAcceleratorProbeService : Service() {
                         modelToken = modelToken,
                         allowXnnpackFallback = false
                     )
+                    val initDurationMs = ((System.nanoTime() - initStartNs) / 1_000_000L).coerceAtLeast(0L)
                     if (!initialized) {
                         return ProbeBackendRunOutcome.Failure("$backendMode delegate initialization failed")
                     }
@@ -192,7 +204,10 @@ class AiAcceleratorProbeService : Service() {
                         }
                         samples[i] = elapsedUs
                     }
-                    ProbeBackendRunOutcome.Success(AiProbeExecutionEngine.computeMedian(samples))
+                    ProbeBackendRunOutcome.Success(
+                        medianMicros = AiProbeExecutionEngine.computeMedian(samples),
+                        initDurationMs = initDurationMs
+                    )
                 } catch (t: Throwable) {
                     safeLogW("Probe backend $backendMode threw ${t::class.java.simpleName}: ${t.message}")
                     ProbeBackendRunOutcome.Failure("${t::class.java.simpleName}: ${t.message}")
@@ -252,27 +267,54 @@ class AiAcceleratorProbeService : Service() {
         }
     }
 
-    private fun scheduleCleanProcessExit(delayMs: Long) {
-        if (delayMs == 0L) {
+    private fun cancelPendingProcessExit() {
+        val toCancel = synchronized(probeStateLock) {
+            pendingExitRunnable?.also { pendingExitRunnable = null }
+        }
+        if (toCancel != null) {
+            mainExitHandler.removeCallbacks(toCancel)
+        }
+    }
+
+    private fun scheduleCleanProcessExit(delayMs: Long, replaceExisting: Boolean) {
+        if (delayMs <= 0L) {
+            cancelPendingProcessExit()
+            val shouldExitNow = synchronized(probeStateLock) { !probeRunning }
+            if (!shouldExitNow) return
             Thread({ exitProcess(0) }, "AiProbe-ExitNow").apply {
                 isDaemon = true
                 start()
             }
             return
         }
-        if (!exitScheduled.compareAndSet(false, true)) return
-        Thread({
-            try {
-                Thread.sleep(delayMs)
-            } catch (e: InterruptedException) {
-                safeLogW("Clean exit sleep interrupted: ${e.message}")
-                Thread.currentThread().interrupt()
+        val previousToCancel: Runnable?
+        val exitRunnable = object : Runnable {
+            override fun run() {
+                val shouldExit = synchronized(probeStateLock) {
+                    if (pendingExitRunnable !== this || probeRunning) {
+                        false
+                    } else {
+                        pendingExitRunnable = null
+                        true
+                    }
+                }
+                if (shouldExit) {
+                    exitProcess(0)
+                }
             }
-            exitProcess(0)
-        }, "AiProbe-ExitFallback").apply {
-            isDaemon = true
-            start()
         }
+        synchronized(probeStateLock) {
+            val existing = pendingExitRunnable
+            if (existing != null && !replaceExisting) {
+                return
+            }
+            previousToCancel = existing
+            pendingExitRunnable = exitRunnable
+        }
+        if (previousToCancel != null) {
+            mainExitHandler.removeCallbacks(previousToCancel)
+        }
+        mainExitHandler.postDelayed(exitRunnable, delayMs)
     }
 
     companion object {
@@ -292,9 +334,10 @@ class AiAcceleratorProbeService : Service() {
         const val EXTRA_MAX_OUTPUT_DIFF = "maxOutputDiff"
         const val EXTRA_DETAILS = "details"
 
-        const val INTERNAL_HALT_TIMEOUT_MS = 18_000L
+        const val INTERNAL_HALT_TIMEOUT_MS = 40_000L
+        private const val UNBIND_EXIT_DELAY_MS = 250L
         private const val FALLBACK_EXIT_DELAY_MS = 2_500L
-        private const val TIMED_RUN_COUNT = 3
+        private const val TIMED_RUN_COUNT = 2
 
         internal fun computeMedianMs(samples: LongArray): Long = AiProbeExecutionEngine.computeMedian(samples)
 

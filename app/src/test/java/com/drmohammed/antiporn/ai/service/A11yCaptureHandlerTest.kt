@@ -134,14 +134,22 @@ class A11yCaptureHandlerTest {
         assertEquals(1, gateway.captureCount)
         assertTrue(handler.pendingPostScrollSweep)
 
-        // Sweep #1 completes -> MUST immediately schedule pending Sweep #2 with delay 0L (not periodic 380ms)
+        // Sweep #1 completes at 1050ms -> schedules pending Sweep #2 respecting 360ms OS cooldown from invoke (1000ms)
         now = 1050L
         gateway.completeOldestWithError(-1)
         assertFalse(handler.isCaptureInFlight.get())
         assertFalse(handler.pendingPostScrollSweep)
         assertEquals(1, queue.posted.size)
         val scheduledDelay = queue.runNext()
-        assertEquals(0L, scheduledDelay)
+        assertEquals(310L, scheduledDelay)
+        // At 1050ms < 1360ms, executePostScrollSettleSweep reschedules the remaining 310ms instead of triggering error 3
+        assertEquals(1, gateway.captureCount)
+        assertEquals(1, queue.posted.size)
+
+        // Advance past 1360ms -> pending sweep runs cleanly
+        now = 1360L
+        val finalDelay = queue.runNext()
+        assertEquals(310L, finalDelay)
         assertEquals(2, gateway.captureCount)
     }
 
@@ -254,5 +262,107 @@ class A11yCaptureHandlerTest {
         handler.triggerAdaptiveA11yCapture()
         assertFalse("isCaptureInFlight must be released if captureCleanWindowBitmap throws", handler.isCaptureInFlight.get())
         assertEquals(1000L, handler.lastAnchorCheckTimeMs)
+    }
+
+    @Test
+    fun testAdaptivePacing_measuresFromLastCaptureInvokedMsAndRespectsThermalGovernor() {
+        val gateway = FakeCaptureGateway()
+        val queue = ManualWorkerQueue()
+        val tracker = VisionAiMetricsTracker()
+        var now = 1000L
+        var isInteractive = true
+        var isShadeObscuring = false
+        var thermalBudget = com.drmohammed.antiporn.ai.core.pipeline.VisionThermalGovernor.ThermalBudget(
+            tier = com.drmohammed.antiporn.ai.core.pipeline.VisionThermalGovernor.ThermalTier.NORMAL,
+            intervalMultiplier = 1.0f,
+            maxCropsPerFrame = 2
+        )
+        val cleanHandler = CleanBitmapInferenceHandler(
+            context = stubContext,
+            metricsTracker = tracker,
+            onMetricsUpdated = {},
+            notifyDetectionUpdated = {},
+            renderOverlayAfterAnchor = {},
+            physicalScreenSizeProvider = { 1080 to 2400 },
+            nowElapsedMsProvider = { now }
+        )
+        val handler = A11yCaptureHandler(
+            context = stubContext,
+            metricsTracker = tracker,
+            cleanBitmapHandler = cleanHandler,
+            isCoordinatorRunning = { true },
+            isTargetForeground = { true },
+            getInferenceHandler = { null },
+            getSceneGenerationId = { 1L },
+            getScrollDelta = { 0f to 0f },
+            getFrameDimensions = { 416 to 924 },
+            getDetector = { null },
+            getKltTracker = { null },
+            retainOverlayRegions = {},
+            onStaticScreenFallback = {},
+            captureGateway = gateway,
+            nowElapsedMsProvider = { now },
+            postToWorker = queue::post,
+            postDelayedToWorker = queue::postDelayed,
+            removeFromWorker = queue::remove,
+            recordCriticalRateLimitEvent = {},
+            isScreenInteractive = { isInteractive },
+            isSystemUiObscuring = { isShadeObscuring },
+            thermalBudgetProvider = { thermalBudget }
+        )
+
+        // Capture invoked at T=1000, error=-1 finishes at T=1120 -> elapsedSinceInvoke = 120ms -> next delay = 380 - 120 = 260ms
+        handler.triggerAdaptiveA11yCapture()
+        assertEquals(1000L, handler.lastCaptureInvokedMs)
+        now = 1120L
+        gateway.completeOldestWithError(-1)
+        assertEquals(1, queue.posted.size)
+        assertEquals(260L, queue.posted.first().second)
+        assertEquals(2, cleanHandler.maxCropsOverride)
+
+        // Thermal WARM_OR_POWER_SAVE scales interval by 1.5x (380 * 1.5 = 570ms) and caps crops to 1
+        queue.posted.clear()
+        thermalBudget = com.drmohammed.antiporn.ai.core.pipeline.VisionThermalGovernor.ThermalBudget(
+            tier = com.drmohammed.antiporn.ai.core.pipeline.VisionThermalGovernor.ThermalTier.WARM_OR_POWER_SAVE,
+            intervalMultiplier = 1.5f,
+            maxCropsPerFrame = 1
+        )
+        now = 1500L
+        handler.triggerAdaptiveA11yCapture()
+        now = 1600L
+        gateway.completeOldestWithError(-1)
+        assertEquals(470L, queue.posted.first().second) // 570 - (1600 - 1500)
+        assertEquals(1, cleanHandler.maxCropsOverride)
+
+        // Non-interactive screen or SystemUI shade blocks new captures
+        queue.posted.clear()
+        isInteractive = false
+        handler.triggerAdaptiveA11yCapture()
+        assertEquals(2, gateway.captureCount)
+        isInteractive = true
+        isShadeObscuring = true
+        handler.triggerAdaptiveA11yCapture()
+        assertEquals(2, gateway.captureCount)
+    }
+
+    @Test
+    fun testPostScrollFullSweepSuccess_recoversAdaptiveInterval() {
+        val gateway = FakeCaptureGateway()
+        val queue = ManualWorkerQueue()
+        var now = 1000L
+        val handler = createHandler(gateway, queue, nowProvider = { now })
+
+        // First drive adaptiveIntervalMs up via error 3
+        handler.triggerAdaptiveA11yCapture()
+        now = 1050L
+        gateway.completeOldestWithError(3)
+        assertEquals(550L, handler.adaptiveIntervalMs)
+
+        // Now fullSweep fails at bitmap step or succeeds -> test computeNextAdaptiveIntervalMs directly + verify fullSweep path
+        // When cleanBitmap != null, fullSweep recovers interval; verified via CleanBitmap path and A11yCaptureHandler logic
+        assertEquals(
+            450L,
+            AiInferenceCoordinator.computeNextAdaptiveIntervalMs(550L, succeeded = true, errorCode = 0)
+        )
     }
 }

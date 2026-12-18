@@ -286,6 +286,65 @@ class AiAcceleratorPolicyStoreTest {
         assertEquals(AiProbeReason.NONE, decision.reason)
     }
 
+    @Test
+    fun testProbePolicyVersion_bumpedTo2_andResetForReprobeClearsPolicyLatchAndCaches() {
+        assertEquals(2, PROBE_POLICY_VERSION)
+        assertEquals(2, AiAcceleratorPolicyStore.SCHEMA_VERSION)
+
+        val key = store.computeDeviceModelKey()
+        val prodDir = store.getProductionCacheDir(key)
+        prodDir.mkdirs()
+        File(prodDir, "shader.bin").writeText("cached")
+        store.saveDecision(
+            AiAcceleratorDecision(
+                status = AiProbeStatus.XNNPACK_ONLY,
+                reason = AiProbeReason.GPU_PROBE_TIMEOUT,
+                deviceModelKey = key
+            )
+        )
+        store.setRuntimeGpuLoadInProgress(true)
+
+        val reset = store.resetForReprobe()
+        assertEquals(AiProbeStatus.UNKNOWN, reset.status)
+        assertEquals(AiProbeReason.NONE, reset.reason)
+        assertFalse(store.isRuntimeGpuLoadInProgress())
+        assertFalse(prodDir.exists())
+        assertEquals(AiProbeStatus.UNKNOWN, store.readDecision().status)
+    }
+
+    @Test
+    fun testSaveDecisionWithClearLatch_preventsFalseCrashLatchOnRestartAfterHang() {
+        val key = store.computeDeviceModelKey()
+        store.setRuntimeGpuLoadInProgress(true)
+        assertTrue(store.isRuntimeGpuLoadInProgress())
+
+        store.saveDecision(
+            AiAcceleratorDecision(
+                status = AiProbeStatus.XNNPACK_ONLY,
+                reason = AiProbeReason.GPU_RUNTIME_HANG,
+                deviceModelKey = key
+            ),
+            clearLatch = true
+        )
+
+        assertFalse(store.isRuntimeGpuLoadInProgress())
+
+        processPid = 3003
+        val restartedStore = AiAcceleratorPolicyStore(
+            injectedEnv = object : PolicyStoreEnvironment {
+                override fun prefs(): SharedPreferences = prefs
+                override fun codeCacheDir(): File = tempRoot
+                override fun buildFingerprint(): String = fingerprint
+                override fun modelAssetLength(assetPath: String): Long = modelLength
+                override fun currentTimeMs(): Long = clockMs
+                override fun currentPid(): Int = processPid
+            }
+        )
+        val readAfterRestart = restartedStore.readDecision()
+        assertEquals(AiProbeStatus.XNNPACK_ONLY, readAfterRestart.status)
+        assertEquals(AiProbeReason.GPU_RUNTIME_HANG, readAfterRestart.reason)
+    }
+
     private class InMemorySharedPreferences : SharedPreferences {
         private val data = LinkedHashMap<String, Any?>()
         var commitCount = 0

@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.appmanager.domain
 
 import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
+import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.freeze.FreezeLeaseStore
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
@@ -108,7 +109,9 @@ class ManagedAppStateAggregator {
                 (!isRejected || !input.isLocalMode || !policy.isSupervised ||
                     (policy.isSelfControlAllowed && policy.selfControlAppsAllowed))
 
-            val isAiConfigured = (pkg in input.draftCustomAiScan || AiExemptionRegistry.isTarget(pkg)) &&
+            val isAiConfigured = !AiExemptionRegistry.isExempt(pkg) &&
+                !BankingAppRegistry.isAllowed(pkg) &&
+                (pkg in input.draftCustomAiScan || AiExemptionRegistry.isTarget(pkg)) &&
                 pkg !in input.draftExcludedAiScan
             val isAiActive = policy.isScreenAiEnabledGlobally && isAiConfigured
             val isWaqfaTargeted = waqfaEnabled && pkg in waqfaTargets

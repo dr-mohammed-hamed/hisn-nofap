@@ -24,6 +24,7 @@ data class DevicePolicyBundle(
     val lockNewInstallsUntilApproved: Boolean = false,
     val isScreenAiEnabledGlobally: Boolean = false,
     val screenAiSchemaVersion: Int = CURRENT_SCREEN_AI_SCHEMA_VERSION,
+    val screenAiSensitivity: String = SCREEN_AI_SENSITIVITY_BALANCED,
     val customBlacklistPackages: Set<String> = emptySet(),
     val customCurfewWhitelistPackages: Set<String> = emptySet(),
     val customAiScanPackages: Set<String> = emptySet(),
@@ -155,6 +156,7 @@ data class DevicePolicyBundle(
             "lockNewInstallsUntilApproved" to lockNewInstallsUntilApproved,
             "isScreenAiEnabledGlobally" to isScreenAiEnabledGlobally,
             "screenAiSchemaVersion" to screenAiSchemaVersion,
+            "screenAiSensitivity" to normalizeScreenAiSensitivity(screenAiSensitivity),
             "customBlacklistPackages" to customBlacklistPackages.toList(),
             "customCurfewWhitelistPackages" to customCurfewWhitelistPackages.toList(),
             "customAiScanPackages" to customAiScanPackages.toList(),
@@ -239,6 +241,7 @@ data class DevicePolicyBundle(
         json.put("customBlacklistPackages", blacklistArr)
         json.put("isScreenAiEnabledGlobally", isScreenAiEnabledGlobally)
         json.put("screenAiSchemaVersion", screenAiSchemaVersion)
+        json.put("screenAiSensitivity", normalizeScreenAiSensitivity(screenAiSensitivity))
 
         val whitelistArr = JSONArray().apply { customCurfewWhitelistPackages.forEach { put(it) } }
         json.put("customCurfewWhitelistPackages", whitelistArr)
@@ -339,6 +342,15 @@ data class DevicePolicyBundle(
     companion object {
         private const val TAG = "AntiPorn_PolicyBundle"
         const val CURRENT_SCREEN_AI_SCHEMA_VERSION = 2
+        const val SCREEN_AI_SENSITIVITY_BALANCED = "BALANCED"
+        const val SCREEN_AI_SENSITIVITY_STRICT = "STRICT"
+        const val SCREEN_AI_SENSITIVITY_QUIET = "QUIET"
+
+        fun normalizeScreenAiSensitivity(raw: String?): String = when (raw?.trim()?.uppercase(java.util.Locale.ROOT)) {
+            SCREEN_AI_SENSITIVITY_STRICT -> SCREEN_AI_SENSITIVITY_STRICT
+            SCREEN_AI_SENSITIVITY_QUIET -> SCREEN_AI_SENSITIVITY_QUIET
+            else -> SCREEN_AI_SENSITIVITY_BALANCED
+        }
         const val BROWSER_FILTER_OFF = 0
         const val BROWSER_FILTER_BLOCKLIST = 1
         const val BROWSER_FILTER_BLOCKLIST_ONLY = 1
@@ -443,6 +455,7 @@ data class DevicePolicyBundle(
                 isScreenAiEnabledGlobally = (map["isScreenAiEnabledGlobally"] as? Boolean) ?: false
                 screenAiSchemaVersion = rawScreenAiSchemaVersion
             }
+            val screenAiSensitivity = normalizeScreenAiSensitivity(map["screenAiSensitivity"] as? String)
             val customBlockedUrls = (map["customBlockedUrls"] as? List<*>)?.filterIsInstance<String>()?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
             val customAllowedUrls = (map["customAllowedUrls"] as? List<*>)?.filterIsInstance<String>()?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
 
@@ -533,6 +546,7 @@ data class DevicePolicyBundle(
                 lockNewInstallsUntilApproved = lockNew,
                 isScreenAiEnabledGlobally = isScreenAiEnabledGlobally,
                 screenAiSchemaVersion = screenAiSchemaVersion,
+                screenAiSensitivity = screenAiSensitivity,
                 customBlacklistPackages = blacklist,
                 customCurfewWhitelistPackages = whitelist,
                 customAiScanPackages = aiScan,
@@ -654,6 +668,7 @@ data class DevicePolicyBundle(
                     isScreenAiEnabledGlobally = json.optBoolean("isScreenAiEnabledGlobally", false)
                     screenAiSchemaVersion = rawScreenAiSchemaVersion
                 }
+                val screenAiSensitivity = normalizeScreenAiSensitivity(json.optNonBlankStringOrNull("screenAiSensitivity"))
                 val customBlockedUrls = json.optJSONArray("customBlockedUrls").toStringSet()
                 val customAllowedUrls = json.optJSONArray("customAllowedUrls").toStringSet()
 
@@ -760,6 +775,7 @@ data class DevicePolicyBundle(
                     lockNewInstallsUntilApproved = json.optBoolean("lockNewInstallsUntilApproved", false),
                     isScreenAiEnabledGlobally = isScreenAiEnabledGlobally,
                     screenAiSchemaVersion = screenAiSchemaVersion,
+                    screenAiSensitivity = screenAiSensitivity,
                     customBlacklistPackages = blacklist,
                     customCurfewWhitelistPackages = whitelist,
                     customAiScanPackages = aiScan,

@@ -14,6 +14,7 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementRea
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.core.AccessibilityCoreBootstrap
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
+import com.drmohammed.antiporn.ai.service.AiInferenceCoordinator
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.IslamicTimeZoneRegistry
@@ -670,6 +671,7 @@ internal class PolicyEnforcementHandler(
                 Timber.tag(TAG).w(e, "Failed stopping ScreenAiProjectionService during policy enforcement")
             }
         }
+        AiInferenceCoordinator.activeInstance?.applySensitivityProfile(bundle.screenAiSensitivity)
 
         try {
             AccountabilityRepository.getInstance(appContext).syncWardCapabilitiesAsync(recordTamper = false)

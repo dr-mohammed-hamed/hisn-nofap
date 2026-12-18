@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.ai.core.inference
 import android.graphics.RectF
 import com.drmohammed.antiporn.ai.core.model.HalalifyDetection
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Pure output-tensor decoder and Non-Maximum Suppression (NMS) utility for [HalalifyGenderDetector].
@@ -27,7 +28,7 @@ internal object HalalifyOutputParser {
         iouThreshold: Float,
         onUnsupportedShape: (Int, Int) -> Unit = { _, _ -> }
     ): ParseOutcome {
-        if (output.isEmpty() || output[0].isEmpty()) {
+        if (output.isEmpty() || output[0].isEmpty() || origWidth <= 0 || origHeight <= 0 || scale <= 0f) {
             return ParseOutcome(emptyList(), 0f)
         }
 
@@ -50,6 +51,32 @@ internal object HalalifyOutputParser {
         val femaleRow = if (isChannelsFirst) matrix[4] else null
         val maleRow = if (isChannelsFirst) matrix[5] else null
         val ignoreRow = if (isChannelsFirst) matrix[6] else null
+
+        // Tensor-level coordinate scale check (breaks on anchor 0 for pixel-space outputs)
+        // so a tiny 1px corner box in pixel space is never mis-multiplied by 416.
+        var isNormalizedCoords = true
+        for (i in 0 until numCandidates) {
+            val raw0 = ch0Row?.get(i) ?: matrix[i][0]
+            val raw1 = ch1Row?.get(i) ?: matrix[i][1]
+            val raw2 = ch2Row?.get(i) ?: matrix[i][2]
+            val raw3 = ch3Row?.get(i) ?: matrix[i][3]
+            val cx = raw2 * 0.5f
+            val cy = raw3 * 0.5f
+            val w = raw0 * 2.0f
+            val h = raw1 * 2.0f
+            if ((cx.isFinite() && abs(cx) > 1.5f) ||
+                (cy.isFinite() && abs(cy) > 1.5f) ||
+                (w.isFinite() && abs(w) > 1.5f) ||
+                (h.isFinite() && abs(h) > 1.5f)
+            ) {
+                isNormalizedCoords = false
+                break
+            }
+        }
+
+        // Exact sub-pixel un-letterbox span matching Canvas.drawBitmap(resizedW, resizedH)
+        val resizedW = (origWidth * scale).roundToInt().coerceAtLeast(1).toFloat()
+        val resizedH = (origHeight * scale).roundToInt().coerceAtLeast(1).toFloat()
 
         var maxFemale = 0f
 
@@ -88,9 +115,7 @@ internal object HalalifyOutputParser {
                 continue
             }
 
-            // فحص ومعايرة الإحداثيات إذا كانت طبيعية [0..1] أو بكسلات [0..416]
-            val largestCoord = maxOf(abs(cx), abs(cy), abs(w), abs(h))
-            if (largestCoord <= 1.5f) {
+            if (isNormalizedCoords) {
                 cx *= HalalifyGenderDetector.MODEL_INPUT_SIZE
                 cy *= HalalifyGenderDetector.MODEL_INPUT_SIZE
                 w *= HalalifyGenderDetector.MODEL_INPUT_SIZE
@@ -102,17 +127,11 @@ internal object HalalifyOutputParser {
             val x2 = cx + w * 0.5f
             val y2 = cy + h * 0.5f
 
-            // فك الـ Letterbox: طرح الحشو والقسمة على نسبة التصغير (scale)
-            val unletterboxX1 = (x1 - padX) / scale
-            val unletterboxY1 = (y1 - padY) / scale
-            val unletterboxX2 = (x2 - padX) / scale
-            val unletterboxY2 = (y2 - padY) / scale
-
-            // تطبيع الإحداثيات لمساحة العرض الأصلية 0..1
-            val normLeft = (unletterboxX1 / origWidth).coerceIn(0f, 1f)
-            val normTop = (unletterboxY1 / origHeight).coerceIn(0f, 1f)
-            val normRight = (unletterboxX2 / origWidth).coerceIn(0f, 1f)
-            val normBottom = (unletterboxY2 / origHeight).coerceIn(0f, 1f)
+            // فك الـ Letterbox: طرح الحشو والقسمة على أبعاد الرسم الفعلية (resizedW x resizedH)
+            val normLeft = ((x1 - padX) / resizedW).coerceIn(0f, 1f)
+            val normTop = ((y1 - padY) / resizedH).coerceIn(0f, 1f)
+            val normRight = ((x2 - padX) / resizedW).coerceIn(0f, 1f)
+            val normBottom = ((y2 - padY) / resizedH).coerceIn(0f, 1f)
 
             if (normRight <= normLeft || normBottom <= normTop) continue
 

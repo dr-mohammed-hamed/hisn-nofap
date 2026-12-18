@@ -353,4 +353,34 @@ class ManagedAppStateAggregatorTest {
         assertEquals(listOf(window), video.guardianLockedScheduleWindows)
         assertFalse(video.isScheduleLockedByGuardian)
     }
+
+    @Test
+    fun `aggregate excludes exempt system apps and banking apps from isAiScanConfigured`() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(isScreenAiEnabledGlobally = true)
+        val apps = listOf(
+            InstalledAppDto(packageName = "com.android.settings", appName = "Settings"),
+            InstalledAppDto(packageName = "com.egyptianbanks.instapay", appName = "InstaPay"),
+            InstalledAppDto(packageName = "com.google.android.youtube", appName = "YouTube")
+        )
+
+        val (list, _) = aggregator.aggregate(
+            ManagedAppAggregationInput(
+                apps = apps,
+                policy = policy,
+                draftBlacklist = emptySet(),
+                draftCurfewWhitelist = emptySet(),
+                draftCurfewVpnBypass = emptySet(),
+                draftProtectedApps = emptySet(),
+                draftCustomAiScan = setOf("com.android.settings", "com.egyptianbanks.instapay"),
+                draftExcludedAiScan = emptySet(),
+                draftDailyLimitsMinutes = emptyMap(),
+                isLocalMode = true
+            )
+        )
+
+        val byPkg = list.associateBy { it.packageName }
+        assertFalse(byPkg.getValue("com.android.settings").isAiScanConfigured)
+        assertFalse(byPkg.getValue("com.egyptianbanks.instapay").isAiScanConfigured)
+        assertTrue(byPkg.getValue("com.google.android.youtube").isAiScanConfigured)
+    }
 }

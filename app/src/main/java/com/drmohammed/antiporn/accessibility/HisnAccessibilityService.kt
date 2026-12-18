@@ -1,34 +1,36 @@
 package com.drmohammed.antiporn.accessibility
 
 import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityWindowInfo
+import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.accessibility.core.A11yBackgroundEventDispatcher
 import com.drmohammed.antiporn.accessibility.core.A11yEventSnapshot
+import com.drmohammed.antiporn.accessibility.core.A11yWindowStateHandler
 import com.drmohammed.antiporn.accessibility.core.AccessibilityCapabilitiesManager
 import com.drmohammed.antiporn.accessibility.core.AccessibilityCoreBootstrap
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
 import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
 import com.drmohammed.antiporn.accessibility.core.StandaloneVisionAiDelegate
-import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
 import com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardModule
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationGate
-import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
-import com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserDetector
 import com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserShieldAccessibilityModule
 import com.drmohammed.antiporn.pageshield.engine.PageShieldAccessibilityHook
 import com.drmohammed.antiporn.telemetry.PerformanceBlackBoxMonitor
@@ -39,7 +41,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.koin.core.context.GlobalContext
 import timber.log.Timber
-import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -67,10 +68,10 @@ class HisnAccessibilityService : AccessibilityService() {
                 (pkg == currentForegroundPackage || pkg in visibleApplicationPackages)
         },
         onInspectForeground = { snapshot, shouldAbort ->
-            dispatchBackgroundForegroundInspection(snapshot, shouldAbort)
+            A11yWindowStateHandler.dispatchBackgroundForegroundInspection(this, snapshot, shouldAbort)
         },
         onInspectContent = { snapshot, shouldAbort ->
-            dispatchBackgroundContentInspection(snapshot, shouldAbort)
+            A11yWindowStateHandler.dispatchBackgroundContentInspection(this, snapshot, shouldAbort)
         }
     )
 
@@ -85,6 +86,23 @@ class HisnAccessibilityService : AccessibilityService() {
     private var transientSystemUiActive: Boolean = false
 
     @Volatile
+    private var systemUiShadeActive: Boolean = false
+
+    @Volatile
+    private var lastWindowsChangedHandledMonoMs: Long = 0L
+
+    private val screenReceiverRegistered = AtomicBoolean(false)
+    private val screenStateReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            when (action) {
+                Intent.ACTION_SCREEN_OFF -> visionAiDelegate.onScreenInteractiveChanged(false)
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> visionAiDelegate.onScreenInteractiveChanged(true)
+            }
+        }
+    }
+
+    @Volatile
     private var perfMonitor: PerformanceBlackBoxMonitor? = null
 
     private fun resolveCapabilityPackage(): String? =
@@ -96,7 +114,11 @@ class HisnAccessibilityService : AccessibilityService() {
 
     fun refreshCapabilities() {
         try {
-            AccessibilityCapabilitiesManager.syncServiceInfo(this) { resolveCapabilityPackage() }
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = this,
+                foregroundPackageProvider = { resolveCapabilityPackage() },
+                visiblePackagesProvider = { visibleApplicationPackages }
+            )
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Error refreshing service capabilities")
         }
@@ -154,7 +176,7 @@ class HisnAccessibilityService : AccessibilityService() {
         AccessibilityModuleRegistry.notifyServiceConnected(this)
 
         val wakeTriggerPkg = OnDemandA11yController.consumeLastWakeTriggerPackage()
-        val initialPkg = wakeTriggerPkg ?: resolveActiveWindowPackageSafely()
+        val initialPkg = wakeTriggerPkg ?: A11yWindowStateHandler.resolveActiveWindowPackageSafely(this)
 
         AccessibilityCapabilitiesManager.withCapabilityLock {
             if (!initialPkg.isNullOrBlank() && !windowFilter.isTransientOrIgnored(initialPkg, null)) {
@@ -162,22 +184,32 @@ class HisnAccessibilityService : AccessibilityService() {
                 visibleApplicationPackages = if (BankingAppRegistry.isAllowed(initialPkg)) {
                     emptySet()
                 } else {
-                    resolveVisibleApplicationPackages(initialPkg)
+                    A11yWindowStateHandler.resolveVisibleApplicationPackages(this, windowFilter, initialPkg)
                 }
             }
-            AccessibilityCapabilitiesManager.syncServiceInfo(this) { currentForegroundPackage }
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = this,
+                foregroundPackageProvider = { resolveCapabilityPackage() },
+                visiblePackagesProvider = { visibleApplicationPackages }
+            )
         }
 
+        registerScreenStateReceiverIfNeeded()
         eventBus.setAccessibilityActive(true)
 
         val resolvedInitialPkg = currentForegroundPackage
         if (!resolvedInitialPkg.isNullOrBlank()) {
             if (BankingAppRegistry.isAllowed(resolvedInitialPkg)) {
                 eventBus.emitFromAccessibility(resolvedInitialPkg, null, emptySet())
-                OnDemandA11yController.onForegroundObservedByA11y(applicationContext, resolvedInitialPkg)
+                OnDemandA11yController.onForegroundObservedByA11y(applicationContext, resolvedInitialPkg, emptySet())
             } else {
+                eventBus.emitFromAccessibility(resolvedInitialPkg, null, visibleApplicationPackages)
                 dispatchForegroundFastAndScheduleBackground(resolvedInitialPkg, null, null, connectEpoch)
-                OnDemandA11yController.onForegroundObservedByA11y(applicationContext, resolvedInitialPkg)
+                OnDemandA11yController.onForegroundObservedByA11y(
+                    applicationContext,
+                    resolvedInitialPkg,
+                    visibleApplicationPackages
+                )
                 if (!wakeTriggerPkg.isNullOrBlank() &&
                     policy.wordShieldConfig.isEffectivelyActive() &&
                     WordShieldScopeResolver.isPackageTargeted(applicationContext, policy.wordShieldConfig, wakeTriggerPkg)
@@ -204,6 +236,11 @@ class HisnAccessibilityService : AccessibilityService() {
         )
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        visionAiDelegate.onDisplayConfigurationChanged()
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val evt = event ?: return
         val eventType = try {
@@ -212,8 +249,14 @@ class HisnAccessibilityService : AccessibilityService() {
             Timber.tag(TAG).d(e, "Failed reading evt.eventType")
             return
         }
+        val eventPkg = try {
+            evt.packageName?.toString()
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading evt.packageName")
+            null
+        }
         if (eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
-            // تجاهل صريح: استعلام windows/root المتزامن يسبب ثقلاً أثناء حركات الـ Recents
+            handleWindowsChangedLightly(eventPkg)
             return
         }
         if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
@@ -227,17 +270,34 @@ class HisnAccessibilityService : AccessibilityService() {
             true
         }
         if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && eventIsPassword) return
-        val eventPkg = try {
-            evt.packageName?.toString()
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed reading evt.packageName")
-            null
-        }
         if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            if (!eventPkg.isNullOrBlank() && (eventPkg == packageName || BankingAppRegistry.isAllowed(eventPkg))) {
-                return
+            if (!eventPkg.isNullOrBlank()) {
+                val isNonAppOrOverlay = if (eventPkg == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE) {
+                    true
+                } else if (transientSystemUiActive || systemUiShadeActive || eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+                    val eventClass = try {
+                        evt.className?.toString()
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Failed reading evt.className")
+                        null
+                    }
+                    windowFilter.isNonApplicationOrSelfOverlayEvent(this, evt, eventPkg, eventClass)
+                } else {
+                    false
+                }
+                if (isNonAppOrOverlay) {
+                    if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+                        return
+                    }
+                } else {
+                    restoreFromTransientSystemUiIfNeeded(eventPkg)
+                    clearSystemUiShadeIfNeeded(eventPkg)
+                }
+                if (eventPkg == packageName || BankingAppRegistry.isAllowed(eventPkg)) {
+                    return
+                }
             }
-            if (eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED && isSensitiveEvent(evt)) {
+            if (eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED && A11yWindowStateHandler.isSensitiveEvent(evt)) {
                 return
             }
         }
@@ -249,17 +309,47 @@ class HisnAccessibilityService : AccessibilityService() {
                     handleWindowStateChanged(evt)
                 }
                 AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
-                    restoreFromTransientSystemUiIfNeeded(evt)
-                    visionAiDelegate.onViewScrolled()
+                    val payload = A11yWindowStateHandler.extractScrollPayload(evt)
+                    visionAiDelegate.onViewScrolled(payload.dx, payload.dy, payload.containerBounds)
                     AccessibilityModuleRegistry.dispatchEvent(this, evt)
                 }
                 else -> {
-                    restoreFromTransientSystemUiIfNeeded(evt)
                     AccessibilityModuleRegistry.dispatchEvent(this, evt)
                 }
             }
         } finally {
-            recordA11yEventTiming(evt.packageName?.toString(), eventType, startElapsedMs)
+            recordA11yEventTiming(eventPkg, eventType, startElapsedMs)
+        }
+    }
+
+    private fun handleWindowsChangedLightly(eventPkg: String?) {
+        if (transientSystemUiActive &&
+            !eventPkg.isNullOrBlank() &&
+            eventPkg != RecentsLockGuardPackages.SYSTEM_UI_PACKAGE &&
+            eventPkg != packageName &&
+            !windowFilter.isTransientOrIgnored(eventPkg, null)
+        ) {
+            restoreFromTransientSystemUiIfNeeded(eventPkg)
+        }
+        val fg = currentForegroundPackage
+        if (fg.isNullOrBlank() ||
+            BankingAppRegistry.isAllowed(fg) ||
+            transientSystemUiActive ||
+            !AccessibilityCapabilitiesManager.isInteractiveWindowsEnabled(this)
+        ) {
+            return
+        }
+        val nowMono = SystemClock.elapsedRealtime()
+        if (nowMono - lastWindowsChangedHandledMonoMs < WINDOWS_CHANGED_DEBOUNCE_MS) {
+            return
+        }
+        lastWindowsChangedHandledMonoMs = nowMono
+        val updatedVisible = A11yWindowStateHandler.resolveVisibleApplicationPackages(this, windowFilter, fg)
+        if (updatedVisible != visibleApplicationPackages) {
+            visibleApplicationPackages = updatedVisible
+            eventBus.emitFromAccessibility(fg, null, updatedVisible)
+            OnDemandA11yController.onForegroundObservedByA11y(applicationContext, fg, updatedVisible)
+            refreshCapabilities()
         }
     }
 
@@ -282,7 +372,8 @@ class HisnAccessibilityService : AccessibilityService() {
         val startElapsedMs = SystemClock.elapsedRealtime()
         var allowLeadingPageShield = false
         try {
-            restoreFromTransientSystemUiIfNeeded(evt)
+            restoreFromTransientSystemUiIfNeeded(pkg)
+            clearSystemUiShadeIfNeeded(pkg)
             val snapshot = A11yEventSnapshot(
                 packageName = pkg,
                 className = className,
@@ -318,100 +409,63 @@ class HisnAccessibilityService : AccessibilityService() {
         monitor?.recordA11yEventTiming(packageName, eventType, elapsedMs)
     }
 
-    private fun restoreFromTransientSystemUiIfNeeded(evt: AccessibilityEvent) {
+    private fun restoreFromTransientSystemUiIfNeeded(pkg: String?) {
         if (!transientSystemUiActive) return
-        val pkg = evt.packageName?.toString()
         if (pkg.isNullOrBlank() || pkg == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE) return
         AccessibilityCapabilitiesManager.withCapabilityLock {
             if (transientSystemUiActive) {
                 transientSystemUiActive = false
-                AccessibilityCapabilitiesManager.syncServiceInfo(this) { resolveCapabilityPackage() }
+                AccessibilityCapabilitiesManager.syncServiceInfo(
+                    service = this,
+                    foregroundPackageProvider = { resolveCapabilityPackage() },
+                    visiblePackagesProvider = { visibleApplicationPackages }
+                )
             }
         }
     }
 
-    private fun resolveActiveWindowPackageSafely(): String? {
-        return try {
-            val root = rootInActiveWindow ?: return null
-            try {
-                root.packageName?.toString()?.takeIf { it.isNotBlank() }
-            } finally {
-                AccessibilityTreeWalker.safeRecycle(root)
-            }
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed resolving active window package on connect")
-            null
-        }
-    }
-
-    private fun isSensitiveEvent(evt: AccessibilityEvent): Boolean {
-        if (evt.isPassword) return true
-        val type = evt.eventType
-        val mayCarrySensitiveInput = type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED ||
-            type == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED ||
-            type == AccessibilityEvent.TYPE_VIEW_FOCUSED
-        if (!mayCarrySensitiveInput) return false
-        val source = try {
-            evt.source
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed obtaining event source for sensitive check")
-            null
-        }
-        return try {
-            AccessibilityTreeWalker.isSensitiveInputNode(source)
-        } finally {
-            AccessibilityTreeWalker.safeRecycle(source)
-        }
+    private fun clearSystemUiShadeIfNeeded(pkg: String?) {
+        if (!systemUiShadeActive) return
+        if (pkg.isNullOrBlank() || pkg == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE) return
+        systemUiShadeActive = false
+        visionAiDelegate.onSystemUiShadeChanged(false)
     }
 
     private fun handleWindowStateChanged(event: AccessibilityEvent) {
-        val packageName = event.packageName?.toString() ?: run {
-            try {
-                val win = windows?.firstOrNull { it != null && it.isFocused && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-                val root = win?.root
-                try {
-                    root?.packageName?.toString()
-                } finally {
-                    AccessibilityTreeWalker.safeRecycle(root)
-                }
-            } catch (e: Exception) {
-                Timber.tag(TAG).d(e, "Failed resolving foreground package from focused window")
-                null
-            }
-        } ?: return
+        val packageName = event.packageName?.toString()
+            ?: A11yWindowStateHandler.resolveFocusedWindowPackageSafely(this)
+            ?: return
         val className = event.className?.toString()
 
-        // 1. فلترة النوافذ العابرة ولوحات المفاتيح وواجهة النظام (مع تمرير SystemUI وPopupWindow لحارس قفل التطبيقات الحديثة فقط)
-        if (windowFilter.isTransientOrIgnored(packageName, className)) {
-            val isSysUi = packageName == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE
-            if (isSysUi) {
-                if (!shouldRouteSystemUiToRecentsGuard(className)) {
-                    return
-                }
-                val guard = RecentsLockGuardModule.getInstance()
-                if (guard.isGuardActive()) {
+        // 1. فلترة النوافذ غير التطبيقية وطبقة التعتيم الذاتية والعابرة (مع تمرير SystemUI وPopupWindow لحارس قفل التطبيقات الحديثة فقط)
+        if (windowFilter.isNonApplicationOrSelfOverlayEvent(this, event, packageName, className)) {
+            A11yWindowStateHandler.handleNonApplicationOrSelfOverlayEvent(
+                service = this,
+                packageName = packageName,
+                className = className,
+                event = event,
+                currentForegroundPackage = currentForegroundPackage,
+                onActivateSystemUiShade = {
+                    if (!systemUiShadeActive) {
+                        systemUiShadeActive = true
+                        visionAiDelegate.onSystemUiShadeChanged(true)
+                    }
+                },
+                onActivateTransientSystemUi = {
                     AccessibilityCapabilitiesManager.withCapabilityLock {
                         transientSystemUiActive = true
-                        AccessibilityCapabilitiesManager.syncServiceInfo(this) { resolveCapabilityPackage() }
-                    }
-                    try {
-                        guard.onForegroundChanged(this, packageName, className, event, alreadyBlockedByHigherPriority = false)
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).d(e, "Failed dispatching transient window to RecentsLockGuardModule")
-                    }
-                }
-            } else if (className?.contains("PopupWindow") == true) {
-                val guard = RecentsLockGuardModule.getInstance()
-                if (guard.isGuardActive()) {
-                    try {
-                        guard.onForegroundChanged(this, packageName, className, event, alreadyBlockedByHigherPriority = false)
-                    } catch (e: Exception) {
-                        Timber.tag(TAG).d(e, "Failed dispatching transient window to RecentsLockGuardModule")
+                        AccessibilityCapabilitiesManager.syncServiceInfo(
+                            service = this,
+                            foregroundPackageProvider = { resolveCapabilityPackage() },
+                            visiblePackagesProvider = { visibleApplicationPackages }
+                        )
                     }
                 }
-            }
+            )
             return
         }
+
+        clearSystemUiShadeIfNeeded(packageName)
 
         // 2. بوابة فورية للتطبيقات البنكية: تصفير المهام المعلقة وإدخال الخدمة الخمول 0ms بدون أي IPC
         if (BankingAppRegistry.isAllowed(packageName)) {
@@ -420,9 +474,14 @@ class HisnAccessibilityService : AccessibilityService() {
                 transientSystemUiActive = false
                 currentForegroundPackage = packageName
                 visibleApplicationPackages = emptySet()
+                AccessibilityCapabilitiesManager.syncServiceInfo(
+                    service = this,
+                    foregroundPackageProvider = { resolveCapabilityPackage() },
+                    visiblePackagesProvider = { emptySet() }
+                )
             }
             eventBus.emitFromAccessibility(packageName, className, emptySet())
-            OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName)
+            OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName, emptySet())
             WordShieldAccessibilityModule.getInstance().onForegroundStateReset(packageName)
             HiddenBrowserShieldAccessibilityModule.getInstance().cancelPendingAndUpdateForeground(packageName)
             return
@@ -436,7 +495,7 @@ class HisnAccessibilityService : AccessibilityService() {
             packageName != currentForegroundPackage ||
             AccessibilityCapabilitiesManager.isInteractiveWindowsEnabled(this)
         ) {
-            resolveVisibleApplicationPackages(packageName)
+            A11yWindowStateHandler.resolveVisibleApplicationPackages(this, windowFilter, packageName)
         } else {
             visibleApplicationPackages
         }
@@ -447,7 +506,11 @@ class HisnAccessibilityService : AccessibilityService() {
         AccessibilityCapabilitiesManager.withCapabilityLock {
             transientSystemUiActive = false
             currentForegroundPackage = packageName
-            AccessibilityCapabilitiesManager.syncServiceInfo(this) { resolveCapabilityPackage() }
+            AccessibilityCapabilitiesManager.syncServiceInfo(
+                service = this,
+                foregroundPackageProvider = { resolveCapabilityPackage() },
+                visiblePackagesProvider = { visibleApplicationPackages }
+            )
         }
 
         // 6. عدم فحص أحداث حقول كلمات المرور عبر الوحدات المسجلة
@@ -457,7 +520,7 @@ class HisnAccessibilityService : AccessibilityService() {
         dispatchForegroundFastAndScheduleBackground(packageName, className, event, epoch)
 
         // 8. تغذية مراقب الخدمة عند الطلب لدخول الخمول أو إلغائه
-        OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName)
+        OnDemandA11yController.onForegroundObservedByA11y(applicationContext, packageName, visibleAppPackages)
     }
 
     private fun dispatchForegroundFastAndScheduleBackground(
@@ -528,137 +591,34 @@ class HisnAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun dispatchBackgroundForegroundInspection(
-        snapshot: A11yEventSnapshot,
-        shouldAbort: () -> Boolean
-    ) {
-        if (shouldAbort()) return
-        var blocked = false
-        if (snapshot.runWordShield) {
-            val wordShield = WordShieldAccessibilityModule.getInstance()
-            if (wordShield.isTargetedForBackgroundScan(this, snapshot.packageName)) {
-                val res = wordShield.evaluateFromBackground(
-                    service = this,
-                    packageName = snapshot.packageName,
-                    isStillValid = { !shouldAbort() }
+    private fun registerScreenStateReceiverIfNeeded() {
+        if (screenReceiverRegistered.compareAndSet(false, true)) {
+            try {
+                val filter = IntentFilter().apply {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_SCREEN_ON)
+                    addAction(Intent.ACTION_USER_PRESENT)
+                }
+                ContextCompat.registerReceiver(
+                    this,
+                    screenStateReceiver,
+                    filter,
+                    ContextCompat.RECEIVER_NOT_EXPORTED
                 )
-                if (res == ModuleDispatchResult.ACTION_TAKEN) {
-                    blocked = true
-                }
-            }
-        }
-        if (!blocked && !shouldAbort() && snapshot.runHiddenBrowser &&
-            !HiddenBrowserDetector.isExplicitAdActivity(snapshot.className)
-        ) {
-            HiddenBrowserShieldAccessibilityModule.getInstance().evaluateWebViewFromBackground(
-                service = this,
-                packageName = snapshot.packageName,
-                scheduleRetryIfAbsent = true,
-                isStillValid = { !shouldAbort() }
-            )
-        }
-    }
-
-    private fun dispatchBackgroundContentInspection(
-        snapshot: A11yEventSnapshot,
-        shouldAbort: () -> Boolean
-    ) {
-        if (shouldAbort()) return
-        var blocked = false
-        val pageShield = PageShieldAccessibilityHook.getInstance()
-        if (pageShield.requiredEventTypes(snapshot.packageName) != 0) {
-            val pageRes = pageShield.evaluateSettledContent(
-                service = this,
-                packageName = snapshot.packageName,
-                isStillValid = { !shouldAbort() }
-            )
-            if (pageRes == ModuleDispatchResult.ACTION_TAKEN) {
-                blocked = true
-            }
-        }
-        val wordShield = WordShieldAccessibilityModule.getInstance()
-        if (!blocked && !shouldAbort() && wordShield.requiredEventTypes(snapshot.packageName) != 0) {
-            val res = wordShield.evaluateFromBackground(
-                service = this,
-                packageName = snapshot.packageName,
-                requireForegroundMatch = false,
-                isStillValid = { !shouldAbort() }
-            )
-            if (res == ModuleDispatchResult.ACTION_TAKEN) {
-                blocked = true
-            }
-        }
-        if (!blocked && !shouldAbort()) {
-            val hiddenBrowser = HiddenBrowserShieldAccessibilityModule.getInstance()
-            if (hiddenBrowser.requiredEventTypes(snapshot.packageName) != 0) {
-                hiddenBrowser.evaluateWebViewFromBackground(
-                    service = this,
-                    packageName = snapshot.packageName,
-                    scheduleRetryIfAbsent = false,
-                    requireForegroundMatch = false,
-                    isStillValid = { !shouldAbort() }
-                )
+            } catch (e: Exception) {
+                screenReceiverRegistered.set(false)
+                Timber.tag(TAG).w(e, "Failed registering screen state receiver")
             }
         }
     }
 
-    private fun shouldRouteSystemUiToRecentsGuard(className: String?): Boolean {
-        val lowerClass = className?.lowercase(Locale.ROOT)
-        if (lowerClass != null && SYSTEM_UI_IGNORED_CLASS_MARKERS.any { lowerClass.contains(it) }) {
-            return false
-        }
-        val fg = currentForegroundPackage
-        val isPopupLike = lowerClass != null &&
-            (lowerClass.contains("popup") || lowerClass.contains("menu") || lowerClass.contains("dialog"))
-        if (fg == packageName && !isPopupLike) {
-            return false
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
-        if (fg != null && RecentsLockGuardPackages.isLauncherOrRecentsPackage(
-                fg,
-                LauncherPackageCache.isDefaultLauncher(applicationContext, fg)
-            )
-        ) {
-            return true
-        }
-        if (RecentsLockGuardModule.getInstance().hasRecentHisnAnchor()) return true
-        if (lowerClass == null) return false
-        return SYSTEM_UI_RECENTS_CLASS_MARKERS.any { lowerClass.contains(it) }
-    }
-
-    private fun resolveVisibleApplicationPackages(primaryPackage: String): Set<String> {
-        if (!AccessibilityCapabilitiesManager.isInteractiveWindowsEnabled(this)) {
-            return emptySet()
-        }
-        return try {
-            val allWindows = windows ?: return emptySet()
-            var appWindowCount = 0
-            for (win in allWindows) {
-                if (win != null && win.type == AccessibilityWindowInfo.TYPE_APPLICATION) {
-                    appWindowCount++
-                    if (appWindowCount >= 2) break
-                }
+    private fun unregisterScreenStateReceiverIfNeeded() {
+        if (screenReceiverRegistered.compareAndSet(true, false)) {
+            try {
+                unregisterReceiver(screenStateReceiver)
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Ignored error unregistering screen state receiver")
             }
-            if (appWindowCount <= 1) {
-                return setOf(primaryPackage)
-            }
-            val visible = linkedSetOf<String>()
-            for (win in allWindows) {
-                if (win == null || win.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
-                val root = win.root ?: continue
-                try {
-                    val pkg = root.packageName?.toString()
-                    if (!pkg.isNullOrBlank() && !windowFilter.isTransientOrIgnored(pkg, null)) {
-                        visible.add(pkg)
-                    }
-                } finally {
-                    AccessibilityTreeWalker.safeRecycle(root)
-                }
-            }
-            visible
-        } catch (e: Exception) {
-            Timber.tag(TAG).d(e, "Failed resolving visible multi-window packages")
-            emptySet()
         }
     }
 
@@ -668,8 +628,10 @@ class HisnAccessibilityService : AccessibilityService() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         Timber.tag(TAG).w("HisnAccessibilityService unbinding from system")
+        unregisterScreenStateReceiverIfNeeded()
         backgroundDispatcher.bumpEpochAndCancel()
         transientSystemUiActive = false
+        systemUiShadeActive = false
         visibleApplicationPackages = emptySet()
         AccessibilityCapabilitiesManager.invalidateCache(this)
         OnDemandA11yController.cancelPendingStandby()
@@ -695,7 +657,10 @@ class HisnAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        unregisterScreenStateReceiverIfNeeded()
         backgroundDispatcher.shutdown()
+        transientSystemUiActive = false
+        systemUiShadeActive = false
         visibleApplicationPackages = emptySet()
         AccessibilityCapabilitiesManager.invalidateCache(this)
         Timber.tag(TAG).i("HisnAccessibilityService destroyed")
@@ -773,6 +738,7 @@ class HisnAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "AntiPorn_A11yService"
+        private const val WINDOWS_CHANGED_DEBOUNCE_MS = 200L
 
         @Volatile
         var instance: HisnAccessibilityService? = null
@@ -815,26 +781,5 @@ class HisnAccessibilityService : AccessibilityService() {
             // The engine handoff completes asynchronously; re-sync capabilities here.
             instance?.refreshCapabilities()
         }
-
-        private val SYSTEM_UI_IGNORED_CLASS_MARKERS = listOf(
-            "keyguard",
-            "notification",
-            "status_bar",
-            "statusbar",
-            "qs",
-            "shade"
-        )
-
-        private val SYSTEM_UI_RECENTS_CLASS_MARKERS = listOf(
-            "recents",
-            "overview",
-            "task",
-            "popup",
-            "menu",
-            "dialog",
-            "bottomsheet",
-            "listview",
-            "activity"
-        )
     }
 }

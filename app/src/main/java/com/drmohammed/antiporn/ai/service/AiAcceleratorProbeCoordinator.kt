@@ -96,12 +96,14 @@ private class AndroidProbeTelemetrySink(
 
 /**
  * Main-process coordinator for the isolated `:ai_probe` GPU compatibility benchmark.
- * Deduplicates concurrent requests, enforces a strict 15s timeout, reaps wedged probe processes
- * on timeout/crash, and atomically promotes verified GPU shader caches into production.
+ * Deduplicates concurrent requests, enforces a bind timeout (8s) + probe timeout (35s) for cold
+ * OpenCL shader compilation, reaps wedged probe processes on timeout/crash, and atomically promotes
+ * verified GPU shader caches into production.
  */
 object AiAcceleratorProbeCoordinator {
 
-    const val DEFAULT_PROBE_TIMEOUT_MS = 15_000L
+    const val DEFAULT_BIND_TIMEOUT_MS = 8_000L
+    const val DEFAULT_PROBE_TIMEOUT_MS = 35_000L
 
     private val engineLock = Any()
 
@@ -142,6 +144,25 @@ object AiAcceleratorProbeCoordinator {
         val engine = getOrCreateEngine(context)
         probeIoExecutor.execute {
             engine.ensureProbedIfNeeded(onComplete)
+        }
+    }
+
+    /**
+     * Clears persisted GPU policy/caches and forces a fresh isolated probe on the next run
+     * (or immediately via [ensureProbedIfNeeded]).
+     */
+    @JvmOverloads
+    fun resetAndReprobe(
+        context: Context,
+        onComplete: ((AiAcceleratorDecision) -> Unit)? = null
+    ) {
+        val appContext = context.applicationContext ?: context
+        val engine = getOrCreateEngine(appContext)
+        probeIoExecutor.execute {
+            engine.resetAndEnsureProbed(
+                resetAction = { AiAcceleratorPolicyStore.resetForReprobe(appContext) },
+                onComplete = onComplete
+            )
         }
     }
 

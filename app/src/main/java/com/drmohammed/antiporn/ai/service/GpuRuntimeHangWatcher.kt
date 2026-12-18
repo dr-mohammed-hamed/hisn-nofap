@@ -23,47 +23,73 @@ internal class GpuRuntimeHangWatcher(
 ) {
     private val activeGpuInferenceStartedAtMs = AtomicLong(0L)
     private val runtimeHangReported = AtomicBoolean(false)
+    private val isPolling = AtomicBoolean(false)
 
     private val watchdogRunnable = object : Runnable {
         override fun run() {
-            if (!isActive()) return
+            if (!isActive() || activeGpuInferenceStartedAtMs.get() <= 0L) {
+                isPolling.set(false)
+                return
+            }
             try {
                 checkOnce()
             } catch (e: Exception) {
                 safeLogE("GPU runtime watchdog check error", e)
             } finally {
-                if (isActive() && !runtimeHangReported.get()) {
+                if (isActive() &&
+                    !runtimeHangReported.get() &&
+                    activeGpuInferenceStartedAtMs.get() > 0L
+                ) {
                     postDelayed(this, pollIntervalMs)
+                } else {
+                    isPolling.set(false)
                 }
             }
         }
     }
 
     fun reset() {
-        activeGpuInferenceStartedAtMs.set(0L)
+        // Never neuter an already-running GPU init/inference attempt if reset() is called mid-attempt.
+        if (!isActive() || runtimeHangReported.get()) {
+            activeGpuInferenceStartedAtMs.set(0L)
+        }
         runtimeHangReported.set(false)
+        if (activeGpuInferenceStartedAtMs.get() <= 0L) {
+            isPolling.set(false)
+        }
     }
 
     fun start() {
         removeCallbacks(watchdogRunnable)
+        isPolling.set(true)
         postDelayed(watchdogRunnable, pollIntervalMs)
     }
 
     fun stop() {
         activeGpuInferenceStartedAtMs.set(0L)
+        isPolling.set(false)
         removeCallbacks(watchdogRunnable)
     }
 
     fun onInferenceAttemptStarted(delegateName: String) {
         if (delegateName.startsWith("GPU")) {
             activeGpuInferenceStartedAtMs.set(uptimeMsProvider())
+            if (isActive() && !runtimeHangReported.get() && isPolling.compareAndSet(false, true)) {
+                postDelayed(watchdogRunnable, pollIntervalMs)
+            }
         } else {
             activeGpuInferenceStartedAtMs.set(0L)
+            if (isPolling.compareAndSet(true, false)) {
+                removeCallbacks(watchdogRunnable)
+            }
         }
     }
 
     fun onInferenceAttemptFinished() {
         activeGpuInferenceStartedAtMs.set(0L)
+        if (isPolling.compareAndSet(true, false)) {
+            removeCallbacks(watchdogRunnable)
+        }
     }
 
     fun hasReportedHang(): Boolean = runtimeHangReported.get()

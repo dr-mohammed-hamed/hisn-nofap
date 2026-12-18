@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppFilter
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppOverview
@@ -64,6 +65,30 @@ class RemoteAppManagerViewModel(
     private var loadJob: kotlinx.coroutines.Job? = null
     private val loadGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
+    @VisibleForTesting
+    internal var projectionRunningProvider: () -> Boolean = { ScreenAiProjectionService.isRunning }
+
+    @VisibleForTesting
+    internal var standaloneActiveProvider: () -> Boolean = { HisnAccessibilityService.isStandaloneAiActive }
+
+    @VisibleForTesting
+    internal var standbyHealthyProvider: (Application) -> Boolean = { OnDemandA11yController.isStandbyHealthy(it) }
+
+    @VisibleForTesting
+    internal var standbyDormantOrWakePendingProvider: (Application) -> Boolean = { app ->
+        OnDemandA11yController.isStandbyDormant(app) || OnDemandA11yController.isWakePending()
+    }
+
+    @VisibleForTesting
+    internal fun resolveLocalAiRunning(policy: DevicePolicyBundle): Boolean =
+        computeLocalAiRunning(
+            isProjectionRunning = projectionRunningProvider(),
+            isStandaloneActive = standaloneActiveProvider(),
+            policy = policy,
+            isStandbyHealthy = runCatching { standbyHealthyProvider(getApplication()) }.getOrDefault(false),
+            isStandbyOrWakePending = runCatching { standbyDormantOrWakePendingProvider(getApplication()) }.getOrDefault(false)
+        )
+
     fun initialize(isLocalMode: Boolean, wardId: String, wardName: String) {
         if (isInitialized) return
         isInitialized = true
@@ -86,12 +111,12 @@ class RemoteAppManagerViewModel(
         try {
             if (state.isLocalMode) {
                 val snap = dataLoader.loadLocalSnapshot(getApplication())
-                val aiRunning = ScreenAiProjectionService.isRunning || HisnAccessibilityService.isStandaloneAiActive
                 val latestSnap = if (policyRepository.getCurrentPolicy().version > snap.policy.version) {
                     snap.copy(policy = policyRepository.getCurrentPolicy())
                 } else {
                     snap
                 }
+                val aiRunning = resolveLocalAiRunning(latestSnap.policy)
                 if (expectedGen != loadGeneration.get()) return
                 _uiState.update {
                     val effectiveSnap = if (it.currentPolicy.version > latestSnap.policy.version) {
@@ -99,7 +124,8 @@ class RemoteAppManagerViewModel(
                     } else {
                         latestSnap
                     }
-                    RemoteAppManagerStateReducer.applySnapshot(it, effectiveSnap, aiRunning, aggregator)
+                    val effectiveAiRunning = resolveLocalAiRunning(effectiveSnap.policy)
+                    RemoteAppManagerStateReducer.applySnapshot(it, effectiveSnap, effectiveAiRunning, aggregator)
                         .copy(isLoading = false, isPolicyLoadFailed = false, errorMessage = null)
                 }
             } else {
@@ -387,11 +413,31 @@ class RemoteAppManagerViewModel(
                 }
             }
         }
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             combine(
                 ScreenAiProjectionService.isRunningFlow,
-                HisnAccessibilityService.isStandaloneAiActiveFlow
-            ) { proj, standalone -> proj || standalone }.collect { running ->
+                HisnAccessibilityService.isStandaloneAiActiveFlow,
+                policyRepository.currentPolicyFlow
+            ) { proj, standalone, policy ->
+                val app = getApplication<Application>()
+                val healthy = if (policy.isScreenAiEnabledGlobally) {
+                    runCatching { standbyHealthyProvider(app) }.getOrDefault(false)
+                } else {
+                    false
+                }
+                val standbyOrWakePending = if (policy.isScreenAiEnabledGlobally) {
+                    runCatching { standbyDormantOrWakePendingProvider(app) }.getOrDefault(false)
+                } else {
+                    false
+                }
+                computeLocalAiRunning(
+                    isProjectionRunning = proj,
+                    isStandaloneActive = standalone,
+                    policy = policy,
+                    isStandbyHealthy = healthy,
+                    isStandbyOrWakePending = standbyOrWakePending
+                )
+            }.collect { running ->
                 if (!_uiState.value.isLocalMode) return@collect
                 _uiState.update { if (it.isScreenAiServiceRunning == running) it else it.copy(isScreenAiServiceRunning = running) }
             }
@@ -440,6 +486,17 @@ class RemoteAppManagerViewModel(
 
     companion object {
         private const val TAG = "AntiPorn_RemoteAppVM"
+
+        @VisibleForTesting
+        internal fun computeLocalAiRunning(
+            isProjectionRunning: Boolean,
+            isStandaloneActive: Boolean,
+            policy: DevicePolicyBundle,
+            isStandbyHealthy: Boolean,
+            isStandbyOrWakePending: Boolean = false
+        ): Boolean = isProjectionRunning ||
+            isStandaloneActive ||
+            (policy.isScreenAiEnabledGlobally && (isStandbyHealthy || isStandbyOrWakePending))
 
         @VisibleForTesting
         internal fun applyAppManagerDiffOntoLatest(

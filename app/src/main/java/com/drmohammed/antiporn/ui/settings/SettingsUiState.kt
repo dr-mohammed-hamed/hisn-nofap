@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.settings
 
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.ota.model.OtaUpdateState
 
 /**
@@ -8,12 +9,27 @@ import com.drmohammed.antiporn.ota.model.OtaUpdateState
  */
 data class SettingsUiState(
     val isAiRunning: Boolean = false,
+    val isAiEngineActiveNow: Boolean = false,
+    val isAiStandbyReady: Boolean = false,
+    val isAiEnabledInPolicy: Boolean = false,
     val isAiControlLocked: Boolean = false,
     val aiInitError: String = "",
     val aiFps: Float = 0f,
     val aiLastDetectionLabel: String = "",
     val aiLastDetectionConfidence: Float = 0f,
     val aiModelName: String = "",
+    val aiCaptureMode: String = "IDLE",
+    val aiDelegateName: String = "UNKNOWN",
+    val aiAvgInferenceMs: Long = 0L,
+    val aiAvgCaptureMs: Long = 0L,
+    val aiProbeStatus: String = "UNKNOWN",
+    val aiProbeReason: String = "NONE",
+    val aiBenchmarkGpuMs: Long = 0L,
+    val aiBenchmarkXnnpackMs: Long = 0L,
+    val aiSkippedStaticFrames: Long = 0L,
+    val aiSkippedTextFrames: Long = 0L,
+    val aiSensitivity: String = DevicePolicyBundle.SCREEN_AI_SENSITIVITY_BALANCED,
+    val isGpuReprobeInProgress: Boolean = false,
     val isDeviceOwner: Boolean = false,
     val otaState: OtaUpdateState = OtaUpdateState.Idle,
     val isBetaChannelEnabled: Boolean = false,

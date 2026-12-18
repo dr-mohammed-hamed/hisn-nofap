@@ -86,9 +86,11 @@ class AiOutputSanityValidatorTest {
 
     @Test
     fun testValidateOutput_rejectsExcessiveBoxDeltaNormalizedAndPixelSpaceAndConfidenceDelta() {
-        // Normalized [0..1] box delta > 0.20f
+        // Normalized [0..1] box delta > 0.20f on meaningful detection anchor (conf >= 0.15f)
         val refNorm = allocateYoloTensor()
         val candNorm = allocateYoloTensor()
+        refNorm[0][4][10] = 0.80f
+        candNorm[0][4][10] = 0.80f
         refNorm[0][1][10] = 0.50f
         candNorm[0][1][10] = 0.75f // delta = 0.25f > 0.20f
         val normResult = AiOutputSanityValidator.validateOutput(refNorm, candNorm)
@@ -96,9 +98,11 @@ class AiOutputSanityValidatorTest {
         assertFalse(normResult.hasNonFinite)
         assertEquals(0.25f, normResult.maxAbsDelta, 0.001f)
 
-        // Pixel-space [0..832] excessive box delta (> 4.0f and > 2% of 200f)
+        // Pixel-space [0..832] excessive box delta (> 4.0f and > 2% of 200f) on meaningful detection anchor
         val refPx = allocateYoloTensor()
         val candPx = allocateYoloTensor()
+        refPx[0][4][10] = 0.80f
+        candPx[0][4][10] = 0.80f
         refPx[0][1][10] = 200f
         candPx[0][1][10] = 212f // delta = 12f > 4.0f
         val pxResult = AiOutputSanityValidator.validateOutput(refPx, candPx)
@@ -115,6 +119,28 @@ class AiOutputSanityValidatorTest {
         assertFalse(confResult.isValid)
         assertFalse(confResult.hasNonFinite)
         assertEquals(0.18f, confResult.maxAbsDelta, 0.001f)
+    }
+
+    @Test
+    fun testValidateOutput_ignoresBackgroundAnchorBoxNoiseBelowConfidenceThreshold() {
+        val ref = allocateYoloTensor()
+        val cand = allocateYoloTensor()
+
+        // Meaningful detection anchor matches closely
+        ref[0][0][0] = 200f
+        cand[0][0][0] = 200.5f
+        ref[0][4][0] = 0.85f
+        cand[0][4][0] = 0.83f
+
+        // Empty background anchor (max conf = 0.05 < 0.15) has large FP16 box coordinate jitter
+        ref[0][0][42] = 12f
+        cand[0][0][42] = 180f
+        ref[0][4][42] = 0.05f
+        cand[0][4][42] = 0.04f
+
+        val result = AiOutputSanityValidator.validateOutput(ref, cand)
+        assertTrue("Background anchor box noise (< 0.15 conf) must not false-reject FP16", result.isValid)
+        assertEquals(0.5f, result.maxAbsDelta, 0.001f)
     }
 
     @Test

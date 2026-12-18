@@ -497,7 +497,14 @@ object DeviceOwnerPromoter {
         return ConnectPortDiscoveryCoordinator.resolve(
             explicitPort = connectPort,
             currentPort = { AdbPairingNotificationService.capturedConnectPort },
-            refresh = { AdbPairingNotificationService.refreshMdns(appContext, forConnectPort = true, flowMode = flowMode) },
+            refresh = {
+                AdbPairingNotificationService.refreshMdns(
+                    appContext,
+                    forConnectPort = true,
+                    flowMode = flowMode,
+                    allowServiceStart = false
+                )
+            },
             now = { SystemClock.elapsedRealtime() },
             wait = { delay(it) },
             onAttempt = { attempt ->

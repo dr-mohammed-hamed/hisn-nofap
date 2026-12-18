@@ -1,6 +1,12 @@
 package com.drmohammed.antiporn.ai.core.inference
 
 /**
+ * Policy/probe schema version bumped whenever probe heuristics or cache semantics change
+ * so stale `XNNPACK_ONLY` locks (e.g. legacy `GPU_PROBE_TIMEOUT`) re-probe cleanly once.
+ */
+const val PROBE_POLICY_VERSION = 2
+
+/**
  * Execution backend preference for [HalalifyGenderDetector].
  */
 enum class AiBackendMode {

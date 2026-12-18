@@ -520,4 +520,76 @@ class OnDemandA11yControllerTest {
         assertFalse(requires("com.android.systemui"))
         assertFalse(requires("com.miui.securitycenter"))
     }
+
+    @Test
+    fun requiresAccessibilityForPackage_includesAppTimerDailyMaxSessionAndGroups() {
+        policy = policy.copy(
+            appTimerConfig = com.drmohammed.antiporn.core.model.AppTimerConfig(
+                isEnabled = true,
+                dailyLimitsMinutes = mapOf("com.daily.app" to 30),
+                maxSessionMinutes = mapOf("com.session.app" to 15),
+                appGroups = listOf(
+                    com.drmohammed.antiporn.core.model.AppTimerGroup(
+                        id = "social",
+                        name = "Social",
+                        packages = setOf("com.group.app"),
+                        dailyLimitMinutes = 45,
+                        isEnabled = true
+                    )
+                )
+            )
+        )
+        assertTrue(requires("com.daily.app"))
+        assertTrue(requires("com.session.app"))
+        assertTrue(requires("com.group.app"))
+        assertFalse(requires("com.untracked.app"))
+    }
+
+    @Test
+    fun onForegroundObservedByA11y_cancelsPendingStandbyWhenVisiblePipPackageRequiresA11y() {
+        policy = policy.copy(
+            isScreenAiEnabledGlobally = true,
+            waqfaConfig = WaqfaConfig(
+                isEnabled = true,
+                useInstantAccessibilityMode = true,
+                targetPackages = setOf(WAQFA_TARGET)
+            )
+        )
+        // First schedule standby on launcher alone
+        OnDemandA11yController.onForegroundObservedByA11y(context, LAUNCHER)
+        assertTrue(scheduler.pending != null)
+
+        // Now YouTube PiP appears alongside Launcher -> pending standby must be cancelled!
+        OnDemandA11yController.onForegroundObservedByA11y(
+            context = context,
+            packageName = LAUNCHER,
+            visiblePackages = setOf(LAUNCHER, WAQFA_TARGET)
+        )
+        assertNull(scheduler.pending)
+        assertFalse(OnDemandA11yController.isStandbyDormant(context))
+    }
+
+    @Test
+    fun onForegroundObservedByUsageStats_setsWakePendingUntilServiceReconnects() {
+        policy = policy.copy(
+            waqfaConfig = WaqfaConfig(
+                isEnabled = true,
+                useInstantAccessibilityMode = true,
+                targetPackages = setOf(WAQFA_TARGET)
+            )
+        )
+        enterStandby()
+        assertTrue(OnDemandA11yController.isStandbyDormant(context))
+
+        OnDemandA11yController.onForegroundObservedByUsageStats(context, WAQFA_TARGET)
+        assertFalse(OnDemandA11yController.isStandbyDormant(context))
+        assertTrue(OnDemandA11yController.isWakePending())
+        assertTrue(OnDemandA11yController.isStandbyOrWakePending(context))
+
+        // Once service reconnects, wakePending and stale foreground are cleared
+        OnDemandA11yController.onServiceReconnected(context)
+        assertFalse(OnDemandA11yController.isWakePending())
+        assertFalse(OnDemandA11yController.isStandbyOrWakePending(context))
+        assertNull(OnDemandA11yController.lastObservedForegroundOrNull())
+    }
 }

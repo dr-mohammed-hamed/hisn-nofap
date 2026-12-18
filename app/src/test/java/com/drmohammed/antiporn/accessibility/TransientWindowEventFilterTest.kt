@@ -1,5 +1,8 @@
 package com.drmohammed.antiporn.accessibility
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.accessibility.AccessibilityWindowInfo
 import com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -7,12 +10,15 @@ import org.junit.Test
 
 class TransientWindowEventFilterTest {
 
+    private fun createDummyContext(pkg: String = "com.drmohammed.antiporn"): Context =
+        object : ContextWrapper(null) {
+            override fun getApplicationContext(): Context = this
+            override fun getPackageName(): String = pkg
+        }
+
     @Test
     fun testTransientAndSystemFilterRules() {
-        val dummyContext = object : android.content.ContextWrapper(null) {
-            override fun getApplicationContext(): android.content.Context = this
-        }
-        val filter = TransientWindowEventFilter(dummyContext)
+        val filter = TransientWindowEventFilter(createDummyContext())
 
         // Blank package
         assertTrue("Blank package should be ignored", filter.isTransientOrIgnored("", null))
@@ -30,5 +36,96 @@ class TransientWindowEventFilterTest {
         assertFalse("YouTube main activity should NOT be ignored", filter.isTransientOrIgnored("com.google.android.youtube", "com.google.android.youtube.HomeActivity"))
         assertFalse("Chrome browser should NOT be ignored", filter.isTransientOrIgnored("com.android.chrome", "org.chromium.chrome.browser.ChromeTabbedActivity"))
         assertFalse("Launcher activity should NOT be ignored", filter.isTransientOrIgnored("com.google.android.apps.nexuslauncher", "com.google.android.apps.nexuslauncher.NexusLauncherActivity"))
+    }
+
+    @Test
+    fun isNonApplicationOrSelfOverlayEvent_filtersSelfBlurOverlayAndNonAppWindows_whileAllowingOwnActivities() {
+        val ownPkg = "com.drmohammed.antiporn"
+        val filter = TransientWindowEventFilter(createDummyContext(ownPkg))
+
+        // 1. Self BlurOverlayView class or title must always be ignored
+        assertTrue(
+            filter.isNonApplicationOrSelfOverlayEventInternal(
+                windowsProvider = { emptyList() },
+                windowId = 10,
+                eventText = null,
+                packageName = ownPkg,
+                className = "com.drmohammed.antiporn.ai.overlay.BlurOverlayView"
+            )
+        )
+        assertTrue(
+            filter.isNonApplicationOrSelfOverlayEventInternal(
+                windowsProvider = { emptyList() },
+                windowId = 10,
+                eventText = listOf("AntiPornScreenBlurOverlay"),
+                packageName = ownPkg,
+                className = "android.widget.FrameLayout"
+            )
+        )
+
+        // 2. Matching window with non-TYPE_APPLICATION (overlay, IME, system) must be ignored
+        val overlayWindow = TransientWindowEventFilter.WindowSnapshot(
+            id = 42,
+            type = AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY,
+            isFocused = false,
+            title = "AntiPornScreenBlurOverlay",
+            rootPackageName = ownPkg
+        )
+        assertTrue(
+            filter.isNonApplicationOrSelfOverlayEventInternal(
+                windowsProvider = { listOf(overlayWindow) },
+                windowId = 42,
+                eventText = null,
+                packageName = ownPkg,
+                className = "android.widget.FrameLayout"
+            )
+        )
+
+        // 3. Red-Team Guard: Genuine own Activities with TYPE_APPLICATION MUST NOT be ignored
+        val ownAppWindow = TransientWindowEventFilter.WindowSnapshot(
+            id = 77,
+            type = AccessibilityWindowInfo.TYPE_APPLICATION,
+            isFocused = true,
+            title = "Hisn",
+            rootPackageName = ownPkg
+        )
+        assertFalse(
+            filter.isNonApplicationOrSelfOverlayEventInternal(
+                windowsProvider = { listOf(ownAppWindow) },
+                windowId = 77,
+                eventText = null,
+                packageName = ownPkg,
+                className = "com.drmohammed.antiporn.MainActivity"
+            )
+        )
+
+        // 4. Missing windowId with non-Activity class while YouTube TYPE_APPLICATION is focused -> ignored
+        val youtubeFocusedWindow = TransientWindowEventFilter.WindowSnapshot(
+            id = 99,
+            type = AccessibilityWindowInfo.TYPE_APPLICATION,
+            isFocused = true,
+            title = "YouTube",
+            rootPackageName = "com.google.android.youtube"
+        )
+        assertTrue(
+            filter.isNonApplicationOrSelfOverlayEventInternal(
+                windowsProvider = { listOf(youtubeFocusedWindow) },
+                windowId = 555,
+                eventText = null,
+                packageName = ownPkg,
+                className = "android.app.Dialog"
+            )
+        )
+
+        // 5. Missing windowId with genuine MainActivity transition -> NOT ignored
+        assertFalse(
+            filter.isNonApplicationOrSelfOverlayEventInternal(
+                windowsProvider = { listOf(youtubeFocusedWindow) },
+                windowId = 555,
+                eventText = null,
+                packageName = ownPkg,
+                className = "com.drmohammed.antiporn.MainActivity"
+            )
+        )
     }
 }

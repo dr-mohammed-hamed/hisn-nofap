@@ -7,12 +7,17 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
+import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
+import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
+import com.drmohammed.antiporn.banking.BankingAppRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import timber.log.Timber
 
@@ -22,20 +27,37 @@ import timber.log.Timber
  *   مع إيقاف حلقة الفحص الدوري تماماً (Zero-Polling).
  * - عند انقطاع خدمة الوصول: ينشط كـ Fallback احتياطي عبر [UsageStatsManager] كل 1000ms.
  */
-class ContextualGatingWatcher(
+class ContextualGatingWatcher internal constructor(
     context: Context,
     private val checkIntervalMs: Long = 1000L,
-    private val onStateChanged: ((Boolean, String) -> Unit)? = null
+    private val onStateChanged: ((Boolean, String) -> Unit)? = null,
+    injectedUsageStatsManager: UsageStatsManager? = null,
+    injectedEventBus: ForegroundAppEventBus? = null,
+    private val targetCheckerOverride: ((String) -> Boolean)? = null
 ) {
+    constructor(
+        context: Context,
+        checkIntervalMs: Long = 1000L,
+        onStateChanged: ((Boolean, String) -> Unit)? = null
+    ) : this(
+        context = context,
+        checkIntervalMs = checkIntervalMs,
+        onStateChanged = onStateChanged,
+        injectedUsageStatsManager = null,
+        injectedEventBus = null,
+        targetCheckerOverride = null
+    )
+
     init {
         require(checkIntervalMs >= 500L) { "checkIntervalMs must be >= 500ms" }
     }
 
-    private val context = context.applicationContext
+    private val context = context.applicationContext ?: context
     private var watcherThread: HandlerThread? = null
     private var handler: Handler? = null
-    private val usageStatsManager = this.context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-    private val eventBus = ForegroundAppEventBus.getInstance(this.context)
+    private val usageStatsManager =
+        injectedUsageStatsManager ?: (this.context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager)
+    private val eventBus = injectedEventBus ?: ForegroundAppEventBus.getInstance(this.context)
 
     private var watcherScope: CoroutineScope? = null
     private var busCollectorJob: Job? = null
@@ -76,12 +98,21 @@ class ContextualGatingWatcher(
 
     companion object {
         private const val TAG = "ContextualGatingWatcher"
+        private const val MIN_FALLBACK_LOOKBACK_MS = 5_000L
+        private const val WIDE_FALLBACK_LOOKBACK_MS = 5L * 60_000L
+        private const val USAGE_STATS_FALLBACK_LOOKBACK_MS = 30L * 60_000L
     }
 
     @Synchronized
     fun start() {
         if (isRunning) return
         isRunning = true
+
+        // Initialize HandlerThread/Handler BEFORE launching collectors so immediate emissions can post safely.
+        val thread = HandlerThread("AiGatingWatcher", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
+        watcherThread = thread
+        val h = Handler(thread.looper)
+        handler = h
 
         val scope = CoroutineScope(Dispatchers.Default)
         watcherScope = scope
@@ -94,7 +125,7 @@ class ContextualGatingWatcher(
                     Timber.tag(TAG).d("HisnAccessibilityService connected: AI Gating loop stopped (Zero-Polling Active)")
                     val currentPkg = eventBus.activePackage.value
                     if (!currentPkg.isNullOrBlank() && isRunning) {
-                        evaluatePackageDirectly(currentPkg)
+                        evaluatePackageDirectly(currentPkg, eventBus.visiblePackages.value)
                     }
                 } else if (isRunning) {
                     Timber.tag(TAG).d("HisnAccessibilityService disconnected: Starting AI Gating fallback loop")
@@ -104,19 +135,16 @@ class ContextualGatingWatcher(
             }
         }
 
-        // استقبال أحداث التطبيق النشط اللحظية من الناقل المركزي في 0ms
+        // استقبال أحداث التطبيق النشط والنوافذ المرئية اللحظية من الناقل المركزي في 0ms
         busCollectorJob = scope.launch {
-            eventBus.activePackage.collect { pkg ->
+            combine(eventBus.activePackage, eventBus.visiblePackages) { pkg, visible ->
+                pkg to visible
+            }.collect { (pkg, visible) ->
                 if (!pkg.isNullOrBlank() && eventBus.isAccessibilityActive.value && isRunning) {
-                    evaluatePackageDirectly(pkg)
+                    evaluatePackageDirectly(pkg, visible)
                 }
             }
         }
-
-        val thread = HandlerThread("AiGatingWatcher", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
-        watcherThread = thread
-        val h = Handler(thread.looper)
-        handler = h
 
         if (!eventBus.isAccessibilityActive.value) {
             h.post(checkRunnable)
@@ -146,48 +174,79 @@ class ContextualGatingWatcher(
         Timber.tag(TAG).d("Contextual gating watcher stopped")
     }
 
-    private fun evaluatePackageDirectly(pkg: String) {
+    @VisibleForTesting
+    internal fun evaluatePackageDirectly(
+        pkg: String,
+        visiblePackages: Set<String> = eventBus.visiblePackages.value
+    ) {
         var stateChangeToNotify: Pair<Boolean, String>? = null
         synchronized(this) {
             lastQueryFailed = false
             lastQueryTimeMs = System.currentTimeMillis()
 
-            // فحص النوافذ المتعددة والنافذة داخل نافذة (Split-screen & PiP Aware)
-            val a11y = com.drmohammed.antiporn.accessibility.HisnAccessibilityService.instance
-            var hasVisibleTargetWindow = false
-            if (a11y != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                try {
-                    hasVisibleTargetWindow = a11y.windows.any { win ->
-                        if (win.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) return@any false
-                        val root = win.root
-                        val winPkg = root?.packageName?.toString()
-                        try { root?.recycle() } catch (_: Exception) {}
-                        winPkg != null && isTargetPackage(winPkg)
-                    }
-                } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Failed inspecting accessibility windows for multi-window gating")
-                }
+            val isBanking = BankingAppRegistry.isAllowed(pkg)
+            val hasVisibleTargetWindow = if (isBanking) {
+                false
+            } else {
+                hasAnyVisibleTargetWindow(visiblePackages)
             }
 
-            if (pkg != currentForegroundPackage || (hasVisibleTargetWindow && !isTargetAppForeground)) {
-                currentForegroundPackage = pkg
-                val isTarget = hasVisibleTargetWindow || try {
+            currentForegroundPackage = pkg
+            val newIsTarget = if (isBanking) {
+                false
+            } else {
+                hasVisibleTargetWindow || try {
                     isTargetPackage(pkg)
                 } catch (e: Exception) {
                     Timber.tag(TAG).e(e, "Policy check failed, fail-closed")
                     true
                 }
+            }
 
-                if (isTarget != isTargetAppForeground) {
-                    isTargetAppForeground = isTarget
-                    Timber.tag(TAG).d("Foreground changed (0ms A11y) -> Target: $isTarget (pkg: $pkg, multiWindowTarget=$hasVisibleTargetWindow)")
-                    stateChangeToNotify = isTarget to pkg
-                }
+            if (newIsTarget != isTargetAppForeground) {
+                isTargetAppForeground = newIsTarget
+                Timber.tag(TAG).d(
+                    "Foreground changed -> Target: $newIsTarget (pkg: $pkg, multiWindowTarget=$hasVisibleTargetWindow)"
+                )
+                stateChangeToNotify = newIsTarget to pkg
             }
         }
         // Invoke callback outside this monitor to eliminate AB-BA deadlock with AiInferenceCoordinator.stop().
         stateChangeToNotify?.let { (isTarget, notifiedPkg) ->
             onStateChanged?.invoke(isTarget, notifiedPkg)
+        }
+    }
+
+    private fun hasAnyVisibleTargetWindow(visiblePackages: Set<String>): Boolean {
+        val a11y = HisnAccessibilityService.instance
+        if (a11y != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            try {
+                val wins = a11y.windows
+                if (!wins.isNullOrEmpty()) {
+                    var inspectedAppWindows = false
+                    val foundTargetInWindows = wins.any { win ->
+                        if (win == null || win.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) {
+                            return@any false
+                        }
+                        inspectedAppWindows = true
+                        val root = win.root ?: return@any false
+                        val winPkg = try {
+                            root.packageName?.toString()
+                        } finally {
+                            AccessibilityTreeWalker.safeRecycle(root)
+                        }
+                        !winPkg.isNullOrBlank() && isTargetPackage(winPkg)
+                    }
+                    if (inspectedAppWindows) {
+                        return foundTargetInWindows
+                    }
+                }
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed inspecting accessibility windows for multi-window gating")
+            }
+        }
+        return visiblePackages.any { visiblePkg ->
+            visiblePkg.isNotBlank() && isTargetPackage(visiblePkg)
         }
     }
 
@@ -197,70 +256,128 @@ class ContextualGatingWatcher(
             return
         }
         val now = System.currentTimeMillis()
+        val initialLookback = maxOf(checkIntervalMs * 3L, MIN_FALLBACK_LOOKBACK_MS)
+        var latestEventPackage = queryLatestEventPackage(usm, (now - initialLookback).coerceAtLeast(0L), now)
+            ?: return
+
+        if (latestEventPackage.isEmpty()) {
+            if (currentForegroundPackage.isNotEmpty()) {
+                synchronized(this) {
+                    lastQueryFailed = false
+                    lastQueryTimeMs = now
+                }
+                return
+            }
+            latestEventPackage = queryLatestEventPackage(usm, (now - WIDE_FALLBACK_LOOKBACK_MS).coerceAtLeast(0L), now)
+                ?: return
+            if (latestEventPackage.isEmpty()) {
+                latestEventPackage = queryMostRecentUsageStatPackage(
+                    usm,
+                    (now - USAGE_STATS_FALLBACK_LOOKBACK_MS).coerceAtLeast(0L),
+                    now
+                )
+            }
+            if (latestEventPackage.isEmpty()) {
+                failClosed("empty foreground signal")
+                return
+            }
+        }
+
+        evaluatePackageDirectly(latestEventPackage, emptySet())
+    }
+
+    private fun queryLatestEventPackage(
+        usm: UsageStatsManager,
+        startTimeMs: Long,
+        endTimeMs: Long
+    ): String? {
         val events = try {
-            usm.queryEvents(now - (checkIntervalMs * 3), now)
+            usm.queryEvents(startTimeMs, endTimeMs)
         } catch (e: SecurityException) {
             failClosed("usage permission revoked: ${e.message}")
-            return
+            return null
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed to query usage events")
-            lastQueryFailed = true
+            synchronized(this) {
+                lastQueryFailed = true
+            }
             null
         } ?: run {
             failClosed("null events")
-            return
+            return null
         }
-        lastQueryFailed = false
-        lastQueryTimeMs = now
+        synchronized(this) {
+            lastQueryFailed = false
+            lastQueryTimeMs = endTimeMs
+        }
 
         var latestEventPackage = ""
         val event = UsageEvents.Event()
-
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             @Suppress("DEPRECATION")
             val isForeground = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && event.eventType == UsageEvents.Event.ACTIVITY_RESUMED) ||
                 event.eventType == UsageEvents.Event.MOVE_TO_FOREGROUND
             if (isForeground) {
-                latestEventPackage = event.packageName ?: ""
+                val pkg = event.packageName ?: ""
+                if (pkg.isNotBlank()) {
+                    latestEventPackage = pkg
+                }
             }
         }
+        return latestEventPackage
+    }
 
-        if (latestEventPackage.isEmpty()) {
-            if (currentForegroundPackage.isNotEmpty()) {
-                return
-            }
-            failClosed("empty foreground signal")
-            return
+    private fun queryMostRecentUsageStatPackage(
+        usm: UsageStatsManager,
+        startTimeMs: Long,
+        endTimeMs: Long
+    ): String {
+        return try {
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_BEST, startTimeMs, endTimeMs)
+            stats?.asSequence()
+                ?.filter { !it.packageName.isNullOrBlank() && it.lastTimeUsed > 0L }
+                ?.maxByOrNull { it.lastTimeUsed }
+                ?.packageName
+                .orEmpty()
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed querying fallback usage stats in ContextualGatingWatcher")
+            ""
         }
-
-        evaluatePackageDirectly(latestEventPackage)
     }
 
     /** Fail CLOSED (keep scanning) — safe direction for a protection feature. */
     private fun failClosed(reason: String) {
         Timber.tag(TAG).w("Gating fail-closed: $reason")
-        lastQueryFailed = true
-        if (currentForegroundPackage == context.packageName) {
-            if (isTargetAppForeground) {
-                isTargetAppForeground = false
-                onStateChanged?.invoke(false, currentForegroundPackage)
+        val stateChangeToNotify: Pair<Boolean, String>? = synchronized(this) {
+            lastQueryFailed = true
+            if (currentForegroundPackage == context.packageName) {
+                if (isTargetAppForeground) {
+                    isTargetAppForeground = false
+                    false to currentForegroundPackage
+                } else {
+                    null
+                }
+            } else if (!isTargetAppForeground) {
+                isTargetAppForeground = true
+                true to currentForegroundPackage
+            } else {
+                null
             }
-            return
         }
-        if (!isTargetAppForeground) {
-            isTargetAppForeground = true
-            onStateChanged?.invoke(true, currentForegroundPackage)
+        stateChangeToNotify?.let { (isTarget, pkg) ->
+            onStateChanged?.invoke(isTarget, pkg)
         }
     }
 
     private fun isTargetPackage(pkg: String): Boolean {
+        targetCheckerOverride?.let { return it(pkg) }
         val policy = try {
             com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(context).getCurrentPolicy()
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed to load policy for AI gating target check")
             null
         }
-        return AiExemptionRegistry.isVisionAiTargetForPolicy(pkg, context.packageName, policy)
+        return AiExemptionRegistry.isVisionAiTargetForPolicy(pkg, context.packageName, policy, context)
     }
 }

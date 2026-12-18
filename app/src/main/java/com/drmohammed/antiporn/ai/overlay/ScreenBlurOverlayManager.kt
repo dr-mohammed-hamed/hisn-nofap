@@ -1,18 +1,14 @@
 package com.drmohammed.antiporn.ai.overlay
 
 import android.content.Context
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.util.Log
 import android.view.Gravity
-import android.view.View
 import android.view.WindowManager
 import androidx.annotation.MainThread
 import androidx.annotation.VisibleForTesting
@@ -42,19 +38,27 @@ class ScreenBlurOverlayManager(
     private val canDrawOverlaysChecker: ((Context) -> Boolean)? = null
 ) : AutoCloseable {
 
-    constructor(context: Context) : this(
-        context = context,
-        windowManager = null,
-        handler = null,
-        scheduler = null,
-        persistenceMs = DEFAULT_PERSISTENCE_MS,
-        canDrawOverlaysChecker = null
-    )
+    constructor(context: Context) : this(context, null, null, null, DEFAULT_PERSISTENCE_MS, null)
 
     private val lock = Any()
     private val activeRegions = mutableListOf<RectF>()
     private val preallocatedMapped = ArrayList<RectF>(32)
     private val clearGeneration = AtomicLong(0L)
+    private val persistenceToken = AtomicLong(0L)
+
+    @Volatile
+    private var activeClearRunnable: Runnable? = null
+
+    private inner class ClearTaskRunnable(
+        private val expectedToken: Long
+    ) : Runnable {
+        override fun run() {
+            if (isStaticLatch || expectedToken != persistenceToken.get()) {
+                return
+            }
+            executeClearOnExpiry()
+        }
+    }
 
     private var activeWm: WindowManager? = null
     private var currentAttachedType: Int = 0
@@ -101,11 +105,7 @@ class ScreenBlurOverlayManager(
 
     var onRegionsCleared: (() -> Unit)? = null
 
-    private val clearRunnable = Runnable {
-        if (isStaticLatch) {
-            // أثناء القفل الثابت للمشهد الساكن، لا نسمح بإلغاء التعتيم
-            return@Runnable
-        }
+    private fun executeClearOnExpiry() {
         isPendingClear = false
         synchronized(lock) {
             activeRegions.clear()
@@ -117,37 +117,61 @@ class ScreenBlurOverlayManager(
         }
     }
 
+    private fun scheduleClearRunnable(delayMs: Long = persistenceMs) {
+        activeClearRunnable?.let { overlayScheduler.removeCallbacks(it) }
+        val token = persistenceToken.incrementAndGet()
+        val task = ClearTaskRunnable(token)
+        activeClearRunnable = task
+        overlayScheduler.postDelayed(task, delayMs)
+    }
+
+    private fun cancelPendingClearRunnable() {
+        persistenceToken.incrementAndGet()
+        activeClearRunnable?.let { overlayScheduler.removeCallbacks(it) }
+        activeClearRunnable = null
+    }
+
     companion object {
         internal const val TAG = "ScreenBlurOverlay"
 
         /** مدة الثبات الافتراضية لمنع الرمشة (400 مللي ثانية) */
         const val DEFAULT_PERSISTENCE_MS = 400L
 
-        /** لون التظليل الداكن الأنيق: معتم تماماً بنسبة 100% (Color.argb(255, 18, 20, 26)) لمنع أي تسريب بصري */
-        const val COLOR_OVERLAY_FILL = 0xFF12141A.toInt()
+        /** لوحة بطاقة الحماية الناعمة (Soft Adaptive Privacy Shield Card) */
+        internal const val COLOR_OVERLAY_FILL = 0xEB1C2029.toInt()
+        internal const val COLOR_OVERLAY_GRADIENT_TOP = 0xEB232834.toInt()
+        internal const val COLOR_OVERLAY_GRADIENT_BOTTOM = 0xEB161922.toInt()
+        internal const val COLOR_OVERLAY_STROKE = 0x664D5870.toInt()
+        internal const val COLOR_OVERLAY_GLYPH = 0x599BA8C2.toInt()
 
-        /** لون الإطار الناعم المحيط بالتعتيم: معتم تماماً (Color.argb(255, 45, 50, 65)) */
-        const val COLOR_OVERLAY_STROKE = 0xFF2D3241.toInt()
+        /** الحد الأقصى لنصف قطر تدوير الأركان المتكيف بالـ DP */
+        internal const val DEFAULT_CORNER_RADIUS_DP = 14f
 
-        /** نصف قطر تدوير أركان المستطيلات (Rounded Rectangles) */
-        const val DEFAULT_CORNER_RADIUS_DP = 16f
+        /** سُمك الإطار الناعم بالـ DP */
+        internal const val DEFAULT_STROKE_WIDTH_DP = 1f
 
-        /** سُمك إطار التحديد الناعم بالـ DP */
-        const val DEFAULT_STROKE_WIDTH_DP = 2f
+        /** الحد الأدنى لأبعاد الصندوق لإظهار أيقونة الدرع بالـ DP */
+        internal const val MIN_GLYPH_BOX_DP = 72f
+
+        /** معامل التنعيم الأحادي الخفيف لمنع التراكم المزدوج */
+        internal const val SINGLE_STAGE_EMA_ALPHA = 0.85f
 
         /**
          * الأعلام الإلزامية لنافذة التعتيم:
          * - FLAG_NOT_FOCUSABLE: عدم سلب التركيز من لوحة المفاتيح أو التطبيقات.
          * - FLAG_NOT_TOUCHABLE: تمرير كافة اللمسات والنقرات بسلاسة 100% للتطبيق أسفله.
          * - FLAG_LAYOUT_IN_SCREEN: التمدد على كامل مساحة الشاشة شاملاً أشرطة النظام.
+         * - FLAG_LAYOUT_INSET_DECOR: ضمان تطابق الإحداثيات مع هوامش النظام.
          * - FLAG_LAYOUT_NO_LIMITS: التمدد بحرية وتجاوز حدود الشاشة.
          * - تم استبعاد FLAG_SECURE: لمنع SurfaceFlinger من تسويد شاشة العرض الافتراضية الخاصة بـ MediaProjection.
          * - FLAG_HARDWARE_ACCELERATED: تسريع العتاد بـ GPU لرسم المستطيلات بمعدل 60/120 إطار/ثانية.
          */
+        @Suppress("DEPRECATION")
         val MANDATORY_FLAGS: Int =
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
 
@@ -164,18 +188,10 @@ class ScreenBlurOverlayManager(
             outRect: RectF = RectF()
         ): RectF {
             val result = outRect
-            if (targetWidth <= 0 || targetHeight <= 0) {
-                result.left = 0f
-                result.top = 0f
-                result.right = 0f
-                result.bottom = 0f
-                return result
-            }
-            if (!box.left.isFinite() || !box.top.isFinite() || !box.right.isFinite() || !box.bottom.isFinite()) {
-                result.left = 0f
-                result.top = 0f
-                result.right = 0f
-                result.bottom = 0f
+            if (targetWidth <= 0 || targetHeight <= 0 ||
+                !box.left.isFinite() || !box.top.isFinite() || !box.right.isFinite() || !box.bottom.isFinite()
+            ) {
+                result.left = 0f; result.top = 0f; result.right = 0f; result.bottom = 0f
                 return result
             }
 
@@ -246,28 +262,31 @@ class ScreenBlurOverlayManager(
             return if (unionArea > 0f) interArea / unionArea else 0f
         }
 
-        private fun logI(tag: String, msg: String) {
-            try {
-                Timber.tag(tag).i(msg)
-            } catch (_: Throwable) {
-                // Ignore fallback in unmocked environments
+        private fun copyRect(l: Float, t: Float, r: Float, b: Float): RectF = RectF().apply {
+            left = l; top = t; right = r; bottom = b
+        }
+
+        private fun copyRect(src: RectF): RectF = copyRect(src.left, src.top, src.right, src.bottom)
+
+        private fun resolveDesiredWindowType(a11y: HisnAccessibilityService?): Int = when {
+            a11y != null -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else -> {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
             }
+        }
+
+        private fun logI(tag: String, msg: String) {
+            try { Timber.tag(tag).i(msg) } catch (_: Throwable) {}
         }
 
         private fun logW(tag: String, msg: String, tr: Throwable? = null) {
-            try {
-                if (tr != null) Timber.tag(tag).w(tr, msg) else Timber.tag(tag).w(msg)
-            } catch (_: Throwable) {
-                // Ignore fallback in unmocked environments
-            }
+            try { if (tr != null) Timber.tag(tag).w(tr, msg) else Timber.tag(tag).w(msg) } catch (_: Throwable) {}
         }
 
         private fun logE(tag: String, msg: String, tr: Throwable? = null) {
-            try {
-                if (tr != null) Timber.tag(tag).e(tr, msg) else Timber.tag(tag).e(msg)
-            } catch (_: Throwable) {
-                // Ignore fallback in unmocked environments
-            }
+            try { if (tr != null) Timber.tag(tag).e(tr, msg) else Timber.tag(tag).e(msg) } catch (_: Throwable) {}
         }
 
         private val activeManagers = java.util.concurrent.CopyOnWriteArrayList<WeakReference<ScreenBlurOverlayManager>>()
@@ -352,17 +371,86 @@ class ScreenBlurOverlayManager(
             val snapshot = ArrayList<RectF>(rawRegions.size)
             for (i in rawRegions.indices) {
                 mapBoundingBox(rawRegions[i], targetWidth, targetHeight, sourceWidth, sourceHeight, preallocatedMapped[i])
-                val mapped = preallocatedMapped[i]
-                val copy = RectF().apply {
-                    left = mapped.left
-                    top = mapped.top
-                    right = mapped.right
-                    bottom = mapped.bottom
-                }
-                snapshot.add(copy)
+                snapshot.add(copyRect(preallocatedMapped[i]))
             }
             updateRegions(snapshot)
         }
+    }
+
+    /**
+     * يترجم الصناديق النشطة داخل حاوية التمرير [clipBounds] بمقدار `(dx, dy)` على خيط الواجهة الرئيسي بمعدل 60Hz،
+     * ويزيل أي صندوق يخرج كلياً من حدود الحاوية مع إعادة ضبط مؤقت الثبات.
+     */
+    @JvmOverloads
+    fun translateRegionsInBounds(dx: Float, dy: Float, clipBounds: Rect? = null) {
+        if (isClosed) return
+        if (!dx.isFinite() || !dy.isFinite()) return
+        if (dx == 0f && dy == 0f) return
+        val gen = clearGeneration.get()
+        postToMainThread {
+            if (isClosed || gen != clearGeneration.get()) return@postToMainThread
+            translateRegionsInBoundsInternal(dx, dy, clipBounds)
+        }
+    }
+
+    @MainThread
+    private fun translateRegionsInBoundsInternal(dx: Float, dy: Float, clipBounds: Rect?) {
+        if (isClosed) return
+        val regionsSnapshot: List<RectF>
+        synchronized(lock) {
+            if (activeRegions.isEmpty()) return
+            var writeIdx = 0
+            for (i in activeRegions.indices) {
+                val r = activeRegions[i]
+                val cx = (r.left + r.right) * 0.5f
+                val cy = (r.top + r.bottom) * 0.5f
+                val inBounds = clipBounds == null || (
+                    cx >= clipBounds.left && cx <= clipBounds.right &&
+                        cy >= clipBounds.top && cy <= clipBounds.bottom
+                    )
+                if (inBounds) {
+                    r.left += dx
+                    r.top += dy
+                    r.right += dx
+                    r.bottom += dy
+                    if (clipBounds != null) {
+                        r.left = maxOf(r.left, clipBounds.left.toFloat())
+                        r.top = maxOf(r.top, clipBounds.top.toFloat())
+                        r.right = minOf(r.right, clipBounds.right.toFloat())
+                        r.bottom = minOf(r.bottom, clipBounds.bottom.toFloat())
+                    }
+                    if (r.right > r.left + 1f && r.bottom > r.top + 1f) {
+                        activeRegions[writeIdx++] = r
+                    }
+                } else {
+                    activeRegions[writeIdx++] = r
+                }
+            }
+            while (activeRegions.size > writeIdx) {
+                activeRegions.removeAt(activeRegions.size - 1)
+            }
+            regionsSnapshot = activeRegions.map { copyRect(it) }
+        }
+
+        if (regionsSnapshot.isEmpty()) {
+            isStaticLatch = false
+            isPendingClear = false
+            cancelPendingClearRunnable()
+            overlayView?.clearRegions()
+            onRegionsCleared?.invoke()
+            if (currentAttachedType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
+                detachOverlay()
+            }
+            return
+        }
+
+        isStaticLatch = false
+        isPendingClear = false
+        cancelPendingClearRunnable()
+        if (!isKltTrackingActive) {
+            scheduleClearRunnable(persistenceMs)
+        }
+        renderSnapshotToOverlayView(regionsSnapshot)
     }
 
     @MainThread
@@ -372,7 +460,7 @@ class ScreenBlurOverlayManager(
         // تصفية الصناديق السليمة فقط
         val validRegions = regions.filter { r ->
             r.left.isFinite() && r.top.isFinite() && r.right.isFinite() && r.bottom.isFinite() &&
-                    r.right > r.left && r.bottom > r.top
+                r.right > r.left && r.bottom > r.top
         }
 
         if (validRegions.isEmpty()) {
@@ -381,8 +469,7 @@ class ScreenBlurOverlayManager(
             synchronized(lock) {
                 if (activeRegions.isNotEmpty()) {
                     isPendingClear = true
-                    overlayScheduler.removeCallbacks(clearRunnable)
-                    overlayScheduler.postDelayed(clearRunnable, persistenceMs)
+                    scheduleClearRunnable(persistenceMs)
                 } else {
                     isPendingClear = false
                 }
@@ -400,44 +487,39 @@ class ScreenBlurOverlayManager(
             if (isKltTrackingActive) {
                 // رسم مباشر دقيق 100% دون تأخير EMA مزدوج لمنع تأخر المربع خلف حركة KLT السريعة
                 for (newBox in validRegions) {
-                    val copy = RectF()
-                    copy.left = newBox.left
-                    copy.top = newBox.top
-                    copy.right = newBox.right
-                    copy.bottom = newBox.bottom
-                    processedRegions.add(copy)
+                    processedRegions.add(copyRect(newBox))
                 }
             } else {
+                val usedPrev = BooleanArray(activeRegions.size)
                 for (newBox in validRegions) {
-                    var bestMatch: RectF? = null
+                    var bestMatchIdx = -1
                     var bestIou = 0.25f // عتبة مطابقة الصناديق عبر الإطارات
 
-                    for (prevBox in activeRegions) {
-                        val iou = calculateRectIoU(prevBox, newBox)
+                    for (prevIdx in activeRegions.indices) {
+                        if (usedPrev[prevIdx]) continue
+                        val iou = calculateRectIoU(activeRegions[prevIdx], newBox)
                         if (iou > bestIou) {
                             bestIou = iou
-                            bestMatch = prevBox
+                            bestMatchIdx = prevIdx
                         }
                     }
 
-                    if (bestMatch != null) {
-                        // التنعيم الحركي (Exponential Moving Average): 40% إطار جديد و 60% تاريخي
-                        // لإلغاء القفزات اللحظية والاهتزاز الناتج عن تقلبات شبكة YOLO
-                        val alpha = 0.40f
-                        val smoothed = RectF()
-                        smoothed.left = bestMatch.left + alpha * (newBox.left - bestMatch.left)
-                        smoothed.top = bestMatch.top + alpha * (newBox.top - bestMatch.top)
-                        smoothed.right = bestMatch.right + alpha * (newBox.right - bestMatch.right)
-                        smoothed.bottom = bestMatch.bottom + alpha * (newBox.bottom - bestMatch.bottom)
-                        processedRegions.add(smoothed)
+                    if (bestMatchIdx >= 0) {
+                        usedPrev[bestMatchIdx] = true
+                        val bestMatch = activeRegions[bestMatchIdx]
+                        // تنعيم أحادي خفيف (0.85) بمطابقة ثنائية حصرية (Bijective) دون أي EMA مزدوج
+                        val alpha = SINGLE_STAGE_EMA_ALPHA
+                        processedRegions.add(
+                            copyRect(
+                                bestMatch.left + alpha * (newBox.left - bestMatch.left),
+                                bestMatch.top + alpha * (newBox.top - bestMatch.top),
+                                bestMatch.right + alpha * (newBox.right - bestMatch.right),
+                                bestMatch.bottom + alpha * (newBox.bottom - bestMatch.bottom)
+                            )
+                        )
                     } else {
                         // صندوق جديد أو انتقال مكاني كبير: استجابة فورية 100% دون أي تأخير
-                        val copy = RectF()
-                        copy.left = newBox.left
-                        copy.top = newBox.top
-                        copy.right = newBox.right
-                        copy.bottom = newBox.bottom
-                        processedRegions.add(copy)
+                        processedRegions.add(copyRect(newBox))
                     }
                 }
             }
@@ -447,22 +529,15 @@ class ScreenBlurOverlayManager(
         }
 
         // إلغاء مؤقت المسح طالما توجد مناطق تظليل نشطة معروضة
-        overlayScheduler.removeCallbacks(clearRunnable)
+        cancelPendingClearRunnable()
         isPendingClear = false
         if (!isKltTrackingActive) {
-            overlayScheduler.postDelayed(clearRunnable, persistenceMs)
+            scheduleClearRunnable(persistenceMs)
         }
 
         // التأكد من ربط الـ Overlay بالـ WindowManager أو ترقية نوع النافذة إذا تم تفعيل AccessibilityService
-        val a11y = com.drmohammed.antiporn.accessibility.HisnAccessibilityService.instance
-        val desiredType = if (a11y != null) {
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
-        }
+        val a11y = HisnAccessibilityService.instance
+        val desiredType = resolveDesiredWindowType(a11y)
 
         if (isAttached && currentAttachedType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
             if (a11y == null || attachedA11yServiceRef?.get() !== a11y) {
@@ -476,13 +551,21 @@ class ScreenBlurOverlayManager(
             if (!attached) return
         }
 
+        renderSnapshotToOverlayView(processedRegions)
+    }
+
+    @MainThread
+    private fun renderSnapshotToOverlayView(regionsSnapshot: List<RectF>) {
+        overlayView?.compensateScreenOffset =
+            (currentAttachedType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY)
+
         // تحديث الرسم في الـ View وحصر النافذة إذا كانت TYPE_APPLICATION_OVERLAY على أندرويد 12+
         if (currentAttachedType == WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (activeRegions.isNotEmpty()) {
-                val minL = activeRegions.minOf { it.left }
-                val minT = activeRegions.minOf { it.top }
-                val maxR = activeRegions.maxOf { it.right }
-                val maxB = activeRegions.maxOf { it.bottom }
+            if (regionsSnapshot.isNotEmpty()) {
+                val minL = regionsSnapshot.minOf { it.left }
+                val minT = regionsSnapshot.minOf { it.top }
+                val maxR = regionsSnapshot.maxOf { it.right }
+                val maxB = regionsSnapshot.maxOf { it.bottom }
                 val boxX = minL.toInt().coerceAtLeast(0)
                 val boxY = minT.toInt().coerceAtLeast(0)
                 val boxW = (maxR - minL).toInt().coerceAtLeast(1)
@@ -500,19 +583,21 @@ class ScreenBlurOverlayManager(
                     logW(TAG, "Failed to update view layout for bounded overlay: ${e.message}")
                 }
 
-                val relativeRegions = activeRegions.map {
-                    val r = RectF(it)
-                    r.offset(-boxX.toFloat(), -boxY.toFloat())
-                    r
+                val relativeRegions = regionsSnapshot.map {
+                    copyRect(
+                        it.left - boxX.toFloat(),
+                        it.top - boxY.toFloat(),
+                        it.right - boxX.toFloat(),
+                        it.bottom - boxY.toFloat()
+                    )
                 }
                 overlayView?.updateRegions(relativeRegions)
             } else {
                 overlayView?.clearRegions()
             }
         } else {
-            overlayView?.updateRegions(activeRegions)
+            overlayView?.updateRegions(regionsSnapshot)
         }
-        logI(TAG, "[Shield] Rendered on screen: ${activeRegions.size} region(s) -> ${activeRegions.joinToString { "[L:${it.left.toInt()} T:${it.top.toInt()} R:${it.right.toInt()} B:${it.bottom.toInt()}]" }}")
     }
 
     /**
@@ -526,9 +611,9 @@ class ScreenBlurOverlayManager(
             if (isClosed || gen != clearGeneration.get() || isPendingClear) return@postToMainThread
             val hasRegions = synchronized(lock) { activeRegions.isNotEmpty() }
             if (hasRegions) {
-                overlayScheduler.removeCallbacks(clearRunnable)
+                cancelPendingClearRunnable()
                 if (!isStaticLatch) {
-                    overlayScheduler.postDelayed(clearRunnable, persistenceMs)
+                    scheduleClearRunnable(persistenceMs)
                 }
             }
         }
@@ -548,7 +633,7 @@ class ScreenBlurOverlayManager(
             val hasRegions = synchronized(lock) { activeRegions.isNotEmpty() }
             if (!hasRegions) return@postToMainThread
             isStaticLatch = true
-            overlayScheduler.removeCallbacks(clearRunnable)
+            cancelPendingClearRunnable()
         }
     }
 
@@ -574,7 +659,7 @@ class ScreenBlurOverlayManager(
             activeRegions.clear()
         }
         postToMainThread {
-            overlayScheduler.removeCallbacks(clearRunnable)
+            cancelPendingClearRunnable()
             overlayView?.clearRegions()
             onRegionsCleared?.invoke()
             if (currentAttachedType != WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
@@ -588,14 +673,7 @@ class ScreenBlurOverlayManager(
      */
     fun getActiveRegions(): List<RectF> {
         synchronized(lock) {
-            return activeRegions.map {
-                val copy = RectF()
-                copy.left = it.left
-                copy.top = it.top
-                copy.right = it.right
-                copy.bottom = it.bottom
-                copy
-            }
+            return activeRegions.map { copyRect(it) }
         }
     }
 
@@ -642,14 +720,7 @@ class ScreenBlurOverlayManager(
      * إنشاء معلمات النافذة القياسية LayoutParams
      */
     fun createLayoutParams(
-        windowType: Int = if (com.drmohammed.antiporn.accessibility.HisnAccessibilityService.instance != null) {
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
-        }
+        windowType: Int = resolveDesiredWindowType(HisnAccessibilityService.instance)
     ): WindowManager.LayoutParams {
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -694,15 +765,8 @@ class ScreenBlurOverlayManager(
     fun attachOverlay(): Boolean {
         if (isClosed) return false
 
-        val a11y = com.drmohammed.antiporn.accessibility.HisnAccessibilityService.instance
-        val desiredType = if (a11y != null) {
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-        } else {
-            @Suppress("DEPRECATION")
-            WindowManager.LayoutParams.TYPE_SYSTEM_ALERT
-        }
+        val a11y = HisnAccessibilityService.instance
+        val desiredType = resolveDesiredWindowType(a11y)
 
         if (isAttached) {
             if (currentAttachedType == WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY) {
@@ -748,14 +812,18 @@ class ScreenBlurOverlayManager(
             true
         } catch (e: Exception) {
             logE(TAG, "Failed to attach overlay view to WindowManager", e)
-            overlayView = null
-            isAttached = false
-            activeWm = null
-            currentAttachedType = 0
-            currentLayoutParams = null
-            attachedA11yServiceRef = null
+            resetAttachedState()
             false
         }
+    }
+
+    private fun resetAttachedState() {
+        isAttached = false
+        overlayView = null
+        activeWm = null
+        currentAttachedType = 0
+        currentLayoutParams = null
+        attachedA11yServiceRef = null
     }
 
     /**
@@ -763,7 +831,7 @@ class ScreenBlurOverlayManager(
      */
     @MainThread
     fun detachOverlay() {
-        overlayScheduler.removeCallbacks(clearRunnable)
+        cancelPendingClearRunnable()
         if (!isAttached && overlayView == null) return
 
         try {
@@ -775,12 +843,7 @@ class ScreenBlurOverlayManager(
         } catch (e: Exception) {
             logE(TAG, "Failed to remove overlay view from WindowManager", e)
         } finally {
-            isAttached = false
-            overlayView = null
-            activeWm = null
-            currentAttachedType = 0
-            currentLayoutParams = null
-            attachedA11yServiceRef = null
+            resetAttachedState()
         }
     }
 
@@ -798,7 +861,7 @@ class ScreenBlurOverlayManager(
             activeRegions.clear()
         }
         postToMainThread {
-            overlayScheduler.removeCallbacks(clearRunnable)
+            cancelPendingClearRunnable()
             detachOverlay()
         }
     }
@@ -821,122 +884,6 @@ class ScreenBlurOverlayManager(
     @VisibleForTesting
     internal fun triggerPersistenceExpiryForTesting() {
         isStaticLatch = false
-        clearRunnable.run()
-    }
-}
-
-/**
- * واجهة جدولة لتسهيل اختبار المؤقت الزمني بدون الاعتماد القسري على Looper أندرويد في الـ Unit Tests.
- */
-interface OverlayScheduler {
-    fun post(runnable: Runnable)
-    fun postDelayed(runnable: Runnable, delayMs: Long)
-    fun removeCallbacks(runnable: Runnable)
-}
-
-/**
- * التطبيق الافتراضي لجدولة المهام عبر Handler نظام أندرويد.
- */
-class HandlerOverlayScheduler(
-    private val handler: Handler
-) : OverlayScheduler {
-    override fun post(runnable: Runnable) {
-        handler.post(runnable)
-    }
-
-    override fun postDelayed(runnable: Runnable, delayMs: Long) {
-        handler.postDelayed(runnable, delayMs)
-    }
-
-    override fun removeCallbacks(runnable: Runnable) {
-        handler.removeCallbacks(runnable)
-    }
-}
-
-/**
- * عنصر View مخصص لرسم مستطيلات التعتيم الأنيقة مع تدوير الأركان والإطار الناعم.
- */
-class BlurOverlayView(context: Context) : View(context) {
-
-    private val regions = ArrayList<RectF>()
-
-    private val density: Float = try {
-        context.resources.displayMetrics.density
-    } catch (_: Throwable) {
-        1.0f
-    }
-
-    private val cornerRadius = ScreenBlurOverlayManager.DEFAULT_CORNER_RADIUS_DP * density
-
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.FILL
-        color = ScreenBlurOverlayManager.COLOR_OVERLAY_FILL
-    }
-
-    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = ScreenBlurOverlayManager.DEFAULT_STROKE_WIDTH_DP * density
-        color = ScreenBlurOverlayManager.COLOR_OVERLAY_STROKE
-    }
-
-    init {
-        setWillNotDraw(false)
-        try {
-            setBackgroundColor(Color.TRANSPARENT)
-        } catch (e: Throwable) {
-            Log.w(ScreenBlurOverlayManager.TAG, "Overlay property setup ignored: ${e.message}")
-        }
-    }
-
-    fun updateRegions(newRegions: List<RectF>) {
-        while (regions.size < newRegions.size) {
-            regions.add(RectF())
-        }
-        while (regions.size > newRegions.size) {
-            regions.removeAt(regions.size - 1)
-        }
-        for (i in newRegions.indices) {
-            val src = newRegions[i]
-            val dst = regions[i]
-            dst.left = src.left
-            dst.top = src.top
-            dst.right = src.right
-            dst.bottom = src.bottom
-        }
-        try {
-            invalidate()
-        } catch (e: Throwable) {
-            Log.w(ScreenBlurOverlayManager.TAG, "Overlay property setup ignored: ${e.message}")
-        }
-    }
-
-    fun clearRegions() {
-        regions.clear()
-        try {
-            invalidate()
-        } catch (e: Throwable) {
-            Log.w(ScreenBlurOverlayManager.TAG, "Overlay property setup ignored: ${e.message}")
-        }
-    }
-
-    fun getRegionsSnapshot(): List<RectF> {
-        return regions.map {
-            val copy = RectF()
-            copy.left = it.left
-            copy.top = it.top
-            copy.right = it.right
-            copy.bottom = it.bottom
-            copy
-        }
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        if (regions.isEmpty()) return
-
-        for (rect in regions) {
-            canvas.drawRoundRect(rect, cornerRadius, cornerRadius, fillPaint)
-            canvas.drawRoundRect(rect, cornerRadius, cornerRadius, strokePaint)
-        }
+        executeClearOnExpiry()
     }
 }

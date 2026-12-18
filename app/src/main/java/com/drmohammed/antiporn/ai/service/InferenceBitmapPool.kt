@@ -14,6 +14,7 @@ import android.view.WindowManager
  */
 internal class InferenceBitmapPool {
 
+    private val poolLock = Any()
     private var inferenceBitmap: Bitmap? = null
     private var tileBitmap: Bitmap? = null
     private var scratchPixels: IntArray? = null
@@ -26,7 +27,7 @@ internal class InferenceBitmapPool {
         offsetY: Int,
         tileWidth: Int,
         tileHeight: Int
-    ): Bitmap? {
+    ): Bitmap? = synchronized(poolLock) {
         val plane = image.planes.firstOrNull() ?: return null
         val buffer = plane.buffer
         val pixelStride = plane.pixelStride
@@ -72,7 +73,7 @@ internal class InferenceBitmapPool {
         )
     }
 
-    fun copyFrameToInferenceBitmap(image: Image): Bitmap? {
+    fun copyFrameToInferenceBitmap(image: Image): Bitmap? = synchronized(poolLock) {
         val plane = image.planes.firstOrNull() ?: return null
         val buffer = plane.buffer
         val width = image.width
@@ -120,7 +121,7 @@ internal class InferenceBitmapPool {
         )
     }
 
-    fun recycleAll() {
+    fun recycleAll() = synchronized(poolLock) {
         try {
             inferenceBitmap?.recycle()
         } catch (e: Exception) {
@@ -153,32 +154,36 @@ internal class InferenceBitmapPool {
     ): Bitmap? {
         val requiredRowBytes = width * pixelStride
         val savedPos = buffer.position()
-        return try {
-            for (ty in 0 until height) {
-                val fullY = offsetY + ty
-                val startPos = fullY * rowStride + offsetX * pixelStride
-                buffer.position(startPos)
-                buffer.get(rowBytes, 0, requiredRowBytes)
-                val outRowOffset = ty * width
-                for (tx in 0 until width) {
-                    val px = tx * pixelStride
-                    val r = rowBytes[px].toInt() and 0xFF
-                    val g = rowBytes[px + 1].toInt() and 0xFF
-                    val b = rowBytes[px + 2].toInt() and 0xFF
-                    val a = if (pixelStride >= 4) (rowBytes[px + 3].toInt() and 0xFF) else 0xFF
-                    pixels[outRowOffset + tx] = (a shl 24) or (r shl 16) or (g shl 8) or b
-                }
-            }
-            bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
-            bitmap
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to copy $errorContext to inference bitmap", e)
-            null
-        } finally {
+        return synchronized(poolLock) {
+            if (bitmap.isRecycled) return@synchronized null
             try {
-                buffer.position(savedPos)
+                for (ty in 0 until height) {
+                    val fullY = offsetY + ty
+                    val startPos = fullY * rowStride + offsetX * pixelStride
+                    buffer.position(startPos)
+                    buffer.get(rowBytes, 0, requiredRowBytes)
+                    val outRowOffset = ty * width
+                    for (tx in 0 until width) {
+                        val px = tx * pixelStride
+                        val r = rowBytes[px].toInt() and 0xFF
+                        val g = rowBytes[px + 1].toInt() and 0xFF
+                        val b = rowBytes[px + 2].toInt() and 0xFF
+                        val a = if (pixelStride >= 4) (rowBytes[px + 3].toInt() and 0xFF) else 0xFF
+                        pixels[outRowOffset + tx] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                }
+                if (bitmap.isRecycled) return@synchronized null
+                bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+                bitmap
             } catch (e: Exception) {
-                Log.d(TAG, "Non-critical: ${e.message}")
+                Log.e(TAG, "Failed to copy $errorContext to inference bitmap", e)
+                null
+            } finally {
+                try {
+                    buffer.position(savedPos)
+                } catch (e: Exception) {
+                    Log.d(TAG, "Non-critical: ${e.message}")
+                }
             }
         }
     }

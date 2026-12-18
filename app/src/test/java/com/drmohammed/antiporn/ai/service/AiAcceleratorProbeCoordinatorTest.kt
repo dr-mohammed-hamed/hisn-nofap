@@ -306,7 +306,7 @@ class AiAcceleratorProbeCoordinatorTest {
     }
 
     @Test
-    fun testTeardownInProgress_skipsProbeCleanly() {
+    fun testTeardownInProgress_skipsProbeCleanlyAndNotifiesCurrentDecision() {
         teardownActive = true
         val delivered = mutableListOf<AiAcceleratorDecision>()
 
@@ -314,8 +314,52 @@ class AiAcceleratorProbeCoordinatorTest {
 
         assertEquals(0, gateway.bindCount)
         assertFalse(engine.isProbeInFlight())
-        assertEquals(AiProbeStatus.UNKNOWN, policyStore.readDecision().status)
-        assertTrue(delivered.isEmpty())
+        val persisted = policyStore.readDecision()
+        assertEquals(AiProbeStatus.UNKNOWN, persisted.status)
+        assertEquals(listOf(persisted), delivered)
+    }
+
+    @Test
+    fun testBindTimeout_triggersTransientFailureWithoutWaitingFullProbeTimeout() {
+        val delivered = mutableListOf<AiAcceleratorDecision>()
+        engine.ensureProbedIfNeeded { delivered.add(it) }
+
+        assertEquals(AiAcceleratorProbeCoordinator.DEFAULT_BIND_TIMEOUT_MS, scheduler.lastDelayMs)
+        scheduler.fireLastScheduled()
+
+        assertFalse(engine.isProbeInFlight())
+        assertEquals(1, gateway.unbindCount)
+        val afterBindTimeout = policyStore.readDecision()
+        assertEquals(AiProbeStatus.UNKNOWN, afterBindTimeout.status)
+        assertEquals(AiProbeReason.TRANSIENT_BIND_FAILED, afterBindTimeout.reason)
+        assertEquals(1, afterBindTimeout.transientFailures)
+        assertEquals(listOf(afterBindTimeout), delivered)
+    }
+
+    @Test
+    fun testLateBindCleanup_doesNotPurgePromotedCacheWhenResultAlreadyVerified() {
+        val key = policyStore.computeDeviceModelKey()
+        gateway.deferReturnHandleAndCompleteDuringBind = { callbacks, stagingDir ->
+            File(stagingDir, "compiled.bin").writeText("good-shader")
+            callbacks.onPidReceived(9191)
+            callbacks.onResult(
+                AiProbeResult(
+                    status = AiProbeStatus.GPU_FP16_VERIFIED,
+                    reason = AiProbeReason.GPU_VERIFIED_FP16,
+                    gpuMedianMs = 10L,
+                    xnnpackMedianMs = 30L
+                )
+            )
+        }
+
+        val delivered = mutableListOf<AiAcceleratorDecision>()
+        engine.ensureProbedIfNeeded { delivered.add(it) }
+
+        val prodFile = File(policyStore.getProductionCacheDir(key), "compiled.bin")
+        assertTrue("Late-binding cleanup must NOT purge already-promoted verified GPU cache", prodFile.exists())
+        assertEquals(AiProbeStatus.GPU_FP16_VERIFIED, policyStore.readDecision().status)
+        assertEquals(1, gateway.unbindCount)
+        assertTrue(gateway.killedPids.isEmpty())
     }
 
     @Test
@@ -424,6 +468,7 @@ class AiAcceleratorProbeCoordinatorTest {
 
     private class FakeProbeProcessGateway : ProbeProcessGateway {
         var shouldFailBind: Boolean = false
+        var deferReturnHandleAndCompleteDuringBind: ((ProbeGatewayCallbacks, String) -> Unit)? = null
         var bindCount: Int = 0
         var unbindCount: Int = 0
         var lastDeviceModelKey: String? = null
@@ -443,6 +488,7 @@ class AiAcceleratorProbeCoordinatorTest {
             if (shouldFailBind) {
                 return null
             }
+            deferReturnHandleAndCompleteDuringBind?.invoke(callbacks, stagingCacheDir)
             return ProbeBindingHandle { unbindCount++ }
         }
 

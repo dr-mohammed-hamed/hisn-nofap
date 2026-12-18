@@ -26,14 +26,19 @@ import com.drmohammed.antiporn.databinding.FragmentSettingsBinding
 import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
+import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
+import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.qr.QrScannerBottomSheet
 import com.drmohammed.antiporn.ui.waqf.WaqfSupportActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
 
@@ -54,6 +59,7 @@ class SettingsFragment : Fragment() {
     private val binding get() = _binding ?: throw IllegalStateException("Binding is only valid between onCreateView and onDestroyView")
 
     private val settingsViewModel: SettingsViewModel by viewModel()
+    private val selfControlGuard: SelfControlGuard by inject()
     private val viewModel get() = settingsViewModel
 
     private var hubAdapter: SettingsHubAdapter? = null
@@ -268,7 +274,12 @@ class SettingsFragment : Fragment() {
         }
 
         childFragmentManager.setFragmentResultListener(AiShieldSettingsBottomSheet.REQUEST_KEY, viewLifecycleOwner) { _, bundle ->
-            actionListener?.onToggleAiRequested(bundle.getBoolean(AiShieldSettingsBottomSheet.RESULT_ENABLE_AI, false))
+            when (bundle.getString(AiShieldSettingsBottomSheet.RESULT_ACTION)) {
+                AiShieldSettingsBottomSheet.ACTION_MANAGE_TARGET_APPS -> openAiTargetAppsManager()
+                else -> actionListener?.onToggleAiRequested(
+                    bundle.getBoolean(AiShieldSettingsBottomSheet.RESULT_ENABLE_AI, false)
+                )
+            }
         }
 
         childFragmentManager.setFragmentResultListener(OtaUpdatesBottomSheet.REQUEST_KEY, viewLifecycleOwner) { _, bundle ->
@@ -309,6 +320,31 @@ class SettingsFragment : Fragment() {
                 AppThemeManager.setTheme(ctx, selectedMode)
                 submitHubList(viewModel.uiState.value)
             }
+        }
+    }
+
+    private fun openAiTargetAppsManager() {
+        val ctx = context ?: return
+        val act = activity ?: return
+        if (!SelfControlAccessGateRegistry.isSectionPermitted(ctx, SelfControlSection.APP_MANAGER)) {
+            HisnFeedback.show(binding.root, R.string.self_control_section_locked_by_guardian, HisnFeedback.Severity.WARNING)
+            return
+        }
+        selfControlGuard.requireUnlock(
+            activity = act,
+            fragmentManager = childFragmentManager,
+            lifecycleOwner = viewLifecycleOwner,
+            requestKey = REQ_AI_TARGET_APPS,
+            section = SelfControlSection.APP_MANAGER
+        ) { result ->
+            if (!result.granted || !isAdded) return@requireUnlock
+            val currentCtx = context ?: return@requireUnlock
+            startActivity(
+                Intent(currentCtx, RemoteAppManagerActivity::class.java).apply {
+                    putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
+                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+            )
         }
     }
 
@@ -390,5 +426,6 @@ class SettingsFragment : Fragment() {
         private const val TAG_EDIT_DEVICE_NAME = "tag_edit_device_name"
         private const val REQ_SELECT_LANGUAGE = "req_select_language"
         private const val REQ_SELECT_THEME = "req_select_theme"
+        private const val REQ_AI_TARGET_APPS = "req_ai_target_apps"
     }
 }

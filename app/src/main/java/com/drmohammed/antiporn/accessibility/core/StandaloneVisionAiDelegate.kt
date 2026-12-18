@@ -14,9 +14,11 @@ import androidx.core.graphics.createBitmap
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
+import com.drmohammed.antiporn.ai.core.capture.HardwareBufferDownscaler
 import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
 import com.drmohammed.antiporn.ai.core.telemetry.VisionAiMetricsSnapshot
 import com.drmohammed.antiporn.ai.service.AiInferenceCoordinator
+import com.drmohammed.antiporn.ai.service.InferenceBitmapPool
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import kotlinx.coroutines.CancellationException
@@ -31,6 +33,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.util.concurrent.ExecutorService
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Delegate managing the standalone Vision Guard AI engine and clean-window screenshot capture
@@ -48,21 +52,60 @@ internal class StandaloneVisionAiDelegate(
     @Volatile
     private var handoffJob: Job? = null
     private val reusableBitmapLock = Any()
+    private val downscalerLock = Any()
     private val scaledSlots = arrayOfNulls<Bitmap>(2)
-    private val scaledCanvases = arrayOfNulls<Canvas>(2)
     private val slotInUse = BooleanArray(2)
-    private val reusableScalePaint: Paint by lazy {
-        Paint(Paint.FILTER_BITMAP_FLAG).apply {
-            xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC)
-        }
-    }
+
+    @Volatile
+    private var hardwareBufferDownscaler: HardwareBufferDownscaler? = null
 
     @Volatile
     private var standaloneCoordinator: AiInferenceCoordinator? = null
 
+    @Volatile
+    private var lastInitError: String = ""
+
+    private fun activeCoordinator(): AiInferenceCoordinator? =
+        standaloneCoordinator ?: AiInferenceCoordinator.activeInstance
+
+    fun onViewScrolled(scrollDeltaX: Int, scrollDeltaY: Int, containerBounds: Rect?) {
+        activeCoordinator()?.onViewScrolled(scrollDeltaX, scrollDeltaY, containerBounds)
+    }
+
     fun onViewScrolled() {
-        standaloneCoordinator?.onViewScrolled()
-            ?: AiInferenceCoordinator.activeInstance?.onViewScrolled()
+        onViewScrolled(0, 0, null)
+    }
+
+    fun onScreenInteractiveChanged(isInteractive: Boolean) {
+        activeCoordinator()?.onScreenInteractiveChanged(isInteractive)
+    }
+
+    fun onDisplayConfigurationChanged() {
+        activeCoordinator()?.onDisplayConfigurationChanged()
+    }
+
+    fun onSystemUiShadeChanged(isObscuring: Boolean) {
+        activeCoordinator()?.onSystemUiShadeChanged(isObscuring)
+    }
+
+    private fun getOrCreateDownscaler(): HardwareBufferDownscaler {
+        hardwareBufferDownscaler?.let { return it }
+        return synchronized(downscalerLock) {
+            hardwareBufferDownscaler ?: HardwareBufferDownscaler().also { hardwareBufferDownscaler = it }
+        }
+    }
+
+    private fun closeDownscaler() {
+        val toClose = synchronized(downscalerLock) {
+            val existing = hardwareBufferDownscaler
+            hardwareBufferDownscaler = null
+            existing
+        }
+        try {
+            toClose?.close()
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Ignored error closing HardwareBufferDownscaler")
+        }
     }
 
     /**
@@ -79,23 +122,51 @@ internal class StandaloneVisionAiDelegate(
      */
     fun captureCleanWindowBitmap(onResult: (Bitmap?, Rect, Int) -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val appPackage = service.applicationContext?.packageName
+            val appContext = service.applicationContext
+            val appPackage = appContext?.packageName ?: ""
+            val currentPolicy = try {
+                if (appContext != null) PolicyRepository.getInstance(appContext).getCurrentPolicy() else null
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Failed reading policy for window target selection")
+                null
+            }
+            val (physW, physH) = if (appContext != null) {
+                InferenceBitmapPool.getPhysicalScreenSize(appContext)
+            } else {
+                0 to 0
+            }
+            val displayArea = physW.toLong() * physH.toLong()
+
             val interactiveWindow = try {
-                service.windows?.mapNotNull { win ->
+                val rawCandidates = service.windows?.mapNotNull { win ->
                     if (win == null || win.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@mapNotNull null
                     val root = win.root
                     val pkg = root?.packageName?.toString()
                     AccessibilityTreeWalker.safeRecycle(root)
                     if (pkg == null || pkg == appPackage) return@mapNotNull null
-                    Pair(win, pkg)
-                }?.maxByOrNull { (win, pkg) ->
                     val b = Rect()
                     win.getBoundsInScreen(b)
                     val area = (b.right - b.left).coerceAtLeast(0).toLong() * (b.bottom - b.top).coerceAtLeast(0).toLong()
-                    val targetBonus = if (AiExemptionRegistry.isTarget(pkg)) 2_000_000_000L else 0L
-                    val focusBonus = if (win.isFocused) 1_000_000_000L else 0L
-                    targetBonus + focusBonus + area
-                }?.first
+                    val isTarget = AiExemptionRegistry.isVisionAiTargetForPolicy(
+                        packageName = pkg,
+                        ownPackage = appPackage,
+                        policy = currentPolicy,
+                        context = appContext
+                    )
+                    Pair(
+                        win,
+                        WindowCandidate(
+                            area = area,
+                            isFocused = win.isFocused,
+                            isTarget = isTarget
+                        )
+                    )
+                }.orEmpty()
+                val bestIdx = selectBestCaptureWindowIndex(
+                    candidates = rawCandidates.map { it.second },
+                    displayArea = displayArea
+                )
+                if (bestIdx >= 0) rawCandidates[bestIdx].first else null
             } catch (e: Exception) {
                 Timber.tag(TAG).d(e, "Failed inspecting interactive windows for screenshot")
                 null
@@ -125,24 +196,41 @@ internal class StandaloneVisionAiDelegate(
                                     onResult(null, windowBounds, -1)
                                     return
                                 }
+                                var effectiveWindowBounds = windowBounds
+                                var acquiredBitmap: Bitmap? = null
                                 val bitmap = try {
+                                    val hwWidth = hwBuffer.width
+                                    val hwHeight = hwBuffer.height
+                                    effectiveWindowBounds = reconcileEffectiveWindowBounds(
+                                        windowBounds = windowBounds,
+                                        hwWidth = hwWidth,
+                                        hwHeight = hwHeight,
+                                        physicalW = physW,
+                                        physicalH = physH
+                                    )
                                     val colorSpace = screenshotResult.colorSpace
-                                    val wrapped = Bitmap.wrapHardwareBuffer(hwBuffer, colorSpace)
-                                    if (wrapped != null) {
-                                        try {
-                                            convertUsingReusableTarget(wrapped, maxDim = 924)
-                                        } finally {
-                                            try {
-                                                wrapped.recycle()
-                                            } catch (e: Exception) {
-                                                Timber.tag(TAG).d(e, "Ignored error recycling wrapped hardware bitmap")
-                                            }
+                                    val downscaled = getOrCreateDownscaler().downscale(
+                                        hwBuffer = hwBuffer,
+                                        colorSpace = colorSpace,
+                                        maxDim = 924
+                                    ) { targetW, targetH ->
+                                        acquiredBitmap?.let { prev ->
+                                            acquiredBitmap = null
+                                            releaseCapturedBitmap(prev)
                                         }
-                                    } else {
-                                        null
+                                        acquirePooledTargetBitmap(targetW, targetH)?.also { acquiredBitmap = it }
                                     }
+                                    if (downscaled == null) {
+                                        acquiredBitmap?.let { releaseCapturedBitmap(it) }
+                                        acquiredBitmap = null
+                                    }
+                                    downscaled?.bitmap
                                 } catch (e: Throwable) {
-                                    Timber.tag(TAG).w(e, "Error converting hardware buffer to software bitmap")
+                                    acquiredBitmap?.let { prev ->
+                                        acquiredBitmap = null
+                                        releaseCapturedBitmap(prev)
+                                    }
+                                    Timber.tag(TAG).w(e, "Error downscaling hardware buffer to software bitmap")
                                     null
                                 } finally {
                                     try {
@@ -152,7 +240,11 @@ internal class StandaloneVisionAiDelegate(
                                     }
                                 }
                                 try {
-                                    onResult(bitmap, windowBounds, if (bitmap != null) 0 else ERROR_BITMAP_CONVERSION_FAILED)
+                                    onResult(
+                                        bitmap,
+                                        effectiveWindowBounds,
+                                        if (bitmap != null) 0 else ERROR_BITMAP_CONVERSION_FAILED
+                                    )
                                 } catch (t: Throwable) {
                                     if (bitmap != null) {
                                         releaseCapturedBitmap(bitmap)
@@ -198,9 +290,24 @@ internal class StandaloneVisionAiDelegate(
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
                 !ScreenAiProjectionService.isRunning
             ) {
-                initStandaloneAiEngineLocked()
+                if (standaloneCoordinator != null) {
+                    val appContext = service.applicationContext
+                    if (appContext != null) {
+                        val sensitivity = try {
+                            PolicyRepository.getInstance(appContext).getCurrentPolicy().screenAiSensitivity
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).w(e, "Failed reading screenAiSensitivity during standalone AI sync")
+                            null
+                        }
+                        if (!sensitivity.isNullOrBlank()) {
+                            standaloneCoordinator?.applySensitivityProfile(sensitivity)
+                        }
+                    }
+                } else {
+                    initStandaloneAiEngineLocked()
+                }
             } else {
-                stopStandaloneAiEngineLocked()
+                stopStandaloneAiEngineLocked(clearError = !enabled)
             }
         }
     }
@@ -253,12 +360,13 @@ internal class StandaloneVisionAiDelegate(
         synchronized(aiEngineLock) {
             handoffJob?.cancel()
             handoffJob = null
-            stopStandaloneAiEngineLocked()
+            stopStandaloneAiEngineLocked(clearError = false)
         }
     }
 
     fun destroy() {
         stopStandaloneAiEngine()
+        closeDownscaler()
         handoffScope.cancel()
     }
 
@@ -289,19 +397,23 @@ internal class StandaloneVisionAiDelegate(
                 synchronized(aiEngineLock) {
                     val projectionRunning = ScreenAiProjectionService.isRunning
                     if (success && standaloneCoordinator === coordinator && !projectionRunning) {
+                        lastInitError = ""
                         HisnAccessibilityService.standaloneAiInitError = ""
                         onActiveStateChanged(true)
                         coordinator.start()
                         Timber.tag(TAG).i("Standalone Vision Guard engine active inside HisnAccessibilityService on API 34+")
                     } else {
+                        if (success && (standaloneCoordinator === coordinator || standaloneCoordinator == null)) {
+                            lastInitError = ""
+                            HisnAccessibilityService.standaloneAiInitError = ""
+                        }
                         if (standaloneCoordinator === coordinator) {
                             standaloneCoordinator = null
-                            HisnAccessibilityService.standaloneAiInitError = if (success) {
-                                ""
-                            } else {
-                                coordinator.initError.ifBlank {
+                            if (!success) {
+                                lastInitError = coordinator.initError.ifBlank {
                                     service.getString(R.string.ai_shield_error_init_failed)
                                 }
+                                HisnAccessibilityService.standaloneAiInitError = lastInitError
                             }
                             onActiveStateChanged(false)
                         }
@@ -322,15 +434,23 @@ internal class StandaloneVisionAiDelegate(
             }
         } catch (e: Exception) {
             standaloneCoordinator = null
+            lastInitError = e.message?.takeIf { it.isNotBlank() }
+                ?: service.getString(R.string.ai_shield_error_init_failed)
+            HisnAccessibilityService.standaloneAiInitError = lastInitError
             onActiveStateChanged(false)
             Timber.tag(TAG).e(e, "Error starting standalone Vision Guard engine in A11y service")
         }
     }
 
-    private fun stopStandaloneAiEngineLocked() {
+    private fun stopStandaloneAiEngineLocked(clearError: Boolean = false) {
         val existing = standaloneCoordinator
         standaloneCoordinator = null
-        HisnAccessibilityService.standaloneAiInitError = ""
+        if (clearError) {
+            lastInitError = ""
+            HisnAccessibilityService.standaloneAiInitError = ""
+        } else if (lastInitError.isNotBlank()) {
+            HisnAccessibilityService.standaloneAiInitError = lastInitError
+        }
         HisnAccessibilityService.standaloneLastDetection =
             ScreenAiProjectionService.Companion.LastDetection()
         onActiveStateChanged(false)
@@ -339,6 +459,7 @@ internal class StandaloneVisionAiDelegate(
         } catch (e: Exception) {
             Timber.tag(TAG).w("Error stopping standalone Vision Guard: ${e.message}")
         }
+        closeDownscaler()
         HisnAccessibilityService.standaloneFps = 0f
         HisnAccessibilityService.standaloneMetricsSnapshot = VisionAiMetricsSnapshot()
         synchronized(reusableBitmapLock) {
@@ -346,7 +467,6 @@ internal class StandaloneVisionAiDelegate(
                 val bmp = scaledSlots[i]
                 val inUse = slotInUse[i]
                 scaledSlots[i] = null
-                scaledCanvases[i] = null
                 slotInUse[i] = false
                 if (!inUse && bmp != null) {
                     try {
@@ -370,7 +490,6 @@ internal class StandaloneVisionAiDelegate(
                         returnedToPool = true
                     } else {
                         scaledSlots[i] = null
-                        scaledCanvases[i] = null
                     }
                     break
                 }
@@ -385,57 +504,128 @@ internal class StandaloneVisionAiDelegate(
         }
     }
 
-    private fun convertUsingReusableTarget(
-        hardwareBitmap: Bitmap,
-        maxDim: Int = 924
-    ): Bitmap? {
-        val softwareCopy = hardwareBitmap.copy(Bitmap.Config.ARGB_8888, false) ?: return null
-        return try {
-            val origW = softwareCopy.width
-            val origH = softwareCopy.height
-            val (targetW, targetH) = computeScaledDimensions(origW, origH, maxDim)
-            if (targetW <= 0 || targetH <= 0) {
-                return null
-            }
-            val dstRect = Rect(0, 0, targetW, targetH)
-            synchronized(reusableBitmapLock) {
-                val engineActive = standaloneCoordinator != null || ScreenAiProjectionService.isRunning
-                val slotIdx = if (engineActive) selectAvailableSlotIndex(slotInUse, scaledSlots) else -1
-                if (slotIdx >= 0) {
-                    var target = scaledSlots[slotIdx]
-                    var canvas = scaledCanvases[slotIdx]
-                    if (target == null || target.isRecycled || target.width != targetW || target.height != targetH || canvas == null) {
-                        try {
-                            target?.let { if (!it.isRecycled) it.recycle() }
-                        } catch (e: Exception) {
-                            Timber.tag(TAG).d(e, "Ignored error recycling previous pooled bitmap")
-                        }
-                        target = createBitmap(targetW, targetH)
-                        canvas = Canvas(target)
-                        scaledSlots[slotIdx] = target
-                        scaledCanvases[slotIdx] = canvas
+    private fun acquirePooledTargetBitmap(targetW: Int, targetH: Int): Bitmap? {
+        if (targetW <= 0 || targetH <= 0) return null
+        synchronized(reusableBitmapLock) {
+            val engineActive = standaloneCoordinator != null || ScreenAiProjectionService.isRunning
+            val slotIdx = if (engineActive) selectAvailableSlotIndex(slotInUse, scaledSlots) else -1
+            if (slotIdx >= 0) {
+                var target = scaledSlots[slotIdx]
+                if (target == null || target.isRecycled || target.width != targetW || target.height != targetH) {
+                    try {
+                        target?.let { if (!it.isRecycled) it.recycle() }
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).d(e, "Ignored error recycling previous pooled bitmap")
                     }
-                    canvas.drawBitmap(softwareCopy, null, dstRect, reusableScalePaint)
-                    slotInUse[slotIdx] = true
-                    target
-                } else {
-                    val tempTarget = createBitmap(targetW, targetH)
-                    Canvas(tempTarget).drawBitmap(softwareCopy, null, dstRect, reusableScalePaint)
-                    tempTarget
+                    target = createBitmap(targetW, targetH)
+                    scaledSlots[slotIdx] = target
                 }
+                slotInUse[slotIdx] = true
+                return target
             }
-        } finally {
-            try {
-                softwareCopy.recycle()
-            } catch (e: Exception) {
-                Timber.tag(TAG).d(e, "Ignored error recycling temporary software bitmap")
-            }
+            return createBitmap(targetW, targetH)
         }
     }
+
+    internal data class WindowCandidate(
+        val area: Long,
+        val isFocused: Boolean,
+        val isTarget: Boolean
+    )
 
     companion object {
         private const val TAG = "AntiPorn_A11yVision"
         internal const val ERROR_BITMAP_CONVERSION_FAILED = -2
+        internal const val WINDOW_BOUNDS_PARITY_TOLERANCE_PX = 2
+
+        internal fun selectBestCaptureWindowIndex(
+            candidates: List<WindowCandidate>,
+            displayArea: Long
+        ): Int {
+            if (candidates.isEmpty()) return -1
+            val targetCount = candidates.count { it.isTarget }
+            var bestIdx = -1
+            var bestScore = Long.MIN_VALUE
+            for (i in candidates.indices) {
+                val c = candidates[i]
+                val targetBonus = if (c.isTarget) 2_000_000_000L else 0L
+                val allowFocusBonus = c.isFocused && (
+                    displayArea <= 0L ||
+                        (c.area * 4L >= displayArea) ||
+                        (c.isTarget && targetCount == 1)
+                    )
+                val focusBonus = if (allowFocusBonus) 1_000_000_000L else 0L
+                val score = targetBonus + focusBonus + c.area
+                if (score > bestScore) {
+                    bestScore = score
+                    bestIdx = i
+                }
+            }
+            return bestIdx
+        }
+
+        internal fun reconcileEffectiveWindowBounds(
+            windowBounds: Rect,
+            hwWidth: Int,
+            hwHeight: Int,
+            physicalW: Int,
+            physicalH: Int
+        ): Rect {
+            if (hwWidth <= 0 || hwHeight <= 0) {
+                return Rect().apply {
+                    left = windowBounds.left
+                    top = windowBounds.top
+                    right = windowBounds.right
+                    bottom = windowBounds.bottom
+                }
+            }
+            val winW = windowBounds.right - windowBounds.left
+            val winH = windowBounds.bottom - windowBounds.top
+            val hasValidWin = winW > 0 && winH > 0
+
+            if (hasValidWin &&
+                abs(hwWidth - winW) <= WINDOW_BOUNDS_PARITY_TOLERANCE_PX &&
+                abs(hwHeight - winH) <= WINDOW_BOUNDS_PARITY_TOLERANCE_PX
+            ) {
+                return Rect().apply {
+                    left = windowBounds.left
+                    top = windowBounds.top
+                    right = windowBounds.right
+                    bottom = windowBounds.bottom
+                }
+            }
+
+            if (physicalW > 0 &&
+                physicalH > 0 &&
+                abs(hwWidth - physicalW) <= WINDOW_BOUNDS_PARITY_TOLERANCE_PX &&
+                abs(hwHeight - physicalH) <= WINDOW_BOUNDS_PARITY_TOLERANCE_PX
+            ) {
+                return Rect().apply {
+                    left = 0
+                    top = 0
+                    right = physicalW
+                    bottom = physicalH
+                }
+            }
+
+            if (!hasValidWin) {
+                return Rect().apply {
+                    left = 0
+                    top = 0
+                    right = hwWidth
+                    bottom = hwHeight
+                }
+            }
+
+            val maxR = if (physicalW > 0) maxOf(physicalW, hwWidth) else (windowBounds.left + hwWidth)
+            val maxB = if (physicalH > 0) maxOf(physicalH, hwHeight) else (windowBounds.top + hwHeight)
+            return Rect().apply {
+                left = windowBounds.left.coerceAtLeast(0)
+                top = windowBounds.top.coerceAtLeast(0)
+                right = (left + hwWidth).coerceAtMost(maxR)
+                bottom = (top + hwHeight).coerceAtMost(maxB)
+            }
+        }
 
         internal fun selectAvailableSlotIndex(slotInUse: BooleanArray): Int {
             for (i in slotInUse.indices) {
@@ -458,8 +648,8 @@ internal class StandaloneVisionAiDelegate(
         internal fun computeScaledDimensions(origW: Int, origH: Int, maxDim: Int = 924): Pair<Int, Int> {
             if (origW <= 0 || origH <= 0 || maxDim <= 0) return Pair(0, 0)
             val scale = minOf(1.0f, maxDim.toFloat() / maxOf(origW, origH).toFloat())
-            val targetW = (origW * scale).toInt().coerceAtLeast(1)
-            val targetH = (origH * scale).toInt().coerceAtLeast(1)
+            val targetW = (origW * scale).roundToInt().coerceAtLeast(1)
+            val targetH = (origH * scale).roundToInt().coerceAtLeast(1)
             return Pair(targetW, targetH)
         }
     }

@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.provisioning.service
 
+import android.app.ActivityManager
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
@@ -33,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Foreground Service managing mDNS discovery, live settings guidance via ContentObserver,
@@ -53,6 +55,10 @@ class AdbPairingNotificationService : Service() {
     @Volatile
     private var hasForegroundStartFailed = false
     @Volatile
+    private var isForegroundPromoted = false
+    @Volatile
+    private var stoppedInOnCreate = false
+    @Volatile
     private var lastKnownConnectPortBeforeDestroy = 0
     @Volatile
     private var lastLoggedMdnsPorts: Pair<Int, Int>? = null
@@ -68,20 +74,14 @@ class AdbPairingNotificationService : Service() {
         isServiceDestroyed = false
         isStopping = false
         hasForegroundStartFailed = false
+        isForegroundPromoted = false
+        stoppedInOnCreate = false
         lastKnownConnectPortBeforeDestroy = 0
-        restorePersistedFlowState()
         activeInstance = WeakReference(this)
         AdbPairingNotificationFactory.createNotificationChannels(this)
-        registerAdbWifiObserver()
         try {
-            val wirelessAdb = isWirelessAdbEnabled()
-            promoteToForeground(wirelessAdb)
-            BlackBoxRecorder.recordPairing(
-                context = this,
-                action = "PAIRING_SVC_STARTED",
-                isSuccess = true,
-                details = "sdk=${Build.VERSION.SDK_INT}, wirelessAdb=$wirelessAdb"
-            )
+            // Promote IMMEDIATELY with safe defaults before any Binder IPC or prefs reads (Android 14 FGS contract).
+            promoteToForeground(wirelessAdb = false)
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed to promote service to foreground in onCreate; stopping self")
             BlackBoxRecorder.recordPairing(
@@ -92,9 +92,35 @@ class AdbPairingNotificationService : Service() {
                 details = "sdk=${Build.VERSION.SDK_INT}"
             )
             hasForegroundStartFailed = true
+            pendingStartCount.updateAndGet { c -> if (c > 0) c - 1 else 0 }
+            pendingStopBeforeBind = false
             stopSelf()
             return
         }
+
+        if (pendingStopBeforeBind) {
+            pendingStopBeforeBind = false
+            stoppedInOnCreate = true
+            stopForegroundAndSelf()
+            return
+        }
+
+        restorePersistedFlowState()
+        registerAdbWifiObserver()
+        val wirelessAdb = isWirelessAdbEnabled()
+        if (wirelessAdb || currentFlowMode != WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING) {
+            try {
+                promoteToForeground(wirelessAdb)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed updating foreground notification after state restore")
+            }
+        }
+        BlackBoxRecorder.recordPairing(
+            context = this,
+            action = "PAIRING_SVC_STARTED",
+            isSuccess = true,
+            details = "sdk=${Build.VERSION.SDK_INT}, wirelessAdb=$wirelessAdb"
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -102,8 +128,17 @@ class AdbPairingNotificationService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
+        pendingStartCount.updateAndGet { c -> if (c > 0) c - 1 else 0 }
+        if (stoppedInOnCreate || pendingStopBeforeBind) {
+            stoppedInOnCreate = false
+            pendingStopBeforeBind = false
+            ensureForegroundPromotedSafely()
+            stopForegroundAndSelf()
+            return START_NOT_STICKY
+        }
         val action = intent?.action
-        if (action == ACTION_STOP_SERVICE) {
+        if (intent == null || action == ACTION_STOP_SERVICE) {
+            ensureForegroundPromotedSafely()
             stopForegroundAndSelf()
             return START_NOT_STICKY
         }
@@ -113,7 +148,7 @@ class AdbPairingNotificationService : Service() {
                 currentFlowMode = WirelessAdbFlowMode.fromIntent(intent)
                 currentAllowDirectEnable = WirelessAdbFlowMode.allowDirectEnableFromIntent(intent, false)
                 persistFlowState(currentFlowMode, currentAllowDirectEnable)
-            } else if (intent != null) {
+            } else {
                 var changed = false
                 if (intent.hasExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE)) {
                     currentFlowMode = WirelessAdbFlowMode.fromIntent(intent)
@@ -128,7 +163,7 @@ class AdbPairingNotificationService : Service() {
                 }
             }
         }
-        if (isStopping) {
+        if (isStopping || !isForegroundPromoted) {
             try {
                 promoteToForeground(isWirelessAdbEnabled())
                 isStopping = false
@@ -154,15 +189,15 @@ class AdbPairingNotificationService : Service() {
                         allowDirectEnable = currentAllowDirectEnable
                     )
                 }
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_CLEAR_STICKY_OUTCOME -> {
                 handleClearStickyOutcome(refreshPrompt = !intent.getBooleanExtra(EXTRA_SUPPRESS_REPROMPT, false))
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_SUBMIT_PAIRING_CODE -> {
                 handleSubmitPairingCodeIntent(intent)
-                return START_STICKY
+                return START_NOT_STICKY
             }
             ACTION_REFRESH_MDNS -> {
                 isStopping = false
@@ -174,12 +209,12 @@ class AdbPairingNotificationService : Service() {
                 } else if (mdnsDiscovery == null) {
                     startMdnsRadar()
                 }
-                return START_STICKY
+                return START_NOT_STICKY
             }
         }
         isStopping = false
         startMdnsRadar()
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun handleSubmitPairingCodeIntent(intent: Intent) {
@@ -404,6 +439,16 @@ class AdbPairingNotificationService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        isForegroundPromoted = true
+    }
+
+    private fun ensureForegroundPromotedSafely() {
+        if (isForegroundPromoted || hasForegroundStartFailed) return
+        try {
+            promoteToForeground(wirelessAdb = false)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed ensuring foreground promotion before stopSelf")
+        }
     }
 
     private fun unregisterAdbWifiObserver() {
@@ -419,6 +464,7 @@ class AdbPairingNotificationService : Service() {
 
     private fun stopForegroundAndSelf() {
         isStopping = true
+        isForegroundPromoted = false
         clearPersistedFlowState()
         unregisterAdbWifiObserver()
         try {
@@ -434,6 +480,8 @@ class AdbPairingNotificationService : Service() {
 
     override fun onDestroy() {
         isServiceDestroyed = true
+        isForegroundPromoted = false
+        pendingStopBeforeBind = false
         lastKnownConnectPortBeforeDestroy = capturedConnectPort
         mainHandler.removeCallbacksAndMessages(null)
         if (activeInstance?.get() === this) activeInstance = null
@@ -528,6 +576,17 @@ class AdbPairingNotificationService : Service() {
         @Volatile var unsubmittedPortCaptureCount: Int = 0
         @Volatile var pendingStickyOutcome: StickyOutcomePayload? = null
         @Volatile private var activeInstance: WeakReference<AdbPairingNotificationService>? = null
+        private val pendingStartCount = AtomicInteger(0)
+        @Volatile private var pendingStopBeforeBind = false
+
+        private fun isProcessForegrounded(): Boolean = try {
+            val info = ActivityManager.RunningAppProcessInfo()
+            ActivityManager.getMyMemoryState(info)
+            info.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed checking process foreground state")
+            false
+        }
 
         const val ACTION_START_SERVICE = "com.drmohammed.antiporn.START_PAIRING_SERVICE"
         const val ACTION_STOP_SERVICE = "com.drmohammed.antiporn.STOP_PAIRING_SERVICE"
@@ -569,11 +628,18 @@ class AdbPairingNotificationService : Service() {
                 }
                 return
             }
+            if (!isProcessForegrounded()) {
+                Timber.tag(TAG).d("Skipping ACTION_REFRESH_ACK_STATE FGS start while app is backgrounded")
+                return
+            }
             val appCtx = context.applicationContext ?: context
             val intent = Intent(appCtx, AdbPairingNotificationService::class.java).apply { action = ACTION_REFRESH_ACK_STATE }
+            pendingStopBeforeBind = false
+            pendingStartCount.incrementAndGet()
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) appCtx.startForegroundService(intent) else appCtx.startService(intent)
             } catch (e: Exception) {
+                pendingStartCount.updateAndGet { c -> if (c > 0) c - 1 else 0 }
                 Timber.tag(TAG).w(e, "Failed starting service for ACTION_REFRESH_ACK_STATE")
             }
         }
@@ -593,11 +659,13 @@ class AdbPairingNotificationService : Service() {
             }
         }
 
+        @JvmOverloads
         fun refreshMdns(
             context: Context,
             forConnectPort: Boolean = false,
             flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
-            allowDirectEnable: Boolean = false
+            allowDirectEnable: Boolean = false,
+            allowServiceStart: Boolean = true
         ) {
             if (!forConnectPort && (capturedPairingPort > 0 || DeviceOwnerPromoter.isPromotionActive)) return
             if (forConnectPort && capturedConnectPort > 0) return
@@ -614,6 +682,14 @@ class AdbPairingNotificationService : Service() {
                 }
                 return
             }
+            if (!allowServiceStart || !isProcessForegrounded()) {
+                Timber.tag(TAG).d(
+                    "Skipping refreshMdns service start (allowServiceStart=%b, foreground=%b)",
+                    allowServiceStart,
+                    isProcessForegrounded()
+                )
+                return
+            }
             start(context.applicationContext ?: context, flowMode = flowMode, allowDirectEnable = allowDirectEnable)
         }
 
@@ -627,16 +703,43 @@ class AdbPairingNotificationService : Service() {
                 putExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE, flowMode.name)
                 putExtra(WirelessAdbFlowMode.EXTRA_ALLOW_DIRECT_ENABLE, allowDirectEnable)
             }
+            pendingStopBeforeBind = false
+            pendingStartCount.incrementAndGet()
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(intent) else context.startService(intent)
             } catch (e: Exception) {
+                pendingStartCount.updateAndGet { c -> if (c > 0) c - 1 else 0 }
                 Timber.tag(TAG).w(e, "Failed starting AdbPairingNotificationService")
             }
         }
 
         fun stop(context: Context) {
             try {
-                context.stopService(Intent(context, AdbPairingNotificationService::class.java))
+                val svc = activeInstance?.get()
+                if (svc != null && !svc.isServiceDestroyed) {
+                    svc.mainHandler.post {
+                        if (!svc.isServiceDestroyed) {
+                            svc.ensureForegroundPromotedSafely()
+                            svc.stopForegroundAndSelf()
+                        }
+                    }
+                    return
+                }
+                if (pendingStartCount.get() > 0) {
+                    pendingStopBeforeBind = true
+                    val racedSvc = activeInstance?.get()
+                    if (racedSvc != null && !racedSvc.isServiceDestroyed) {
+                        pendingStopBeforeBind = false
+                        racedSvc.mainHandler.post {
+                            if (!racedSvc.isServiceDestroyed) {
+                                racedSvc.ensureForegroundPromotedSafely()
+                                racedSvc.stopForegroundAndSelf()
+                            }
+                        }
+                    }
+                    return
+                }
+                AdbPairingOutcomeDispatcher.cancelPairingPromptNotification(context)
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Failed stopping AdbPairingNotificationService")
             }

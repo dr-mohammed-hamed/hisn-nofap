@@ -1,8 +1,10 @@
 package com.drmohammed.antiporn.ai.core.policy
 
+import android.content.Context
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
+import com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache
 import java.util.Locale
 
 /**
@@ -24,11 +26,16 @@ object AiExemptionRegistry {
         // إطار النظام
         "android",
         "com.android.systemui",
-        // الشاشة الرئيسية (Realme/ColorOS/AOSP)
+        // الشاشة الرئيسية (Realme/ColorOS/AOSP/OEM)
         "com.oppo.launcher",
         "com.coloros.launcher",
         "com.realme.launcher",
+        "com.oplus.launcher",
+        "com.android.launcher",
         "com.android.launcher3",
+        "com.sec.android.app.launcher",
+        "com.miui.home",
+        "com.google.android.apps.nexuslauncher",
         // الإعدادات
         "com.android.settings",
         "com.coloros.settings",
@@ -72,7 +79,8 @@ object AiExemptionRegistry {
         "com.snapchat.android",
         "com.twitter.android",
         "tv.twitch.android.app",
-        "com.google.android.googlequicksearchbox"
+        "com.google.android.googlequicksearchbox",
+        "com.discord"
     )
 
     /**
@@ -82,6 +90,7 @@ object AiExemptionRegistry {
         "com.mi.globalbrowser",
         "com.heytap.browser",
         "com.coloros.browser",
+        "com.oppo.browser",
         "com.vivo.browser",
         "com.huawei.browser",
         "com.transsion.phoenix",
@@ -123,10 +132,12 @@ object AiExemptionRegistry {
     /**
      * المصدر الموحد (SSOT) لتحديد ما إذا كانت الحزمة هدفاً لفحص Vision AI وفق السياسة الحالية.
      */
+    @JvmOverloads
     fun isVisionAiTargetForPolicy(
         packageName: String,
         ownPackage: String,
-        policy: DevicePolicyBundle?
+        policy: DevicePolicyBundle?,
+        context: Context? = null
     ): Boolean {
         if (packageName == ownPackage) return false
         if (BankingAppRegistry.isAllowed(packageName)) return false
@@ -136,7 +147,9 @@ object AiExemptionRegistry {
             if (policy.excludedAiScanPackages.contains(packageName)) return false
             if (policy.customAiScanPackages.contains(packageName)) return true
         }
-        return isTarget(packageName)
+        if (isTarget(packageName)) return true
+        if (context != null && InstalledBrowsersCache.isInstalledBrowser(context, packageName)) return true
+        return false
     }
 
     /**

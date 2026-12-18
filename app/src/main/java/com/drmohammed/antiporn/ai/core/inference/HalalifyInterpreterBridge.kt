@@ -4,6 +4,7 @@ import android.content.Context
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.gpu.CompatibilityList
 import org.tensorflow.lite.gpu.GpuDelegate
+import org.tensorflow.lite.gpu.GpuDelegateFactory
 import java.io.File
 import java.io.FileInputStream
 import java.nio.ByteBuffer
@@ -62,6 +63,7 @@ internal object HalalifyInterpreterBridge {
             val gpuResult = tryCreateGpuInterpreter(
                 modelBuffer = modelBuffer,
                 backendMode = backendMode,
+                numThreads = numThreads,
                 serializationDir = serializationDir,
                 modelToken = modelToken,
                 onInfo = onInfo,
@@ -100,6 +102,7 @@ internal object HalalifyInterpreterBridge {
     private fun tryCreateGpuInterpreter(
         modelBuffer: ByteBuffer,
         backendMode: AiBackendMode,
+        numThreads: Int,
         serializationDir: String?,
         modelToken: String?,
         onInfo: (String) -> Unit,
@@ -118,18 +121,25 @@ internal object HalalifyInterpreterBridge {
                             return@use null
                         }
                     delegateOptions.setPrecisionLossAllowed(backendMode == AiBackendMode.GPU_FP16)
-                    if (!serializationDir.isNullOrBlank() && !modelToken.isNullOrBlank()) {
+                    delegateOptions.setInferencePreference(
+                        GpuDelegateFactory.Options.INFERENCE_PREFERENCE_SUSTAINED_SPEED
+                    )
+                    val effectiveToken = modelToken?.takeIf { it.isNotBlank() }?.let {
+                        "${it}_${backendMode.name}"
+                    }
+                    if (!serializationDir.isNullOrBlank() && effectiveToken != null) {
                         val cacheDir = File(serializationDir)
                         if (!cacheDir.exists()) {
                             cacheDir.mkdirs()
                         }
                         if (cacheDir.isDirectory) {
-                            delegateOptions.setSerializationParams(cacheDir.absolutePath, modelToken)
+                            delegateOptions.setSerializationParams(cacheDir.absolutePath, effectiveToken)
                         }
                     }
                     val delegate = GpuDelegate(delegateOptions)
                     createdGpuDelegate = delegate
                     val gpuOptions = Interpreter.Options().apply {
+                        setNumThreads(numThreads.coerceAtLeast(1))
                         addDelegate(delegate)
                     }
                     val gpuInterpreter = Interpreter(modelBuffer, gpuOptions)

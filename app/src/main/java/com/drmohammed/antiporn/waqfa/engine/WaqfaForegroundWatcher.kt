@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.waqfa.engine
 
+import android.annotation.SuppressLint
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -150,7 +151,7 @@ class WaqfaForegroundWatcher internal constructor(
 
             val config = getConfig()
             val isCloaked = BankingCloakManager.isCloaked(context)
-            val isOnDemand = OnDemandA11yController.isStandbyDormant(context)
+            val isOnDemand = OnDemandA11yController.isStandbyOrWakePending(context)
             if ((!config.isEnabled || config.targetPackages.isEmpty()) && !isCloaked && !isOnDemand) {
                 Timber.tag(TAG).d("Waqfa is disabled or has no targets; pausing foreground watcher loop")
                 return
@@ -185,6 +186,7 @@ class WaqfaForegroundWatcher internal constructor(
         watcherScope = scope
 
         // مراقبة تفاعلية لحالة خدمة الوصول المركزية
+        var wasA11yActive = eventBus.isAccessibilityActive.value
         stateCollectorJob = scope.launch {
             eventBus.isAccessibilityActive.collect { active ->
                 synchronized(this@WaqfaForegroundWatcher) {
@@ -192,12 +194,19 @@ class WaqfaForegroundWatcher internal constructor(
                     if (active) {
                         dynamicScheduler?.removeCallbacks(checkRunnable)
                         Timber.tag(TAG).i("HisnAccessibilityService connected: Waqfa polling stopped (Zero-Polling Active)")
-                    } else if (isScreenOn) {
-                        Timber.tag(TAG).w("HisnAccessibilityService disconnected: Activating Waqfa fallback polling loop")
-                        val sched = getOrCreateSchedulerLocked()
-                        sched?.removeCallbacks(checkRunnable)
-                        sched?.post(checkRunnable)
+                    } else {
+                        if (wasA11yActive) {
+                            isInitialQueryAfterWake = true
+                            extendFastPollWindow()
+                        }
+                        if (isScreenOn) {
+                            Timber.tag(TAG).w("HisnAccessibilityService disconnected: Activating Waqfa fallback polling loop")
+                            val sched = getOrCreateSchedulerLocked()
+                            sched?.removeCallbacks(checkRunnable)
+                            sched?.post(checkRunnable)
+                        }
                     }
+                    wasA11yActive = active
                 }
             }
         }
@@ -247,11 +256,13 @@ class WaqfaForegroundWatcher internal constructor(
     fun notifyConfigChanged() {
         if (isRunning && isScreenOn && !eventBus.isAccessibilityActive.value) {
             watcherGeneration++
+            isInitialQueryAfterWake = true
+            extendFastPollWindow()
             val sched = getOrCreateSchedulerLocked() ?: return
             sched.removeCallbacks(checkRunnable)
             val config = getConfig()
             val isCloaked = BankingCloakManager.isCloaked(context)
-            val isOnDemand = OnDemandA11yController.isStandbyDormant(context)
+            val isOnDemand = OnDemandA11yController.isStandbyOrWakePending(context)
             if ((config.isEnabled && config.targetPackages.isNotEmpty()) || isCloaked || isOnDemand) {
                 sched.post(checkRunnable)
             }
@@ -327,7 +338,7 @@ class WaqfaForegroundWatcher internal constructor(
         }
         val usm = usageStatsManager ?: return
         val isCloaked = BankingCloakManager.isCloaked(context)
-        val isOnDemand = OnDemandA11yController.isStandbyDormant(context)
+        val isOnDemand = OnDemandA11yController.isStandbyOrWakePending(context)
         if ((!config.isEnabled || config.targetPackages.isEmpty()) && !isCloaked && !isOnDemand) {
             return
         }
@@ -340,7 +351,11 @@ class WaqfaForegroundWatcher internal constructor(
         val lookbackMs = if (lastUsageQueryMonoMs == 0L) {
             maxOf(delayMs * 3L, minLookbackMs)
         } else {
-            maxOf(delayMs * 3L, minLookbackMs, (nowMono - lastUsageQueryMonoMs).coerceAtLeast(0L)).coerceAtMost(30_000L)
+            maxOf(
+                delayMs * 3L,
+                minLookbackMs,
+                (nowMono - lastUsageQueryMonoMs).coerceAtLeast(0L) + USAGE_QUERY_OVERLAP_BUFFER_MS
+            ).coerceAtMost(30_000L)
         }
         lastUsageQueryMonoMs = nowMono
 
@@ -351,14 +366,35 @@ class WaqfaForegroundWatcher internal constructor(
             if (!isRunning || !isScreenOn || expectedGen != watcherGeneration) return
         }
 
+        var queriedInitialWindow = false
         if (isInitialQueryAfterWake) {
             isInitialQueryAfterWake = false
             if (latestForeground.isBlank()) {
+                queriedInitialWindow = true
                 latestForeground = queryLatestForegroundPackage(
                     usm,
                     (nowWall - INITIAL_WAKE_LOOKBACK_MS).coerceAtLeast(0L),
                     nowWall
                 ) ?: return
+            }
+        }
+
+        if (latestForeground.isBlank() && isOnDemand) {
+            if (!queriedInitialWindow) {
+                latestForeground = queryLatestForegroundPackage(
+                    usm,
+                    (nowWall - INITIAL_WAKE_LOOKBACK_MS).coerceAtLeast(0L),
+                    nowWall
+                ) ?: return
+            }
+            if (latestForeground.isBlank()) {
+                latestForeground = queryMostRecentUsedPackage(
+                    usm,
+                    (nowWall - QUERY_STATS_FALLBACK_LOOKBACK_MS).coerceAtLeast(0L),
+                    nowWall
+                ).ifBlank {
+                    lastForegroundPackage.ifBlank { eventBus.activePackage.value.orEmpty() }
+                }
             }
         }
 
@@ -376,6 +412,25 @@ class WaqfaForegroundWatcher internal constructor(
         }
     }
 
+    private fun queryMostRecentUsedPackage(
+        usm: UsageStatsManager,
+        startTimeMs: Long,
+        endTimeMs: Long
+    ): String {
+        return try {
+            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_BEST, startTimeMs, endTimeMs)
+            stats?.asSequence()
+                ?.filter { !it.packageName.isNullOrBlank() && it.lastTimeUsed > 0L }
+                ?.maxByOrNull { it.lastTimeUsed }
+                ?.packageName
+                .orEmpty()
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Error querying fallback usage stats in WaqfaForegroundWatcher")
+            ""
+        }
+    }
+
+    @SuppressLint("InlinedApi")
     private fun queryLatestForegroundPackage(
         usm: UsageStatsManager,
         startTimeMs: Long,
@@ -424,8 +479,10 @@ class WaqfaForegroundWatcher internal constructor(
         internal const val ON_DEMAND_STEADY_POLL_INTERVAL_MS = 850L
         internal const val ON_DEMAND_FAST_WINDOW_MS = 5_000L
         internal const val MIN_ONDEMAND_LOOKBACK_MS = 5_000L
+        internal const val USAGE_QUERY_OVERLAP_BUFFER_MS = 3_000L
         internal const val DEFAULT_MAX_POLL_STALE_MS = 12_000L
         internal const val INITIAL_WAKE_LOOKBACK_MS = 5L * 60_000L
+        internal const val QUERY_STATS_FALLBACK_LOOKBACK_MS = 30L * 60_000L
 
         @Volatile
         private var instance: WaqfaForegroundWatcher? = null

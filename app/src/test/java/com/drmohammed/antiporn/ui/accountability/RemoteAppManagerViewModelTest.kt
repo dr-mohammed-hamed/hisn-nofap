@@ -305,4 +305,43 @@ class RemoteAppManagerViewModelTest {
         val parsed = RemoteAppManagerDataLoader.parseAndSortRawApps(rawApps)
         assertEquals(listOf("com.whatsapp"), parsed.map { it.packageName })
     }
+
+    @Test
+    fun `computeLocalAiRunning treats healthy OnDemand standby with enabled policy as active`() {
+        val enabledPolicy = DevicePolicyBundle.defaultPolicy().copy(isScreenAiEnabledGlobally = true)
+        val disabledPolicy = DevicePolicyBundle.defaultPolicy().copy(isScreenAiEnabledGlobally = false)
+
+        assertTrue(
+            RemoteAppManagerViewModel.computeLocalAiRunning(
+                isProjectionRunning = false,
+                isStandaloneActive = false,
+                policy = enabledPolicy,
+                isStandbyHealthy = true
+            )
+        )
+        assertFalse(
+            RemoteAppManagerViewModel.computeLocalAiRunning(
+                isProjectionRunning = false,
+                isStandaloneActive = false,
+                policy = enabledPolicy,
+                isStandbyHealthy = false
+            )
+        )
+        assertFalse(
+            RemoteAppManagerViewModel.computeLocalAiRunning(
+                isProjectionRunning = false,
+                isStandaloneActive = false,
+                policy = disabledPolicy,
+                isStandbyHealthy = true
+            )
+        )
+        assertTrue(
+            RemoteAppManagerViewModel.computeLocalAiRunning(
+                isProjectionRunning = false,
+                isStandaloneActive = true,
+                policy = disabledPolicy,
+                isStandbyHealthy = false
+            )
+        )
+    }
 }

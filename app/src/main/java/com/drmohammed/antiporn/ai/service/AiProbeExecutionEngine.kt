@@ -15,7 +15,10 @@ internal sealed interface ProbeGpuSupportCheck {
 }
 
 internal sealed interface ProbeBackendRunOutcome {
-    data class Success(val medianMicros: Long) : ProbeBackendRunOutcome
+    data class Success(
+        val medianMicros: Long,
+        val initDurationMs: Long = 0L
+    ) : ProbeBackendRunOutcome
     data class Failure(val details: String) : ProbeBackendRunOutcome
 }
 
@@ -40,15 +43,19 @@ internal interface ProbeBackendRunner {
 internal class AiProbeExecutionEngine(
     private val runner: ProbeBackendRunner,
     private val outputChannels: Int = HalalifyGenderDetector.OUTPUT_CHANNELS,
-    private val numCandidates: Int = HalalifyGenderDetector.NUM_CANDIDATES
+    private val numCandidates: Int = HalalifyGenderDetector.NUM_CANDIDATES,
+    private val nanoTimeProvider: () -> Long = { System.nanoTime() },
+    private val skipFp32AfterElapsedMs: Long = DEFAULT_SKIP_FP32_AFTER_ELAPSED_MS
 ) {
 
     fun executeProbe(deviceModelKey: String, stagingCacheDir: String?): AiProbeResult {
+        val probeStartNs = nanoTimeProvider()
         val inputBuffer = AiOutputSanityValidator.createDeterministicTestInputBuffer()
         val refOutput = allocateOutputTensor()
         val candOutput = allocateOutputTensor()
 
-        // Step A: XNNPACK CPU baseline (1 warmup + 3 timed runs in microseconds)
+        // Step A: XNNPACK CPU baseline (1 warmup + 2 timed runs in microseconds)
+        val xnnStartNs = nanoTimeProvider()
         val xnnpackOutcome = runner.runBackendBenchmark(
             backendMode = AiBackendMode.XNNPACK_ONLY,
             stagingCacheDir = null,
@@ -56,13 +63,14 @@ internal class AiProbeExecutionEngine(
             inputBuffer = inputBuffer,
             outputBuffer = refOutput
         )
+        val xnnStageMs = ((nanoTimeProvider() - xnnStartNs) / 1_000_000L).coerceAtLeast(0L)
         val xnnpackMedianUs = when (xnnpackOutcome) {
             is ProbeBackendRunOutcome.Success -> xnnpackOutcome.medianMicros
             is ProbeBackendRunOutcome.Failure -> {
                 return AiProbeResult(
                     status = AiProbeStatus.XNNPACK_ONLY,
                     reason = AiProbeReason.PROBE_BASELINE_FAILED,
-                    details = "XNNPACK baseline failed: ${xnnpackOutcome.details}"
+                    details = "XNNPACK baseline failed (xnnpackStageMs=$xnnStageMs): ${xnnpackOutcome.details}"
                 )
             }
         }
@@ -76,7 +84,7 @@ internal class AiProbeExecutionEngine(
                     status = AiProbeStatus.XNNPACK_ONLY,
                     reason = AiProbeReason.GPU_UNSUPPORTED,
                     xnnpackMedianMs = xnnpackMedianMs,
-                    details = "CompatibilityList reports GPU delegate unsupported on this device"
+                    details = "CompatibilityList reports GPU delegate unsupported on this device (xnnpackMs=$xnnpackMedianMs)"
                 )
             }
             is ProbeGpuSupportCheck.Error -> {
@@ -84,13 +92,14 @@ internal class AiProbeExecutionEngine(
                     status = AiProbeStatus.XNNPACK_ONLY,
                     reason = AiProbeReason.GPU_INIT_ERROR,
                     xnnpackMedianMs = xnnpackMedianMs,
-                    details = "GPU support check error: ${support.details}"
+                    details = "GPU support check error (xnnpackMs=$xnnpackMedianMs): ${support.details}"
                 )
             }
         }
 
-        // Step C: Try GPU_FP16 first; only try GPU_FP32 if FP16 fails validation or throws init/inference error
+        // Step C: Try GPU_FP16 first; only try GPU_FP32 if FP16 fails validation or init AND budget permits
         val modelToken = deviceModelKey.ifBlank { null }
+        val fp16StartNs = nanoTimeProvider()
         val fp16Outcome = tryGpuBackend(
             backendMode = AiBackendMode.GPU_FP16,
             verifiedStatus = AiProbeStatus.GPU_FP16_VERIFIED,
@@ -101,8 +110,10 @@ internal class AiProbeExecutionEngine(
             refOutput = refOutput,
             candOutput = candOutput,
             xnnpackMedianUs = xnnpackMedianUs,
-            xnnpackMedianMs = xnnpackMedianMs
+            xnnpackMedianMs = xnnpackMedianMs,
+            stageTimingPrefix = "xnnpackMs=$xnnpackMedianMs"
         )
+        val fp16StageMs = ((nanoTimeProvider() - fp16StartNs) / 1_000_000L).coerceAtLeast(0L)
         val fp16Failure = when (fp16Outcome) {
             is GpuAttemptOutcome.Success -> return fp16Outcome.result
             is GpuAttemptOutcome.SlowerThanXnnpack -> {
@@ -113,6 +124,18 @@ internal class AiProbeExecutionEngine(
                 runner.cleanStagingDir(stagingCacheDir)
                 fp16Outcome
             }
+        }
+
+        val elapsedAfterFp16Ms = ((nanoTimeProvider() - probeStartNs) / 1_000_000L).coerceAtLeast(0L)
+        if (elapsedAfterFp16Ms >= skipFp32AfterElapsedMs) {
+            return AiProbeResult(
+                status = AiProbeStatus.XNNPACK_ONLY,
+                reason = fp16Failure.reason,
+                gpuMedianMs = fp16Failure.gpuMedianMs,
+                xnnpackMedianMs = xnnpackMedianMs,
+                maxOutputDiff = fp16Failure.maxDiff,
+                details = "FP16=[${fp16Failure.details}]; FP32=[SKIPPED_BUDGET_EXCEEDED(elapsedMs=$elapsedAfterFp16Ms,fp16StageMs=$fp16StageMs,xnnpackMs=$xnnpackMedianMs)]"
+            )
         }
 
         // Step D: Fallback to strict FP32 GPU
@@ -126,7 +149,8 @@ internal class AiProbeExecutionEngine(
             refOutput = refOutput,
             candOutput = candOutput,
             xnnpackMedianUs = xnnpackMedianUs,
-            xnnpackMedianMs = xnnpackMedianMs
+            xnnpackMedianMs = xnnpackMedianMs,
+            stageTimingPrefix = "xnnpackMs=$xnnpackMedianMs,gpuFp16InitMs=${fp16Failure.initDurationMs},gpuFp16Ms=${fp16Failure.gpuMedianMs}"
         )
         return when (fp32Outcome) {
             is GpuAttemptOutcome.Success -> fp32Outcome.result
@@ -161,7 +185,8 @@ internal class AiProbeExecutionEngine(
         refOutput: Array<Array<FloatArray>>,
         candOutput: Array<Array<FloatArray>>,
         xnnpackMedianUs: Long,
-        xnnpackMedianMs: Long
+        xnnpackMedianMs: Long,
+        stageTimingPrefix: String
     ): GpuAttemptOutcome {
         // Poison candidate buffer before each attempt so stale/unwritten outputs always fail sanity validation.
         fillTensorWithNaN(candOutput)
@@ -173,26 +198,38 @@ internal class AiProbeExecutionEngine(
             inputBuffer = inputBuffer,
             outputBuffer = candOutput
         )
-        val gpuMedianUs = when (runOutcome) {
-            is ProbeBackendRunOutcome.Success -> runOutcome.medianMicros
+        val gpuMedianUs: Long
+        val gpuInitMs: Long
+        when (runOutcome) {
+            is ProbeBackendRunOutcome.Success -> {
+                gpuMedianUs = runOutcome.medianMicros
+                gpuInitMs = runOutcome.initDurationMs
+            }
             is ProbeBackendRunOutcome.Failure -> {
                 return GpuAttemptOutcome.Failed(
                     reason = AiProbeReason.GPU_INIT_ERROR,
                     gpuMedianMs = 0L,
+                    initDurationMs = 0L,
                     maxDiff = 0f,
-                    details = "$backendMode failed: ${runOutcome.details}"
+                    details = "$backendMode failed ($stageTimingPrefix): ${runOutcome.details}"
                 )
             }
         }
         val gpuMedianMs = microsToRoundedMs(gpuMedianUs)
+        val timingSuffix = if (backendMode == AiBackendMode.GPU_FP16) {
+            "xnnpackMs=$xnnpackMedianMs,gpuFp16InitMs=$gpuInitMs,gpuFp16Ms=$gpuMedianMs"
+        } else {
+            "$stageTimingPrefix,gpuFp32InitMs=$gpuInitMs,gpuFp32Ms=$gpuMedianMs"
+        }
 
         val validation = AiOutputSanityValidator.validateOutput(refOutput, candOutput)
         if (!validation.isValid) {
             return GpuAttemptOutcome.Failed(
                 reason = AiProbeReason.GPU_OUTPUT_MISMATCH,
                 gpuMedianMs = gpuMedianMs,
+                initDurationMs = gpuInitMs,
                 maxDiff = validation.maxAbsDelta,
-                details = "$backendMode output mismatch: ${validation.reason}"
+                details = "$backendMode output mismatch ($timingSuffix): ${validation.reason}"
             )
         }
 
@@ -204,7 +241,7 @@ internal class AiProbeExecutionEngine(
                     gpuMedianMs = gpuMedianMs,
                     xnnpackMedianMs = xnnpackMedianMs,
                     maxOutputDiff = validation.maxAbsDelta,
-                    details = "$backendMode valid but slower than XNNPACK (gpu=${gpuMedianUs}us/${gpuMedianMs}ms, xnnpack=${xnnpackMedianUs}us/${xnnpackMedianMs}ms)"
+                    details = "$backendMode valid but slower than XNNPACK ($timingSuffix, gpuUs=$gpuMedianUs, xnnpackUs=$xnnpackMedianUs)"
                 )
             )
         }
@@ -216,7 +253,7 @@ internal class AiProbeExecutionEngine(
                 gpuMedianMs = gpuMedianMs,
                 xnnpackMedianMs = xnnpackMedianMs,
                 maxOutputDiff = validation.maxAbsDelta,
-                details = "$backendMode verified (gpu=${gpuMedianUs}us/${gpuMedianMs}ms, xnnpack=${xnnpackMedianUs}us/${xnnpackMedianMs}ms)"
+                details = "$backendMode verified ($timingSuffix, gpuUs=$gpuMedianUs, xnnpackUs=$xnnpackMedianUs)"
             )
         )
     }
@@ -233,12 +270,14 @@ internal class AiProbeExecutionEngine(
         data class Failed(
             val reason: AiProbeReason,
             val gpuMedianMs: Long,
+            val initDurationMs: Long = 0L,
             val maxDiff: Float,
             val details: String
         ) : GpuAttemptOutcome
     }
 
     companion object {
+        const val DEFAULT_SKIP_FP32_AFTER_ELAPSED_MS = 22_000L
         internal fun fillTensorWithNaN(tensor: Array<Array<FloatArray>>) {
             for (batch in tensor) {
                 for (channel in batch) {

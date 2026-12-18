@@ -11,6 +11,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
 import com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache
 import com.drmohammed.antiporn.accessibility.guard.RecentsLockGuardPackages
 import com.drmohammed.antiporn.ai.core.policy.AiExemptionRegistry
@@ -57,16 +58,32 @@ object OnDemandA11yController {
     private const val KEY_STANDBY_BOOT_COUNT = "standby_boot_count"
     private const val BOOT_COUNT_CACHE_TTL_MS = 60_000L
     private const val WAKE_TRIGGER_TTL_MS = 10_000L
+    internal const val WAKE_PENDING_TIMEOUT_MS = 15_000L
+    internal const val WAKE_RETRY_INTERVAL_MS = 2_000L
     internal const val STANDBY_IDLE_DELAY_MS = 15_000L
     internal const val STANDBY_LAUNCHER_IDLE_DELAY_MS = 600L
     internal const val STANDBY_LAUNCHER_VISION_AI_IDLE_DELAY_MS = 1_500L
     internal const val STANDBY_BANKING_IMMEDIATE_DELAY_MS = 0L
+
+    private val BUILTIN_PACKAGE_SCOPED_REASONS = setOf(
+        AccessibilityRequirementReason.PAGE_SHIELD,
+        AccessibilityRequirementReason.WORD_SHIELD,
+        AccessibilityRequirementReason.HIDDEN_BROWSER_SHIELD,
+        AccessibilityRequirementReason.WAQFA_INSTANT,
+        AccessibilityRequirementReason.APP_TIMER,
+        AccessibilityRequirementReason.VISION_AI,
+        AccessibilityRequirementReason.RECENTS_LOCK_GUARD
+    )
 
     @VisibleForTesting @Volatile internal var deps = OnDemandDeps()
 
     @Volatile private var standbyDormantMem = false
     @Volatile private var bootCountMem = -1
     @Volatile private var lastObservedForegroundPkg: String? = null
+    @Volatile private var lastVisiblePackages: Set<String> = emptySet()
+    @Volatile private var wakePendingUntilMs: Long = 0L
+    @Volatile private var wakePendingPkg: String? = null
+    @Volatile private var lastWakeRetryAtMs: Long = 0L
     private val lastWakeTrigger = java.util.concurrent.atomic.AtomicReference<Pair<String, Long>?>(null)
     @Volatile private var standbyGeneration = 0L
     @Volatile private var pendingToken: Any? = null
@@ -216,10 +233,41 @@ object OnDemandA11yController {
             cancelPendingStandby()
             standbyDormantMem = false
             bootCountMem = -1
+            wakePendingUntilMs = 0L
+            wakePendingPkg = null
+            lastWakeRetryAtMs = 0L
             try {
                 prefs(context)?.edit()?.remove(KEY_IS_STANDBY_DORMANT)
                     ?.remove(KEY_STANDBY_BOOT_COUNT)?.apply()
             } catch (e: Exception) { Timber.tag(TAG).w(e, "Failed clearing standby state") }
+        }
+    }
+
+    fun isWakePending(): Boolean {
+        val until = wakePendingUntilMs
+        if (until <= 0L) return false
+        if (HisnAccessibilityService.instance != null) {
+            wakePendingUntilMs = 0L
+            wakePendingPkg = null
+            return false
+        }
+        val now = monotonicNowMs()
+        if (now >= until) {
+            wakePendingUntilMs = 0L
+            wakePendingPkg = null
+            return false
+        }
+        return true
+    }
+
+    fun isStandbyOrWakePending(context: Context): Boolean =
+        isStandbyDormant(context) || isWakePending()
+
+    internal fun lastObservedForegroundOrNull(): String? = lastObservedForegroundPkg
+
+    internal fun recordWakeTriggerForReconcile(packageName: String) {
+        if (packageName.isNotBlank()) {
+            lastWakeTrigger.set(packageName to monotonicNowMs())
         }
     }
 
@@ -245,9 +293,14 @@ object OnDemandA11yController {
         pruneStaleStandbyOnBoot(c)
         clearStandbyState(c)
         val fg = HisnAccessibilityService.instance?.currentForegroundPackage
+        lastObservedForegroundPkg = fg
+        lastVisiblePackages = emptySet()
         if (!fg.isNullOrBlank()) {
-            lastObservedForegroundPkg = fg
-            if (!requiresAccessibilityForPackage(c, policy(c), fg)) {
+            val bundle = policy(c)
+            val isBanking = deps.bankingCheck?.invoke(fg) ?: BankingAppRegistry.isAllowed(fg)
+            if (!isBanking && (requiresAccessibilityForPackage(c, bundle, fg) || bundle.isRecentsLockGuardEnabled)) {
+                cancelPendingStandby()
+            } else {
                 scheduleIdle(c, computeIdleDelayMs(c, fg))
             }
         }
@@ -306,11 +359,18 @@ object OnDemandA11yController {
         if (launcher) return false
         val w = bundle.waqfaConfig
         if (w.isEnabled && w.useInstantAccessibilityMode && w.targetPackages.contains(pkg)) return true
+        val appTimer = bundle.appTimerConfig
+        if (appTimer.isEnabled && (
+                appTimer.limitMinutesFor(pkg) != null ||
+                appTimer.maxSessionMinutesFor(pkg) != null ||
+                appTimer.activeGroupsFor(pkg).isNotEmpty()
+            )
+        ) return true
         if (bundle.pageShieldConfig.isEnabled && bundle.pageShieldConfig.hasActiveRulesForPackage(pkg)) return true
         val sdkInt = deps.sdkInt?.invoke() ?: Build.VERSION.SDK_INT
         if (bundle.isScreenAiEnabledGlobally &&
             sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-            AiExemptionRegistry.isVisionAiTargetForPolicy(pkg, c.packageName, bundle)
+            AiExemptionRegistry.isVisionAiTargetForPolicy(pkg, c.packageName, bundle, c)
         ) return true
         if (WordShieldScopeResolver.isPackageTargeted(c, bundle.wordShieldConfig, pkg)) return true
         val hbConfig = bundle.hiddenBrowserShieldConfig
@@ -318,6 +378,8 @@ object OnDemandA11yController {
         if (hbConfig.hasAnyCustomTabsTarget() &&
             (InstalledBrowsersCache.isInstalledBrowser(c, pkg) || pkg in AppPolicyRegistry.getTargetBrowserPackages())
         ) return true
+        val extraModuleReasons = AccessibilityModuleRegistry.collectRequiredReasons(bundle, sdkInt) - BUILTIN_PACKAGE_SCOPED_REASONS
+        if (extraModuleReasons.isNotEmpty()) return true
         return false
     }
 
@@ -373,9 +435,10 @@ object OnDemandA11yController {
         val fg = deps.foregroundProvider?.invoke() ?: lastObservedForegroundPkg
             ?: HisnAccessibilityService.instance?.currentForegroundPackage
         if (fg.isNullOrBlank()) return
-        if (requiresAccessibilityForPackage(c, bundle, fg) || cloaked(c)) return
-        val isLauncher = deps.launcherCheck?.invoke(c, fg) ?: LauncherPackageCache.isDefaultLauncher(c, fg)
         val isBanking = deps.bankingCheck?.invoke(fg) ?: BankingAppRegistry.isAllowed(fg)
+        val anyVisibleRequires = !isBanking && lastVisiblePackages.any { requiresAccessibilityForPackage(c, bundle, it) }
+        if (requiresAccessibilityForPackage(c, bundle, fg) || anyVisibleRequires || cloaked(c)) return
+        val isLauncher = deps.launcherCheck?.invoke(c, fg) ?: LauncherPackageCache.isDefaultLauncher(c, fg)
         if (bundle.isRecentsLockGuardEnabled && !isBanking) return
         // فقط في وضع WordShield الشامل (ALL_APPS) لا نُدخل الخدمة في السبات أثناء استخدام تطبيقات غير مستثناة،
         // أما على الشاشة الرئيسية والبنوك أو في وضع SMART_AUTO وPageShield وWaqfa فيسمح بالدخول في السبات بأمان.
@@ -406,11 +469,26 @@ object OnDemandA11yController {
     }
 
     fun onForegroundObservedByA11y(context: Context, packageName: String) {
+        onForegroundObservedByA11y(context, packageName, emptySet())
+    }
+
+    fun onForegroundObservedByA11y(
+        context: Context,
+        packageName: String,
+        visiblePackages: Set<String>
+    ) {
         val c = app(context)
         lastObservedForegroundPkg = packageName
+        lastVisiblePackages = visiblePackages
         val bundle = policy(c)
         val isBanking = deps.bankingCheck?.invoke(packageName) ?: BankingAppRegistry.isAllowed(packageName)
-        if (bundle.isRecentsLockGuardEnabled && !isBanking) {
+        if (isBanking) {
+            scheduleIdle(c, STANDBY_BANKING_IMMEDIATE_DELAY_MS)
+            return
+        }
+        val anyRequiresA11y = requiresAccessibilityForPackage(c, bundle, packageName) ||
+            visiblePackages.any { requiresAccessibilityForPackage(c, bundle, it) }
+        if (anyRequiresA11y || bundle.isRecentsLockGuardEnabled) {
             cancelPendingStandby()
             return
         }
@@ -419,24 +497,47 @@ object OnDemandA11yController {
 
     fun onForegroundObservedByUsageStats(context: Context, packageName: String) {
         val c = app(context)
-        val woke = synchronized(standbyLock) {
-            if (!isStandbyDormant(c)) return
+        var actionLabel: String? = null
+        var wokeSuccess = false
+        synchronized(standbyLock) {
+            val dormant = isStandbyDormant(c)
+            val wakePending = !dormant && isWakePending()
+            if (!dormant && !wakePending) return
             val bundle = policy(c)
             if (!requiresAccessibilityForPackage(c, bundle, packageName)) return
-            lastWakeTrigger.set(packageName to monotonicNowMs())
-            val enabled = enable(c)
-            if (!enabled) {
-                // Keep the latch so a later usage event retries instead of stranding protection.
-                false
+
+            if (wakePending) {
+                val now = monotonicNowMs()
+                if (now - lastWakeRetryAtMs < WAKE_RETRY_INTERVAL_MS) return
+                lastWakeRetryAtMs = now
+                lastWakeTrigger.set(packageName to now)
+                wokeSuccess = enable(c)
+                actionLabel = "ON_DEMAND_STANDBY_WAKE_RETRY"
+                if (wokeSuccess) {
+                    wakePendingPkg = packageName
+                }
             } else {
-                clearStandbyState(c)
-                true
+                val now = monotonicNowMs()
+                lastWakeTrigger.set(packageName to now)
+                val enabled = enable(c)
+                actionLabel = "ON_DEMAND_STANDBY_WAKE"
+                if (!enabled) {
+                    // Keep the latch so a later usage event retries instead of stranding protection.
+                    wokeSuccess = false
+                } else {
+                    clearStandbyState(c)
+                    wakePendingUntilMs = now + WAKE_PENDING_TIMEOUT_MS
+                    wakePendingPkg = packageName
+                    lastWakeRetryAtMs = now
+                    wokeSuccess = true
+                }
             }
         }
-        if (woke) {
-            record(c, "ON_DEMAND_STANDBY_WAKE", true, "pkg=$packageName")
+        val action = actionLabel ?: return
+        if (wokeSuccess) {
+            record(c, action, true, "pkg=$packageName")
         } else {
-            record(c, "ON_DEMAND_STANDBY_WAKE", false, "pkg=$packageName; enable failed")
+            record(c, action, false, "pkg=$packageName; enable failed")
         }
     }
 
@@ -447,6 +548,10 @@ object OnDemandA11yController {
             standbyDormantMem = false
             bootCountMem = -1
             lastObservedForegroundPkg = null
+            lastVisiblePackages = emptySet()
+            wakePendingUntilMs = 0L
+            wakePendingPkg = null
+            lastWakeRetryAtMs = 0L
             lastWakeTrigger.set(null)
             standbyGeneration++
             cachedBootCount = -1
