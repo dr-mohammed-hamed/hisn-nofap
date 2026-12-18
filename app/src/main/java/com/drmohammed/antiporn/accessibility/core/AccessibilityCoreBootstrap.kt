@@ -47,6 +47,9 @@ object AccessibilityCoreBootstrap {
                 AccessibilityModuleRegistry.register(WordShieldAccessibilityModule.getInstance())
                 AccessibilityModuleRegistry.register(HiddenBrowserShieldAccessibilityModule.getInstance())
                 AccessibilityModuleRegistry.register(RecentsLockGuardModule.getInstance())
+                AccessibilityModuleRegistry.register(
+                    com.drmohammed.antiporn.telegramlink.TelegramLinkAccessibilityModule.getInstance()
+                )
                 modulesRegistered = true
             }
         }

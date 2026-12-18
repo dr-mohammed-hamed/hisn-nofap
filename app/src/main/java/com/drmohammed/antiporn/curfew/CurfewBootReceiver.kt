@@ -120,6 +120,18 @@ class CurfewBootReceiver : BroadcastReceiver() {
                         Timber.tag(TAG).w(e, "Failed re-anchoring offline lock timers after boot")
                     }
                     com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appContext)
+                    runCatching {
+                        val policy = com.drmohammed.antiporn.data.repository.PolicyRepository
+                            .getInstance(appContext)
+                            .getCurrentPolicy()
+                        com.drmohammed.antiporn.telegramlink.TelegramLinkRouterCoordinator.reconcile(
+                            appContext,
+                            policy
+                        )
+                    }.onFailure { e ->
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                        Timber.tag(TAG).w(e, "Failed reconciling TelegramLinkRouter after boot/update")
+                    }
                 }
 
                 if (action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED) {

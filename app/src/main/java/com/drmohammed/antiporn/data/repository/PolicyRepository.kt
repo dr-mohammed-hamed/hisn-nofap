@@ -154,6 +154,13 @@ class PolicyRepository(
                             .onPolicyUpdatedAsync(effectivePolicy)
                     }
                         .onFailure { Timber.tag(TAG).w(it, "Failed reconciling app schedules after cold-start Room reconcile") }
+                    runCatching {
+                        com.drmohammed.antiporn.telegramlink.TelegramLinkRouterCoordinator
+                            .reconcile(appContext, effectivePolicy)
+                    }.onFailure {
+                        if (it is kotlinx.coroutines.CancellationException) throw it
+                        Timber.tag(TAG).w(it, "Failed reconciling TelegramLinkRouter after cold-start Room reconcile")
+                    }
                 }
                 if (adopted) {
                     remoteTeardownHandler.checkAndApplyRemoteSelfControlReset(reconciled)

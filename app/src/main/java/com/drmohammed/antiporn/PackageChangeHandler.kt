@@ -221,6 +221,20 @@ object PackageChangeHandler {
                             }
                         }
 
+                        com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache.invalidate()
+                        if (!com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
+                            runCatching {
+                                val latestPolicy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
+                                com.drmohammed.antiporn.telegramlink.TelegramLinkRouterCoordinator.reconcile(
+                                    appContext,
+                                    latestPolicy
+                                )
+                            }.onFailure { t ->
+                                if (t is kotlinx.coroutines.CancellationException) throw t
+                                Timber.tag(TAG).w(t, "Failed reconciling TelegramLinkRouter after package added: $packageName")
+                            }
+                        }
+
                         ZeroTrustForegroundWatcher.syncWatcherState(appContext)
                     }
 
@@ -285,6 +299,19 @@ object PackageChangeHandler {
                         com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator.resolve(appContext)
                             .onPackageRemovedSync(packageName)
                         ApprovalRepository.getInstance(appContext).removePendingApproval(packageName)
+                        com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache.invalidate()
+                        if (!com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
+                            runCatching {
+                                val latestPolicy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
+                                com.drmohammed.antiporn.telegramlink.TelegramLinkRouterCoordinator.reconcile(
+                                    appContext,
+                                    latestPolicy
+                                )
+                            }.onFailure { t ->
+                                if (t is kotlinx.coroutines.CancellationException) throw t
+                                Timber.tag(TAG).w(t, "Failed reconciling TelegramLinkRouter after package removed: $packageName")
+                            }
+                        }
                         ZeroTrustForegroundWatcher.syncWatcherState(appContext)
                     }
 

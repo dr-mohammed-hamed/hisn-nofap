@@ -51,6 +51,10 @@
         <intent>
             <action android:name="android.intent.action.SHOW_APP_INFO" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="tg" />
+        </intent>
     </queries>
 
     <application
@@ -457,6 +461,33 @@
             android:excludeFromRecents="true"
             android:noHistory="true"
             android:label="@string/banking_shortcut_long_label" />
+
+        <!-- Scoped Telegram Link Router (dynamically enabled ONLY when Telegram Web is blocked) -->
+        <activity
+            android:name=".telegramlink.TelegramLinkRouterActivity"
+            android:enabled="false"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="t.me" />
+                <data android:scheme="http" android:host="t.me" />
+                <data android:scheme="https" android:host="www.t.me" />
+                <data android:scheme="http" android:host="www.t.me" />
+                <data android:scheme="https" android:host="telegram.me" />
+                <data android:scheme="http" android:host="telegram.me" />
+                <data android:scheme="https" android:host="www.telegram.me" />
+                <data android:scheme="http" android:host="www.telegram.me" />
+                <data android:scheme="https" android:host="telegram.dog" />
+                <data android:scheme="http" android:host="telegram.dog" />
+                <data android:scheme="https" android:host="www.telegram.dog" />
+                <data android:scheme="http" android:host="www.telegram.dog" />
+            </intent-filter>
+        </activity>
 
         <!-- Direct Launcher & Pinned Shortcut Trampoline for Samsung Galaxy Store -->
         <activity

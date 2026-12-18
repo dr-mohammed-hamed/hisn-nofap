@@ -389,6 +389,10 @@ class HisnAccessibilityService : AccessibilityService() {
                     pageShield.onEvent(this, evt, alreadyBlockedByHigherPriority = false)
                 }
             }
+            val tgModule = com.drmohammed.antiporn.telegramlink.TelegramLinkAccessibilityModule.getInstance()
+            if ((tgModule.requiredEventTypes(pkg) and AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) != 0) {
+                tgModule.onEvent(this, evt, alreadyBlockedByHigherPriority = false)
+            }
         } finally {
             val elapsedMs = SystemClock.elapsedRealtime() - startElapsedMs
             if (elapsedMs >= PerformanceBlackBoxMonitor.A11Y_SLOW_EVENT_THRESHOLD_MS) {

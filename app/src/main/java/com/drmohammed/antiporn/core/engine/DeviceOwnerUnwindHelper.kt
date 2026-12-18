@@ -255,6 +255,15 @@ internal object DeviceOwnerUnwindHelper {
             }
         }
 
+        runStepSafely("teardownTelegramLinkRouter") {
+            com.drmohammed.antiporn.telegramlink.TelegramLinkRouterCoordinator.teardown(
+                appContext = appContext,
+                dpm = dpm,
+                admin = admin,
+                isOwner = isDeviceOwner
+            )
+        }
+
         runStepSafely("unblockSelfUninstallAndData") {
             if (dpm.isUninstallBlocked(admin, appContext.packageName)) {
                 dpm.setUninstallBlocked(admin, appContext.packageName, false)

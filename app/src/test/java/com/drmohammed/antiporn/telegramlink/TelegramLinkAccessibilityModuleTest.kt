@@ -1,0 +1,178 @@
+package com.drmohammed.antiporn.telegramlink
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.accessibility.AccessibilityEvent
+import com.drmohammed.antiporn.accessibility.core.ModuleDispatchResult
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class TelegramLinkAccessibilityModuleTest {
+
+    private var fakeClockMs = 10_000L
+    private var fakeUrlBarText: String? = null
+    private val launchedUris = mutableListOf<String>()
+
+    private fun dummyService(): AccessibilityService {
+        return object : AccessibilityService() {
+            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+            override fun onInterrupt() {}
+            override fun getApplicationContext(): Context = object : ContextWrapper(null) {
+                override fun getPackageName(): String = "com.drmohammed.antiporn"
+            }
+        }
+    }
+
+    private fun createModule(
+        browsers: Set<String> = setOf("com.android.chrome")
+    ): TelegramLinkAccessibilityModule {
+        return TelegramLinkAccessibilityModule(
+            clockMs = { fakeClockMs },
+            browserChecker = { _, pkg -> pkg in browsers },
+            urlBarExtractor = { _, _ -> fakeUrlBarText },
+            launcher = { _, tgUri, _ ->
+                launchedUris.add(tgUri)
+                true
+            }
+        )
+    }
+
+    @Test
+    fun isRequiredAlwaysReturnsFalse() {
+        val module = createModule()
+        assertFalse(module.isRequired(DevicePolicyBundle(isTelegramWebBlocked = true), 36))
+        assertFalse(module.isRequired(DevicePolicyBundle(isTelegramWebBlocked = false), 36))
+    }
+
+    @Test
+    fun ignoresEventsWhenTelegramWebNotBlocked() {
+        val module = createModule()
+        module.onPolicyUpdated(DevicePolicyBundle(isTelegramWebBlocked = false))
+        fakeUrlBarText = "https://t.me/hisn_org"
+
+        val result = module.onForegroundChanged(
+            service = dummyService(),
+            packageName = "com.android.chrome",
+            className = null,
+            event = null,
+            alreadyBlockedByHigherPriority = false
+        )
+
+        assertEquals(ModuleDispatchResult.IGNORED, result)
+        assertEquals(0, launchedUris.size)
+    }
+
+    @Test
+    fun ignoresNonBrowserPackages() {
+        val module = createModule()
+        module.onPolicyUpdated(DevicePolicyBundle(isTelegramWebBlocked = true))
+        fakeUrlBarText = "https://t.me/hisn_org"
+
+        val result = module.onForegroundChanged(
+            service = dummyService(),
+            packageName = "com.whatsapp",
+            className = null,
+            event = null,
+            alreadyBlockedByHigherPriority = false
+        )
+
+        assertEquals(ModuleDispatchResult.IGNORED, result)
+        assertEquals(0, launchedUris.size)
+    }
+
+    @Test
+    fun redirectsBlockedTmeUrlFromBrowserAddressBar() {
+        val module = createModule()
+        module.onPolicyUpdated(DevicePolicyBundle(isTelegramWebBlocked = true))
+        fakeUrlBarText = "t.me/hisn_org/12"
+
+        val result = module.onForegroundChanged(
+            service = dummyService(),
+            packageName = "com.android.chrome",
+            className = null,
+            event = null,
+            alreadyBlockedByHigherPriority = false
+        )
+
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, result)
+        assertEquals(listOf("tg://resolve?domain=hisn_org&post=12"), launchedUris)
+    }
+
+    @Test
+    fun ignoresWebTelegramOrgInBrowserAddressBar() {
+        val module = createModule()
+        module.onPolicyUpdated(DevicePolicyBundle(isTelegramWebBlocked = true))
+        fakeUrlBarText = "https://web.telegram.org/k/"
+
+        val result = module.onForegroundChanged(
+            service = dummyService(),
+            packageName = "com.android.chrome",
+            className = null,
+            event = null,
+            alreadyBlockedByHigherPriority = false
+        )
+
+        assertEquals(ModuleDispatchResult.IGNORED, result)
+        assertEquals(0, launchedUris.size)
+    }
+
+    @Test
+    fun enforcesCooldownToPreventBackButtonLoop() {
+        val module = createModule()
+        module.onPolicyUpdated(DevicePolicyBundle(isTelegramWebBlocked = true))
+        fakeUrlBarText = "https://t.me/hisn_org"
+        val service = dummyService()
+
+        val first = module.onForegroundChanged(service, "com.android.chrome", null, null, false)
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, first)
+
+        // Advance past scan throttle (350ms) but stay within 3s per-URL cooldown
+        fakeClockMs += 500L
+        val second = module.onForegroundChanged(service, "com.android.chrome", null, null, false)
+        assertEquals(ModuleDispatchResult.OBSERVED, second)
+        assertEquals(1, launchedUris.size)
+
+        // Advance past 3s per-URL cooldown
+        fakeClockMs += 3_000L
+        val third = module.onForegroundChanged(service, "com.android.chrome", null, null, false)
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, third)
+        assertEquals(2, launchedUris.size)
+    }
+
+    @Test
+    fun requestsFlagReportViewIdsWhenActive() {
+        val module = createModule()
+        assertEquals(0, module.requiredFlags("com.android.chrome"))
+        module.onPolicyUpdated(DevicePolicyBundle(isTelegramWebBlocked = true))
+        val flags = module.requiredFlags("com.android.chrome")
+        assertTrue((flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS) != 0)
+    }
+
+    @Test
+    fun ignoresAlreadyBlockedByHigherPriorityAndExplicitlyAllowedHost() {
+        val module = createModule()
+        module.onPolicyUpdated(
+            DevicePolicyBundle(
+                isTelegramWebBlocked = true,
+                customAllowedUrls = setOf("t.me")
+            )
+        )
+        fakeUrlBarText = "https://t.me/hisn_org"
+        val service = dummyService()
+
+        assertEquals(
+            ModuleDispatchResult.IGNORED,
+            module.onForegroundChanged(service, "com.android.chrome", null, null, alreadyBlockedByHigherPriority = true)
+        )
+        assertEquals(
+            ModuleDispatchResult.IGNORED,
+            module.onForegroundChanged(service, "com.android.chrome", null, null, alreadyBlockedByHigherPriority = false)
+        )
+        assertEquals(0, launchedUris.size)
+    }
+}

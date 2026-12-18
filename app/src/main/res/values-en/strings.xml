@@ -2722,4 +2722,5 @@
     <string name="toast_guardian_lock_reset_sent">Remote lock unlock command sent to ward</string>
     <string name="guardian_alert_lock_emergency_title">Self-Control Lock Emergency Recovery Started</string>
     <string name="guardian_alert_lock_emergency_msg">%1$s started an emergency recovery countdown on %2$d self-control lock(s).</string>
+    <string name="telegram_link_chooser_title">Open Telegram link with</string>
 </resources>

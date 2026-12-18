@@ -204,6 +204,13 @@ internal class PolicyEnforcementHandler(
                     reconcileProtectedPackages(bundle, effectivePreviousPolicy)
                 }
 
+                runCatching {
+                    com.drmohammed.antiporn.telegramlink.TelegramLinkRouterCoordinator.reconcile(appContext, bundle)
+                }.onFailure { t ->
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    Timber.tag(TAG).w(t, "Failed reconciling TelegramLinkRouterCoordinator")
+                }
+
                 ZeroTrustForegroundWatcher.syncWatcherState(appContext)
                 val blacklistChanged = bundle.customBlacklistPackages != effectivePreviousPolicy.customBlacklistPackages
                 val whitelistChanged = bundle.customCurfewWhitelistPackages != effectivePreviousPolicy.customCurfewWhitelistPackages
