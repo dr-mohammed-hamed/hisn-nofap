@@ -42,6 +42,7 @@ class SecretCodeUnlockDialog : DialogFragment() {
     var onCancelled: (() -> Unit)? = null
 
     private var completed = false
+    private var cancelEmitted = false
     private var editTextRef: TextInputEditText? = null
     private var statusViewRef: TextView? = null
     private var neutralButtonRef: Button? = null
@@ -316,8 +317,17 @@ class SecretCodeUnlockDialog : DialogFragment() {
         emitCancelled()
     }
 
+    override fun onDismiss(dialog: DialogInterface) {
+        if (activity?.isChangingConfigurations != true && !isStateSaved) {
+            emitCancelled()
+        }
+        super.onDismiss(dialog)
+    }
+
     private fun emitCancelled() {
-        if (!completed && isAdded) {
+        if (completed || cancelEmitted) return
+        cancelEmitted = true
+        if (isAdded) {
             parentFragmentManager.setFragmentResult(
                 requestKey,
                 bundleOf(RESULT_KEY_CANCELLED to true)

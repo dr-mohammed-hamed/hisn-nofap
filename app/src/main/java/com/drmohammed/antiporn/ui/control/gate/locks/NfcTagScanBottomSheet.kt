@@ -44,6 +44,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
 
     @Volatile
     private var completed = false
+    private var cancelEmitted = false
     private val isTagProcessing = AtomicBoolean(false)
     private val scanGeneration = AtomicInteger(0)
     private var countdownJob: Job? = null
@@ -173,12 +174,23 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
 
     override fun onCancel(dialog: DialogInterface) {
         super.onCancel(dialog)
-        if (!completed && isAdded) {
-            parentFragmentManager.setFragmentResult(
-                requestKey,
-                bundleOf(RESULT_KEY_CANCELLED to true)
-            )
+        emitCancelled()
+    }
+
+    override fun onDismiss(dialog: DialogInterface) {
+        if (activity?.isChangingConfigurations != true && !isStateSaved) {
+            emitCancelled()
         }
+        super.onDismiss(dialog)
+    }
+
+    private fun emitCancelled() {
+        if (completed || cancelEmitted || !isAdded) return
+        cancelEmitted = true
+        parentFragmentManager.setFragmentResult(
+            requestKey,
+            bundleOf(RESULT_KEY_CANCELLED to true)
+        )
     }
 
     private fun handleTagDiscovered(tag: Tag) {

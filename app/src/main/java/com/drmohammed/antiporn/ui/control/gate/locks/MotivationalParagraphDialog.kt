@@ -40,6 +40,7 @@ class MotivationalParagraphDialog : DialogFragment() {
     private var targetText: String = ""
     private var isRevertingPaste = false
     private var completed = false
+    private var cancelEmitted = false
 
     private val requestKey: String by lazy {
         arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY
@@ -214,8 +215,17 @@ class MotivationalParagraphDialog : DialogFragment() {
         emitCancelled()
     }
 
+    override fun onDismiss(dialog: DialogInterface) {
+        if (activity?.isChangingConfigurations != true && !isStateSaved) {
+            emitCancelled()
+        }
+        super.onDismiss(dialog)
+    }
+
     private fun emitCancelled() {
-        if (!completed && isAdded) {
+        if (completed || cancelEmitted) return
+        cancelEmitted = true
+        if (isAdded) {
             parentFragmentManager.setFragmentResult(
                 requestKey,
                 bundleOf(RESULT_KEY_CANCELLED to true)

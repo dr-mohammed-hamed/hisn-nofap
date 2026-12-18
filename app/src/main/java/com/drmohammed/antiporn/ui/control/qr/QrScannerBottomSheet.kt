@@ -65,6 +65,7 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
     private val isCodeProcessing = AtomicBoolean(false)
     private var scanCompleted = false
     private var emergencyCompleted = false
+    private var cancelEmitted = false
     private var isTorchOn = false
     private var countdownJob: Job? = null
     private var defaultStatusColor: Int = Color.GRAY
@@ -489,8 +490,16 @@ class QrScannerBottomSheet : BottomSheetDialogFragment() {
         emitCancelled()
     }
 
+    override fun onDismiss(dialog: DialogInterface) {
+        if (activity?.isChangingConfigurations != true && !isStateSaved) {
+            emitCancelled()
+        }
+        super.onDismiss(dialog)
+    }
+
     private fun emitCancelled() {
-        if (scanCompleted || emergencyCompleted || !isAdded) return
+        if (scanCompleted || emergencyCompleted || cancelEmitted || !isAdded) return
+        cancelEmitted = true
         val reqKey = arguments?.getString(EXTRA_REQUEST_KEY) ?: return
         parentFragmentManager.setFragmentResult(
             reqKey,

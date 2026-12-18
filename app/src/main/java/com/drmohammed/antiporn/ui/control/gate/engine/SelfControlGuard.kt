@@ -7,6 +7,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.LifecycleOwner
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.ui.common.hasActiveOrPendingDialog
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
@@ -107,6 +108,37 @@ class SelfControlGuard(
 
     fun exportPendingFlow(requestKey: String): Bundle? = pendingFlows[requestKey]?.toBundle()
 
+    internal fun dialogTagFor(flow: PendingFlow): String? {
+        if (flow.index == INDEX_CHOOSING) {
+            return "${GateChooseLockDialogFragment.TAG}_${flow.requestKey}"
+        }
+        val currentLock = flow.locks.getOrNull(flow.index) ?: return null
+        return when (currentLock) {
+            SelfControlLockType.MOTIVATIONAL_PARAGRAPH ->
+                "${MotivationalParagraphDialog.TAG}_${flow.requestKey}_${flow.index}"
+            SelfControlLockType.RANDOM_SECRET_CODE ->
+                "${SecretCodeUnlockDialog.TAG}_${flow.requestKey}_${flow.index}"
+            SelfControlLockType.NFC_TAG ->
+                "${NfcTagScanBottomSheet.TAG}_${flow.requestKey}_${flow.index}"
+            SelfControlLockType.QR_CODE ->
+                "${QrScannerBottomSheet.TAG}_${flow.requestKey}_${flow.index}"
+            else -> null
+        }
+    }
+
+    internal fun pruneStaleFlowIfDetached(
+        requestKey: String,
+        isDialogActive: (String) -> Boolean
+    ): Boolean {
+        val existing = pendingFlows[requestKey] ?: return false
+        val expectedTag = dialogTagFor(existing)
+        if (expectedTag != null && isDialogActive(expectedTag)) {
+            return false
+        }
+        pendingFlows.remove(requestKey, existing)
+        return true
+    }
+
     fun requireUnlock(
         activity: FragmentActivity,
         fragmentManager: FragmentManager,
@@ -117,6 +149,7 @@ class SelfControlGuard(
         onResult: (UnlockResult) -> Unit
     ) {
         if (activity.isFinishing || activity.isDestroyed || fragmentManager.isStateSaved) return
+        pruneStaleFlowIfDetached(requestKey) { tag -> fragmentManager.hasActiveOrPendingDialog(tag) }
         if (pendingFlows.containsKey(requestKey)) return
         if (!SelfControlAccessGateRegistry.isSectionPermitted(activity, section)) {
             Toast.makeText(activity, R.string.gate_access_denied_by_guardian, Toast.LENGTH_SHORT).show()
@@ -175,6 +208,11 @@ class SelfControlGuard(
         onResult: (UnlockResult) -> Unit
     ) {
         val flow = PendingFlow.fromBundle(savedPendingBundle) ?: pendingFlows[requestKey] ?: return
+        val expectedTag = dialogTagFor(flow)
+        if (expectedTag == null || !fragmentManager.hasActiveOrPendingDialog(expectedTag)) {
+            pendingFlows.remove(requestKey, flow)
+            return
+        }
         pendingFlows[requestKey] = flow
         if (flow.index == INDEX_CHOOSING) {
             showChooseOneDialog(activity, fragmentManager, lifecycleOwner, flow, emptyList(), onResult, showDialog = false)
@@ -210,6 +248,7 @@ class SelfControlGuard(
         }
 
         if (showDialog && (activity.isFinishing || activity.isDestroyed || fragmentManager.isStateSaved)) {
+            pendingFlows.remove(flow.requestKey, flow)
             return
         }
 
@@ -241,12 +280,17 @@ class SelfControlGuard(
                     if (bundle.getBoolean(MotivationalParagraphDialog.RESULT_KEY_VERIFIED, false)) {
                         advance(null, false, false)
                     } else {
-                        pendingFlows.remove(flow.requestKey)
+                        pendingFlows.remove(flow.requestKey, flow)
                     }
                 }
                 if (showDialog) {
-                    fragmentManager.showSafely("${MotivationalParagraphDialog.TAG}_${flow.requestKey}_${flow.index}") {
+                    val dialogTag = dialogTagFor(flow)
+                    val shown = dialogTag != null && fragmentManager.showSafely(dialogTag) {
                         MotivationalParagraphDialog.newInstance(paraKey)
+                    }
+                    if (!shown) {
+                        fragmentManager.clearFragmentResultListener(paraKey)
+                        pendingFlows.remove(flow.requestKey, flow)
                     }
                 }
             }
@@ -260,15 +304,20 @@ class SelfControlGuard(
                     if (verified) {
                         advance(null, emergency, false)
                     } else {
-                        pendingFlows.remove(flow.requestKey)
+                        pendingFlows.remove(flow.requestKey, flow)
                     }
                 }
                 if (showDialog) {
-                    fragmentManager.showSafely("${SecretCodeUnlockDialog.TAG}_${flow.requestKey}_${flow.index}") {
+                    val dialogTag = dialogTagFor(flow)
+                    val shown = dialogTag != null && fragmentManager.showSafely(dialogTag) {
                         SecretCodeUnlockDialog.newInstance(
                             requestKey = secretKey,
                             deferEmergencyCompletion = true
                         )
+                    }
+                    if (!shown) {
+                        fragmentManager.clearFragmentResultListener(secretKey)
+                        pendingFlows.remove(flow.requestKey, flow)
                     }
                 }
             }
@@ -282,16 +331,21 @@ class SelfControlGuard(
                     if (verified) {
                         advance(null, emergency, false)
                     } else {
-                        pendingFlows.remove(flow.requestKey)
+                        pendingFlows.remove(flow.requestKey, flow)
                     }
                 }
                 if (showDialog) {
-                    fragmentManager.showSafely("${NfcTagScanBottomSheet.TAG}_${flow.requestKey}_${flow.index}") {
+                    val dialogTag = dialogTagFor(flow)
+                    val shown = dialogTag != null && fragmentManager.showSafely(dialogTag) {
                         NfcTagScanBottomSheet.newInstance(
                             mode = NfcTagScanBottomSheet.MODE_VERIFY,
                             requestKey = nfcKey,
                             deferEmergencyCompletion = true
                         )
+                    }
+                    if (!shown) {
+                        fragmentManager.clearFragmentResultListener(nfcKey)
+                        pendingFlows.remove(flow.requestKey, flow)
                     }
                 }
             }
@@ -306,15 +360,20 @@ class SelfControlGuard(
                     if (verified || emergency) {
                         advance(token, emergency, emergency)
                     } else {
-                        pendingFlows.remove(flow.requestKey)
+                        pendingFlows.remove(flow.requestKey, flow)
                     }
                 }
                 if (showDialog) {
-                    fragmentManager.showSafely("${QrScannerBottomSheet.TAG}_${flow.requestKey}_${flow.index}") {
+                    val dialogTag = dialogTagFor(flow)
+                    val shown = dialogTag != null && fragmentManager.showSafely(dialogTag) {
                         QrScannerBottomSheet.newInstance(
                             requestKey = qrKey,
                             deferEmergencyCompletion = true
                         )
+                    }
+                    if (!shown) {
+                        fragmentManager.clearFragmentResultListener(qrKey)
+                        pendingFlows.remove(flow.requestKey, flow)
                     }
                 }
             }
@@ -332,6 +391,7 @@ class SelfControlGuard(
         showDialog: Boolean
     ) {
         if (showDialog && (activity.isFinishing || activity.isDestroyed || fragmentManager.isStateSaved)) {
+            pendingFlows.remove(flow.requestKey, flow)
             return
         }
         val chooseKey = "${flow.requestKey}_choose"
@@ -339,7 +399,7 @@ class SelfControlGuard(
         fragmentManager.setFragmentResultListener(chooseKey, lifecycleOwner) { _, bundle ->
             fragmentManager.clearFragmentResultListener(chooseKey)
             if (bundle.getBoolean(GateChooseLockDialogFragment.RESULT_KEY_CANCELLED, false)) {
-                pendingFlows.remove(flow.requestKey)
+                pendingFlows.remove(flow.requestKey, flow)
                 return@setFragmentResultListener
             }
             if (bundle.getBoolean(GateChooseLockDialogFragment.RESULT_KEY_CONDITION_SATISFIED, false)) {
@@ -370,7 +430,7 @@ class SelfControlGuard(
             val which = bundle.getInt(GateChooseLockDialogFragment.RESULT_KEY_SELECTED_INDEX, -1)
             val chosen = flow.locks.getOrNull(which)
             if (chosen == null) {
-                pendingFlows.remove(flow.requestKey)
+                pendingFlows.remove(flow.requestKey, flow)
                 return@setFragmentResultListener
             }
             val next = flow.copy(locks = listOf(chosen), index = 0)
@@ -383,8 +443,13 @@ class SelfControlGuard(
                 .takeIf { it.isNotEmpty() }
                 ?.joinToString("\n") { formatFailure(activity, it) }
             val watchCharger = SelfControlLockType.CHARGER in lockStore.getActiveLocks()
-            fragmentManager.showSafely("${GateChooseLockDialogFragment.TAG}_${flow.requestKey}") {
+            val dialogTag = dialogTagFor(flow)
+            val shown = dialogTag != null && fragmentManager.showSafely(dialogTag) {
                 GateChooseLockDialogFragment.newInstance(chooseKey, labels, footer, watchCharger)
+            }
+            if (!shown) {
+                fragmentManager.clearFragmentResultListener(chooseKey)
+                pendingFlows.remove(flow.requestKey, flow)
             }
         }
     }
@@ -396,6 +461,7 @@ class SelfControlGuard(
         failures: List<CompositeLockEvaluator.ConditionFailure>
     ) {
         if (activity.isFinishing || activity.isDestroyed || fragmentManager.isStateSaved) return
+        pruneStaleFlowIfDetached(requestKey) { tag -> fragmentManager.hasActiveOrPendingDialog(tag) }
         if (pendingFlows.containsKey(requestKey)) return
         val body = failures.joinToString("\n\n") { formatFailure(activity, it) }
         fragmentManager.showSafely("${GateBlockedConditionsDialogFragment.TAG}_$requestKey") {

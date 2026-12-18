@@ -37,3 +37,14 @@ fun FragmentManager.showSafely(tag: String, factory: () -> DialogFragment): Bool
     }
     return true
 }
+
+/**
+ * Returns true if a fragment with [tag] is already attached to this [FragmentManager]
+ * or has a pending [showSafely] transaction queued on the main thread.
+ */
+@MainThread
+fun FragmentManager.hasActiveOrPendingDialog(tag: String): Boolean {
+    check(Looper.myLooper() == Looper.getMainLooper()) { "hasActiveOrPendingDialog must be called on the main thread" }
+    if (isDestroyed) return false
+    return findFragmentByTag(tag) != null || pendingShowTags[this]?.contains(tag) == true
+}

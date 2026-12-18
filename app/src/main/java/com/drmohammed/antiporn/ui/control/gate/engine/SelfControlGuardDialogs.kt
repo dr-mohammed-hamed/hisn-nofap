@@ -25,6 +25,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 class GateChooseLockDialogFragment : DialogFragment() {
 
     private var selected = false
+    private var cancelEmitted = false
     private var chargerReceiver: BroadcastReceiver? = null
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
@@ -170,13 +171,20 @@ class GateChooseLockDialogFragment : DialogFragment() {
         emitCancelled(arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY)
     }
 
-    private fun emitCancelled(requestKey: String) {
-        if (!selected && isAdded) {
-            parentFragmentManager.setFragmentResult(
-                requestKey,
-                bundleOf(RESULT_KEY_CANCELLED to true)
-            )
+    override fun onDismiss(dialog: DialogInterface) {
+        if (activity?.isChangingConfigurations != true && !isStateSaved) {
+            emitCancelled(arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY)
         }
+        super.onDismiss(dialog)
+    }
+
+    private fun emitCancelled(requestKey: String) {
+        if (selected || cancelEmitted || !isAdded) return
+        cancelEmitted = true
+        parentFragmentManager.setFragmentResult(
+            requestKey,
+            bundleOf(RESULT_KEY_CANCELLED to true)
+        )
     }
 
     companion object {
