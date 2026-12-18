@@ -598,4 +598,37 @@ class DevicePolicyBundleTest {
             assertEquals(mode, fromJson.screenAiSensitivity)
         }
     }
+
+    @Test
+    fun defaultPolicy_leavesCustomBlockedUrlsEmptyAndFilterOff() {
+        val policy = DevicePolicyBundle.defaultPolicy()
+        assertEquals(DevicePolicyBundle.BROWSER_FILTER_OFF, policy.browserFilterMode)
+        assertTrue(policy.customBlockedUrls.isEmpty())
+        assertTrue(policy.isForceGoogleSearchEnabled)
+    }
+
+    @Test
+    fun newInstallDefaultPolicy_seedsUnprotectedSearchEnginesBlocklist() {
+        val policy = DevicePolicyBundle.newInstallDefaultPolicy()
+        assertEquals(DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST, policy.browserFilterMode)
+        assertEquals(
+            com.drmohammed.antiporn.core.network.dns.UnprotectedSearchEnginesRegistry.DOMAINS,
+            policy.customBlockedUrls
+        )
+        assertTrue(policy.isForceGoogleSearchEnabled)
+    }
+
+    @Test
+    fun isForceGoogleSearchEnabled_defaultsToTrueWhenMissingAndRoundTripsFalse() {
+        val emptyMapPolicy = DevicePolicyBundle.fromMap(emptyMap())
+        assertTrue(emptyMapPolicy.isForceGoogleSearchEnabled)
+
+        val emptyJsonPolicy = requireNotNull(DevicePolicyBundle.fromJsonOrNull("{}"))
+        assertTrue(emptyJsonPolicy.isForceGoogleSearchEnabled)
+
+        val disabled = DevicePolicyBundle.defaultPolicy().copy(isForceGoogleSearchEnabled = false)
+        assertFalse(DevicePolicyBundle.fromMap(disabled.toMap()).isForceGoogleSearchEnabled)
+        val parsed = requireNotNull(DevicePolicyBundle.fromJsonOrNull(disabled.toJson()))
+        assertFalse(parsed.isForceGoogleSearchEnabled)
+    }
 }

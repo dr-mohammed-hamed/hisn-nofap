@@ -332,6 +332,35 @@ class WebFilterViewModelTest {
         }
     }
 
+    @Test
+    fun `setForceGoogleSearchEnabled updates state, survives savedState round-trip, and persists`() = runBlocking {
+        val initial = DevicePolicyBundle.defaultPolicy().copy(isForceGoogleSearchEnabled = true)
+        var persistedBundle: DevicePolicyBundle? = null
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope).apply {
+                selfPolicyPatchSaver = { patch ->
+                    patch(initial).also { persistedBundle = it }
+                }
+            }
+            vm.initialize(false, "", initial)
+
+            vm.setForceGoogleSearchEnabled(false)
+            assertFalse(vm.uiState.value.isForceGoogleSearchEnabled)
+
+            val savedState = MapSavedStateAccessor()
+            vm.writeToSavedState(savedState)
+            vm.setForceGoogleSearchEnabled(true)
+            vm.restoreFromSavedState(savedState)
+            assertFalse(vm.uiState.value.isForceGoogleSearchEnabled)
+
+            vm.saveChanges()
+            assertFalse(requireNotNull(persistedBundle).isForceGoogleSearchEnabled)
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private class MapSavedStateAccessor : WebFilterViewModel.SavedStateAccessor {
         private val map = mutableMapOf<String, Any?>()
         override fun getString(key: String, defaultValue: String): String = (map[key] as? String) ?: defaultValue

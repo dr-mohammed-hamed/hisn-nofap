@@ -24,6 +24,11 @@ import com.drmohammed.antiporn.data.repository.PolicyRepository
 object BrowserShield : ProtectionShield {
 
     private const val TAG = "AntiPorn_BrowserShield"
+    private const val DEFAULT_SEARCH_PROVIDER_NAME = "Google"
+    private const val DEFAULT_SEARCH_PROVIDER_SEARCH_URL =
+        "https://www.google.com/search?q={searchTerms}&safe=active"
+    private const val DEFAULT_SEARCH_PROVIDER_SUGGEST_URL =
+        "https://www.google.com/complete/search?output=chrome&q={searchTerms}"
 
     override val id: String = "browser"
     override val titleResId: Int = R.string.card_browser_title
@@ -32,6 +37,7 @@ object BrowserShield : ProtectionShield {
         val policyVersion: Long,
         val isIncognitoBlocked: Boolean,
         val isYouTubeRestrictedModeEnabled: Boolean,
+        val isForceGoogleSearchEnabled: Boolean,
         val browserFilterMode: Int,
         val isTelegramWebBlocked: Boolean,
         val customBlockedUrls: Set<String>,
@@ -48,23 +54,45 @@ object BrowserShield : ProtectionShield {
 
     val TARGET_BROWSER_PACKAGES: List<String> get() = AppPolicyRegistry.getTargetBrowserPackages()
 
+    @androidx.annotation.VisibleForTesting
+    internal fun buildBrowserRestrictionsEntries(policy: DevicePolicyBundle): Map<String, Any> {
+        val (blocklist, allowlist) = resolveUrlFilterLists(policy)
+        return linkedMapOf<String, Any>().apply {
+            put("IncognitoModeAvailability", if (policy.isIncognitoBlocked) 1 else 0)
+            put("InPrivateModeAvailability", if (policy.isIncognitoBlocked) 1 else 0)
+            put("ForceGoogleSafeSearch", true)
+            if (policy.isForceGoogleSearchEnabled) {
+                put("DefaultSearchProviderEnabled", true)
+                put("DefaultSearchProviderName", DEFAULT_SEARCH_PROVIDER_NAME)
+                put("DefaultSearchProviderSearchURL", DEFAULT_SEARCH_PROVIDER_SEARCH_URL)
+                put("DefaultSearchProviderSuggestURL", DEFAULT_SEARCH_PROVIDER_SUGGEST_URL)
+            }
+            // IMPORTANT: When isForceGoogleSearchEnabled is false, intentionally OMIT all
+            // DefaultSearchProvider* keys. Setting DefaultSearchProviderEnabled=false in Chromium
+            // disables omnibox search completely instead of restoring user choice.
+            put("ForceYouTubeSafetyMode", policy.isYouTubeRestrictedModeEnabled)
+            put("ForceYouTubeRestrict", if (policy.isYouTubeRestrictedModeEnabled) 2 else 0)
+            put("SafeSitesFilterBehavior", 1)
+            put("BrowserGuestModeEnabled", false)
+            put("BuiltInDnsClientEnabled", false)
+            put("DnsOverHttpsMode", "off")
+            put("URLBlocklist", blocklist)
+            put("URLBlacklist", blocklist)
+            put("URLAllowlist", allowlist)
+            put("URLWhitelist", allowlist)
+        }
+    }
+
     fun buildBrowserRestrictionsBundle(policy: DevicePolicyBundle): Bundle {
         return Bundle().apply {
-            putInt("IncognitoModeAvailability", if (policy.isIncognitoBlocked) 1 else 0)
-            putInt("InPrivateModeAvailability", if (policy.isIncognitoBlocked) 1 else 0)
-            putBoolean("ForceGoogleSafeSearch", true)
-            putBoolean("ForceYouTubeSafetyMode", policy.isYouTubeRestrictedModeEnabled)
-            putInt("ForceYouTubeRestrict", if (policy.isYouTubeRestrictedModeEnabled) 2 else 0)
-            putInt("SafeSitesFilterBehavior", 1)
-            putBoolean("BrowserGuestModeEnabled", false)
-            putBoolean("BuiltInDnsClientEnabled", false)
-            putString("DnsOverHttpsMode", "off")
-
-            val (blocklist, allowlist) = resolveUrlFilterLists(policy)
-            putStringArray("URLBlocklist", blocklist)
-            putStringArray("URLBlacklist", blocklist)
-            putStringArray("URLAllowlist", allowlist)
-            putStringArray("URLWhitelist", allowlist)
+            for ((key, value) in buildBrowserRestrictionsEntries(policy)) {
+                when (value) {
+                    is Int -> putInt(key, value)
+                    is Boolean -> putBoolean(key, value)
+                    is String -> putString(key, value)
+                    is Array<*> -> @Suppress("UNCHECKED_CAST") putStringArray(key, value as Array<String>)
+                }
+            }
         }
     }
 
@@ -135,6 +163,7 @@ object BrowserShield : ProtectionShield {
             policyVersion = policy.version,
             isIncognitoBlocked = policy.isIncognitoBlocked,
             isYouTubeRestrictedModeEnabled = policy.isYouTubeRestrictedModeEnabled,
+            isForceGoogleSearchEnabled = policy.isForceGoogleSearchEnabled,
             browserFilterMode = policy.browserFilterMode,
             isTelegramWebBlocked = policy.isTelegramWebBlocked,
             customBlockedUrls = policy.customBlockedUrls,
@@ -174,11 +203,13 @@ object BrowserShield : ProtectionShield {
     }
 
     fun checkBrowserRestrictions(context: Context, dpm: DevicePolicyManager, admin: ComponentName): Boolean {
-        val isIncognitoBlocked = try {
-            PolicyRepository.getInstance(context.applicationContext).getCurrentPolicy().isIncognitoBlocked
+        val policy = try {
+            PolicyRepository.getInstance(context.applicationContext).getCurrentPolicy()
         } catch (e: Exception) {
-            true
+            null
         }
+        val isIncognitoBlocked = policy?.isIncognitoBlocked ?: true
+        val isForceGoogleSearchEnabled = policy?.isForceGoogleSearchEnabled ?: true
 
         val expectedMode = if (isIncognitoBlocked) 1 else 0
 
@@ -203,6 +234,12 @@ object BrowserShield : ProtectionShield {
                     val currentMode = restrictions?.getInt("IncognitoModeAvailability", 0) ?: 0
                     if (currentMode != expectedMode) {
                         Log.w(TAG, "Installed browser $pkg Incognito mode ($currentMode) does not match expected ($expectedMode)!")
+                        return false
+                    }
+                    if (isForceGoogleSearchEnabled &&
+                        restrictions?.getBoolean("DefaultSearchProviderEnabled", false) != true
+                    ) {
+                        Log.w(TAG, "Installed browser $pkg DefaultSearchProviderEnabled does not match expected (true)!")
                         return false
                     }
                 } catch (e: Exception) {

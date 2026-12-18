@@ -423,6 +423,7 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.browserFilterMode != current.browserFilterMode ||
             cloudPolicy.isFullSystemFilteringEnabled != current.isFullSystemFilteringEnabled ||
             cloudPolicy.isYouTubeRestrictedModeEnabled != current.isYouTubeRestrictedModeEnabled ||
+            cloudPolicy.isForceGoogleSearchEnabled != current.isForceGoogleSearchEnabled ||
             cloudPolicy.isAdBlockingEnabled != current.isAdBlockingEnabled ||
             cloudPolicy.isLocalVpnFallbackEnabled != current.isLocalVpnFallbackEnabled ||
             cloudPolicy.isTelegramWebBlocked != current.isTelegramWebBlocked ||

@@ -2004,8 +2004,11 @@
     <string name="website_preset_reddit">ريديت</string>
     <string name="website_preset_instagram">إنستغرام ويب</string>
     <string name="website_preset_facebook">فيسبوك ويب</string>
+    <string name="website_preset_unprotected_search">محركات البحث غير الآمنة</string>
     <string name="website_preset_telegram">تيليجرام ويب</string>
     <string name="website_preset_tiktok">تيك توك</string>
+    <string name="switch_force_google_search_title">إجبار المتصفحات على محرك بحث جوجل</string>
+    <string name="switch_force_google_search_desc">يجبر المتصفحات المدعومة (مثل كروم، براف، وإيدج) على استخدام بحث جوجل الآمن كمحرك بحث افتراضي.</string>
     <string name="website_rules_title_allow_only">المواقع المسموحة فقط</string>
     <string name="website_rules_title_exceptions">الاستثناءات المسموحة</string>
     <string name="website_rules_exceptions_desc">مواقع مسموحة تُستثنى من الحظر التلقائي أو الإعلانات</string>

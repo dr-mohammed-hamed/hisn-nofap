@@ -713,6 +713,7 @@ class PolicyRepository(
                 customAllowedUrls = current.customAllowedUrls,
                 dnsHost = current.dnsHost,
                 isYouTubeRestrictedModeEnabled = current.isYouTubeRestrictedModeEnabled,
+                isForceGoogleSearchEnabled = current.isForceGoogleSearchEnabled,
                 isAdBlockingEnabled = current.isAdBlockingEnabled,
                 isLocalVpnFallbackEnabled = current.isLocalVpnFallbackEnabled,
                 isTelegramWebBlocked = current.isTelegramWebBlocked,

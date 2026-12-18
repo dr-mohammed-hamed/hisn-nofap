@@ -73,6 +73,36 @@ class BrowserShieldTest {
         assertFalse(allowlist.contains("proxysite.com"))
     }
 
+    @Test
+    fun buildBrowserRestrictionsEntries_whenForceGoogleSearchEnabled_setsDefaultSearchProviderKeys() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(isForceGoogleSearchEnabled = true)
+        val entries = BrowserShield.buildBrowserRestrictionsEntries(policy)
+
+        assertEquals(true, entries["ForceGoogleSafeSearch"])
+        assertEquals(true, entries["DefaultSearchProviderEnabled"])
+        assertEquals("Google", entries["DefaultSearchProviderName"])
+        assertEquals(
+            "https://www.google.com/search?q={searchTerms}&safe=active",
+            entries["DefaultSearchProviderSearchURL"]
+        )
+        assertEquals(
+            "https://www.google.com/complete/search?output=chrome&q={searchTerms}",
+            entries["DefaultSearchProviderSuggestURL"]
+        )
+    }
+
+    @Test
+    fun buildBrowserRestrictionsEntries_whenForceGoogleSearchDisabled_omitsDefaultSearchProviderKeys() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(isForceGoogleSearchEnabled = false)
+        val entries = BrowserShield.buildBrowserRestrictionsEntries(policy)
+
+        assertEquals(true, entries["ForceGoogleSafeSearch"])
+        assertFalse(entries.containsKey("DefaultSearchProviderEnabled"))
+        assertFalse(entries.containsKey("DefaultSearchProviderName"))
+        assertFalse(entries.containsKey("DefaultSearchProviderSearchURL"))
+        assertFalse(entries.containsKey("DefaultSearchProviderSuggestURL"))
+    }
+
     private fun Array<String>.containsAllSafe(expected: Collection<String>): Boolean {
         val set = toHashSet()
         return expected.all { it in set }

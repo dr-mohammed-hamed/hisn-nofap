@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.ui.control.web
 
 import com.drmohammed.antiporn.core.network.dns.DnsPolicyEvaluator
+import com.drmohammed.antiporn.core.network.dns.UnprotectedSearchEnginesRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -95,5 +96,38 @@ class WebsiteRulesListBuilderTest {
     fun `tokenizeInput handles spaces commas and newlines cleanly`() {
         val tokens = WebsiteRulesListBuilder.tokenizeInput("example.com,  foo.org;\nbar.net\r\nbaz.io")
         assertEquals(listOf("example.com", "foo.org", "bar.net", "baz.io"), tokens)
+    }
+
+    @Test
+    fun `groups Unprotected Search Engines domains under single collapsed GroupHeader`() {
+        val rows = WebsiteRulesListBuilder.buildRows(
+            activeDomains = UnprotectedSearchEnginesRegistry.DOMAINS,
+            isAllowed = false,
+            customGroups = emptyList(),
+            expandedGroupIds = emptySet(),
+            searchQuery = ""
+        )
+
+        assertEquals(1, rows.size)
+        val header = rows.first() as WebsiteListRow.GroupHeader
+        assertEquals(WebsitePresetRegistry.GROUP_ID_UNPROTECTED_SEARCH, header.groupId)
+        assertEquals(UnprotectedSearchEnginesRegistry.DOMAINS.size, header.memberDomains.size)
+        assertFalse(header.isExpanded)
+    }
+
+    @Test
+    fun `groups even a single remaining Unprotected Search Engine domain`() {
+        val rows = WebsiteRulesListBuilder.buildRows(
+            activeDomains = setOf("search.brave.com"),
+            isAllowed = false,
+            customGroups = emptyList(),
+            expandedGroupIds = emptySet(),
+            searchQuery = ""
+        )
+
+        assertEquals(1, rows.size)
+        val header = rows.first() as WebsiteListRow.GroupHeader
+        assertEquals(WebsitePresetRegistry.GROUP_ID_UNPROTECTED_SEARCH, header.groupId)
+        assertEquals(listOf("search.brave.com"), header.memberDomains)
     }
 }

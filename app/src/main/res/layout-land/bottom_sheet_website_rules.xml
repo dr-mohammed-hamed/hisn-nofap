@@ -176,6 +176,15 @@
             app:singleLine="true">
 
             <com.google.android.material.chip.Chip
+                android:id="@+id/chipQuickUnprotectedSearch"
+                style="@style/Widget.Material3.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="true"
+                android:text="@string/website_preset_unprotected_search"
+                app:checkedIconVisible="true" />
+
+            <com.google.android.material.chip.Chip
                 android:id="@+id/chipQuickTelegram"
                 style="@style/Widget.Material3.Chip.Filter"
                 android:layout_width="wrap_content"

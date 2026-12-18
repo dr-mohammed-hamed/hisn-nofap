@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.ui.control.web
 import androidx.annotation.StringRes
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.network.dns.DnsPolicyEvaluator
+import com.drmohammed.antiporn.core.network.dns.UnprotectedSearchEnginesRegistry
 
 /**
  * Single source of truth for built-in quick-block website service bundles.
@@ -14,6 +15,7 @@ import com.drmohammed.antiporn.core.network.dns.DnsPolicyEvaluator
  */
 object WebsitePresetRegistry {
 
+    const val GROUP_ID_UNPROTECTED_SEARCH = "preset_unprotected_search"
     const val GROUP_ID_TELEGRAM = "preset_telegram"
     const val GROUP_ID_X_TWITTER = "preset_x_twitter"
     const val GROUP_ID_FACEBOOK = "preset_facebook"
@@ -32,6 +34,12 @@ object WebsitePresetRegistry {
         fun isActiveIn(blockedUrls: Set<String>): Boolean =
             domains.isNotEmpty() && domains.all { blockedUrls.contains(it) }
     }
+
+    val UNPROTECTED_SEARCH_ENGINES = WebsitePreset(
+        id = GROUP_ID_UNPROTECTED_SEARCH,
+        titleRes = R.string.website_preset_unprotected_search,
+        domains = UnprotectedSearchEnginesRegistry.DOMAINS
+    )
 
     val TELEGRAM_WEB = WebsitePreset(
         id = GROUP_ID_TELEGRAM,
@@ -71,6 +79,7 @@ object WebsitePresetRegistry {
     )
 
     val ALL_PRESETS: List<WebsitePreset> = listOf(
+        UNPROTECTED_SEARCH_ENGINES,
         TELEGRAM_WEB,
         X_TWITTER,
         FACEBOOK,

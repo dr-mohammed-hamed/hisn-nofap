@@ -27,6 +27,7 @@ data class WebFilterUiState(
     val isBlockExternalVpn: Boolean = true,
     val isIncognitoBlocked: Boolean = true,
     val isYouTubeRestricted: Boolean = false,
+    val isForceGoogleSearchEnabled: Boolean = true,
     val isWhitelistOnlyMode: Boolean = false,
     val blockedUrls: Set<String> = emptySet(),
     val allowedUrls: Set<String> = emptySet(),
@@ -86,6 +87,7 @@ data class WebFilterUiState(
         return !cleanInputDns.equals(cleanInitialDns, ignoreCase = true) ||
             isIncognitoBlocked != initialPolicy.isIncognitoBlocked ||
             isYouTubeRestricted != initialPolicy.isYouTubeRestrictedModeEnabled ||
+            isForceGoogleSearchEnabled != initialPolicy.isForceGoogleSearchEnabled ||
             isFullSystemFiltering != initialPolicy.isFullSystemFilteringEnabled ||
             isAdBlocking != initialAdBlocking ||
             isLocalVpnFallbackEnabled != initialPolicy.isLocalVpnFallbackEnabled ||
@@ -123,6 +125,7 @@ data class WebFilterUiState(
                 isBlockExternalVpn = policy.isBlockExternalVpnEnabled,
                 isIncognitoBlocked = policy.isIncognitoBlocked,
                 isYouTubeRestricted = policy.isYouTubeRestrictedModeEnabled,
+                isForceGoogleSearchEnabled = policy.isForceGoogleSearchEnabled,
                 isWhitelistOnlyMode = policy.browserFilterMode == DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY,
                 blockedUrls = migratedBlocked,
                 allowedUrls = policy.customAllowedUrls,

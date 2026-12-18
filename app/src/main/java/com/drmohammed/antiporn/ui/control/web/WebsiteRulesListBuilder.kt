@@ -128,8 +128,9 @@ object WebsiteRulesListBuilder {
                 val members = preset.allRecognizedDomains
                     .filter { activeDomains.contains(it) && !claimed.contains(it) }
                     .sorted()
-                val shouldGroup = members.size >= 2 ||
-                    (preset.id == WebsitePresetRegistry.GROUP_ID_TELEGRAM && members.isNotEmpty())
+                val alwaysGroupPreset = preset.id == WebsitePresetRegistry.GROUP_ID_TELEGRAM ||
+                    preset.id == WebsitePresetRegistry.GROUP_ID_UNPROTECTED_SEARCH
+                val shouldGroup = members.size >= 2 || (alwaysGroupPreset && members.isNotEmpty())
                 if (!shouldGroup) continue
 
                 claimed.addAll(members)

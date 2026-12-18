@@ -1728,8 +1728,11 @@
     <string name="website_preset_reddit">Reddit</string>
     <string name="website_preset_instagram">Instagram Web</string>
     <string name="website_preset_facebook">Facebook Web</string>
+    <string name="website_preset_unprotected_search">Unprotected Search Engines</string>
     <string name="website_preset_telegram">Telegram Web</string>
     <string name="website_preset_tiktok">TikTok</string>
+    <string name="switch_force_google_search_title">Force Google Search in Browsers</string>
+    <string name="switch_force_google_search_desc">Locks the default search engine in supported browsers (Chrome, Brave, Edge) to Google SafeSearch.</string>
     <string name="website_rules_title_allow_only">Allowed Sites Only</string>
     <string name="website_rules_title_exceptions">Allowed Exceptions</string>
     <string name="website_rules_exceptions_desc">Allowed sites exempted from automatic or ad blocking</string>

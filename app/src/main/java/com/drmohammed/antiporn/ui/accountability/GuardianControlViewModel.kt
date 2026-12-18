@@ -201,6 +201,7 @@ class GuardianControlViewModel(
                             lockNewInstallsUntilApproved = policy.lockNewInstallsUntilApproved,
                             isDateTimeLocked = policy.isDateTimeLocked,
                             isYouTubeRestrictedModeEnabled = policy.isYouTubeRestrictedModeEnabled,
+                            isForceGoogleSearchEnabled = policy.isForceGoogleSearchEnabled,
                             isTelegramWebBlocked = policy.isTelegramWebBlocked,
                             isScreenAiEnabledGlobally = policy.isScreenAiEnabledGlobally,
                             dnsHost = policy.dnsHost.trim()
@@ -309,6 +310,7 @@ class GuardianControlViewModel(
                 lockNewInstallsUntilApproved = reverted.lockNewInstallsUntilApproved,
                 isDateTimeLocked = reverted.isDateTimeLocked,
                 isYouTubeRestrictedModeEnabled = reverted.isYouTubeRestrictedModeEnabled,
+                isForceGoogleSearchEnabled = reverted.isForceGoogleSearchEnabled,
                 isTelegramWebBlocked = reverted.isTelegramWebBlocked,
                 isScreenAiEnabledGlobally = reverted.isScreenAiEnabledGlobally,
                 dnsHost = reverted.dnsHost.trim()
@@ -507,6 +509,7 @@ class GuardianControlViewModel(
                                         lockNewInstallsUntilApproved = policy.lockNewInstallsUntilApproved,
                                         isDateTimeLocked = policy.isDateTimeLocked,
                                         isYouTubeRestrictedModeEnabled = policy.isYouTubeRestrictedModeEnabled,
+                                        isForceGoogleSearchEnabled = policy.isForceGoogleSearchEnabled,
                                         isTelegramWebBlocked = policy.isTelegramWebBlocked,
                                         isScreenAiEnabledGlobally = policy.isScreenAiEnabledGlobally,
                                         dnsHost = normalizedDns,

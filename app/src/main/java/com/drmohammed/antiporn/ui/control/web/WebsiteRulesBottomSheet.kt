@@ -182,6 +182,7 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun presetChips(): List<Pair<Chip, WebsitePresetRegistry.WebsitePreset>> = listOf(
+        binding.chipQuickUnprotectedSearch to WebsitePresetRegistry.UNPROTECTED_SEARCH_ENGINES,
         binding.chipQuickTelegram to WebsitePresetRegistry.TELEGRAM_WEB,
         binding.chipQuickXTwitter to WebsitePresetRegistry.X_TWITTER,
         binding.chipQuickFacebook to WebsitePresetRegistry.FACEBOOK,

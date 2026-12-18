@@ -487,6 +487,11 @@ class SelfControlViewModel(
                     baseline.isYouTubeRestrictedModeEnabled,
                     draft.isYouTubeRestrictedModeEnabled
                 ),
+                isForceGoogleSearchEnabled = pick(
+                    latest.isForceGoogleSearchEnabled,
+                    baseline.isForceGoogleSearchEnabled,
+                    draft.isForceGoogleSearchEnabled
+                ),
                 isAdBlockingEnabled = pick(
                     latest.isAdBlockingEnabled,
                     baseline.isAdBlockingEnabled,

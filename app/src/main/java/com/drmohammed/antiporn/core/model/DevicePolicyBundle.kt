@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.core.model
 
 import android.util.Log
+import com.drmohammed.antiporn.core.network.dns.UnprotectedSearchEnginesRegistry
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
@@ -37,6 +38,7 @@ data class DevicePolicyBundle(
     val customAllowedUrls: Set<String> = emptySet(),
     val dnsHost: String = CLOUDFLARE_FAMILY_DNS_HOST,
     val isYouTubeRestrictedModeEnabled: Boolean = false,
+    val isForceGoogleSearchEnabled: Boolean = true,
     val isAdBlockingEnabled: Boolean = false,
     val isLocalVpnFallbackEnabled: Boolean = false,
     val isTelegramWebBlocked: Boolean = false,
@@ -182,6 +184,7 @@ data class DevicePolicyBundle(
             "customAllowedUrls" to customAllowedUrls.toList(),
             "dnsHost" to dnsHost,
             "isYouTubeRestrictedModeEnabled" to isYouTubeRestrictedModeEnabled,
+            "isForceGoogleSearchEnabled" to isForceGoogleSearchEnabled,
             "isAdBlockingEnabled" to isAdBlockingEnabled,
             "isLocalVpnFallbackEnabled" to isLocalVpnFallbackEnabled,
             "isTelegramWebBlocked" to isTelegramWebBlocked,
@@ -284,6 +287,7 @@ data class DevicePolicyBundle(
 
         json.put("dnsHost", dnsHost)
         json.put("isYouTubeRestrictedModeEnabled", isYouTubeRestrictedModeEnabled)
+        json.put("isForceGoogleSearchEnabled", isForceGoogleSearchEnabled)
         json.put("isAdBlockingEnabled", isAdBlockingEnabled)
         json.put("isLocalVpnFallbackEnabled", isLocalVpnFallbackEnabled)
         json.put("isTelegramWebBlocked", isTelegramWebBlocked)
@@ -409,6 +413,7 @@ data class DevicePolicyBundle(
             customCurfewWhitelistPackages = com.drmohammed.antiporn.curfew.CurfewConfig.STATIC_WHITELIST,
             dnsHost = CLOUDFLARE_FAMILY_DNS_HOST,
             isYouTubeRestrictedModeEnabled = false,
+            isForceGoogleSearchEnabled = true,
             isAdBlockingEnabled = false,
             isLocalVpnFallbackEnabled = false,
             isTelegramWebBlocked = false,
@@ -426,6 +431,16 @@ data class DevicePolicyBundle(
             isRecentsLockGuardEnabled = false,
             isTetheringBlocked = false,
             timeZoneId = com.drmohammed.antiporn.curfew.CurfewConfig.getDefaultFallbackTimeZone()
+        )
+
+        /**
+         * Initial policy seeded ONLY on brand-new app installations (Room database onCreate).
+         * Pre-blocks unprotected search engines by default so new users are protected out of the box
+         * without retroactively overwriting existing users' saved website rules on upgrade.
+         */
+        fun newInstallDefaultPolicy(): DevicePolicyBundle = defaultPolicy().copy(
+            browserFilterMode = BROWSER_FILTER_BLOCKLIST,
+            customBlockedUrls = UnprotectedSearchEnginesRegistry.DOMAINS
         )
 
         fun reconcileLegacyV1(policy: DevicePolicyBundle): DevicePolicyBundle {
@@ -483,6 +498,7 @@ data class DevicePolicyBundle(
 
             val dns = (map["dnsHost"] as? String)?.takeIf { it.isNotBlank() } ?: CLOUDFLARE_FAMILY_DNS_HOST
             val ytRestricted = (map["isYouTubeRestrictedModeEnabled"] as? Boolean) ?: false
+            val isForceGoogleSearchEnabled = (map["isForceGoogleSearchEnabled"] as? Boolean) ?: true
             val adBlocking = (map["isAdBlockingEnabled"] as? Boolean) ?: false
             val localVpnFallback = (map["isLocalVpnFallbackEnabled"] as? Boolean) ?: false
             val tgBlocked = (map["isTelegramWebBlocked"] as? Boolean) ?: false
@@ -597,6 +613,7 @@ data class DevicePolicyBundle(
                 customAllowedUrls = customAllowedUrls,
                 dnsHost = dns,
                 isYouTubeRestrictedModeEnabled = ytRestricted,
+                isForceGoogleSearchEnabled = isForceGoogleSearchEnabled,
                 isAdBlockingEnabled = adBlocking,
                 isLocalVpnFallbackEnabled = localVpnFallback,
                 isTelegramWebBlocked = tgBlocked,
@@ -728,6 +745,7 @@ data class DevicePolicyBundle(
 
                 val dns = json.optNonBlankStringOrNull("dnsHost") ?: CLOUDFLARE_FAMILY_DNS_HOST
                 val ytRestricted = json.optBoolean("isYouTubeRestrictedModeEnabled", false)
+                val isForceGoogleSearchEnabled = json.optBoolean("isForceGoogleSearchEnabled", true)
                 val adBlocking = json.optBoolean("isAdBlockingEnabled", false)
                 val localVpnFallback = json.optBoolean("isLocalVpnFallbackEnabled", false)
                 val tgBlocked = json.optBoolean("isTelegramWebBlocked", false)
@@ -850,6 +868,7 @@ data class DevicePolicyBundle(
                     customAllowedUrls = customAllowedUrls,
                     dnsHost = dns,
                     isYouTubeRestrictedModeEnabled = ytRestricted,
+                    isForceGoogleSearchEnabled = isForceGoogleSearchEnabled,
                     isAdBlockingEnabled = adBlocking,
                     isLocalVpnFallbackEnabled = localVpnFallback,
                     isTelegramWebBlocked = tgBlocked,

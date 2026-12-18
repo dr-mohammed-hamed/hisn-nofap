@@ -31,6 +31,7 @@ data class GuardianControlUiState(
     val lockNewInstallsUntilApproved: Boolean = false,
     val isDateTimeLocked: Boolean = false,
     val isYouTubeRestrictedModeEnabled: Boolean = false,
+    val isForceGoogleSearchEnabled: Boolean = true,
     val isTelegramWebBlocked: Boolean = false,
     val isScreenAiEnabledGlobally: Boolean = false,
     val dnsHost: String = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST,
@@ -72,6 +73,7 @@ data class GuardianControlUiState(
                     lockNewInstallsUntilApproved != initial.lockNewInstallsUntilApproved ||
                     isDateTimeLocked != initial.isDateTimeLocked ||
                     isYouTubeRestrictedModeEnabled != initial.isYouTubeRestrictedModeEnabled ||
+                    isForceGoogleSearchEnabled != initial.isForceGoogleSearchEnabled ||
                     isTelegramWebBlocked != initial.isTelegramWebBlocked ||
                     isScreenAiEnabledGlobally != initial.isScreenAiEnabledGlobally ||
                     dnsHost.trim() != initial.dnsHost.trim() ||

@@ -160,6 +160,7 @@ class WebFilterViewModel(
                 dnsHost = state.getString(STATE_DNS_HOST, current.dnsHost),
                 isIncognitoBlocked = state.getBoolean(STATE_INCOGNITO_BLOCKED, current.isIncognitoBlocked),
                 isYouTubeRestricted = state.getBoolean(STATE_YOUTUBE_RESTRICTED, current.isYouTubeRestricted),
+                isForceGoogleSearchEnabled = state.getBoolean(STATE_FORCE_GOOGLE_SEARCH, current.isForceGoogleSearchEnabled),
                 isFullSystemFiltering = state.getBoolean(STATE_FULL_SYSTEM_FILTERING, current.isFullSystemFiltering),
                 isAdBlocking = state.getBoolean(STATE_AD_BLOCKING, current.isAdBlocking),
                 isLocalVpnFallbackEnabled = state.getBoolean(STATE_LOCAL_VPN_FALLBACK, current.isLocalVpnFallbackEnabled),
@@ -183,6 +184,7 @@ class WebFilterViewModel(
         outState.putString(STATE_DNS_HOST, state.dnsHost)
         outState.putBoolean(STATE_INCOGNITO_BLOCKED, state.isIncognitoBlocked)
         outState.putBoolean(STATE_YOUTUBE_RESTRICTED, state.isYouTubeRestricted)
+        outState.putBoolean(STATE_FORCE_GOOGLE_SEARCH, state.isForceGoogleSearchEnabled)
         outState.putBoolean(STATE_FULL_SYSTEM_FILTERING, state.isFullSystemFiltering)
         outState.putBoolean(STATE_AD_BLOCKING, state.isAdBlocking)
         outState.putBoolean(STATE_LOCAL_VPN_FALLBACK, state.isLocalVpnFallbackEnabled)
@@ -223,6 +225,10 @@ class WebFilterViewModel(
 
     fun setYouTubeRestricted(enabled: Boolean) {
         _uiState.update { it.copy(isYouTubeRestricted = enabled) }
+    }
+
+    fun setForceGoogleSearchEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(isForceGoogleSearchEnabled = enabled) }
     }
 
     fun setWhitelistOnlyMode(enabled: Boolean, promptIfEmpty: Boolean = false) {
@@ -406,6 +412,7 @@ class WebFilterViewModel(
         isIncognitoBlocked = state.isIncognitoBlocked,
         isTelegramWebBlocked = false,
         isYouTubeRestrictedModeEnabled = state.isYouTubeRestricted,
+        isForceGoogleSearchEnabled = state.isForceGoogleSearchEnabled,
         isFullSystemFilteringEnabled = state.isFullSystemFiltering,
         isAdBlockingEnabled = state.isFullSystemFiltering && state.isAdBlocking,
         isLocalVpnFallbackEnabled = if (!state.isRemote &&
@@ -450,6 +457,7 @@ class WebFilterViewModel(
         private const val STATE_DNS_HOST = "vm_state_dns_host"
         private const val STATE_INCOGNITO_BLOCKED = "vm_state_incognito_blocked"
         private const val STATE_YOUTUBE_RESTRICTED = "vm_state_youtube_restricted"
+        private const val STATE_FORCE_GOOGLE_SEARCH = "vm_state_force_google_search"
         private const val STATE_FULL_SYSTEM_FILTERING = "vm_state_full_system_filtering"
         private const val STATE_AD_BLOCKING = "vm_state_ad_blocking"
         private const val STATE_LOCAL_VPN_FALLBACK = "vm_state_local_vpn_fallback"

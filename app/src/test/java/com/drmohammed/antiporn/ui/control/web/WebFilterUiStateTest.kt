@@ -132,4 +132,16 @@ class WebFilterUiStateTest {
             WebFilterUiState(isWhitelistOnlyMode = true, isFullSystemFiltering = true).computeBrowserFilterMode()
         )
     }
+
+    @Test
+    fun `fromPolicy maps isForceGoogleSearchEnabled and detects dirty state`() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(isForceGoogleSearchEnabled = true)
+        val state = WebFilterUiState.fromPolicy(isRemote = false, wardId = "", policy = policy)
+
+        assertTrue(state.isForceGoogleSearchEnabled)
+        assertFalse(state.hasUnsavedChanges())
+
+        val modified = state.copy(isForceGoogleSearchEnabled = false)
+        assertTrue(modified.hasUnsavedChanges())
+    }
 }

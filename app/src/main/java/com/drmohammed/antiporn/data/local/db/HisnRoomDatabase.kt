@@ -380,8 +380,8 @@ abstract class HisnRoomDatabase : RoomDatabase() {
             .addCallback(object : Callback() {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     super.onCreate(db)
-                    // Seed initial default policy if creating from scratch
-                    val defaultBundle = DevicePolicyBundle.defaultPolicy()
+                    // Seed initial policy for brand-new installations only (never runs on app upgrades)
+                    val defaultBundle = DevicePolicyBundle.newInstallDefaultPolicy()
                     val values = ContentValues().apply {
                         put("id", 1)
                         put("policy_json", defaultBundle.toJson())

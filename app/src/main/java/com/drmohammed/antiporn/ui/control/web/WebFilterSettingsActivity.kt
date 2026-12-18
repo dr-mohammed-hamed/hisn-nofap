@@ -293,6 +293,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         }
         switchBlockIncognito.setOnCheckedChangeListener { _, c -> if (!isProgrammaticUiUpdate) viewModel.setIncognitoBlocked(c) }
         switchYouTubeRestricted.setOnCheckedChangeListener { _, c -> if (!isProgrammaticUiUpdate) viewModel.setYouTubeRestricted(c) }
+        switchForceGoogleSearch.setOnCheckedChangeListener { _, c -> if (!isProgrammaticUiUpdate) viewModel.setForceGoogleSearchEnabled(c) }
         toggleGroupSiteMode.addOnButtonCheckedListener { _, id, c ->
             if (!isProgrammaticUiUpdate && c) {
                 viewModel.setWhitelistOnlyMode(id == R.id.btnModeWhitelist, promptIfEmpty = true)
@@ -431,6 +432,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         switchBlockExternalVpn.isChecked = state.isBlockExternalVpn
         switchBlockIncognito.isChecked = state.isIncognitoBlocked
         switchYouTubeRestricted.isChecked = state.isYouTubeRestricted
+        switchForceGoogleSearch.isChecked = state.isForceGoogleSearchEnabled
         switchFullSystemFilter.isChecked = state.isFullSystemFiltering
         switchBlockAds.isChecked = state.isAdBlocking
         switchLocalVpnFallback.isChecked = state.isLocalVpnFallbackEnabled
@@ -459,7 +461,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         renderHiddenBrowserSummaryCard(state)
         listOf(
             layoutDnsSummaryRow, btnChangeDns, switchBlockExternalVpn, switchBlockIncognito,
-            switchYouTubeRestricted, btnModeBlocklist, btnModeWhitelist,
+            switchYouTubeRestricted, switchForceGoogleSearch, btnModeBlocklist, btnModeWhitelist,
             btnManageWebsites, btnDisableFullSystemFromWarning, switchFullSystemFilter,
             switchBlockAds, switchLocalVpnFallback, btnResolveSecondaryProfile,
             includeHiddenBrowserSummary.root
