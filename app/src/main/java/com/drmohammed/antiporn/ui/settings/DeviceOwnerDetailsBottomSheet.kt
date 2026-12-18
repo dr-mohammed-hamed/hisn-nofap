@@ -18,6 +18,7 @@ import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
 import com.drmohammed.antiporn.databinding.BottomSheetDeviceOwnerDetailsBinding
 import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
+import com.drmohammed.antiporn.ui.common.CommunityLinkOpener
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
@@ -76,6 +77,11 @@ class DeviceOwnerDetailsBottomSheet : BottomSheetDialogFragment() {
             silentUpgradeLauncher.launch(
                 SilentActivationUpgradeActivity.createIntent(ctx, allowDirectEnable = false)
             )
+        }
+
+        binding.btnJoinTelegramCommunity.setOnClickListener {
+            val ctx = context ?: return@setOnClickListener
+            CommunityLinkOpener.openTelegramCommunity(ctx)
         }
 
         binding.btnRequestDeactivation.setOnClickListener {

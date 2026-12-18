@@ -21,6 +21,7 @@ import com.drmohammed.antiporn.AdminReceiver
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
+import com.drmohammed.antiporn.ui.common.CommunityLinkOpener
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -163,6 +164,10 @@ class EnterpriseProvisioningActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnManageSystemApps)?.setOnClickListener {
             val intent = Intent(this, SystemAppsManagerActivity::class.java)
             startActivity(intent)
+        }
+
+        findViewById<View>(R.id.btnJoinTelegramCommunity)?.setOnClickListener {
+            CommunityLinkOpener.openTelegramCommunity(this)
         }
     }
 

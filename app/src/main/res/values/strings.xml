@@ -3014,4 +3014,15 @@
     <string name="guardian_alert_lock_emergency_title">بدء فك طوارئ لأقفال التحكم الذاتي</string>
     <string name="guardian_alert_lock_emergency_msg">بدأ %1$s عدّاً تنازلياً لفك الطوارئ على (%2$d) من أقفال التحكم الذاتي.</string>
     <string name="telegram_link_chooser_title">فتح رابط تيليجرام باستخدام</string>
+
+    <!-- Device Owner Branding, Reassurance & Telegram Community -->
+    <string name="do_admin_receiver_description">حماية محلية لجهازك عبر تطبيق حصن، ولا توجد أي جهة خارجية تتحكم بهاتفك.</string>
+    <string name="do_branding_org_name">حماية حصن</string>
+    <string name="do_branding_lock_screen_info">حماية حصن نشطة.</string>
+    <string name="do_branding_short_support_message">هذا التطبيق أو الإعداد محمي بواسطة حصن. إن واجهت مشكلة، يمكنك سؤال الخادم داخل التطبيق أو التواصل في مجتمع حصن: t.me/hisn_org</string>
+    <string name="do_branding_long_support_message">يعمل تطبيق «حصن» محليًا على جهازك فقط لحمايتك، ولا توجد أي شركة أو جهة خارجية تراقبك أو تتحكم في هاتفك. إن واجهت أي مشكلة يمكنك سؤال الخادم داخل التطبيق أو الدخول لمجتمع حصن على تيليجرام: https://t.me/hisn_org</string>
+    <string name="do_reassurance_title">لماذا تظهر عبارة «تدير مؤسستك هذا الجهاز»؟</string>
+    <string name="do_reassurance_desc">ظهور هذه العبارة على شاشة القفل أو في الإعدادات أمر طبيعي من نظام أندرويد بسبب وضع الحماية القصوى، ولا توجد أي جهة خارجية تتحكم بجهازك. إن واجهت أي مشكلة يمكنك سؤال الخادم داخل التطبيق أو الدخول لمجتمع حصن.</string>
+    <string name="btn_join_telegram_community">مجتمع حصن على تيليجرام</string>
+    <string name="toast_telegram_link_copied">تم نسخ رابط مجتمع حصن (t.me/hisn_org) — يمكنك فتحه في تطبيق تيليجرام</string>
 </resources>

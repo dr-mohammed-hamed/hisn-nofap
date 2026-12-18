@@ -522,6 +522,9 @@ object ProtectionEngine {
     ): List<ShieldResult>? {
         val totalStartMs = SystemClock.elapsedRealtime()
         val timings = ArrayList<String>(localShields.size)
+        if (!ProtectionTransitionGuard.isTeardownInProgress) {
+            DeviceOwnerBrandingManager.applyBrandingBlocking(appContext)
+        }
         val dpmResult = com.drmohammed.antiporn.telemetry.SafeDpmGateway.executeRawBlocking(
             context = appContext,
             tag = com.drmohammed.antiporn.telemetry.BlackBoxRecorder.TAG_SHIELD,

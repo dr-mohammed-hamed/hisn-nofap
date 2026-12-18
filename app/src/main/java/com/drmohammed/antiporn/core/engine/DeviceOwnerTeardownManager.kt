@@ -130,6 +130,12 @@ object DeviceOwnerTeardownManager {
                         admin = admin,
                         isDeviceOwner = isDo
                     )
+                    DeviceOwnerBrandingManager.clearBrandingWithDpm(
+                        dpm = dpm,
+                        admin = admin,
+                        isDeviceOwner = isDo,
+                        isProfileOwner = isPo
+                    )
                 } else {
                     Timber.tag(TAG).w("Device is not Device/Profile Owner; cleaning supervision & local state only.")
                 }

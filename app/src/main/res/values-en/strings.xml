@@ -2723,4 +2723,15 @@
     <string name="guardian_alert_lock_emergency_title">Self-Control Lock Emergency Recovery Started</string>
     <string name="guardian_alert_lock_emergency_msg">%1$s started an emergency recovery countdown on %2$d self-control lock(s).</string>
     <string name="telegram_link_chooser_title">Open Telegram link with</string>
+
+    <!-- Device Owner Branding, Reassurance & Telegram Community -->
+    <string name="do_admin_receiver_description">Local device protection by Hisn. No external party controls your phone.</string>
+    <string name="do_branding_org_name">Hisn Protection</string>
+    <string name="do_branding_lock_screen_info">Hisn protection is active.</string>
+    <string name="do_branding_short_support_message">This app or setting is protected by Hisn. If you face any issue, ask the Assistant inside the app or join our community: t.me/hisn_org</string>
+    <string name="do_branding_long_support_message">Hisn runs locally on your device to protect you. No external company or organization monitors or controls your phone. If you need help, ask the Assistant inside the app or join our Telegram community: https://t.me/hisn_org</string>
+    <string name="do_reassurance_title">Why does it say “Managed by your organization”?</string>
+    <string name="do_reassurance_desc">Seeing this notice on the lock screen or in Settings is standard Android behavior for maximum Device Owner protection. No external company controls your phone. If you need help, ask the Assistant inside the app or join our community.</string>
+    <string name="btn_join_telegram_community">Hisn Telegram Community</string>
+    <string name="toast_telegram_link_copied">Hisn community link copied (t.me/hisn_org) — open it in Telegram</string>
 </resources>

@@ -96,6 +96,27 @@
                 app:icon="@drawable/ic_apps"
                 app:iconGravity="textStart" />
 
+            <TextView
+                android:id="@+id/tvProvisioningReassurance"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="18dp"
+                android:gravity="center"
+                android:text="@string/do_reassurance_desc"
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnJoinTelegramCommunity"
+                style="@style/Widget.Hisn.Button.Text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/btn_join_telegram_community"
+                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                app:icon="@drawable/ic_open_in_new"
+                app:iconGravity="textStart" />
+
         </LinearLayout>
 
     </LinearLayout>

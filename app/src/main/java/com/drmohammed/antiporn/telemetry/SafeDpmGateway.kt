@@ -23,7 +23,7 @@ import timber.log.Timber
  * 4. Surgical exception catching (SecurityException, IllegalArgumentException, IllegalStateException) preventing swallowed failures.
  * 5. Automatic atomic recording in SQLite Room [HisnRoomDatabase] diagnostic table.
  */
-object SafeDpmGateway : SafeDpmPackageBridge, SafeDpmPolicyBridge, SafeDpmPreferredActivityBridge {
+object SafeDpmGateway : SafeDpmPackageBridge, SafeDpmPolicyBridge, SafeDpmPreferredActivityBridge, SafeDpmBrandingBridge {
 
     private const val TAG = "AntiPorn_DpmGateway"
 

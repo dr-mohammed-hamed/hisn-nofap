@@ -65,12 +65,16 @@ class AdminReceiver : DeviceAdminReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        when (intent?.action) {
+        when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             ACTION_ENFORCE_POLICIES -> {
-                Timber.tag(TAG).i("Broadcast received (${intent?.action}). Enforcing DNS policies...")
+                Timber.tag(TAG).i("Broadcast received (${intent.action}). Enforcing DNS policies...")
                 enforcePoliciesAsync(context)
+            }
+            Intent.ACTION_LOCALE_CHANGED -> {
+                Timber.tag(TAG).i("Locale changed. Refreshing Device Owner branding and support messages...")
+                refreshBrandingAsync(context)
             }
         }
     }
@@ -118,6 +122,20 @@ class AdminReceiver : DeviceAdminReceiver() {
                 com.drmohammed.antiporn.core.engine.ProtectionEngine.applyAllSync(appContext)
             } catch (e: Exception) {
                 Timber.tag(TAG).e(e, "Error applying policies in AdminReceiver")
+            } finally {
+                pendingResult?.finish()
+            }
+        }
+    }
+
+    private fun refreshBrandingAsync(context: Context) {
+        val appContext = context.applicationContext ?: context
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                com.drmohammed.antiporn.core.engine.DeviceOwnerBrandingManager.applyBrandingBlocking(appContext)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Error refreshing Device Owner branding on locale change")
             } finally {
                 pendingResult?.finish()
             }
