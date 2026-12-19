@@ -424,17 +424,18 @@ private suspend fun AccountabilityRepository.completeGuardianSideTeardownCleanup
         return false
     }
 
+    // Tombstone synchronously before clearing the pending marker so concurrent partner syncs
+    // cannot resurrect this ward from a stale pre-teardown /policies query snapshot.
+    addTombstonedTeardownWards(targetUids)
     updatePendingTeardownMarkers(targetUids, timestamp = null, commit = true)
 
     val myUid = getOrCreateCurrentUid()
     val notifMgr = AppNotificationManager.getInstance(appContext)
-    val failedCloudDeletes = mutableListOf<String>()
     for (targetUid in targetUids) {
         try {
             deleteCloudPartnerDocSafely(myUid, targetUid, PartnerEntity.ROLE_WARD)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            failedCloudDeletes.add(targetUid)
             Timber.tag(TAG).w("Partner cloud delete warning on teardown completion: %s", e.message)
         }
         try {
@@ -446,9 +447,6 @@ private suspend fun AccountabilityRepository.completeGuardianSideTeardownCleanup
         val breakoutNotifId = NotificationRegistry.EVENT_BREAKOUT_REQUEST_ID + ((targetUid.hashCode() and 0x7FFFFFFF) % 1000)
         notifMgr.cancelSystemNotification(deactNotifId)
         notifMgr.cancelSystemNotification(breakoutNotifId)
-    }
-    if (failedCloudDeletes.isNotEmpty()) {
-        addTombstonedTeardownWards(failedCloudDeletes)
     }
 
     val resolvedName = wardName.ifBlank {

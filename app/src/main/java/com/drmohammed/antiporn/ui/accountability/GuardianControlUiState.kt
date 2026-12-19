@@ -12,6 +12,7 @@ data class GuardianControlUiState(
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
     val isOffline: Boolean = false,
+    val isAccessDenied: Boolean = false,
     val currentPolicy: DevicePolicyBundle = DevicePolicyBundle.defaultPolicy(),
     val initialPolicySnapshot: DevicePolicyBundle? = null,
     val selectedStartHour: Int = CurfewConfig.START_HOUR,

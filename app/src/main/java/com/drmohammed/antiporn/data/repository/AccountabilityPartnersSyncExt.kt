@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.data.repository
 import android.os.Build
 import android.util.Log
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
 import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
@@ -72,6 +73,20 @@ internal suspend fun AccountabilityRepository.deleteCloudPartnerDocSafely(
  * Also migrates any local partners to cloud under current authenticated UID if needed.
  * Guarded with syncPartnersMutex to eliminate duplicate simultaneous cloud restore loops.
  */
+internal fun shouldSkipAuthoritativeWardRecovery(
+    isSupervised: Boolean,
+    deactivationStatus: String?,
+    remoteTeardownRequestedAt: Long?,
+    isPendingLocalTeardown: Boolean,
+    isTombstoned: Boolean
+): Boolean {
+    if (!isSupervised) return true
+    if (isTombstoned || isPendingLocalTeardown) return true
+    if ((remoteTeardownRequestedAt ?: 0L) > 0L) return true
+    if (deactivationStatus.equals(DevicePolicyBundle.DEACTIVATION_STATUS_COMPLETED, ignoreCase = true)) return true
+    return false
+}
+
 internal suspend fun AccountabilityRepository.syncPartnersFromCloudInternal(): Result<List<PartnerEntity>> = withContext(Dispatchers.IO) {
     syncPartnersMutex.withLock {
         try {
@@ -298,14 +313,31 @@ internal suspend fun AccountabilityRepository.syncPartnersFromCloudInternal(): R
                 for (wardDoc in supervisedWardsQuery.documents) {
                     val rawWardUid = wardDoc.id
                     if (rawWardUid.isBlank() || rawWardUid == myUid) continue
-                    if (tombstonedWards.contains(rawWardUid)) continue
                     if (cloudPartnerKeys.contains(rawWardUid to PartnerEntity.ROLE_WARD)) continue
-                    if (wardDoc.getBoolean("isSupervised") != true) continue
+                    val liveTombstoned = getTombstonedTeardownWards()
+                    val docIsSupervised = wardDoc.getBoolean("isSupervised") == true
+                    val docDeactivationStatus = wardDoc.getString("deactivationStatus")
+                    val docRemoteTeardownAt = wardDoc.getLong("remoteTeardownRequestedAt")
+                    if (shouldSkipAuthoritativeWardRecovery(
+                            isSupervised = docIsSupervised,
+                            deactivationStatus = docDeactivationStatus,
+                            remoteTeardownRequestedAt = docRemoteTeardownAt,
+                            isPendingLocalTeardown = isPendingGuardianTeardown(rawWardUid),
+                            isTombstoned = tombstonedWards.contains(rawWardUid) || liveTombstoned.contains(rawWardUid)
+                        )
+                    ) continue
 
                     val wardUid = resolveActivePartnerUid(rawWardUid, wardDoc.getString("pairingCode"))
                     if (wardUid.isBlank() || wardUid == myUid) continue
-                    if (tombstonedWards.contains(wardUid)) continue
                     if (cloudPartnerKeys.contains(wardUid to PartnerEntity.ROLE_WARD)) continue
+                    if (shouldSkipAuthoritativeWardRecovery(
+                            isSupervised = docIsSupervised,
+                            deactivationStatus = docDeactivationStatus,
+                            remoteTeardownRequestedAt = docRemoteTeardownAt,
+                            isPendingLocalTeardown = isPendingGuardianTeardown(wardUid),
+                            isTombstoned = tombstonedWards.contains(wardUid) || liveTombstoned.contains(wardUid)
+                        )
+                    ) continue
 
                     val now = TrustedTimeProvider.currentTimeMillis(appContext)
                     val existingLocalWard = partnerDao.getPartnerByIdAndRoleBlocking(wardUid, PartnerEntity.ROLE_WARD)

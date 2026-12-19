@@ -232,7 +232,9 @@ class GuardianControlActivity : AppCompatActivity() {
     private fun launchSubScreen(intentProvider: () -> Intent) {
         val state = viewModel.uiState.value
         if (state.isLoading || state.initialPolicySnapshot == null) {
-            if (!state.isLoading && state.isOffline) {
+            if (!state.isLoading && state.isAccessDenied) {
+                Toast.makeText(this, R.string.guardian_access_denied_banner_desc, Toast.LENGTH_SHORT).show()
+            } else if (!state.isLoading && state.isOffline) {
                 Toast.makeText(this, R.string.toast_offline_policy_edit_note, Toast.LENGTH_SHORT).show()
             }
             return
@@ -271,7 +273,11 @@ class GuardianControlActivity : AppCompatActivity() {
 
     private fun renderUiState(state: GuardianControlUiState) {
         updateWardTitle(state.wardName)
-        cardOfflineBanner.visibility = if (state.isOffline) View.VISIBLE else View.GONE
+        cardOfflineBanner.visibility = if (state.isOffline || state.isAccessDenied) View.VISIBLE else View.GONE
+        tvOfflineStatus.setText(
+            if (state.isAccessDenied) R.string.guardian_access_denied_banner_desc
+            else R.string.guardian_offline_banner_desc
+        )
         btnRetryLoadPolicy.isEnabled = !state.isLoading
 
         val policyReady = !state.isLoading && state.initialPolicySnapshot != null

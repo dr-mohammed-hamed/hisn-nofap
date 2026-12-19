@@ -538,6 +538,7 @@
     <string name="btn_retry">إعادة المحاولة</string>
 
     <string name="guardian_offline_banner_desc">تعذر الاتصال بالخادم. يتم عرض السياسة المحلية/المؤقتة.</string>
+    <string name="guardian_access_denied_banner_desc">لم تعد لديك صلاحية الوصول لهذا الجهاز؛ يبدو أن الإشراف قد أُنهي من هاتف المكفول. يمكنك حذفه من القائمة.</string>
 
     <string name="guardian_sync_applied">مطبق ومحدث على هاتف المكفول الآن</string>
     <string name="guardian_sync_pending">بانتظار مزامنة هاتف المكفول...</string>

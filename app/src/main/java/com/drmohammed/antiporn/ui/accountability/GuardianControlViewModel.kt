@@ -110,6 +110,7 @@ class GuardianControlViewModel(
                 }
 
                 var isOffline = false
+                var isAccessDenied = false
                 var snapshot: com.google.firebase.firestore.DocumentSnapshot? = null
                 val firestore = FirebaseFirestore.getInstance()
 
@@ -118,26 +119,31 @@ class GuardianControlViewModel(
                 } catch (netEx: Exception) {
                     if (netEx is CancellationException) throw netEx
                     if (netEx is FirebaseFirestoreException &&
-                        netEx.code == FirebaseFirestoreException.Code.PERMISSION_DENIED &&
-                        FirebaseAuth.getInstance().currentUser != null &&
-                        (accountabilityRepository.isPendingGuardianTeardown(activeWardId) ||
-                            partnerDao.getPartnerByIdAndRole(activeWardId, PartnerEntity.ROLE_WARD) == null)
+                        netEx.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
                     ) {
-                        val cleaned = accountabilityRepository.completeGuardianSideTeardownCleanup(activeWardId, resolvedWardName)
-                        _uiState.update { it.copy(isLoading = false) }
-                        _events.send(
-                            if (cleaned) GuardianControlEvent.WardTeardownCompleted
-                            else GuardianControlEvent.SupervisionEnded
-                        )
-                        return@launch
-                    }
-                    Log.w(TAG, "Network fetch failed for ward policy $maskedActiveId, attempting offline cache", netEx)
-                    isOffline = true
-                    try {
-                        snapshot = firestore.collection("policies").document(activeWardId).get(Source.CACHE).await()
-                    } catch (cacheEx: Exception) {
-                        if (cacheEx is CancellationException) throw cacheEx
-                        Log.w(TAG, "Cache fetch failed or empty for ward $maskedActiveId", cacheEx)
+                        if (FirebaseAuth.getInstance().currentUser != null &&
+                            (accountabilityRepository.isPendingGuardianTeardown(activeWardId) ||
+                                partnerDao.getPartnerByIdAndRole(activeWardId, PartnerEntity.ROLE_WARD) == null)
+                        ) {
+                            val cleaned = accountabilityRepository.completeGuardianSideTeardownCleanup(activeWardId, resolvedWardName)
+                            _uiState.update { it.copy(isLoading = false) }
+                            _events.send(
+                                if (cleaned) GuardianControlEvent.WardTeardownCompleted
+                                else GuardianControlEvent.SupervisionEnded
+                            )
+                            return@launch
+                        }
+                        Log.w(TAG, "Access denied loading ward policy $maskedActiveId; supervision likely ended", netEx)
+                        isAccessDenied = true
+                    } else {
+                        Log.w(TAG, "Network fetch failed for ward policy $maskedActiveId, attempting offline cache", netEx)
+                        isOffline = true
+                        try {
+                            snapshot = firestore.collection("policies").document(activeWardId).get(Source.CACHE).await()
+                        } catch (cacheEx: Exception) {
+                            if (cacheEx is CancellationException) throw cacheEx
+                            Log.w(TAG, "Cache fetch failed or empty for ward $maskedActiveId", cacheEx)
+                        }
                     }
                 }
 
@@ -165,8 +171,8 @@ class GuardianControlViewModel(
                 com.drmohammed.antiporn.telemetry.BlackBoxRecorder.recordCloudSync(
                     app,
                     "WARD_POLICY_FETCH",
-                    isSuccess = isLivePolicy && !isOffline,
-                    details = "wardId=$maskedActiveId, isLive=$isLivePolicy, offline=$isOffline, curfew=${policy.curfewStartHour}:${policy.curfewStartMinute}-${policy.curfewEndHour}:${policy.curfewEndMinute}, selfControl=${policy.isSelfControlAllowed}"
+                    isSuccess = isLivePolicy && !isOffline && !isAccessDenied,
+                    details = "wardId=$maskedActiveId, isLive=$isLivePolicy, offline=$isOffline, accessDenied=$isAccessDenied, curfew=${policy.curfewStartHour}:${policy.curfewStartMinute}-${policy.curfewEndHour}:${policy.curfewEndMinute}, selfControl=${policy.isSelfControlAllowed}"
                 )
 
                 val telemetry = extractTelemetry(snapshot, policy)
@@ -182,6 +188,7 @@ class GuardianControlViewModel(
                             wardId = activeWardId,
                             isLoading = false,
                             isOffline = isOffline,
+                            isAccessDenied = isAccessDenied,
                             currentPolicy = policy,
                             initialPolicySnapshot = if (isLivePolicy) initial else current.initialPolicySnapshot,
                             selectedStartHour = policy.curfewStartHour,
@@ -451,6 +458,7 @@ class GuardianControlViewModel(
                                         )
                                     } else {
                                         Timber.tag(TAG).w(error, "Error in real-time policy listener for ward %s", maskedWardId)
+                                        _uiState.update { it.copy(isAccessDenied = true, isOffline = false) }
                                     }
                                 }
                                 return@addSnapshotListener
@@ -513,12 +521,13 @@ class GuardianControlViewModel(
                                         isTelegramWebBlocked = policy.isTelegramWebBlocked,
                                         isScreenAiEnabledGlobally = policy.isScreenAiEnabledGlobally,
                                         dnsHost = normalizedDns,
-                                        isOffline = false
+                                        isOffline = false,
+                                        isAccessDenied = false
                                     ),
                                     telemetry
                                 )
                             } else {
-                                applyTelemetryToState(current.copy(isOffline = false), telemetry)
+                                applyTelemetryToState(current.copy(isOffline = false, isAccessDenied = false), telemetry)
                             }
                         }
                     }
