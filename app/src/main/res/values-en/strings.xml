@@ -218,6 +218,7 @@
     <string name="provisioning_prompt_ack_required_desc">To protect Secure Folder data from permanent loss, tap here to open the wizard, review the warning, and confirm acknowledgment first.</string>
     <string name="provisioning_error_realme_precondition">For Realme and Oppo devices: Please sign out of HeyTap/Realme account in Settings and enable \'Disable permission monitoring\' in Developer options.</string>
     <string name="provisioning_error_already_device_owner">A Device Owner is already registered on this device, or protection was previously activated.</string>
+    <string name="provisioning_error_existing_other_owner">Another Device Owner app is currently managing this device: %1$s (%2$s). Please remove it first before activating Hisn.</string>
     <string name="provisioning_failed_accounts_title">Activation Failed: Accounts Must Be Removed</string>
     <string name="provisioning_failed_accounts_desc">Found %1$d active accounts on device preventing Device Owner.</string>
     <string name="provisioning_failed_accounts_action">Tap here to open Settings and remove them temporarily.</string>
@@ -265,12 +266,9 @@
     <string name="provisioning_guide_notif_waiting_toggle">Waiting for \"Wireless Debugging\" to be enabled in Settings…</string>
     <string name="provisioning_guide_notif_toggle_done">Great! Now tap on \"Wireless Debugging\" text to enter its menu, then tap \"Pair device with pairing code\".</string>
     <string name="oem_xiaomi_title">Notice for Xiaomi, Redmi &amp; POCO Devices</string>
-    <string name="oem_xiaomi_desc">Xiaomi devices require enabling both \"USB Debugging\" and \"USB Debugging (Security settings)\" inside Developer Options.</string>
+    <string name="oem_xiaomi_desc">Xiaomi requires enabling both \"USB debugging\" and \"USB debugging (Security settings)\" in Developer Options to continue. Note: If you use Second Space, Android may require removing it before activation completes, so back up any important files stored there.</string>
     <string name="oem_xiaomi_multiuser_title">Warning for Xiaomi: Dual Apps or Second Space Detected</string>
     <string name="oem_xiaomi_multiuser_desc">Dual Apps or Second Space was detected on your device. Android forbids activating Device Owner while these profiles exist; completing setup will require permanently deleting them and erasing all cloned app chats and data (such as Dual WhatsApp)! Back up your chats and move important files outside before proceeding.</string>
-    <string name="oem_xiaomi_preventive_title">Preventive Warning for Xiaomi Devices (Dual Apps)</string>
-    <string name="oem_xiaomi_preventive_desc">If you use Xiaomi Dual Apps (such as Dual WhatsApp) or Second Space, activating Device Owner will require permanently deleting them and wiping all their chats and data! Make sure to back up your chats and files before proceeding.</string>
-    <string name="dialog_danger_xiaomi_preventive_desc">You are using a Xiaomi / Redmi / POCO device. If you use \"Dual Apps\" (such as Dual WhatsApp or Dual Telegram) or \"Second Space\", Android forbids activating Device Owner while they exist!\n\nTo complete setup, these Dual Apps will be permanently deleted and all chats and files inside them will be erased forever (your primary apps remain untouched).\n\nPlease exit now and back up any important Dual App chats before continuing.</string>
     <string name="oem_samsung_multiuser_title">Notice for Samsung: Secure Folder / Dual Messenger Active</string>
     <string name="oem_samsung_multiuser_desc">Secure Folder or Dual Messenger was detected. Activating Device Owner will permanently delete them and destroy all their data! You must back up/move your files outside and uninstall them before proceeding.</string>
     <string name="oem_samsung_preventive_title">Preventive Warning for Samsung Devices (Secure Folder)</string>
@@ -280,6 +278,8 @@
     <string name="oem_realme_oppo_desc">Enable \"Disable permission monitoring\" at the bottom of Developer Options and reboot before pairing to allow granting Private DNS control across cloned apps.</string>
     <string name="oem_clone_profile_warning_title">Warning: Dual Apps / Cloned App Profile Detected</string>
     <string name="oem_clone_profile_warning_desc">Android forbids activating Device Owner while Dual Apps or cloned app profiles exist. Completing setup will require permanently deleting the cloned profile and erasing all its chats and data (such as Dual WhatsApp)! Back up your chats and important files before proceeding.</string>
+    <string name="oem_benign_clone_info_title">Safe Dual Apps Detected</string>
+    <string name="oem_benign_clone_info_desc">Safe Dual Apps were detected. Hisn will attempt activation while keeping them intact without deleting their data.</string>
     <string name="dialog_enable_dev_desc_miui">1. We will open \"About Phone\".\n2. Tap 7 consecutive times rapidly on \"OS / MIUI Version\".\n3. Enter your screen lock PIN if prompted.\n4. When \"You are now a developer!\" appears, return to the app.</string>
     <!-- DNS Probing & Validation Strings -->
     <string name="dns_probe_progress_title">Verifying DNS Server&#8230;</string>
@@ -2416,6 +2416,13 @@
     <string name="home_notice_battery_title">Battery exemption is not enabled</string>
     <string name="home_notice_battery_desc">Allow Hisn to run in the background so protection stays active.</string>
     <string name="btn_fix_battery_now">Exempt battery now</string>
+    <string name="home_notice_risky_profile_title">Alert: Secondary profile or cloned app needs review</string>
+    <string name="home_notice_risky_profile_apps_desc">Cloned apps that may bypass protection were detected: %1$s. Please manage or remove the cloned copy.</string>
+    <string name="home_notice_risky_profile_non_clone_desc">A secondary user, work profile, or private space that may bypass protection is present. Please review secondary profiles.</string>
+    <string name="home_notice_risky_profile_uninspectable_desc">Could not fully verify the contents of the secondary space or cloned apps. Please review them to ensure protection stays intact.</string>
+    <string name="home_notice_risky_profile_uninspectable_apps_desc">Could not fully verify the contents of the secondary space or cloned apps (%1$s). Please review them to ensure protection stays intact.</string>
+    <string name="home_list_separator">, </string>
+    <string name="btn_manage_secondary_profile">Manage Secondary Profile</string>
     <string name="battery_manual_guidance_title">Enable Battery Exemption Manually</string>
     <string name="battery_manual_guidance_message_oem">Open Hisn settings, tap Battery, and allow background activity with no restrictions.</string>
     <string name="battery_manual_guidance_message_generic">Open Battery in Hisn settings and select Unrestricted.</string>

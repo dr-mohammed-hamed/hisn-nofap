@@ -274,14 +274,17 @@ internal object AdbPairingNotificationFactory {
         capturedConnectPort: Int,
         alertOnce: Boolean = false,
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
-        allowDirectEnable: Boolean = false
+        allowDirectEnable: Boolean = false,
+        canSubmitFromNotif: Boolean? = null
     ): Notification {
         val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
-        val canSubmitFromNotif = isSilentUpgrade ||
-            !OemProvisioningHelper.requiresPreActivationDangerAck(context) ||
-            ProvisioningAckStore.hasValidAck(context)
+        val allowNotificationSubmit = canSubmitFromNotif ?: (
+            isSilentUpgrade ||
+                !OemProvisioningHelper.requiresPreActivationDangerAck(context) ||
+                ProvisioningAckStore.hasValidAck(context)
+            )
 
-        if (!canSubmitFromNotif) {
+        if (!allowNotificationSubmit) {
             val ackWizardIntent = Intent(context, ProvisioningWizardActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
                 putExtra(ProvisioningWizardActivity.EXTRA_REQUIRE_DANGER_ACK, true)

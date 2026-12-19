@@ -76,6 +76,7 @@ object BrowserShield : ProtectionShield {
             put("BrowserGuestModeEnabled", false)
             put("BuiltInDnsClientEnabled", false)
             put("DnsOverHttpsMode", "off")
+            put("SSLErrorOverrideAllowed", false)
             put("URLBlocklist", blocklist)
             put("URLBlacklist", blocklist)
             put("URLAllowlist", allowlist)

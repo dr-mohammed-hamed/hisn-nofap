@@ -166,7 +166,9 @@ class AdbPromotionExecutorHardeningTest {
 
     @Test
     fun executeZeroAccountPromotionWithShell_handlesNonXiaomiDenialRetryBypassAndUnhealedLedgerAbort() = runBlocking {
-        // 1. Generic non-Xiaomi device denied user_setup_complete 0 must return HardStop Failure (not Xiaomi dialog)
+        // 1. Generic non-Xiaomi device denied user_setup_complete 0 falls back cleanly without Xiaomi dialog
+        var genericFallbackCalled = false
+        var genericVerifierDidBypass: Boolean? = null
         val genericResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
             context = context,
             adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
@@ -176,10 +178,11 @@ class AdbPromotionExecutorHardeningTest {
                     cmd.startsWith("getprop ") -> shellOk("34")
                     cmd.startsWith("pm grant ") -> shellOk("")
                     cmd.startsWith("appops set ") || cmd.startsWith("dumpsys deviceidle") -> shellOk("")
-                    cmd.startsWith("settings ") -> shellFail("", "SecurityException: denied", 1)
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
+                    cmd.startsWith("trap '' HUP PIPE;") -> shellOk(
+                        "${AtomicSetupBypassRunner.ABORT_PUT_FAILED_PREFIX}SecurityException: denied\n${AtomicSetupBypassRunner.SETUP_AFTER_PREFIX}1"
+                    )
                     cmd == "dumpsys account" -> shellOk("Account {name=a@gmail.com, type=com.google}")
-                    cmd.startsWith("echo '") -> shellOk("")
-                    cmd.startsWith("rm -f ") -> shellOk("")
                     else -> shellOk("")
                 }
             },
@@ -190,10 +193,18 @@ class AdbPromotionExecutorHardeningTest {
             sdkVersionProvider = { 34 },
             isXiaomi = false,
             isRealmeOrOppo = false,
-            postPromotionVerifier = { _, _, _ -> error("Verifier must not run on denied setup bypass") },
-            packageFreezeRunner = { _, _, _ -> error("Freeze must not run on generic SecurityException") }
+            postPromotionVerifier = { _, _, didBypass ->
+                genericVerifierDidBypass = didBypass
+                PromotionResult.Success
+            },
+            packageFreezeRunner = { _, _, _ ->
+                genericFallbackCalled = true
+                PromotionResult.Failure("put_failed_fallback")
+            }
         )
         assertTrue(genericResult is PromotionResult.Failure)
+        assertTrue("Generic PUT_FAILED must fall back to packageFreezeRunner", genericFallbackCalled)
+        assertNull(genericVerifierDidBypass)
 
         // 2. Retry when already Device Owner passes didSetupBypass = true to postPromotionVerifier
         var observedDidBypass: Boolean? = null
@@ -655,12 +666,16 @@ class AdbPromotionExecutorHardeningTest {
                     cmd.startsWith("settings put global private_dns_") -> shellOk("")
                     cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
                     cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
                     cmd == "dumpsys account --checkin" -> shellOk("com.google,1\ncom.osp.app.signin,1\n")
                     cmd == "dumpsys account" -> shellOk(
                         """
                         User UserInfo{0:Owner:c13}:
                           Accounts: 2
                         """.trimIndent()
+                    )
+                    cmd.startsWith("trap '' HUP PIPE;") -> shellOk(
+                        "${AtomicSetupBypassRunner.ABORT_REFRESH_FAILED}\n${AtomicSetupBypassRunner.SETUP_AFTER_PREFIX}1"
                     )
                     cmd == "pm list packages -d --user 0" -> {
                         if (!atomicExecuted) shellOk("")
@@ -724,7 +739,7 @@ class AdbPromotionExecutorHardeningTest {
         )
 
         assertEquals(PromotionResult.Success, result)
-        assertEquals(false, verifierDidBypass)
+        assertEquals(true, verifierDidBypass)
         assertTrue(
             "ADB promotion must grant GET_USAGE_STATS appop",
             executedCommands.contains("appops set com.drmohammed.antiporn GET_USAGE_STATS allow")
@@ -814,7 +829,7 @@ class AdbPromotionExecutorHardeningTest {
     }
 
     @Test
-    fun executeZeroAccountPromotionWithShell_android14SetupHelperFailure_writesReadOnlyDexRestoresSetupAndFallsBackToFreeze() = runBlocking {
+    fun executeZeroAccountPromotionWithShell_android14AtomicBypassRefreshFailure_fallsBackToFreeze() = runBlocking {
         val executedCommands = mutableListOf<String>()
         var fallbackFreezeCalled = false
         var verifierDidBypass: Boolean? = null
@@ -830,14 +845,12 @@ class AdbPromotionExecutorHardeningTest {
                     cmd.startsWith("settings put global private_dns_") -> shellOk("")
                     cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
                     cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
                     cmd == "dumpsys account --checkin" -> shellOk("com.google,1")
                     cmd == "dumpsys account" -> shellOk("Accounts: 1\n  Account {name=a@gmail.com, type=com.google}")
-                    cmd.startsWith("echo '") -> shellOk("")
-                    cmd == "settings --user 0 put secure user_setup_complete 0" -> shellOk("")
-                    cmd == "CLASSPATH=/data/local/tmp/antiporn_helper.dex app_process /system/bin SetupStateHelper 0" ->
-                        shellFail("", "ERR_SETUP_HELPER: SecurityException", 1)
-                    cmd == "settings --user 0 put secure user_setup_complete 1" -> shellOk("")
-                    cmd == "rm -f /data/local/tmp/antiporn_helper.dex" -> shellOk("")
+                    cmd.startsWith("trap '' HUP PIPE;") -> shellOk(
+                        "${AtomicSetupBypassRunner.ABORT_REFRESH_FAILED}\n${AtomicSetupBypassRunner.SETUP_AFTER_PREFIX}1"
+                    )
                     else -> error("Unexpected shell command: $cmd")
                 }
             },
@@ -859,29 +872,16 @@ class AdbPromotionExecutorHardeningTest {
         )
 
         assertEquals(PromotionResult.Success, result)
-        assertTrue("Fallback packageFreezeRunner must execute when SetupStateHelper fails", fallbackFreezeCalled)
+        assertTrue("Fallback packageFreezeRunner must execute when SetupStateRefreshMain fails", fallbackFreezeCalled)
         assertEquals(true, verifierDidBypass)
         assertTrue(
             "ADB promotion must grant GET_USAGE_STATS appop",
             executedCommands.contains("appops set com.drmohammed.antiporn GET_USAGE_STATS allow")
         )
-        val rmBeforeWriteIdx = executedCommands.indexOfFirst { it == "rm -f /data/local/tmp/antiporn_helper.dex" }
-        val dexWriteIdx = executedCommands.indexOfFirst { it.startsWith("echo '") }
-        assertTrue("Stale helper DEX must be removed before writing read-only DEX", rmBeforeWriteIdx in 0 until dexWriteIdx)
-        val dexWriteCmd = executedCommands[dexWriteIdx]
-        assertTrue("Helper DEX write command must enforce W^X chmod 444", dexWriteCmd.contains("chmod 444 /data/local/tmp/antiporn_helper.dex"))
-        assertFalse(
-            "dpm set-device-owner must NOT be called by setup bypass when SETUP_STATE_SUCCESS is absent",
-            executedCommands.any { it.startsWith("dpm set-device-owner") }
-        )
-        assertTrue(
-            "user_setup_complete must be restored to 1 in finally",
-            executedCommands.contains("settings --user 0 put secure user_setup_complete 1")
-        )
-        assertTrue(
-            "Helper DEX must be cleaned up in finally",
-            executedCommands.lastIndexOf("rm -f /data/local/tmp/antiporn_helper.dex") > dexWriteIdx
-        )
+        val atomicScript = executedCommands.firstOrNull { it.startsWith("trap '' HUP PIPE;") }
+        assertNotNull("Atomic bypass script must execute on SDK 34", atomicScript)
+        assertTrue(atomicScript.orEmpty().contains("SetupStateRefreshMain"))
+        assertFalse("Legacy helper DEX must never be staged", executedCommands.any { it.contains("antiporn_helper.dex") })
     }
 
     @Test
@@ -896,16 +896,17 @@ class AdbPromotionExecutorHardeningTest {
                     cmd.startsWith("settings put global private_dns_") -> shellOk("")
                     cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
                     cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
                     cmd == "dumpsys account --checkin" -> shellOk("com.google,1\ncom.osp.app.signin,1")
                     cmd == "dumpsys account" -> shellOk("Accounts: 2")
-                    cmd == "rm -f /data/local/tmp/antiporn_helper.dex" -> shellOk("")
-                    cmd.startsWith("echo '") -> shellOk("")
-                    cmd == "settings --user 0 put secure user_setup_complete 0" -> shellOk("")
-                    cmd == "CLASSPATH=/data/local/tmp/antiporn_helper.dex app_process /system/bin SetupStateHelper 0" ->
-                        shellOk("SETUP_STATE_SUCCESS")
-                    cmd.startsWith("dpm set-device-owner") ->
-                        shellFail("", "java.lang.IllegalStateException: Not allowed to set the device owner because there are already some accounts on the device")
-                    cmd == "settings --user 0 put secure user_setup_complete 1" -> shellOk("")
+                    cmd.startsWith("trap '' HUP PIPE;") -> shellOk(
+                        """
+                        ${AdbShellValidation.DPM_BEGIN_MARKER}
+                        java.lang.IllegalStateException: Not allowed to set the device owner because there are already some accounts on the device
+                        ${AdbShellValidation.DPM_END_MARKER}
+                        ${AtomicSetupBypassRunner.SETUP_AFTER_PREFIX}1
+                        """.trimIndent()
+                    )
                     else -> error("Unexpected shell command: $cmd")
                 }
             },
@@ -1331,7 +1332,7 @@ class AdbPromotionExecutorHardeningTest {
     }
 
     @Test
-    fun executeZeroAccountPromotionWithShell_xiaomiSetupHelperSecurityExceptionAndDexFailureFallBackToFreeze() = runBlocking {
+    fun executeZeroAccountPromotionWithShell_xiaomiAtomicRefreshFailureAndInvalidSourceDirFallBackToFreeze() = runBlocking {
         var freezeDidBypass: Boolean? = null
         val xiaomiResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
             context = context,
@@ -1343,13 +1344,12 @@ class AdbPromotionExecutorHardeningTest {
                     cmd.startsWith("settings put global private_dns_") -> shellOk("")
                     cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
                     cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
                     cmd == "dumpsys account --checkin" -> shellOk("com.xiaomi,1")
                     cmd == "dumpsys account" -> shellOk("Accounts: 1")
-                    cmd == "rm -f /data/local/tmp/antiporn_helper.dex" || cmd.startsWith("echo '") -> shellOk("")
-                    cmd == "settings --user 0 put secure user_setup_complete 0" -> shellOk("")
-                    cmd == "CLASSPATH=/data/local/tmp/antiporn_helper.dex app_process /system/bin SetupStateHelper 0" ->
-                        shellFail("", "ERR_SETUP_HELPER: SecurityException: Hidden API blocked", 1)
-                    cmd == "settings --user 0 put secure user_setup_complete 1" -> shellOk("")
+                    cmd.startsWith("trap '' HUP PIPE;") -> shellOk(
+                        "${AtomicSetupBypassRunner.ABORT_REFRESH_FAILED}\n${AtomicSetupBypassRunner.SETUP_AFTER_PREFIX}1"
+                    )
                     else -> error("Unexpected command: $cmd")
                 }
             },
@@ -1369,8 +1369,9 @@ class AdbPromotionExecutorHardeningTest {
         assertEquals(PromotionResult.Success, xiaomiResult)
         assertEquals(true, freezeDidBypass)
 
-        var dexFailFreezeDidBypass: Boolean? = null
-        val dexFailResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+        context.fakeSourceDir = null
+        var invalidPathFreezeDidBypass: Boolean? = null
+        val invalidPathResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
             context = context,
             adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
             userId = 0,
@@ -1380,11 +1381,10 @@ class AdbPromotionExecutorHardeningTest {
                     cmd.startsWith("settings put global private_dns_") -> shellOk("")
                     cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
                     cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
                     cmd == "dumpsys account --checkin" -> shellOk("com.google,1")
                     cmd == "dumpsys account" -> shellOk("Accounts: 1")
-                    cmd == "rm -f /data/local/tmp/antiporn_helper.dex" -> shellOk("")
-                    cmd.startsWith("echo '") -> shellFail("", "sh: /data/local/tmp/antiporn_helper.dex: Read-only file system", 1)
-                    else -> error("Unexpected command: $cmd")
+                    else -> error("Unexpected command when sourceDir is null: $cmd")
                 }
             },
             isDeviceOwnerChecker = { false },
@@ -1395,26 +1395,27 @@ class AdbPromotionExecutorHardeningTest {
             isXiaomi = false,
             isRealmeOrOppo = false,
             postPromotionVerifier = { _, _, didBypass ->
-                dexFailFreezeDidBypass = didBypass
+                invalidPathFreezeDidBypass = didBypass
                 PromotionResult.Success
             },
             packageFreezeRunner = { _, _, _ -> PromotionResult.Success }
         )
-        assertEquals(PromotionResult.Success, dexFailResult)
-        assertEquals(false, dexFailFreezeDidBypass)
+        assertEquals(PromotionResult.Success, invalidPathResult)
+        assertEquals(false, invalidPathFreezeDidBypass)
     }
 
     @Test
-    fun executeZeroAccountPromotionWithShell_eliminatesDuplicateAuditOnApi30ButReauditsOnApi34() = runBlocking {
-        var checkinCountApi30 = 0
-        val api30Shell: suspend (String) -> ShellResult = { cmd ->
+    fun executeZeroAccountPromotionWithShell_reusesPrefetchedAuditBelowApi30AndReauditsOnApi30Plus() = runBlocking {
+        var checkinCountApi29 = 0
+        val api29Shell: suspend (String) -> ShellResult = { cmd ->
             when {
                 cmd.startsWith("pm grant ") || cmd.startsWith("appops set ") || cmd.startsWith("dumpsys deviceidle") -> shellOk("")
                 cmd.startsWith("settings put global private_dns_") -> shellOk("")
                 cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
                 cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
                 cmd == "dumpsys account --checkin" -> {
-                    checkinCountApi30++
+                    checkinCountApi29++
                     shellOk("com.google,1")
                 }
                 cmd == "dumpsys account" -> shellOk("Accounts: 1")
@@ -1424,84 +1425,88 @@ class AdbPromotionExecutorHardeningTest {
                     "${AdbShellValidation.DPM_BEGIN_MARKER}\nSuccess: Device owner set\n${AdbShellValidation.DPM_END_MARKER}"
                 )
                 cmd.startsWith("rm -f ") -> shellOk("")
-                else -> error("Unexpected API 30 command: $cmd")
+                else -> error("Unexpected API 29 command: $cmd")
             }
         }
-        val api30Result = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+        val api29Result = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
             context = context,
             adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
             userId = 0,
-            shellExecutor = api30Shell,
+            shellExecutor = api29Shell,
             isDeviceOwnerChecker = { false },
             canWriteSecureSettingsChecker = { true },
             hasUsageStatsChecker = { true },
             blockingUsersInspector = { emptyList() },
-            sdkVersionProvider = { 30 },
+            sdkVersionProvider = { 29 },
             isXiaomi = false,
             isRealmeOrOppo = false,
             postPromotionVerifier = { _, _, _ -> PromotionResult.Success },
             packageFreezeRunner = { _, _, _ -> error("prefetchedPackageFreezeRunner must be used") },
             prefetchedPackageFreezeRunner = { appCtx, comp, uid, prefetched ->
-                assertNotNull("API 30 must reuse prefetchedAudit from fast-path", prefetched)
+                assertNotNull("API <= 29 must reuse prefetchedAudit from fast-path", prefetched)
                 AdbPackageFreezeManager.executePackageFreezeWithShell(
                     context = appCtx, userId = uid, adminComponent = comp,
-                    accountAuthenticatorMap = emptyMap(), shellExecutor = api30Shell, prefetchedAudit = prefetched
+                    accountAuthenticatorMap = emptyMap(), shellExecutor = api29Shell, prefetchedAudit = prefetched
                 )
             }
         )
-        assertEquals(PromotionResult.Success, api30Result)
-        assertEquals("API <= 30 must run dumpsys account --checkin only once", 1, checkinCountApi30)
+        assertEquals(PromotionResult.Success, api29Result)
+        assertEquals("API <= 29 must run dumpsys account --checkin only once", 1, checkinCountApi29)
 
-        var checkinCountApi34 = 0
-        val api34Shell: suspend (String) -> ShellResult = { cmd ->
-            when {
-                cmd.startsWith("pm grant ") || cmd.startsWith("appops set ") || cmd.startsWith("dumpsys deviceidle") -> shellOk("")
-                cmd.startsWith("settings put global private_dns_") -> shellOk("")
-                cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
-                cmd == "settings get global private_dns_mode" -> shellOk("hostname")
-                cmd == "dumpsys account --checkin" -> {
-                    checkinCountApi34++
-                    shellOk("com.google,1")
+        for (api in listOf(30, 34)) {
+            var checkinCount = 0
+            var bypassCalled = false
+            val apiShell: suspend (String) -> ShellResult = { cmd ->
+                when {
+                    cmd.startsWith("pm grant ") || cmd.startsWith("appops set ") || cmd.startsWith("dumpsys deviceidle") -> shellOk("")
+                    cmd.startsWith("settings put global private_dns_") -> shellOk("")
+                    cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
+                    cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
+                    cmd == "dumpsys account --checkin" -> {
+                        checkinCount++
+                        shellOk("com.google,1")
+                    }
+                    cmd == "dumpsys account" -> shellOk("Accounts: 1")
+                    cmd.startsWith("trap '' HUP PIPE;") -> {
+                        bypassCalled = true
+                        shellOk("${AtomicSetupBypassRunner.ABORT_REFRESH_FAILED}\n${AtomicSetupBypassRunner.SETUP_AFTER_PREFIX}1")
+                    }
+                    cmd == "pm list packages -d --user 0" -> shellOk("")
+                    cmd.startsWith("( trap '' HUP;") -> shellOk("")
+                    cmd.startsWith("sh -c '") -> shellOk(
+                        "${AdbShellValidation.DPM_BEGIN_MARKER}\nSuccess: Device owner set\n${AdbShellValidation.DPM_END_MARKER}"
+                    )
+                    cmd.startsWith("rm -f ") -> shellOk("")
+                    else -> error("Unexpected API $api command: $cmd")
                 }
-                cmd == "dumpsys account" -> shellOk("Accounts: 1")
-                cmd == "rm -f /data/local/tmp/antiporn_helper.dex" || cmd.startsWith("echo '") -> shellOk("")
-                cmd == "settings --user 0 put secure user_setup_complete 0" -> shellOk("")
-                cmd == "CLASSPATH=/data/local/tmp/antiporn_helper.dex app_process /system/bin SetupStateHelper 0" ->
-                    shellFail("", "ERR_SETUP_HELPER: SecurityException", 1)
-                cmd == "settings --user 0 put secure user_setup_complete 1" -> shellOk("")
-                cmd == "pm list packages -d --user 0" -> shellOk("")
-                cmd.startsWith("( trap '' HUP;") -> shellOk("")
-                cmd.startsWith("sh -c '") -> shellOk(
-                    "${AdbShellValidation.DPM_BEGIN_MARKER}\nSuccess: Device owner set\n${AdbShellValidation.DPM_END_MARKER}"
-                )
-                cmd.startsWith("rm -f ") -> shellOk("")
-                else -> error("Unexpected API 34 command: $cmd")
             }
+            val apiResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+                context = context,
+                adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+                userId = 0,
+                shellExecutor = apiShell,
+                isDeviceOwnerChecker = { false },
+                canWriteSecureSettingsChecker = { true },
+                hasUsageStatsChecker = { true },
+                blockingUsersInspector = { emptyList() },
+                sdkVersionProvider = { api },
+                isXiaomi = false,
+                isRealmeOrOppo = false,
+                postPromotionVerifier = { _, _, _ -> PromotionResult.Success },
+                packageFreezeRunner = { _, _, _ -> error("prefetchedPackageFreezeRunner must be used") },
+                prefetchedPackageFreezeRunner = { appCtx, comp, uid, prefetched ->
+                    assertNull("API $api must pass null prefetchedAudit after atomic bypass", prefetched)
+                    AdbPackageFreezeManager.executePackageFreezeWithShell(
+                        context = appCtx, userId = uid, adminComponent = comp,
+                        accountAuthenticatorMap = emptyMap(), shellExecutor = apiShell, prefetchedAudit = prefetched
+                    )
+                }
+            )
+            assertEquals(PromotionResult.Success, apiResult)
+            assertTrue("API $api must trigger atomic setup bypass", bypassCalled)
+            assertEquals("API $api must perform a fresh audit after atomic bypass fallback", 2, checkinCount)
         }
-        val api34Result = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
-            context = context,
-            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
-            userId = 0,
-            shellExecutor = api34Shell,
-            isDeviceOwnerChecker = { false },
-            canWriteSecureSettingsChecker = { true },
-            hasUsageStatsChecker = { true },
-            blockingUsersInspector = { emptyList() },
-            sdkVersionProvider = { 34 },
-            isXiaomi = false,
-            isRealmeOrOppo = false,
-            postPromotionVerifier = { _, _, _ -> PromotionResult.Success },
-            packageFreezeRunner = { _, _, _ -> error("prefetchedPackageFreezeRunner must be used") },
-            prefetchedPackageFreezeRunner = { appCtx, comp, uid, prefetched ->
-                assertNull("API >= 31 must pass null prefetchedAudit so fresh audit runs", prefetched)
-                AdbPackageFreezeManager.executePackageFreezeWithShell(
-                    context = appCtx, userId = uid, adminComponent = comp,
-                    accountAuthenticatorMap = emptyMap(), shellExecutor = api34Shell, prefetchedAudit = prefetched
-                )
-            }
-        )
-        assertEquals(PromotionResult.Success, api34Result)
-        assertEquals("API >= 31 must perform a fresh audit after SetupStateHelper", 2, checkinCountApi34)
     }
 
     @Test
@@ -1694,33 +1699,23 @@ class AdbPromotionExecutorHardeningTest {
     }
 
     @Test
-    fun executeZeroAccountPromotionWithShell_setupHelperThrowAndSetupRejectionFallBackToFreezeAndRestoreSetupComplete() = runBlocking {
-        // 1. SetupStateHelper invocation throws IOException -> falls back with didSetupBypass=true & restores user_setup_complete=1
-        val throwCommands = mutableListOf<String>()
+    fun executeZeroAccountPromotionWithShell_atomicBypassThrowAndSetupRejectionFallBackToFreeze() = runBlocking {
+        // 1. Atomic bypass invocation throws IOException -> falls back with didSetupBypass=true
         var throwDidBypass: Boolean? = null
         val throwResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
             context = context,
             adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
             userId = 0,
             shellExecutor = { cmd ->
-                throwCommands += cmd
                 when {
                     cmd.startsWith("pm grant ") || cmd.startsWith("appops set ") || cmd.startsWith("dumpsys deviceidle") -> shellOk("")
                     cmd.startsWith("settings put global private_dns_") -> shellOk("")
                     cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
                     cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
                     cmd == "dumpsys account --checkin" -> shellOk("com.google,1")
                     cmd == "dumpsys account" -> shellOk("Accounts: 1")
-                    cmd == "rm -f /data/local/tmp/antiporn_helper.dex" || cmd.startsWith("echo '") -> shellOk("")
-                    cmd == "settings --user 0 put secure user_setup_complete 0" -> shellOk("")
-                    cmd == "CLASSPATH=/data/local/tmp/antiporn_helper.dex app_process /system/bin SetupStateHelper 0" -> {
-                        if (throwCommands.count { it.contains("SetupStateHelper") } == 1) {
-                            throw IOException("app_process aborted")
-                        } else {
-                            shellOk("")
-                        }
-                    }
-                    cmd == "settings --user 0 put secure user_setup_complete 1" -> shellOk("")
+                    cmd.startsWith("trap '' HUP PIPE;") -> throw IOException("app_process aborted")
                     else -> error("Unexpected command: $cmd")
                 }
             },
@@ -1739,31 +1734,34 @@ class AdbPromotionExecutorHardeningTest {
         )
         assertEquals(PromotionResult.Success, throwResult)
         assertEquals(true, throwDidBypass)
-        assertTrue(throwCommands.contains("settings --user 0 put secure user_setup_complete 1"))
+        assertTrue(
+            "Sentinel must remain pending when atomic bypass shell throws",
+            SetupStateRecoveryGuard.isPending(context)
+        )
 
-        // 2. SetupStateHelper reports SETUP_STATE_SUCCESS, then dpm rejects due to user setup complete -> falls back with didSetupBypass=true
-        val rejectionCommands = mutableListOf<String>()
+        // 2. Atomic bypass reports user setup is complete rejection -> falls back with didSetupBypass=true
         var rejectionDidBypass: Boolean? = null
         val rejectionResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
             context = context,
             adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
             userId = 0,
             shellExecutor = { cmd ->
-                rejectionCommands += cmd
                 when {
                     cmd.startsWith("pm grant ") || cmd.startsWith("appops set ") || cmd.startsWith("dumpsys deviceidle") -> shellOk("")
                     cmd.startsWith("settings put global private_dns_") -> shellOk("")
                     cmd == "settings get global private_dns_specifier" -> shellOk("family.cloudflare-dns.com")
                     cmd == "settings get global private_dns_mode" -> shellOk("hostname")
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
                     cmd == "dumpsys account --checkin" -> shellOk("com.google,1")
                     cmd == "dumpsys account" -> shellOk("Accounts: 1")
-                    cmd == "rm -f /data/local/tmp/antiporn_helper.dex" || cmd.startsWith("echo '") -> shellOk("")
-                    cmd == "settings --user 0 put secure user_setup_complete 0" -> shellOk("")
-                    cmd == "CLASSPATH=/data/local/tmp/antiporn_helper.dex app_process /system/bin SetupStateHelper 0" ->
-                        shellOk("SETUP_STATE_SUCCESS")
-                    cmd.startsWith("dpm set-device-owner") ->
-                        shellFail("", "java.lang.IllegalStateException: Not allowed to set the device owner because user setup is complete")
-                    cmd == "settings --user 0 put secure user_setup_complete 1" -> shellOk("")
+                    cmd.startsWith("trap '' HUP PIPE;") -> shellOk(
+                        """
+                        ${AdbShellValidation.DPM_BEGIN_MARKER}
+                        java.lang.IllegalStateException: Not allowed to set the device owner because user setup is complete
+                        ${AdbShellValidation.DPM_END_MARKER}
+                        ${AtomicSetupBypassRunner.SETUP_AFTER_PREFIX}1
+                        """.trimIndent()
+                    )
                     else -> error("Unexpected command: $cmd")
                 }
             },
@@ -1782,13 +1780,13 @@ class AdbPromotionExecutorHardeningTest {
         )
         assertEquals(PromotionResult.Success, rejectionResult)
         assertEquals(true, rejectionDidBypass)
-        assertTrue(rejectionCommands.contains("settings --user 0 put secure user_setup_complete 1"))
     }
 
     @Test
     fun executeZeroAccountPromotionWithShell_silentUsageStatsFailure_routesOemAndGenericCleanly() = runBlocking {
         val silentUsageShell: suspend (String) -> ShellResult = { cmd ->
             when {
+                cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
                 cmd.startsWith("getprop ") -> shellOk("30")
                 cmd.startsWith("pm grant ") -> shellOk("")
                 cmd.startsWith("appops set ") -> shellOk("")
@@ -1973,6 +1971,10 @@ class AdbPromotionExecutorHardeningTest {
                     cmd.startsWith("getprop ") -> shellOk("34")
                     cmd.startsWith("settings get ") -> shellOk("1")
                     cmd.contains("RUN_ANY_IN_BACKGROUND") -> shellFail("", "Unknown operation", 1)
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
+                    cmd.startsWith("trap '' HUP PIPE;") -> shellOk(
+                        "${AdbShellValidation.DPM_BEGIN_MARKER}\nSuccess: Device owner set to package com.drmohammed.antiporn\n${AdbShellValidation.DPM_END_MARKER}\n${AtomicSetupBypassRunner.SETUP_AFTER_PREFIX}1"
+                    )
                     cmd.startsWith("dpm ") -> shellOk("Success: Device owner set to package com.drmohammed.antiporn")
                     else -> shellOk("")
                 }
@@ -2044,6 +2046,10 @@ class AdbPromotionExecutorHardeningTest {
                     cmd.startsWith("settings get ") -> shellOk("1")
                     cmd == "dumpsys deviceidle whitelist" -> shellOk("user,${context.packageName},$testUid")
                     cmd == "cmd netpolicy list restrict-background-whitelist" -> shellOk("Restrict background whitelisted UIDs: $testUid")
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
+                    cmd.startsWith("trap '' HUP PIPE;") -> shellOk(
+                        "${AdbShellValidation.DPM_BEGIN_MARKER}\nSuccess: Device owner set to package com.drmohammed.antiporn\n${AdbShellValidation.DPM_END_MARKER}\n${AtomicSetupBypassRunner.SETUP_AFTER_PREFIX}1"
+                    )
                     cmd.startsWith("dpm ") -> shellOk("Success: Device owner set to package com.drmohammed.antiporn")
                     else -> shellOk("")
                 }
@@ -2093,6 +2099,10 @@ class AdbPromotionExecutorHardeningTest {
                     cmd.startsWith("getprop ") -> shellOk("35")
                     cmd.startsWith("settings get ") -> shellOk("1")
                     cmd.startsWith("cmd netpolicy") -> shellFail("", "SecurityException: netpolicy denied", 1)
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
+                    cmd.startsWith("trap '' HUP PIPE;") -> shellOk(
+                        "${AdbShellValidation.DPM_BEGIN_MARKER}\nSuccess: Device owner set to package com.drmohammed.antiporn\n${AdbShellValidation.DPM_END_MARKER}\n${AtomicSetupBypassRunner.SETUP_AFTER_PREFIX}1"
+                    )
                     cmd.startsWith("dpm ") -> shellOk("Success: Device owner set to package com.drmohammed.antiporn")
                     else -> shellOk("")
                 }
@@ -2142,6 +2152,10 @@ class AdbPromotionExecutorHardeningTest {
                 when {
                     cmd.startsWith("getprop ") -> shellOk("35")
                     cmd.startsWith("settings get ") -> shellOk("1")
+                    cmd == "dumpsys device_policy" || cmd == "dpm list-owners" -> shellOk("")
+                    cmd.startsWith("trap '' HUP PIPE;") -> shellOk(
+                        "${AdbShellValidation.DPM_BEGIN_MARKER}\nSuccess: Device owner set to package com.drmohammed.antiporn\n${AdbShellValidation.DPM_END_MARKER}\n${AtomicSetupBypassRunner.SETUP_AFTER_PREFIX}1"
+                    )
                     cmd.startsWith("dpm ") -> shellOk("Success: Device owner set to package com.drmohammed.antiporn")
                     else -> shellOk("")
                 }
@@ -2164,5 +2178,368 @@ class AdbPromotionExecutorHardeningTest {
             com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor.NetworkHealthIssue.OEM_FIREWALL_BLOCKED,
             com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor.state.value.activeIssue
         )
+    }
+
+    @Test
+    fun executeZeroAccountPromotionWithShell_bypassFirst_defersSecondaryUserInspectionUntilRejected() = runBlocking {
+        val events = mutableListOf<String>()
+        val secondaryUser = BlockingSecondaryUser(
+            userId = 95,
+            rawName = "DUAL_APP",
+            flagsHex = "20001010",
+            category = BlockingUserCategory.DUAL_APP_CLONE,
+            installedAppNames = listOf("WhatsApp"),
+            installedPackageNames = listOf("com.whatsapp"),
+            isAppsInspectionBlocked = false
+        )
+
+        // 1. When bypass succeeds on API 30, blockingUsersInspector is NEVER called
+        val okRes = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { shellOk("") },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = {
+                events += "inspect_users"
+                listOf(secondaryUser)
+            },
+            sdkVersionProvider = { 30 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> PromotionResult.Success },
+            packageFreezeRunner = { _, _, _ -> error("Unused") },
+            existingOwnerInspector = { _, _, _ -> ExistingOwnerCheckResult.None },
+            setupBypassRunner = { _, _, _, _, _, _, _ ->
+                events += "atomic_bypass"
+                SetupBypassOutcome.Success
+            }
+        )
+        assertEquals(PromotionResult.Success, okRes)
+        assertEquals(listOf("atomic_bypass"), events)
+
+        // 2. When bypass reports several users, secondary users are inspected AFTER bypass
+        events.clear()
+        val blockedRes = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { shellOk("") },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = {
+                events += "inspect_users"
+                listOf(secondaryUser)
+            },
+            sdkVersionProvider = { 30 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> error("Unused") },
+            packageFreezeRunner = { _, _, _ -> error("Unused") },
+            existingOwnerInspector = { _, _, _ -> ExistingOwnerCheckResult.None },
+            setupBypassRunner = { _, _, _, _, _, _, _ ->
+                events += "atomic_bypass"
+                SetupBypassOutcome.SecondaryUsersError("there are already several users on the device")
+            }
+        )
+        assertTrue(blockedRes is PromotionResult.SecondaryUsersBlocking)
+        assertEquals(listOf("atomic_bypass", "inspect_users"), events)
+
+        // 3. When freeze fails with secondary-user error, secondary users are inspected AFTER freeze
+        events.clear()
+        val freezeBlockedRes = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { shellOk("") },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = {
+                events += "inspect_users"
+                listOf(secondaryUser)
+            },
+            sdkVersionProvider = { 30 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> error("Unused") },
+            packageFreezeRunner = { _, _, _ ->
+                events += "freeze"
+                PromotionResult.Failure("Not allowed: already several users")
+            },
+            existingOwnerInspector = { _, _, _ -> ExistingOwnerCheckResult.None },
+            setupBypassRunner = { _, _, _, _, _, _, _ ->
+                events += "atomic_bypass"
+                SetupBypassOutcome.FallbackToPackageFreeze(didSetupBypass = true, reason = "refresh_failed")
+            }
+        )
+        assertTrue(freezeBlockedRes is PromotionResult.SecondaryUsersBlocking)
+        assertEquals(listOf("atomic_bypass", "freeze", "inspect_users"), events)
+    }
+
+    @Test
+    fun executeZeroAccountPromotionWithShell_existingOtherOwnerAndSelfOwner_handledCleanly() = runBlocking {
+        var verifierCalled = false
+        val otherOwnerRes = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { shellOk("") },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 34 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ ->
+                verifierCalled = true
+                PromotionResult.Success
+            },
+            packageFreezeRunner = { _, _, _ -> error("Unused") },
+            existingOwnerInspector = { _, _, _ ->
+                ExistingOwnerCheckResult.OtherOwner("com.other.mdm", "Other MDM")
+            }
+        )
+        assertTrue(otherOwnerRes is PromotionResult.Failure)
+        assertEquals("other_owner:Other MDM:com.other.mdm", (otherOwnerRes as PromotionResult.Failure).message)
+        assertFalse(verifierCalled)
+
+        val selfOwnerRes = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { shellOk("") },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 34 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, didBypass ->
+                verifierCalled = true
+                assertTrue(didBypass)
+                PromotionResult.Success
+            },
+            packageFreezeRunner = { _, _, _ -> error("Unused") },
+            existingOwnerInspector = { _, _, _ -> ExistingOwnerCheckResult.SelfOwner }
+        )
+        assertEquals(PromotionResult.Success, selfOwnerRes)
+        assertTrue(verifierCalled)
+    }
+
+    @Test
+    fun executeZeroAccountPromotionWithShell_xiaomiInvokesAppops10020And10021BestEffort() = runBlocking {
+        val executedCommands = mutableListOf<String>()
+        val result = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                executedCommands += cmd
+                when {
+                    cmd == "appops set ${context.packageName} 10020 allow" -> shellFail("", "Unknown op 10020", 1)
+                    cmd == "appops set ${context.packageName} 10021 allow" -> shellFail("", "Unknown op 10021", 1)
+                    else -> shellOk("")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 34 },
+            isXiaomi = true,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> PromotionResult.Success },
+            packageFreezeRunner = { _, _, _ -> error("Unused") },
+            existingOwnerInspector = { _, _, _ -> ExistingOwnerCheckResult.None },
+            setupBypassRunner = { _, _, _, _, _, _, _ -> SetupBypassOutcome.Success }
+        )
+        assertEquals(PromotionResult.Success, result)
+        assertTrue(executedCommands.contains("appops set ${context.packageName} 10020 allow"))
+        assertTrue(executedCommands.contains("appops set ${context.packageName} 10021 allow"))
+    }
+
+    @Test
+    fun executeZeroAccountPromotionWithShell_otherOwner_abortsBeforeMutatingPermissions() = runBlocking {
+        val executedCommands = mutableListOf<String>()
+        val result = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                executedCommands += cmd
+                shellOk("")
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { false },
+            hasUsageStatsChecker = { false },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 34 },
+            isXiaomi = true,
+            isRealmeOrOppo = false,
+            postPromotionVerifier = { _, _, _ -> error("Unused") },
+            packageFreezeRunner = { _, _, _ -> error("Unused") },
+            existingOwnerInspector = { _, _, _ ->
+                ExistingOwnerCheckResult.OtherOwner("com.other.mdm", "Other MDM")
+            }
+        )
+        assertTrue(result is PromotionResult.Failure)
+        assertTrue(executedCommands.none { it.startsWith("pm grant ") || it.startsWith("appops set ") || it.startsWith("dumpsys deviceidle") })
+    }
+
+    @Test
+    fun executeZeroAccountPromotionWithShell_fastPathSecondaryUsersAndSetupRejectionRoutingApi34() = runBlocking {
+        val secondaryUser = BlockingSecondaryUser(
+            userId = 999,
+            rawName = "CLONE",
+            flagsHex = "0",
+            category = BlockingUserCategory.DUAL_APP_CLONE,
+            installedAppNames = listOf("CloneBrowser"),
+            installedPackageNames = listOf("com.example.browser"),
+            isAppsInspectionBlocked = false
+        )
+
+        // (a) Non-Samsung API 34 falls through to setupBypassRunner on fast-path SecondaryUsersError,
+        // preserving benign Dual Apps when bypass succeeds and pausing only if bypass also rejects.
+        var nonSamsungBypassCalls = 0
+        val nonSamsungSuccess = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                when {
+                    cmd == "dumpsys account --checkin" -> shellOk("")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 0")
+                    cmd.startsWith("dpm set-device-owner ") -> shellOk("java.lang.IllegalStateException: multiple users detected (user 999)")
+                    else -> shellOk("")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { listOf(secondaryUser) },
+            sdkVersionProvider = { 34 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            isSamsung = false,
+            postPromotionVerifier = { _, _, didBypass ->
+                assertTrue(didBypass)
+                PromotionResult.Success
+            },
+            packageFreezeRunner = { _, _, _ -> error("Unused") },
+            existingOwnerInspector = { _, _, _ -> ExistingOwnerCheckResult.None },
+            setupBypassRunner = { _, _, _, _, _, _, _ ->
+                nonSamsungBypassCalls++
+                SetupBypassOutcome.Success
+            }
+        )
+        assertEquals(PromotionResult.Success, nonSamsungSuccess)
+        assertEquals(1, nonSamsungBypassCalls)
+
+        var nonSamsungRejectBypassCalls = 0
+        val nonSamsungStillBlocked = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                when {
+                    cmd == "dumpsys account --checkin" -> shellOk("")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 0")
+                    cmd.startsWith("dpm set-device-owner ") -> shellOk("java.lang.IllegalStateException: multiple users detected (user 999)")
+                    else -> shellOk("")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { listOf(secondaryUser) },
+            sdkVersionProvider = { 34 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            isSamsung = false,
+            postPromotionVerifier = { _, _, _ -> error("Unused") },
+            packageFreezeRunner = { _, _, _ -> error("Unused") },
+            existingOwnerInspector = { _, _, _ -> ExistingOwnerCheckResult.None },
+            setupBypassRunner = { _, _, _, _, _, _, _ ->
+                nonSamsungRejectBypassCalls++
+                SetupBypassOutcome.SecondaryUsersError("multiple users detected (user 999)")
+            }
+        )
+        assertTrue(nonSamsungStillBlocked is PromotionResult.SecondaryUsersBlocking)
+        assertEquals(1, nonSamsungRejectBypassCalls)
+
+        // (b) Samsung API 34 pauses immediately before bypass (protects Knox Secure Folder)
+        var samsungBypassCalled = false
+        val samsungResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                when {
+                    cmd == "dumpsys account --checkin" -> shellOk("")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 0")
+                    cmd.startsWith("dpm set-device-owner ") -> shellOk("java.lang.IllegalStateException: multiple users detected (user 150)")
+                    else -> shellOk("")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { listOf(secondaryUser) },
+            sdkVersionProvider = { 34 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            isSamsung = true,
+            postPromotionVerifier = { _, _, _ -> error("Unused") },
+            packageFreezeRunner = { _, _, _ -> error("Unused") },
+            existingOwnerInspector = { _, _, _ -> ExistingOwnerCheckResult.None },
+            setupBypassRunner = { _, _, _, _, _, _, _ ->
+                samsungBypassCalled = true
+                SetupBypassOutcome.Success
+            }
+        )
+        assertTrue(samsungResult is PromotionResult.SecondaryUsersBlocking)
+        assertFalse(samsungBypassCalled)
+
+        // (c) Fast-path "already set-up" rejection on API 34 falls through to setupBypassRunner
+        var setupRejectBypassCalled = false
+        val setupRejectResult = AdbPromotionExecutor.executeZeroAccountPromotionWithShell(
+            context = context,
+            adminComponent = "com.drmohammed.antiporn/.AdminReceiver",
+            userId = 0,
+            shellExecutor = { cmd ->
+                when {
+                    cmd == "dumpsys account --checkin" -> shellOk("")
+                    cmd == "dumpsys account" -> shellOk("Accounts: 0")
+                    cmd.startsWith("dpm set-device-owner ") -> shellOk("java.lang.IllegalStateException: Trying to set the device owner, but device is already set-up.")
+                    else -> shellOk("")
+                }
+            },
+            isDeviceOwnerChecker = { false },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            blockingUsersInspector = { emptyList() },
+            sdkVersionProvider = { 34 },
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            isSamsung = false,
+            postPromotionVerifier = { _, _, didBypass ->
+                assertTrue(didBypass)
+                PromotionResult.Success
+            },
+            packageFreezeRunner = { _, _, _ -> error("Unused") },
+            existingOwnerInspector = { _, _, _ -> ExistingOwnerCheckResult.None },
+            setupBypassRunner = { _, _, _, _, _, _, _ ->
+                setupRejectBypassCalled = true
+                SetupBypassOutcome.Success
+            }
+        )
+        assertEquals(PromotionResult.Success, setupRejectResult)
+        assertTrue(setupRejectBypassCalled)
     }
 }

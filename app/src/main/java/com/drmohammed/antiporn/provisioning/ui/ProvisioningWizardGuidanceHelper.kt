@@ -12,6 +12,7 @@ import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.NotificationBlockReason
 import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
@@ -23,6 +24,10 @@ import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
@@ -49,6 +54,7 @@ internal class ProvisioningWizardGuidanceHelper(
 
     private var primaryWarning: OemProvisioningHelper.OemWarning? = null
     private var secondaryWarning: OemProvisioningHelper.OemWarning? = null
+    private var oemGuidanceJob: Job? = null
 
     fun updateNotificationHealth(readiness: NotificationReadiness) {
         when (readiness) {
@@ -75,12 +81,35 @@ internal class ProvisioningWizardGuidanceHelper(
         }
     }
 
-    fun setupOemGuidance(context: Context) {
+    fun setupOemGuidance(
+        context: Context,
+        scope: CoroutineScope? = (context as? AppCompatActivity)?.lifecycleScope
+    ) {
         val isXiaomi = OemProvisioningHelper.isXiaomi()
         cardXiaomiSplitHint.visibility = if (isXiaomi) View.VISIBLE else View.GONE
         cardNotificationTip.visibility = if (isXiaomi) View.GONE else View.VISIBLE
 
-        val warnings = OemProvisioningHelper.getAllOemWarnings(context)
+        oemGuidanceJob?.cancel()
+        if (scope != null) {
+            val appCtx = context.applicationContext ?: context
+            val activity = context as? AppCompatActivity
+            oemGuidanceJob = scope.launch {
+                try {
+                    val warnings = OemProvisioningHelper.getAllOemWarningsAsync(appCtx)
+                    if (activity != null && (activity.isFinishing || activity.isDestroyed)) return@launch
+                    applyOemWarnings(context, warnings)
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed loading OEM guidance warnings asynchronously")
+                }
+            }
+        } else {
+            applyOemWarnings(context, OemProvisioningHelper.getAllOemWarnings(context))
+        }
+    }
+
+    fun applyOemWarnings(context: Context, warnings: List<OemProvisioningHelper.OemWarning>) {
         val primary = warnings.getOrNull(0)
         primaryWarning = primary
         if (primary != null) {
@@ -117,6 +146,7 @@ internal class ProvisioningWizardGuidanceHelper(
     }
 
     fun refreshOemPreFlightStatus(activity: AppCompatActivity) {
+        if (oemGuidanceJob?.isActive == true) return
         if (primaryWarning == null && secondaryWarning == null) {
             setupOemGuidance(activity)
             return

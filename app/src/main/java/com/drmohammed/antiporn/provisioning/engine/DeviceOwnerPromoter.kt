@@ -70,9 +70,14 @@ object DeviceOwnerPromoter {
     private const val ADB_KEY_FILENAME = "antiporn_adb.key"
     private const val PROMOTION_TIMEOUT_MS = 65_000L
     private const val PROMOTION_TIMEOUT_API30_MS = 90_000L
+    private const val HEAL_TIMEOUT_MS = 25_000L
+    private const val HEAL_PROBE_RESERVE_MS = 3_500L
+    private const val MIN_CONNECT_CANDIDATE_BUDGET_MS = 2_000L
+    private const val LOOPBACK_CONNECT_TIMEOUT_MS = 2_500L
     private const val MAX_DNS_HOST_LENGTH = 253
     private val DNS_LABEL_REGEX = Regex("^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
     private val promotionMutex = Mutex()
+    private val promotionConnected = java.util.concurrent.atomic.AtomicBoolean(false)
 
     @VisibleForTesting
     internal fun promotionTimeoutMs(sdkInt: Int = Build.VERSION.SDK_INT): Long =
@@ -118,7 +123,14 @@ object DeviceOwnerPromoter {
 
             val adminComponent = ComponentName(appContext, AdminReceiver::class.java).flattenToShortString()
             val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
-            val finalResult = connectWithRetry(appContext, connectPort, keyProvider, trackRecovery = true) { client, reconnectProvider ->
+            val finalResult = connectWithRetry(
+                appContext,
+                connectPort,
+                keyProvider,
+                trackRecovery = true,
+                excludedPairingPort = pairingPort,
+                remainingBudgetProvider = remainingBudgetProvider
+            ) { client, reconnectProvider ->
                 AdbPromotionExecutor.executeZeroAccountPromotion(
                     appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
                 )
@@ -162,12 +174,15 @@ object DeviceOwnerPromoter {
             BlackBoxRecorder.recordPairing(appContext, "SILENT_UPGRADE_PAIR_TLS_SUCCESS", isSuccess = true, executionTimeMs = pairDuration)
             delay(500)
 
+            val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
             val finalResult = connectWithRetry(
                 appContext,
                 connectPort,
                 keyProvider,
                 trackRecovery = true,
-                flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+                flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
+                excludedPairingPort = pairingPort,
+                remainingBudgetProvider = remainingBudgetProvider
             ) { client, reconnectProvider ->
                 AdbSilentUpgradeExecutor.executeSilentPermissionUpgrade(appContext, client, reconnectProvider)
             }
@@ -205,13 +220,15 @@ object DeviceOwnerPromoter {
                 )
             }
             val keyProvider = FileKeyProvider(keyFile)
+            val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
             val finalResult = connectWithRetry(
                 appContext,
                 connectPort,
                 keyProvider,
                 trackRecovery = resumeAttempt != null,
                 startAttempt = resumeAttempt ?: 1,
-                flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+                flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
+                remainingBudgetProvider = remainingBudgetProvider
             ) { client, reconnectProvider ->
                 AdbSilentUpgradeExecutor.executeSilentPermissionUpgrade(appContext, client, reconnectProvider)
             }
@@ -300,7 +317,14 @@ object DeviceOwnerPromoter {
             val keyProvider = FileKeyProvider(keyFile)
             val adminComponent = ComponentName(appContext, AdminReceiver::class.java).flattenToShortString()
             val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
-            val finalResult = connectWithRetry(appContext, connectPort, keyProvider, trackRecovery = resumeAttempt != null, startAttempt = resumeAttempt ?: 1) { client, reconnectProvider ->
+            val finalResult = connectWithRetry(
+                appContext,
+                connectPort,
+                keyProvider,
+                trackRecovery = resumeAttempt != null,
+                startAttempt = resumeAttempt ?: 1,
+                remainingBudgetProvider = remainingBudgetProvider
+            ) { client, reconnectProvider ->
                 AdbPromotionExecutor.executeZeroAccountPromotion(
                     appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
                 )
@@ -337,7 +361,13 @@ object DeviceOwnerPromoter {
             }
             val keyProvider = FileKeyProvider(keyFile)
             val adminComponent = ComponentName(appContext, AdminReceiver::class.java).flattenToShortString()
-            val finalResult = connectWithRetry(appContext, connectPort, keyProvider) { client, reconnectProvider ->
+            val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
+            val finalResult = connectWithRetry(
+                appContext,
+                connectPort,
+                keyProvider,
+                remainingBudgetProvider = remainingBudgetProvider
+            ) { client, reconnectProvider ->
                 val outcome = AdbSecondaryUserInspector.removeApprovedUsers(appContext, client, approvedUserIds)
                 if (outcome.failedIds.isNotEmpty()) {
                     return@connectWithRetry PromotionResult.Failure(
@@ -347,7 +377,6 @@ object DeviceOwnerPromoter {
                 }
                 if (outcome.remainingUsers.isNotEmpty()) return@connectWithRetry PromotionResult.SecondaryUsersBlocking(outcome.remainingUsers)
                 delay(1200L)
-                val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
                 AdbPromotionExecutor.executeZeroAccountPromotion(
                     appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
                 )
@@ -374,20 +403,45 @@ object DeviceOwnerPromoter {
             val keyFile = File(appContext.filesDir, ADB_KEY_FILENAME)
             if (!keyFile.exists()) return@withContext HealingOutcome.NotPaired
 
-            withTimeout(25_000L) {
-                val port = resolveConnectPort(appContext, connectPort)
-                if (port <= 0) {
+            val healStart = SystemClock.elapsedRealtime()
+            val remainingBudgetProvider: () -> Long = { (healStart + HEAL_TIMEOUT_MS) - SystemClock.elapsedRealtime() }
+            withTimeout(HEAL_TIMEOUT_MS) {
+                var probedLoopbackPorts: Set<Int> = emptySet()
+                val resolution = resolveConnectPort(
+                    appContext = appContext,
+                    connectPort = connectPort,
+                    remainingBudgetProvider = remainingBudgetProvider,
+                    probeReserveBudgetMs = HEAL_PROBE_RESERVE_MS,
+                    onLoopbackCandidates = { probedLoopbackPorts = it.toSet() }
+                )
+                val candidatePorts = (listOf(resolution.primaryPort) + resolution.fallbackPorts)
+                    .filter { it in 1..65535 }
+                    .distinct()
+                if (candidatePorts.isEmpty()) {
                     return@withTimeout HealingOutcome.Failed(
                         localizedString(appContext, R.string.provisioning_error_heal_failed)
                             ?: "Could not connect over Wireless ADB to heal stranded packages."
                     )
                 }
-                val freshClient = openFreshAdbClient(port, FileKeyProvider(keyFile))
+                val keyProvider = FileKeyProvider(keyFile)
+                var freshClient: AdbClient? = null
+                for ((index, candidatePort) in candidatePorts.withIndex()) {
+                    if (index > 0 && remainingBudgetProvider() <= MIN_CONNECT_CANDIDATE_BUDGET_MS) break
+                    val hostsOverride = if (candidatePort in probedLoopbackPorts) listOf(LOCALHOST) else null
+                    val connectTimeoutMs = if (hostsOverride != null) {
+                        remainingBudgetProvider().coerceIn(500L, LOOPBACK_CONNECT_TIMEOUT_MS)
+                    } else {
+                        null
+                    }
+                    freshClient = openFreshAdbClient(appContext, candidatePort, keyProvider, hostsOverride, connectTimeoutMs)
+                    if (freshClient != null) break
+                }
+                val activeClient = freshClient
                     ?: return@withTimeout HealingOutcome.Failed(
                         localizedString(appContext, R.string.provisioning_error_heal_failed)
                             ?: "Could not connect over Wireless ADB to heal stranded packages."
                     )
-                val healed = freshClient.use { client -> AdbPackageFreezeManager.healStrandedPackagesViaAdb(appContext, client) }
+                val healed = activeClient.use { client -> AdbPackageFreezeManager.healStrandedPackagesViaAdb(appContext, client) }
                 val ledgerAfter = ProvisioningFreezeRecoveryStore.getPendingLedger(appContext)
                 if (ledgerAfter == null) {
                     AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
@@ -441,9 +495,13 @@ object DeviceOwnerPromoter {
             )
         }
         return try {
+            promotionConnected.set(false)
             val result = runLockedPromotion(appContext, timeoutMs, checkDangerAck, operationName, exceptionEventName, block)
             if (ownsRecovery) {
-                if (result is PromotionResult.Failure && result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT) {
+                val timedOutBeforeConnect = result is PromotionResult.Failure &&
+                    result.cause is TimeoutCancellationException &&
+                    !promotionConnected.get()
+                if (result is PromotionResult.Failure && (result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT || timedOutBeforeConnect)) {
                     ConnectRecoveryStore.markManualRequired(appContext)
                 } else {
                     ConnectRecoveryStore.clear(appContext)
@@ -451,6 +509,7 @@ object DeviceOwnerPromoter {
             }
             result
         } finally {
+            promotionConnected.set(false)
             promotionMutex.unlock()
         }
     }
@@ -492,9 +551,13 @@ object DeviceOwnerPromoter {
         connectPort: Int,
         trackRecovery: Boolean = false,
         startAttempt: Int = 1,
-        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
-    ): Int {
-        return ConnectPortDiscoveryCoordinator.resolve(
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+        excludedPairingPort: Int = 0,
+        remainingBudgetProvider: () -> Long = { Long.MAX_VALUE },
+        probeReserveBudgetMs: Long = AdbLoopbackPortProber.MIN_RESERVE_FOR_DPM_MS,
+        onLoopbackCandidates: (List<Int>) -> Unit = {}
+    ): DiscoveryResolution {
+        return ConnectPortDiscoveryCoordinator.resolveWithCandidates(
             explicitPort = connectPort,
             currentPort = { AdbPairingNotificationService.capturedConnectPort },
             refresh = {
@@ -515,18 +578,51 @@ object DeviceOwnerPromoter {
                     appContext.sendBroadcast(Intent(ACTION_CONNECT_DISCOVERY_ATTEMPT).setPackage(appContext.packageName).putExtra(EXTRA_CONNECT_DISCOVERY_ATTEMPT, attempt))
                 }
             },
-            startAttempt = startAttempt
+            startAttempt = startAttempt,
+            fallbackCandidatesProvider = {
+                if (connectPort in 1..65535) {
+                    emptyList()
+                } else {
+                    val excluded = excludedPairingPort.takeIf { it in 1..65535 }?.let { setOf(it) } ?: emptySet()
+                    val candidates = AdbLoopbackPortProber.probeOpenCandidatePorts(
+                        context = appContext,
+                        excludedPorts = excluded,
+                        remainingBudgetMs = remainingBudgetProvider(),
+                        reserveBudgetMs = probeReserveBudgetMs
+                    )
+                    onLoopbackCandidates(candidates)
+                    BlackBoxRecorder.recordPairing(
+                        appContext,
+                        "CONNECT_LOOPBACK_PROBE",
+                        isSuccess = candidates.isNotEmpty(),
+                        details = "candidates=${candidates.size}"
+                    )
+                    candidates
+                }
+            }
         )
     }
 
-    private suspend fun openFreshAdbClient(fallbackPort: Int, keyProvider: FileKeyProvider): AdbClient? {
+    private suspend fun openFreshAdbClient(
+        appContext: Context,
+        fallbackPort: Int,
+        keyProvider: FileKeyProvider,
+        hostsOverride: List<String>? = null,
+        connectTimeoutMs: Long? = null
+    ): AdbClient? {
         val port = fallbackPort.takeIf { it in 1..65535 }
             ?: AdbPairingNotificationService.capturedConnectPort.takeIf { it in 1..65535 }
             ?: return null
-        val hosts = connectCandidateHosts()
+        val hosts = hostsOverride ?: connectCandidateHosts()
         for (host in hosts) {
             try {
-                return AdbClient.connectTls(host, port, keyProvider)
+                val client = if (connectTimeoutMs != null) {
+                    AdbClient.connectTls(host, port, keyProvider, null, connectTimeoutMs)
+                } else {
+                    AdbClient.connectTls(host, port, keyProvider)
+                }
+                AdbLoopbackPortProber.saveLastConnectPort(appContext, port)
+                return client
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -536,6 +632,17 @@ object DeviceOwnerPromoter {
         return null
     }
 
+    @VisibleForTesting
+    internal fun shouldTreatConnectFailureAsPortTimeout(
+        hasExplicitPort: Boolean,
+        primaryPort: Int,
+        probedLoopbackPorts: Set<Int>,
+        additionalMdnsPorts: List<Int>
+    ): Boolean = !hasExplicitPort &&
+        probedLoopbackPorts.isNotEmpty() &&
+        primaryPort in probedLoopbackPorts &&
+        additionalMdnsPorts.isEmpty()
+
     private suspend fun connectWithRetry(
         appContext: Context,
         connectPort: Int,
@@ -543,10 +650,24 @@ object DeviceOwnerPromoter {
         trackRecovery: Boolean = false,
         startAttempt: Int = 1,
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+        excludedPairingPort: Int = 0,
+        remainingBudgetProvider: () -> Long = { Long.MAX_VALUE },
         block: suspend (AdbClient, suspend () -> AdbClient?) -> PromotionResult
     ): PromotionResult {
         val hasExplicitPort = connectPort in 1..65535
-        var effectiveConnectPort = resolveConnectPort(appContext, connectPort, trackRecovery, startAttempt, flowMode)
+        val excludedPort = excludedPairingPort.takeIf { it in 1..65535 }
+        var probedLoopbackPorts: Set<Int> = emptySet()
+        val resolution = resolveConnectPort(
+            appContext = appContext,
+            connectPort = connectPort,
+            trackRecovery = trackRecovery,
+            startAttempt = startAttempt,
+            flowMode = flowMode,
+            excludedPairingPort = excludedPairingPort,
+            remainingBudgetProvider = remainingBudgetProvider,
+            onLoopbackCandidates = { probedLoopbackPorts = it.toSet() }
+        )
+        var effectiveConnectPort = resolution.primaryPort
         if (effectiveConnectPort <= 0) {
             val timeoutErr = localizedString(appContext, R.string.provisioning_error_connect_port_timeout)
                 ?: "Connect port discovery timed out after successful pairing"
@@ -565,22 +686,59 @@ object DeviceOwnerPromoter {
                 .flatMap { it.inetAddresses.toList() }.mapNotNull { it.hostAddress?.substringBefore('%') }.toSet()
         }.getOrDefault(emptySet())
         val targetHosts = connectCandidateHosts().filter { it == LOCALHOST || it.substringBefore('%') in localAddresses }
-        val additionalPorts = if (hasExplicitPort) emptyList() else
+        val hostsForPrimary = if (effectiveConnectPort in probedLoopbackPorts) listOf(LOCALHOST) else targetHosts
+        val fallbackLoopbackPorts = if (hasExplicitPort) emptyList() else {
+            resolution.fallbackPorts
+                .filter { it in 1..65535 && it != effectiveConnectPort && it != excludedPort }
+                .distinct()
+        }
+        val additionalPorts = if (hasExplicitPort) emptyList() else {
             AdbPairingNotificationService.discoveredConnectCandidates()
                 .filter { (_, host) -> host?.substringBefore('%') in localAddresses }
-                .map { it.first }.filter { it in 1..65535 && it != effectiveConnectPort }.distinct()
-        val endpoints = targetHosts.map { it to effectiveConnectPort } + additionalPorts.map { LOCALHOST to it }
-        hostLoop@ for ((host, candidatePort) in endpoints) {
+                .map { it.first }
+                .filter {
+                    it in 1..65535 &&
+                        it != effectiveConnectPort &&
+                        it != excludedPort &&
+                        it !in fallbackLoopbackPorts
+                }
+                .distinct()
+        }
+        val usedLoopbackFallbackOnly = shouldTreatConnectFailureAsPortTimeout(
+            hasExplicitPort = hasExplicitPort,
+            primaryPort = resolution.primaryPort,
+            probedLoopbackPorts = probedLoopbackPorts,
+            additionalMdnsPorts = additionalPorts
+        )
+        val endpoints = (hostsForPrimary.map { it to effectiveConnectPort } +
+            additionalPorts.map { LOCALHOST to it } +
+            fallbackLoopbackPorts.map { LOCALHOST to it }).distinct()
+        val singleAttemptPorts = probedLoopbackPorts + fallbackLoopbackPorts
+        hostLoop@ for ((index, endpoint) in endpoints.withIndex()) {
+            val (host, candidatePort) = endpoint
+            if (index > 0 && remainingBudgetProvider() <= MIN_CONNECT_CANDIDATE_BUDGET_MS) {
+                Timber.tag(TAG).w("Stopping connect candidate attempts due to low remaining budget")
+                break@hostLoop
+            }
             effectiveConnectPort = candidatePort
-            for (attempt in 1..2) {
-                if (isRetry && !hasExplicitPort && candidatePort !in additionalPorts) {
-                    effectiveConnectPort = AdbPairingNotificationService.capturedConnectPort.takeIf { it in 1..65535 }
+            val maxAttempts = if (candidatePort in singleAttemptPorts) 1 else 2
+            for (attempt in 1..maxAttempts) {
+                if (isRetry && !hasExplicitPort && candidatePort !in additionalPorts && candidatePort !in singleAttemptPorts) {
+                    effectiveConnectPort = AdbPairingNotificationService.capturedConnectPort
+                        .takeIf { it in 1..65535 && it != excludedPort }
                         ?: effectiveConnectPort
                 }
                 try {
                     Timber.tag(TAG).i("Connecting to ADB service (attempt $attempt)")
-                    connectedClient = AdbClient.connectTls(host, effectiveConnectPort, keyProvider)
+                    connectedClient = if (candidatePort in singleAttemptPorts) {
+                        val candidateTimeoutMs = remainingBudgetProvider().coerceIn(500L, LOOPBACK_CONNECT_TIMEOUT_MS)
+                        AdbClient.connectTls(host, effectiveConnectPort, keyProvider, null, candidateTimeoutMs)
+                    } else {
+                        AdbClient.connectTls(host, effectiveConnectPort, keyProvider)
+                    }
                     connectedPort = effectiveConnectPort
+                    promotionConnected.set(true)
+                    AdbLoopbackPortProber.saveLastConnectPort(appContext, connectedPort)
                     break@hostLoop
                 } catch (e: CancellationException) {
                     throw e
@@ -588,12 +746,32 @@ object DeviceOwnerPromoter {
                     lastException = e
                     isRetry = true
                     Timber.tag(TAG).w("Connect attempt $attempt failed: ${e.javaClass.simpleName}")
-                    if (attempt < 2) delay(500)
+                    if (attempt < maxAttempts) delay(500)
                 }
             }
         }
-        val client = connectedClient ?: throw (lastException ?: IllegalStateException("Failed to connect over TLS"))
-        val reconnectProvider: suspend () -> AdbClient? = { openFreshAdbClient(connectedPort, keyProvider) }
+        val client = connectedClient
+        if (client == null) {
+            if (usedLoopbackFallbackOnly) {
+                val timeoutErr = localizedString(appContext, R.string.provisioning_error_connect_port_timeout)
+                    ?: "Connect port discovery timed out after successful pairing"
+                Timber.tag(TAG).e(lastException, "All loopback fallback connect candidates failed; treating as CONNECT_PORT_TIMEOUT")
+                BlackBoxRecorder.recordPairing(
+                    appContext,
+                    "CONNECT_PORT_TIMEOUT",
+                    isSuccess = false,
+                    details = "loopbackFallbackCandidates=${probedLoopbackPorts.size}",
+                    error = lastException?.let { "${it.javaClass.simpleName}: ${it.message ?: timeoutErr}" } ?: timeoutErr
+                )
+                return PromotionResult.Failure(
+                    message = timeoutErr,
+                    cause = lastException,
+                    reason = PromotionFailureReason.CONNECT_PORT_TIMEOUT
+                )
+            }
+            throw (lastException ?: IllegalStateException("Failed to connect over TLS"))
+        }
+        val reconnectProvider: suspend () -> AdbClient? = { openFreshAdbClient(appContext, connectedPort, keyProvider) }
         return client.use { block(it, reconnectProvider) }
     }
 

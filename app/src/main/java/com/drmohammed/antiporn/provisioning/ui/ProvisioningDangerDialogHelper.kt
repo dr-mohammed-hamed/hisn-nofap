@@ -11,6 +11,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.AdbSecondaryUserInspector
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
@@ -20,6 +21,11 @@ import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationServic
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.Collections
 import java.util.WeakHashMap
@@ -34,30 +40,51 @@ internal class ProvisioningDangerDialogHelper(
 
     private var dangerDialog: AlertDialog? = null
     private var enableDevDialog: AlertDialog? = null
+    private var dangerAckCheckJob: Job? = null
+    private var recheckJob: Job? = null
+    private var copyLoadJob: Job? = null
     private val suppressedDialogs = Collections.newSetFromMap(WeakHashMap<AlertDialog, Boolean>())
 
     fun ensureDangerAcknowledgedBeforeAction(activity: AppCompatActivity, onReady: () -> Unit) {
-        if (!OemProvisioningHelper.requiresPreActivationDangerAck(activity) || ProvisioningAckStore.hasValidAck(activity)) {
+        if (ProvisioningAckStore.hasValidAck(activity)) {
             onReady()
             return
         }
-        showDangerPrivateSpaceDialog(
-            activity = activity,
-            onProceed = {
-                ProvisioningAckStore.recordAck(activity)
-                AdbPairingNotificationService.refreshNotificationState(activity)
-                onReady()
-            },
-            onCancel = {
-                ProvisioningAckStore.clearAck(activity)
+        if (dangerAckCheckJob?.isActive == true) return
+        val appCtx = activity.applicationContext ?: activity
+        dangerAckCheckJob = activity.lifecycleScope.launch {
+            try {
+                val snapshot = OemProvisioningHelper.inspectPreActivationRisk(appCtx)
+                if (activity.isFinishing || activity.isDestroyed) return@launch
+                if (!snapshot.requiresDangerAck || ProvisioningAckStore.hasValidAck(activity)) {
+                    onReady()
+                    return@launch
+                }
+                showDangerPrivateSpaceDialog(
+                    activity = activity,
+                    copy = snapshot.dangerDialogCopy,
+                    onProceed = {
+                        ProvisioningAckStore.recordAck(activity)
+                        AdbPairingNotificationService.refreshNotificationState(activity)
+                        onReady()
+                    },
+                    onCancel = {
+                        ProvisioningAckStore.clearAck(activity)
+                    }
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed inspecting pre-activation risk before action")
             }
-        )
+        }
     }
 
     fun showDangerPrivateSpaceDialog(
         activity: AppCompatActivity,
         onProceed: () -> Unit,
-        onCancel: (() -> Unit)? = null
+        onCancel: (() -> Unit)? = null,
+        copy: OemProvisioningHelper.DangerDialogCopy? = null
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         dismissDangerDialogOnly()
@@ -69,16 +96,40 @@ internal class ProvisioningDangerDialogHelper(
             .create()
         dangerDialog = dialog
 
-        val copy = OemProvisioningHelper.getDangerDialogStrings(activity)
-        dialogView.findViewById<TextView>(R.id.tvDangerTitle).setText(copy.titleRes)
-        dialogView.findViewById<TextView>(R.id.tvDangerDesc).setText(copy.descRes)
-
+        val tvDangerTitle = dialogView.findViewById<TextView>(R.id.tvDangerTitle)
+        val tvDangerDesc = dialogView.findViewById<TextView>(R.id.tvDangerDesc)
         val chkAcknowledgeDanger = dialogView.findViewById<MaterialCheckBox>(R.id.chkAcknowledgeDanger)
         val btnDialogProceed = dialogView.findViewById<MaterialButton>(R.id.btnDialogProceed)
         val btnDialogRecheck = dialogView.findViewById<MaterialButton>(R.id.btnDialogRecheck)
         val btnDialogCancel = dialogView.findViewById<MaterialButton>(R.id.btnDialogCancel)
 
-        btnDialogRecheck.visibility = if (copy.showRecheckButton) View.VISIBLE else View.GONE
+        val appCtx = activity.applicationContext ?: activity
+        if (copy != null) {
+            tvDangerTitle.setText(copy.titleRes)
+            tvDangerDesc.setText(copy.descRes)
+            btnDialogRecheck.visibility = if (copy.showRecheckButton) View.VISIBLE else View.GONE
+        } else {
+            tvDangerTitle.setText(R.string.dialog_danger_private_space_title)
+            tvDangerDesc.setText(R.string.dialog_danger_private_space_desc)
+            btnDialogRecheck.visibility = View.GONE
+            copyLoadJob?.cancel()
+            copyLoadJob = activity.lifecycleScope.launch {
+                try {
+                    val snapshot = OemProvisioningHelper.inspectPreActivationRisk(appCtx)
+                    if (activity.isFinishing || activity.isDestroyed || dangerDialog !== dialog || !dialog.isShowing) {
+                        return@launch
+                    }
+                    tvDangerTitle.setText(snapshot.dangerDialogCopy.titleRes)
+                    tvDangerDesc.setText(snapshot.dangerDialogCopy.descRes)
+                    btnDialogRecheck.visibility =
+                        if (snapshot.dangerDialogCopy.showRecheckButton) View.VISIBLE else View.GONE
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed loading danger dialog copy asynchronously")
+                }
+            }
+        }
         chkAcknowledgeDanger.setOnCheckedChangeListener { _, isChecked ->
             btnDialogProceed.isEnabled = isChecked
         }
@@ -104,14 +155,32 @@ internal class ProvisioningDangerDialogHelper(
         }
 
         btnDialogRecheck.setOnClickListener {
-            if (!OemProvisioningHelper.hasConflictingProfile(activity)) {
-                Toast.makeText(activity, R.string.dialog_danger_private_space_cleared, Toast.LENGTH_LONG).show()
-                if (!activity.isFinishing && !activity.isDestroyed) {
-                    dialog.dismiss()
+            if (recheckJob?.isActive == true) return@setOnClickListener
+            btnDialogRecheck.isEnabled = false
+            recheckJob = activity.lifecycleScope.launch {
+                try {
+                    val stillExists = withContext(Dispatchers.IO) {
+                        OemProvisioningHelper.isDangerConditionStillPresent(appCtx)
+                    }
+                    if (activity.isFinishing || activity.isDestroyed || dangerDialog !== dialog || !dialog.isShowing) {
+                        return@launch
+                    }
+                    if (!stillExists) {
+                        Toast.makeText(activity, R.string.dialog_danger_private_space_cleared, Toast.LENGTH_LONG).show()
+                        dialog.dismiss()
+                        onConflictingProfileCleared()
+                    } else {
+                        btnDialogRecheck.isEnabled = true
+                        Toast.makeText(activity, R.string.dialog_danger_private_space_still_exists, Toast.LENGTH_LONG).show()
+                    }
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed rechecking danger condition")
+                    if (!activity.isFinishing && !activity.isDestroyed && dangerDialog === dialog && dialog.isShowing) {
+                        btnDialogRecheck.isEnabled = true
+                    }
                 }
-                onConflictingProfileCleared()
-            } else {
-                Toast.makeText(activity, R.string.dialog_danger_private_space_still_exists, Toast.LENGTH_LONG).show()
             }
         }
 
@@ -238,6 +307,12 @@ internal class ProvisioningDangerDialogHelper(
     fun isAnyDialogShowing(): Boolean = dangerDialog?.isShowing == true || enableDevDialog?.isShowing == true
 
     fun dismiss() {
+        dangerAckCheckJob?.cancel()
+        dangerAckCheckJob = null
+        recheckJob?.cancel()
+        recheckJob = null
+        copyLoadJob?.cancel()
+        copyLoadJob = null
         dismissDangerDialogOnly()
         enableDevDialog?.let { existing ->
             if (existing.isShowing) {

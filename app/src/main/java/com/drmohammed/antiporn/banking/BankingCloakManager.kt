@@ -227,7 +227,12 @@ object BankingCloakManager {
                 Settings.Global.ADB_ENABLED,
                 0
             ) == 1
-            devEnabled || adbEnabled
+            val adbWifiEnabled = Settings.Global.getInt(
+                resolver,
+                "adb_wifi_enabled",
+                0
+            ) == 1
+            devEnabled || adbEnabled || adbWifiEnabled
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Could not query Developer Options / ADB state")
             false

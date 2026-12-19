@@ -33,7 +33,7 @@ class DeveloperOptionsDisablerTest {
         DeveloperOptionsDisabler.isEnabledChecker = { devEnabled }
         DeveloperOptionsDisabler.dpmGlobalWriteAction = { _, key, value ->
             writtenKeys += "$key=$value"
-            if (writtenKeys.size >= 2) devEnabled = false
+            if (writtenKeys.size >= 3) devEnabled = false
             true
         }
         val outcome = DeveloperOptionsDisabler.disableOrOpenSettings(dummyContext)
@@ -41,6 +41,7 @@ class DeveloperOptionsDisablerTest {
         assertEquals(
             listOf(
                 "${android.provider.Settings.Global.ADB_ENABLED}=0",
+                "adb_wifi_enabled=0",
                 "${android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED}=0"
             ),
             writtenKeys
@@ -71,13 +72,20 @@ class DeveloperOptionsDisablerTest {
         DeveloperOptionsDisabler.dpmGlobalWriteAction = { _, _, _ -> false }
         DeveloperOptionsDisabler.settingsGlobalWriteAction = { _, key, value ->
             fallbackKeys += "$key=$value"
-            if (fallbackKeys.size >= 2) devEnabled = false
+            if (fallbackKeys.size >= 3) devEnabled = false
             true
         }
 
         val outcome = DeveloperOptionsDisabler.tryDisableSilently(dummyContext)
         assertEquals(DeveloperOptionsDisabler.DisableOutcome.DISABLED_SILENTLY, outcome)
-        assertEquals(2, fallbackKeys.size)
+        assertEquals(
+            listOf(
+                "${android.provider.Settings.Global.ADB_ENABLED}=0",
+                "adb_wifi_enabled=0",
+                "${android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED}=0"
+            ),
+            fallbackKeys
+        )
     }
 
     @Test

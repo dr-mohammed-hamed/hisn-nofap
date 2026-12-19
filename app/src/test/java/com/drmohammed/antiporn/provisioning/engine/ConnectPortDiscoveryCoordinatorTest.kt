@@ -2,6 +2,8 @@ package com.drmohammed.antiporn.provisioning.engine
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConnectPortDiscoveryCoordinatorTest {
@@ -36,5 +38,86 @@ class ConnectPortDiscoveryCoordinatorTest {
         val result = ConnectPortDiscoveryCoordinator.resolve(32123, { 0 }, { refreshes++ }, { 0 }, {})
         assertEquals(32123, result)
         assertEquals(0, refreshes)
+    }
+
+    @Test fun `resolveWithCandidates skips fallback when mDNS succeeds`() = runBlocking {
+        var time = 0L
+        var fallbackCalls = 0
+        val res = ConnectPortDiscoveryCoordinator.resolveWithCandidates(
+            explicitPort = 0,
+            currentPort = { if (time >= 8_500) 41111 else 0 },
+            refresh = {},
+            now = { time },
+            wait = { time += it },
+            fallbackCandidatesProvider = {
+                fallbackCalls++
+                listOf(42222, 43333)
+            }
+        )
+        assertEquals(DiscoveryResolution(primaryPort = 41111, fallbackPorts = emptyList()), res)
+        assertEquals(0, fallbackCalls)
+    }
+
+    @Test fun `resolveWithCandidates invokes fallback only after mDNS fails and orders distinct valid ports`() = runBlocking {
+        var time = 0L
+        var refreshes = 0
+        var fallbackCalls = 0
+        val res = ConnectPortDiscoveryCoordinator.resolveWithCandidates(
+            explicitPort = 0,
+            currentPort = { 0 },
+            refresh = { refreshes++ },
+            now = { time },
+            wait = { time += it },
+            fallbackCandidatesProvider = {
+                assertEquals("Fallback must run only after both mDNS attempts fail", 2, refreshes)
+                fallbackCalls++
+                listOf(0, 70000, 42222, 43333, 42222, 44444)
+            }
+        )
+        assertEquals(1, fallbackCalls)
+        assertEquals(DiscoveryResolution(primaryPort = 42222, fallbackPorts = listOf(43333, 44444)), res)
+    }
+
+    @Test fun `shouldTreatConnectFailureAsPortTimeout returns true only for pure loopback fallback`() {
+        assertTrue(
+            DeviceOwnerPromoter.shouldTreatConnectFailureAsPortTimeout(
+                hasExplicitPort = false,
+                primaryPort = 42222,
+                probedLoopbackPorts = setOf(42222, 43333),
+                additionalMdnsPorts = emptyList()
+            )
+        )
+        assertFalse(
+            DeviceOwnerPromoter.shouldTreatConnectFailureAsPortTimeout(
+                hasExplicitPort = true,
+                primaryPort = 42222,
+                probedLoopbackPorts = setOf(42222),
+                additionalMdnsPorts = emptyList()
+            )
+        )
+        assertFalse(
+            DeviceOwnerPromoter.shouldTreatConnectFailureAsPortTimeout(
+                hasExplicitPort = false,
+                primaryPort = 41111,
+                probedLoopbackPorts = setOf(42222),
+                additionalMdnsPorts = emptyList()
+            )
+        )
+        assertFalse(
+            DeviceOwnerPromoter.shouldTreatConnectFailureAsPortTimeout(
+                hasExplicitPort = false,
+                primaryPort = 42222,
+                probedLoopbackPorts = setOf(42222),
+                additionalMdnsPorts = listOf(45555)
+            )
+        )
+        assertFalse(
+            DeviceOwnerPromoter.shouldTreatConnectFailureAsPortTimeout(
+                hasExplicitPort = false,
+                primaryPort = 42222,
+                probedLoopbackPorts = emptySet(),
+                additionalMdnsPorts = emptyList()
+            )
+        )
     }
 }

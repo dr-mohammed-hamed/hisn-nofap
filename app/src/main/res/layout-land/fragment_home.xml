@@ -536,6 +536,54 @@
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
+                <!-- Secondary Profile / Work Profile Risk Card (Independent of cardHomeNotice) -->
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/cardSecondaryProfileRisk"
+                    style="@style/Widget.Hisn.Card.Surface"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:visibility="gone"
+                    app:strokeColor="?attr/colorCaution"
+                    app:strokeWidth="@dimen/hisn_stroke_emphasis">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="14dp">
+
+                        <TextView
+                            android:id="@+id/tvSecondaryProfileRiskTitle"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:background="@drawable/bg_shield_status_badge_amber"
+                            android:paddingHorizontal="12dp"
+                            android:paddingVertical="4dp"
+                            android:text="@string/home_notice_risky_profile_title"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                            android:textColor="@color/shield_amber_calm" />
+
+                        <TextView
+                            android:id="@+id/tvSecondaryProfileRiskDesc"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:lineSpacingExtra="2dp"
+                            android:text="@string/home_notice_risky_profile_non_clone_desc"
+                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnManageSecondaryProfile"
+                            style="@style/Widget.Hisn.Button.Tonal"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="10dp"
+                            android:text="@string/btn_manage_secondary_profile" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
                 <include
                     android:id="@+id/wifiNotice"
                     layout="@layout/home_wifi_notice" />

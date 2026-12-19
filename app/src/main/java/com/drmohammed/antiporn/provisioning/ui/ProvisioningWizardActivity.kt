@@ -42,6 +42,7 @@ import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -66,6 +67,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     private var isWifiValid = false
     private var hasAutoLaunchedAdjacent = false
     private var autoDiscoveryEscalationJob: Job? = null
+    private var dangerAckCheckJob: Job? = null
     private var lastNotifDiagnostic: NotificationDiagnosticSnapshot? = null
 
     private val wifiWatcher by lazy {
@@ -173,12 +175,18 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             }
         }
         if (savedInstanceState == null) {
-            BlackBoxRecorder.recordPairing(
-                context = this,
-                action = "WIZARD_OPENED",
-                isSuccess = true,
-                details = "sdk=${Build.VERSION.SDK_INT}, samsung=${OemProvisioningHelper.isSamsung()}, conflictProfile=${OemProvisioningHelper.hasConflictingProfile(this)}, devOpts=${isDevOptionsEnabled()}, notif=${ProvisioningNotificationHealthChecker.inspect(this).readinessTag()}"
-            )
+            val appCtx = applicationContext ?: this
+            val devOpts = isDevOptionsEnabled()
+            val notifTag = ProvisioningNotificationHealthChecker.inspect(this).readinessTag()
+            lifecycleScope.launch(Dispatchers.IO) {
+                val hasConflict = OemProvisioningHelper.hasConflictingProfile(appCtx)
+                BlackBoxRecorder.recordPairing(
+                    context = appCtx,
+                    action = "WIZARD_OPENED",
+                    isSuccess = true,
+                    details = "sdk=${Build.VERSION.SDK_INT}, samsung=${OemProvisioningHelper.isSamsung()}, conflictProfile=$hasConflict, devOpts=$devOpts, notif=$notifTag"
+                )
+            }
             if (intent?.getBooleanExtra(EXTRA_REQUIRE_DANGER_ACK, false) == true) {
                 intent?.removeExtra(EXTRA_REQUIRE_DANGER_ACK)
                 ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_NONE) {}
@@ -538,19 +546,39 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         pairingCode: String? = null,
         onReady: () -> Unit
     ) {
-        if (!OemProvisioningHelper.requiresPreActivationDangerAck(this) || ProvisioningAckStore.hasValidAck(this)) {
+        if (ProvisioningAckStore.hasValidAck(this)) {
             onReady()
             return
         }
-        if (isFinishing || isDestroyed) return
-        BlackBoxRecorder.recordPairing(
-            context = this,
-            action = "DANGER_DIALOG_SHOWN",
-            isSuccess = true,
-            details = "action=$actionType, conflictProfile=${OemProvisioningHelper.hasConflictingProfile(this)}"
-        )
-        supportFragmentManager.showSafely(DangerPrivateSpaceDialogFragment.TAG) {
-            DangerPrivateSpaceDialogFragment.newInstance(actionType, pairingCode)
+        if (dangerAckCheckJob?.isActive == true) return
+        val appCtx = applicationContext ?: this
+        dangerAckCheckJob = lifecycleScope.launch {
+            try {
+                val snapshot = OemProvisioningHelper.inspectPreActivationRisk(appCtx)
+                if (isFinishing || isDestroyed) return@launch
+                if (!snapshot.requiresDangerAck || ProvisioningAckStore.hasValidAck(this@ProvisioningWizardActivity)) {
+                    onReady()
+                    return@launch
+                }
+                if (supportFragmentManager.isStateSaved) return@launch
+                BlackBoxRecorder.recordPairing(
+                    context = this@ProvisioningWizardActivity,
+                    action = "DANGER_DIALOG_SHOWN",
+                    isSuccess = true,
+                    details = "action=$actionType, conflictProfile=${snapshot.hasConflictingProfile}"
+                )
+                supportFragmentManager.showSafely(DangerPrivateSpaceDialogFragment.TAG) {
+                    DangerPrivateSpaceDialogFragment.newInstance(
+                        actionType = actionType,
+                        pairingCode = pairingCode,
+                        dangerDialogCopy = snapshot.dangerDialogCopy
+                    )
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed inspecting pre-activation risk for action=%s", actionType)
+            }
         }
     }
 
@@ -788,6 +816,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        dangerAckCheckJob?.cancel()
+        dangerAckCheckJob = null
         outcomeDialogs.dismissAll()
         recoveryCoordinator.dismiss()
         dangerDialogHelper.dismiss()

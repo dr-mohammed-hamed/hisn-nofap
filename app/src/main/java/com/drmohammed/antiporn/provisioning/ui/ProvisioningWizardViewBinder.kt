@@ -13,6 +13,7 @@ import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
@@ -396,7 +397,7 @@ internal class ProvisioningWizardViewBinder {
     }
 
     fun setupOemGuidance(context: Context) {
-        guidanceHelper.setupOemGuidance(context)
+        guidanceHelper.setupOemGuidance(context, (context as? AppCompatActivity)?.lifecycleScope)
     }
 
     fun refreshOemPreFlightStatus(activity: AppCompatActivity) {

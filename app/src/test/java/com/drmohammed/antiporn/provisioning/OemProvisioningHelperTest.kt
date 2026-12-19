@@ -29,6 +29,7 @@ class OemProvisioningHelperTest {
         override fun getSystemService(name: String): Any? {
             return if (name == Context.USER_SERVICE) userManager else null
         }
+        override fun getPackageManager(): android.content.pm.PackageManager? = null
     }
 
     @Test
@@ -186,19 +187,60 @@ class OemProvisioningHelperTest {
     }
 
     @Test
-    fun testBuildAllOemWarnings_xiaomiWithoutConflictingProfileShowsPreventiveWarning() {
+    fun testBuildAllOemWarnings_xiaomiWithoutConflictingProfileShowsCalmNoticeOnly() {
         val warnings = OemProvisioningHelper.buildAllOemWarnings(
             hasConflictingProfile = false,
             isSamsung = false,
             isXiaomi = true,
             isRealmeOrOppo = false
         )
-        assertEquals(2, warnings.size)
-        assertEquals(R.string.oem_xiaomi_preventive_title, warnings[0].titleRes)
-        assertEquals(R.string.oem_xiaomi_preventive_desc, warnings[0].descRes)
-        assertTrue("Xiaomi preventive Dual Apps warning must be critical", warnings[0].isCritical)
-        assertEquals(R.string.oem_xiaomi_title, warnings[1].titleRes)
-        assertFalse("Xiaomi USB debugging notice should not be critical", warnings[1].isCritical)
+        assertEquals(1, warnings.size)
+        assertEquals(R.string.oem_xiaomi_title, warnings[0].titleRes)
+        assertEquals(R.string.oem_xiaomi_desc, warnings[0].descRes)
+        assertFalse("Xiaomi USB debugging notice should not be critical", warnings[0].isCritical)
+    }
+
+    @Test
+    fun testBuildAllOemWarnings_benignCloneOnly_calmForNonSamsungAndStrictForSamsung() {
+        val nonSamsungWarnings = OemProvisioningHelper.buildAllOemWarnings(
+            hasConflictingProfile = true,
+            isSamsung = false,
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            isOnlyCloneProfile = true,
+            isBenignCloneOnly = true
+        )
+        assertEquals(1, nonSamsungWarnings.size)
+        assertEquals(R.string.oem_benign_clone_info_title, nonSamsungWarnings[0].titleRes)
+        assertEquals(R.string.oem_benign_clone_info_desc, nonSamsungWarnings[0].descRes)
+        assertFalse("Benign clones on non-Samsung must be non-critical", nonSamsungWarnings[0].isCritical)
+
+        val xiaomiWarnings = OemProvisioningHelper.buildAllOemWarnings(
+            hasConflictingProfile = true,
+            isSamsung = false,
+            isXiaomi = true,
+            isRealmeOrOppo = false,
+            isOnlyCloneProfile = true,
+            isBenignCloneOnly = true
+        )
+        assertEquals(2, xiaomiWarnings.size)
+        assertEquals(R.string.oem_benign_clone_info_title, xiaomiWarnings[0].titleRes)
+        assertFalse("Benign clones on Xiaomi must be non-critical", xiaomiWarnings[0].isCritical)
+        assertEquals(R.string.oem_xiaomi_title, xiaomiWarnings[1].titleRes)
+        assertFalse(xiaomiWarnings[1].isCritical)
+
+        val samsungWarnings = OemProvisioningHelper.buildAllOemWarnings(
+            hasConflictingProfile = true,
+            isSamsung = true,
+            isXiaomi = false,
+            isRealmeOrOppo = false,
+            isOnlyCloneProfile = true,
+            isBenignCloneOnly = true
+        )
+        assertEquals(1, samsungWarnings.size)
+        assertEquals(R.string.oem_samsung_multiuser_title, samsungWarnings[0].titleRes)
+        assertEquals(R.string.oem_samsung_multiuser_desc, samsungWarnings[0].descRes)
+        assertTrue("Samsung must stay strict even for benign clones", samsungWarnings[0].isCritical)
     }
 
     @Test
@@ -231,13 +273,12 @@ class OemProvisioningHelperTest {
 
     @Test
     fun testRequiresPreActivationDangerAck_withoutConflictingProfile() {
-        val user1 = createUserHandle()
-        val context = TestContext(TestUserManager(listOf(user1)))
+        val context = TestContext(TestUserManager(emptyList()))
         val required = OemProvisioningHelper.requiresPreActivationDangerAck(context)
-        if (OemProvisioningHelper.isSamsung() || OemProvisioningHelper.isXiaomi()) {
-            assertTrue("Samsung and Xiaomi devices must always require danger acknowledgment even without active profiles", required)
+        if (OemProvisioningHelper.isSamsung()) {
+            assertTrue("Samsung devices must always require danger acknowledgment even without active profiles", required)
         } else {
-            assertFalse("Other devices without conflicting profiles should not require danger ack", required)
+            assertFalse("Non-Samsung devices without high-risk conflicting profiles should not require danger ack", required)
         }
     }
 
@@ -266,15 +307,72 @@ class OemProvisioningHelperTest {
 
     @Test
     fun testGetDangerDialogStrings_withoutConflictingProfile() {
-        val user1 = createUserHandle()
-        val context = TestContext(TestUserManager(listOf(user1)))
+        val context = TestContext(TestUserManager(emptyList()))
         val copy = OemProvisioningHelper.getDangerDialogStrings(context)
-        assertEquals(R.string.dialog_danger_private_space_title, copy.titleRes)
-        when {
-            OemProvisioningHelper.isSamsung() -> assertEquals(R.string.dialog_danger_samsung_preventive_desc, copy.descRes)
-            OemProvisioningHelper.isXiaomi() -> assertEquals(R.string.dialog_danger_xiaomi_preventive_desc, copy.descRes)
-            else -> assertEquals(R.string.dialog_danger_private_space_desc, copy.descRes)
+        if (OemProvisioningHelper.isSamsung()) {
+            assertEquals(R.string.dialog_danger_private_space_title, copy.titleRes)
+            assertEquals(R.string.dialog_danger_samsung_preventive_desc, copy.descRes)
+        } else {
+            assertEquals(R.string.dialog_danger_private_space_title, copy.titleRes)
+            assertEquals(R.string.dialog_danger_private_space_desc, copy.descRes)
         }
         assertFalse("Recheck button is disabled for preventive warnings without active conflict", copy.showRecheckButton)
+    }
+
+    @Test
+    fun testBuildDangerDialogStrings_allOemAndConflictCombinations() {
+        val samsungConflict = OemProvisioningHelper.buildDangerDialogStrings(
+            isSamsung = true,
+            isXiaomi = false,
+            hasConflict = true
+        )
+        assertEquals(R.string.oem_samsung_multiuser_title, samsungConflict.titleRes)
+        assertEquals(R.string.oem_samsung_multiuser_desc, samsungConflict.descRes)
+        assertTrue(samsungConflict.showRecheckButton)
+
+        val samsungPreventive = OemProvisioningHelper.buildDangerDialogStrings(
+            isSamsung = true,
+            isXiaomi = false,
+            hasConflict = false
+        )
+        assertEquals(R.string.dialog_danger_private_space_title, samsungPreventive.titleRes)
+        assertEquals(R.string.dialog_danger_samsung_preventive_desc, samsungPreventive.descRes)
+        assertFalse(samsungPreventive.showRecheckButton)
+
+        val xiaomiConflict = OemProvisioningHelper.buildDangerDialogStrings(
+            isSamsung = false,
+            isXiaomi = true,
+            hasConflict = true
+        )
+        assertEquals(R.string.oem_xiaomi_multiuser_title, xiaomiConflict.titleRes)
+        assertEquals(R.string.oem_xiaomi_multiuser_desc, xiaomiConflict.descRes)
+        assertTrue(xiaomiConflict.showRecheckButton)
+
+        val xiaomiNoConflict = OemProvisioningHelper.buildDangerDialogStrings(
+            isSamsung = false,
+            isXiaomi = true,
+            hasConflict = false
+        )
+        assertEquals(R.string.dialog_danger_private_space_title, xiaomiNoConflict.titleRes)
+        assertEquals(R.string.dialog_danger_private_space_desc, xiaomiNoConflict.descRes)
+        assertFalse(xiaomiNoConflict.showRecheckButton)
+
+        val genericConflict = OemProvisioningHelper.buildDangerDialogStrings(
+            isSamsung = false,
+            isXiaomi = false,
+            hasConflict = true
+        )
+        assertEquals(R.string.dialog_danger_private_space_title, genericConflict.titleRes)
+        assertEquals(R.string.dialog_danger_private_space_desc, genericConflict.descRes)
+        assertTrue(genericConflict.showRecheckButton)
+
+        val genericNoConflict = OemProvisioningHelper.buildDangerDialogStrings(
+            isSamsung = false,
+            isXiaomi = false,
+            hasConflict = false
+        )
+        assertEquals(R.string.dialog_danger_private_space_title, genericNoConflict.titleRes)
+        assertEquals(R.string.dialog_danger_private_space_desc, genericNoConflict.descRes)
+        assertFalse(genericNoConflict.showRecheckButton)
     }
 }

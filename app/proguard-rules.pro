@@ -65,6 +65,11 @@
 -keep class io.github.rhythmcache.adb.** { *; }
 -keep class io.github.rhythmache.spake2.** { *; }
 
+# Preserve app_process setup-state refresh entrypoint
+-keep class com.drmohammed.antiporn.provisioning.engine.SetupStateRefreshMain {
+    public static void main(java.lang.String[]);
+}
+
 # ====================================================================
 # Black Box & Crash Stack Trace Readability (SourceFile + Line Numbers)
 # ====================================================================

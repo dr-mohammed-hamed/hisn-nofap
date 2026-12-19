@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
+import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
 import com.drmohammed.antiporn.provisioning.engine.PromotionResult
 import com.drmohammed.antiporn.provisioning.engine.PromotionFailureReason
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
@@ -29,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicLong
 
 internal data class OutcomeDispatchContext(
     val context: Context,
@@ -48,6 +50,11 @@ internal object AdbPairingOutcomeDispatcher {
 
     private const val TAG = "AntiPorn_OutcomeDisp"
     private val telemetryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val promptGeneration = AtomicLong(0L)
+
+    private fun invalidatePendingPrompt() {
+        promptGeneration.incrementAndGet()
+    }
 
     fun dispatchPortSnapshot(
         context: Context,
@@ -90,17 +97,16 @@ internal object AdbPairingOutcomeDispatcher {
     ) {
         if (!snapshot.cleared) return
         val nm = notificationManager(context) ?: return
+        invalidatePendingPrompt()
         nm.cancel(AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID)
         if (snapshot.shouldRefreshPrompt) {
-            nm.notify(
-                AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
-                AdbPairingNotificationFactory.buildPairingPromptNotification(
-                    context,
-                    snapshot.pairingPort,
-                    snapshot.connectPort,
-                    flowMode = flowMode,
-                    allowDirectEnable = allowDirectEnable
-                )
+            notifyPairingPrompt(
+                context = context,
+                pairingPort = snapshot.pairingPort,
+                connectPort = snapshot.connectPort,
+                alertOnce = false,
+                flowMode = flowMode,
+                allowDirectEnable = allowDirectEnable
             )
         }
     }
@@ -122,22 +128,60 @@ internal object AdbPairingOutcomeDispatcher {
         connectPort: Int,
         alertOnce: Boolean = false,
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
-        allowDirectEnable: Boolean = false
+        allowDirectEnable: Boolean = false,
+        precomputedCanSubmit: Boolean? = null
     ) {
-        notificationManager(context)?.notify(
-            AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
-            AdbPairingNotificationFactory.buildPairingPromptNotification(
-                context,
-                pairingPort,
-                connectPort,
-                alertOnce,
-                flowMode,
-                allowDirectEnable
+        val appCtx = context.applicationContext ?: context
+        val token = promptGeneration.incrementAndGet()
+        val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+        val resolvedCanSubmit = precomputedCanSubmit ?: when {
+            isSilentUpgrade -> true
+            ProvisioningAckStore.hasValidAck(appCtx) -> true
+            else -> null
+        }
+        if (resolvedCanSubmit != null) {
+            notificationManager(appCtx)?.notify(
+                AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
+                AdbPairingNotificationFactory.buildPairingPromptNotification(
+                    context = appCtx,
+                    capturedPairingPort = pairingPort,
+                    capturedConnectPort = connectPort,
+                    alertOnce = alertOnce,
+                    flowMode = flowMode,
+                    allowDirectEnable = allowDirectEnable,
+                    canSubmitFromNotif = resolvedCanSubmit
+                )
             )
-        )
+            return
+        }
+        telemetryScope.launch {
+            val canSubmit = try {
+                !OemProvisioningHelper.requiresPreActivationDangerAck(appCtx) ||
+                    ProvisioningAckStore.hasValidAck(appCtx)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed checking pre-activation danger ack for pairing prompt; failing closed")
+                false
+            }
+            if (promptGeneration.get() != token) return@launch
+            notificationManager(appCtx)?.notify(
+                AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
+                AdbPairingNotificationFactory.buildPairingPromptNotification(
+                    context = appCtx,
+                    capturedPairingPort = pairingPort,
+                    capturedConnectPort = connectPort,
+                    alertOnce = alertOnce,
+                    flowMode = flowMode,
+                    allowDirectEnable = allowDirectEnable,
+                    canSubmitFromNotif = canSubmit
+                )
+            )
+        }
     }
 
     fun cancelPairingPromptNotification(context: Context) {
+        invalidatePendingPrompt()
         notificationManager(context)?.cancel(AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID)
     }
 
@@ -159,10 +203,11 @@ internal object AdbPairingOutcomeDispatcher {
         Timber.tag(TAG).w("Submission blocked: Danger acknowledgment required but missing or expired")
         BlackBoxRecorder.recordPairing(context, "SUBMISSION_BLOCKED_NO_ACK", isSuccess = false, details = "portAvailable=${port > 0}")
         sendResultBroadcast(context, success = false, errorMessage = context.getString(R.string.provisioning_error_ack_required))
-        notifyPairingPrompt(context, ports.first, ports.second, alertOnce = true)
+        notifyPairingPrompt(context, ports.first, ports.second, alertOnce = true, precomputedCanSubmit = false)
     }
 
     suspend fun dispatchResult(dispatchCtx: OutcomeDispatchContext, result: PromotionResult) {
+        invalidatePendingPrompt()
         when (result) {
             is PromotionResult.Success -> dispatchSuccess(dispatchCtx)
             is PromotionResult.SecondaryUsersBlocking -> dispatchSecondaryUsersBlocking(dispatchCtx, result.users)

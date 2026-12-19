@@ -8,7 +8,11 @@ import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
+import com.drmohammed.antiporn.core.engine.SecondaryProfileRiskClassifier
+import com.drmohammed.antiporn.core.engine.SecondaryProfileRiskResult
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.Locale
 
@@ -77,8 +81,14 @@ object OemProvisioningHelper {
         }
     }
 
+    fun hasHighRiskConflictingProfile(context: Context): Boolean =
+        SecondaryProfileRiskClassifier.classify(context) is SecondaryProfileRiskResult.HighRisk
+
     fun requiresPreActivationDangerAck(context: Context): Boolean =
-        isSamsung() || isXiaomi() || hasConflictingProfile(context)
+        isSamsung() || hasHighRiskConflictingProfile(context)
+
+    fun isDangerConditionStillPresent(context: Context): Boolean =
+        if (isSamsung()) hasConflictingProfile(context) else hasHighRiskConflictingProfile(context)
 
     fun checkSamsungMultiUser(context: Context): Boolean =
         isSamsung() && hasConflictingProfile(context)
@@ -99,30 +109,65 @@ object OemProvisioningHelper {
         val showRecheckButton: Boolean
     )
 
-    fun getDangerDialogStrings(context: Context): DangerDialogCopy = when {
-        isSamsung() && hasConflictingProfile(context) -> DangerDialogCopy(
+    data class PreActivationRiskSnapshot(
+        val requiresDangerAck: Boolean,
+        val hasConflictingProfile: Boolean,
+        val dangerDialogCopy: DangerDialogCopy
+    )
+
+    suspend fun inspectPreActivationRisk(context: Context): PreActivationRiskSnapshot =
+        withContext(Dispatchers.IO) {
+            val appCtx = context.applicationContext ?: context
+            val samsung = isSamsung()
+            val xiaomi = isXiaomi()
+            val riskResult = SecondaryProfileRiskClassifier.classify(appCtx)
+            val isHighRisk = riskResult is SecondaryProfileRiskResult.HighRisk
+            val hasConflict = hasConflictingProfile(appCtx) || isHighRisk
+            PreActivationRiskSnapshot(
+                requiresDangerAck = samsung || isHighRisk,
+                hasConflictingProfile = hasConflict,
+                dangerDialogCopy = buildDangerDialogStrings(
+                    isSamsung = samsung,
+                    isXiaomi = xiaomi,
+                    hasConflict = hasConflict
+                )
+            )
+        }
+
+    fun getDangerDialogStrings(context: Context): DangerDialogCopy {
+        val riskResult = SecondaryProfileRiskClassifier.classify(context)
+        val hasConflict = hasConflictingProfile(context) || riskResult is SecondaryProfileRiskResult.HighRisk
+        return buildDangerDialogStrings(
+            isSamsung = isSamsung(),
+            isXiaomi = isXiaomi(),
+            hasConflict = hasConflict
+        )
+    }
+
+    @VisibleForTesting
+    internal fun buildDangerDialogStrings(
+        isSamsung: Boolean,
+        isXiaomi: Boolean,
+        hasConflict: Boolean
+    ): DangerDialogCopy = when {
+        isSamsung && hasConflict -> DangerDialogCopy(
             R.string.oem_samsung_multiuser_title,
             R.string.oem_samsung_multiuser_desc,
             showRecheckButton = true
         )
-        isXiaomi() && hasConflictingProfile(context) -> DangerDialogCopy(
+        isXiaomi && hasConflict -> DangerDialogCopy(
             R.string.oem_xiaomi_multiuser_title,
             R.string.oem_xiaomi_multiuser_desc,
             showRecheckButton = true
         )
-        hasConflictingProfile(context) -> DangerDialogCopy(
+        hasConflict -> DangerDialogCopy(
             R.string.dialog_danger_private_space_title,
             R.string.dialog_danger_private_space_desc,
             showRecheckButton = true
         )
-        isSamsung() -> DangerDialogCopy(
+        isSamsung -> DangerDialogCopy(
             R.string.dialog_danger_private_space_title,
             R.string.dialog_danger_samsung_preventive_desc,
-            showRecheckButton = false
-        )
-        isXiaomi() -> DangerDialogCopy(
-            R.string.dialog_danger_private_space_title,
-            R.string.dialog_danger_xiaomi_preventive_desc,
             showRecheckButton = false
         )
         else -> DangerDialogCopy(
@@ -132,28 +177,40 @@ object OemProvisioningHelper {
         )
     }
 
+    suspend fun getAllOemWarningsAsync(context: Context): List<OemWarning> =
+        withContext(Dispatchers.IO) {
+            getAllOemWarnings(context.applicationContext ?: context)
+        }
+
     /**
      * Returns all applicable OEM pre-flight warnings without letting conflicting-profile
      * warnings shadow OPPO/Realme or Xiaomi permission-monitoring requirements.
      */
     fun getAllOemWarnings(context: Context): List<OemWarning> {
         val hasConflict = hasConflictingProfile(context)
-        val isOnlyClone = if (hasConflict) {
+        val (isOnlyClone, isBenignCloneOnly) = if (hasConflict) {
             try {
                 val profiles = SecondaryProfileDetector.getSecondaryProfiles(context)
-                profiles.isNotEmpty() && profiles.all { it.profileType == SecondaryProfileDetector.ProfileType.CLONE_APP }
-            } catch (_: Exception) {
-                false
+                val onlyClone = profiles.isNotEmpty() && profiles.all { it.profileType == SecondaryProfileDetector.ProfileType.CLONE_APP }
+                val benignClone = SecondaryProfileRiskClassifier.classify(
+                    context,
+                    preloadedProfiles = profiles
+                ) is SecondaryProfileRiskResult.BenignClonesOnly
+                onlyClone to benignClone
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed classifying secondary profiles for OEM warnings")
+                false to false
             }
         } else {
-            false
+            false to false
         }
         return buildAllOemWarnings(
             hasConflictingProfile = hasConflict,
             isSamsung = isSamsung(),
             isXiaomi = isXiaomi(),
             isRealmeOrOppo = isRealmeOrOppo(),
-            isOnlyCloneProfile = isOnlyClone
+            isOnlyCloneProfile = isOnlyClone,
+            isBenignCloneOnly = isBenignCloneOnly
         )
     }
 
@@ -163,7 +220,8 @@ object OemProvisioningHelper {
         isSamsung: Boolean,
         isXiaomi: Boolean,
         isRealmeOrOppo: Boolean,
-        isOnlyCloneProfile: Boolean = false
+        isOnlyCloneProfile: Boolean = false,
+        isBenignCloneOnly: Boolean = false
     ): List<OemWarning> {
         val warnings = mutableListOf<OemWarning>()
         if (hasConflictingProfile) {
@@ -173,6 +231,11 @@ object OemProvisioningHelper {
                         R.string.oem_samsung_multiuser_title,
                         R.string.oem_samsung_multiuser_desc,
                         isCritical = true
+                    )
+                    isBenignCloneOnly -> OemWarning(
+                        R.string.oem_benign_clone_info_title,
+                        R.string.oem_benign_clone_info_desc,
+                        isCritical = false
                     )
                     isXiaomi -> OemWarning(
                         R.string.oem_xiaomi_multiuser_title,
@@ -196,14 +259,6 @@ object OemProvisioningHelper {
                 OemWarning(
                     R.string.oem_samsung_preventive_title,
                     R.string.oem_samsung_preventive_desc,
-                    isCritical = true
-                )
-            )
-        } else if (isXiaomi) {
-            warnings.add(
-                OemWarning(
-                    R.string.oem_xiaomi_preventive_title,
-                    R.string.oem_xiaomi_preventive_desc,
                     isCritical = true
                 )
             )

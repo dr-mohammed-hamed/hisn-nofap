@@ -449,6 +449,16 @@
             android:exported="false" />
 
         <receiver
+            android:name=".provisioning.receiver.SetupStateBootRecoveryReceiver"
+            android:directBootAware="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.USER_UNLOCKED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".ota.receiver.OtaInstallReceiver"
             android:exported="false" />
 

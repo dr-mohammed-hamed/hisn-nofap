@@ -207,11 +207,13 @@ class AdbSecondaryUserInspectorTest {
     @Test
     fun removeApprovedUsersWithShell_protectsActiveUserAndHandlesSuccess() = runBlocking {
         val context = FakeAppContext()
+        val executedCommands = mutableListOf<String>()
         var listUsersCalls = 0
         val outcome = AdbSecondaryUserInspector.removeApprovedUsersWithShell(
             context = context,
             approvedUserIds = setOf(10, 95, 150)
         ) { cmd ->
+            executedCommands += cmd
             when (cmd) {
                 "am get-current-user" -> shellOk("10")
                 "pm list users" -> {
@@ -222,9 +224,12 @@ class AdbSecondaryUserInspectorTest {
                         shellOk("Users:\n\tUserInfo{0:Owner:4c13}\n\tUserInfo{10:Active:10} running")
                     }
                 }
+                "am stop-user -f 95" -> shellFail("", "Warning: user 95 already stopped", 1)
+                "am stop-user -f 150" -> shellOk("")
                 "pm remove-user 95" -> shellOk("Success: removed user")
                 "pm remove-user 150" -> shellOk("Success: removed user")
-                "pm remove-user 10" -> error("Must never invoke pm remove-user on active currentUserId=10")
+                "am stop-user -f 10",
+                "pm remove-user 10" -> error("Must never stop or remove active currentUserId=10")
                 else -> shellOk("")
             }
         }
@@ -232,6 +237,14 @@ class AdbSecondaryUserInspectorTest {
         assertEquals(listOf(95, 150), outcome.removedIds)
         assertTrue(outcome.failedIds.isEmpty())
         assertTrue(outcome.remainingUsers.isEmpty())
+        assertTrue(
+            "am stop-user -f 95 must execute before pm remove-user 95 even if stop exits non-zero",
+            executedCommands.indexOf("am stop-user -f 95") in 0 until executedCommands.indexOf("pm remove-user 95")
+        )
+        assertTrue(
+            "am stop-user -f 150 must execute before pm remove-user 150",
+            executedCommands.indexOf("am stop-user -f 150") in 0 until executedCommands.indexOf("pm remove-user 150")
+        )
     }
 
     @Test

@@ -54,6 +54,7 @@ object DeveloperOptionsDisabler {
 
         val keys = listOf(
             Settings.Global.ADB_ENABLED,
+            "adb_wifi_enabled",
             Settings.Global.DEVELOPMENT_SETTINGS_ENABLED
         )
 

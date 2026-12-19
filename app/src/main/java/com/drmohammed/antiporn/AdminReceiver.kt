@@ -70,7 +70,7 @@ class AdminReceiver : DeviceAdminReceiver() {
             Intent.ACTION_MY_PACKAGE_REPLACED,
             ACTION_ENFORCE_POLICIES -> {
                 Timber.tag(TAG).i("Broadcast received (${intent.action}). Enforcing DNS policies...")
-                enforcePoliciesAsync(context)
+                enforcePoliciesAsync(context, isBootCompleted = intent.action == Intent.ACTION_BOOT_COMPLETED)
             }
             Intent.ACTION_LOCALE_CHANGED -> {
                 Timber.tag(TAG).i("Locale changed. Refreshing Device Owner branding and support messages...")
@@ -94,7 +94,7 @@ class AdminReceiver : DeviceAdminReceiver() {
         return context.getString(R.string.admin_disable_warning)
     }
 
-    private fun enforcePoliciesAsync(context: Context) {
+    private fun enforcePoliciesAsync(context: Context, isBootCompleted: Boolean = false) {
         val appContext = context.applicationContext ?: context
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
@@ -102,6 +102,13 @@ class AdminReceiver : DeviceAdminReceiver() {
                 if (com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter.isPromotionActive) {
                     Timber.tag(TAG).i("Promotion active; deferring AdminReceiver enforcement to AdbPostPromotionVerifier.")
                     return@launch
+                }
+                if (isBootCompleted) {
+                    try {
+                        com.drmohammed.antiporn.provisioning.engine.SetupStateRecoveryGuard.repairIfStuck(appContext)
+                    } catch (e: Exception) {
+                        Timber.tag(TAG).w(e, "Setup state recovery failed on BOOT_COMPLETED")
+                    }
                 }
                 try {
                     com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appContext).startFirestoreSync()

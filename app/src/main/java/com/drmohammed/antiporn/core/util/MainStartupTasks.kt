@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator
 import com.drmohammed.antiporn.analytics.engine.DeviceUnlockTracker
@@ -27,6 +26,7 @@ import com.drmohammed.antiporn.ota.installer.OtaInstallCompletionTracker
 import com.drmohammed.antiporn.ota.repository.OtaRepository
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
+import com.drmohammed.antiporn.provisioning.engine.SetupStateRecoveryGuard
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationFactory
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.telemetry.TelemetryExportHandler
@@ -138,17 +138,11 @@ object MainStartupTasks {
 
     private fun repairStuckSetupState(application: Application) {
         try {
-            val resolver = application.contentResolver
-            val setupComplete = Settings.Secure.getInt(resolver, "user_setup_complete", 1)
-            val provisioned = Settings.Global.getInt(resolver, Settings.Global.DEVICE_PROVISIONED, 1)
-            if (setupComplete == 0 && provisioned == 1) {
-                Timber.w("AntiPorn Boot Watchdog: Detected stuck user_setup_complete=0 on provisioned device.")
-                try {
-                    Settings.Secure.putInt(resolver, "user_setup_complete", 1)
-                } catch (t: Throwable) {
-                    Timber.w(t, "Setup state watchdog: Failed to restore user_setup_complete")
-                }
+            if (DeviceOwnerPromoter.isPromotionActive) {
+                Timber.i("Promotion active; deferring setup state watchdog check")
+                return
             }
+            SetupStateRecoveryGuard.repairIfStuck(application)
         } catch (e: Exception) {
             Timber.w(e, "Setup state watchdog check failed")
         }

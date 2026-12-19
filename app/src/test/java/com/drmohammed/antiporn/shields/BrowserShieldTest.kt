@@ -79,6 +79,7 @@ class BrowserShieldTest {
         val entries = BrowserShield.buildBrowserRestrictionsEntries(policy)
 
         assertEquals(true, entries["ForceGoogleSafeSearch"])
+        assertEquals(false, entries["SSLErrorOverrideAllowed"])
         assertEquals(true, entries["DefaultSearchProviderEnabled"])
         assertEquals("Google", entries["DefaultSearchProviderName"])
         assertEquals(
@@ -97,6 +98,7 @@ class BrowserShieldTest {
         val entries = BrowserShield.buildBrowserRestrictionsEntries(policy)
 
         assertEquals(true, entries["ForceGoogleSafeSearch"])
+        assertEquals(false, entries["SSLErrorOverrideAllowed"])
         assertFalse(entries.containsKey("DefaultSearchProviderEnabled"))
         assertFalse(entries.containsKey("DefaultSearchProviderName"))
         assertFalse(entries.containsKey("DefaultSearchProviderSearchURL"))

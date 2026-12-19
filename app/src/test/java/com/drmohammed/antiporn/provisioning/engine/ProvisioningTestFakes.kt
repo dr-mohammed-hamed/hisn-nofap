@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.R
 internal class FakeProvisioningContext : ContextWrapper(null) {
     private val prefsByName = mutableMapOf<String, FakeSharedPreferences>()
     var fakeAppUid: Int = 10247
+    var fakeSourceDir: String? = "/data/app/~~abc==/com.drmohammed.antiporn-xyz==/base.apk"
 
     private val fakeResources: Resources by lazy {
         @Suppress("DEPRECATION")
@@ -22,7 +23,10 @@ internal class FakeProvisioningContext : ContextWrapper(null) {
     override fun getApplicationContext(): Context = this
     override fun getPackageName(): String = "com.drmohammed.antiporn"
     override fun getApplicationInfo(): android.content.pm.ApplicationInfo =
-        android.content.pm.ApplicationInfo().apply { uid = fakeAppUid }
+        android.content.pm.ApplicationInfo().apply {
+            uid = fakeAppUid
+            sourceDir = fakeSourceDir
+        }
     override fun getPackageManager(): PackageManager? = null
     override fun getSystemService(name: String): Any? = null
     override fun getResources(): Resources = fakeResources
@@ -34,6 +38,7 @@ internal class FakeProvisioningContext : ContextWrapper(null) {
             R.string.provisioning_error_xiaomi_security_settings -> "xiaomi_security_settings"
             R.string.provisioning_error_realme_permission_monitoring -> "realme_permission_monitoring"
             R.string.provisioning_error_already_device_owner -> "already_device_owner"
+            R.string.provisioning_error_existing_other_owner -> "other_owner:%1\$s:%2\$s"
             R.string.provisioning_error_realme_precondition -> "realme_precondition"
             R.string.provisioning_error_samsung_secure_folder -> "samsung_secure_folder"
             R.string.provisioning_error_post_verify_failed -> "post_verify_failed"

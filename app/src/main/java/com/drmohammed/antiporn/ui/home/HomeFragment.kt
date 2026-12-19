@@ -113,7 +113,7 @@ class HomeFragment : Fragment() {
             if (!isAdded || _binding == null) return@launch
             if (isExempt) {
                 val currentState = homeViewModel.uiState.value
-                protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
+                protectionRenderer?.render(currentState.protectionState, currentState.isApplying, force = true)
             } else {
                 val (isSupervised, shouldShowGuidance) = withContext(Dispatchers.IO) {
                     val supervised = BatteryManualGuidanceHelper.readIsSupervisedSafely(appCtx)
@@ -197,6 +197,9 @@ class HomeFragment : Fragment() {
             },
             onFixBatteryClick = {
                 handleFixBatteryClick()
+            },
+            onManageSecondaryProfilesClick = {
+                openSecondaryProfileResolutionDialog()
             }
         )
         networkHealthRenderer = HomeNetworkHealthRenderer(
@@ -205,7 +208,7 @@ class HomeFragment : Fragment() {
             isBindingAlive = { _binding != null },
             onAfterRender = {
                 val current = homeViewModel.uiState.value
-                protectionRenderer?.render(current.protectionState, current.isApplying)
+                protectionRenderer?.render(current.protectionState, current.isApplying, force = true)
             }
         )
         fortressesViewBinder = HomeFortressesViewBinder(
@@ -250,6 +253,10 @@ class HomeFragment : Fragment() {
                                 else -> R.string.msg_cloned_app_remove_failed
                             }
                             Toast.makeText(appCtx, msgRes, Toast.LENGTH_LONG).show()
+                            if (removedTarget) {
+                                val currentState = homeViewModel.uiState.value
+                                protectionRenderer?.render(currentState.protectionState, currentState.isApplying, force = true)
+                            }
                         }
                     }
                 }
@@ -284,7 +291,7 @@ class HomeFragment : Fragment() {
                     }
                     if (!isAdded || _binding == null) return@launch
                     val currentState = homeViewModel.uiState.value
-                    protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
+                    protectionRenderer?.render(currentState.protectionState, currentState.isApplying, force = true)
                 }
             }
         }
@@ -329,7 +336,7 @@ class HomeFragment : Fragment() {
         val currentState = homeViewModel.uiState.value
         lastBannerProtectionState = currentState.protectionState
         updateSmartBanners()
-        protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
+        protectionRenderer?.render(currentState.protectionState, currentState.isApplying, force = true)
     }
 
     override fun onStop() {
@@ -397,9 +404,13 @@ class HomeFragment : Fragment() {
                     throw e
                 } catch (e: Exception) {
                     Timber.tag(TAG).w(e, "Could not share network diagnostic report")
-                    Toast.makeText(appContext, R.string.error_share_report_failed, Toast.LENGTH_SHORT).show()
+                    if (isAdded && _binding != null && activity?.isFinishing != true && activity?.isDestroyed != true) {
+                        Toast.makeText(appContext, R.string.error_share_report_failed, Toast.LENGTH_SHORT).show()
+                    }
                 } finally {
-                    button.isEnabled = true
+                    if (isAdded && _binding != null && activity?.isFinishing != true && activity?.isDestroyed != true) {
+                        button.isEnabled = true
+                    }
                 }
             }
         }
@@ -439,25 +450,6 @@ class HomeFragment : Fragment() {
 
         binding.btnOpenProvisioningWizard.setOnClickListener { launchProvisioningWizard() }
         binding.cardAdbHelp.setOnClickListener { launchProvisioningWizard() }
-
-        binding.cardHomeNotice.setOnClickListener {
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastNoticeClickTime < 1000L) return@setOnClickListener
-            lastNoticeClickTime = now
-            val appCtx = context?.applicationContext ?: return@setOnClickListener
-            viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                if (!ProtectionEngine.isDeviceOwner(appCtx)) return@launch
-                val secondaries = SecondaryProfileDetector.getSecondaryProfiles(appCtx)
-                if (secondaries.isNotEmpty()) {
-                    withContext(Dispatchers.Main) {
-                        val uiCtx = context ?: return@withContext
-                        if (isAdded && _binding != null && activity?.isFinishing != true && activity?.isDestroyed != true) {
-                            showSelectiveProfileResolutionDialog(uiCtx, secondaries)
-                        }
-                    }
-                }
-            }
-        }
 
         binding.btnEnforceNow.setOnClickListener { handleEnforceClick() }
 
@@ -670,6 +662,34 @@ class HomeFragment : Fragment() {
         }
     }
 
+    private fun openSecondaryProfileResolutionDialog() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastNoticeClickTime < 1000L) return
+        lastNoticeClickTime = now
+        if (!isAdded || view == null) return
+        val appCtx = context?.applicationContext ?: return
+        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
+            if (!ProtectionEngine.isDeviceOwner(appCtx)) return@launch
+            val secondaries = SecondaryProfileDetector.getSecondaryProfiles(appCtx)
+            withContext(Dispatchers.Main) {
+                val uiCtx = context ?: return@withContext
+                if (!isAdded || _binding == null || activity?.isFinishing == true || activity?.isDestroyed == true) {
+                    return@withContext
+                }
+                if (secondaries.isNotEmpty()) {
+                    showSelectiveProfileResolutionDialog(uiCtx, secondaries)
+                } else {
+                    runCatching {
+                        startActivity(SecondaryProfileDetector.resolveCloneSettingsIntent(uiCtx))
+                    }.onFailure { e ->
+                        Timber.tag(TAG).w(e, "Unable to open secondary profile settings fallback")
+                        Toast.makeText(appCtx, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    }
+
     private fun showSelectiveProfileResolutionDialog(
         ctx: Context,
         secondaries: List<SecondaryProfileDetector.UnaffiliatedProfileInfo>
@@ -700,7 +720,7 @@ class HomeFragment : Fragment() {
             if (!isAdded || _binding == null) return@launch
             if (isExempt) {
                 val currentState = homeViewModel.uiState.value
-                protectionRenderer?.render(currentState.protectionState, currentState.isApplying)
+                protectionRenderer?.render(currentState.protectionState, currentState.isApplying, force = true)
                 return@launch
             }
             val currentAct = activity

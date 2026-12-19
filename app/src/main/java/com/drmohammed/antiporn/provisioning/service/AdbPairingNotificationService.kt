@@ -28,6 +28,7 @@ import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -68,6 +69,7 @@ class AdbPairingNotificationService : Service() {
     private var currentAllowDirectEnable: Boolean = false
     private var mdnsDiscovery: AdbMdnsDiscovery? = null
     private var adbWifiObserver: ContentObserver? = null
+    private var pendingSubmissionCheckJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -240,18 +242,57 @@ class AdbPairingNotificationService : Service() {
     }
 
     private fun handlePairingCodeSubmission(code: String, port: Int, connectPort: Int) {
-        val isSilentUpgrade = currentFlowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
-        if (!isSilentUpgrade && OemProvisioningHelper.requiresPreActivationDangerAck(this) && !ProvisioningAckStore.hasValidAck(this)) {
-            AdbPairingOutcomeDispatcher.dispatchAckRequiredBlocked(this, port, promptState.currentPorts())
+        val flowMode = currentFlowMode
+        val allowDirectEnable = currentAllowDirectEnable
+        val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
+        if (isSilentUpgrade || ProvisioningAckStore.hasValidAck(this)) {
+            beginPromotionWithPairingCode(code, port, connectPort, flowMode, allowDirectEnable)
             return
         }
+        if (pendingSubmissionCheckJob?.isActive == true || promptState.isPromoting || DeviceOwnerPromoter.isPromotionActive) {
+            Timber.tag(TAG).w("Promotion or danger-ack check already in progress, ignoring duplicate submit")
+            return
+        }
+        val appCtx = applicationContext ?: this
+        pendingSubmissionCheckJob = serviceScope.launch {
+            val requiresAck = try {
+                withContext(Dispatchers.IO) {
+                    OemProvisioningHelper.requiresPreActivationDangerAck(appCtx)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed checking danger ack requirement on submission; failing closed")
+                true
+            }
+            if (isServiceDestroyed || isStopping) return@launch
+            if (requiresAck && !ProvisioningAckStore.hasValidAck(this@AdbPairingNotificationService)) {
+                AdbPairingOutcomeDispatcher.dispatchAckRequiredBlocked(
+                    this@AdbPairingNotificationService,
+                    port,
+                    promptState.currentPorts()
+                )
+                return@launch
+            }
+            beginPromotionWithPairingCode(code, port, connectPort, flowMode, allowDirectEnable)
+        }
+    }
+
+    private fun beginPromotionWithPairingCode(
+        code: String,
+        port: Int,
+        connectPort: Int,
+        flowMode: WirelessAdbFlowMode,
+        allowDirectEnable: Boolean
+    ) {
+        val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
         if (!promptState.tryBeginPromotion(DeviceOwnerPromoter.isPromotionActive)) {
             Timber.tag(TAG).w("Promotion already in progress, ignoring duplicate submit")
             return
         }
         (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.notify(
             PAIRING_PROMPT_NOTIFICATION_ID,
-            AdbPairingNotificationFactory.buildInProgressNotification(this, flowMode = currentFlowMode)
+            AdbPairingNotificationFactory.buildInProgressNotification(this, flowMode = flowMode)
         )
 
         val dispatchCtx = OutcomeDispatchContext(
@@ -260,8 +301,8 @@ class AdbPairingNotificationService : Service() {
             pairingPort = port,
             connectPort = connectPort,
             onStopService = ::stopForegroundAndSelf,
-            flowMode = currentFlowMode,
-            allowDirectEnable = currentAllowDirectEnable
+            flowMode = flowMode,
+            allowDirectEnable = allowDirectEnable
         )
         serviceScope.launch {
             try {

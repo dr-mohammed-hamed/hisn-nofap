@@ -234,6 +234,20 @@ object AdbSecondaryUserInspector {
 
         val failureMessages = mutableMapOf<Int, String>()
         for (targetId in liveTargets) {
+            try {
+                val stopRes = shellExecutor("am stop-user -f $targetId")
+                val stopOut = stopRes.combinedOutput()
+                if (!stopRes.isSuccess) {
+                    Timber.tag(TAG).w("am stop-user -f $targetId returned exit=${stopRes.exitCode}: ${stopOut.take(150)}")
+                }
+                BlackBoxRecorder.recordPairing(
+                    appContext, "ADB_STOP_SECONDARY_USER", isSuccess = stopRes.isSuccess,
+                    details = "userId=$targetId, exit=${stopRes.exitCode}, output=${stopOut.take(150)}"
+                )
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).w(e, "am stop-user -f $targetId threw (non-fatal)")
+            }
             val res = shellExecutor("pm remove-user $targetId")
             val output = res.combinedOutput()
             val hasError = hasRemoveUserError(res)

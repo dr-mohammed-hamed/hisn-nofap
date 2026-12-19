@@ -808,6 +808,7 @@
     <string name="provisioning_prompt_ack_required_desc">لحماية بيانات المجلد الآمن من الحذف الدائم، يرجى النقر هنا لفتح المعالج وقراءة التحذير وتأكيد المتابعة أولاً.</string>
     <string name="provisioning_error_realme_precondition">لهواتف ريلمي وأوبو: يرجى تسجيل الخروج من حساب HeyTap/Realme في الإعدادات وتفعيل \'تعطيل مراقبة الأذونات\' بخيارات المطور.</string>
     <string name="provisioning_error_already_device_owner">يوجد بالفعل تطبيق مالك مسجل على الجهاز، أو تم تفعيل الحماية مسبقاً.</string>
+    <string name="provisioning_error_existing_other_owner">يوجد تطبيق مالك جهاز آخر نشط حالياً: %1$s (%2$s). يرجى إزالته أو إلغاء صلاحياته أولاً قبل تفعيل «حِصْن».</string>
     <string name="provisioning_failed_accounts_title">تعذر التفعيل: يرجى حذف الحسابات أولاً</string>
     <string name="provisioning_failed_accounts_desc">يوجد %1$d حسابات مسجلة على الهاتف تمنع تفعيل صلاحية المالك.</string>
     <string name="provisioning_failed_accounts_action">اضغط هنا لفتح الحسابات وحذفها مؤقتاً ثم إعادة المحاولة.</string>
@@ -824,12 +825,9 @@
     <string name="provisioning_guide_notif_waiting_toggle">بانتظار تفعيل مفتاح \"تصحيح الأخطاء اللاسلكي\" في الإعدادات...</string>
     <string name="provisioning_guide_notif_toggle_done">رائع! الآن اضغط على نص «تصحيح الأخطاء اللاسلكي» للدخول، ثم اضغط «إقران برمز».</string>
     <string name="oem_xiaomi_title">تنبيه لأجهزة شاومي وريدمي وبوكو</string>
-    <string name="oem_xiaomi_desc">يشترط نظام شاومي تفعيل خياري: (تصحيح أخطاء USB) و(تصحيح أخطاء USB - إعدادات الأمان) داخل خيارات المطور للمتابعة.</string>
+    <string name="oem_xiaomi_desc">يشترط نظام شاومي تفعيل خياري: (تصحيح أخطاء USB) و(تصحيح أخطاء USB - إعدادات الأمان) داخل خيارات المطور للمتابعة. ملاحظة: إذا كنت تستخدم «الواجهة الثانية (Second Space)» فقد يطلب النظام إزالتها قبل إتمام التفعيل، لذا يُنصح بأخذ نسخة احتياطية لملفاتك المهمة فيها.</string>
     <string name="oem_xiaomi_multiuser_title">تحذير لشاومي: تم رصد التطبيقات المزدوجة (Dual Apps) أو الواجهة الثانية</string>
     <string name="oem_xiaomi_multiuser_desc">تم رصد ميزة «التطبيقات المزدوجة (Dual Apps)» أو «الواجهة الثانية (Second Space)». نظام أندرويد يمنع تفعيل مالك الجهاز مع وجودها؛ لذا سيتطلب التفعيل حذفها بالكامل ومسح كافة محادثات وبيانات التطبيقات المنسوخة (مثل واتساب المنسوخ) نهائياً! يرجى عمل نسخة احتياطية لمحادثاتك ونقل ملفاتك الهامة قبل المتابعة.</string>
-    <string name="oem_xiaomi_preventive_title">تحذير وقائي لهواتف شاومي (التطبيقات المزدوجة Dual Apps)</string>
-    <string name="oem_xiaomi_preventive_desc">إذا كنت تستخدم ميزة «التطبيقات المزدوجة (Dual Apps)» مثل واتساب المنسوخ أو «الواجهة الثانية»، فإن تفعيل صلاحية مالك الجهاز سيتطلب حذفها بالكامل ومسح محادثاتها وبياناتها نهائياً! تأكد من أخذ نسخة احتياطية لمحادثاتك ونقل ملفاتك قبل المتابعة.</string>
-    <string name="dialog_danger_xiaomi_preventive_desc">جهازك من نوع شاومي / ريدمي / بوكو. إذا كنت تستخدم ميزة «التطبيقات المزدوجة (Dual Apps)» (مثل واتساب المنسوخ أو تيليجرام المنسوخ) أو «الواجهة الثانية (Second Space)»، فإن نظام أندرويد يمنع تفعيل صلاحية مالك الجهاز بوجودها!\n\nلإتمام التفعيل، سيتم حذف هذه التطبيقات المزدوجة ومسح جميع محادثاتها وملفاتها نهائياً وبلا رجعة (بينما تبقى تطبيقاتك الأساسية سليمة).\n\nيرجى الخروج الآن وأخذ نسخة احتياطية لمحادثاتك الهامة في التطبيقات المزدوجة قبل المتابعة.</string>
     <string name="oem_samsung_multiuser_title">تنبيه لسامسونج: وُجد مجلد آمن أو مستخدم إضافي</string>
     <string name="oem_samsung_multiuser_desc">تم رصد «المجلد الآمن» (Secure Folder) أو «المرسال المزدوج». تفعيل مالك الجهاز سيؤدي لحذفهما نهائياً ومسح بياناتهما فوراً! يجب نقل كافة ملفاتك وصورك للخارج وإلغاء تثبيتهما قبل المتابعة.</string>
     <string name="oem_samsung_preventive_title">تحذير وقائي لمستخدمي هواتف سامسونج (المجلد الآمن)</string>
@@ -839,6 +837,8 @@
     <string name="oem_realme_oppo_desc">يجب تفعيل خيار «تعطيل مراقبة الأذونات» (Disable permission monitoring) بأسفل خيارات المطور ثم إعادة تشغيل الهاتف قبل الاقتران، لمنح صلاحية ضبط Private DNS وحماية التطبيقات المنسوخة.</string>
     <string name="oem_clone_profile_warning_title">تحذير: تم اكتشاف تطبيقات مزدوجة / مستنسخة (Dual Apps)</string>
     <string name="oem_clone_profile_warning_desc">نظام أندرويد يمنع تفعيل صلاحية مالك الجهاز بوجود تطبيقات مزدوجة أو مستنسخة (Dual Apps / App Cloner). إتمام التفعيل سيتطلب حذف النسخة المزدوجة ومسح كافة محادثاتها وبياناتها (مثل واتساب المنسوخ) نهائياً! يرجى أخذ نسخة احتياطية لمحادثاتك ونقل ملفاتك قبل المتابعة.</string>
+    <string name="oem_benign_clone_info_title">تم رصد تطبيقات مزدوجة آمنة</string>
+    <string name="oem_benign_clone_info_desc">تم رصد تطبيقات مزدوجة آمنة — سيحاول حِصْن التفعيل مع الإبقاء عليها دون حذفها أو مسح بياناتها.</string>
     <string name="dialog_enable_dev_desc_miui">1. سنفتح لك شاشة \"حول الهاتف\" (About Phone).\n2. انقر 7 مرات متتالية وسريعة على \"إصدار OS / MIUI\".\n3. أدخل رمز قفل الشاشة عند طلبه.\n4. بعد ظهور رسالة \"أنت الآن مطور\"، عُد للتطبيق بنقرة رجوع.</string>
 
 
@@ -2703,6 +2703,13 @@
     <string name="home_notice_battery_title">استثناء البطارية غير مفعّل</string>
     <string name="home_notice_battery_desc">اسمح لحِصْن بالعمل في الخلفية لضمان استمرار الحماية دون انقطاع.</string>
     <string name="btn_fix_battery_now">استثناء من البطارية الآن</string>
+    <string name="home_notice_risky_profile_title">تنبيه: ملف ثانوي أو تطبيق منسوخ يحتاج مراجعة</string>
+    <string name="home_notice_risky_profile_apps_desc">تم رصد تطبيقات منسوخة قد تتجاوز الحماية: %1$s. يرجى إدارتها أو إزالة النسخة الإضافية.</string>
+    <string name="home_notice_risky_profile_non_clone_desc">يوجد مستخدم ثانوي أو ملف عمل أو مساحة خاصة قد تتجاوز الحماية. يرجى مراجعة الملفات الثانوية.</string>
+    <string name="home_notice_risky_profile_uninspectable_desc">تعذّر التحقق الكامل من محتويات المساحة الثانوية أو التطبيقات المنسوخة. يرجى مراجعتها للتأكد من سلامة الحماية.</string>
+    <string name="home_notice_risky_profile_uninspectable_apps_desc">تعذّر التحقق الكامل من محتويات المساحة الثانوية أو التطبيقات المنسوخة (%1$s). يرجى مراجعتها للتأكد من سلامة الحماية.</string>
+    <string name="home_list_separator">، </string>
+    <string name="btn_manage_secondary_profile">إدارة الملف الثانوي</string>
     <string name="battery_manual_guidance_title">تفعيل استثناء البطارية يدوياً</string>
     <string name="battery_manual_guidance_message_oem">افتح إعدادات حِصْن، ثم اختر «البطارية» وفعّل السماح بالعمل في الخلفية (بلا قيود).</string>
     <string name="battery_manual_guidance_message_generic">اختر «البطارية» من إعدادات حِصْن، ثم فعّل الخيار غير المقيّد.</string>

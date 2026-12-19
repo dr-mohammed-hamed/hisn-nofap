@@ -2,7 +2,6 @@ package com.drmohammed.antiporn.provisioning.engine
 
 import android.content.Context
 import android.os.Build
-import android.provider.Settings
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
@@ -21,13 +20,12 @@ import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.ShellResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.Locale
 
 internal sealed class SetupBypassOutcome {
     data object Success : SetupBypassOutcome()
@@ -80,11 +78,19 @@ internal object AdbPromotionExecutor {
         if (isRealmeOrOppo || isXiaomi) buildOemPermissionOutcome(context, rawOutput, isRealmeOrOppo)
         else SetupBypassOutcome.HardStopFailure(formatFriendlyError(context, rawOutput))
 
+    private fun isSecondaryUsersErrorText(lower: String): Boolean =
+        lower.contains("already several users") ||
+            lower.contains("multiple users") ||
+            lower.contains("more than one user") ||
+            lower.contains("user 150") ||
+            lower.contains("user 95") ||
+            lower.contains("user 999")
+
     internal fun classifySetupBypassOutput(context: Context?, output: String, isXiaomi: Boolean, isRealmeOrOppo: Boolean): SetupBypassOutcome {
         if (isDpmOwnerSetSuccess(output)) return SetupBypassOutcome.Success
-        val lower = output.lowercase()
+        val lower = output.lowercase(Locale.ROOT)
         return when {
-            lower.contains("already several users") || lower.contains("user 150") || lower.contains("user 95") ->
+            isSecondaryUsersErrorText(lower) ->
                 SetupBypassOutcome.SecondaryUsersError(output)
             isPermissionDenialOutput(lower) -> buildOemOrHardStop(context, output, isXiaomi, isRealmeOrOppo)
             isAccountsBlockedOutput(lower) -> SetupBypassOutcome.AccountsBlockedFailure(output)
@@ -135,11 +141,18 @@ internal object AdbPromotionExecutor {
         sdkVersionProvider: suspend () -> Int = { shellExecutor("getprop ro.build.version.sdk").stdoutText.trim().toIntOrNull() ?: Build.VERSION.SDK_INT },
         isXiaomi: Boolean = OemProvisioningHelper.isXiaomi(),
         isRealmeOrOppo: Boolean = OemProvisioningHelper.isRealmeOrOppo(),
+        isSamsung: Boolean = OemProvisioningHelper.isSamsung(),
         postPromotionVerifier: suspend (Context, Int, Boolean) -> PromotionResult,
         packageFreezeRunner: suspend (Context, String, Int) -> PromotionResult,
         prefetchedPackageFreezeRunner: (suspend (Context, String, Int, AccountAuditReport?) -> PromotionResult)? = null,
         localMultiAuthenticatorProvider: (Context) -> LocalAuthDiscoveryResult = { AdbAccountInspector.buildLocalMultiAuthenticatorDiscovery(it) },
-        liveConnectivityProbe: suspend (Context) -> Unit = { defaultLiveConnectivityProbeProvider(it) }
+        liveConnectivityProbe: suspend (Context) -> Unit = { defaultLiveConnectivityProbeProvider(it) },
+        existingOwnerInspector: suspend (Context, Int, suspend (String) -> ShellResult) -> ExistingOwnerCheckResult = { ctx, sdk, exec ->
+            AdbExistingOwnerInspector.inspectOtherDeviceOwner(ctx, sdk, exec)
+        },
+        setupBypassRunner: suspend (Context, suspend (String) -> ShellResult, String, Int, Boolean, Boolean, (Context) -> Boolean) -> SetupBypassOutcome = { ctx, exec, comp, uid, xiaomi, realmeOppo, canWrite ->
+            AtomicSetupBypassRunner.execute(ctx, exec, comp, uid, xiaomi, realmeOppo, canWrite)
+        }
     ): PromotionResult {
         require(userId >= 0) { "Invalid userId: $userId" }
         require(ADMIN_COMPONENT_REGEX.matches(adminComponent)) { "Unsafe adminComponent: $adminComponent" }
@@ -158,25 +171,39 @@ internal object AdbPromotionExecutor {
         }
         if (isDeviceOwnerChecker(appContext)) return finalizeIfSuccess(postPromotionVerifier(appContext, userId, true))
 
-        val blockingUsers = blockingUsersInspector(appContext)
-        if (blockingUsers.isNotEmpty()) {
-            Timber.tag(TAG).w("Found ${blockingUsers.size} blocking secondary user(s); pausing promotion")
-            return PromotionResult.SecondaryUsersBlocking(blockingUsers)
-        }
         val sdkVersion = sdkVersionProvider()
+        when (val existingOwner = existingOwnerInspector(appContext, sdkVersion, shellExecutor)) {
+            is ExistingOwnerCheckResult.OtherOwner -> {
+                return PromotionResult.Failure(
+                    appContext.safeGetString(
+                        R.string.provisioning_error_existing_other_owner,
+                        existingOwner.appLabel,
+                        existingOwner.packageName
+                    ) ?: "Another Device Owner app (${existingOwner.appLabel} / ${existingOwner.packageName}) is currently managing this device. Remove it before activating Hisn."
+                )
+            }
+            is ExistingOwnerCheckResult.SelfOwner -> {
+                return finalizeIfSuccess(postPromotionVerifier(appContext, userId, true))
+            }
+            is ExistingOwnerCheckResult.None -> Unit
+        }
         grantPrivilegedAppOpsAndPermissions(
             appContext, shellExecutor, canWriteSecureSettingsChecker, hasUsageStatsChecker, isXiaomi, isRealmeOrOppo, sdkVersion
         )?.let { return it }
         provisionPrivateDnsViaAdbWithShell(appContext, shellExecutor)
         val fastPath = tryFastPathZeroAccountPromotion(
-            appContext, shellExecutor, adminComponent, userId, isXiaomi, isRealmeOrOppo,
+            appContext, shellExecutor, adminComponent, userId, sdkVersion, isXiaomi, isRealmeOrOppo, isSamsung,
             blockingUsersInspector, postPromotionVerifier, localMultiAuthenticatorProvider
         )
         fastPath.promotionResult?.let { return finalizeIfSuccess(it) }
 
         Timber.tag(TAG).i("Executing zero-account promotion on Android SDK $sdkVersion for user $userId")
-        if (sdkVersion >= 31) {
-            return when (val outcome = executeSetupBypassPromotion(appContext, shellExecutor, adminComponent, userId, isXiaomi, isRealmeOrOppo)) {
+        if (sdkVersion >= 30) {
+            return when (
+                val outcome = setupBypassRunner(
+                    appContext, shellExecutor, adminComponent, userId, isXiaomi, isRealmeOrOppo, canWriteSecureSettingsChecker
+                )
+            ) {
                 is SetupBypassOutcome.Success -> finalizeIfSuccess(postPromotionVerifier(appContext, userId, true))
                 is SetupBypassOutcome.OemPermissionRequired -> PromotionResult.OemPermissionRequired(outcome.oemType, outcome.message)
                 is SetupBypassOutcome.SecondaryUsersError -> recheckSecondaryUsersOrFail(appContext, blockingUsersInspector, outcome.rawOutput)
@@ -187,7 +214,8 @@ internal object AdbPromotionExecutor {
                     finalizeIfSuccess(
                         runPackageFreezeAndVerify(
                             appContext, adminComponent, userId, packageFreezeRunner, prefetchedPackageFreezeRunner,
-                            prefetchedAudit = null, postPromotionVerifier = postPromotionVerifier, didSetupBypass = true
+                            prefetchedAudit = null, postPromotionVerifier = postPromotionVerifier,
+                            blockingUsersInspector = blockingUsersInspector, didSetupBypass = true
                         )
                     )
                 }
@@ -197,7 +225,8 @@ internal object AdbPromotionExecutor {
                     finalizeIfSuccess(
                         runPackageFreezeAndVerify(
                             appContext, adminComponent, userId, packageFreezeRunner, prefetchedPackageFreezeRunner,
-                            prefetchedAudit = null, postPromotionVerifier = postPromotionVerifier, didSetupBypass = outcome.didSetupBypass
+                            prefetchedAudit = null, postPromotionVerifier = postPromotionVerifier,
+                            blockingUsersInspector = blockingUsersInspector, didSetupBypass = outcome.didSetupBypass
                         )
                     )
                 }
@@ -206,7 +235,8 @@ internal object AdbPromotionExecutor {
         return finalizeIfSuccess(
             runPackageFreezeAndVerify(
                 appContext, adminComponent, userId, packageFreezeRunner, prefetchedPackageFreezeRunner,
-                prefetchedAudit = fastPath.auditReport, postPromotionVerifier = postPromotionVerifier, didSetupBypass = false
+                prefetchedAudit = fastPath.auditReport, postPromotionVerifier = postPromotionVerifier,
+                blockingUsersInspector = blockingUsersInspector, didSetupBypass = false
             )
         )
     }
@@ -298,6 +328,7 @@ internal object AdbPromotionExecutor {
         prefetchedPackageFreezeRunner: (suspend (Context, String, Int, AccountAuditReport?) -> PromotionResult)?,
         prefetchedAudit: AccountAuditReport?,
         postPromotionVerifier: suspend (Context, Int, Boolean) -> PromotionResult,
+        blockingUsersInspector: suspend (Context) -> List<BlockingSecondaryUser>,
         didSetupBypass: Boolean = false
     ): PromotionResult {
         val result = if (prefetchedPackageFreezeRunner != null) {
@@ -305,7 +336,18 @@ internal object AdbPromotionExecutor {
         } else {
             packageFreezeRunner(appContext, adminComponent, userId)
         }
-        return if (result is PromotionResult.Success) postPromotionVerifier(appContext, userId, didSetupBypass) else result
+        return when {
+            result is PromotionResult.Success -> postPromotionVerifier(appContext, userId, didSetupBypass)
+            result is PromotionResult.Failure && isSecondaryUsersFailureMessage(appContext, result.message) ->
+                recheckSecondaryUsersOrFail(appContext, blockingUsersInspector, result.message)
+            else -> result
+        }
+    }
+
+    private fun isSecondaryUsersFailureMessage(appContext: Context, message: String): Boolean {
+        val samsungMsg = appContext.safeGetString(R.string.provisioning_error_samsung_secure_folder)
+        if (!samsungMsg.isNullOrBlank() && message == samsungMsg) return true
+        return isSecondaryUsersErrorText(message.lowercase(Locale.ROOT))
     }
 
     private suspend fun tryFastPathZeroAccountPromotion(
@@ -313,8 +355,10 @@ internal object AdbPromotionExecutor {
         shellExecutor: suspend (String) -> ShellResult,
         adminComponent: String,
         userId: Int,
+        sdkVersion: Int,
         isXiaomi: Boolean,
         isRealmeOrOppo: Boolean,
+        isSamsung: Boolean,
         blockingUsersInspector: suspend (Context) -> List<BlockingSecondaryUser>,
         postPromotionVerifier: suspend (Context, Int, Boolean) -> PromotionResult,
         localMultiAuthenticatorProvider: (Context) -> LocalAuthDiscoveryResult
@@ -335,10 +379,24 @@ internal object AdbPromotionExecutor {
         val outcomeResult = when (val outcome = classifySetupBypassOutput(appContext, output, isXiaomi, isRealmeOrOppo)) {
             is SetupBypassOutcome.Success -> postPromotionVerifier(appContext, userId, false)
             is SetupBypassOutcome.OemPermissionRequired -> PromotionResult.OemPermissionRequired(outcome.oemType, outcome.message)
-            is SetupBypassOutcome.SecondaryUsersError -> recheckSecondaryUsersOrFail(appContext, blockingUsersInspector, outcome.rawOutput)
+            is SetupBypassOutcome.SecondaryUsersError -> {
+                if (sdkVersion >= 30 && !isSamsung) {
+                    Timber.tag(TAG).i("Fast-path reported secondary users on non-Samsung API %d; deferring to atomic setup bypass", sdkVersion)
+                    null
+                } else {
+                    recheckSecondaryUsersOrFail(appContext, blockingUsersInspector, outcome.rawOutput)
+                }
+            }
             is SetupBypassOutcome.AccountsBlockedFailure -> null
             is SetupBypassOutcome.FallbackToPackageFreeze -> null
-            is SetupBypassOutcome.HardStopFailure -> PromotionResult.Failure(outcome.message)
+            is SetupBypassOutcome.HardStopFailure -> {
+                if (sdkVersion >= 30 && isSetupStateRejectionOutput(output)) {
+                    Timber.tag(TAG).i("Fast-path hit setup-state rejection on API %d; deferring to atomic setup bypass", sdkVersion)
+                    null
+                } else {
+                    PromotionResult.Failure(outcome.message)
+                }
+            }
         }
         return FastPathResult(outcomeResult, audit)
     }
@@ -387,7 +445,7 @@ internal object AdbPromotionExecutor {
             denialText = sanitizeUserFacingError("${e.javaClass.simpleName}: ${e.message ?: "Unknown error"}", maxLength = 300)
             recordSecureSettingsGrantFailure(appContext, denialText, isRealmeOrOppo, e)
         }
-        if (denialText.isNotEmpty() && (isRealmeOrOppo || isXiaomi) && isPermissionDenialOutput(denialText.lowercase())) {
+        if (denialText.isNotEmpty() && (isRealmeOrOppo || isXiaomi) && isPermissionDenialOutput(denialText.lowercase(Locale.ROOT))) {
             val outcome = buildOemPermissionOutcome(appContext, "", isRealmeOrOppo)
             return PromotionResult.OemPermissionRequired(outcome.oemType, outcome.message)
         }
@@ -473,6 +531,23 @@ internal object AdbPromotionExecutor {
                 if (!res.isSuccess) Timber.tag(TAG).w("Allow RUN_ANY_IN_BACKGROUND failed (exit=${res.exitCode}): ${sanitizeUserFacingError(res.combinedOutput(), 200)}")
             }
         }
+        if (isXiaomi) {
+            for (opCode in listOf(10020, 10021)) {
+                runShellStep("Allow Xiaomi appop $opCode") {
+                    val res = shellExecutor("appops set ${appContext.packageName} $opCode allow")
+                    val out = sanitizeUserFacingError(res.combinedOutput(), 200)
+                    if (!res.isSuccess) {
+                        Timber.tag(TAG).w("Xiaomi appop $opCode failed (exit=${res.exitCode}): $out")
+                    }
+                    BlackBoxRecorder.recordPairing(
+                        appContext,
+                        "XIAOMI_APPOP_$opCode",
+                        isSuccess = res.isSuccess,
+                        details = "exit=${res.exitCode}, out=${out.ifBlank { "<empty>" }}"
+                    )
+                }
+            }
+        }
         return null
     }
 
@@ -545,82 +620,8 @@ internal object AdbPromotionExecutor {
         return output
     }
 
-    private suspend fun executeSetupBypassPromotion(
-        context: Context?, shellExecutor: suspend (String) -> ShellResult,
-        adminComponent: String, userId: Int, isXiaomi: Boolean, isRealmeOrOppo: Boolean
-    ): SetupBypassOutcome {
-        require(userId >= 0) { "Invalid userId: $userId" }
-        require(ADMIN_COMPONENT_REGEX.matches(adminComponent)) { "Unsafe adminComponent: $adminComponent" }
-
-        val dexPath = "/data/local/tmp/antiporn_helper.dex"
-        runShellStep("Clean stale helper dex") { shellExecutor("rm -f $dexPath") }
-        val dexRes = try {
-            shellExecutor("echo '$HELPER_DEX_BASE64' | base64 -d > $dexPath && chmod 444 $dexPath")
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            val err = sanitizeUserFacingError("${e.javaClass.simpleName}: ${e.message ?: "DEX staging failed"}", 300)
-            Timber.tag(TAG).w(e, "Staging helper DEX threw; falling back to package freeze")
-            context?.let { BlackBoxRecorder.recordPairing(it, "SETUP_STATE_DEX_STAGE_FAILED", isSuccess = false, error = err) }
-            return SetupBypassOutcome.FallbackToPackageFreeze(didSetupBypass = false, reason = err)
-        }
-        if (!dexRes.isSuccess) {
-            val err = sanitizeUserFacingError(dexRes.combinedOutput().ifBlank { "Failed staging helper DEX" }, 300)
-            Timber.tag(TAG).w("Staging helper DEX failed (exit=${dexRes.exitCode}); falling back to package freeze: $err")
-            context?.let { BlackBoxRecorder.recordPairing(it, "SETUP_STATE_DEX_STAGE_FAILED", isSuccess = false, error = err) }
-            return SetupBypassOutcome.FallbackToPackageFreeze(didSetupBypass = false, reason = err)
-        }
-        var isBypassed = false
-        try {
-            val setupOutput = shellExecutor("settings --user $userId put secure user_setup_complete 0").combinedOutput()
-            if (isPermissionDenialOutput(setupOutput.lowercase())) return buildOemOrHardStop(context, setupOutput, isXiaomi, isRealmeOrOppo)
-            isBypassed = true
-            val helperRes = try {
-                shellExecutor("CLASSPATH=$dexPath app_process /system/bin SetupStateHelper $userId")
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                val err = sanitizeUserFacingError("${e.javaClass.simpleName}: ${e.message ?: "SetupStateHelper failed"}", 300)
-                Timber.tag(TAG).w(e, "SetupStateHelper invocation threw; falling back to package freeze")
-                context?.let { BlackBoxRecorder.recordPairing(it, "SETUP_STATE_HELPER_RESULT", isSuccess = false, error = err) }
-                return SetupBypassOutcome.AccountsBlockedFailure(err)
-            }
-            val helperOut = helperRes.combinedOutput()
-            context?.let {
-                BlackBoxRecorder.recordPairing(it, "SETUP_STATE_HELPER_RESULT", isSuccess = helperRes.isSuccess, details = "exit=${helperRes.exitCode}, output=${sanitizeUserFacingError(helperOut, 300)}")
-            }
-            if (!helperOut.contains("SETUP_STATE_SUCCESS")) {
-                // WRITE_SECURE_SETTINGS was already verified prior to SetupStateHelper; fall back to package freeze across all OEMs
-                // if Hidden API, SELinux, or Android 14–16 forceUpdateUserSetupComplete blocks the helper.
-                return SetupBypassOutcome.AccountsBlockedFailure(helperOut)
-            }
-            val output = runDpmSetDeviceOwnerWithUserFallback(userId, adminComponent, shellExecutor)
-            Timber.tag(TAG).i("DPM bypass execution output: ${sanitizeUserFacingError(output)}")
-            val classified = classifySetupBypassOutput(context, output, isXiaomi, isRealmeOrOppo)
-            if (classified is SetupBypassOutcome.HardStopFailure && isSetupStateRejectionOutput(output)) {
-                return SetupBypassOutcome.AccountsBlockedFailure(output)
-            }
-            return classified
-        } finally {
-            withContext(NonCancellable) {
-                withTimeoutOrNull(5_000L) {
-                    if (isBypassed) {
-                        runShellStep("ContentResolver user_setup_complete") {
-                            context?.let { (it.applicationContext ?: it).contentResolver?.let { r -> Settings.Secure.putInt(r, "user_setup_complete", 1) } }
-                        }
-                        withTimeoutOrNull(2_000L) {
-                            runShellStep("Restore user_setup_complete via ADB") { shellExecutor("settings --user $userId put secure user_setup_complete 1") }
-                        }
-                        withTimeoutOrNull(2_000L) {
-                            runShellStep("Refresh SetupStateHelper in finally") { shellExecutor("CLASSPATH=$dexPath app_process /system/bin SetupStateHelper $userId") }
-                        }
-                    }
-                    runShellStep("Remove helper dex in finally") { shellExecutor("rm -f $dexPath") }
-                }
-            }
-        }
-    }
-
-    private fun isSetupStateRejectionOutput(output: String): Boolean {
-        val lower = output.lowercase()
+    internal fun isSetupStateRejectionOutput(output: String): Boolean {
+        val lower = output.lowercase(Locale.ROOT)
         return lower.contains("already set-up") ||
             lower.contains("user setup is complete") ||
             lower.contains("user_setup_complete")
@@ -629,9 +630,9 @@ internal object AdbPromotionExecutor {
     internal fun formatFriendlyError(context: Context?, output: String): String {
         val sanitized = sanitizeUserFacingError(output)
         if (context == null) return sanitized
-        val lower = output.lowercase()
+        val lower = output.lowercase(Locale.ROOT)
         return when {
-            lower.contains("already several users") || lower.contains("user 150") || lower.contains("user 95") ->
+            isSecondaryUsersErrorText(lower) ->
                 context.safeGetString(R.string.provisioning_error_samsung_secure_folder) ?: sanitized
             lower.contains("precondition 99") ->
                 context.safeGetString(R.string.provisioning_error_realme_precondition) ?: sanitized
