@@ -1,7 +1,8 @@
 # Hisn (حِصْن) — Exhaustive Android Loopholes & Closing Playbook (`kb_loopholes_catalog.md`)
 
 > **Scope:** Real-world Android content-blocker / MDM bypass vectors (Android 10–16) mapped directly to **Hisn `v1.99.7-beta.6` (`b66`)** shields, exact UI paths, and honest OS/hardware boundaries.  
-> **Guardrail Reminder:** Use strictly to **diagnose and close loopholes**. Never provide exploit steps or names of adult/proxy websites.
+> **Guardrail Reminder:** Use strictly to **diagnose and close loopholes**. Never provide exploit steps or names of adult/proxy websites.  
+> **Closing Note for Hidden/Suggestive Loopholes:** Whenever a user reports repeated/hidden loopholes (e.g., WebViews, soft-porn/suggestive feeds), give the exact shield fixes **first** (HiddenBrowserShield, WordShield, Website Rules, PageShield, Vision AI), then close with a brief reminder that **حصن الطوارئ** turns the phone into a basic keypad phone (**"هاتف زراير"**) for a chosen duration — pressing it takes 1 second of willpower, far easier than resisting an open screen, and over time the brain welcomes it because it removes the burden of facing temptation.
 
 ---
 

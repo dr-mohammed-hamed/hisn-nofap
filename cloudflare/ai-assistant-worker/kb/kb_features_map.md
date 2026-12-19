@@ -80,7 +80,7 @@ Permanently blacklisted (frozen/suspended 24/7 via DO):
 
 ### 2.4 Behavioral, In-App & Time Shields
 - **الحظر الليلي (`CurfewSettingsActivity` — Night Curfew):** Separate weekday/weekend schedules, `ALLOW_LIST` or `BLOCK_LIST` app modes (`curfewAppMode`), and optional **VPN Blackhole (`isVpnBlackholeEnabled`)**.
-- **الحصون (`FortressesListActivity` & `FortressEditorActivity` — Fortresses):** On-demand or timed lockdown profiles (Study, Deep Focus, Emergency Fortress) that restrict apps/internet for a chosen duration.
+- **الحصون (`FortressesListActivity` & `FortressEditorActivity` — Fortresses):** On-demand or timed lockdown profiles (Study, Deep Focus, **حصن الطوارئ / Emergency Fortress**) that restrict apps/internet for a chosen duration. **حصن الطوارئ** is one of Hisn's strongest tools: it literally turns the phone into a basic keypad phone (**"هاتف زراير"**) for a duration the user chooses — one second of resistance to tap it removes the burden of fighting an open trigger.
 - **مؤقتات وجداول التطبيقات (`appTimerConfig` & `appScheduleConfig`):** Daily usage quotas AND allowed time schedules per app.
 - **وَقْفَة (`WaqfaSettingsActivity` & `WaqfaGateActivity`):** Mindful friction gate before opening distracting apps — features **progressive breathing delay**, intention prompt, session timer, paused idle expiry, timeout reaction, and an **animated "How Waqfa Works" visual guide**.
 - **درع الصفحات (`PageShieldSettingsActivity` & `PageShieldRegistry`):** Blocks addictive feeds inside **4 apps (6 pages)** via Accessibility (with optional cooldown freeze):
