@@ -104,10 +104,10 @@ Replaces simple single-QR locking with a **7-lock multi-gate engine** to block i
   7. **رمز الـ QR (`QR_CODE`):** Printed/saved QR scan *(supports Emergency Delay recovery)*.
 - **Combination Modes (`LockCombinationMode`):** **`ALL_REQUIRED` (`and`)** — all active locks must pass — or **`ANY_ONE` (`or`)** — any single lock suffices (if only one interactive lock is active in `ANY_ONE` mode, the choice dialog is skipped automatically).
 
-### 2.6 On-Device Vision AI (`Screen Vision AI` — `HalalifyGenderDetector`)
+### 2.6 On-Device Vision AI (`Screen Vision AI` — `HalalifyGenderDetector`) **[EXPERIMENTAL — DO NOT RECOMMEND PROACTIVELY]**
 - Located in **الإعدادات ← فحص الشاشة بالذكاء الاصطناعي** (`settings_ai_title`).
-- 100% **on-device** LiteRT/TFLite (`halalify_v2.tflite`) with **isolated GPU probe + XNNPACK fallback + runtime hang recovery**, **thermal & ROI gating**, and KLT optical flow tracking (`KltOpticalFlowTracker`) to blur immodest/explicit visuals in real time.
-- Includes **sensitivity selector & diagnostics UI** (`screenAiSensitivity`, e.g., Balanced), `OnDemandStandby` contextual gating, and custom include/exclude app lists.
+- 100% **on-device** LiteRT/TFLite (`halalify_v2.tflite`) with isolated GPU probe + XNNPACK fallback + runtime hang recovery, thermal & ROI gating, and KLT optical flow tracking.
+- **Status Note (CRITICAL):** Currently **NOT strong or reliable enough** to depend on for blocking suggestive/explicit content. **Never recommend it proactively.** If a user explicitly asks about it, say honestly that it may not be sufficiently strong/reliable right now and recommend relying on core shields (**درع الكلمات**، **درع الصفحات**، **قواعد المواقع**، **حصن الطوارئ**) instead.
 - Works completely offline; **zero screenshots leave the device**.
 
 ### 2.7 Settings Hub, Notifications, Banking & Visual Guides

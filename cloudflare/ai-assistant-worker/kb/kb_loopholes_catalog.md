@@ -2,7 +2,7 @@
 
 > **Scope:** Real-world Android content-blocker / MDM bypass vectors (Android 10–16) mapped directly to **Hisn `v1.99.7-beta.6` (`b66`)** shields, exact UI paths, and honest OS/hardware boundaries.  
 > **Guardrail Reminder:** Use strictly to **diagnose and close loopholes**. Never provide exploit steps or names of adult/proxy websites.  
-> **Closing Note for Hidden/Suggestive Loopholes:** Whenever a user reports repeated/hidden loopholes (e.g., WebViews, soft-porn/suggestive feeds), give the exact shield fixes **first** (HiddenBrowserShield, WordShield, Website Rules, PageShield, Vision AI), then close with a brief reminder that **حصن الطوارئ** turns the phone into a basic keypad phone (**"هاتف زراير"**) for a chosen duration — pressing it takes 1 second of willpower, far easier than resisting an open screen, and over time the brain welcomes it because it removes the burden of facing temptation.
+> **Closing Note for Hidden/Suggestive Loopholes:** Give **2–3 directly relevant** shield fixes **first** (e.g., **درع الكلمات**, **درع المتصفحات المخفية**, **قواعد المواقع**, **درع الصفحات** — **NEVER** suggest Vision AI proactively and **NEVER** mention apps the user didn't bring up). Close naturally in 1–2 warm lines about **حصن الطوارئ** (turns the phone into a keypad phone for a chosen duration; 1 second to tap beats fighting an open screen) without copy-pasting a canned line.
 
 ---
 
@@ -67,13 +67,13 @@
 ## Category 3: In-App Browsers, Hidden WebViews & Telegram Links
 
 ### 3.1 Social & Messaging In-App / Hidden Browsers
-- **Status:** **[AUTO-DO]** + **[IN-APP]** — Telegram, Reddit, X, Tumblr, VK, and TikTok are permanently suspended in `AppPolicyRegistry`. For allowed apps (Facebook, Instagram, Gmail, etc.), enable **الذاتي ← درع المتصفحات المخفية (`HiddenBrowserShield`)** alongside system DNS, **درع الكلمات**, and **فحص الشاشة بالذكاء الاصطناعي**.
+- **Status:** **[AUTO-DO]** + **[IN-APP]** — Telegram, Reddit, X, Tumblr, VK, and TikTok are permanently suspended in `AppPolicyRegistry`. For allowed apps (Facebook, Instagram, Gmail, etc.), enable **الذاتي ← درع المتصفحات المخفية (`HiddenBrowserShield`)** alongside system DNS and **درع الكلمات (`WordShield`)**.
 
 ### 3.2 System Settings Escape WebViews ("Help & Feedback", "Legal", "Licenses")
-- **Status:** **[IN-APP]** — System Private DNS filters all system WebView traffic; add **درع الكلمات (`WordShield`)** + **فحص الشاشة بالذكاء الاصطناعي** for extra coverage.
+- **Status:** **[IN-APP]** — System Private DNS filters all system WebView traffic; add **درع الكلمات (`WordShield`)** for trigger keywords and use **حصن الطوارئ** during urges.
 
 ### 3.3 Captive Portal Login Browser (`com.android.captiveportallogin`)
-- **Status:** **[PARTIAL]** — Privileged Android Wi-Fi login WebView bypasses VPN tunnels; mitigated by Private DNS + offline **Screen Vision AI**; avoid unknown open hotspots during vulnerable times.
+- **Status:** **[PARTIAL]** — Privileged Android Wi-Fi login WebView bypasses VPN tunnels; mitigated by Private DNS; avoid unknown open hotspots during vulnerable times and trigger **حصن الطوارئ** if tempted.
 
 ### 3.4 Chrome Custom Tabs & Google App In-App Browser
 - **Status:** **[AUTO-DO]** + **[IN-APP]** — Chrome Custom Tabs inherit `BrowserShield` policies (SafeSearch, Forced Google Search, `URLBlocklist`, `DnsOverHttpsMode = off`). Google App WebView is covered by `DnsShield` + Local VPN SafeSearch VIP.
@@ -91,21 +91,25 @@
   2. In **الذاتي ← المواقع والشبكة ← قواعد المواقع**, activate the one-tap preset **محركات البحث غير الآمنة (`UnprotectedSearchEnginesRegistry`)** to block **55+ unprotected engines** (Brave Search, Startpage, Yahoo Search, Qwant, Ecosia, Gibiru, Mojeek, MetaGer, Presearch, Kagi, SearX/SearXNG, Whoogle, Baidu, Sogou, Naver Search, Mail.ru Search, etc.) while keeping Cloudflare-protected Google/Bing/DuckDuckGo/Yandex SafeSearch working.
   3. For maximum strictness, switch Browser Filter Mode to **WHITELIST_ONLY**.
 
-### 4.2 Google Images, Google Lens & Cached Thumbnails
-- **Status:** **[AUTO-DO]** + **[IN-APP]** — SafeSearch VIP + on-device **Screen Vision AI** (with sensitivity tuning & thermal/ROI gating) + **WordShield**.
+### 4.2 Suggestive / Dance / Soft-Porn Searches (Google Images, YouTube Search, Cached Thumbnails)
+- **Status:** **[IN-APP]** — **IMPORTANT:** SafeSearch / Family DNS blocks **explicit** adult sites, NOT suggestive/dance/soft-porn search results! Do **NOT** recommend unprotected-search-engines preset as a fix for Google itself, and do **NOT** recommend local Vision AI (not reliable enough yet).
+- **How Hisn Closes It (lead in this order):**
+  1. **درع الكلمات (`WordShield`):** Add the trigger words (e.g., رقص ومشتقاتها) so typing them in YouTube/Google immediately backs out/blocks.
+  2. **وضع تقييد يوتيوب** (**الذاتي ← المواقع والشبكة**) + **درع الصفحات** for Shorts/Reels/Explore/LIVE.
+  3. **وَقْفَة / مؤقت أو جدول التطبيق** (or suspend the app during weak hours) + **حصن الطوارئ** in moments of weakness.
 
 ### 4.3 Web Proxies, Google Translate Proxy (`translate.goog`) & Web Archives
 - **Status:** **[IN-APP]** — Add proxy/archive domains (`translate.goog`, `web.archive.org`, `archive.ph`, `archive.today`, `archive.is`, `12ft.io`, `croxyproxy.com`) via **الذاتي ← المواقع والشبكة ← قواعد المواقع** (can be organized inside a custom user group), and/or select **CleanBrowsing Family** DNS.
 
 ### 4.4 Uncensored AI Chatbots, Roleplay & Image Generators
-- **Status:** **[IN-APP]** — Freeze AI companion apps in **مدير التطبيقات المحلي**, add trigger domains to **قواعد المواقع**, and enable **درع الكلمات** + **فحص الشاشة بالذكاء الاصطناعي**.
+- **Status:** **[IN-APP]** — Freeze AI companion apps in **مدير التطبيقات المحلي**, add trigger domains to **قواعد المواقع**, and enable **درع الكلمات**.
 
 ### 4.5 Mixed-Content Platforms & Short-Form Feeds (YouTube, Facebook, Instagram, TikTok, Discord)
 - **Status:** **[IN-APP]** —
   - **درع الصفحات (`PageShield`):** Now covers **4 apps / 6 feeds**: **YouTube Shorts**, **Facebook Reels**, **Instagram Reels & Explore**, and **TikTok For You & LIVE**.
   - **YouTube Restricted Mode:** **الذاتي ← المواقع والشبكة ← وضع تقييد يوتيوب**.
   - **Website Presets:** One-tap blocking of **X / تويتر**, **فيسبوك ويب**, **إنستغرام ويب**, **ريديت**, and **تيك توك**.
-  - **Friction & Scheduling:** Combine **وَقْفَة** (progressive breathing delay), **مؤقتات وجداول التطبيقات (`AppTimer` / `AppSchedule`)**, **الحظر الليلي (`Curfew`)**, and **Screen Vision AI**.
+  - **Friction & Scheduling:** Combine **وَقْفَة** (progressive breathing delay), **مؤقتات وجداول التطبيقات (`AppTimer` / `AppSchedule`)**, and **الحظر الليلي (`Curfew`)**.
 
 ### 4.6 Cloud Gaming & Remote Desktop (AnyDesk, TeamViewer, Parsec, Chrome Remote Desktop, GeForce NOW)
 - **Status:** **[IN-APP]** — Suspend in **مدير التطبيقات المحلي** + enable **تجميد التطبيقات الجديدة**.
@@ -127,7 +131,7 @@
 - **Status:** **[IN-APP]** — Enable **قفل الوقت والتاريخ (`isDateTimeLocked`)** in **الذاتي ← إعدادات إضافية** (`DISALLOW_CONFIG_DATE_TIME`).
 
 ### 5.5 Split-Screen, PiP & Overlay Tricks
-- **Status:** **[AUTO-DO]** + **[IN-APP]** — OS-level `setPackagesSuspended` prevents launching blocked apps even in Split-Screen/PiP; `ScreenBlurOverlayManager` renders above all windows.
+- **Status:** **[AUTO-DO]** + **[IN-APP]** — OS-level `setPackagesSuspended` prevents launching blocked apps even in Split-Screen/PiP.
 
 ### 5.6 Sideloading APKs, Third-Party Stores & Local ADB (LADB, Termux, Brevent)
 - **Status:** **[AUTO-DO]** + **[IN-APP]** — Local ADB/terminal bypass apps are permanently suspended; enable **تجميد التطبيقات الجديدة (`lockNewInstallsUntilApproved`)** to instantly freeze every new APK from any store or sideload; optionally suspend third-party app stores.
@@ -146,4 +150,4 @@
 ## Category 6: Media & Offline Loopholes
 
 ### 6.1 Hidden Vaults, Fake Calculators, Bluetooth/USB OTG & Offline HTML Files
-- **Status:** **[IN-APP]** + **[PARTIAL]** — Suspend vault/calculator-hide apps in **مدير التطبيقات المحلي** + enable **تجميد التطبيقات الجديدة**; **Screen Vision AI** runs **100% offline on-device**, continuing to blur explicit visuals even with Wi-Fi and Mobile Data off. *(USB file transfer is not blocked by default so users can back up normal files.)*
+- **Status:** **[IN-APP]** + **[PARTIAL]** — Suspend vault/calculator-hide apps in **مدير التطبيقات المحلي** + enable **تجميد التطبيقات الجديدة** + use **حصن الطوارئ** during urges. *(USB file transfer is not blocked by default so users can back up normal files.)*
