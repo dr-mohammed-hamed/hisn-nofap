@@ -57,7 +57,7 @@ class AntiPornApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
-        if (isIsolatedAiProbeProcess()) {
+        if (isIsolatedStartupProcess()) {
             if (BuildConfig.DEBUG) {
                 Timber.plant(Timber.DebugTree())
             }
@@ -132,8 +132,15 @@ class AntiPornApplication : Application(), Configuration.Provider {
     }
 
     /**
-     * Returns true when running inside the isolated `:ai_probe` process so heavy app-wide
-     * singletons (Koin, Room, WorkManager, CrashHandler, StrictMode) are skipped cleanly.
+     * Returns true when running inside an isolated lightweight process (`:ai_probe` or
+     * `:boot_recovery`) so heavy app-wide singletons (Koin, Room, WorkManager, CrashHandler,
+     * StrictMode) and credential-encrypted storage reads are skipped cleanly.
+     */
+    internal fun isIsolatedStartupProcess(): Boolean =
+        isIsolatedStartupProcessName(resolveCurrentProcessName())
+
+    /**
+     * Returns true when running inside the isolated `:ai_probe` process.
      */
     internal fun isIsolatedAiProbeProcess(): Boolean =
         isIsolatedAiProbeProcessName(resolveCurrentProcessName())
@@ -228,10 +235,19 @@ class AntiPornApplication : Application(), Configuration.Provider {
     internal companion object {
         private const val TAG = "AntiPornApplication"
         private const val AI_PROBE_PROCESS_SUFFIX = ":ai_probe"
+        private const val BOOT_RECOVERY_PROCESS_SUFFIX = ":boot_recovery"
 
         internal fun isIsolatedAiProbeProcessName(processName: String?): Boolean {
             if (processName.isNullOrBlank()) return false
             return processName.endsWith(AI_PROBE_PROCESS_SUFFIX)
         }
+
+        internal fun isIsolatedBootRecoveryProcessName(processName: String?): Boolean {
+            if (processName.isNullOrBlank()) return false
+            return processName.endsWith(BOOT_RECOVERY_PROCESS_SUFFIX)
+        }
+
+        internal fun isIsolatedStartupProcessName(processName: String?): Boolean =
+            isIsolatedAiProbeProcessName(processName) || isIsolatedBootRecoveryProcessName(processName)
     }
 }

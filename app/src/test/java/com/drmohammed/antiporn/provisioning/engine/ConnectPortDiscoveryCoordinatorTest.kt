@@ -120,4 +120,56 @@ class ConnectPortDiscoveryCoordinatorTest {
             )
         )
     }
+
+    @Test fun `computeLoopbackCandidateTimeoutMs respects reserve budget for fallback candidates`() {
+        val reserve = DeviceOwnerPromoter.MIN_PROMOTION_CONNECT_RESERVE_MS
+        assertEquals(
+            null,
+            DeviceOwnerPromoter.computeLoopbackCandidateTimeoutMs(
+                candidateIndex = 1,
+                remainingBudgetMs = reserve,
+                reserveBudgetMs = reserve
+            )
+        )
+        assertEquals(
+            1_500L,
+            DeviceOwnerPromoter.computeLoopbackCandidateTimeoutMs(
+                candidateIndex = 1,
+                remainingBudgetMs = reserve + 1_500L,
+                reserveBudgetMs = reserve
+            )
+        )
+        assertEquals(
+            2_500L,
+            DeviceOwnerPromoter.computeLoopbackCandidateTimeoutMs(
+                candidateIndex = 1,
+                remainingBudgetMs = reserve + 5_000L,
+                reserveBudgetMs = reserve
+            )
+        )
+        assertEquals(
+            500L,
+            DeviceOwnerPromoter.computeLoopbackCandidateTimeoutMs(
+                candidateIndex = 1,
+                remainingBudgetMs = reserve + 100L,
+                reserveBudgetMs = reserve
+            )
+        )
+        assertEquals(
+            2_500L,
+            DeviceOwnerPromoter.computeLoopbackCandidateTimeoutMs(
+                candidateIndex = 0,
+                remainingBudgetMs = 4_000L,
+                reserveBudgetMs = reserve
+            )
+        )
+        assertEquals(
+            2_500L,
+            DeviceOwnerPromoter.computeLoopbackCandidateTimeoutMs(
+                candidateIndex = 1,
+                remainingBudgetMs = Long.MAX_VALUE,
+                reserveBudgetMs = reserve
+            )
+        )
+    }
 }

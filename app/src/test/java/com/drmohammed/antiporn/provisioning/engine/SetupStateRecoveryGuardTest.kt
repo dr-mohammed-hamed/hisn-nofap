@@ -229,4 +229,16 @@ class SetupStateRecoveryGuardTest {
         assertEquals(0, writeCalls)
         assertTrue(SetupStateRecoveryGuard.isPending(context))
     }
+
+    @Test
+    fun isolatedBootRecoveryProcessName_matchesOnlyBootRecoverySuffix() {
+        assertTrue(com.drmohammed.antiporn.AntiPornApplication.isIsolatedBootRecoveryProcessName("com.drmohammed.antiporn:boot_recovery"))
+        assertTrue(com.drmohammed.antiporn.AntiPornApplication.isIsolatedStartupProcessName("com.drmohammed.antiporn:boot_recovery"))
+        assertTrue(com.drmohammed.antiporn.AntiPornApplication.isIsolatedStartupProcessName("com.drmohammed.antiporn:ai_probe"))
+        assertFalse(com.drmohammed.antiporn.AntiPornApplication.isIsolatedBootRecoveryProcessName("com.drmohammed.antiporn"))
+        assertFalse(com.drmohammed.antiporn.AntiPornApplication.isIsolatedStartupProcessName("com.drmohammed.antiporn"))
+        assertFalse(com.drmohammed.antiporn.AntiPornApplication.isIsolatedBootRecoveryProcessName("com.drmohammed.antiporn:boot_recovery_other"))
+        assertFalse(com.drmohammed.antiporn.AntiPornApplication.isIsolatedBootRecoveryProcessName(null))
+        assertFalse(com.drmohammed.antiporn.AntiPornApplication.isIsolatedBootRecoveryProcessName("   "))
+    }
 }

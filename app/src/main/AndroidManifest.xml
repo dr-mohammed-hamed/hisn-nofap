@@ -451,7 +451,8 @@
         <receiver
             android:name=".provisioning.receiver.SetupStateBootRecoveryReceiver"
             android:directBootAware="true"
-            android:exported="true">
+            android:exported="true"
+            android:process=":boot_recovery">
             <intent-filter>
                 <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.USER_UNLOCKED" />

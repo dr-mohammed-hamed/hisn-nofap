@@ -215,28 +215,32 @@ object BankingCloakManager {
      * يتحقق مما إذا كانت خيارات المطورين (Developer Options) أو تصحيح أخطاء USB مفعلة على الهاتف.
      */
     fun isDeveloperOptionsEnabled(context: Context): Boolean {
-        return try {
-            val resolver = (context.applicationContext ?: context).contentResolver
-            val devEnabled = Settings.Global.getInt(
-                resolver,
-                Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
-                0
-            ) == 1
-            val adbEnabled = Settings.Global.getInt(
-                resolver,
-                Settings.Global.ADB_ENABLED,
-                0
-            ) == 1
-            val adbWifiEnabled = Settings.Global.getInt(
-                resolver,
-                "adb_wifi_enabled",
-                0
-            ) == 1
-            devEnabled || adbEnabled || adbWifiEnabled
+        val resolver = try {
+            (context.applicationContext ?: context).contentResolver
         } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Could not query Developer Options / ADB state")
-            false
+            Timber.tag(TAG).w(e, "Could not access ContentResolver for Developer Options / ADB state")
+            return false
+        } ?: return false
+        return isAnyDeveloperOptionFlagEnabled { key -> Settings.Global.getInt(resolver, key, 0) }
+    }
+
+    @VisibleForTesting
+    internal fun isAnyDeveloperOptionFlagEnabled(readGlobalInt: (String) -> Int): Boolean {
+        val keys = listOf(
+            Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
+            Settings.Global.ADB_ENABLED,
+            "adb_wifi_enabled"
+        )
+        for (key in keys) {
+            val enabled = try {
+                readGlobalInt(key) == 1
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Could not query Developer Options / ADB setting: $key")
+                false
+            }
+            if (enabled) return true
         }
+        return false
     }
 
     /**

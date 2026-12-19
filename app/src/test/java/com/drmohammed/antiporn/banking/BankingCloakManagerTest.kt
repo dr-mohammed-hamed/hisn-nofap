@@ -154,6 +154,29 @@ class BankingCloakManagerTest {
     }
 
     @Test
+    fun testAnyDeveloperOptionFlagEnabled_isolatesPerKeyExceptionsAndChecksAdbWifi() {
+        assertTrue(
+            BankingCloakManager.isAnyDeveloperOptionFlagEnabled { key ->
+                if (key == "adb_wifi_enabled") 1 else 0
+            }
+        )
+        assertTrue(
+            BankingCloakManager.isAnyDeveloperOptionFlagEnabled { key ->
+                when (key) {
+                    android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED -> throw SecurityException("blocked")
+                    android.provider.Settings.Global.ADB_ENABLED -> 1
+                    else -> 0
+                }
+            }
+        )
+        assertFalse(
+            BankingCloakManager.isAnyDeveloperOptionFlagEnabled { key ->
+                if (key == "adb_wifi_enabled") throw SecurityException("blocked") else 0
+            }
+        )
+    }
+
+    @Test
     fun testForegroundPackageChanged_whenNotCloaked_doesNothing() {
         assertFalse(AccessibilitySelfActivator.isTemporarilyCloaked)
         assertFalse(BankingCloakManager.isCloaked)

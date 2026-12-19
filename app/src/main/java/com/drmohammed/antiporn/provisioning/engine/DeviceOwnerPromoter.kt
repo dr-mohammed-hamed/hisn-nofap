@@ -73,6 +73,8 @@ object DeviceOwnerPromoter {
     private const val HEAL_TIMEOUT_MS = 25_000L
     private const val HEAL_PROBE_RESERVE_MS = 3_500L
     private const val MIN_CONNECT_CANDIDATE_BUDGET_MS = 2_000L
+    @VisibleForTesting
+    internal const val MIN_PROMOTION_CONNECT_RESERVE_MS = 8_000L
     private const val LOOPBACK_CONNECT_TIMEOUT_MS = 2_500L
     private const val MAX_DNS_HOST_LENGTH = 253
     private val DNS_LABEL_REGEX = Regex("^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
@@ -426,10 +428,15 @@ object DeviceOwnerPromoter {
                 val keyProvider = FileKeyProvider(keyFile)
                 var freshClient: AdbClient? = null
                 for ((index, candidatePort) in candidatePorts.withIndex()) {
-                    if (index > 0 && remainingBudgetProvider() <= MIN_CONNECT_CANDIDATE_BUDGET_MS) break
+                    val remainingBudgetMs = remainingBudgetProvider()
+                    if (index > 0 && remainingBudgetMs <= MIN_CONNECT_CANDIDATE_BUDGET_MS) break
                     val hostsOverride = if (candidatePort in probedLoopbackPorts) listOf(LOCALHOST) else null
                     val connectTimeoutMs = if (hostsOverride != null) {
-                        remainingBudgetProvider().coerceIn(500L, LOOPBACK_CONNECT_TIMEOUT_MS)
+                        computeLoopbackCandidateTimeoutMs(
+                            candidateIndex = index,
+                            remainingBudgetMs = remainingBudgetMs,
+                            reserveBudgetMs = MIN_CONNECT_CANDIDATE_BUDGET_MS
+                        ) ?: break
                     } else {
                         null
                     }
@@ -643,6 +650,19 @@ object DeviceOwnerPromoter {
         primaryPort in probedLoopbackPorts &&
         additionalMdnsPorts.isEmpty()
 
+    @VisibleForTesting
+    internal fun computeLoopbackCandidateTimeoutMs(
+        candidateIndex: Int,
+        remainingBudgetMs: Long,
+        reserveBudgetMs: Long,
+        maxTimeoutMs: Long = LOOPBACK_CONNECT_TIMEOUT_MS
+    ): Long? {
+        if (candidateIndex > 0 && remainingBudgetMs <= reserveBudgetMs) return null
+        if (remainingBudgetMs == Long.MAX_VALUE) return maxTimeoutMs
+        val availableMs = if (candidateIndex > 0) remainingBudgetMs - reserveBudgetMs else remainingBudgetMs
+        return availableMs.coerceIn(500L, maxTimeoutMs)
+    }
+
     private suspend fun connectWithRetry(
         appContext: Context,
         connectPort: Int,
@@ -652,6 +672,7 @@ object DeviceOwnerPromoter {
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
         excludedPairingPort: Int = 0,
         remainingBudgetProvider: () -> Long = { Long.MAX_VALUE },
+        candidateReserveBudgetMs: Long = MIN_PROMOTION_CONNECT_RESERVE_MS,
         block: suspend (AdbClient, suspend () -> AdbClient?) -> PromotionResult
     ): PromotionResult {
         val hasExplicitPort = connectPort in 1..65535
@@ -716,7 +737,8 @@ object DeviceOwnerPromoter {
         val singleAttemptPorts = probedLoopbackPorts + fallbackLoopbackPorts
         hostLoop@ for ((index, endpoint) in endpoints.withIndex()) {
             val (host, candidatePort) = endpoint
-            if (index > 0 && remainingBudgetProvider() <= MIN_CONNECT_CANDIDATE_BUDGET_MS) {
+            val remainingBudgetMs = remainingBudgetProvider()
+            if (index > 0 && remainingBudgetMs <= candidateReserveBudgetMs) {
                 Timber.tag(TAG).w("Stopping connect candidate attempts due to low remaining budget")
                 break@hostLoop
             }
@@ -731,7 +753,11 @@ object DeviceOwnerPromoter {
                 try {
                     Timber.tag(TAG).i("Connecting to ADB service (attempt $attempt)")
                     connectedClient = if (candidatePort in singleAttemptPorts) {
-                        val candidateTimeoutMs = remainingBudgetProvider().coerceIn(500L, LOOPBACK_CONNECT_TIMEOUT_MS)
+                        val candidateTimeoutMs = computeLoopbackCandidateTimeoutMs(
+                            candidateIndex = index,
+                            remainingBudgetMs = remainingBudgetMs,
+                            reserveBudgetMs = candidateReserveBudgetMs
+                        ) ?: break@hostLoop
                         AdbClient.connectTls(host, effectiveConnectPort, keyProvider, null, candidateTimeoutMs)
                     } else {
                         AdbClient.connectTls(host, effectiveConnectPort, keyProvider)
