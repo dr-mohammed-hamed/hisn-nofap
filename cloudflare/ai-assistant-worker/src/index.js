@@ -1,11 +1,16 @@
 import { KB_SYSTEM_PREFIX, KB_VERSION } from "./kb_bundle.js";
 import {
   isAuthorizedClient,
+  hasAdminKeyConfigured,
+  isAuthorizedAdmin,
+  hashSessionId,
   isAiEnabled,
   getRateLimitConfig,
   getRemainingToday,
   getPaidUsageStatus,
   checkAndIncrementRateLimits,
+  recordDailyMetrics,
+  getMetricsSummary,
 } from "./security.js";
 import {
   sanitizeUserMessage,
@@ -15,11 +20,20 @@ import {
   sanitizeDeviceContext,
   sanitizeMode,
   sanitizePreferences,
+  extractAndStripMemoryUpdate,
   scrubModelOutput,
 } from "./guardrails.js";
 import { routeChatCompletion, getConfiguredProvidersSummary } from "./providers/router.js";
 
 const MAX_BODY_BYTES = 64 * 1024; // 64 KB
+const MEMORY_UPDATE_MIN_HISTORY = 6;
+
+const MEMORY_UPDATE_INSTRUCTION = [
+  "[MEMORY_UPDATE_INSTRUCTION]",
+  "After finishing your normal reply (and any [[ACTION:...]] tags), append one compact single-line JSON block inside [[MEMORY_UPDATE]]...[[/MEMORY_UPDATE]]:",
+  '[[MEMORY_UPDATE]]{"summary":"cumulative concise summary preserving earlier facts (max 1200 chars, user language)","notes":[{"category":"TRIGGER|HABIT|PREFERENCE|DEVICE_NOTE","content":"genuinely NEW durable fact only (max 240 chars)"}]}[[/MEMORY_UPDATE]]',
+  "Rules: Keep summary cumulative (merge with [ROLLING_SUMMARY], never drop key facts). Set \"notes\":[] unless the user shared a genuinely new durable fact not already in [MEMORY_NOTES]. Never mention this block or its tags in the visible reply.",
+].join("\n");
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -45,6 +59,14 @@ function logAnonymousMetric({ route, status, latencyMs, provider = null, errorCo
   );
 }
 
+function scheduleBackground(ctx, promise) {
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(promise);
+    return Promise.resolve();
+  }
+  return promise;
+}
+
 function deduplicateTrailingUserMessage(history, cleanUserMessage) {
   if (!Array.isArray(history) || history.length === 0) return history;
   const last = history[history.length - 1];
@@ -57,7 +79,16 @@ function deduplicateTrailingUserMessage(history, cleanUserMessage) {
   return history;
 }
 
-function buildUserTurnPrompt({ rollingSummary, memoryNotes, deviceContext, language, mode, preferences, wrappedMessage }) {
+function buildUserTurnPrompt({
+  rollingSummary,
+  memoryNotes,
+  deviceContext,
+  language,
+  mode,
+  preferences,
+  includeMemoryUpdate,
+  wrappedMessage,
+}) {
   const sections = [];
 
   if (language === "en" || language === "ar") {
@@ -84,6 +115,10 @@ function buildUserTurnPrompt({ rollingSummary, memoryNotes, deviceContext, langu
     sections.push(`[DEVICE_CONTEXT_JSON]\n${JSON.stringify(deviceContext)}`);
   }
 
+  if (includeMemoryUpdate) {
+    sections.push(MEMORY_UPDATE_INSTRUCTION);
+  }
+
   sections.push(wrappedMessage);
   return sections.join("\n\n");
 }
@@ -94,6 +129,9 @@ function validateChatPayload(parsed) {
   }
   if (typeof parsed.message !== "string" || !parsed.message.trim()) {
     return { ok: false, error: "missing_message" };
+  }
+  if (parsed.sessionId !== undefined && typeof parsed.sessionId !== "string") {
+    return { ok: false, error: "invalid_session_id" };
   }
   if (parsed.history !== undefined && !Array.isArray(parsed.history)) {
     return { ok: false, error: "invalid_history" };
@@ -133,9 +171,31 @@ function validateChatPayload(parsed) {
 
 export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
   return {
-    async fetch(request, env) {
+    async fetch(request, env, ctx) {
       const startMs = Date.now();
       const url = new URL(request.url);
+
+      if (request.method === "GET" && url.pathname === "/v1/admin/metrics") {
+        if (!hasAdminKeyConfigured(env)) {
+          logAnonymousMetric({ route: "/v1/admin/metrics", status: 404, latencyMs: Date.now() - startMs, errorCode: "not_configured" });
+          return jsonResponse({ ok: false, error: "not_found" }, 404);
+        }
+        if (!isAuthorizedAdmin(request, env)) {
+          logAnonymousMetric({ route: "/v1/admin/metrics", status: 401, latencyMs: Date.now() - startMs, errorCode: "unauthorized" });
+          return jsonResponse({ ok: false, error: "unauthorized" }, 401);
+        }
+        const daysParam = url.searchParams.get("days") || "7";
+        const [summary, paidFallback] = await Promise.all([
+          getMetricsSummary(env, daysParam),
+          getPaidUsageStatus(env),
+        ]);
+        logAnonymousMetric({ route: "/v1/admin/metrics", status: 200, latencyMs: Date.now() - startMs });
+        return jsonResponse({
+          ok: true,
+          paidFallback,
+          ...summary,
+        });
+      }
 
       if (request.method === "GET" && url.pathname === "/v1/status") {
         if (!isAuthorizedClient(request, env)) {
@@ -258,8 +318,10 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
         const language = typeof parsed.language === "string" ? parsed.language.trim().toLowerCase().slice(0, 5) : "ar";
         const mode = sanitizeMode(parsed.mode);
         const preferences = sanitizePreferences(parsed.preferences);
+        const includeMemoryUpdate = history.length >= MEMORY_UPDATE_MIN_HISTORY;
+        const hashedSessionId = await hashSessionId(parsed.sessionId);
 
-        // 6. Assemble prompt (static KB_SYSTEM_PREFIX first for Gemini Implicit Caching)
+        // 6. Assemble prompt (static KB_SYSTEM_PREFIX untouched for 100% prompt caching)
         const userPrompt = buildUserTurnPrompt({
           rollingSummary,
           memoryNotes,
@@ -267,10 +329,11 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
           language,
           mode,
           preferences,
+          includeMemoryUpdate,
           wrappedMessage,
         });
 
-        // 7. Route through multi-provider router
+        // 7. Route through paid-first multi-provider router + emergency free Gemini
         let completion;
         try {
           completion = await routeChatCompletion({
@@ -278,10 +341,20 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
             systemPrefix: KB_SYSTEM_PREFIX,
             history,
             userPrompt,
+            includeMemoryUpdate,
+            hashedSessionId,
             fetchImpl,
           });
         } catch (err) {
           const errCode = err?.code || "provider_unavailable";
+          await scheduleBackground(
+            ctx,
+            recordDailyMetrics(env, {
+              ok: false,
+              failover: Array.isArray(err?.attempts) && err.attempts.length > 1,
+              attempts: err?.attempts || [],
+            })
+          );
           logAnonymousMetric({
             route: "/v1/chat",
             status: 502,
@@ -300,10 +373,27 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
           );
         }
 
-        // 8. Output scrubber
-        const scrubbed = scrubModelOutput(completion.text);
+        // 8. Extract & strip trailing [[MEMORY_UPDATE]] first, then scrub reply & [[ACTION:...]] tags
+        const memoryResult = extractAndStripMemoryUpdate(completion.text);
+        const scrubbed = scrubModelOutput(memoryResult.text);
+        const memoryExtracted = Boolean(
+          memoryResult.updatedSummary || memoryResult.suggestedMemoryNotes.length > 0
+        );
+        const memoryInvalid = includeMemoryUpdate && memoryResult.hadMemoryTag && !memoryResult.parseOk;
 
-        // 9. Anonymous metric log only
+        // 9. Zero-log aggregate metrics (background via ctx.waitUntil when available)
+        await scheduleBackground(
+          ctx,
+          recordDailyMetrics(env, {
+            ok: true,
+            failover: Boolean(completion.failoverFrom),
+            memoryExtracted,
+            memoryInvalid,
+            attempts: completion.attempts || [],
+          })
+        );
+
+        // 10. Anonymous metric log only
         logAnonymousMetric({
           route: "/v1/chat",
           status: 200,
@@ -311,13 +401,21 @@ export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
           provider: completion.provider,
         });
 
-        return jsonResponse({
+        const responsePayload = {
           ok: true,
           reply: scrubbed.text,
           actions: scrubbed.actions,
           provider: completion.provider,
           remainingToday: rateResult.remainingToday,
-        });
+        };
+        if (memoryResult.updatedSummary) {
+          responsePayload.updatedSummary = memoryResult.updatedSummary;
+        }
+        if (memoryResult.suggestedMemoryNotes.length > 0) {
+          responsePayload.suggestedMemoryNotes = memoryResult.suggestedMemoryNotes;
+        }
+
+        return jsonResponse(responsePayload);
       }
 
       return jsonResponse({ ok: false, error: "not_found" }, 404);

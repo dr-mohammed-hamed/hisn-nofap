@@ -1,17 +1,19 @@
-// Multi-provider router with automatic failover on 429/5xx/timeout,
-// in-memory circuit breaker, total deadline budget, and KV-backed paid cap.
+// Paid-first multi-provider router with automatic failover to emergency free Gemini,
+// per-model capability profiles, account-wide OpenRouter cooldown on 402/401/403,
+// total 40s deadline budget (leaving 5s margin inside Android's 45s read timeout),
+// and KV-backed PAID_DAILY_CAP enforcement.
 import { callGemini, ProviderError } from "./gemini.js";
-import {
-  callOpenAiCompat,
-  isOpenAiCompatConfigured,
-  isOpenRouterConfigured,
-} from "./openai_compat.js";
+import { callOpenAiCompat, isOpenRouterConfigured } from "./openai_compat.js";
 import { canUsePaidQuota, tryConsumePaidQuota } from "../security.js";
 
-const TOTAL_DEADLINE_MS = 38_000;
-const MIN_ATTEMPT_BUDGET_MS = 4_000;
+export const TOTAL_DEADLINE_MS = 40_000;
+export const MIN_ATTEMPT_BUDGET_MS = 4_000;
+const SLOT_TIMEOUT_MS = 10_000;
 const COOLDOWN_429_MS = 60_000;
 const COOLDOWN_ERROR_MS = 30_000;
+const COOLDOWN_CONFIG_MS = 300_000; // 5 min for 404/no ZDR endpoint
+const COOLDOWN_ACCOUNT_MS = 300_000; // 5 min for OpenRouter 402/401/403
+const OPENROUTER_ACCOUNT_KEY = "__openrouter_account__";
 
 const inMemoryCooldowns = new Map();
 
@@ -23,151 +25,95 @@ function trimOrEmpty(val) {
   return typeof val === "string" ? val.trim() : "";
 }
 
+function parseBooleanFlag(val, fallback = false) {
+  if (val === undefined || val === null || val === "") return fallback;
+  const normalized = String(val).trim().toLowerCase();
+  if (normalized === "true" || normalized === "1" || normalized === "on") return true;
+  if (normalized === "false" || normalized === "0" || normalized === "off") return false;
+  return fallback;
+}
+
 function isGeminiConfigured(env) {
   return Boolean(trimOrEmpty(env?.GEMINI_API_KEY));
 }
 
-function isProviderConfigured(name, env) {
-  if (name === "gemini") return isGeminiConfigured(env);
-  if (name === "openai_compat") return isOpenAiCompatConfigured(env);
-  return false;
-}
-
-function isLegacyMode(env) {
-  return !isOpenRouterConfigured(env) && !trimOrEmpty(env?.GEMINI_PRIMARY_MODEL);
-}
-
-export function resolveProviderChain(env) {
-  if (isLegacyMode(env)) {
-    const primary = trimOrEmpty(env?.PRIMARY_PROVIDER) || "gemini";
-    const fallback = trimOrEmpty(env?.FALLBACK_PROVIDER) || "openai_compat";
-    const legacySlots = [];
-
-    const buildLegacySlot = (name) => {
-      if (name === "gemini") {
-        return {
-          id: "gemini",
-          driver: "gemini",
-          model: trimOrEmpty(env?.GEMINI_MODEL) || "gemini-2.5-flash",
-          tier: "free",
-          timeoutMs: 25_000,
-          legacy: true,
-        };
-      }
-      if (name === "openai_compat") {
-        return {
-          id: "openai_compat",
-          driver: "openai_compat",
-          isOpenRouter: false,
-          promptCache: false,
-          apiKey: trimOrEmpty(env?.OPENAI_COMPAT_API_KEY),
-          baseUrl: trimOrEmpty(env?.OPENAI_COMPAT_BASE_URL).replace(/\/+$/, ""),
-          model: trimOrEmpty(env?.OPENAI_COMPAT_MODEL) || "gpt-4o-mini",
-          tier: "free",
-          timeoutMs: 25_000,
-          legacy: true,
-        };
-      }
-      return {
-        id: name,
-        driver: name,
-        model: "unknown",
-        tier: "free",
-        timeoutMs: 25_000,
-        legacy: true,
-      };
+function buildModelProfile(modelName, { includeMemoryUpdate = false } = {}) {
+  const normalized = trimOrEmpty(modelName).toLowerCase();
+  // Anthropic Claude 5.5 models require adaptive thinking (reject enabled:false/effort:"none")
+  // and reject non-default sampling params (temperature/top_p/top_k).
+  if (normalized.startsWith("anthropic/claude-haiku-5.5") || normalized.includes("haiku-5.5")) {
+    return {
+      omitTemperature: true,
+      reasoning: { effort: "low", exclude: true },
+      maxTokens: includeMemoryUpdate ? 1800 : 1300,
     };
-
-    legacySlots.push(buildLegacySlot(primary));
-    if (fallback && fallback !== primary && isProviderConfigured(fallback, env)) {
-      legacySlots.push(buildLegacySlot(fallback));
-    }
-    return legacySlots;
   }
+  return {
+    omitTemperature: false,
+    reasoning: { effort: "none", exclude: true },
+    maxTokens: includeMemoryUpdate ? 1400 : 950,
+  };
+}
 
+export function resolveProviderChain(env, { includeMemoryUpdate = false } = {}) {
   const chain = [];
-  const hasGemini = isGeminiConfigured(env);
-  const primaryModel =
-    trimOrEmpty(env?.GEMINI_PRIMARY_MODEL) ||
-    trimOrEmpty(env?.GEMINI_MODEL) ||
-    "gemini-3.1-flash-lite";
-  const backupModel = trimOrEmpty(env?.GEMINI_BACKUP_MODEL) || "gemini-2.5-flash";
-
-  if (hasGemini) {
-    chain.push({
-      id: "gemini_primary",
-      driver: "gemini",
-      model: primaryModel,
-      tier: "free",
-      timeoutMs: 12_000,
-    });
-    if (backupModel && backupModel !== primaryModel) {
-      chain.push({
-        id: "gemini_backup",
-        driver: "gemini",
-        model: backupModel,
-        tier: "free",
-        timeoutMs: 12_000,
-      });
-    }
-  }
-
   const hasOpenRouter = isOpenRouterConfigured(env);
-  const openRouterBaseUrl =
-    (trimOrEmpty(env?.OPENROUTER_BASE_URL) || "https://openrouter.ai/api/v1").replace(/\/+$/, "");
-  const openRouterFreeModel = trimOrEmpty(env?.OPENROUTER_FREE_MODEL) || "openrouter/free";
-  const openRouterPaidModel = trimOrEmpty(env?.OPENROUTER_PAID_MODEL) || "meta/muse-ember";
+  const openRouterBaseUrl = (
+    trimOrEmpty(env?.OPENROUTER_BASE_URL) || "https://openrouter.ai/api/v1"
+  ).replace(/\/+$/, "");
+  const openRouterApiKey = trimOrEmpty(env?.OPENROUTER_API_KEY);
+  const zdrEnabled = parseBooleanFlag(env?.OPENROUTER_ZDR_ENABLED, false);
 
   if (hasOpenRouter) {
-    chain.push({
-      id: "openrouter_free",
-      driver: "openai_compat",
-      isOpenRouter: true,
-      promptCache: false,
-      apiKey: trimOrEmpty(env?.OPENROUTER_API_KEY),
-      baseUrl: openRouterBaseUrl,
-      model: openRouterFreeModel,
-      tier: "free",
-      timeoutMs: 12_000,
-    });
-  }
+    const paidSlots = [
+      {
+        id: "openrouter_paid_primary",
+        model: trimOrEmpty(env?.OPENROUTER_PAID_PRIMARY_MODEL) || "meta/muse-ember-1.1",
+      },
+      {
+        id: "openrouter_paid_secondary",
+        model: trimOrEmpty(env?.OPENROUTER_PAID_SECONDARY_MODEL) || "deepseek/deepseek-v4.1-flash",
+      },
+      {
+        id: "openrouter_paid_tertiary",
+        model: trimOrEmpty(env?.OPENROUTER_PAID_TERTIARY_MODEL) || "anthropic/claude-haiku-5.5",
+      },
+    ];
 
-  if (isOpenAiCompatConfigured(env)) {
-    const compatApiKey = trimOrEmpty(env?.OPENAI_COMPAT_API_KEY);
-    const compatBaseUrl = trimOrEmpty(env?.OPENAI_COMPAT_BASE_URL).replace(/\/+$/, "");
-    const compatModel = trimOrEmpty(env?.OPENAI_COMPAT_MODEL) || "gpt-4o-mini";
-    const isDuplicateOfOpenRouterFree =
-      hasOpenRouter &&
-      compatBaseUrl === openRouterBaseUrl &&
-      compatModel === openRouterFreeModel &&
-      compatApiKey === trimOrEmpty(env?.OPENROUTER_API_KEY);
-
-    if (!isDuplicateOfOpenRouterFree) {
+    const seenModels = new Set();
+    for (const candidate of paidSlots) {
+      if (!candidate.model || seenModels.has(candidate.model)) continue;
+      seenModels.add(candidate.model);
+      const profile = buildModelProfile(candidate.model, { includeMemoryUpdate });
       chain.push({
-        id: "openai_compat",
+        id: candidate.id,
         driver: "openai_compat",
-        isOpenRouter: compatBaseUrl.includes("openrouter.ai"),
-        promptCache: false,
-        apiKey: compatApiKey,
-        baseUrl: compatBaseUrl,
-        model: compatModel,
-        tier: "free",
-        timeoutMs: 12_000,
+        accountGroup: OPENROUTER_ACCOUNT_KEY,
+        isOpenRouter: true,
+        promptCache: true,
+        zdrEnabled,
+        apiKey: openRouterApiKey,
+        baseUrl: openRouterBaseUrl,
+        model: candidate.model,
+        tier: "paid",
+        timeoutMs: SLOT_TIMEOUT_MS,
+        omitTemperature: profile.omitTemperature,
+        reasoning: profile.reasoning,
+        maxTokens: profile.maxTokens,
       });
     }
   }
 
-  if (hasOpenRouter) {
+  if (isGeminiConfigured(env)) {
+    const emergencyModel = trimOrEmpty(env?.GEMINI_EMERGENCY_MODEL) || "gemini-2.5-flash";
     chain.push({
-      id: "openrouter_paid",
-      driver: "openai_compat",
-      isOpenRouter: true,
-      promptCache: true,
-      apiKey: trimOrEmpty(env?.OPENROUTER_API_KEY),
-      baseUrl: openRouterBaseUrl,
-      model: openRouterPaidModel,
-      tier: "paid",
-      timeoutMs: 15_000,
+      id: "gemini_emergency",
+      driver: "gemini",
+      accountGroup: null,
+      model: emergencyModel,
+      tier: "free",
+      timeoutMs: SLOT_TIMEOUT_MS,
+      maxTokens: includeMemoryUpdate ? 1400 : 950,
     });
   }
 
@@ -185,20 +131,37 @@ export function getConfiguredProvidersSummary(env) {
 async function invokeSlot(slot, args, timeoutMs) {
   if (slot.driver === "gemini") {
     return callGemini({
-      ...args,
+      env: args.env,
       model: slot.model,
+      providerId: slot.id,
+      systemPrefix: args.systemPrefix,
+      history: args.history,
+      userPrompt: args.userPrompt,
+      maxOutputTokens: slot.maxTokens,
+      temperature: 0.35,
+      fetchImpl: args.fetchImpl,
       timeoutMs,
     });
   }
   if (slot.driver === "openai_compat") {
     return callOpenAiCompat({
-      ...args,
       apiKey: slot.apiKey,
       baseUrl: slot.baseUrl,
       model: slot.model,
       providerId: slot.id,
-      promptCache: Boolean(slot.promptCache),
-      isOpenRouter: Boolean(slot.isOpenRouter),
+      tier: slot.tier,
+      promptCache: slot.promptCache,
+      isOpenRouter: slot.isOpenRouter,
+      zdrEnabled: slot.zdrEnabled,
+      reasoning: slot.reasoning,
+      omitTemperature: slot.omitTemperature,
+      temperature: 0.35,
+      maxTokens: slot.maxTokens,
+      hashedSessionId: args.hashedSessionId,
+      systemPrefix: args.systemPrefix,
+      history: args.history,
+      userPrompt: args.userPrompt,
+      fetchImpl: args.fetchImpl,
       timeoutMs,
     });
   }
@@ -206,13 +169,21 @@ async function invokeSlot(slot, args, timeoutMs) {
     status: 500,
     retryable: false,
     provider: slot.id,
+    model: slot.model,
     code: "unknown_provider",
   });
 }
 
+function getSlotCooldownMs(err) {
+  if (err?.status === 429) return COOLDOWN_429_MS;
+  if (err?.status === 404) return COOLDOWN_CONFIG_MS;
+  if (err?.status === 400) return COOLDOWN_429_MS;
+  return COOLDOWN_ERROR_MS;
+}
+
 export async function routeChatCompletion(args) {
-  const { env } = args;
-  const chain = resolveProviderChain(env);
+  const { env, includeMemoryUpdate = false } = args;
+  const chain = resolveProviderChain(env, { includeMemoryUpdate });
   if (chain.length === 0) {
     throw new ProviderError("No AI providers configured", {
       status: 500,
@@ -222,72 +193,101 @@ export async function routeChatCompletion(args) {
     });
   }
 
-  const legacy = Boolean(chain[0]?.legacy);
   const deadlineAt = Date.now() + TOTAL_DEADLINE_MS;
   let firstTriedId = null;
   let lastError = null;
-  let earliestCooldownNonPaidSlot = null;
+  let paidQuotaChecked = false;
+  let paidQuotaAllowed = false;
+  let paidSkipReason = null;
+  const attempts = [];
+
+  let earliestCooldownSlot = null;
   let earliestCooldownUntil = Infinity;
 
-  const trySlot = async (slot, remainingBudgetMs) => {
-    const now = Date.now();
-    if (slot.tier === "paid") {
-      if (lastError instanceof ProviderError && !lastError.retryable) {
-        return { stop: true };
-      }
-      let quotaAllowed = false;
-      try {
-        const quota = await canUsePaidQuota(env, now);
-        quotaAllowed = Boolean(quota.allowed);
-      } catch (err) {
-        console.warn("Paid quota check failed:", err?.message || err);
-        quotaAllowed = false;
-      }
-      if (!quotaAllowed) {
-        return { skip: true };
-      }
-    }
+  const isInCooldown = (slot, now) => {
+    const accountUntil = slot.accountGroup ? inMemoryCooldowns.get(slot.accountGroup) || 0 : 0;
+    const slotUntil = inMemoryCooldowns.get(slot.id) || 0;
+    return Math.max(accountUntil, slotUntil) > now;
+  };
 
+  const getCooldownUntil = (slot) => {
+    const accountUntil = slot.accountGroup ? inMemoryCooldowns.get(slot.accountGroup) || 0 : 0;
+    const slotUntil = inMemoryCooldowns.get(slot.id) || 0;
+    return Math.max(accountUntil, slotUntil);
+  };
+
+  const checkPaidQuotaOnce = async (now) => {
+    if (paidQuotaChecked) return paidQuotaAllowed;
+    paidQuotaChecked = true;
+    try {
+      const quota = await canUsePaidQuota(env, now);
+      paidQuotaAllowed = Boolean(quota.allowed);
+      paidSkipReason = quota.reason || null;
+    } catch {
+      paidQuotaAllowed = false;
+      paidSkipReason = "paid_quota_check_failed";
+    }
+    return paidQuotaAllowed;
+  };
+
+  const trySlot = async (slot, remainingBudgetMs) => {
     if (!firstTriedId) {
       firstTriedId = slot.id;
     }
 
-    const attemptTimeoutMs = legacy
-      ? slot.timeoutMs
-      : Math.min(slot.timeoutMs, remainingBudgetMs);
-
+    const attemptTimeoutMs = Math.min(slot.timeoutMs, remainingBudgetMs);
     try {
       const result = await invokeSlot(slot, args, attemptTimeoutMs);
-      if (!legacy) {
-        inMemoryCooldowns.delete(slot.id);
+      inMemoryCooldowns.delete(slot.id);
+      if (slot.accountGroup) {
+        inMemoryCooldowns.delete(slot.accountGroup);
       }
+
       if (slot.tier === "paid") {
-        // Note: Cloudflare KV is eventually consistent; use a Durable Object if strict atomic cross-isolate enforcement is required.
+        // KV is eventually consistent; use a Durable Object if strict atomic enforcement is needed.
         try {
           await tryConsumePaidQuota(env, Date.now());
         } catch (err) {
           console.warn("Paid quota record failed:", err?.message || err);
         }
       }
-      if (firstTriedId && firstTriedId !== slot.id) {
-        return {
-          response: {
-            ...result,
-            failoverFrom: firstTriedId,
-          },
-        };
-      }
-      return { response: result };
+
+      attempts.push({
+        id: slot.id,
+        model: result.model || slot.model,
+        tier: slot.tier,
+        ok: true,
+        usage: result.usage || null,
+        errorCode: null,
+      });
+
+      return {
+        response: {
+          ...result,
+          failoverFrom: firstTriedId && firstTriedId !== slot.id ? firstTriedId : null,
+          attempts,
+        },
+      };
     } catch (err) {
       lastError = err;
+      attempts.push({
+        id: slot.id,
+        model: err?.model || slot.model,
+        tier: slot.tier,
+        ok: false,
+        usage: err?.usage || null,
+        errorCode: err?.code || "provider_error",
+      });
+
       const isRetryable = err instanceof ProviderError ? err.retryable : true;
+      if (err?.accountWide && slot.accountGroup) {
+        inMemoryCooldowns.set(slot.accountGroup, Date.now() + COOLDOWN_ACCOUNT_MS);
+        return { skip: true };
+      }
       if (!isRetryable) {
-        throw err;
+        return { stop: true };
       }
-      if (!legacy) {
-        const cooldownMs = err?.status === 429 ? COOLDOWN_429_MS : COOLDOWN_ERROR_MS;
-        inMemoryCooldowns.set(slot.id, Date.now() + cooldownMs);
-      }
+      inMemoryCooldowns.set(slot.id, Date.now() + getSlotCooldownMs(err));
       return { skip: true };
     }
   };
@@ -295,19 +295,24 @@ export async function routeChatCompletion(args) {
   for (const slot of chain) {
     const now = Date.now();
     const remainingBudgetMs = deadlineAt - now;
-    if (!legacy && remainingBudgetMs < MIN_ATTEMPT_BUDGET_MS) {
+    if (remainingBudgetMs < MIN_ATTEMPT_BUDGET_MS) {
       break;
     }
 
-    if (!legacy) {
-      const cooldownUntil = inMemoryCooldowns.get(slot.id) || 0;
-      if (cooldownUntil > now) {
-        if (slot.tier !== "paid" && cooldownUntil < earliestCooldownUntil) {
-          earliestCooldownUntil = cooldownUntil;
-          earliestCooldownNonPaidSlot = slot;
-        }
+    if (slot.tier === "paid") {
+      const allowed = await checkPaidQuotaOnce(now);
+      if (!allowed) {
         continue;
       }
+    }
+
+    if (isInCooldown(slot, now)) {
+      const until = getCooldownUntil(slot);
+      if (until < earliestCooldownUntil) {
+        earliestCooldownUntil = until;
+        earliestCooldownSlot = slot;
+      }
+      continue;
     }
 
     const outcome = await trySlot(slot, remainingBudgetMs);
@@ -319,11 +324,13 @@ export async function routeChatCompletion(args) {
     }
   }
 
-  // Half-open probe: if all non-paid slots were in cooldown and none were tried yet, probe the earliest-expiring one.
-  if (!legacy && !lastError && earliestCooldownNonPaidSlot) {
+  // Half-open probe: if all eligible slots were in cooldown and none was tried yet,
+  // probe the earliest-expiring slot (never probing paid slots if paid quota is blocked).
+  if (attempts.length === 0 && earliestCooldownSlot) {
     const remainingBudgetMs = deadlineAt - Date.now();
-    if (remainingBudgetMs >= MIN_ATTEMPT_BUDGET_MS) {
-      const probeOutcome = await trySlot(earliestCooldownNonPaidSlot, remainingBudgetMs);
+    const paidOk = earliestCooldownSlot.tier !== "paid" || paidQuotaAllowed;
+    if (paidOk && remainingBudgetMs >= MIN_ATTEMPT_BUDGET_MS) {
+      const probeOutcome = await trySlot(earliestCooldownSlot, remainingBudgetMs);
       if (probeOutcome.response) {
         return probeOutcome.response;
       }
@@ -331,13 +338,19 @@ export async function routeChatCompletion(args) {
   }
 
   if (lastError) {
+    lastError.attempts = attempts;
     throw lastError;
   }
 
-  throw new ProviderError("No available AI providers", {
-    status: 503,
-    retryable: true,
-    provider: null,
-    code: "no_providers_available",
-  });
+  const finalErr = new ProviderError(
+    paidSkipReason ? `No available AI providers (${paidSkipReason})` : "No available AI providers",
+    {
+      status: 503,
+      retryable: true,
+      provider: null,
+      code: paidSkipReason || "no_providers_available",
+    }
+  );
+  finalErr.attempts = attempts;
+  throw finalErr;
 }

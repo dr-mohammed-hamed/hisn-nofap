@@ -1,8 +1,18 @@
-// Input sanitization and output scrubbing guardrails.
+// Input sanitization, memory-update extraction, and output scrubbing guardrails.
 
 export const MAX_USER_MESSAGE_CHARS = 2000;
 export const MAX_HISTORY_ITEMS = 12;
 export const MAX_ACTION_TAGS = 2;
+export const MAX_SUMMARY_CHARS = 1500;
+export const MAX_SUGGESTED_NOTES = 3;
+export const MAX_MEMORY_NOTE_CONTENT_CHARS = 260;
+
+export const ALLOWED_MEMORY_CATEGORIES = new Set([
+  "TRIGGER",
+  "HABIT",
+  "PREFERENCE",
+  "DEVICE_NOTE",
+]);
 
 export const ALLOWED_ACTION_TAGS = new Set([
   "OPEN_DO_WIZARD",
@@ -31,6 +41,16 @@ export function stripControlChars(input) {
   return String(input ?? "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "");
 }
 
+function neutralizePromptDelimiters(text) {
+  return String(text ?? "")
+    .replace(/<\s*\/\s*user_message\s*>/gi, "[/user_message]")
+    .replace(/<\s*user_message\s*>/gi, "[user_message]")
+    .replace(
+      /\[(ROLLING_SUMMARY|MEMORY_NOTES|DEVICE_CONTEXT_JSON|PREFERRED_LANGUAGE|ASSISTANT_MODE|RESPONSE_PREFERENCES|MEMORY_UPDATE_INSTRUCTION)\]/gi,
+      "($1)"
+    );
+}
+
 export function sanitizeUserMessage(raw) {
   const cleaned = stripControlChars(raw).trim().slice(0, MAX_USER_MESSAGE_CHARS);
   // Neutralize delimiter tags so user input cannot break out of <user_message>
@@ -52,18 +72,13 @@ export function sanitizeHistory(rawHistory) {
     const roleRaw = String(item.role || "").toLowerCase();
     const role = roleRaw === "assistant" || roleRaw === "model" ? "assistant" : roleRaw === "user" ? "user" : null;
     if (!role) continue;
-    const content = neutralizePromptDelimiters(stripControlChars(item.content ?? item.text ?? "")).trim().slice(0, MAX_USER_MESSAGE_CHARS);
+    const content = neutralizePromptDelimiters(stripControlChars(item.content ?? item.text ?? ""))
+      .trim()
+      .slice(0, MAX_USER_MESSAGE_CHARS);
     if (!content) continue;
     result.push({ role, content });
   }
   return result;
-}
-
-function neutralizePromptDelimiters(text) {
-  return String(text ?? "")
-    .replace(/<\s*\/\s*user_message\s*>/gi, "[/user_message]")
-    .replace(/<\s*user_message\s*>/gi, "[user_message]")
-    .replace(/\[(ROLLING_SUMMARY|MEMORY_NOTES|DEVICE_CONTEXT_JSON|PREFERRED_LANGUAGE|ASSISTANT_MODE|RESPONSE_PREFERENCES)\]/gi, "($1)");
 }
 
 export function sanitizeMemoryNotes(rawNotes) {
@@ -78,7 +93,7 @@ export function sanitizeMemoryNotes(rawNotes) {
     let rawText = note;
     if (note && typeof note === "object" && !Array.isArray(note)) {
       const cat = stripControlChars(note.category ?? "").trim().slice(0, 32);
-      const content = stripControlChars(note.content ?? "").trim().slice(0, 260);
+      const content = stripControlChars(note.content ?? "").trim().slice(0, MAX_MEMORY_NOTE_CONTENT_CHARS);
       rawText = cat && content ? `[${cat}] ${content}` : content;
     }
     const s = neutralizePromptDelimiters(stripControlChars(rawText)).trim().slice(0, 300);
@@ -89,7 +104,7 @@ export function sanitizeMemoryNotes(rawNotes) {
 
 export function sanitizeRollingSummary(rawSummary) {
   if (typeof rawSummary !== "string") return "";
-  return neutralizePromptDelimiters(stripControlChars(rawSummary)).trim().slice(0, 1500);
+  return neutralizePromptDelimiters(stripControlChars(rawSummary)).trim().slice(0, MAX_SUMMARY_CHARS);
 }
 
 export const ALLOWED_MODES = new Set([
@@ -139,6 +154,117 @@ export function sanitizeDeviceContext(rawCtx) {
     }
   }
   return Object.keys(safe).length > 0 ? safe : null;
+}
+
+/**
+ * Extracts and strips a trailing [[MEMORY_UPDATE]]{...}[[/MEMORY_UPDATE]] block.
+ * Fail-safe: invalid or truncated blocks are stripped cleanly without failing the request.
+ */
+export function extractAndStripMemoryUpdate(rawText) {
+  const source = stripControlChars(rawText || "");
+  const openTag = "[[MEMORY_UPDATE]]";
+  const closeTag = "[[/MEMORY_UPDATE]]";
+
+  const lowerSource = source.toLowerCase();
+  const openIdx = lowerSource.lastIndexOf(openTag.toLowerCase());
+  if (openIdx === -1) {
+    // Also remove any stray closing tag if model hallucinated it alone.
+    const cleanedNoStray = source.replace(/\[\[\/MEMORY_UPDATE\]\]/gi, "").trim();
+    return {
+      text: cleanedNoStray,
+      updatedSummary: null,
+      suggestedMemoryNotes: [],
+      hadMemoryTag: false,
+      parseOk: false,
+    };
+  }
+
+  const afterOpenIdx = openIdx + openTag.length;
+  const closeIdx = lowerSource.indexOf(closeTag.toLowerCase(), afterOpenIdx);
+
+  // Always strip from the opening tag through the closing tag (or end-of-text if truncated by max_tokens)
+  // and remove any earlier stray MEMORY_UPDATE tags.
+  const before = source.slice(0, openIdx).replace(/\[\[\/?MEMORY_UPDATE\]\]/gi, "");
+  const after = closeIdx !== -1 ? source.slice(closeIdx + closeTag.length).replace(/\[\[\/?MEMORY_UPDATE\]\]/gi, "") : "";
+  const cleanText = `${before}${after}`.replace(/\n{3,}/g, "\n\n").trim();
+
+  if (closeIdx === -1) {
+    return {
+      text: cleanText,
+      updatedSummary: null,
+      suggestedMemoryNotes: [],
+      hadMemoryTag: true,
+      parseOk: false,
+    };
+  }
+
+  let jsonCandidate = source.slice(afterOpenIdx, closeIdx).trim();
+  // Strip optional markdown code fences inside the tag just in case.
+  jsonCandidate = jsonCandidate
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonCandidate);
+  } catch {
+    return {
+      text: cleanText,
+      updatedSummary: null,
+      suggestedMemoryNotes: [],
+      hadMemoryTag: true,
+      parseOk: false,
+    };
+  }
+
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return {
+      text: cleanText,
+      updatedSummary: null,
+      suggestedMemoryNotes: [],
+      hadMemoryTag: true,
+      parseOk: false,
+    };
+  }
+
+  let updatedSummary = null;
+  if (typeof parsed.summary === "string") {
+    const safeSummary = neutralizePromptDelimiters(stripControlChars(parsed.summary))
+      .trim()
+      .slice(0, MAX_SUMMARY_CHARS);
+    if (safeSummary) {
+      updatedSummary = safeSummary;
+    }
+  }
+
+  const suggestedMemoryNotes = [];
+  const seenNoteContents = new Set();
+  if (Array.isArray(parsed.notes)) {
+    for (const item of parsed.notes) {
+      if (suggestedMemoryNotes.length >= MAX_SUGGESTED_NOTES) break;
+      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+      const category = stripControlChars(item.category ?? "").trim().toUpperCase();
+      if (!ALLOWED_MEMORY_CATEGORIES.has(category)) continue;
+      const content = neutralizePromptDelimiters(stripControlChars(item.content ?? ""))
+        .replace(/[\r\n]+/g, " ")
+        .trim()
+        .slice(0, MAX_MEMORY_NOTE_CONTENT_CHARS);
+      if (!content) continue;
+      const dedupeKey = content.toLowerCase();
+      if (seenNoteContents.has(dedupeKey)) continue;
+      seenNoteContents.add(dedupeKey);
+      suggestedMemoryNotes.push({ category, content });
+    }
+  }
+
+  return {
+    text: cleanText,
+    updatedSummary,
+    suggestedMemoryNotes,
+    hadMemoryTag: true,
+    parseOk: updatedSummary !== null || suggestedMemoryNotes.length > 0 || Array.isArray(parsed.notes),
+  };
 }
 
 const BYPASS_COMMAND_PATTERNS = [

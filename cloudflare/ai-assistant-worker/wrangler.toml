@@ -4,22 +4,22 @@ compatibility_date = "2026-01-01"
 
 [vars]
 AI_ENABLED = "true"
-PRIMARY_PROVIDER = "gemini"
-FALLBACK_PROVIDER = "openai_compat"
-GEMINI_PRIMARY_MODEL = "gemini-3.1-flash-lite"
-GEMINI_BACKUP_MODEL = "gemini-2.5-flash"
+# OpenRouter Paid-First Chain
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-OPENROUTER_FREE_MODEL = "openrouter/free"
-OPENROUTER_PAID_MODEL = "meta/muse-ember"
+OPENROUTER_PAID_PRIMARY_MODEL = "meta/muse-ember-1.1"
+OPENROUTER_PAID_SECONDARY_MODEL = "deepseek/deepseek-v4.1-flash"
+OPENROUTER_PAID_TERTIARY_MODEL = "anthropic/claude-haiku-5.5"
+OPENROUTER_ZDR_ENABLED = "false"
+# Emergency Free Fallback (Google Gemini)
+GEMINI_EMERGENCY_MODEL = "gemini-2.5-flash"
+# Budget & Rate Guardrails
 PAID_FALLBACK_ENABLED = "true"
-PAID_DAILY_CAP = "25"
-DAILY_LIMIT_PER_DEVICE = "50"
+PAID_DAILY_CAP = "300"
+DAILY_LIMIT_PER_DEVICE = "20"
 MINUTE_LIMIT_PER_DEVICE = "6"
 GLOBAL_DAILY_REQUEST_CAP = "10000"
 
-# Recommended for production: persistent rate limiting & live AI_ENABLED kill-switch.
-# Create with: npx wrangler kv namespace create RATE_LIMIT_KV
-# If omitted in local dev, the worker falls back to an in-memory Map per isolate.
+# Persistent rate limiting, live feature toggles, and zero-log aggregate daily metrics.
 [[kv_namespaces]]
 binding = "RATE_LIMIT_KV"
 id = "e7c93eb4999247ff830fdb7acc3d3110"
