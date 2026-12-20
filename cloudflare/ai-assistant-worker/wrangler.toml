@@ -43,6 +43,15 @@ head_sampling_rate = 0.05
 binding = "RATE_LIMIT_KV"
 id = "e7c93eb4999247ff830fdb7acc3d3110"
 
+# Atomic daily paid quota coordinator (Cloudflare Workers Free-Plan SQLite Durable Object).
+[[durable_objects.bindings]]
+name = "PAID_QUOTA_DO"
+class_name = "PaidQuotaCoordinator"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PaidQuotaCoordinator"]
+
 # Optional Cloudflare native edge rate-limiter binding (Workers Paid / Unbound).
 # [[ratelimits]]
 # name = "RATE_LIMITER"

@@ -25,7 +25,9 @@ import io.github.rhythmache.spake2.internal.field.ScalarOps
 import java.security.MessageDigest
 import java.security.SecureRandom
 
-private enum class Spake2State { INIT, MSG_GENERATED, KEY_GENERATED }
+private enum class Spake2State { INIT, MSG_GENERATED, KEY_GENERATED, FAILED }
+
+private val ED25519_IDENTITY = ByteArray(32).apply { this[0] = 1 }
 
 class Spake2Ctx(
     private val role: Spake2Role,
@@ -125,77 +127,89 @@ class Spake2Ctx(
         check(state == Spake2State.MSG_GENERATED) {
             "Must call generateMessage() before processMessage(), and only once"
         }
-        require(theirMsg.size == 32) { "their_msg must be exactly 32 bytes" }
 
         val myMsgBytes = myMsg ?: error("myMsg not set")
         val myPrivate = privateKeyScalarBytes ?: error("privateKeyScalarBytes not set")
         val myPasswordScalar = passwordScalarBytes ?: error("passwordScalarBytes not set")
         val myPwHash = passwordHash ?: error("passwordHash not set")
-
-        // Decode peer's P*
-        val theirPStarP3 = GeP3()
-        require(GeOps.geFromBytesVartime(theirPStarP3, theirMsg)) { "Invalid peer point" }
-
-        // Unmask peer's point using OPPOSITE mask point
-        val peersMaskPointEncoded =
-            if (role == Spake2Role.ALICE) {
-                Spake2Constants.N_ENCODED
-            } else {
-                Spake2Constants.M_ENCODED
-            }
-        val peersMaskBasePointP3 = GeP3()
-        check(GeOps.geFromBytesVartime(peersMaskBasePointP3, peersMaskPointEncoded))
-        val peersMaskP2 = GeP2()
-        GeOps.geScalarmult(peersMaskP2, myPasswordScalar, peersMaskBasePointP3)
-
-        val peersMaskP3 = GeP3()
         val peersMaskBytes = ByteArray(32)
-        GeOps.geToBytes(peersMaskBytes, peersMaskP2)
-        check(GeOps.geFromBytesVartime(peersMaskP3, peersMaskBytes))
-
-        val peersMaskCached = GeCached()
-        GeOps.geP3ToCached(peersMaskCached, peersMaskP3)
-
-        // Q = theirPStar - peersMask
-        val qP1P1 = GeP1P1()
-        GeOps.geSub(qP1P1, theirPStarP3, peersMaskCached)
-        val qP3 = GeP3()
-        GeOps.geP1P1ToP3(qP3, qP1P1)
-
-        // Shared point = myPrivate * Q
-        val dhSharedP2 = GeP2()
-        GeOps.geScalarmult(dhSharedP2, myPrivate, qP3)
         val dhSharedEncoded = ByteArray(32)
-        GeOps.geToBytes(dhSharedEncoded, dhSharedP2)
 
-        // Build transcript hash (SHA-512)
-        val sha512 = MessageDigest.getInstance("SHA-512")
+        var succeeded = false
+        try {
+            require(theirMsg.size == 32) { "their_msg must be exactly 32 bytes" }
 
-        if (role == Spake2Role.ALICE) {
-            updateWithLengthPrefix(sha512, myName)
-            updateWithLengthPrefix(sha512, theirName)
-            updateWithLengthPrefix(sha512, myMsgBytes)
-            updateWithLengthPrefix(sha512, theirMsg)
-        } else {
-            updateWithLengthPrefix(sha512, theirName)
-            updateWithLengthPrefix(sha512, myName)
-            updateWithLengthPrefix(sha512, theirMsg)
-            updateWithLengthPrefix(sha512, myMsgBytes)
+            // Decode peer's P*
+            val theirPStarP3 = GeP3()
+            require(GeOps.geFromBytesVartime(theirPStarP3, theirMsg)) { "Invalid peer point" }
+
+            // Verify canonical Ed25519 point encoding
+            val canonical = ByteArray(32)
+            GeOps.geP3ToBytes(canonical, theirPStarP3)
+            require(MessageDigest.isEqual(theirMsg, canonical)) { "Non-canonical peer point" }
+
+            // Unmask peer's point using OPPOSITE mask point
+            val peersMaskPointEncoded =
+                if (role == Spake2Role.ALICE) {
+                    Spake2Constants.N_ENCODED
+                } else {
+                    Spake2Constants.M_ENCODED
+                }
+            val peersMaskBasePointP3 = GeP3()
+            check(GeOps.geFromBytesVartime(peersMaskBasePointP3, peersMaskPointEncoded))
+            val peersMaskP2 = GeP2()
+            GeOps.geScalarmult(peersMaskP2, myPasswordScalar, peersMaskBasePointP3)
+
+            val peersMaskP3 = GeP3()
+            GeOps.geToBytes(peersMaskBytes, peersMaskP2)
+            check(GeOps.geFromBytesVartime(peersMaskP3, peersMaskBytes))
+
+            val peersMaskCached = GeCached()
+            GeOps.geP3ToCached(peersMaskCached, peersMaskP3)
+
+            // Q = theirPStar - peersMask
+            val qP1P1 = GeP1P1()
+            GeOps.geSub(qP1P1, theirPStarP3, peersMaskCached)
+            val qP3 = GeP3()
+            GeOps.geP1P1ToP3(qP3, qP1P1)
+
+            // Shared point = myPrivate * Q
+            val dhSharedP2 = GeP2()
+            GeOps.geScalarmult(dhSharedP2, myPrivate, qP3)
+            GeOps.geToBytes(dhSharedEncoded, dhSharedP2)
+
+            // Reject Ed25519 identity point (01 00 00 ... 00)
+            require(!MessageDigest.isEqual(dhSharedEncoded, ED25519_IDENTITY)) { "Identity shared point" }
+
+            // Build transcript hash (SHA-512)
+            val sha512 = MessageDigest.getInstance("SHA-512")
+
+            if (role == Spake2Role.ALICE) {
+                updateWithLengthPrefix(sha512, myName)
+                updateWithLengthPrefix(sha512, theirName)
+                updateWithLengthPrefix(sha512, myMsgBytes)
+                updateWithLengthPrefix(sha512, theirMsg)
+            } else {
+                updateWithLengthPrefix(sha512, theirName)
+                updateWithLengthPrefix(sha512, myName)
+                updateWithLengthPrefix(sha512, theirMsg)
+                updateWithLengthPrefix(sha512, myMsgBytes)
+            }
+            updateWithLengthPrefix(sha512, dhSharedEncoded)
+            updateWithLengthPrefix(sha512, myPwHash)
+
+            val key = sha512.digest()
+            succeeded = true
+            return key
+        } finally {
+            state = if (succeeded) Spake2State.KEY_GENERATED else Spake2State.FAILED
+            // Secure memory sanitization: zero out sensitive keying scalars and hashes
+            myPrivate.fill(0)
+            myPasswordScalar.fill(0)
+            myPwHash.fill(0)
+            dhSharedEncoded.fill(0)
+            peersMaskBytes.fill(0)
         }
-        updateWithLengthPrefix(sha512, dhSharedEncoded)
-        updateWithLengthPrefix(sha512, myPwHash)
-
-        val key = sha512.digest()
-        state = Spake2State.KEY_GENERATED
-
-        // Secure memory sanitization: zero out sensitive keying scalars and hashes
-        myPrivate.fill(0)
-        myPasswordScalar.fill(0)
-        myPwHash.fill(0)
-        dhSharedEncoded.fill(0)
-        peersMaskBytes.fill(0)
-
-        return key
     }
 
     private fun updateWithLengthPrefix(

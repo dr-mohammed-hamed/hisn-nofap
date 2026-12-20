@@ -1,0 +1,180 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import worker, { constantTimeEqual, TelemetryRateLimiter } from "../src/index.js";
+
+function makeRateLimiterDoBinding(doEnv = {}) {
+  const rows = new Map();
+  const mockSql = {
+    exec(query, ...params) {
+      const q = String(query).replace(/\s+/g, " ").trim().toUpperCase();
+      if (q.startsWith("CREATE TABLE")) {
+        return { toArray: () => [] };
+      }
+      if (q.startsWith("DELETE FROM RATE_LIMITS WHERE EXPIRES_AT <= ?")) {
+        const nowMs = Number(params[0]);
+        for (const [k, v] of rows.entries()) {
+          if (v.expires_at <= nowMs) rows.delete(k);
+        }
+        return { toArray: () => [] };
+      }
+      if (q.startsWith("SELECT COUNT, EXPIRES_AT FROM RATE_LIMITS WHERE BUCKET_KEY = ?")) {
+        const key = params[0];
+        const row = rows.get(key);
+        return { toArray: () => (row ? [row] : []) };
+      }
+      if (q.startsWith("INSERT INTO RATE_LIMITS")) {
+        const [bucketKey, count, expiresAt] = params;
+        rows.set(bucketKey, { count: Number(count), expires_at: Number(expiresAt) });
+        return { toArray: () => [] };
+      }
+      throw new Error(`Unexpected SQL in mock: ${query}`);
+    },
+  };
+  const instance = new TelemetryRateLimiter({ storage: { sql: mockSql } }, doEnv);
+  return {
+    rows,
+    instance,
+    idFromName(name) {
+      return name;
+    },
+    get() {
+      return {
+        fetch(urlOrReq, init) {
+          const req = urlOrReq instanceof Request ? urlOrReq : new Request(urlOrReq, init);
+          return instance.fetch(req);
+        },
+      };
+    },
+  };
+}
+
+function makeR2Mock() {
+  const uploads = [];
+  return {
+    uploads,
+    async put(key, body, options) {
+      uploads.push({ key, body, options });
+    },
+  };
+}
+
+function makeLogRequest(body = "# Diagnostic log\nok", headers = {}) {
+  return new Request("https://telemetry.example/v1/logs", {
+    method: "POST",
+    headers: {
+      "Content-Type": "text/markdown",
+      "X-Hisn-Client-Key": "telemetry-secret-key",
+      "X-Hisn-Install-Id": "install-001",
+      "X-Hisn-Channel": "stable",
+      "X-Hisn-Trigger": "manual",
+      "X-Hisn-Version-Code": "50",
+      "X-Hisn-Device-Model": "Pixel_8",
+      "CF-Connecting-IP": "198.51.100.10",
+      ...headers,
+    },
+    body,
+  });
+}
+
+describe("Hisn Telemetry Worker (Constant-Time Auth + SQLite DO Rate Limiter)", () => {
+  it("constantTimeEqual verifies equal, unequal, different-length, and non-string inputs", () => {
+    assert.equal(constantTimeEqual("secret-key-123", "secret-key-123"), true);
+    assert.equal(constantTimeEqual("secret-key-123", "secret-key-124"), false);
+    assert.equal(constantTimeEqual("short", "much-longer-key"), false);
+    assert.equal(constantTimeEqual("", ""), true);
+    assert.equal(constantTimeEqual("abc", null), false);
+    assert.equal(constantTimeEqual(undefined, "abc"), false);
+    assert.equal(constantTimeEqual("مرحبا", "مرحبا"), true);
+    assert.equal(constantTimeEqual("مرحبا", "مرحباً"), false);
+  });
+
+  it("rejects missing/wrong client key with 401 and wrong routes with 404", async () => {
+    const r2 = makeR2Mock();
+    const env = { HISN_CLIENT_KEY: "telemetry-secret-key", LOGS_BUCKET: r2 };
+
+    const badRoute = await worker.fetch(new Request("https://telemetry.example/v1/other", { method: "GET" }), env);
+    assert.equal(badRoute.status, 404);
+
+    const missingKey = await worker.fetch(makeLogRequest("log", { "X-Hisn-Client-Key": "" }), env);
+    assert.equal(missingKey.status, 401);
+    assert.equal((await missingKey.json()).error, "unauthorized");
+
+    const wrongKey = await worker.fetch(makeLogRequest("log", { "X-Hisn-Client-Key": "wrong-key" }), env);
+    assert.equal(wrongKey.status, 401);
+    assert.equal(r2.uploads.length, 0);
+  });
+
+  it("enforces per-IP minute (10/min) and per-installId daily (20/day) limits via TelemetryRateLimiter DO", async () => {
+    const r2 = makeR2Mock();
+    const rateDo = makeRateLimiterDoBinding();
+    const env = {
+      HISN_CLIENT_KEY: "telemetry-secret-key",
+      LOGS_BUCKET: r2,
+      TELEMETRY_RATE_LIMITER: rateDo,
+    };
+
+    // 10 requests from same IP succeed, 11th returns 429 with Retry-After and does not write to R2
+    for (let i = 0; i < 10; i++) {
+      const res = await worker.fetch(
+        makeLogRequest(`log ${i}`, { "CF-Connecting-IP": "203.0.113.1", "X-Hisn-Install-Id": "dev-a" }),
+        env
+      );
+      assert.equal(res.status, 200);
+    }
+    const eleventh = await worker.fetch(
+      makeLogRequest("log 11", { "CF-Connecting-IP": "203.0.113.1", "X-Hisn-Install-Id": "dev-a" }),
+      env
+    );
+    assert.equal(eleventh.status, 429);
+    assert.equal(eleventh.headers.get("Retry-After"), "60");
+    assert.equal((await eleventh.json()).error, "ip_minute_limit_exceeded");
+    assert.equal(r2.uploads.length, 10);
+
+    // Same installId rotating across different IPs hits 20/day installId cap
+    for (let i = 0; i < 10; i++) {
+      const res = await worker.fetch(
+        makeLogRequest(`log rot ${i}`, {
+          "CF-Connecting-IP": `203.0.113.${50 + i}`,
+          "X-Hisn-Install-Id": "dev-a",
+        }),
+        env
+      );
+      assert.equal(res.status, 200);
+    }
+    const twentyFirst = await worker.fetch(
+      makeLogRequest("log rot 21", {
+        "CF-Connecting-IP": "203.0.113.99",
+        "X-Hisn-Install-Id": "dev-a",
+      }),
+      env
+    );
+    assert.equal(twentyFirst.status, 429);
+    assert.equal(twentyFirst.headers.get("Retry-After"), "3600");
+    assert.equal((await twentyFirst.json()).error, "install_daily_limit_exceeded");
+    assert.equal(r2.uploads.length, 20);
+  });
+
+  it("uploads valid telemetry log to R2 with expected key and metadata", async () => {
+    const r2 = makeR2Mock();
+    const rateDo = makeRateLimiterDoBinding();
+    const env = {
+      HISN_CLIENT_KEY: "telemetry-secret-key",
+      LOGS_BUCKET: r2,
+      TELEMETRY_RATE_LIMITER: rateDo,
+    };
+
+    const res = await worker.fetch(makeLogRequest("# Report\nEverything works"), env);
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    assert.equal(json.ok, true);
+    assert.match(json.referenceCode, /^HSN-[A-Z]{2}\d{4}$/);
+
+    assert.equal(r2.uploads.length, 1);
+    const upload = r2.uploads[0];
+    assert.ok(upload.key.startsWith("logs/stable/v50/"));
+    assert.ok(upload.key.includes(json.referenceCode));
+    assert.equal(upload.body, "# Report\nEverything works");
+    assert.equal(upload.options.customMetadata.referenceCode, json.referenceCode);
+    assert.equal(upload.options.customMetadata.channel, "stable");
+  });
+});

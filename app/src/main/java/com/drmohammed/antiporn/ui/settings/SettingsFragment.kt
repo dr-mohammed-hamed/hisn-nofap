@@ -33,7 +33,6 @@ import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
-import com.drmohammed.antiporn.ui.control.qr.QrScannerBottomSheet
 import com.drmohammed.antiporn.ui.waqf.WaqfSupportActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -240,25 +239,6 @@ class SettingsFragment : Fragment() {
     }
 
     private fun setupFragmentResultListeners() {
-        parentFragmentManager.setFragmentResultListener(DEACTIVATION_QR_REQUEST_KEY, viewLifecycleOwner) { _, bundle ->
-            val verified = bundle.getBoolean(QrScannerBottomSheet.RESULT_KEY_VERIFIED, false)
-            if (verified) {
-                viewModel.requestDeactivation(hasQr = true) { result ->
-                    if (!isAdded || _binding == null || viewLifecycleOwner.lifecycle.currentState < Lifecycle.State.STARTED) {
-                        return@requestDeactivation
-                    }
-                    if (result.isSuccess) {
-                        HisnFeedback.show(binding.root, R.string.toast_deactivation_requested, HisnFeedback.Severity.SUCCESS)
-                    } else {
-                        val err = result.exceptionOrNull()?.message.orEmpty()
-                        HisnFeedback.show(binding.root, getString(R.string.error_prefix, err), HisnFeedback.Severity.ERROR)
-                    }
-                }
-            } else if (_binding != null) {
-                HisnFeedback.show(binding.root, R.string.toast_qr_verify_failed, HisnFeedback.Severity.WARNING)
-            }
-        }
-
         val handleDiagnosticsAction: (String?) -> Unit = { action ->
             when (action) {
                 DeviceOwnerDetailsBottomSheet.ACTION_VIEW_LOGS -> openDiagnosticLogViewer()
@@ -421,7 +401,6 @@ class SettingsFragment : Fragment() {
     companion object {
         private const val TAG = "AntiPorn_SettingsFrag"
         private const val KEY_SEARCH_QUERY = "key_settings_search_query"
-        private const val DEACTIVATION_QR_REQUEST_KEY = "deactivation_qr_request"
         private const val REQ_EDIT_DEVICE_NAME = "req_edit_device_name"
         private const val TAG_EDIT_DEVICE_NAME = "tag_edit_device_name"
         private const val REQ_SELECT_LANGUAGE = "req_select_language"

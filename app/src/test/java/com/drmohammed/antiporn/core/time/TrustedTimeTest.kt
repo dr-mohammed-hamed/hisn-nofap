@@ -26,6 +26,7 @@ class TrustedTimeTest {
 
     @After
     fun tearDown() {
+        SntpClient.resetForTesting()
         resetTrustedTimeForTest()
     }
 
@@ -586,5 +587,126 @@ class TrustedTimeTest {
         // Quorum verified -> MUST self-heal and update floor!
         assertTrue("Quorum verified sync must heal inflated floor", TrustedTimeProvider.syncNow(fakeCtx, force = true))
         assertEquals(realNetworkTime, TrustedTimeProvider.getLastKnownTrueTime())
+    }
+
+    @Test
+    fun testSntpClient_httpsFirst_requiresTwoDistinctProvidersForFirstSync() {
+        val providers = SntpClient.HTTP_ENDPOINTS.map { it.providerId }.toSet()
+        assertTrue("Expected multi-provider HTTPS endpoints", providers.containsAll(setOf("google", "cloudflare", "apple", "microsoft")))
+
+        resetTrustedTimeForTest()
+        val nowTrue = 1_750_000_000_000L
+        var udpCalled = false
+
+        // Same provider only (google) + UDP fallback -> MUST NOT satisfy first-ever sync quorum
+        SntpClient.httpQueryInvoker = { endpoint, _, _, _ ->
+            if (endpoint.providerId == "google") {
+                SntpResult(nowTrue, fakeElapsed, 20L, "HTTP: ${endpoint.url}", isTlsAuthenticated = true, providerId = endpoint.providerId)
+            } else {
+                null
+            }
+        }
+        SntpClient.udpQueryInvoker = { host, _, _, _ ->
+            udpCalled = true
+            SntpResult(nowTrue, fakeElapsed, 15L, "SNTP: $host", isTlsAuthenticated = false, providerId = "udp:$host")
+        }
+        assertEquals(null, SntpClient.requestTime())
+        assertTrue("UDP fallback should have been attempted after HTTPS failed quorum", udpCalled)
+
+        // Two distinct HTTPS providers (google + cloudflare) -> MUST succeed HTTPS-first without calling UDP
+        udpCalled = false
+        SntpClient.httpQueryInvoker = { endpoint, _, _, _ ->
+            if (endpoint.providerId == "google" || endpoint.providerId == "cloudflare") {
+                SntpResult(nowTrue, fakeElapsed, 20L, "HTTP: ${endpoint.url}", isTlsAuthenticated = true, providerId = endpoint.providerId)
+            } else {
+                null
+            }
+        }
+        val quorumResult = SntpClient.requestTime()
+        assertNotNull("2-provider HTTPS quorum must succeed for first-ever sync", quorumResult)
+        assertTrue(quorumResult!!.isQuorumVerified)
+        assertTrue(quorumResult.isTlsAuthenticated)
+        assertFalse("UDP must not be called when HTTPS succeeds first", udpCalled)
+    }
+
+    @Test
+    fun testSntpClient_singleUdpForwardJumpOver15mRejected_andTwoProviderHttpsQuorumAccepted() {
+        val baseTime = 1_750_000_000_000L
+        fakeElapsed = 50_000L
+        TrustedTimeProvider.setAnchorForTesting(baseTime, fakeElapsed, isStrictlyTrusted = true)
+
+        // Single UDP packet jumping +20m (> 15m cap) -> MUST be rejected
+        SntpClient.httpQueryInvoker = { _, _, _, _ -> null }
+        SntpClient.udpQueryInvoker = { host, _, _, _ ->
+            SntpResult(
+                timeMs = baseTime + 20L * 60_000L,
+                elapsedRealtimeMs = fakeElapsed,
+                roundTripLatencyMs = 15L,
+                source = "SNTP: $host",
+                isTlsAuthenticated = false,
+                providerId = "udp:$host"
+            )
+        }
+        assertEquals(null, SntpClient.requestTime())
+
+        // Single UDP packet within 15m cap (+5m) -> allowed as fallback
+        SntpClient.udpQueryInvoker = { host, _, _, _ ->
+            SntpResult(
+                timeMs = baseTime + 5L * 60_000L,
+                elapsedRealtimeMs = fakeElapsed,
+                roundTripLatencyMs = 15L,
+                source = "SNTP: $host",
+                isTlsAuthenticated = false,
+                providerId = "udp:$host"
+            )
+        }
+        val smallUdp = SntpClient.requestTime()
+        assertNotNull("UDP drift within 15m cap must be accepted as fallback", smallUdp)
+        assertEquals(baseTime + 5L * 60_000L, smallUdp!!.timeMs)
+
+        // Forward jump +2h verified by 2-provider HTTPS quorum -> MUST succeed
+        val jumpTime = baseTime + 2L * 3600_000L
+        SntpClient.httpQueryInvoker = { endpoint, _, _, _ ->
+            if (endpoint.providerId == "google" || endpoint.providerId == "cloudflare") {
+                SntpResult(jumpTime, fakeElapsed, 20L, "HTTP: ${endpoint.url}", isTlsAuthenticated = true, providerId = endpoint.providerId)
+            } else {
+                null
+            }
+        }
+        val httpsJump = SntpClient.requestTime()
+        assertNotNull("2-provider HTTPS quorum must allow legitimate >15m forward jump", httpsJump)
+        assertTrue(httpsJump!!.isQuorumVerified)
+        assertEquals(jumpTime, httpsJump.timeMs)
+    }
+
+    @Test
+    fun testSntpClient_backwardSelfHealingOver5Minutes_recoversViaTwoProviderHttpsQuorum() {
+        val (_, fakeCtx) = createInMemoryPrefsContext()
+        val realTime = 1_750_000_000_000L
+        val poisonedFutureTime = realTime + 2L * 3600_000L // +2h poisoned timestamp
+        fakeElapsed = 100_000L
+        fakeWall = realTime
+
+        resetTrustedTimeForTest()
+        TrustedTimeProvider.setAnchorForTesting(poisonedFutureTime, fakeElapsed, isStrictlyTrusted = true)
+
+        // Two distinct HTTPS providers agree on realTime (2 hours earlier than poisoned floor)
+        SntpClient.httpQueryInvoker = { endpoint, _, _, _ ->
+            if (endpoint.providerId == "google" || endpoint.providerId == "cloudflare") {
+                SntpResult(realTime, fakeElapsed, 20L, "HTTP: ${endpoint.url}", isTlsAuthenticated = true, providerId = endpoint.providerId)
+            } else {
+                null
+            }
+        }
+        SntpClient.udpQueryInvoker = { _, _, _, _ -> null }
+
+        val healed = SntpClient.requestTime()
+        assertNotNull("2-provider HTTPS quorum must allow >5m backward self-healing", healed)
+        assertTrue(healed!!.isQuorumVerified)
+        assertEquals(realTime, healed.timeMs)
+
+        TrustedTimeProvider.sntpRequester = { healed }
+        assertTrue(TrustedTimeProvider.syncNow(fakeCtx, force = true))
+        assertEquals(realTime, TrustedTimeProvider.getLastKnownTrueTime())
     }
 }

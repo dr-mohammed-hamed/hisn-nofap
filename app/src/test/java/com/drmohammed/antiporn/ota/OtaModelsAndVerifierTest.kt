@@ -153,4 +153,86 @@ class OtaModelsAndVerifierTest {
         assertTrue("Expected stable URL to end with /version.json but was $stableUrl", stableUrl.endsWith("/version.json"))
         assertTrue("Expected beta URL to end with /version-beta.json but was $betaUrl", betaUrl.endsWith("/version-beta.json"))
     }
+
+    @Test
+    fun `areSignersTrusted supports key rotation lineage and blocks forged signers`() {
+        val certA = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        val certB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        val certC = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        val certEvil = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+
+        // Same key: A -> A
+        assertTrue(
+            OtaIntegrityVerifier.areSignersTrusted(
+                installedCurrentSigners = setOf(certA),
+                archiveCurrentSigners = setOf(certA),
+                archiveValidLineage = setOf(certA)
+            )
+        )
+
+        // First rotation: A -> [A, B]
+        assertTrue(
+            OtaIntegrityVerifier.areSignersTrusted(
+                installedCurrentSigners = setOf(certA),
+                archiveCurrentSigners = setOf(certB),
+                archiveValidLineage = setOf(certA, certB)
+            )
+        )
+
+        // Chained rotation: installed B -> archive lineage [A, B, C]
+        assertTrue(
+            OtaIntegrityVerifier.areSignersTrusted(
+                installedCurrentSigners = setOf(certB),
+                archiveCurrentSigners = setOf(certC),
+                archiveValidLineage = setOf(certA, certB, certC)
+            )
+        )
+
+        // Forged testkey attack against rotated device: installed B, attacker has [A, evil]
+        assertFalse(
+            OtaIntegrityVerifier.areSignersTrusted(
+                installedCurrentSigners = setOf(certB),
+                archiveCurrentSigners = setOf(certEvil),
+                archiveValidLineage = setOf(certA, certEvil)
+            )
+        )
+
+        // Empty signers must always fail closed
+        assertFalse(
+            OtaIntegrityVerifier.areSignersTrusted(
+                installedCurrentSigners = emptySet(),
+                archiveCurrentSigners = setOf(certA),
+                archiveValidLineage = setOf(certA)
+            )
+        )
+        assertFalse(
+            OtaIntegrityVerifier.areSignersTrusted(
+                installedCurrentSigners = setOf(certA),
+                archiveCurrentSigners = emptySet(),
+                archiveValidLineage = setOf(certA)
+            )
+        )
+
+        // Legacy API 24-27 exact match
+        assertTrue(OtaIntegrityVerifier.areLegacySignersMatching(setOf(certA), setOf(certA)))
+        assertFalse(OtaIntegrityVerifier.areLegacySignersMatching(setOf(certA), setOf(certB)))
+        assertFalse(OtaIntegrityVerifier.areLegacySignersMatching(emptySet(), emptySet()))
+    }
+
+    @Test
+    fun `isAllowedOtaUri allows configured base host and GitHub hosts only over HTTPS`() {
+        val base = "https://releases.hisn-example.r2.dev"
+        assertTrue(com.drmohammed.antiporn.ota.remote.OtaRemoteSource.isAllowedOtaUri("https://releases.hisn-example.r2.dev/app.apk", base))
+        assertTrue(com.drmohammed.antiporn.ota.remote.OtaRemoteSource.isAllowedOtaUri("https://RELEASES.HISN-EXAMPLE.R2.DEV/app.apk", base))
+        assertTrue(com.drmohammed.antiporn.ota.remote.OtaRemoteSource.isAllowedOtaUri("https://github.com/org/repo/releases/download/v1/app.apk", base))
+        assertTrue(com.drmohammed.antiporn.ota.remote.OtaRemoteSource.isAllowedOtaUri("https://objects.githubusercontent.com/github-production-release-asset/app.apk", base))
+        assertTrue(com.drmohammed.antiporn.ota.remote.OtaRemoteSource.isAllowedOtaUri("https://release-assets.githubusercontent.com/asset/app.apk", base))
+
+        // Reject HTTP, untrusted hosts, subdomain spoofing, and userInfo spoofing
+        assertFalse(com.drmohammed.antiporn.ota.remote.OtaRemoteSource.isAllowedOtaUri("http://releases.hisn-example.r2.dev/app.apk", base))
+        assertFalse(com.drmohammed.antiporn.ota.remote.OtaRemoteSource.isAllowedOtaUri("https://evil.example.com/app.apk", base))
+        assertFalse(com.drmohammed.antiporn.ota.remote.OtaRemoteSource.isAllowedOtaUri("https://github.com.evil.com/app.apk", base))
+        assertFalse(com.drmohammed.antiporn.ota.remote.OtaRemoteSource.isAllowedOtaUri("https://github.com@evil.com/app.apk", base))
+        assertFalse(com.drmohammed.antiporn.ota.remote.OtaRemoteSource.isAllowedOtaUri("", base))
+    }
 }

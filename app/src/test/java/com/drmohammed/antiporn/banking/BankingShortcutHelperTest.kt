@@ -25,8 +25,10 @@ import android.content.res.XmlResourceParser
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.os.UserHandle
+import com.drmohammed.antiporn.testing.FakeTestApplicationContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -78,6 +80,83 @@ class BankingShortcutHelperTest {
         assertFalse("Should return false immediately if target package is not in banking whitelist", result)
     }
 
+    @Test
+    fun testSafeBankingLauncher_rejectsMissingInvalidTokenAndMissingPackage_failClosed() {
+        val context = FakeTestApplicationContext()
+        val validToken = BankingShortcutHelper.getOrCreateLaunchToken(context)
+
+        // Missing token with whitelisted package -> MUST reject (fail-closed)
+        val noTokenIntent = FakeExtrasIntent(
+            actionStr = Intent.ACTION_VIEW,
+            extras = mapOf(SafeBankingLauncherActivity.EXTRA_PACKAGE_NAME to BankingCloakManager.INSTAPAY_PACKAGE)
+        )
+        assertNull(SafeBankingLauncherActivity.resolveAuthorizedTargetPackage(context, noTokenIntent))
+
+        // Invalid token with whitelisted package -> MUST reject
+        val badTokenIntent = FakeExtrasIntent(
+            actionStr = Intent.ACTION_VIEW,
+            extras = mapOf(
+                SafeBankingLauncherActivity.EXTRA_PACKAGE_NAME to BankingCloakManager.INSTAPAY_PACKAGE,
+                BankingShortcutHelper.EXTRA_LAUNCH_TOKEN to "forged-token"
+            )
+        )
+        assertNull(SafeBankingLauncherActivity.resolveAuthorizedTargetPackage(context, badTokenIntent))
+
+        // Valid token with missing target package -> MUST reject (no INSTAPAY_PACKAGE fallback)
+        val missingPkgIntent = FakeExtrasIntent(
+            actionStr = Intent.ACTION_VIEW,
+            extras = mapOf(BankingShortcutHelper.EXTRA_LAUNCH_TOKEN to validToken)
+        )
+        assertNull(SafeBankingLauncherActivity.resolveAuthorizedTargetPackage(context, missingPkgIntent))
+
+        // Valid token with non-whitelisted package -> MUST reject
+        val nonWhitelistedIntent = FakeExtrasIntent(
+            actionStr = Intent.ACTION_VIEW,
+            extras = mapOf(
+                SafeBankingLauncherActivity.EXTRA_PACKAGE_NAME to "com.android.chrome",
+                BankingShortcutHelper.EXTRA_LAUNCH_TOKEN to validToken
+            )
+        )
+        assertNull(SafeBankingLauncherActivity.resolveAuthorizedTargetPackage(context, nonWhitelistedIntent))
+
+        // Valid token + whitelisted package -> MUST authorize
+        val validIntent = FakeExtrasIntent(
+            actionStr = Intent.ACTION_VIEW,
+            extras = mapOf(
+                SafeBankingLauncherActivity.EXTRA_PACKAGE_NAME to BankingCloakManager.INSTAPAY_PACKAGE,
+                BankingShortcutHelper.EXTRA_LAUNCH_TOKEN to validToken
+            )
+        )
+        assertEquals(
+            BankingCloakManager.INSTAPAY_PACKAGE,
+            SafeBankingLauncherActivity.resolveAuthorizedTargetPackage(context, validIntent)
+        )
+    }
+
+    @Test
+    fun testResolveLegacyShortcutTargetPackage_preservesOriginalIds() {
+        assertEquals(
+            BankingCloakManager.INSTAPAY_PACKAGE,
+            BankingShortcutHelper.resolveLegacyShortcutTargetPackage(
+                BankingShortcutHelper.SHORTCUT_ID_INSTAPAY,
+                null
+            )
+        )
+        assertEquals(
+            BankingCloakManager.INSTAPAY_PACKAGE,
+            BankingShortcutHelper.resolveLegacyShortcutTargetPackage(
+                "shortcut_safe_bank_com_egyptianbanks_instapay",
+                null
+            )
+        )
+        assertNull(
+            BankingShortcutHelper.resolveLegacyShortcutTargetPackage(
+                "shortcut_unknown",
+                "com.android.chrome"
+            )
+        )
+    }
+
     // =========================================================================
     // Test Doubles
     // =========================================================================
@@ -111,6 +190,14 @@ class BankingShortcutHelperTest {
             return this
         }
         override fun getPackage(): String? = pkg
+    }
+
+    private class FakeExtrasIntent(
+        private val actionStr: String?,
+        private val extras: Map<String, String?>
+    ) : Intent() {
+        override fun getAction(): String? = actionStr
+        override fun getStringExtra(name: String?): String? = extras[name]
     }
 
     @Suppress("OVERRIDE_DEPRECATION")

@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.waqfa.data
 
 import android.content.Context
 import timber.log.Timber
+import com.drmohammed.antiporn.core.security.SensitiveTextFieldCipher
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
 import com.drmohammed.antiporn.waqfa.model.WaqfaIntentType
@@ -46,11 +47,16 @@ class WaqfaRepository(
         )
 
         // استبدال الجلسة النشطة السابقة وإدراج الجديدة ذرياً داخل عملية Transaction واحدة
+        val encryptedEntity = WaqfaSessionEntity.fromDomain(session).let { entity ->
+            entity.copy(
+                reasonOrFeeling = SensitiveTextFieldCipher.encryptNullable(context, entity.reasonOrFeeling)
+            )
+        }
         val rowId = waqfaDao.replaceActiveSessionAtomic(
             packageName = packageName,
             actualEndMs = nowTrusted,
             closeAction = WaqfaSession.ACTION_USER_EARLY_EXIT,
-            newSession = WaqfaSessionEntity.fromDomain(session)
+            newSession = encryptedEntity
         )
         Timber.tag(TAG).i("Started new Waqfa session #%d for %s (%d min, %s)", rowId, packageName, durationMinutes, intentType.name)
         session.copy(id = rowId)
@@ -93,19 +99,19 @@ class WaqfaRepository(
     }
 
     suspend fun getActiveSession(packageName: String): WaqfaSession? = withContext(Dispatchers.IO) {
-        waqfaDao.getActiveSession(packageName)?.toDomain()
+        waqfaDao.getActiveSession(packageName)?.toDecryptedDomain()
     }
 
     fun getActiveSessionBlocking(packageName: String): WaqfaSession? {
-        return waqfaDao.getActiveSessionBlocking(packageName)?.toDomain()
+        return waqfaDao.getActiveSessionBlocking(packageName)?.toDecryptedDomain()
     }
 
     suspend fun getAllActiveSessions(): List<WaqfaSession> = withContext(Dispatchers.IO) {
-        waqfaDao.getAllActiveSessions().map { it.toDomain() }
+        waqfaDao.getAllActiveSessions().map { it.toDecryptedDomain() }
     }
 
     fun getAllActiveSessionsBlocking(): List<WaqfaSession> {
-        return waqfaDao.getAllActiveSessionsBlocking().map { it.toDomain() }
+        return waqfaDao.getAllActiveSessionsBlocking().map { it.toDecryptedDomain() }
     }
 
     suspend fun endAllActiveSessions(endAction: String): Unit = withContext(Dispatchers.IO) {
@@ -115,8 +121,14 @@ class WaqfaRepository(
 
     fun getRecentSessions(limit: Int = 50): Flow<List<WaqfaSession>> {
         return waqfaDao.getRecentSessions(limit).map { list ->
-            list.map { it.toDomain() }
+            list.map { it.toDecryptedDomain() }
         }
+    }
+
+    private fun WaqfaSessionEntity.toDecryptedDomain(): WaqfaSession {
+        val decryptedReason = SensitiveTextFieldCipher.decryptNullable(context, reasonOrFeeling)
+            ?.takeIf { it.isNotBlank() }
+        return copy(reasonOrFeeling = decryptedReason).toDomain()
     }
 
     companion object {

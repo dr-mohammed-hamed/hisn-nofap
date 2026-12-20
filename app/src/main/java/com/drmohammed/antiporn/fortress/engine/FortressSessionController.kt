@@ -27,6 +27,7 @@ object FortressSessionController {
 
     private const val TAG = "AntiPorn_FortressCtrl"
     const val PREFS_NAME = FortressSessionPrefsStore.PREFS_NAME
+    private const val REMAINING_PERSIST_DEBOUNCE_MS = 60_000L
 
     private val defaultElapsedProvider: () -> Long = { SystemClock.elapsedRealtime() }
     private val defaultWallProvider: () -> Long = { TrustedTimeProvider.currentTimeMillis() }
@@ -42,9 +43,13 @@ object FortressSessionController {
     var elapsedProvider: () -> Long = defaultElapsedProvider
     var wallProvider: () -> Long = defaultWallProvider
     internal var bootCountProvider: (Context) -> Int = defaultBootCountProvider
+    internal var isWallTrustedProvider: ((Context) -> Boolean)? = null
 
     @Volatile
     private var legacyMigrationChecked: Boolean = false
+
+    @Volatile
+    private var lastRemainingPersistElapsedMs: Long = 0L
 
     private val _activeSessionFlow = MutableStateFlow<ActiveFortressSession?>(null)
     val activeSessionFlow: StateFlow<ActiveFortressSession?> = _activeSessionFlow.asStateFlow()
@@ -55,6 +60,12 @@ object FortressSessionController {
         } else {
             wallProvider()
         }
+
+    private fun isWallTrusted(context: Context): Boolean {
+        isWallTrustedProvider?.let { return it(context) }
+        if (wallProvider !== defaultWallProvider) return true
+        return TrustedTimeProvider.isTrusted()
+    }
 
     internal fun computeActive(
         elapsed: Long,
@@ -117,6 +128,7 @@ object FortressSessionController {
                 appContext, normalized.id, normalized.name, normalized.isEmergency,
                 normalized.durationMinutes, elapsedNow, wallNow, endElapsed, endWall, bootCount
             )
+            lastRemainingPersistElapsedMs = elapsedNow
             _activeSessionFlow.value = ActiveFortressSession(
                 normalized.id, normalized.name, normalized.isEmergency,
                 normalized.durationMinutes, elapsedNow, endElapsed, endWall, durationMs
@@ -156,6 +168,7 @@ object FortressSessionController {
                 appContext, normalized.id, normalized.name, normalized.isEmergency,
                 effectiveMinutes, elapsedNow, wallNow, endElapsed, endWall, bootCount
             )
+            lastRemainingPersistElapsedMs = elapsedNow
             _activeSessionFlow.value = ActiveFortressSession(
                 normalized.id, normalized.name, normalized.isEmergency,
                 effectiveMinutes, elapsedNow, endElapsed, endWall, effectiveDurationMs
@@ -196,6 +209,7 @@ object FortressSessionController {
             FortressSessionPrefsStore.updateTimingAfterExtend(
                 appContext, elapsedNow, wallNow, newEndElapsed, newEndWall, bootCountProvider(appContext)
             )
+            lastRemainingPersistElapsedMs = elapsedNow
             val remaining = computeRemaining(elapsedNow, newEndElapsed, wallNow, newEndWall, true)
             _activeSessionFlow.value = existing.copy(
                 startElapsedMs = elapsedNow, endElapsedMs = newEndElapsed,
@@ -380,6 +394,34 @@ object FortressSessionController {
         clearSessionLocked(context.applicationContext ?: context)
     }
 
+    /**
+     * Synchronously checkpoints remaining Fortress duration on OS shutdown so that
+     * an offline reboot without trusted NTP can safely resume from the exact remaining budget
+     * instead of relying on an untrusted wall clock.
+     */
+    @Synchronized
+    fun checkpointOnShutdown(context: Context) {
+        val appContext = context.applicationContext ?: context
+        try {
+            val prefs = FortressSessionPrefsStore.prefs(appContext)
+            if (!prefs.getBoolean(FortressSessionPrefsStore.KEY_ACTIVE, false)) return
+            val elapsedNow = elapsedProvider()
+            val wallNow = resolveWallNow(appContext)
+            val endWall = prefs.getLong(FortressSessionPrefsStore.KEY_END_WALL_MS, 0L)
+            val endElapsed = getSanitizedEndElapsed(prefs, appContext, elapsedNow, wallNow, endWall)
+            if (endElapsed <= 0L) return
+            val remaining = if (isWallTrusted(appContext)) {
+                computeRemaining(elapsedNow, endElapsed, wallNow, endWall, true)
+            } else {
+                maxOf(0L, endElapsed - elapsedNow)
+            }
+            lastRemainingPersistElapsedMs = elapsedNow
+            FortressSessionPrefsStore.updateRemainingMs(appContext, remaining, synchronous = true)
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "checkpointOnShutdown failed")
+        }
+    }
+
     private fun rejectUnlock(appContext: Context, action: String, reason: String): Boolean {
         Timber.tag(TAG).w("Rejected fortress unlock (%s): %s", action, reason)
         BlackBoxRecorder.recordGate(appContext, action, isSuccess = false, error = reason)
@@ -400,7 +442,7 @@ object FortressSessionController {
             val wallNow = resolveWallNow(appContext)
             val endWall = prefs.getLong(FortressSessionPrefsStore.KEY_END_WALL_MS, 0L)
             val endElapsed = getSanitizedEndElapsed(prefs, appContext, elapsedNow, wallNow, endWall)
-            if (!computeActive(elapsedNow, endElapsed, wallNow, endWall, true)) {
+            if (endElapsed <= 0L || !computeActive(elapsedNow, endElapsed, wallNow, endWall, true)) {
                 clearSessionLocked(appContext)
                 return null
             }
@@ -419,6 +461,14 @@ object FortressSessionController {
             ).coerceAtLeast(1)
             val startElapsed = prefs.getLong(FortressSessionPrefsStore.KEY_START_ELAPSED, 0L)
             val remaining = computeRemaining(elapsedNow, endElapsed, wallNow, endWall, true)
+
+            if (lastRemainingPersistElapsedMs == 0L ||
+                elapsedNow < lastRemainingPersistElapsedMs ||
+                elapsedNow - lastRemainingPersistElapsedMs >= REMAINING_PERSIST_DEBOUNCE_MS
+            ) {
+                lastRemainingPersistElapsedMs = elapsedNow
+                FortressSessionPrefsStore.updateRemainingMs(appContext, remaining, synchronous = false)
+            }
 
             ActiveFortressSession(
                 fortressId = fortressId,
@@ -448,32 +498,86 @@ object FortressSessionController {
         var endElapsed = prefs.getLong(FortressSessionPrefsStore.KEY_END_ELAPSED, 0L)
         val savedBootCount = prefs.getInt(FortressSessionPrefsStore.KEY_BOOT_COUNT, -1)
         val currentBootCount = bootCountProvider(context)
+        val wallTrusted = isWallTrusted(context)
+        val durationMinutes = prefs.getInt(
+            FortressSessionPrefsStore.KEY_DURATION_MINUTES,
+            FortressProfile.DEFAULT_EMERGENCY_DURATION_MINUTES
+        ).coerceAtLeast(1)
+        val totalDurationMs = maxOf(
+            durationMinutes.toLong() * 60_000L,
+            if (startWallMs > 0L && endWall > startWallMs) endWall - startWallMs else 0L
+        )
         val bootCountChanged = savedBootCount >= 0 && currentBootCount >= 0 && savedBootCount != currentBootCount
         val canUseTrustedWallFallback =
             (savedBootCount < 0 || currentBootCount < 0) &&
                 startWallMs > 0L &&
                 startElapsed > 0L &&
                 elapsedNow >= startElapsed &&
+                wallTrusted &&
                 (TrustedTimeProvider.hasEverSynced() || wallProvider !== defaultWallProvider) &&
                 ((wallNow - startWallMs) - (elapsedNow - startElapsed) > 60_000L)
+
         if (bootCountChanged || (startElapsed > 0L && elapsedNow < startElapsed) || canUseTrustedWallFallback) {
+            if (wallTrusted) {
+                if (wallNow >= endWall) {
+                    clearSessionLocked(context)
+                    return 0L
+                }
+                val remaining = endWall - wallNow
+                endElapsed = elapsedNow + remaining
+                prefs.edit()
+                    .putLong(FortressSessionPrefsStore.KEY_START_ELAPSED, elapsedNow)
+                    .putLong(FortressSessionPrefsStore.KEY_START_WALL_MS, wallNow)
+                    .putLong(FortressSessionPrefsStore.KEY_END_ELAPSED, endElapsed)
+                    .putLong(FortressSessionPrefsStore.KEY_REMAINING_MS, remaining)
+                    .putBoolean(FortressSessionPrefsStore.KEY_NEEDS_TRUSTED_RECONCILE, false)
+                    .putInt(FortressSessionPrefsStore.KEY_BOOT_COUNT, currentBootCount)
+                    .commit()
+                lastRemainingPersistElapsedMs = elapsedNow
+            } else {
+                val savedRemaining = prefs.getLong(FortressSessionPrefsStore.KEY_REMAINING_MS, totalDurationMs)
+                    .coerceIn(0L, totalDurationMs)
+                if (savedRemaining <= 0L) {
+                    clearSessionLocked(context)
+                    return 0L
+                }
+                endElapsed = elapsedNow + savedRemaining
+                prefs.edit()
+                    .putLong(FortressSessionPrefsStore.KEY_START_ELAPSED, elapsedNow)
+                    .putLong(FortressSessionPrefsStore.KEY_END_ELAPSED, endElapsed)
+                    .putLong(FortressSessionPrefsStore.KEY_REMAINING_MS, savedRemaining)
+                    .putBoolean(FortressSessionPrefsStore.KEY_NEEDS_TRUSTED_RECONCILE, true)
+                    .putInt(FortressSessionPrefsStore.KEY_BOOT_COUNT, currentBootCount)
+                    .commit()
+                lastRemainingPersistElapsedMs = elapsedNow
+            }
+            return endElapsed
+        }
+
+        if (prefs.getBoolean(FortressSessionPrefsStore.KEY_NEEDS_TRUSTED_RECONCILE, false) && wallTrusted) {
             if (wallNow >= endWall) {
                 clearSessionLocked(context)
                 return 0L
             }
-            endElapsed = elapsedNow + (endWall - wallNow)
+            val remaining = endWall - wallNow
+            endElapsed = elapsedNow + remaining
             prefs.edit()
                 .putLong(FortressSessionPrefsStore.KEY_START_ELAPSED, elapsedNow)
                 .putLong(FortressSessionPrefsStore.KEY_START_WALL_MS, wallNow)
                 .putLong(FortressSessionPrefsStore.KEY_END_ELAPSED, endElapsed)
+                .putLong(FortressSessionPrefsStore.KEY_REMAINING_MS, remaining)
+                .putBoolean(FortressSessionPrefsStore.KEY_NEEDS_TRUSTED_RECONCILE, false)
                 .putInt(FortressSessionPrefsStore.KEY_BOOT_COUNT, currentBootCount)
                 .commit()
+            lastRemainingPersistElapsedMs = elapsedNow
         }
+
         return endElapsed
     }
 
     private fun clearSessionLocked(appContext: Context) {
         FortressSessionPrefsStore.clearSession(appContext)
+        lastRemainingPersistElapsedMs = 0L
         _activeSessionFlow.value = null
         CurfewScheduler.cancelFortressEndAlarm(appContext)
     }
@@ -484,7 +588,9 @@ object FortressSessionController {
         elapsedProvider = defaultElapsedProvider
         wallProvider = defaultWallProvider
         bootCountProvider = defaultBootCountProvider
+        isWallTrustedProvider = null
         legacyMigrationChecked = false
+        lastRemainingPersistElapsedMs = 0L
         _activeSessionFlow.value = null
     }
 }

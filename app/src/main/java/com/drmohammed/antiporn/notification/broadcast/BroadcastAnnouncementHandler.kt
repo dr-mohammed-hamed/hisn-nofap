@@ -243,14 +243,24 @@ object BroadcastAnnouncementHandler {
     }
 
     private fun resolveActionType(rawActionType: String?, sanitizedUrl: String?): NotificationActionType {
-        val parsed = NotificationActionType.fromKey(rawActionType?.trim())
-        return when {
-            parsed == NotificationActionType.OPEN_WAQF_SUPPORT -> NotificationActionType.OPEN_WAQF_SUPPORT
-            parsed == NotificationActionType.OPEN_URL -> {
+        if (rawActionType.isNullOrBlank()) {
+            return if (sanitizedUrl != null) NotificationActionType.OPEN_URL else NotificationActionType.NONE
+        }
+        val trimmed = rawActionType.trim()
+        val parsed = NotificationActionType.fromKey(trimmed)
+        return when (parsed) {
+            NotificationActionType.OPEN_WAQF_SUPPORT -> NotificationActionType.OPEN_WAQF_SUPPORT
+            NotificationActionType.OPEN_OTA -> NotificationActionType.OPEN_OTA
+            NotificationActionType.OPEN_URL -> {
                 if (sanitizedUrl != null) NotificationActionType.OPEN_URL else NotificationActionType.NONE
             }
-            parsed != NotificationActionType.NONE -> parsed
-            sanitizedUrl != null -> NotificationActionType.OPEN_URL
+            NotificationActionType.NONE -> {
+                if (trimmed.equals(NotificationActionType.NONE.key, ignoreCase = true) && sanitizedUrl != null) {
+                    NotificationActionType.OPEN_URL
+                } else {
+                    NotificationActionType.NONE
+                }
+            }
             else -> NotificationActionType.NONE
         }
     }

@@ -1,6 +1,6 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { createWorkerHandler, runAssistantTurn } from "../src/index.js";
+import { createWorkerHandler, runAssistantTurn, PaidQuotaCoordinator } from "../src/index.js";
 import { resetInMemoryRateLimits } from "../src/security.js";
 import {
   resetProviderCooldowns,
@@ -1286,5 +1286,208 @@ describe("Hisn AI Assistant Worker (Multimodal + Free-Plan KV Optimization)", ()
     assert.equal(stripped.text, "Hello  world");
     assert.equal(stripped.parseOk, false);
     assert.ok(!stripped.text.includes("old"));
+  });
+
+  // --- PaidQuotaCoordinator SQLite Durable Object tests ---
+
+  function makePaidQuotaDoBinding() {
+    const table = new Map();
+    const mockSql = {
+      exec(query, ...params) {
+        const q = String(query).replace(/\s+/g, " ").trim().toUpperCase();
+        if (q.startsWith("CREATE TABLE")) {
+          return { toArray: () => [] };
+        }
+        if (q.startsWith("SELECT USED FROM DAILY_PAID_QUOTA WHERE DATE_KEY = ?")) {
+          const dateKey = params[0];
+          const used = table.has(dateKey) ? table.get(dateKey) : null;
+          return { toArray: () => (used === null ? [] : [{ used }]) };
+        }
+        if (q.startsWith("INSERT INTO DAILY_PAID_QUOTA")) {
+          const [dateKey, next] = params;
+          table.set(dateKey, Number(next));
+          return { toArray: () => [] };
+        }
+        if (q.startsWith("UPDATE DAILY_PAID_QUOTA SET USED = MAX(0, USED - 1)")) {
+          const dateKey = params[0];
+          if (table.has(dateKey)) {
+            table.set(dateKey, Math.max(0, table.get(dateKey) - 1));
+          }
+          return { toArray: () => [] };
+        }
+        if (q.startsWith("DELETE FROM DAILY_PAID_QUOTA WHERE DATE_KEY < ?")) {
+          const cutoff = params[0];
+          for (const k of [...table.keys()]) {
+            if (k < cutoff) table.delete(k);
+          }
+          return { toArray: () => [] };
+        }
+        throw new Error(`Unexpected SQL query in mock: ${query}`);
+      },
+    };
+    const instance = new PaidQuotaCoordinator({ storage: { sql: mockSql } }, {});
+    return {
+      table,
+      instance,
+      idFromName(name) {
+        return name;
+      },
+      get() {
+        return {
+          fetch(urlOrReq, init) {
+            const req = urlOrReq instanceof Request ? urlOrReq : new Request(urlOrReq, init);
+            return instance.fetch(req);
+          },
+        };
+      },
+    };
+  }
+
+  it("enforces atomic PAID_DAILY_CAP across concurrent requests via PaidQuotaCoordinator DO", async () => {
+    const paidDo = makePaidQuotaDoBinding();
+    const kv = makeKvMock();
+    const envWithDo = {
+      ...BASE_ENV,
+      PAID_DAILY_CAP: "3",
+      MINUTE_LIMIT_PER_DEVICE: "50",
+      DAILY_LIMIT_PER_DEVICE: "50",
+      RATE_LIMIT_KV: kv,
+      PAID_QUOTA_DO: paidDo,
+    };
+
+    const mockFetch = async (url) => {
+      const urlStr = String(url);
+      // Small async yield to interleave concurrent requests
+      await new Promise((r) => setTimeout(r, 5));
+      if (urlStr.includes("openrouter.ai")) {
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: "paid response" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: "gemini free response" }] } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        worker.fetch(
+          makeChatRequest({ message: `concurrent ${i}` }, { "X-Hisn-Install-Id": `dev-${i}` }),
+          envWithDo
+        )
+      )
+    );
+
+    const payloads = await Promise.all(responses.map((r) => r.json()));
+    assert.equal(responses.every((r) => r.status === 200), true);
+    const paidCount = payloads.filter((p) => p.provider === "openrouter_paid_primary").length;
+    const freeCount = payloads.filter((p) => p.provider === "gemini_emergency").length;
+    assert.equal(paidCount, 3);
+    assert.equal(freeCount, 7);
+
+    const isoDate = new Date().toISOString().slice(0, 10);
+    assert.equal(paidDo.table.get(isoDate), 3);
+
+    // Verify /v1/status reads authoritative DO usage
+    const statusRes = await worker.fetch(makeStatusRequest(), envWithDo);
+    const statusJson = await statusRes.json();
+    assert.equal(statusJson.paidFallback.usedToday, 3);
+    assert.equal(statusJson.paidFallback.remainingToday, 0);
+
+    // Verify KV metrics blob was not clobbered downwards below authoritative DO count
+    const metricsBlob = JSON.parse(kv.store.get(`metrics:daily:${isoDate}`));
+    assert.ok(metricsBlob.paidUsed >= 3, `Expected paidUsed >= 3, got ${metricsBlob.paidUsed}`);
+  });
+
+  it("refunds PaidQuotaCoordinator DO on deterministic non-billed errors (429/402/network_error) but NEVER on timeout", async () => {
+    const isoDate = new Date().toISOString().slice(0, 10);
+
+    // Case A: Deterministic 429 on primary -> refunds reservation -> secondary succeeds -> total used == 1
+    {
+      const paidDo = makePaidQuotaDoBinding();
+      const envWithDo = { ...BASE_ENV, PAID_DAILY_CAP: "1", PAID_QUOTA_DO: paidDo };
+      const worker = createWorkerHandler({
+        fetchImpl: async (url, opts) => {
+          if (String(url).includes("openrouter.ai")) {
+            const body = JSON.parse(opts.body);
+            if (body.model === "meta/muse-ember-1.1") {
+              return new Response("rate limited", { status: 429 });
+            }
+            return new Response(
+              JSON.stringify({ choices: [{ message: { content: "secondary ok" } }] }),
+              { status: 200, headers: { "Content-Type": "application/json" } }
+            );
+          }
+          throw new Error("Should not fall back to Gemini when secondary paid slot succeeds");
+        },
+      });
+      const res = await worker.fetch(makeChatRequest({ message: "refund-429" }), envWithDo);
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).provider, "openrouter_paid_secondary");
+      assert.equal(paidDo.table.get(isoDate), 1);
+    }
+
+    resetInMemoryRateLimits();
+    resetProviderCooldowns();
+
+    // Case B: Deterministic network_error on primary + 402 on secondary -> refunded back to 0, Gemini serves response
+    {
+      const paidDo = makePaidQuotaDoBinding();
+      const envWithDo = { ...BASE_ENV, PAID_DAILY_CAP: "1", PAID_QUOTA_DO: paidDo };
+      const worker = createWorkerHandler({
+        fetchImpl: async (url, opts) => {
+          if (String(url).includes("openrouter.ai")) {
+            const body = JSON.parse(opts.body);
+            if (body.model === "meta/muse-ember-1.1") {
+              throw new TypeError("fetch failed: ECONNREFUSED");
+            }
+            return new Response("insufficient credits", { status: 402 });
+          }
+          return new Response(
+            JSON.stringify({ candidates: [{ content: { parts: [{ text: "gemini fallback" }] } }] }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      });
+      const res = await worker.fetch(makeChatRequest({ message: "refund-net-402" }), envWithDo);
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).provider, "gemini_emergency");
+      assert.equal(paidDo.table.get(isoDate), 0);
+    }
+
+    resetInMemoryRateLimits();
+    resetProviderCooldowns();
+
+    // Case C: CRITICAL — Upstream timeout (AbortError) MUST NOT refund PaidQuotaCoordinator DO!
+    {
+      const paidDo = makePaidQuotaDoBinding();
+      const envWithDo = { ...BASE_ENV, PAID_DAILY_CAP: "1", PAID_QUOTA_DO: paidDo };
+      const calledModels = [];
+      const worker = createWorkerHandler({
+        fetchImpl: async (url, opts) => {
+          if (String(url).includes("openrouter.ai")) {
+            const body = JSON.parse(opts.body);
+            calledModels.push(body.model);
+            const abortErr = new Error("The operation was aborted");
+            abortErr.name = "AbortError";
+            throw abortErr;
+          }
+          calledModels.push("gemini-2.5-flash");
+          return new Response(
+            JSON.stringify({ candidates: [{ content: { parts: [{ text: "gemini after timeout" }] } }] }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      });
+      const res = await worker.fetch(makeChatRequest({ message: "timeout-no-refund" }), envWithDo);
+      assert.equal(res.status, 200);
+      assert.equal((await res.json()).provider, "gemini_emergency");
+      // Primary timed out -> consumed the 1 paid slot and was NOT refunded -> secondary/tertiary skipped -> Gemini served
+      assert.equal(paidDo.table.get(isoDate), 1);
+      assert.deepEqual(calledModels, ["meta/muse-ember-1.1", "gemini-2.5-flash"]);
+    }
   });
 });

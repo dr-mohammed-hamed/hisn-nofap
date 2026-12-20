@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <cache-path name="qr_cache" path="." />
-    <external-cache-path name="external_qr_cache" path="." />
+    <cache-path name="qr_exports" path="qr_exports/" />
+    <cache-path name="diagnostic_reports" path="reports/" />
+    <cache-path name="ota_packages" path="ota/" />
 </paths>

@@ -39,6 +39,9 @@ val assistantApiUrl = localProps.getProperty("assistant.api.url")
 val assistantClientKey = localProps.getProperty("assistant.client.key")
     ?: providers.environmentVariable("ASSISTANT_CLIENT_KEY").orNull
     ?: ""
+val waqfPublicKeyB64 = localProps.getProperty("waqf.public.key.b64")
+    ?: providers.environmentVariable("WAQF_PUBLIC_KEY_B64").orNull
+    ?: ""
 
 val googleServicesFile = file("google-services.json")
 if (!googleServicesFile.exists()) {
@@ -93,6 +96,7 @@ android {
         buildConfigField("String", "TELEMETRY_CLIENT_KEY", "\"$telemetryClientKey\"")
         buildConfigField("String", "ASSISTANT_API_URL", "\"$assistantApiUrl\"")
         buildConfigField("String", "ASSISTANT_CLIENT_KEY", "\"$assistantClientKey\"")
+        buildConfigField("String", "WAQF_PUBLIC_KEY_B64", "\"$waqfPublicKeyB64\"")
         ndk {
             abiFilters.clear()
             abiFilters.addAll(supportedAbis)

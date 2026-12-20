@@ -34,9 +34,12 @@ private val guardianTeardownCleanupMutex = Mutex()
 class GuardianTeardownAlreadyCompletedException(message: String) : IllegalStateException(message)
 
 /**
- * Requests Device Owner deactivation with 48h default delay, or 24h if QR code was verified.
+ * Requests Device Owner deactivation with a fixed 48-hour safety delay.
+ * The [hasQr] parameter is retained for call-site compatibility and is always ignored.
  */
-suspend fun AccountabilityRepository.requestDeviceOwnerDeactivation(hasQr: Boolean): Result<Long> = withContext(Dispatchers.IO) {
+suspend fun AccountabilityRepository.requestDeviceOwnerDeactivation(
+    @Suppress("UNUSED_PARAMETER") hasQr: Boolean = false
+): Result<Long> = withContext(Dispatchers.IO) {
     try {
         TrustedTimeProvider.initialize(appContext)
         if (!TrustedTimeProvider.isTrusted()) {
@@ -48,7 +51,7 @@ suspend fun AccountabilityRepository.requestDeviceOwnerDeactivation(hasQr: Boole
             )
         }
         val now = TrustedTimeProvider.currentTimeMillis(appContext)
-        val delayMs = if (hasQr) DevicePolicyBundle.DEACTIVATION_QR_DELAY_MS else DevicePolicyBundle.DEACTIVATION_DEFAULT_DELAY_MS
+        val delayMs = DevicePolicyBundle.DEACTIVATION_DEFAULT_DELAY_MS
         val unlockAt = now + delayMs
 
         val policyRepo = PolicyRepository.getInstance(appContext)
@@ -60,18 +63,18 @@ suspend fun AccountabilityRepository.requestDeviceOwnerDeactivation(hasQr: Boole
                 "deactivationStatus" to DevicePolicyBundle.DEACTIVATION_STATUS_PENDING,
                 "deactivationRequestedAt" to now,
                 "deactivationUnlockAt" to unlockAt,
-                "deactivationHasQr" to hasQr,
+                "deactivationHasQr" to false,
                 "updatedAt" to now
             )
             docRef.update(updates).await()
-            Timber.tag(TAG).i("Device Owner deactivation requested on cloud. Unlock at $unlockAt (hasQr=$hasQr)")
+            Timber.tag(TAG).i("Device Owner deactivation requested on cloud. Unlock at $unlockAt (fixed 48h)")
         }
 
         val updatedLocal = currentPolicy.copy(
             deactivationStatus = DevicePolicyBundle.DEACTIVATION_STATUS_PENDING,
             deactivationRequestedAt = now,
             deactivationUnlockAt = unlockAt,
-            deactivationHasQr = hasQr,
+            deactivationHasQr = false,
             updatedAt = now
         )
         policyRepo.updateLocalPolicyWithoutEnforcing(updatedLocal)

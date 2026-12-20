@@ -13,6 +13,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
+import java.util.Locale
 
 /**
  * Remote data source for Over-The-Air (OTA) updates using Cloudflare R2 bucket distribution.
@@ -44,6 +45,40 @@ object OtaRemoteSource {
     private val RETRY_BACKOFF_MS = longArrayOf(2_000L, 5_000L)
     private const val BUFFER_SIZE = 64 * 1024     // 64 KB chunk size
     private const val PROGRESS_DEBOUNCE_INTERVAL_MS = 100L // Min interval between progress updates
+
+    private val ALLOWED_STATIC_OTA_HOSTS = setOf(
+        "github.com",
+        "objects.githubusercontent.com",
+        "release-assets.githubusercontent.com"
+    )
+
+    /**
+     * Validates that [url] is an HTTPS URI whose host matches either the configured
+     * [baseUrl] host (defaults to [com.drmohammed.antiporn.BuildConfig.OTA_BASE_URL])
+     * or an official GitHub release asset host.
+     */
+    fun isAllowedOtaUri(
+        url: String,
+        baseUrl: String = com.drmohammed.antiporn.BuildConfig.OTA_BASE_URL
+    ): Boolean {
+        if (url.isBlank()) return false
+        val parsed = try {
+            URI(url.trim())
+        } catch (_: Exception) {
+            return false
+        }
+        if (!parsed.scheme.equals("https", ignoreCase = true)) return false
+        if (!parsed.userInfo.isNullOrEmpty()) return false
+        val host = parsed.host?.lowercase(Locale.US)?.takeIf { it.isNotBlank() } ?: return false
+        if (host in ALLOWED_STATIC_OTA_HOSTS) return true
+
+        val configuredHost = try {
+            URI(baseUrl.trim()).host?.lowercase(Locale.US)?.takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        }
+        return configuredHost != null && host == configuredHost
+    }
 
     /**
      * Fetches the latest version metadata from the specified URL.
@@ -106,7 +141,9 @@ object OtaRemoteSource {
     internal fun isRetryableDownloadFailure(error: Throwable): Boolean {
         if (error is CancellationException) return false
         val msg = error.message.orEmpty()
-        if (msg.contains("Insecure HTTP", ignoreCase = true)) return false
+        if (msg.contains("Insecure HTTP", ignoreCase = true) ||
+            msg.contains("Untrusted OTA", ignoreCase = true)
+        ) return false
         if (msg.contains("HTTP 4", ignoreCase = true) && !msg.contains("HTTP 416") && !msg.contains("HTTP 429")) {
             return false
         }
@@ -136,9 +173,9 @@ object OtaRemoteSource {
             parentDir.mkdirs()
         }
 
-        if (!downloadUrl.startsWith("https://", ignoreCase = true)) {
+        if (!isAllowedOtaUri(downloadUrl)) {
             return@withContext Result.failure(
-                IOException("Insecure HTTP APK download URL rejected: $downloadUrl")
+                IOException("Untrusted OTA APK download URL rejected: $downloadUrl")
             )
         }
 
@@ -156,7 +193,7 @@ object OtaRemoteSource {
                 var redirectCount = 0
                 val maxRedirects = 5
 
-                // Follow HTTP/HTTPS redirects safely if required
+                // Follow HTTPS redirects manually while enforcing host allowlist on every hop
                 while (redirectCount < maxRedirects) {
                     currentCoroutineContext().ensureActive()
 
@@ -165,7 +202,7 @@ object OtaRemoteSource {
                         requestMethod = "GET"
                         connectTimeout = CONNECT_TIMEOUT_MS
                         readTimeout = DOWNLOAD_READ_TIMEOUT_MS
-                        instanceFollowRedirects = true
+                        instanceFollowRedirects = false
                         setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
                         setRequestProperty("User-Agent", "AntiPorn-OTA-Client")
                         if (existingBytes > 0L) {
@@ -181,14 +218,19 @@ object OtaRemoteSource {
                     ) {
                         val redirectLocation = conn.getHeaderField("Location")
                         conn.disconnect()
-                        if (redirectLocation != null) {
-                            if (!redirectLocation.startsWith("https://", ignoreCase = true)) {
+                        if (!redirectLocation.isNullOrBlank()) {
+                            val resolvedLocation = try {
+                                uri.resolve(redirectLocation.trim()).toString()
+                            } catch (_: Exception) {
+                                redirectLocation.trim()
+                            }
+                            if (!isAllowedOtaUri(resolvedLocation)) {
                                 if (tempFile.exists()) tempFile.delete()
                                 return@withContext Result.failure(
-                                    IOException("Insecure HTTP redirect rejected: $redirectLocation")
+                                    IOException("Untrusted OTA redirect rejected: $resolvedLocation")
                                 )
                             }
-                            currentUrl = redirectLocation
+                            currentUrl = resolvedLocation
                             redirectCount++
                             continue
                         }

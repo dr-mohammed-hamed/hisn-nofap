@@ -23,7 +23,6 @@ import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
-import com.drmohammed.antiporn.ui.control.qr.QrScannerBottomSheet
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +90,6 @@ class DeviceOwnerDetailsBottomSheet : BottomSheetDialogFragment() {
                     titleRes = R.string.dialog_deactivation_title,
                     messageRes = R.string.dialog_deactivation_message,
                     positiveRes = R.string.btn_start_48h,
-                    neutralRes = R.string.btn_scan_qr_24h,
                     negativeRes = android.R.string.cancel
                 )
             }
@@ -149,24 +147,17 @@ class DeviceOwnerDetailsBottomSheet : BottomSheetDialogFragment() {
 
     private fun setupConfirmListeners() {
         childFragmentManager.setFragmentResultListener(REQ_CONFIRM_REQUEST_DEACTIVATION, viewLifecycleOwner) { _, bundle ->
-            when (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON)) {
-                ConfirmActionDialogFragment.BUTTON_POSITIVE -> {
-                    viewModel.requestDeactivation(hasQr = false) { result ->
-                        val c = context ?: return@requestDeactivation
-                        if (!isAdded || _binding == null || viewLifecycleOwner.lifecycle.currentState < Lifecycle.State.STARTED) {
-                            return@requestDeactivation
-                        }
-                        if (result.isSuccess) {
-                            Toast.makeText(c, R.string.toast_deactivation_requested, Toast.LENGTH_LONG).show()
-                        } else {
-                            val err = result.exceptionOrNull()?.message ?: ""
-                            Toast.makeText(c, getString(R.string.error_prefix, err), Toast.LENGTH_LONG).show()
-                        }
+            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                viewModel.requestDeactivation(hasQr = false) { result ->
+                    val c = context ?: return@requestDeactivation
+                    if (!isAdded || _binding == null || viewLifecycleOwner.lifecycle.currentState < Lifecycle.State.STARTED) {
+                        return@requestDeactivation
                     }
-                }
-                ConfirmActionDialogFragment.BUTTON_NEUTRAL -> {
-                    requireParentFragment().parentFragmentManager.showSafely(DEACTIVATION_QR_REQUEST_KEY) {
-                        QrScannerBottomSheet.newInstance(DEACTIVATION_QR_REQUEST_KEY)
+                    if (result.isSuccess) {
+                        Toast.makeText(c, R.string.toast_deactivation_requested, Toast.LENGTH_LONG).show()
+                    } else {
+                        val err = result.exceptionOrNull()?.message ?: ""
+                        Toast.makeText(c, getString(R.string.error_prefix, err), Toast.LENGTH_LONG).show()
                     }
                 }
             }
@@ -318,7 +309,6 @@ class DeviceOwnerDetailsBottomSheet : BottomSheetDialogFragment() {
         const val ACTION_SHARE_TELEMETRY = "action_share_telemetry"
         const val ACTION_SEND_TO_DEVELOPER = "action_send_to_developer"
 
-        private const val DEACTIVATION_QR_REQUEST_KEY = "deactivation_qr_request"
         private const val REQ_CONFIRM_REQUEST_DEACTIVATION = "req_do_confirm_request_deactivation"
         private const val TAG_CONFIRM_REQUEST_DEACTIVATION = "tag_do_confirm_request_deactivation"
         private const val REQ_CONFIRM_CANCEL_DEACTIVATION = "req_do_confirm_cancel_deactivation"

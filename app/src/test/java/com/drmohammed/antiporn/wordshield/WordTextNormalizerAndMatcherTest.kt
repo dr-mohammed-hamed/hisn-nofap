@@ -223,4 +223,38 @@ class WordTextNormalizerAndMatcherTest {
         assertFalse(matcher.containsBlockedWord("ممثلين"))
         assertFalse(matcher.containsBlockedWord("الممثلة"))
     }
+
+    @Test
+    fun persianUrduLookalikes_areNormalizedToCanonicalArabicLetters() {
+        val matcher = WordAhoCorasickMatcher(listOf("سكس", "اباحة", "عاري"))
+
+        // Persian/Urdu Kaf (\u06A9, \u06AA, \u06AF) -> ك
+        assertTrue(matcher.containsBlockedWord("س\u06A9س"))
+        assertTrue(matcher.containsBlockedWord("س\u06AAس"))
+        assertTrue(matcher.containsBlockedWord("س\u06AFس"))
+
+        // Persian/Urdu Heh (\u06C0, \u06C1, \u06D5) -> ه
+        assertTrue(matcher.containsBlockedWord("اباح\u06C0"))
+        assertTrue(matcher.containsBlockedWord("اباح\u06C1"))
+        assertTrue(matcher.containsBlockedWord("اباح\u06D5"))
+
+        // Persian/Urdu Yeh (\u06CC, \u06D0, \u06D2) -> ي
+        assertTrue(matcher.containsBlockedWord("عار\u06CC"))
+        assertTrue(matcher.containsBlockedWord("عار\u06D0"))
+        assertTrue(matcher.containsBlockedWord("عار\u06D2"))
+    }
+
+    @Test
+    fun leadingWhitespaceAndIgnorablePadding_doesNotBypassScanLimitWhileRespectingRawCap() {
+        val matcher = WordAhoCorasickMatcher(listOf("pornhub", "سكس"))
+
+        // 8,000 leading spaces (> 4,096 old raw truncation, < 32,768 raw cap) must still match
+        assertTrue(matcher.containsBlockedWord(" ".repeat(8_000) + "pornhub"))
+        // 8,000 leading zero-width ignorables must still match
+        assertTrue(matcher.containsBlockedWord("\u200B".repeat(8_000) + "سكس"))
+
+        // Input beyond MAX_RAW_SCAN_CHARS (32,768) is bounded for DoS safety
+        val beyondRawCap = " ".repeat(WordTextNormalizer.MAX_RAW_SCAN_CHARS + 100) + "pornhub"
+        assertFalse(matcher.containsBlockedWord(beyondRawCap))
+    }
 }

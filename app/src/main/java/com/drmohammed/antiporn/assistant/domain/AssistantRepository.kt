@@ -11,6 +11,7 @@ import com.drmohammed.antiporn.assistant.data.remote.AssistantApiResult
 import com.drmohammed.antiporn.assistant.data.remote.AssistantImageAttachment
 import com.drmohammed.antiporn.assistant.data.remote.MAX_IMAGES_PER_MESSAGE
 import com.drmohammed.antiporn.assistant.data.remote.SuggestedMemoryNote
+import com.drmohammed.antiporn.core.security.SensitiveTextFieldCipher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -133,15 +135,17 @@ class AssistantRepository(
         }
     }
 
-    fun observeAllSessions(): Flow<List<AssistantSessionEntity>> = dao.observeAllSessions()
+    fun observeAllSessions(): Flow<List<AssistantSessionEntity>> =
+        dao.observeAllSessions().map { list -> list.map { it.decrypted() } }
 
-    fun observeMemoryNotes(): Flow<List<AssistantMemoryNoteEntity>> = dao.observeMemoryNotes()
+    fun observeMemoryNotes(): Flow<List<AssistantMemoryNoteEntity>> =
+        dao.observeMemoryNotes().map { list -> list.map { it.decrypted() } }
 
     fun observeActiveMessages(sessionId: String, isIncognito: Boolean): Flow<List<AssistantMessageEntity>> {
         return if (isIncognito) {
             incognitoMessages.getOrPut(sessionId) { MutableStateFlow(emptyList()) }.asStateFlow()
         } else {
-            dao.observeActiveMessages(sessionId)
+            dao.observeActiveMessages(sessionId).map { list -> list.map { it.decrypted() } }
         }
     }
 
@@ -159,7 +163,7 @@ class AssistantRepository(
             incognitoSessions[session.id] = session
             incognitoMessages.putIfAbsent(session.id, MutableStateFlow(emptyList()))
         } else {
-            dao.upsertSession(session)
+            dao.upsertSession(session.encrypted())
         }
         return session
     }
@@ -175,7 +179,7 @@ class AssistantRepository(
             AssistantMemoryNoteEntity(
                 id = id,
                 category = category,
-                content = content.trim(),
+                content = encryptText(content.trim()),
                 isUserEditable = isUserEditable,
                 createdAtMs = now,
                 updatedAtMs = now
@@ -278,12 +282,21 @@ class AssistantRepository(
 
             // 2. Collect strict allowlist-only device diagnostics & bounded context window.
             val deviceContext = DeviceContextCollector.collect(appContext)
-            val rollingSummary = if (isIncognito) "" else dao.getSessionById(sessionId)?.rollingSummary.orEmpty()
-            val memoryNotes = if (isIncognito) emptyList() else dao.getAllMemoryNotes()
+            val rollingSummary = if (isIncognito) {
+                ""
+            } else {
+                dao.getSessionById(sessionId)?.rollingSummary?.let(::decryptText).orEmpty()
+            }
+            val memoryNotes = if (isIncognito) {
+                emptyList()
+            } else {
+                dao.getAllMemoryNotes().map { it.decrypted() }
+            }
             val recentHistory = if (isIncognito) {
                 incognitoMessages[sessionId]?.value.orEmpty()
             } else {
                 dao.getRecentActiveMessages(sessionId, ContextWindowAssembler.MAX_RECENT_MESSAGES)
+                    .map { it.decrypted() }
             }.let { history ->
                 // Exclude the just-inserted current user turn so apiClient.sendChat does not receive it in both history and userMessage.
                 if (userMsg.id > 0L) {
@@ -330,7 +343,7 @@ class AssistantRepository(
 
                     if (!isIncognito) {
                         apiResult.updatedSummary?.let { summary ->
-                            dao.updateRollingSummary(sessionId, summary, System.currentTimeMillis())
+                            dao.updateRollingSummary(sessionId, encryptText(summary), System.currentTimeMillis())
                         }
                         persistSuggestedNotes(apiResult.suggestedMemoryNotes)
                     }
@@ -413,7 +426,7 @@ class AssistantRepository(
     suspend fun renameSession(sessionId: String, newTitle: String) {
         val cleanTitle = newTitle.trim().take(60)
         if (cleanTitle.isEmpty()) return
-        dao.updateSessionTitleAndTimestamp(sessionId, cleanTitle, System.currentTimeMillis())
+        dao.updateSessionTitleAndTimestamp(sessionId, encryptText(cleanTitle), System.currentTimeMillis())
     }
 
     suspend fun deleteMessageById(messageId: Long, sessionId: String, isIncognito: Boolean) {
@@ -467,7 +480,7 @@ class AssistantRepository(
                 dao.upsertSession(
                     AssistantSessionEntity(
                         id = sessionId,
-                        title = defaultTitle,
+                        title = encryptText(defaultTitle),
                         isIncognito = false,
                         createdAtMs = nowMs,
                         updatedAtMs = nowMs
@@ -475,7 +488,7 @@ class AssistantRepository(
                 )
                 return true
             } else if (dao.countMessagesInSession(sessionId) == 0) {
-                dao.updateSessionTitleAndTimestamp(sessionId, defaultTitle, nowMs)
+                dao.updateSessionTitleAndTimestamp(sessionId, encryptText(defaultTitle), nowMs)
             }
             return false
         }
@@ -496,7 +509,7 @@ class AssistantRepository(
             flow.update { it + assigned }
             assigned
         } else {
-            val rowId = dao.insertMessage(message)
+            val rowId = dao.insertMessage(message.encrypted())
             if (attachments.isNotEmpty()) {
                 putMessageMedia(sessionId, rowId, attachments)
             }
@@ -574,7 +587,7 @@ class AssistantRepository(
 
     private suspend fun persistSuggestedNotes(notes: List<SuggestedMemoryNote>) {
         if (notes.isEmpty()) return
-        val existing = dao.getAllMemoryNotes().map { it.content.lowercase() }.toMutableSet()
+        val existing = dao.getAllMemoryNotes().map { decryptText(it.content).lowercase() }.toMutableSet()
         val now = System.currentTimeMillis()
         notes.take(3).forEach { note ->
             val trimmedContent = note.content.trim()
@@ -586,7 +599,7 @@ class AssistantRepository(
                 dao.upsertMemoryNote(
                     AssistantMemoryNoteEntity(
                         category = safeCategory,
-                        content = trimmedContent,
+                        content = encryptText(trimmedContent),
                         isUserEditable = true,
                         createdAtMs = now,
                         updatedAtMs = now
@@ -595,4 +608,32 @@ class AssistantRepository(
             }
         }
     }
+
+    private fun encryptText(value: String): String =
+        SensitiveTextFieldCipher.encrypt(appContext, value)
+
+    private fun decryptText(value: String): String =
+        SensitiveTextFieldCipher.decrypt(appContext, value)
+
+    private fun AssistantSessionEntity.encrypted(): AssistantSessionEntity = copy(
+        title = encryptText(title),
+        rollingSummary = encryptText(rollingSummary)
+    )
+
+    private fun AssistantSessionEntity.decrypted(): AssistantSessionEntity = copy(
+        title = decryptText(title),
+        rollingSummary = decryptText(rollingSummary)
+    )
+
+    private fun AssistantMessageEntity.encrypted(): AssistantMessageEntity = copy(
+        content = encryptText(content)
+    )
+
+    private fun AssistantMessageEntity.decrypted(): AssistantMessageEntity = copy(
+        content = decryptText(content)
+    )
+
+    private fun AssistantMemoryNoteEntity.decrypted(): AssistantMemoryNoteEntity = copy(
+        content = decryptText(content)
+    )
 }

@@ -1,10 +1,12 @@
 package com.drmohammed.antiporn.banking
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
 import timber.log.Timber
 
 /**
@@ -49,28 +51,22 @@ class SafeBankingLauncherActivity : Activity() {
         lastLaunchTimeMs = now
 
         if (intent?.action == Intent.ACTION_VIEW || intent?.action == Intent.ACTION_MAIN) {
-            val targetPackage = intent.getStringExtra(EXTRA_PACKAGE_NAME) ?: BankingCloakManager.INSTAPAY_PACKAGE
-            val token = intent.getStringExtra(BankingShortcutHelper.EXTRA_LAUNCH_TOKEN)
-            val isValidToken = BankingShortcutHelper.isValidLaunchToken(applicationContext, token)
-
-            if (!isValidToken && !BankingAppRegistry.isAllowed(targetPackage)) {
-                Timber.tag(TAG).e("Unauthorized launcher attempt: invalid or missing security token and non-whitelisted package: $targetPackage")
+            val targetPackage = resolveAuthorizedTargetPackage(applicationContext, intent)
+            if (targetPackage == null) {
+                val rawPkg = intent.getStringExtra(EXTRA_PACKAGE_NAME)
+                Timber.tag(TAG).e(
+                    "Unauthorized launcher attempt rejected (fail-closed): missing/invalid security token or non-whitelisted package=%s",
+                    rawPkg
+                )
                 return
             }
 
-            if (BankingAppRegistry.isAllowed(targetPackage)) {
-                if (!isValidToken) {
-                    Timber.tag(TAG).w("Allowing legacy pinned shortcut launch for whitelisted package: $targetPackage")
-                }
-                // نمرر applicationContext مع مهلة تسكين 250ms لضمان اكتمال فصل الخدمة في النظام
-                BankingCloakManager.launchSafely(
-                    context = applicationContext,
-                    targetPackage = targetPackage,
-                    settlingDelayMs = BankingCloakManager.DEFAULT_SETTLING_DELAY_MS
-                )
-            } else {
-                Timber.tag(TAG).e("Unauthorized launcher attempt for non-whitelisted package: $targetPackage")
-            }
+            // نمرر applicationContext مع مهلة تسكين 250ms لضمان اكتمال فصل الخدمة في النظام
+            BankingCloakManager.launchSafely(
+                context = applicationContext,
+                targetPackage = targetPackage,
+                settlingDelayMs = BankingCloakManager.DEFAULT_SETTLING_DELAY_MS
+            )
         }
     }
 
@@ -90,5 +86,22 @@ class SafeBankingLauncherActivity : Activity() {
         private const val DEBOUNCE_WINDOW_MS = 1000L
         @Volatile
         private var lastLaunchTimeMs = 0L
+
+        /**
+         * Fail-closed authorization check for banking launcher intents.
+         * Requires a valid per-install launch token AND a non-blank whitelisted banking package.
+         */
+        @VisibleForTesting
+        internal fun resolveAuthorizedTargetPackage(context: Context, intent: Intent?): String? {
+            if (intent == null) return null
+            if (intent.action != Intent.ACTION_VIEW && intent.action != Intent.ACTION_MAIN) return null
+            val targetPackage = intent.getStringExtra(EXTRA_PACKAGE_NAME)
+            val token = intent.getStringExtra(BankingShortcutHelper.EXTRA_LAUNCH_TOKEN)
+            val isValidToken = BankingShortcutHelper.isValidLaunchToken(context, token)
+            if (!isValidToken || targetPackage.isNullOrBlank() || !BankingAppRegistry.isAllowed(targetPackage)) {
+                return null
+            }
+            return targetPackage
+        }
     }
 }

@@ -3,9 +3,7 @@ package com.drmohammed.antiporn
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInstaller
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
-import com.drmohammed.antiporn.shields.AppSuspensionShield
 import timber.log.Timber
 
 /**
@@ -68,20 +66,6 @@ class PackageChangeReceiver : BroadcastReceiver() {
                 } catch (e: Throwable) {
                     Timber.tag(TAG).e(e, "Exception invoking handlePackageRemoved")
                     finishPendingSafely(pendingResult)
-                }
-            }
-
-            AppSuspensionShield.ACTION_UNINSTALL_STATUS -> {
-                val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-                val pkgName = intent.getStringExtra(PackageInstaller.EXTRA_PACKAGE_NAME) ?: "unknown"
-                val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""
-                when (status) {
-                    PackageInstaller.STATUS_SUCCESS ->
-                        Timber.tag(TAG).i("[UNINSTALL_SUCCESS] Silent uninstall succeeded for $pkgName")
-                    PackageInstaller.STATUS_PENDING_USER_ACTION ->
-                        Timber.tag(TAG).w("[UNINSTALL_PENDING] Silent uninstall requires user action for $pkgName")
-                    else ->
-                        Timber.tag(TAG).w("[UNINSTALL_FAILED] Silent uninstall failed for $pkgName (status: $status, msg: $message)")
                 }
             }
         }

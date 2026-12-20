@@ -882,6 +882,7 @@
     <string name="toast_partner_deleted">Partner removed successfully.</string>
     <string name="btn_retry">Retry</string>
     <string name="guardian_offline_banner_desc">Unable to connect to the server. Showing local/cached policy.</string>
+    <string name="guardian_access_denied_banner_desc">You no longer have access to this device; supervision appears to have ended on the ward\'s phone. You can remove it from the list.</string>
 
     <string name="guardian_sync_applied">Applied &amp; synced on ward device</string>
     <string name="guardian_sync_pending">Waiting for ward sync...</string>
@@ -1320,7 +1321,7 @@
     <string name="btn_execute_deactivation">Confirm Final Deactivation</string>
     <string name="deactivation_countdown_format">Cooling-off: %s remaining</string>
     <string name="dialog_deactivation_title">Request Device Owner Deactivation</string>
-    <string name="dialog_deactivation_message">A 48-hour cooling-off safety period will begin before you can remove Device Owner or uninstall the app.\n\nIf you have a self-accountability QR code, you can scan it to reduce the delay to 24 hours.\n\nYour guardian (if configured) will be notified immediately, and you can cancel anytime during the waiting period.</string>
+    <string name="dialog_deactivation_message">A fixed 48-hour cooling-off safety period will begin before you can remove Device Owner or uninstall the app.\n\nYour guardian (if configured) will be notified immediately, and you can cancel anytime during the waiting period.</string>
     <string name="btn_start_48h">Start 48-Hour Delay</string>
     <string name="btn_scan_qr_24h">Scan QR Code (24-Hour Delay)</string>
     <string name="toast_deactivation_requested">Deactivation request submitted successfully</string>

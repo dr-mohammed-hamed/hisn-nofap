@@ -21,6 +21,7 @@ import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
+import com.drmohammed.antiporn.banking.BankingShortcutHelper
 import com.drmohammed.antiporn.core.locale.withAppLocale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -341,6 +342,10 @@ class ScreenAiProjectionService : Service() {
             val notifyIntent = Intent(applicationContext, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("EXTRA_REQUEST_AI_TOGGLE", true)
+                putExtra(
+                    BankingShortcutHelper.EXTRA_LAUNCH_TOKEN,
+                    BankingShortcutHelper.getOrCreateLaunchToken(applicationContext)
+                )
             }
             val pendingIntent = PendingIntent.getActivity(
                 applicationContext,

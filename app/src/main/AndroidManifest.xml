@@ -177,10 +177,6 @@
                 <action android:name="android.intent.action.PACKAGE_REMOVED" />
                 <data android:scheme="package" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="com.drmohammed.antiporn.ACTION_UNINSTALL_STATUS" />
-
-            </intent-filter>
         </receiver>
 
         <receiver
@@ -246,7 +242,6 @@
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.ACTION_SHUTDOWN" />
-                <action android:name="android.intent.action.QUICKBOOT_POWEROFF" />
             </intent-filter>
         </receiver>
 

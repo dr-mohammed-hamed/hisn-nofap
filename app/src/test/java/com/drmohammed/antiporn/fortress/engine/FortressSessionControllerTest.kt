@@ -254,4 +254,65 @@ class FortressSessionControllerTest {
         assertTrue(FortressSessionController.unlockActiveFortressDirectWhenAllowed(context))
         assertNull(FortressSessionController.activeSessionFlow.value)
     }
+
+    @Test
+    fun offlineReboot_withUntrustedWallForwardTamper_preservesRemainingAndReconcilesOnNtp() {
+        val startWall = fakeWallMs
+        val emergency = FortressProfile.defaultEmergency() // 60 minutes
+        FortressSessionController.isWallTrustedProvider = { true }
+        FortressSessionController.startFortress(context, emergency)
+
+        // 10 minutes pass before shutdown
+        fakeElapsedMs += 10 * 60_000L
+        fakeWallMs += 10 * 60_000L
+        FortressSessionController.checkpointOnShutdown(context)
+
+        // Offline reboot where attacker jumps untrusted wall clock +48h past endWall
+        fakeBootCount = 4
+        fakeElapsedMs = 5_000L
+        fakeWallMs = startWall + 48L * 3600_000L
+        FortressSessionController.isWallTrustedProvider = { false }
+
+        val offlineSession = FortressSessionController.getActiveSession(context)
+        assertNotNull("Offline reboot with untrusted wall must NOT clear active Fortress", offlineSession)
+        assertEquals(50 * 60_000L, offlineSession?.remainingMs)
+        val prefs = context.getSharedPreferences(FortressSessionPrefsStore.PREFS_NAME, Context.MODE_PRIVATE)
+        assertTrue(prefs.getBoolean(FortressSessionPrefsStore.KEY_NEEDS_TRUSTED_RECONCILE, false))
+
+        // 5 minutes pass offline, then NTP syncs showing true wall is startWall + 20m (40m left)
+        fakeElapsedMs += 5 * 60_000L
+        fakeWallMs = startWall + 20 * 60_000L
+        FortressSessionController.isWallTrustedProvider = { true }
+
+        val reconciled = FortressSessionController.getActiveSession(context)
+        assertNotNull(reconciled)
+        assertEquals(40 * 60_000L, reconciled?.remainingMs)
+        assertFalse(prefs.getBoolean(FortressSessionPrefsStore.KEY_NEEDS_TRUSTED_RECONCILE, true))
+    }
+
+    @Test
+    fun offlineReboot_postNtpReconcile_expiresImmediatelyWhenTrueWallPastEndWall() {
+        val startWall = fakeWallMs
+        val emergency = FortressProfile.defaultEmergency() // 60 minutes
+        FortressSessionController.isWallTrustedProvider = { true }
+        FortressSessionController.startFortress(context, emergency)
+
+        fakeElapsedMs += 10 * 60_000L
+        fakeWallMs += 10 * 60_000L
+        FortressSessionController.checkpointOnShutdown(context)
+
+        // Offline reboot after 2 hours powered off, but NTP not yet synced
+        fakeBootCount = 4
+        fakeElapsedMs = 5_000L
+        fakeWallMs = startWall + 2L * 3600_000L
+        FortressSessionController.isWallTrustedProvider = { false }
+
+        assertNotNull(FortressSessionController.getActiveSession(context))
+
+        // NTP syncs and confirms true wall is 2 hours past start (past endWall) -> expires immediately
+        FortressSessionController.isWallTrustedProvider = { true }
+        assertNull(FortressSessionController.getActiveSession(context))
+        assertFalse(FortressSessionController.isFortressActive(context))
+        assertNull(FortressSessionController.activeSessionFlow.value)
+    }
 }

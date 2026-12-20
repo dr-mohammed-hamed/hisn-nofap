@@ -21,7 +21,6 @@ from google.oauth2 import service_account
 FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging"
 DEFAULT_SERVICE_ACCOUNT = Path(__file__).resolve().parent.parent / ".secrets" / "serviceAccountKey.json"
 DEFAULT_TOPIC = "all_users"
-ANNOUNCEMENTS_CHANNEL_ID = "antiporn_announcements"
 
 
 def load_credentials(service_account_path: Path) -> tuple[str, str]:
@@ -78,7 +77,12 @@ def build_broadcast_message(
     direct: bool = False,
     announcement_id: str | None = None,
 ) -> dict[str, Any]:
-    """Constructs an FCM v1 visible + data broadcast message compatible with Hisn."""
+    """Constructs a Data-Only high-priority FCM v1 broadcast message compatible with Hisn.
+
+    Sending as data-only guarantees AntiPornFirebaseMessagingService.onMessageReceived()
+    is invoked in both foreground and background so BroadcastAnnouncementHandler can
+    validate, deduplicate, persist, and post the localized system notification safely.
+    """
     data: dict[str, str] = {
         "action": "BROADCAST_ANNOUNCEMENT",
         "title": title,
@@ -95,17 +99,9 @@ def build_broadcast_message(
 
     return {
         "topic": topic,
-        "notification": {
-            "title": title,
-            "body": body,
-        },
         "data": data,
         "android": {
-            "priority": "HIGH",
-            "notification": {
-                "channel_id": ANNOUNCEMENTS_CHANNEL_ID,
-                "icon": "ic_notification_bell",
-            },
+            "priority": "high",
         },
     }
 
@@ -118,7 +114,7 @@ def build_ota_check_message(topic: str) -> dict[str, Any]:
             "action": "OTA_CHECK_UPDATE",
         },
         "android": {
-            "priority": "HIGH",
+            "priority": "high",
         },
     }
 

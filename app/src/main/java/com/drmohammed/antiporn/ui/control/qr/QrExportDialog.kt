@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.ui.control.qr
 
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.DialogInterface
 import android.content.Intent
@@ -16,6 +17,7 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.print.PrintHelper
+import com.drmohammed.antiporn.AntiPornApplication
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.DialogQrExportBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
@@ -26,6 +28,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -146,7 +149,16 @@ class QrExportDialog : BottomSheetDialogFragment() {
                         type = "image/png"
                         putExtra(Intent.EXTRA_STREAM, contentUri)
                         putExtra(Intent.EXTRA_TEXT, appCtx.getString(R.string.qr_export_share_text))
+                        clipData = ClipData.newRawUri("", contentUri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    (appCtx as? AntiPornApplication)?.applicationScope?.launch(Dispatchers.IO) {
+                        delay(QR_EXPORT_AUTO_DELETE_DELAY_MS)
+                        runCatching {
+                            if (imageFile.exists()) {
+                                imageFile.delete()
+                            }
+                        }.onFailure { Timber.tag(TAG).w(it, "Failed auto-deleting exported QR image") }
                     }
                     Intent.createChooser(shareIntent, appCtx.getString(R.string.qr_export_share_chooser))
                 }
@@ -291,6 +303,7 @@ class QrExportDialog : BottomSheetDialogFragment() {
         const val RESULT_KEY_ENABLED = "result_key_enabled"
         private const val REQ_GALLERY_WARNING = "req_qr_export_gallery_warning"
         private const val TAG_GALLERY_WARNING = "tag_qr_export_gallery_warning"
+        private const val QR_EXPORT_AUTO_DELETE_DELAY_MS = 10L * 60_000L
 
         fun newInstance(): QrExportDialog {
             return QrExportDialog()

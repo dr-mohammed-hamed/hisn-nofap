@@ -80,6 +80,25 @@ class DnsTunnelWorker(
             } else {
                 DnsWireValidator.MAX_IPV4_UDP_DNS_PAYLOAD
             }
+
+        /**
+         * Inspects CNAME targets in an upstream DNS response against explicit block-only policy tiers.
+         * Returns the first blocking [DnsPolicyEvaluator.PolicyAction], or null if all CNAMEs pass.
+         */
+        internal fun evaluateBlockedCnameAction(
+            replyPayload: ByteArray,
+            policy: DevicePolicyBundle,
+            compiledCustomBlocked: Set<String>
+        ): DnsPolicyEvaluator.PolicyAction? {
+            val cnames = DnsWireValidator.extractAnswerCnames(replyPayload)
+            for (cname in cnames) {
+                val action = DnsPolicyEvaluator.evaluateCnameBlockOnly(cname, policy, compiledCustomBlocked)
+                if (action !is DnsPolicyEvaluator.PolicyAction.Pass) {
+                    return action
+                }
+            }
+            return null
+        }
     }
 
     private val outStreamLock = Any()
@@ -147,9 +166,11 @@ class DnsTunnelWorker(
                         continue
                     }
                     Timber.tag(TAG).d("DNS Query received (ipVersion=${parsedQuery.ipVersion}, type=${parsedQuery.qType}, srcPort=${parsedQuery.srcPort})")
+                    val policy: DevicePolicyBundle
+                    val customBlocked: Set<String>
                     val action = try {
-                        val policy = policyProvider()
-                        val customBlocked = customBlockedProvider()
+                        policy = policyProvider()
+                        customBlocked = customBlockedProvider()
                         DnsPolicyEvaluator.evaluate(parsedQuery, policy, customBlocked)
                     } catch (e: CancellationException) {
                         throw e
@@ -196,13 +217,24 @@ class DnsTunnelWorker(
                                             maxResponsePayloadBytes = maxPayloadBytes
                                         )
                                         if (replyPayload != null && isActive && isRunningProvider()) {
-                                            val clientPacket = DnsPacketParser.wrapUpstreamDnsResponse(
-                                                clientIp = parsedQuery.srcIp,
-                                                serverIp = parsedQuery.dstIp,
-                                                clientPort = parsedQuery.srcPort,
-                                                serverPort = parsedQuery.dstPort,
-                                                dnsResponsePayload = replyPayload
+                                            val blockedCnameAction = evaluateBlockedCnameAction(
+                                                replyPayload = replyPayload,
+                                                policy = policy,
+                                                compiledCustomBlocked = customBlocked
                                             )
+                                            val clientPacket = if (blockedCnameAction != null) {
+                                                Timber.tag(TAG).i("Blocked DNS response via CNAME inspection (action=$blockedCnameAction, type=${parsedQuery.qType})")
+                                                forwarder.clearResponseCache()
+                                                DnsPacketParser.buildNxDomainResponse(parsedQuery)
+                                            } else {
+                                                DnsPacketParser.wrapUpstreamDnsResponse(
+                                                    clientIp = parsedQuery.srcIp,
+                                                    serverIp = parsedQuery.dstIp,
+                                                    clientPort = parsedQuery.srcPort,
+                                                    serverPort = parsedQuery.dstPort,
+                                                    dnsResponsePayload = replyPayload
+                                                )
+                                            }
                                             writeToTun(activeOut, clientPacket)
                                         }
                                     } catch (e: CancellationException) {

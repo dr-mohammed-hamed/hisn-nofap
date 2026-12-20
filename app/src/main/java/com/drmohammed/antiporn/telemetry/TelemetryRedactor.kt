@@ -28,7 +28,8 @@ object TelemetryRedactor {
     private val IPV4_REGEX = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
     private val EMAIL_REGEX = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}""")
     private val INLINE_PRIVATE_DNS_REGEX = Regex(
-        """([a-zA-Z0-9-]{4,})(\.dns\.nextdns\.io|\.dns\.controld\.com)"""
+        """([a-zA-Z0-9-]{3,})(${PRIVATE_DNS_SUFFIXES.joinToString("|") { Regex.escape(it) }})""",
+        RegexOption.IGNORE_CASE
     )
 
     fun redactDnsHost(host: String?): String {

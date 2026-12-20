@@ -17,7 +17,11 @@ object DnsWireValidator {
     const val MAX_IPV4_UDP_DNS_PAYLOAD = 1472
     const val MAX_IPV6_UDP_DNS_PAYLOAD = 1452
 
+    private const val RR_TYPE_CNAME = 5
     private const val RR_TYPE_OPT = 41
+    private const val MAX_COMPRESSION_JUMPS = 16
+    private const val MAX_DOMAIN_LABELS = 128
+    private const val MAX_DOMAIN_NAME_LEN = 253
 
     val EXCLUDED_DNS_IPS: Set<String>
         get() = DnsIpPolicy.EXCLUDED_DNS_IPS
@@ -387,6 +391,89 @@ object DnsWireValidator {
             offset = rrEnd
         }
         return false
+    }
+
+    /**
+     * Parses the DNS Answer section and extracts normalized lowercase CNAME target hostnames
+     * (RR TYPE = 5), resolving RFC 1035 compression pointers (`0xC0`) with strict hop limit,
+     * cycle detection, and bounds validation.
+     */
+    internal fun extractAnswerCnames(packet: ByteArray): List<String> {
+        if (packet.size < DnsPacketParser.DNS_HEADER_LEN) return emptyList()
+        val anCount = readUint16(packet, 6)
+        if (anCount <= 0) return emptyList()
+
+        val qdCount = readUint16(packet, 4)
+        var offset = DnsPacketParser.DNS_HEADER_LEN
+        for (q in 0 until qdCount) {
+            if (offset >= packet.size) return emptyList()
+            offset = skipDomainName(packet, offset) ?: return emptyList()
+            offset += 4 // QTYPE (2) + QCLASS (2)
+            if (offset > packet.size) return emptyList()
+        }
+
+        val cnames = ArrayList<String>(2)
+        for (a in 0 until anCount) {
+            if (offset >= packet.size) break
+            val afterName = skipDomainName(packet, offset) ?: break
+            if (afterName + 10 > packet.size) break
+            val rrType = readUint16(packet, afterName)
+            val rdLen = readUint16(packet, afterName + 8)
+            val rdataStart = afterName + 10
+            val rdataEnd = rdataStart + rdLen
+            if (rdataEnd > packet.size) break
+
+            if (rrType == RR_TYPE_CNAME && rdLen > 0) {
+                val decoded = decodeDomainName(packet, rdataStart, rdataEnd)
+                if (!decoded.isNullOrEmpty()) {
+                    cnames.add(decoded)
+                }
+            }
+            offset = rdataEnd
+        }
+        return cnames
+    }
+
+    private fun decodeDomainName(packet: ByteArray, startOffset: Int, rdataEnd: Int): String? {
+        var offset = startOffset
+        var jumps = 0
+        var labels = 0
+        val visitedOffsets = HashSet<Int>()
+        val sb = StringBuilder()
+
+        while (offset in packet.indices && labels < MAX_DOMAIN_LABELS) {
+            if (!visitedOffsets.add(offset)) return null // Compression pointer cycle guard
+            val len = packet[offset].toInt() and 0xFF
+            if (len == 0) {
+                return if (sb.isEmpty()) null else sb.toString()
+            }
+            if ((len and 0xC0) == 0xC0) {
+                if (offset + 1 >= packet.size) return null
+                if (jumps == 0 && offset + 2 > rdataEnd) return null
+                jumps++
+                if (jumps > MAX_COMPRESSION_JUMPS) return null
+                val pointer = ((len and 0x3F) shl 8) or (packet[offset + 1].toInt() and 0xFF)
+                if (pointer < DnsPacketParser.DNS_HEADER_LEN || pointer >= packet.size) return null
+                offset = pointer
+                continue
+            }
+            if ((len and 0xC0) != 0) return null // Reject reserved/invalid RFC 1035 label bits
+            val nextOffset = offset + 1 + len
+            if (nextOffset > packet.size) return null
+            if (jumps == 0 && nextOffset > rdataEnd) return null
+
+            labels++
+            val separatorCost = if (sb.isNotEmpty()) 1 else 0
+            if (sb.length + separatorCost + len > MAX_DOMAIN_NAME_LEN) return null
+            if (separatorCost == 1) sb.append('.')
+            for (i in 0 until len) {
+                val c = packet[offset + 1 + i].toInt() and 0xFF
+                val lower = if (c in 'A'.code..'Z'.code) (c + 32).toChar() else c.toChar()
+                sb.append(lower)
+            }
+            offset = nextOffset
+        }
+        return null
     }
 
     private fun readUint16(bytes: ByteArray, offset: Int): Int =

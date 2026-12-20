@@ -55,7 +55,7 @@ object BinaryDomainFilter {
     fun getLoadedEntriesCount(): Int = snapshot?.totalEntries ?: 0
 
     /**
-     * Initializes the memory-mapped buffer from local storage (if updated) or APK assets.
+     * Initializes the memory-mapped buffer exclusively from APK-signed assets (`assets/hisn_dns_filter.bin`).
      * Safe to invoke multiple times; subsequent calls are no-ops once initialized.
      */
     @Synchronized
@@ -64,22 +64,7 @@ object BinaryDomainFilter {
 
         val appContext = context.applicationContext
         try {
-            // 1. Check for updated filter file in internal storage
-            val updatedFile = File(appContext.filesDir, "hisn_dns_filter.bin")
-            if (updatedFile.exists() && updatedFile.length() >= HEADER_SIZE) {
-                try {
-                    val loaded = loadFromFile(updatedFile)
-                    if (loaded != null) {
-                        snapshot = loaded
-                        Timber.tag(TAG).i("Loaded updated binary filter from internal storage: ${loaded.totalEntries} entries")
-                        return true
-                    }
-                } catch (e: Exception) {
-                    Timber.tag(TAG).w(e, "Failed loading filter from internal storage, falling back to assets")
-                }
-            }
-
-            // 2. Load bundled filter from APK assets
+            // Load bundled filter exclusively from APK-signed assets
             val afd = appContext.assets.openFd("hisn_dns_filter.bin")
             afd.use { descriptor ->
                 descriptor.createInputStream().use { inputStream ->

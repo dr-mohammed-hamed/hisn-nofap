@@ -111,4 +111,16 @@ class WordInputSessionTrackerTest {
 
         assertEquals("weather", tracker.consumeBufferedTextIfPackageMatches("com.android.chrome"))
     }
+
+    @Test
+    fun leadingWhitespaceAndIgnorablePadding_doesNotPushTypedTextOutOfBuffer() {
+        val tracker = WordInputSessionTracker()
+        val paddedSpaces = " ".repeat(6_000) + "pornhub"
+        tracker.onInputObserved(pkg = "com.android.chrome", text = paddedSpaces, hasEditableFocus = true, isImeVisible = true)
+        assertEquals("pornhub", tracker.consumeBufferedTextIfPackageMatches("com.android.chrome"))
+
+        val paddedIgnorables = "\u200B".repeat(6_000) + "x   n   x   x"
+        tracker.onInputObserved(pkg = "com.android.chrome", text = paddedIgnorables, hasEditableFocus = true, isImeVisible = true)
+        assertEquals("x n x x", tracker.consumeBufferedTextIfPackageMatches("com.android.chrome"))
+    }
 }

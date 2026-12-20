@@ -12,6 +12,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
+import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import io.github.rhythmcache.adb.AdbClient
 import io.github.rhythmcache.adb.FileKeyProvider
 import kotlinx.coroutines.CancellationException
@@ -87,6 +88,26 @@ object DeviceOwnerPromoter {
 
     val isPromotionActive: Boolean
         get() = promotionMutex.isLocked
+
+    internal fun deleteAdbPairingKey(appContext: Context, forceEvenIfPendingLedger: Boolean = false) {
+        if (!forceEvenIfPendingLedger && ProvisioningFreezeRecoveryStore.getPendingLedger(appContext) != null) {
+            Timber.tag(TAG).d("Skipping ADB pairing key deletion while freeze recovery ledger is pending")
+            return
+        }
+        val filesDir = appContext.filesDir ?: return
+        listOf(
+            File(filesDir, ADB_KEY_FILENAME),
+            File(filesDir, "$ADB_KEY_FILENAME.pub")
+        ).forEach { file ->
+            try {
+                if (file.exists() && !file.delete()) {
+                    Timber.tag(TAG).w("Failed to delete ADB pairing key file: ${file.name}")
+                }
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Exception deleting ADB pairing key file: ${file.name}")
+            }
+        }
+    }
 
     internal fun sanitizeDnsHostForAdb(rawHost: String?): String {
         val candidate = rawHost?.trim().orEmpty()
@@ -452,6 +473,9 @@ object DeviceOwnerPromoter {
                 val ledgerAfter = ProvisioningFreezeRecoveryStore.getPendingLedger(appContext)
                 if (ledgerAfter == null) {
                     AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
+                    if (SafeDpmGateway.isDeviceOwner(appContext)) {
+                        deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
+                    }
                     if (healed > 0) HealingOutcome.Healed(healed) else HealingOutcome.NothingToHeal
                 } else {
                     val remaining = ProvisioningFreezeRecoveryStore.findStillDisabledTrackedPackages(appContext)
@@ -805,6 +829,7 @@ object DeviceOwnerPromoter {
         when (result) {
             is PromotionResult.Success -> {
                 ProvisioningAckStore.clearAck(appContext)
+                deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
                 BlackBoxRecorder.recordPairing(appContext, if (afterCleanup) "PROMOTION_SUCCESS_AFTER_USER_CLEANUP" else "PROMOTION_SUCCESS", isSuccess = true, executionTimeMs = durationMs)
             }
             is PromotionResult.SecondaryUsersBlocking -> BlackBoxRecorder.recordPairing(
@@ -828,9 +853,12 @@ object DeviceOwnerPromoter {
 
     private fun recordSilentUpgradeOutcome(appContext: Context, result: PromotionResult, durationMs: Long) {
         when (result) {
-            is PromotionResult.Success -> BlackBoxRecorder.recordPairing(
-                appContext, "SILENT_UPGRADE_ADB_SUCCESS", isSuccess = true, executionTimeMs = durationMs
-            )
+            is PromotionResult.Success -> {
+                deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
+                BlackBoxRecorder.recordPairing(
+                    appContext, "SILENT_UPGRADE_ADB_SUCCESS", isSuccess = true, executionTimeMs = durationMs
+                )
+            }
             is PromotionResult.OemPermissionRequired -> BlackBoxRecorder.recordPairing(
                 appContext, "SILENT_UPGRADE_OEM_PERMISSION_REQUIRED", isSuccess = false, executionTimeMs = durationMs,
                 details = "oemType=${result.oemType.name}", error = result.message

@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.core.network.dns
 
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -63,6 +64,68 @@ class DnsTunnelWorkerTest {
         val checksum = DnsPacketParser.calculateIpChecksum(oddBytes, 0, oddBytes.size)
         // Must not throw ArrayIndexOutOfBoundsException
         assertEquals((0x4500.inv() and 0xFFFF).toShort(), checksum)
+    }
+
+    @Test
+    fun testEvaluateBlockedCnameActionDetectsCloakedBlockedTargetAndAllowsWhitelistCdns() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            isFullSystemFilteringEnabled = true,
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST,
+            customBlockedUrls = setOf("cloaked-bad.example")
+        )
+        val compiledBlocked = DnsPacketParser.compileEffectiveBlockedDomains(policy.customBlockedUrls)
+
+        val blockedCnameReply = buildCnameDnsReply("safe.example.com", "sub.cloaked-bad.example")
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.BlockCustom,
+            DnsTunnelWorker.evaluateBlockedCnameAction(blockedCnameReply, policy, compiledBlocked)
+        )
+
+        val whitelistPolicy = policy.copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY,
+            customAllowedUrls = setOf("safe.example.com")
+        )
+        val cdnCnameReply = buildCnameDnsReply("safe.example.com", "d12345.cloudfront.net")
+        assertNull(
+            "Benign CDN CNAME must NOT be blocked under Whitelist-Only mode",
+            DnsTunnelWorker.evaluateBlockedCnameAction(cdnCnameReply, whitelistPolicy, compiledBlocked)
+        )
+    }
+
+    private fun buildCnameDnsReply(qDomain: String, cnameTarget: String): ByteArray {
+        fun encode(name: String): ByteArray {
+            val labels = name.split('.')
+            val out = ByteArray(labels.sumOf { 1 + it.length } + 1)
+            var p = 0
+            for (l in labels) {
+                out[p++] = l.length.toByte()
+                val b = l.toByteArray(Charsets.US_ASCII)
+                System.arraycopy(b, 0, out, p, b.size)
+                p += b.size
+            }
+            out[p] = 0
+            return out
+        }
+        val qBytes = encode(qDomain)
+        val cBytes = encode(cnameTarget)
+        val out = ByteArray(12 + qBytes.size + 4 + 2 + 10 + cBytes.size)
+        val buf = ByteBuffer.wrap(out)
+        buf.putShort(0x2222.toShort())
+        buf.putShort(0x8180.toShort())
+        buf.putShort(1.toShort())
+        buf.putShort(1.toShort())
+        buf.putShort(0.toShort())
+        buf.putShort(0.toShort())
+        buf.put(qBytes)
+        buf.putShort(1.toShort())
+        buf.putShort(1.toShort())
+        buf.putShort(0xC00C.toShort())
+        buf.putShort(5.toShort()) // CNAME
+        buf.putShort(1.toShort())
+        buf.putInt(60)
+        buf.putShort(cBytes.size.toShort())
+        buf.put(cBytes)
+        return out
     }
 
     private fun buildIpv4TcpSyn(dstPort: Int): ByteArray {

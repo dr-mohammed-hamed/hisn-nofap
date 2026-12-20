@@ -499,4 +499,71 @@ class DnsPolicyEvaluatorTest {
             )
         }
     }
+
+    @Test
+    fun evaluateCnameBlockOnlyBlocksExplicitTiersAndNeverBreaksWhitelistOnlyCdnsOrSynthesizes() {
+        val compiledBlocked = DnsPacketParser.compileEffectiveBlockedDomains(setOf("blocked-alias.org"))
+        val blocklistPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            isFullSystemFilteringEnabled = true,
+            isAdBlockingEnabled = true,
+            isTelegramWebBlocked = true,
+            isYouTubeRestrictedModeEnabled = true,
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST,
+            customBlockedUrls = setOf("blocked-alias.org")
+        )
+
+        // Explicit block tiers MUST fire on CNAME targets
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.BlockPorn,
+            DnsPolicyEvaluator.evaluateCnameBlockOnly("cdn.pornhub.com", blocklistPolicy, compiledBlocked)
+        )
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.BlockTelegramWeb,
+            DnsPolicyEvaluator.evaluateCnameBlockOnly("t.me", blocklistPolicy, compiledBlocked)
+        )
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.BlockCustom,
+            DnsPolicyEvaluator.evaluateCnameBlockOnly("sub.blocked-alias.org", blocklistPolicy, compiledBlocked)
+        )
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.BlockAds,
+            DnsPolicyEvaluator.evaluateCnameBlockOnly("doubleclick.net", blocklistPolicy, compiledBlocked)
+        )
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.BlockDohBypass,
+            DnsPolicyEvaluator.evaluateCnameBlockOnly("dns.google", blocklistPolicy, compiledBlocked)
+        )
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.BlockWebProxyBypass,
+            DnsPolicyEvaluator.evaluateCnameBlockOnly("croxyproxy.com", blocklistPolicy, compiledBlocked)
+        )
+
+        // Tier 6 SafeSearch/YouTube synthesis MUST NEVER be returned as a CNAME block
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.Pass,
+            DnsPolicyEvaluator.evaluateCnameBlockOnly("www.youtube.com", blocklistPolicy, compiledBlocked)
+        )
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.Pass,
+            DnsPolicyEvaluator.evaluateCnameBlockOnly("www.google.com", blocklistPolicy, compiledBlocked)
+        )
+
+        // Whitelist-Only Mode MUST NEVER block CDN CNAMEs (CloudFront / Akamai / Fastly)
+        val whitelistPolicy = blocklistPolicy.copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY,
+            customAllowedUrls = setOf("myuniversity.edu")
+        )
+        for (cdnCname in listOf("d111111abcdef8.cloudfront.net", "e1234.dscx.akamaiedge.net", "dualstack.r.ssl.global.fastly.net")) {
+            assertEquals(
+                "CDN CNAME $cdnCname must pass in Whitelist-Only mode",
+                DnsPolicyEvaluator.PolicyAction.Pass,
+                DnsPolicyEvaluator.evaluateCnameBlockOnly(cdnCname, whitelistPolicy, compiledBlocked)
+            )
+        }
+        // Even in Whitelist-Only mode, Tier 1 Porn CNAME cloaking is STILL blocked!
+        assertEquals(
+            DnsPolicyEvaluator.PolicyAction.BlockPorn,
+            DnsPolicyEvaluator.evaluateCnameBlockOnly("www.pornhub.com", whitelistPolicy, compiledBlocked)
+        )
+    }
 }

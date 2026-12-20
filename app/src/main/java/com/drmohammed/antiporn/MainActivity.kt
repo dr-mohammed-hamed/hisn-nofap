@@ -1,10 +1,8 @@
 package com.drmohammed.antiporn
 
-import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
@@ -41,12 +39,10 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResul
 import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
+import com.drmohammed.antiporn.banking.BankingShortcutHelper
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.util.BatteryExemptionHelper
-import com.drmohammed.antiporn.notification.broadcast.BroadcastAnnouncementHandler
-import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.router.NotificationActionRouter
-import com.drmohammed.antiporn.ui.notification.AnnouncementBottomSheetDialogFragment
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.curfew.CurfewScheduler
@@ -58,7 +54,6 @@ import com.drmohammed.antiporn.ota.model.OtaVersionInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.drmohammed.antiporn.ota.repository.OtaRepository
-import com.drmohammed.antiporn.shields.AppSuspensionShield
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.ui.ProtectionUiState
 import com.drmohammed.antiporn.assistant.ui.AssistantFragment
@@ -137,12 +132,6 @@ class MainActivity : AppCompatActivity(),
                 if (isFinishing || isDestroyed) return@launch
                 refreshSettingsAiUi()
             }
-        }
-    }
-
-    private val uninstallStatusReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            // Uninstallation status handled reactively by child fragments
         }
     }
 
@@ -268,6 +257,9 @@ class MainActivity : AppCompatActivity(),
         handleIntentNavigation(intent)
         setupOtaTracking()
         observePolicyForRecentsExclusion()
+        lifecycleScope.launch(Dispatchers.IO) {
+            BankingShortcutHelper.migrateLegacyPinnedShortcuts(applicationContext)
+        }
 
         splashController = SplashAnimationController(this).apply {
             showIfColdBoot()
@@ -354,17 +346,28 @@ class MainActivity : AppCompatActivity(),
             val menuId = positionToMenuId(tabPos)
             navigateToTab(menuId)
         }
-        if (intent.getBooleanExtra("EXTRA_REQUEST_AI_TOGGLE", false)) {
+        if (intent.hasExtra("EXTRA_REQUEST_AI_TOGGLE")) {
+            val requested = intent.getBooleanExtra("EXTRA_REQUEST_AI_TOGGLE", false)
+            val token = intent.getStringExtra(BankingShortcutHelper.EXTRA_LAUNCH_TOKEN)
             intent.removeExtra("EXTRA_REQUEST_AI_TOGGLE")
-            onToggleAiRequested(true)
+            if (requested) {
+                if (BankingShortcutHelper.isValidLaunchToken(applicationContext, token)) {
+                    onToggleAiRequested(true)
+                } else {
+                    Timber.tag(TAG).e("Rejected unauthorized EXTRA_REQUEST_AI_TOGGLE intent: invalid or missing launch token")
+                }
+            }
         }
         if (intent.hasExtra(EXTRA_OPEN_A11Y_ONBOARDING_REASON)) {
             val reason = intent.getStringExtra(EXTRA_OPEN_A11Y_ONBOARDING_REASON)
                 ?: AccessibilityOnboardingBottomSheet.REASON_GENERAL
             val isGuardian = intent.getBooleanExtra(EXTRA_OPEN_A11Y_IS_GUARDIAN, false)
+            val token = intent.getStringExtra(BankingShortcutHelper.EXTRA_LAUNCH_TOKEN)
             intent.removeExtra(EXTRA_OPEN_A11Y_ONBOARDING_REASON)
             intent.removeExtra(EXTRA_OPEN_A11Y_IS_GUARDIAN)
-            if (supportFragmentManager.isStateSaved) {
+            if (!BankingShortcutHelper.isValidLaunchToken(applicationContext, token)) {
+                Timber.tag(TAG).e("Rejected unauthorized EXTRA_OPEN_A11Y_ONBOARDING_REASON intent: invalid or missing launch token")
+            } else if (supportFragmentManager.isStateSaved) {
                 lifecycleScope.launch {
                     lifecycle.withStarted {
                         AccessibilityOnboardingBottomSheet.showIfNotShowing(
@@ -382,27 +385,8 @@ class MainActivity : AppCompatActivity(),
                 )
             }
         }
-        if (intent.hasExtra(BroadcastAnnouncementHandler.KEY_GOOGLE_MESSAGE_ID)) {
-            BroadcastAnnouncementHandler.parseFromIntent(intent)?.let { payload ->
-                BroadcastAnnouncementHandler.clearIntentExtras(intent)
-                BroadcastAnnouncementHandler.persistTappedBackgroundAnnouncement(applicationContext, payload)
-                if (payload.direct && payload.actionType != NotificationActionType.NONE) {
-                    NotificationActionRouter.route(this, payload.actionType, payload.url)
-                } else if (payload.title.isNotBlank() || payload.message.isNotBlank()) {
-                    val payloadJson = payload.toJson()
-                    if (supportFragmentManager.isStateSaved) {
-                        lifecycleScope.launch {
-                            lifecycle.withStarted {
-                                AnnouncementBottomSheetDialogFragment.show(supportFragmentManager, payloadJson)
-                            }
-                        }
-                    } else {
-                        AnnouncementBottomSheetDialogFragment.show(supportFragmentManager, payloadJson)
-                    }
-                } else if (payload.actionType != NotificationActionType.NONE) {
-                    NotificationActionRouter.route(this, payload.actionType, payload.url)
-                }
-            }
+        if (intent.hasExtra(BankingShortcutHelper.EXTRA_LAUNCH_TOKEN)) {
+            intent.removeExtra(BankingShortcutHelper.EXTRA_LAUNCH_TOKEN)
         }
     }
 
@@ -419,12 +403,6 @@ class MainActivity : AppCompatActivity(),
 
     override fun onNavigateToSelfControl() {
         navigateToTab(R.id.nav_self_control)
-    }
-
-    override fun onStart() {
-        super.onStart()
-        val statusFilter = IntentFilter(AppSuspensionShield.ACTION_UNINSTALL_STATUS)
-        ContextCompat.registerReceiver(this, uninstallStatusReceiver, statusFilter, ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
     override fun onResume() {
@@ -528,15 +506,6 @@ class MainActivity : AppCompatActivity(),
         splashController?.cancel()
         splashController = null
         super.onDestroy()
-    }
-
-    override fun onStop() {
-        super.onStop()
-        try {
-            unregisterReceiver(uninstallStatusReceiver)
-        } catch (e: Exception) {
-            Timber.tag(TAG).d("Uninstall status receiver not registered: %s", e.message)
-        }
     }
 
     override fun onEnforceRequested() {

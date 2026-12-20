@@ -337,6 +337,56 @@ class FirestoreCostHardeningTest {
         val inventoriesBlock = rules.substringAfter("match /inventories/{wardUid}")
         assertTrue("inventories must block list", inventoriesBlock.contains("allow list: if false;"))
         assertTrue("inventories must cap apps size <= 1500", inventoriesBlock.contains("request.resource.data.apps.size() <= 1500"))
+
+        // 7. Finding 06: Case 3 must lock guardianPolicySnapshot (checking == null, not 'in resource.data')
+        // and lock/monotonically tighten appScheduleConfig & guardianLockedSchedules
+        val case3Block = rules.substringAfter("// Case 3:")
+            .substringBefore("// Case 4:")
+        assertTrue(
+            "Case 3 must guard guardianPolicySnapshot using == null check",
+            case3Block.contains("resource.data.get('guardianPolicySnapshot', null) == null ||") &&
+                case3Block.contains("request.resource.data.get('guardianPolicySnapshot', null) == resource.data.get('guardianPolicySnapshot', null)")
+        )
+        assertTrue(
+            "Case 3 must lock appScheduleConfig under selfControlAppsAllowed with legacy carve-out",
+            case3Block.contains("request.resource.data.get('appScheduleConfig', null) == resource.data.get('appScheduleConfig', null)") &&
+                case3Block.contains("!('appScheduleConfig' in resource.data)")
+        )
+        assertTrue(
+            "Case 3 must enforce monotonic tightening on guardianLockedSchedules",
+            case3Block.contains("request.resource.data.appScheduleConfig.get('guardianLockedSchedules', null) ==") &&
+                case3Block.contains("request.resource.data.appScheduleConfig.appSchedules.keys().hasAll(")
+        )
+
+        // 8. Finding 07: Case 5c must enforce fixed 48h deactivation (171900000) without 24h QR shortcut (85500000)
+        val case5cBlock = rules.substringAfter("// Case 5c:")
+            .substringBefore("// Case 5d:")
+        assertTrue(
+            "Case 5c must enforce 48h deactivation unlock floor (171900000)",
+            case5cBlock.contains("request.resource.data.get('deactivationUnlockAt', 0) >= request.time.toMillis() + 171900000")
+        )
+        assertFalse(
+            "Case 5c must NOT contain 24h QR shortcut (85500000)",
+            case5cBlock.contains("85500000")
+        )
+
+        // 9. Finding 08: Pairing claim must verify pairedGuardianUid == request.auth.uid and expiry grace,
+        // and pairings create/update must enforce 20-min skew bound (1200000)
+        val case2Block = rules.substringAfter("// Case 2:")
+            .substringBefore("// Case 3:")
+        assertTrue(
+            "Case 2 must verify pairedGuardianUid == request.auth.uid",
+            case2Block.contains(".data.pairedGuardianUid == request.auth.uid")
+        )
+        assertTrue(
+            "Case 2 must verify pairing expiry with 2-minute grace window",
+            case2Block.contains(".data.expiresAt + 120000 >= request.time.toMillis()")
+        )
+        assertEquals(
+            "Both pairings create and owner update must enforce + 1200000 expiry bound",
+            2,
+            Regex("""request\.time\.toMillis\(\)\s*\+\s*1200000""").findAll(pairingsBlock).count()
+        )
     }
 
     @Test

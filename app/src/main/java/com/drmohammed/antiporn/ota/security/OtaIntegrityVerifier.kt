@@ -1,9 +1,12 @@
 package com.drmohammed.antiporn.ota.security
 
 import android.content.Context
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.pm.Signature
 import android.os.Build
 import android.util.Log
+import androidx.core.content.pm.PackageInfoCompat
 import com.drmohammed.antiporn.ota.model.OtaVersionInfo
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import java.io.File
@@ -105,20 +108,9 @@ object OtaIntegrityVerifier {
                 return false
             }
 
-            // Check d: Valid installable Android APK archive and package name match
+            // Check d: Valid installable Android APK archive, package name, versionCode, and signing lineage
             val packageManager = context.packageManager
-            val packageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                packageManager.getPackageArchiveInfo(
-                    apkFile.absolutePath,
-                    PackageManager.PackageInfoFlags.of(PackageManager.GET_ACTIVITIES.toLong())
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                packageManager.getPackageArchiveInfo(
-                    apkFile.absolutePath,
-                    PackageManager.GET_ACTIVITIES
-                )
-            }
+            val packageInfo = getArchivePackageInfo(packageManager, apkFile.absolutePath)
 
             if (packageInfo == null) {
                 Log.e(TAG, "Integrity check failed: Package archive info is null. APK is corrupted or invalid.")
@@ -136,6 +128,22 @@ object OtaIntegrityVerifier {
                 return false
             }
 
+            val archiveVersionCode = PackageInfoCompat.getLongVersionCode(packageInfo)
+            if (archiveVersionCode != info.versionCode) {
+                Log.e(
+                    TAG,
+                    "Integrity check failed: Version code mismatch. Expected ${info.versionCode}, got $archiveVersionCode"
+                )
+                recordVerifyFailure(context, "VERSION_CODE_MISMATCH", info.versionCode)
+                return false
+            }
+
+            if (!verifyArchiveSigningCertificates(packageManager, context.packageName, packageInfo)) {
+                Log.e(TAG, "Integrity check failed: Untrusted APK signing certificate for ${apkFile.name}")
+                recordVerifyFailure(context, "UNTRUSTED_SIGNER_CERT", info.versionCode)
+                return false
+            }
+
             Log.i(TAG, "APK integrity verification passed successfully for ${apkFile.name}")
             true
         } catch (t: Throwable) {
@@ -143,6 +151,109 @@ object OtaIntegrityVerifier {
             recordVerifyFailure(context, "EXCEPTION", info.versionCode)
             false
         }
+    }
+
+    private fun getArchivePackageInfo(packageManager: PackageManager, apkPath: String): PackageInfo? {
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                val flags = PackageManager.GET_ACTIVITIES.toLong() or
+                    PackageManager.GET_SIGNING_CERTIFICATES.toLong()
+                packageManager.getPackageArchiveInfo(apkPath, PackageManager.PackageInfoFlags.of(flags))
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageArchiveInfo(
+                    apkPath,
+                    PackageManager.GET_ACTIVITIES or PackageManager.GET_SIGNING_CERTIFICATES
+                )
+            }
+            else -> {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageArchiveInfo(
+                    apkPath,
+                    PackageManager.GET_ACTIVITIES or PackageManager.GET_SIGNATURES
+                )
+            }
+        }
+    }
+
+    private fun getInstalledPackageInfo(packageManager: PackageManager, packageName: String): PackageInfo? {
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+                )
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            }
+            else -> {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+            }
+        }
+    }
+
+    private fun verifyArchiveSigningCertificates(
+        packageManager: PackageManager,
+        packageName: String,
+        archivePackageInfo: PackageInfo
+    ): Boolean {
+        val installedPackageInfo = getInstalledPackageInfo(packageManager, packageName) ?: return false
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val installedSigningInfo = installedPackageInfo.signingInfo ?: return false
+            val archiveSigningInfo = archivePackageInfo.signingInfo ?: return false
+
+            val installedCurrentSigners = extractCertSha256Set(installedSigningInfo.apkContentsSigners)
+            val archiveCurrentSigners = extractCertSha256Set(archiveSigningInfo.apkContentsSigners)
+            val archiveValidLineage = if (archiveSigningInfo.hasPastSigningCertificates()) {
+                extractCertSha256Set(archiveSigningInfo.signingCertificateHistory)
+            } else {
+                archiveCurrentSigners
+            }
+
+            areSignersTrusted(
+                installedCurrentSigners = installedCurrentSigners,
+                archiveCurrentSigners = archiveCurrentSigners,
+                archiveValidLineage = archiveValidLineage
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            val installedSigners = extractCertSha256Set(installedPackageInfo.signatures)
+            @Suppress("DEPRECATION")
+            val archiveSigners = extractCertSha256Set(archivePackageInfo.signatures)
+            areLegacySignersMatching(installedSigners, archiveSigners)
+        }
+    }
+
+    internal fun areSignersTrusted(
+        installedCurrentSigners: Set<String>,
+        archiveCurrentSigners: Set<String>,
+        archiveValidLineage: Set<String>
+    ): Boolean {
+        if (installedCurrentSigners.isEmpty() || archiveCurrentSigners.isEmpty()) return false
+        return installedCurrentSigners.all { it in archiveValidLineage }
+    }
+
+    internal fun areLegacySignersMatching(
+        installedSigners: Set<String>,
+        archiveSigners: Set<String>
+    ): Boolean {
+        if (installedSigners.isEmpty() || archiveSigners.isEmpty()) return false
+        return installedSigners == archiveSigners
+    }
+
+    private fun extractCertSha256Set(signatures: Array<Signature>?): Set<String> {
+        if (signatures.isNullOrEmpty()) return emptySet()
+        val digest = MessageDigest.getInstance("SHA-256")
+        return signatures.mapNotNull { sig ->
+            val bytes = sig.toByteArray()
+            if (bytes.isEmpty()) null
+            else digest.digest(bytes).joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     private fun recordVerifyFailure(context: Context, reason: String, targetVersionCode: Long) {

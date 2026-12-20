@@ -33,6 +33,7 @@ data class NormalizedWordInput(
 object WordTextNormalizer {
 
     internal const val MAX_INPUT_SCAN_CHARS = 4_096
+    internal const val MAX_RAW_SCAN_CHARS = 32_768
 
     /**
      * Normalizes a single configured blocked word/phrase into its boundary-preserving form
@@ -66,18 +67,19 @@ object WordTextNormalizer {
         if (rawInput.isBlank()) {
             return NormalizedWordInput("", "", emptySet())
         }
-        val boundedInput = if (rawInput.length > MAX_INPUT_SCAN_CHARS) {
-            var end = MAX_INPUT_SCAN_CHARS
+        val rawLimit = if (rawInput.length > MAX_RAW_SCAN_CHARS) {
+            var end = MAX_RAW_SCAN_CHARS
             if (Character.isHighSurrogate(rawInput[end - 1])) end--
-            rawInput.substring(0, end)
+            end
         } else {
-            rawInput
+            rawInput.length
         }
 
-        val normBuilder = StringBuilder(boundedInput.length)
-        val decodedNormBuilder = StringBuilder(boundedInput.length)
-        val collapsedBuilder = StringBuilder(boundedInput.length)
-        val decodedCollapsedBuilder = StringBuilder(boundedInput.length)
+        val initialCap = minOf(rawLimit, MAX_INPUT_SCAN_CHARS)
+        val normBuilder = StringBuilder(initialCap)
+        val decodedNormBuilder = StringBuilder(initialCap)
+        val collapsedBuilder = StringBuilder(initialCap)
+        val decodedCollapsedBuilder = StringBuilder(initialCap)
         val standaloneTokens = HashSet<String>()
 
         val currentChunk = StringBuilder()
@@ -107,8 +109,9 @@ object WordTextNormalizer {
             currentChunk.setLength(0)
         }
 
-        for (i in boundedInput.indices) {
-            val ch = boundedInput[i]
+        for (i in 0 until rawLimit) {
+            if (normBuilder.length >= MAX_INPUT_SCAN_CHARS) break
+            val ch = rawInput[i]
             if (isIgnorableChar(ch)) {
                 continue
             }
@@ -226,8 +229,9 @@ object WordTextNormalizer {
     internal fun normalizeChar(ch: Char): Char {
         return when (ch) {
             '\u0623', '\u0625', '\u0622', '\u0671' -> '\u0627' // أ إ آ ٱ -> ا
-            '\u0629' -> '\u0647' // ة -> ه
-            '\u0649' -> '\u064A' // ى -> ي
+            '\u0629', '\u06C0', '\u06C1', '\u06D5' -> '\u0647' // ة ۀ ہ ە -> ه
+            '\u0649', '\u06CC', '\u06D0', '\u06D2' -> '\u064A' // ى ی ې ے -> ي
+            '\u06A9', '\u06AA', '\u06AF' -> '\u0643' // ک ڪ گ -> ك
             else -> ch.lowercaseChar()
         }
     }

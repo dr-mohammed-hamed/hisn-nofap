@@ -31,6 +31,10 @@ internal object BankingCloakRecoveryLauncher {
                         MainActivity.EXTRA_OPEN_A11Y_ONBOARDING_REASON,
                         AccessibilityOnboardingBottomSheet.REASON_GENERAL
                     )
+                    putExtra(
+                        BankingShortcutHelper.EXTRA_LAUNCH_TOKEN,
+                        BankingShortcutHelper.getOrCreateLaunchToken(appContext)
+                    )
                 }
                 appContext.startActivity(onboardingIntent)
                 Timber.tag(TAG).i("Opened MainActivity A11y onboarding after banking session")

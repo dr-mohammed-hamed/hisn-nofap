@@ -9,11 +9,19 @@
         <exclude domain="sharedpref" path="hisn_self_control_lock_prefs.xml" />
         <exclude domain="sharedpref" path="self_control_qr_prefs.xml" />
         <exclude domain="sharedpref" path="antiporn_trusted_time_prefs.xml" />
+        <exclude domain="sharedpref" path="hisn_sensitive_text_cipher_prefs.xml" />
+        <exclude domain="database" path="antiporn_guard.db" />
+        <exclude domain="database" path="antiporn_guard.db-wal" />
+        <exclude domain="database" path="antiporn_guard.db-shm" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="hisn_self_control_lock_v2_prefs.xml" />
         <exclude domain="sharedpref" path="hisn_self_control_lock_prefs.xml" />
         <exclude domain="sharedpref" path="self_control_qr_prefs.xml" />
         <exclude domain="sharedpref" path="antiporn_trusted_time_prefs.xml" />
+        <exclude domain="sharedpref" path="hisn_sensitive_text_cipher_prefs.xml" />
+        <exclude domain="database" path="antiporn_guard.db" />
+        <exclude domain="database" path="antiporn_guard.db-wal" />
+        <exclude domain="database" path="antiporn_guard.db-shm" />
     </device-transfer>
 </data-extraction-rules>

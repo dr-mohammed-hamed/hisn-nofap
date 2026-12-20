@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.curfew
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.VpnService
@@ -24,6 +25,98 @@ import timber.log.Timber
 internal object CurfewVpnTunnelHandler {
 
     private const val TAG = "AntiPorn_UnifiedVpn"
+    internal val CAPTIVE_PORTAL_LOGIN_PACKAGES = listOf(
+        "com.android.captiveportallogin",
+        "com.google.android.captiveportallogin"
+    )
+
+    internal val DNS_SINKHOLE_IPV4_ROUTES = listOf(
+        // Hardcoded public IPv4 DNS/DoH resolvers (Hisn is excluded via addDisallowedApplication + protect())
+        "8.8.8.8",
+        "8.8.4.4",
+        "1.1.1.1",
+        "1.0.0.1",
+        // Cloudflare Security (malware-only, non-adult-filtering)
+        "1.1.1.2",
+        "1.0.0.2",
+        // CleanBrowsing Security (malware-only, non-adult-filtering)
+        "185.228.168.9",
+        "185.228.169.9",
+        "9.9.9.9",
+        "149.112.112.112",
+        // OpenDNS Unfiltered
+        "208.67.222.222",
+        "208.67.220.220",
+        // AdGuard Unfiltered
+        "94.140.14.14",
+        "94.140.15.15",
+        "94.140.14.140",
+        "94.140.14.141",
+        // Control D Unfiltered
+        "76.76.2.0",
+        "76.76.10.0",
+        // Quad9 Alt
+        "9.9.9.10",
+        "9.9.9.11",
+        "149.112.112.9",
+        "149.112.112.10",
+        "149.112.112.11",
+        // Control D Unfiltered Alt
+        "76.76.2.1",
+        "76.76.10.1",
+        "76.76.2.2",
+        "76.76.10.2",
+        // DNS.SB
+        "185.222.222.222",
+        "45.11.45.11",
+        // Mullvad Unfiltered
+        "194.242.2.2",
+        // Yandex Unfiltered
+        "77.88.8.8",
+        "77.88.8.1",
+        // Level3
+        "4.2.2.1",
+        "4.2.2.2"
+    )
+
+    internal val DNS_SINKHOLE_IPV6_ROUTES = listOf(
+        "2001:4860:4860::8888",
+        "2001:4860:4860::8844",
+        "2606:4700:4700::1111",
+        "2606:4700:4700::1001",
+        // Cloudflare Security IPv6 (malware-only, non-adult-filtering)
+        "2606:4700:4700::1112",
+        "2606:4700:4700::1002",
+        // CleanBrowsing Security IPv6 (malware-only, non-adult-filtering)
+        "2a0d:2a00:1::2",
+        "2a0d:2a00:2::2",
+        // Quad9 IPv6
+        "2620:fe::fe",
+        "2620:fe::9",
+        "2620:fe::fe:9",
+        "2620:fe::10",
+        "2620:fe::11",
+        // OpenDNS Unfiltered IPv6
+        "2620:119:35::35",
+        "2620:119:53::53",
+        // AdGuard Unfiltered IPv6
+        "2a10:50c0::ad1:ff",
+        "2a10:50c0::ad2:ff",
+        "2a10:50c0::1:ff",
+        "2a10:50c0::2:ff",
+        // Control D Unfiltered IPv6
+        "2606:1a40::",
+        "2606:1a40:1::",
+        "2606:1a40::1",
+        "2606:1a40::2",
+        // DNS.SB IPv6
+        "2a09::",
+        "2a11::",
+        // Mullvad Unfiltered IPv6
+        "2a07:e340::2",
+        // Yandex Unfiltered IPv6
+        "2a02:6b8::feed:0ff"
+    )
 
     data class TunnelConfigResult(
         val builder: VpnService.Builder,
@@ -55,7 +148,6 @@ internal object CurfewVpnTunnelHandler {
         val hasIpv6: Boolean
         if (targetMode == VpnMode.DNS_FILTERING_ONLY) {
             hasIpv6 = shouldConfigureIpv6Tunnel(linkFamilies.hasIpv6)
-            builder.allowBypass()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP_MR1) {
                 try {
                     PhysicalNetworkResolver.resolveActivePhysicalNetwork(appContext)?.let { activeNet ->
@@ -104,6 +196,13 @@ internal object CurfewVpnTunnelHandler {
                 com.drmohammed.antiporn.shields.KspDnsBypassManager.getActiveBypassPackagesSet(appContext) +
                 autoPureBankingDnsBypassed
             appliedBypassedPackages = temporaryDnsBypassed
+            for (captivePkg in CAPTIVE_PORTAL_LOGIN_PACKAGES) {
+                try {
+                    builder.addDisallowedApplication(captivePkg)
+                } catch (_: PackageManager.NameNotFoundException) {
+                    // Captive portal login app not installed on this OEM/ROM
+                }
+            }
             for (pkg in temporaryDnsBypassed) {
                 if (pkg == service.packageName) continue
                 try {
@@ -157,46 +256,9 @@ internal object CurfewVpnTunnelHandler {
     internal fun configureDnsSinkholeRoutes(builder: VpnService.Builder, hasIpv6: Boolean) {
         builder.addDnsServer("10.255.255.2")
         builder.addRoute("10.255.255.2", 32)
-        // Sinkhole hardcoded public IPv4 DNS/DoH resolvers (Hisn is excluded via addDisallowedApplication + protect())
-        builder.addRoute("8.8.8.8", 32)
-        builder.addRoute("8.8.4.4", 32)
-        builder.addRoute("1.1.1.1", 32)
-        builder.addRoute("1.0.0.1", 32)
-        builder.addRoute("9.9.9.9", 32)
-        builder.addRoute("149.112.112.112", 32)
-        // OpenDNS Unfiltered
-        builder.addRoute("208.67.222.222", 32)
-        builder.addRoute("208.67.220.220", 32)
-        // AdGuard Unfiltered
-        builder.addRoute("94.140.14.14", 32)
-        builder.addRoute("94.140.15.15", 32)
-        builder.addRoute("94.140.14.140", 32)
-        builder.addRoute("94.140.14.141", 32)
-        // Control D Unfiltered
-        builder.addRoute("76.76.2.0", 32)
-        builder.addRoute("76.76.10.0", 32)
-        // Quad9 Alt
-        builder.addRoute("9.9.9.10", 32)
-        builder.addRoute("9.9.9.11", 32)
-        builder.addRoute("149.112.112.9", 32)
-        builder.addRoute("149.112.112.10", 32)
-        builder.addRoute("149.112.112.11", 32)
-        // Control D Unfiltered Alt
-        builder.addRoute("76.76.2.1", 32)
-        builder.addRoute("76.76.10.1", 32)
-        builder.addRoute("76.76.2.2", 32)
-        builder.addRoute("76.76.10.2", 32)
-        // DNS.SB
-        builder.addRoute("185.222.222.222", 32)
-        builder.addRoute("45.11.45.11", 32)
-        // Mullvad Unfiltered
-        builder.addRoute("194.242.2.2", 32)
-        // Yandex Unfiltered
-        builder.addRoute("77.88.8.8", 32)
-        builder.addRoute("77.88.8.1", 32)
-        // Level3
-        builder.addRoute("4.2.2.1", 32)
-        builder.addRoute("4.2.2.2", 32)
+        for (ip in DNS_SINKHOLE_IPV4_ROUTES) {
+            builder.addRoute(ip, 32)
+        }
 
         if (!shouldConfigureIpv6Tunnel(hasIpv6)) {
             return
@@ -205,39 +267,12 @@ internal object CurfewVpnTunnelHandler {
         builder.addAddress("fd00::1", 126)
         builder.addDnsServer("fd00::2")
         builder.addRoute("fd00::2", 128)
-        builder.addRoute("2001:4860:4860::8888", 128)
-        builder.addRoute("2001:4860:4860::8844", 128)
-        builder.addRoute("2606:4700:4700::1111", 128)
-        builder.addRoute("2606:4700:4700::1001", 128)
-        // Quad9 IPv6
-        builder.addRoute("2620:fe::fe", 128)
-        builder.addRoute("2620:fe::9", 128)
-        builder.addRoute("2620:fe::fe:9", 128)
-        builder.addRoute("2620:fe::10", 128)
-        builder.addRoute("2620:fe::11", 128)
-        // OpenDNS Unfiltered IPv6
-        builder.addRoute("2620:119:35::35", 128)
-        builder.addRoute("2620:119:53::53", 128)
-        // AdGuard Unfiltered IPv6
-        builder.addRoute("2a10:50c0::ad1:ff", 128)
-        builder.addRoute("2a10:50c0::ad2:ff", 128)
-        builder.addRoute("2a10:50c0::1:ff", 128)
-        builder.addRoute("2a10:50c0::2:ff", 128)
-        // Control D Unfiltered IPv6
-        builder.addRoute("2606:1a40::", 128)
-        builder.addRoute("2606:1a40:1::", 128)
-        builder.addRoute("2606:1a40::1", 128)
-        builder.addRoute("2606:1a40::2", 128)
-        // DNS.SB IPv6
-        builder.addRoute("2a09::", 128)
-        builder.addRoute("2a11::", 128)
-        // Mullvad Unfiltered IPv6
-        builder.addRoute("2a07:e340::2", 128)
-        // Yandex Unfiltered IPv6
-        builder.addRoute("2a02:6b8::feed:0ff", 128)
-        // Note: Cloudflare Family IPv6 (2606:4700:4700::1113 / 1003) is intentionally omitted
-        // from TUN sinkholing to allow Android's Private DNS probe to validate connectivity
-        // cleanly when Private DNS remains pointing to family.cloudflare-dns.com.
+        for (ip6 in DNS_SINKHOLE_IPV6_ROUTES) {
+            builder.addRoute(ip6, 128)
+        }
+        // Note: Cloudflare Family IPv6 (2606:4700:4700::1113 / 1003) and CleanBrowsing Adult/Family
+        // are intentionally omitted from TUN sinkholing to allow Android's Private DNS probe and
+        // adult-filtering upstreams to operate cleanly.
     }
 
     private fun syncAlwaysOnBlackhole(

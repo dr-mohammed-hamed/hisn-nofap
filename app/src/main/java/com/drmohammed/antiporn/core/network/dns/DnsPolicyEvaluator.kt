@@ -211,6 +211,89 @@ object DnsPolicyEvaluator {
         return PolicyAction.Pass
     }
 
+    /**
+     * Evaluates a CNAME target extracted from an upstream DNS answer against explicit block tiers ONLY:
+     * - Tier 1: Porn (BinaryDomainFilter PORN + PornKeywordMatcher)
+     * - Tier 2: Telegram Web Shield
+     * - Tier 3: Custom Blocklist ONLY (NEVER `BROWSER_FILTER_WHITELIST_ONLY`, so CDN CNAMEs like
+     *   CloudFront/Akamai/Fastly do not break allowlisted domains in Whitelist-Only mode)
+     * - Tier 4: Ads & Trackers Filter
+     * - Tier 5: DoH & Web Proxy Bypass Blocking
+     *
+     * Never returns Tier 6 SafeSearch/YouTube VIP synthesis actions.
+     */
+    fun evaluateCnameBlockOnly(
+        cname: String,
+        policy: DevicePolicyBundle,
+        compiledCustomBlocked: Set<String>
+    ): PolicyAction {
+        val target = cname.trim().lowercase().trimEnd('.')
+        if (target.isBlank()) return PolicyAction.Pass
+
+        // Tier 0: Captive Portals & Core OS Connectivity
+        if (isCaptivePortalOrExempt(target)) {
+            return PolicyAction.Pass
+        }
+
+        val binaryResult = BinaryDomainFilter.checkDomainWithSubdomains(target)
+        val normalizedPolicyDnsHost = policy.dnsHost.trim().lowercase().trimEnd('.')
+        val isConfiguredPolicyDnsHost = normalizedPolicyDnsHost.isNotBlank() && target == normalizedPolicyDnsHost
+
+        // Tier 1: Unbypassable Adult Content
+        if (!isConfiguredPolicyDnsHost && binaryResult == BinaryDomainFilter.FilterResult.BLOCKED_PORN) {
+            if (isDomainInSanitizedSet(target, SANITIZED_DOH_BYPASS_DOMAINS)) {
+                return PolicyAction.BlockDohBypass
+            }
+            if (isDomainInSanitizedSet(target, WebProxyBypassRegistry.SANITIZED_WEB_PROXY_DOMAINS)) {
+                return PolicyAction.BlockWebProxyBypass
+            }
+            return PolicyAction.BlockPorn
+        }
+        if (!isConfiguredPolicyDnsHost &&
+            PornKeywordMatcher.isAdultDomain(target) &&
+            !isDomainInSet(target, policy.customAllowedUrls)
+        ) {
+            return PolicyAction.BlockPorn
+        }
+
+        // Tier 2: Telegram Web Shield
+        if (policy.isTelegramWebBlocked && isDomainInSanitizedSet(target, SANITIZED_TELEGRAM_WEB_DOMAINS)) {
+            return PolicyAction.BlockTelegramWeb
+        }
+
+        // Tier 3: Custom Blocklist ONLY (explicitly skip BROWSER_FILTER_WHITELIST_ONLY)
+        if (policy.isFullSystemFilteringEnabled &&
+            policy.browserFilterMode == DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST &&
+            DnsPacketParser.isDomainBlockedCompiled(target, compiledCustomBlocked)
+        ) {
+            return PolicyAction.BlockCustom
+        }
+
+        // Tier 4: Local Ads & Trackers Filter
+        if (policy.isFullSystemFilteringEnabled &&
+            policy.isAdBlockingEnabled &&
+            binaryResult == BinaryDomainFilter.FilterResult.BLOCKED_ADS
+        ) {
+            if (!isDomainInSanitizedSet(target, SANITIZED_ESSENTIAL_DEEP_LINK_DOMAINS) &&
+                !isDomainInSet(target, policy.customAllowedUrls, isAllowlist = true)
+            ) {
+                return PolicyAction.BlockAds
+            }
+        }
+
+        // Tier 5: Anti-Bypass DoH Canary, Encrypted Relay & Web Proxy Portal Blocking
+        if (!isConfiguredPolicyDnsHost && isDomainInSanitizedSet(target, SANITIZED_DOH_BYPASS_DOMAINS)) {
+            return PolicyAction.BlockDohBypass
+        }
+        if (!isConfiguredPolicyDnsHost &&
+            isDomainInSanitizedSet(target, WebProxyBypassRegistry.SANITIZED_WEB_PROXY_DOMAINS)
+        ) {
+            return PolicyAction.BlockWebProxyBypass
+        }
+
+        return PolicyAction.Pass
+    }
+
     private val CORE_CONNECTIVITY_PROBES: Set<String> = setOf(
         "connectivitycheck.gstatic.com",
         "connectivitycheck.android.com",

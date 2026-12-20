@@ -4,7 +4,29 @@
 // and KV-backed PAID_DAILY_CAP enforcement (recorded in daily metrics blob to keep KV writes <= 2/req).
 import { callGemini, ProviderError } from "./gemini.js";
 import { callOpenAiCompat, isOpenRouterConfigured } from "./openai_compat.js";
-import { canUsePaidQuota } from "../security.js";
+import { reservePaidQuota, refundPaidQuota } from "../security.js";
+
+const DETERMINISTIC_NON_BILLED_STATUSES = new Set([400, 401, 402, 403, 404, 429]);
+
+function isDeterministicNonBilledError(err) {
+  if (!err) return false;
+  // CRITICAL: NEVER refund on upstream timeout (AbortError / TimeoutError / timeout)
+  // because OpenRouter may have already processed and billed the request.
+  if (err.code === "timeout" || err.name === "AbortError" || err.name === "TimeoutError") {
+    return false;
+  }
+  if (
+    err.code === "network_error" ||
+    err.code === "not_configured" ||
+    err.code === "invalid_base_url"
+  ) {
+    return true;
+  }
+  if (typeof err.status === "number" && DETERMINISTIC_NON_BILLED_STATUSES.has(err.status)) {
+    return true;
+  }
+  return false;
+}
 
 export const TOTAL_DEADLINE_MS = 40_000;
 export const MIN_ATTEMPT_BUDGET_MS = 4_000;
@@ -240,10 +262,7 @@ export async function routeChatCompletion(args) {
   const deadlineAt = Date.now() + TOTAL_DEADLINE_MS;
   let firstTriedId = null;
   let lastError = null;
-  let paidQuotaChecked = false;
-  let paidQuotaAllowed = false;
-  let paidQuotaUsed = 0;
-  let paidQuotaCap = 0;
+  let paidQuotaBlocked = false;
   let paidSkipReason = null;
   const attempts = [];
 
@@ -262,51 +281,43 @@ export async function routeChatCompletion(args) {
     return Math.max(accountUntil, slotUntil);
   };
 
-  const checkPaidQuotaOnce = async (now) => {
-    if (paidQuotaChecked) {
-      if (!paidQuotaAllowed) return false;
-      if (paidQuotaUsed + inFlightPaidRequests >= paidQuotaCap) {
-        paidSkipReason = "paid_daily_cap_exceeded";
-        return false;
-      }
-      return true;
-    }
-    paidQuotaChecked = true;
-    try {
-      const quota = await canUsePaidQuota(env, now, {
-        preloadedMetrics,
-        metricsLoaded,
-        inFlightPaid: inFlightPaidRequests,
-      });
-      paidQuotaAllowed = Boolean(quota.allowed);
-      paidQuotaUsed = Number(quota.usedToday) || 0;
-      paidQuotaCap = Number(quota.dailyCap) || 0;
-      paidSkipReason = quota.reason || null;
-    } catch (err) {
-      console.warn(
-        JSON.stringify({ event: "paid_quota_check_failed", errorName: err?.name || "Error" })
-      );
-      paidQuotaAllowed = false;
-      paidSkipReason = "paid_quota_check_failed";
-    }
-    return paidQuotaAllowed;
-  };
-
-  const hasPaidCapacityNow = () =>
-    paidQuotaAllowed && paidQuotaUsed + inFlightPaidRequests < paidQuotaCap;
-
   const trySlot = async (slot, remainingBudgetMs) => {
-    if (!firstTriedId) {
-      firstTriedId = slot.id;
-    }
-
     const isPaidSlot = slot.tier === "paid";
+    let reservedInDo = false;
+    let reservationNowMs = 0;
+
     if (isPaidSlot) {
-      if (!hasPaidCapacityNow()) {
-        paidSkipReason = paidSkipReason || "paid_daily_cap_exceeded";
+      if (paidQuotaBlocked) {
         return { skip: true };
       }
+      reservationNowMs = Date.now();
+      let quota;
+      try {
+        quota = await reservePaidQuota(env, reservationNowMs, {
+          preloadedMetrics,
+          metricsLoaded,
+          inFlightPaid: inFlightPaidRequests,
+        });
+      } catch (err) {
+        console.warn(
+          JSON.stringify({ event: "paid_quota_reserve_failed", errorName: err?.name || "Error" })
+        );
+        paidQuotaBlocked = true;
+        paidSkipReason = "paid_quota_check_failed";
+        return { skip: true };
+      }
+
+      if (!quota.allowed) {
+        paidQuotaBlocked = true;
+        paidSkipReason = quota.reason || "paid_daily_cap_exceeded";
+        return { skip: true };
+      }
+      reservedInDo = Boolean(quota.reservedInDo);
       inFlightPaidRequests += 1;
+    }
+
+    if (!firstTriedId) {
+      firstTriedId = slot.id;
     }
 
     const attemptTimeoutMs = Math.min(slot.timeoutMs, remainingBudgetMs);
@@ -335,6 +346,10 @@ export async function routeChatCompletion(args) {
         },
       };
     } catch (err) {
+      if (isPaidSlot && reservedInDo && isDeterministicNonBilledError(err)) {
+        await refundPaidQuota(env, reservationNowMs);
+      }
+
       lastError = err;
       attempts.push({
         id: slot.id,
@@ -379,11 +394,8 @@ export async function routeChatCompletion(args) {
       continue;
     }
 
-    if (slot.tier === "paid") {
-      const allowed = await checkPaidQuotaOnce(now);
-      if (!allowed) {
-        continue;
-      }
+    if (slot.tier === "paid" && paidQuotaBlocked) {
+      continue;
     }
 
     if (isInCooldown(slot, now)) {
@@ -408,7 +420,7 @@ export async function routeChatCompletion(args) {
   // probe the earliest-expiring slot (never probing paid slots if paid quota is blocked).
   if (attempts.length === 0 && earliestCooldownSlot) {
     const remainingBudgetMs = deadlineAt - Date.now();
-    const paidOk = earliestCooldownSlot.tier !== "paid" || hasPaidCapacityNow();
+    const paidOk = earliestCooldownSlot.tier !== "paid" || !paidQuotaBlocked;
     if (paidOk && remainingBudgetMs >= MIN_ATTEMPT_BUDGET_MS) {
       const probeOutcome = await trySlot(earliestCooldownSlot, remainingBudgetMs);
       if (probeOutcome.response) {

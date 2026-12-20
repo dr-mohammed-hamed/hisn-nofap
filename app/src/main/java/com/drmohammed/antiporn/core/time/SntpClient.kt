@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.core.time
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
 import com.drmohammed.antiporn.core.network.SocketBlockClassifier
 import java.net.DatagramPacket
@@ -27,7 +28,14 @@ data class SntpResult(
     val elapsedRealtimeMs: Long,
     val roundTripLatencyMs: Long,
     val source: String,
-    val isQuorumVerified: Boolean = false
+    val isQuorumVerified: Boolean = false,
+    val isTlsAuthenticated: Boolean = false,
+    val providerId: String = ""
+)
+
+internal data class HttpTimeEndpoint(
+    val url: String,
+    val providerId: String
 )
 
 /**
@@ -78,10 +86,13 @@ object SntpClient {
     /** Maximum allowed future drift without multi-server quorum (30 days). */
     const val MAX_HTTP_FUTURE_DRIFT_MS: Long = 30L * 24 * 3600 * 1000L
 
+    /** Maximum allowed forward jump accepted from a single unverified/UDP source (15 minutes). */
+    const val MAX_SINGLE_UDP_FUTURE_DRIFT_MS: Long = 15L * 60 * 1000L
+
     /** Maximum allowed backward drift tolerance without multi-server quorum (10 seconds). */
     const val MAX_BACKWARD_DRIFT_TOLERANCE_MS: Long = 10_000L
 
-    /** Maximum allowed backward drift that can be self-healed via multi-server quorum (5 minutes). */
+    /** Maximum allowed backward drift that can be self-healed via non-TLS quorum (5 minutes); TLS 2-provider HTTPS quorum can self-heal beyond this. */
     const val MAX_BACKWARD_QUORUM_RECOVERY_MS: Long = 5L * 60 * 1000L
 
     /** Maximum disagreement allowed between two independent time servers to form a valid quorum (10 seconds). */
@@ -96,19 +107,44 @@ object SntpClient {
     @Volatile
     var lastFailureSummary: String? = null
 
-    /** High-availability NTP servers for client rotation. */
+    /** High-availability NTP servers for UDP fallback rotation. */
     private val NTP_SERVERS = listOf(
         "time.google.com",
         "time.cloudflare.com",
         "pool.ntp.org"
     )
 
-    /** Secure HTTPS endpoints providing standard RFC 1123 Date response headers without redirects. */
-    private val HTTP_FALLBACK_URLS = listOf(
-        "https://connectivitycheck.gstatic.com/generate_204",
-        "https://clients3.google.com/generate_204",
-        "https://www.gstatic.com/generate_204"
+    /**
+     * Multi-provider TLS-authenticated HTTPS endpoints providing standard RFC 1123 Date headers.
+     * Ordered across independent providers so 2-provider quorum resolves in 2 requests.
+     */
+    internal val HTTP_ENDPOINTS: List<HttpTimeEndpoint> = listOf(
+        HttpTimeEndpoint("https://connectivitycheck.gstatic.com/generate_204", "google"),
+        HttpTimeEndpoint("https://cp.cloudflare.com/generate_204", "cloudflare"),
+        HttpTimeEndpoint("https://captive.apple.com/hotspot-detect.html", "apple"),
+        HttpTimeEndpoint("https://www.msftconnecttest.com/ncsi.txt", "microsoft"),
+        HttpTimeEndpoint("https://clients3.google.com/generate_204", "google")
     )
+
+    /** Legacy URL list view over [HTTP_ENDPOINTS]. */
+    private val HTTP_FALLBACK_URLS: List<String> = HTTP_ENDPOINTS.map { it.url }
+
+    @VisibleForTesting
+    @Volatile
+    internal var httpQueryInvoker: (HttpTimeEndpoint, Int, MutableList<String>?, ((Throwable) -> Unit)?) -> SntpResult? =
+        { endpoint, timeoutMs, failures, onErr -> queryHttpEndpoint(endpoint, timeoutMs, failures, onErr) }
+
+    @VisibleForTesting
+    @Volatile
+    internal var udpQueryInvoker: (String, Int, MutableList<String>?, ((Throwable) -> Unit)?) -> SntpResult? =
+        { host, timeoutMs, failures, onErr -> queryUdpServer(host, timeoutMs, failures, onErr) }
+
+    @VisibleForTesting
+    internal fun resetForTesting() {
+        httpQueryInvoker = { endpoint, timeoutMs, failures, onErr -> queryHttpEndpoint(endpoint, timeoutMs, failures, onErr) }
+        udpQueryInvoker = { host, timeoutMs, failures, onErr -> queryUdpServer(host, timeoutMs, failures, onErr) }
+        lastFailureSummary = null
+    }
 
     /** Thread-safe formatter for standard HTTP Date header (RFC 1123). */
     private val HTTP_DATE_FORMAT = ThreadLocal.withInitial {
@@ -119,49 +155,49 @@ object SntpClient {
 
     /**
      * Synchronously requests trusted time from network servers.
-     * Tries rotating UDP NTP servers first; if all fail or are blocked,
-     * falls back to HTTPS HEAD Date header parsing.
+     * Queries TLS-authenticated HTTPS endpoints FIRST across independent providers,
+     * falling back to UDP NTP only if HTTPS fails or cannot form a required quorum.
      *
-     * @param timeoutMs Timeout for each UDP attempt.
+     * @param timeoutMs Timeout for each UDP fallback attempt.
      * @return [SntpResult] if successful, or null if all network sources fail.
      */
     fun requestTime(timeoutMs: Int = TIMEOUT_UDP_MS, context: Context? = null): SntpResult? {
-        val largeAdvanceCandidates = mutableListOf<SntpResult>()
+        val quorumCandidates = mutableListOf<SntpResult>()
         val failureReasons = mutableListOf<String>()
         var lastError: Throwable? = null
         var lastAttemptElapsedMs = 0L
 
-        for (server in NTP_SERVERS) {
+        for (endpoint in HTTP_ENDPOINTS) {
             val attemptStartNs = System.nanoTime()
-            val result = queryUdpServer(server, timeoutMs, failureReasons) {
+            val result = httpQueryInvoker(endpoint, TIMEOUT_HTTP_MS, failureReasons) {
                 lastError = it
                 lastAttemptElapsedMs = ((System.nanoTime() - attemptStartNs) / 1_000_000L).coerceAtLeast(0L)
             } ?: continue
-            val evaluated = evaluateCandidate(result, largeAdvanceCandidates)
+            val evaluated = evaluateCandidate(result, quorumCandidates)
             if (evaluated != null) {
                 lastFailureSummary = null
                 if (context != null) {
                     AppNetworkHealthMonitor.reportOutboundSuccess("sntp", context)
                 }
-                Log.i(TAG, "SNTP query succeeded from ${evaluated.source}: timeMs=${evaluated.timeMs}, latency=${evaluated.roundTripLatencyMs}ms")
+                safeLog(Log.INFO, "HTTPS Date query succeeded from ${evaluated.source}: timeMs=${evaluated.timeMs}, latency=${evaluated.roundTripLatencyMs}ms")
                 return evaluated
             }
         }
 
-        Log.w(TAG, "UDP NTP servers did not yield a single valid/quorum timestamp. Attempting HTTP Date fallback...")
-        for (urlString in HTTP_FALLBACK_URLS) {
+        safeLog(Log.WARN, "HTTPS Date endpoints did not yield a valid/quorum timestamp. Attempting UDP NTP fallback...")
+        for (server in NTP_SERVERS) {
             val attemptStartNs = System.nanoTime()
-            val result = queryHttpEndpoint(urlString, TIMEOUT_HTTP_MS, failureReasons) {
+            val result = udpQueryInvoker(server, timeoutMs, failureReasons) {
                 lastError = it
                 lastAttemptElapsedMs = ((System.nanoTime() - attemptStartNs) / 1_000_000L).coerceAtLeast(0L)
             } ?: continue
-            val evaluated = evaluateCandidate(result, largeAdvanceCandidates)
+            val evaluated = evaluateCandidate(result, quorumCandidates)
             if (evaluated != null) {
                 lastFailureSummary = null
                 if (context != null) {
                     AppNetworkHealthMonitor.reportOutboundSuccess("sntp", context)
                 }
-                Log.i(TAG, "HTTP Date fallback succeeded from ${evaluated.source}: timeMs=${evaluated.timeMs}, latency=${evaluated.roundTripLatencyMs}ms")
+                safeLog(Log.INFO, "UDP SNTP fallback succeeded from ${evaluated.source}: timeMs=${evaluated.timeMs}, latency=${evaluated.roundTripLatencyMs}ms")
                 return evaluated
             }
         }
@@ -175,43 +211,131 @@ object SntpClient {
     }
 
     /**
-     * Checks whether a candidate timestamp requires multi-server quorum because it jumps
-     * beyond [MAX_HTTP_FUTURE_DRIFT_MS] from [TrustedTimeProvider.getLastKnownTrueTime].
-     * Never permanently locks out legitimate offline advances >30 days once two independent
-     * sources agree within [QUORUM_SERVER_AGREEMENT_MS].
+     * Evaluates a candidate timestamp against anti-tampering and quorum policies:
+     * 1. First-ever sync requires 2-provider independent TLS-authenticated HTTPS quorum (single UDP rejected).
+     * 2. Forward jump > [MAX_SINGLE_UDP_FUTURE_DRIFT_MS] (15m) above expected time (or > 30d above lastKnown)
+     *    requires 2-provider independent TLS-authenticated HTTPS quorum (single UDP rejected).
+     * 3. Backward self-healing > [MAX_BACKWARD_QUORUM_RECOVERY_MS] (5m) requires 2-provider independent
+     *    TLS-authenticated HTTPS quorum so a previously poisoned future timestamp can recover automatically.
+     * 4. Moderate backward drift (10s..5m) requires 2-provider quorum.
      */
-    private fun evaluateCandidate(
+    @VisibleForTesting
+    internal fun evaluateCandidate(
         candidate: SntpResult,
-        largeAdvanceCandidates: MutableList<SntpResult>
+        quorumCandidates: MutableList<SntpResult>
     ): SntpResult? {
-        if (!TrustedTimeProvider.hasEverSynced()) return candidate
+        val hasEverSynced = TrustedTimeProvider.hasEverSynced()
+        val candidateProvider = candidate.providerId.ifBlank { candidate.source }
+
+        if (!hasEverSynced) {
+            if (!candidate.isTlsAuthenticated) {
+                safeLog(Log.WARN, "Rejecting unauthenticated UDP candidate from ${candidate.source} for first-ever sync; HTTPS 2-provider quorum required")
+                return null
+            }
+            return tryFormQuorum(
+                candidate = candidate,
+                candidateProvider = candidateProvider,
+                quorumCandidates = quorumCandidates,
+                requireTls = true,
+                reason = "first_sync"
+            )
+        }
+
         val lastKnown = TrustedTimeProvider.getLastKnownTrueTime()
-        val isBackward = lastKnown > 0L && candidate.timeMs < (lastKnown - MAX_BACKWARD_DRIFT_TOLERANCE_MS)
-        val isForwardJump = lastKnown > 0L && candidate.timeMs > (lastKnown + MAX_HTTP_FUTURE_DRIFT_MS)
+        if (lastKnown <= 0L) {
+            if (!candidate.isTlsAuthenticated) return null
+            return tryFormQuorum(
+                candidate = candidate,
+                candidateProvider = candidateProvider,
+                quorumCandidates = quorumCandidates,
+                requireTls = true,
+                reason = "no_last_known"
+            )
+        }
+
+        val expectedTime = computeExpectedTimeMs(candidate.elapsedRealtimeMs, lastKnown)
+        val isBackward = candidate.timeMs < (lastKnown - MAX_BACKWARD_DRIFT_TOLERANCE_MS)
+        val isLargeBackward = candidate.timeMs < (lastKnown - MAX_BACKWARD_QUORUM_RECOVERY_MS)
+        val isForwardJump = candidate.timeMs > (expectedTime + MAX_SINGLE_UDP_FUTURE_DRIFT_MS) ||
+            candidate.timeMs > (lastKnown + MAX_HTTP_FUTURE_DRIFT_MS)
 
         if (!isBackward && !isForwardJump) {
             return candidate
         }
 
-        if (isBackward && candidate.timeMs < (lastKnown - MAX_BACKWARD_QUORUM_RECOVERY_MS)) {
-            Log.w(
-                TAG,
-                "Candidate from ${candidate.source} drifts backward beyond maximum recovery window ($MAX_BACKWARD_QUORUM_RECOVERY_MS ms); rejected"
+        if (isLargeBackward) {
+            if (!candidate.isTlsAuthenticated) {
+                safeLog(
+                    Log.WARN,
+                    "Candidate from ${candidate.source} drifts backward > ${MAX_BACKWARD_QUORUM_RECOVERY_MS}ms without TLS; rejected"
+                )
+                return null
+            }
+            return tryFormQuorum(
+                candidate = candidate,
+                candidateProvider = candidateProvider,
+                quorumCandidates = quorumCandidates,
+                requireTls = true,
+                reason = "backward_self_heal"
             )
-            return null
         }
 
-        val matching = largeAdvanceCandidates.firstOrNull { prev ->
-            prev.source != candidate.source &&
+        if (isForwardJump) {
+            if (!candidate.isTlsAuthenticated) {
+                safeLog(
+                    Log.WARN,
+                    "Rejecting UDP forward jump > ${MAX_SINGLE_UDP_FUTURE_DRIFT_MS}ms from ${candidate.source} (time=${candidate.timeMs}, expected=$expectedTime)"
+                )
+                return null
+            }
+            return tryFormQuorum(
+                candidate = candidate,
+                candidateProvider = candidateProvider,
+                quorumCandidates = quorumCandidates,
+                requireTls = true,
+                reason = "forward_jump"
+            )
+        }
+
+        // Moderate backward drift (between 10s and 5m): require independent 2-provider quorum
+        return tryFormQuorum(
+            candidate = candidate,
+            candidateProvider = candidateProvider,
+            quorumCandidates = quorumCandidates,
+            requireTls = candidate.isTlsAuthenticated,
+            reason = "moderate_backward"
+        )
+    }
+
+    private fun computeExpectedTimeMs(candidateElapsedMs: Long, lastKnown: Long): Long {
+        val anchor = TrustedTimeProvider.getCurrentAnchor()
+        if (anchor.trueTimeMs > 0L && anchor.isStrictlyTrusted && candidateElapsedMs >= anchor.elapsedMs) {
+            return maxOf(lastKnown, anchor.trueTimeMs + (candidateElapsedMs - anchor.elapsedMs))
+        }
+        return lastKnown
+    }
+
+    private fun tryFormQuorum(
+        candidate: SntpResult,
+        candidateProvider: String,
+        quorumCandidates: MutableList<SntpResult>,
+        requireTls: Boolean,
+        reason: String
+    ): SntpResult? {
+        val matching = quorumCandidates.firstOrNull { prev ->
+            val prevProvider = prev.providerId.ifBlank { prev.source }
+            (!requireTls || prev.isTlsAuthenticated) &&
+                prevProvider != candidateProvider &&
+                prev.source != candidate.source &&
                 kotlin.math.abs(
                     (candidate.timeMs - candidate.elapsedRealtimeMs) -
                         (prev.timeMs - prev.elapsedRealtimeMs)
                 ) <= QUORUM_SERVER_AGREEMENT_MS
         }
         if (matching != null) {
-            Log.i(
-                TAG,
-                "Time jump (backward=$isBackward) verified by multi-server quorum (agreement within ${QUORUM_SERVER_AGREEMENT_MS}ms): " +
+            safeLog(
+                Log.INFO,
+                "Time sync ($reason) verified by 2-provider quorum (agreement within ${QUORUM_SERVER_AGREEMENT_MS}ms): " +
                     "${matching.source} & ${candidate.source}"
             )
             return candidate.copy(
@@ -220,11 +344,11 @@ object SntpClient {
             )
         }
 
-        Log.w(
-            TAG,
-            "Candidate from ${candidate.source} drifts beyond tolerance (isBackward=$isBackward, time=${candidate.timeMs}, lastKnown=$lastKnown); awaiting quorum confirmation"
+        safeLog(
+            Log.WARN,
+            "Candidate from ${candidate.source} (provider=$candidateProvider, reason=$reason, time=${candidate.timeMs}) awaiting independent quorum confirmation"
         )
-        largeAdvanceCandidates.add(candidate)
+        quorumCandidates.add(candidate)
         return null
     }
 
@@ -341,7 +465,9 @@ object SntpClient {
                 timeMs = ntpTime,
                 elapsedRealtimeMs = responseTicks,
                 roundTripLatencyMs = roundTripLatency,
-                source = "SNTP: $host"
+                source = "SNTP: $host",
+                isTlsAuthenticated = false,
+                providerId = "udp:$host"
             )
         } catch (e: Exception) {
             Log.w(TAG, "SNTP query failed for host: $host - ${e.message}")
@@ -360,16 +486,15 @@ object SntpClient {
     }
 
     /**
-     * Fallback mechanism querying standard HTTP "Date" headers via lightweight HTTPS HEAD requests.
-     * Used when UDP port 123 is blocked by network filters, local VPN, or firewall.
+     * Queries standard HTTP "Date" headers via lightweight TLS-authenticated HTTPS HEAD requests.
      */
     fun queryHttpDateFallback(timeoutMs: Int = TIMEOUT_HTTP_MS): SntpResult? {
-        val largeAdvanceCandidates = mutableListOf<SntpResult>()
-        for (urlString in HTTP_FALLBACK_URLS) {
-            val result = queryHttpEndpoint(urlString, timeoutMs) ?: continue
-            val evaluated = evaluateCandidate(result, largeAdvanceCandidates)
+        val quorumCandidates = mutableListOf<SntpResult>()
+        for (endpoint in HTTP_ENDPOINTS) {
+            val result = httpQueryInvoker(endpoint, timeoutMs, null, null) ?: continue
+            val evaluated = evaluateCandidate(result, quorumCandidates)
             if (evaluated != null) {
-                Log.i(TAG, "HTTP Date fallback succeeded from ${evaluated.source}: estimatedTrueTime=${evaluated.timeMs}, latency=${evaluated.roundTripLatencyMs}ms")
+                safeLog(Log.INFO, "HTTP Date query succeeded from ${evaluated.source}: estimatedTrueTime=${evaluated.timeMs}, latency=${evaluated.roundTripLatencyMs}ms")
                 return evaluated
             }
         }
@@ -377,11 +502,12 @@ object SntpClient {
     }
 
     private fun queryHttpEndpoint(
-        urlString: String,
+        endpoint: HttpTimeEndpoint,
         timeoutMs: Int,
         failureReasons: MutableList<String>? = null,
         onError: ((Throwable) -> Unit)? = null
     ): SntpResult? {
+        val urlString = endpoint.url
         var connection: HttpURLConnection? = null
         try {
             val url = URL(urlString)
@@ -400,7 +526,7 @@ object SntpClient {
 
             val responseCode = connection.responseCode
             if (responseCode !in 200..299) {
-                Log.w(TAG, "Rejecting HTTP Date from $urlString: invalid response code $responseCode (captive portal / redirect / error)")
+                safeLog(Log.WARN, "Rejecting HTTP Date from $urlString: invalid response code $responseCode (captive portal / redirect / error)")
                 failureReasons?.add("$hostLabel:HTTP $responseCode")
                 return null
             }
@@ -410,7 +536,7 @@ object SntpClient {
                 try {
                     HTTP_DATE_FORMAT.get()?.parse(dateHeader)?.time
                 } catch (pe: Exception) {
-                    Log.w(TAG, "Failed parsing Date header: $dateHeader from $urlString", pe)
+                    safeLog(Log.WARN, "Failed parsing Date header: $dateHeader from $urlString", pe)
                     null
                 }
             } else {
@@ -422,26 +548,24 @@ object SntpClient {
             if (headerTimeMs != null && headerTimeMs > 0L) {
                 val estimatedTrueTime = headerTimeMs + (latency / 2)
                 if (estimatedTrueTime < MIN_PLAUSIBLE_EPOCH_MS) {
-                    Log.w(TAG, "Rejecting HTTP Date from $urlString: estimated timestamp $estimatedTrueTime is before 2024 boundary")
+                    safeLog(Log.WARN, "Rejecting HTTP Date from $urlString: estimated timestamp $estimatedTrueTime is before 2024 boundary")
                     failureReasons?.add("$hostLabel:Before2024")
-                    return null
-                }
-                if (isBeforeVerifiedFloor(estimatedTrueTime, urlString)) {
-                    failureReasons?.add("$hostLabel:BeforeFloor")
                     return null
                 }
                 return SntpResult(
                     timeMs = estimatedTrueTime,
                     elapsedRealtimeMs = responseTicks,
                     roundTripLatencyMs = latency,
-                    source = "HTTP: ${url.host}"
+                    source = "HTTP: ${url.host}",
+                    isTlsAuthenticated = true,
+                    providerId = endpoint.providerId
                 )
             } else {
                 failureReasons?.add("$hostLabel:NoDate")
             }
         } catch (e: Exception) {
             val hostLabel = try { URL(urlString).host } catch (_: Exception) { urlString }
-            Log.w(TAG, "HTTP Date query failed for $urlString: ${e.message}")
+            safeLog(Log.WARN, "HTTP Date query failed for $urlString: ${e.message}")
             onError?.invoke(e)
             val errno = SocketBlockClassifier.extractErrnoLabel(e)
             val label = if (errno != null) "$hostLabel:${e.javaClass.simpleName}($errno)" else "$hostLabel:${e.javaClass.simpleName}"
@@ -450,10 +574,23 @@ object SntpClient {
             try {
                 connection?.disconnect()
             } catch (e: Exception) {
-                Log.w(TAG, "Error disconnecting HTTP connection", e)
+                safeLog(Log.WARN, "Error disconnecting HTTP connection", e)
             }
         }
         return null
+    }
+
+    private fun safeLog(priority: Int, message: String, throwable: Throwable? = null) {
+        try {
+            when (priority) {
+                Log.DEBUG -> Log.d(TAG, message, throwable)
+                Log.INFO -> Log.i(TAG, message, throwable)
+                Log.WARN -> Log.w(TAG, message, throwable)
+                else -> Log.e(TAG, message, throwable)
+            }
+        } catch (e: RuntimeException) {
+            if (e.message?.contains("not mocked") != true) throw e
+        }
     }
 
     /**

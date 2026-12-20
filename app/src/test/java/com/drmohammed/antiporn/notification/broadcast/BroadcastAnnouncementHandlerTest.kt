@@ -284,6 +284,56 @@ class BroadcastAnnouncementHandlerTest {
         )
     }
 
+    @Test
+    fun parseFromRemoteMessage_blocksConfusedDeputyActionsAndAllowsSafeBroadcastActions() {
+        val disallowedActions = listOf(
+            NotificationActionType.OPEN_GUARDIAN_PANEL,
+            NotificationActionType.OPEN_APPROVALS_HUB,
+            NotificationActionType.APPROVE_LOCAL_DNS_FALLBACK,
+            NotificationActionType.LAUNCH_APP,
+            NotificationActionType.OPEN_APP_MANAGER,
+            NotificationActionType.OPEN_CURFEW
+        )
+
+        for (disallowed in disallowedActions) {
+            val payload = BroadcastAnnouncementHandler.parseFromRemoteMessage(
+                data = mapOf(
+                    BroadcastAnnouncementHandler.KEY_ACTION to
+                        BroadcastAnnouncementHandler.ACTION_BROADCAST_ANNOUNCEMENT,
+                    BroadcastAnnouncementHandler.KEY_TITLE to "Test",
+                    BroadcastAnnouncementHandler.KEY_MESSAGE to "Body",
+                    BroadcastAnnouncementHandler.KEY_ACTION_TYPE to disallowed.key,
+                    BroadcastAnnouncementHandler.KEY_URL to "https://example.com/should-not-override",
+                    BroadcastAnnouncementHandler.KEY_DIRECT to "true"
+                ),
+                notificationTitle = null,
+                notificationBody = null,
+                messageId = "msg_${disallowed.key}"
+            )
+            assertNotNull(payload)
+            assertEquals(
+                "Disallowed broadcast action ${disallowed.key} must map to NONE",
+                NotificationActionType.NONE,
+                payload!!.actionType
+            )
+        }
+
+        val otaPayload = BroadcastAnnouncementHandler.parseFromRemoteMessage(
+            data = mapOf(
+                BroadcastAnnouncementHandler.KEY_ACTION to
+                    BroadcastAnnouncementHandler.ACTION_BROADCAST_ANNOUNCEMENT,
+                BroadcastAnnouncementHandler.KEY_TITLE to "Update",
+                BroadcastAnnouncementHandler.KEY_MESSAGE to "New version available",
+                BroadcastAnnouncementHandler.KEY_ACTION_TYPE to NotificationActionType.OPEN_OTA.key
+            ),
+            notificationTitle = null,
+            notificationBody = null,
+            messageId = "msg_ota"
+        )
+        assertNotNull(otaPayload)
+        assertEquals(NotificationActionType.OPEN_OTA, otaPayload!!.actionType)
+    }
+
     private class TrackingExtrasIntent(
         private val backingExtras: MutableMap<String, String?>
     ) : Intent() {

@@ -40,7 +40,7 @@
     <string name="btn_execute_deactivation">تأكيد الإلغاء النهائي</string>
     <string name="deactivation_countdown_format">قيد الانتظار: متبقي %s</string>
     <string name="dialog_deactivation_title">طلب إلغاء صلاحية مالك الجهاز</string>
-    <string name="dialog_deactivation_message">تبدأ فترة مهلة أمان مدتها 48 ساعة قبل أن تتمكن من إزالة الصلاحية أو حذف التطبيق.\n\nإذا كان لديك كود QR للرقابة الذاتية، يمكنك مسحه لتقليص المهلة إلى 24 ساعة.\n\nسيتم إشعار المشرف فوراً (إن وجد) مع إمكانية التراجع أثناء المهلة.</string>
+    <string name="dialog_deactivation_message">تبدأ فترة مهلة أمان ثابتة مدتها 48 ساعة قبل أن تتمكن من إزالة الصلاحية أو حذف التطبيق.\n\nسيتم إشعار المشرف فوراً (إن وجد) مع إمكانية التراجع أثناء المهلة.</string>
     <string name="btn_start_48h">بدء مهلة 48 ساعة</string>
     <string name="btn_scan_qr_24h">مسح كود QR (24 ساعة)</string>
     <string name="toast_deactivation_requested">تم بدء طلب إلغاء الصلاحية بنجاح</string>

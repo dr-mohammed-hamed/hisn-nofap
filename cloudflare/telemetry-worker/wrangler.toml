@@ -5,3 +5,12 @@ compatibility_date = "2026-01-01"
 [[r2_buckets]]
 binding = "LOGS_BUCKET"
 bucket_name = "hisn-telemetry-logs"
+
+# Per-IP and per-installId rate limiter (Cloudflare Workers Free-Plan SQLite Durable Object).
+[[durable_objects.bindings]]
+name = "TELEMETRY_RATE_LIMITER"
+class_name = "TelemetryRateLimiter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TelemetryRateLimiter"]

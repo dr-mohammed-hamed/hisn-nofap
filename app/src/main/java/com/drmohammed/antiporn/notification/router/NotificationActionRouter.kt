@@ -13,6 +13,7 @@ import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
+import com.drmohammed.antiporn.banking.BankingShortcutHelper
 import com.drmohammed.antiporn.core.freeze.AppFreezeLeaseManager
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
@@ -256,6 +257,10 @@ object NotificationActionRouter {
                                 putExtra(
                                     MainActivity.EXTRA_OPEN_A11Y_ONBOARDING_REASON,
                                     AccessibilityOnboardingBottomSheet.REASON_GENERAL
+                                )
+                                putExtra(
+                                    BankingShortcutHelper.EXTRA_LAUNCH_TOKEN,
+                                    BankingShortcutHelper.getOrCreateLaunchToken(appCtx)
                                 )
                             }
                             runCatching {

@@ -1055,6 +1055,10 @@ object BankingCloakManager {
             val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val resumeIntent = Intent(appContext, com.drmohammed.antiporn.MainActivity::class.java).apply {
                 putExtra("EXTRA_REQUEST_AI_TOGGLE", true)
+                putExtra(
+                    BankingShortcutHelper.EXTRA_LAUNCH_TOKEN,
+                    BankingShortcutHelper.getOrCreateLaunchToken(appContext)
+                )
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

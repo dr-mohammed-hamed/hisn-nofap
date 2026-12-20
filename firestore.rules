@@ -83,13 +83,25 @@ service cloud.firestore {
         (
           !('expiresAt' in request.resource.data) ||
           (
+            request.resource.data.expiresAt is int &&
             request.resource.data.expiresAt > request.time.toMillis() &&
-            request.resource.data.expiresAt <= request.time.toMillis() + 960000
+            request.resource.data.expiresAt <= request.time.toMillis() + 1200000
           )
         );
       allow update: if request.auth != null &&
         request.resource.data.size() <= 20 && (
-        (resource.data.ownerUid == request.auth.uid && request.resource.data.ownerUid == resource.data.ownerUid) ||
+        (
+          resource.data.ownerUid == request.auth.uid &&
+          request.resource.data.ownerUid == resource.data.ownerUid &&
+          (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny(['expiresAt']) ||
+            (
+              request.resource.data.get('expiresAt', null) is int &&
+              request.resource.data.expiresAt > request.time.toMillis() &&
+              request.resource.data.expiresAt <= request.time.toMillis() + 1200000
+            )
+          )
+        ) ||
         (
           request.resource.data.ownerUid == resource.data.ownerUid &&
           request.resource.data.status == 'LOCKED' &&
@@ -127,7 +139,12 @@ service cloud.firestore {
             request.resource.data.get('pairingCode', null) != null &&
             exists(/databases/$(database)/documents/pairings/$(request.resource.data.pairingCode)) &&
             get(/databases/$(database)/documents/pairings/$(request.resource.data.pairingCode)).data.ownerUid == wardUid &&
-            get(/databases/$(database)/documents/pairings/$(request.resource.data.pairingCode)).data.status == 'LOCKED'
+            get(/databases/$(database)/documents/pairings/$(request.resource.data.pairingCode)).data.status == 'LOCKED' &&
+            get(/databases/$(database)/documents/pairings/$(request.resource.data.pairingCode)).data.pairedGuardianUid == request.auth.uid &&
+            (
+              !('expiresAt' in get(/databases/$(database)/documents/pairings/$(request.resource.data.pairingCode)).data) ||
+              get(/databases/$(database)/documents/pairings/$(request.resource.data.pairingCode)).data.expiresAt + 120000 >= request.time.toMillis()
+            )
           )
         )) ||
         // Case 3: Ward updates policy when supervised and self-control is explicitly allowed by guardian
@@ -148,6 +165,10 @@ service cloud.firestore {
           request.resource.data.get('selfControlFortressUnlockAllowed', true) == resource.data.get('selfControlFortressUnlockAllowed', true) &&
           request.resource.data.get('selfControlOtherSettingsAllowed', true) == resource.data.get('selfControlOtherSettingsAllowed', true) &&
           request.resource.data.get('selfControlLockSettingsAllowed', true) == resource.data.get('selfControlLockSettingsAllowed', true) &&
+          (
+            resource.data.get('guardianPolicySnapshot', null) == null ||
+            request.resource.data.get('guardianPolicySnapshot', null) == resource.data.get('guardianPolicySnapshot', null)
+          ) &&
           (
             resource.data.get('selfControlFortressesAllowed', true) == true ||
             request.resource.data.get('fortressesConfig', null) == resource.data.get('fortressesConfig', null) ||
@@ -216,6 +237,21 @@ service cloud.firestore {
                   request.resource.data.appTimerConfig.get('dailyLimitsMinutes', {}) == {} &&
                   request.resource.data.appTimerConfig.get('guardianFloorLimitsMinutes', {}) == {}
                 )
+              ) &&
+              (
+                request.resource.data.get('appScheduleConfig', null) == resource.data.get('appScheduleConfig', null) ||
+                (
+                  !('appScheduleConfig' in resource.data) &&
+                  (
+                    request.resource.data.get('appScheduleConfig', null) == null ||
+                    (
+                      request.resource.data.get('appScheduleConfig', null) is map &&
+                      request.resource.data.appScheduleConfig.get('isEnabled', false) == true &&
+                      request.resource.data.appScheduleConfig.get('appSchedules', {}) == {} &&
+                      request.resource.data.appScheduleConfig.get('guardianLockedSchedules', {}) == {}
+                    )
+                  )
+                )
               )
             )
           ) &&
@@ -240,6 +276,32 @@ service cloud.firestore {
                   request.resource.data.appTimerConfig.get('dailyLimitsMinutes', null) is map &&
                   request.resource.data.appTimerConfig.dailyLimitsMinutes.keys().hasAll(
                     resource.data.appTimerConfig.guardianFloorLimitsMinutes.keys()
+                  )
+                )
+              )
+            )
+          ) &&
+          // Monotonic Tightening Guard for App Schedules: Ward can never alter guardianLockedSchedules
+          // nor disable or delete schedules locked by Guardian.
+          (
+            resource.data.get('appScheduleConfig', null) is map ||
+            !(request.resource.data.get('appScheduleConfig', null) is map) ||
+            request.resource.data.appScheduleConfig.get('guardianLockedSchedules', {}) == {}
+          ) &&
+          (
+            !(resource.data.get('appScheduleConfig', null) is map) ||
+            (
+              request.resource.data.get('appScheduleConfig', null) is map &&
+              request.resource.data.appScheduleConfig.get('guardianLockedSchedules', null) ==
+                resource.data.appScheduleConfig.get('guardianLockedSchedules', null) &&
+              (
+                !(resource.data.appScheduleConfig.get('guardianLockedSchedules', null) is map) ||
+                resource.data.appScheduleConfig.guardianLockedSchedules.size() == 0 ||
+                (
+                  request.resource.data.appScheduleConfig.get('isEnabled', false) == true &&
+                  request.resource.data.appScheduleConfig.get('appSchedules', null) is map &&
+                  request.resource.data.appScheduleConfig.appSchedules.keys().hasAll(
+                    resource.data.appScheduleConfig.guardianLockedSchedules.keys()
                   )
                 )
               )
@@ -324,7 +386,7 @@ service cloud.firestore {
              request.resource.data.get('breakoutUnlockAt', null) == null)
           )
         ) ||
-        // Case 5c: Ward initiates or cancels Device Owner Deactivation (48h default, 24h with QR)
+        // Case 5c: Ward initiates or cancels Device Owner Deactivation (fixed 48h grace period; no 24h QR shortcut)
         // Blocked when a Guardian remote teardown command is already pending.
         (resource.data.get('guardianUid', null) != null && isOwner(wardUid) &&
           resource.data.get('remoteTeardownRequestedAt', null) == null &&
@@ -334,8 +396,7 @@ service cloud.firestore {
           (
             (request.resource.data.get('deactivationStatus', null) == 'PENDING' &&
              request.resource.data.get('deactivationRequestedAt', 0) <= request.time.toMillis() + 900000 &&
-             ((request.resource.data.get('deactivationHasQr', false) == true && request.resource.data.get('deactivationUnlockAt', 0) >= request.time.toMillis() + 85500000) ||
-              (request.resource.data.get('deactivationHasQr', false) == false && request.resource.data.get('deactivationUnlockAt', 0) >= request.time.toMillis() + 171900000))) ||
+             request.resource.data.get('deactivationUnlockAt', 0) >= request.time.toMillis() + 171900000) ||
             (request.resource.data.get('deactivationStatus', null) == 'CANCELLED' &&
              request.resource.data.get('deactivationUnlockAt', null) == null)
           )

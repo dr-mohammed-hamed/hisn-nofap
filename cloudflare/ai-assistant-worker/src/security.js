@@ -388,6 +388,32 @@ function getDeviceDailyKey(safeId, isoDate) {
   return `rl:day:${safeId}:${isoDate}`;
 }
 
+function getPaidQuotaStub(env) {
+  if (
+    !env?.PAID_QUOTA_DO ||
+    typeof env.PAID_QUOTA_DO.idFromName !== "function" ||
+    typeof env.PAID_QUOTA_DO.get !== "function"
+  ) {
+    return null;
+  }
+  const id = env.PAID_QUOTA_DO.idFromName("global-paid-quota");
+  return env.PAID_QUOTA_DO.get(id);
+}
+
+async function readPaidUsedFromDo(env, isoDate) {
+  const stub = getPaidQuotaStub(env);
+  if (!stub) return null;
+  const res = await stub.fetch(
+    `https://paid-quota.internal/status?dateKey=${encodeURIComponent(isoDate)}`,
+    { method: "GET" }
+  );
+  if (!res.ok) {
+    throw new Error(`PaidQuotaCoordinator status HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  return toNonNegInt(data?.used);
+}
+
 async function readPaidUsedToday(env, isoDate, nowMs, { preloadedMetrics, metricsLoaded = false } = {}) {
   let blob = null;
   if (metricsLoaded) {
@@ -409,7 +435,8 @@ export async function getPaidUsageStatus(env, nowMs = Date.now()) {
   const isoDate = getIsoDate(nowMs);
   let usedToday = 0;
   try {
-    usedToday = await readPaidUsedToday(env, isoDate, nowMs);
+    const doUsed = await readPaidUsedFromDo(env, isoDate);
+    usedToday = doUsed !== null ? doUsed : await readPaidUsedToday(env, isoDate, nowMs);
   } catch (err) {
     console.warn(JSON.stringify({ event: "paid_usage_read_failed", errorName: err?.name || "Error" }));
     usedToday = null;
@@ -450,6 +477,96 @@ export async function canUsePaidQuota(
     dailyCap,
     remainingToday: Math.max(0, dailyCap - effectiveUsed),
   };
+}
+
+export async function reservePaidQuota(
+  env,
+  nowMs = Date.now(),
+  { preloadedMetrics, metricsLoaded = false, inFlightPaid = 0 } = {}
+) {
+  const enabled = await isPaidFallbackEnabled(env);
+  if (!enabled) {
+    return {
+      allowed: false,
+      reason: "paid_disabled",
+      usedToday: 0,
+      dailyCap: 0,
+      remainingToday: 0,
+      reservedInDo: false,
+    };
+  }
+
+  const dailyCap = getPaidDailyCap(env);
+  const isoDate = getIsoDate(nowMs);
+  const stub = getPaidQuotaStub(env);
+
+  if (stub) {
+    const res = await stub.fetch("https://paid-quota.internal/reserve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dateKey: isoDate, cap: dailyCap }),
+    });
+    if (!res.ok) {
+      throw new Error(`PaidQuotaCoordinator reserve HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    const usedToday = toNonNegInt(data?.used);
+    if (!data?.allowed) {
+      return {
+        allowed: false,
+        reason: "paid_daily_cap_exceeded",
+        usedToday,
+        dailyCap,
+        remainingToday: 0,
+        reservedInDo: false,
+      };
+    }
+    return {
+      allowed: true,
+      reason: null,
+      usedToday,
+      dailyCap,
+      remainingToday: Math.max(0, dailyCap - usedToday),
+      reservedInDo: true,
+    };
+  }
+
+  // Graceful fallback when PAID_QUOTA_DO is unbound (e.g. legacy unit tests)
+  const fallback = await canUsePaidQuota(env, nowMs, {
+    preloadedMetrics,
+    metricsLoaded,
+    inFlightPaid,
+  });
+  return {
+    ...fallback,
+    reservedInDo: false,
+  };
+}
+
+export async function refundPaidQuota(env, nowMs = Date.now()) {
+  const stub = getPaidQuotaStub(env);
+  if (!stub) return { ok: false, refunded: false };
+  const isoDate = getIsoDate(nowMs);
+  try {
+    const res = await stub.fetch("https://paid-quota.internal/refund", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dateKey: isoDate }),
+    });
+    if (!res.ok) {
+      console.warn(
+        JSON.stringify({ event: "refund_paid_quota_failed", status: res.status })
+      );
+      return { ok: false, refunded: false };
+    }
+    const data = await res.json();
+    return { ok: true, refunded: true, usedToday: toNonNegInt(data?.used) };
+  } catch (err) {
+    console.warn(
+      JSON.stringify({ event: "refund_paid_quota_failed", errorName: err?.name || "Error" })
+    );
+    return { ok: false, refunded: false };
+  }
 }
 
 export async function getDeviceQuotaStatus(env, installId, nowMs = Date.now()) {
@@ -793,6 +910,19 @@ export async function recordDailyMetrics(
     blob.requestsTotal += 1;
     if (usedPaid) {
       blob.paidUsed += 1;
+    }
+    // Avoid clobbering paidUsed downwards when PaidQuotaCoordinator DO is authoritative.
+    if (getPaidQuotaStub(env)) {
+      try {
+        const doUsed = await readPaidUsedFromDo(env, isoDate);
+        if (doUsed !== null) {
+          blob.paidUsed = Math.max(blob.paidUsed, doUsed);
+        }
+      } catch (err) {
+        console.warn(
+          JSON.stringify({ event: "paid_quota_do_status_failed", errorName: err?.name || "Error" })
+        );
+      }
     }
     if (hasImages) {
       blob.imageRequests += 1;

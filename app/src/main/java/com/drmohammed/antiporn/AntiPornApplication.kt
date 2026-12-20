@@ -124,6 +124,22 @@ class AntiPornApplication : Application(), Configuration.Provider {
         }
 
         MainStartupTasks.runDeferredStartup(this, applicationScope)
+        sweepStaleQrExportsAsync()
+    }
+
+    private fun sweepStaleQrExportsAsync() {
+        applicationScope.launch(Dispatchers.IO) {
+            runCatching {
+                val qrDir = File(cacheDir, QR_EXPORTS_DIR_NAME)
+                if (!qrDir.exists() || !qrDir.isDirectory) return@runCatching
+                val cutoffMs = System.currentTimeMillis() - QR_EXPORT_MAX_AGE_MS
+                qrDir.listFiles()?.forEach { file ->
+                    if (file.isFile && file.lastModified() <= cutoffMs) {
+                        file.delete()
+                    }
+                }
+            }.onFailure { Timber.tag(TAG).w(it, "Failed sweeping stale QR export cache") }
+        }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -236,6 +252,8 @@ class AntiPornApplication : Application(), Configuration.Provider {
         private const val TAG = "AntiPornApplication"
         private const val AI_PROBE_PROCESS_SUFFIX = ":ai_probe"
         private const val BOOT_RECOVERY_PROCESS_SUFFIX = ":boot_recovery"
+        private const val QR_EXPORTS_DIR_NAME = "qr_exports"
+        private const val QR_EXPORT_MAX_AGE_MS = 10L * 60_000L
 
         internal fun isIsolatedAiProbeProcessName(processName: String?): Boolean {
             if (processName.isNullOrBlank()) return false

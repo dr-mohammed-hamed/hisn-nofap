@@ -213,4 +213,103 @@ class DnsWireValidatorTest {
         buf.putInt(ttl2.toInt()); buf.putShort(4.toShort()); buf.put(byteArrayOf(5, 6, 7, 8))
         return out
     }
+
+    @Test
+    fun testExtractAnswerCnamesHandlesUncompressedCompressedAndChainedRecords() {
+        // Question: alias.example.com (starts at offset 12: [5]alias [7]example [3]com [0])
+        // Offset of "example.com" is 12 + 6 = 18 (0x0012).
+        // Answer 1: CNAME -> target.PORNHUB.com (uncompressed)
+        // Answer 2: CNAME -> cdn.<ptr 0xC012> (compressed -> cdn.example.com)
+        // Answer 3: A -> 93.184.216.34 (ignored)
+        val qName = encodeLabels("alias", "example", "com")
+        val cname1Rdata = encodeLabels("Target", "PORNHUB", "com")
+        val cname2Rdata = byteArrayOf(3, 'C'.code.toByte(), 'D'.code.toByte(), 'N'.code.toByte(), 0xC0.toByte(), 18.toByte())
+
+        val totalSize = 12 + qName.size + 4 +
+            (2 + 10 + cname1Rdata.size) +
+            (2 + 10 + cname2Rdata.size) +
+            (2 + 10 + 4)
+        val out = ByteArray(totalSize)
+        val buf = ByteBuffer.wrap(out)
+        buf.putShort(0x4444.toShort())
+        buf.putShort(0x8180.toShort())
+        buf.putShort(1.toShort()) // QDCOUNT
+        buf.putShort(3.toShort()) // ANCOUNT
+        buf.putShort(0.toShort())
+        buf.putShort(0.toShort())
+        buf.put(qName)
+        buf.putShort(1.toShort()); buf.putShort(1.toShort())
+
+        // Answer 1: CNAME
+        buf.putShort(0xC00C.toShort()); buf.putShort(5.toShort()); buf.putShort(1.toShort())
+        buf.putInt(60); buf.putShort(cname1Rdata.size.toShort()); buf.put(cname1Rdata)
+
+        // Answer 2: compressed CNAME
+        buf.putShort(0xC00C.toShort()); buf.putShort(5.toShort()); buf.putShort(1.toShort())
+        buf.putInt(60); buf.putShort(cname2Rdata.size.toShort()); buf.put(cname2Rdata)
+
+        // Answer 3: A record
+        buf.putShort(0xC00C.toShort()); buf.putShort(1.toShort()); buf.putShort(1.toShort())
+        buf.putInt(60); buf.putShort(4.toShort()); buf.put(byteArrayOf(93.toByte(), 184.toByte(), 216.toByte(), 34.toByte()))
+
+        val cnames = DnsWireValidator.extractAnswerCnames(out)
+        assertEquals(listOf("target.pornhub.com", "cdn.example.com"), cnames)
+    }
+
+    @Test
+    fun testExtractAnswerCnamesRejectsCompressionLoopsExcessiveHopsAndHeaderPointers() {
+        val qName = encodeLabels("a", "com")
+        // Self-loop CNAME pointer pointing directly to its own RDATA start
+        val rdataStartOffset = 12 + qName.size + 4 + 2 + 10
+        val loopPacket = ByteArray(rdataStartOffset + 2)
+        val loopBuf = ByteBuffer.wrap(loopPacket)
+        loopBuf.putShort(0x5555.toShort()); loopBuf.putShort(0x8180.toShort())
+        loopBuf.putShort(1.toShort()); loopBuf.putShort(1.toShort())
+        loopBuf.putShort(0.toShort()); loopBuf.putShort(0.toShort())
+        loopBuf.put(qName); loopBuf.putShort(1.toShort()); loopBuf.putShort(1.toShort())
+        loopBuf.putShort(0xC00C.toShort()); loopBuf.putShort(5.toShort()); loopBuf.putShort(1.toShort())
+        loopBuf.putInt(60); loopBuf.putShort(2.toShort())
+        loopBuf.putShort((0xC000 or rdataStartOffset).toShort())
+        assertTrue("Self-loop compression pointer must be rejected", DnsWireValidator.extractAnswerCnames(loopPacket).isEmpty())
+
+        // Pointer into 12-byte DNS header (offset 0) must be rejected
+        val headerPtrPacket = loopPacket.copyOf()
+        headerPtrPacket[rdataStartOffset] = 0xC0.toByte()
+        headerPtrPacket[rdataStartOffset + 1] = 0x00.toByte()
+        assertTrue("Pointer into DNS header must be rejected", DnsWireValidator.extractAnswerCnames(headerPtrPacket).isEmpty())
+
+        // Chain of 17 compression jumps (> max 16) must be rejected
+        val hopCount = 17
+        val chainHeaderAndQ = 12 + qName.size + 4
+        val chainStart = chainHeaderAndQ + 2 + 10
+        val chainRdataLen = hopCount * 2 + 2 // 17 pointers + terminal pointer to qName (offset 12)
+        val chainPacket = ByteArray(chainStart + chainRdataLen)
+        val chainBuf = ByteBuffer.wrap(chainPacket)
+        chainBuf.putShort(0x6666.toShort()); chainBuf.putShort(0x8180.toShort())
+        chainBuf.putShort(1.toShort()); chainBuf.putShort(1.toShort())
+        chainBuf.putShort(0.toShort()); chainBuf.putShort(0.toShort())
+        chainBuf.put(qName); chainBuf.putShort(1.toShort()); chainBuf.putShort(1.toShort())
+        chainBuf.putShort(0xC00C.toShort()); chainBuf.putShort(5.toShort()); chainBuf.putShort(1.toShort())
+        chainBuf.putInt(60); chainBuf.putShort(chainRdataLen.toShort())
+        for (h in 0 until hopCount) {
+            val nextTarget = chainStart + (h + 1) * 2
+            chainBuf.putShort((0xC000 or nextTarget).toShort())
+        }
+        chainBuf.putShort(0xC00C.toShort()) // 18th jump to qName
+        assertTrue("Excessive compression pointer hops (>16) must be rejected", DnsWireValidator.extractAnswerCnames(chainPacket).isEmpty())
+    }
+
+    private fun encodeLabels(vararg labels: String): ByteArray {
+        val total = labels.sumOf { 1 + it.length } + 1
+        val out = ByteArray(total)
+        var pos = 0
+        for (label in labels) {
+            out[pos++] = label.length.toByte()
+            val bytes = label.toByteArray(Charsets.US_ASCII)
+            System.arraycopy(bytes, 0, out, pos, bytes.size)
+            pos += bytes.size
+        }
+        out[pos] = 0
+        return out
+    }
 }

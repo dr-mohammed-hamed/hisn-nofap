@@ -246,6 +246,24 @@ class TelemetryAndGatewayTest {
     }
 
     @Test
+    fun testTelemetryRedactor_sanitizeForCloudUpload_redactsAdGuardAndControlDCaseInsensitively() {
+        val raw = """
+            AdGuard private: a1b2c3.d.adguard-dns.com
+            AdGuard short/mixed: Ab9.D.AdGuard-Dns.Com
+            ControlD private: p9z8y7.dns.controld.com
+            Public AdGuard: family.adguard-dns.com
+        """.trimIndent()
+        val sanitized = TelemetryRedactor.sanitizeForCloudUpload(raw)
+        assertFalse(sanitized.contains("a1b2c3.d.adguard-dns.com"))
+        assertFalse(sanitized.contains("Ab9.D.AdGuard-Dns.Com"))
+        assertFalse(sanitized.contains("p9z8y7.dns.controld.com"))
+        assertTrue(sanitized.contains("***.d.adguard-dns.com"))
+        assertTrue(sanitized.contains("***.D.AdGuard-Dns.Com"))
+        assertTrue(sanitized.contains("***.dns.controld.com"))
+        assertTrue(sanitized.contains("family.adguard-dns.com"))
+    }
+
+    @Test
     fun testAiTelemetryReporter_splitVpnPolicyVsLiveStateFormatting() {
         val daytimeScheduled = AiTelemetryReporter.formatVpnStatusDisplay(
             isVpnBlackholePolicyEnabled = true,

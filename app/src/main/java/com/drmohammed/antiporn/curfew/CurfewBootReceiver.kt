@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.banking.BankingCloakManager
+import com.drmohammed.antiporn.banking.BankingShortcutHelper
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.network.AppNetworkHealthMonitor
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -38,9 +39,10 @@ class CurfewBootReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext ?: context
 
         // Synchronously persist trusted time state on the main thread before OS kills process
-        if (action == Intent.ACTION_SHUTDOWN || action == "android.intent.action.QUICKBOOT_POWEROFF") {
+        if (action == Intent.ACTION_SHUTDOWN) {
             Timber.tag(TAG).i("Device shutdown broadcast received. Persisting trusted time synchronously on main thread.")
             TrustedTimeProvider.persistOnShutdown(appContext)
+            FortressSessionController.checkpointOnShutdown(appContext)
             runCatching {
                 org.koin.core.context.GlobalContext.getOrNull()
                     ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
@@ -99,6 +101,12 @@ class CurfewBootReceiver : BroadcastReceiver() {
                             .clearStandbyState(appContext)
                         com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
                             .reconcile(appContext)
+                        runCatching {
+                            BankingShortcutHelper.migrateLegacyPinnedShortcuts(appContext)
+                        }.onFailure { e ->
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            Timber.tag(TAG).w(e, "Failed migrating legacy pinned banking shortcuts on MY_PACKAGE_REPLACED")
+                        }
                     }
                     FortressSessionController.migrateLegacyNapSessionIfNeeded(appContext)
                     rescheduleFortressIfNeeded(appContext)

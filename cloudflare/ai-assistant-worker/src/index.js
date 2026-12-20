@@ -14,8 +14,9 @@ import {
 import { getImageConfig, validateAndNormalizeImages } from "./images.js";
 import { getConfiguredProvidersSummary } from "./providers/router.js";
 import { runAssistantTurn } from "./assistant_core.js";
+import { PaidQuotaCoordinator } from "./paid_quota_do.js";
 
-export { runAssistantTurn };
+export { runAssistantTurn, PaidQuotaCoordinator };
 
 const MAX_TEXT_BODY_BYTES = 64 * 1024; // 64 KB
 const MAX_IMAGE_REQUEST_BYTES = 6 * 1024 * 1024; // 6 MiB

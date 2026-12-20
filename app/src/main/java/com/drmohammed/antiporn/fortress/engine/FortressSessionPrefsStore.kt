@@ -24,6 +24,8 @@ internal object FortressSessionPrefsStore {
     const val KEY_END_ELAPSED = "key_fortress_end_elapsed"
     const val KEY_END_WALL_MS = "key_fortress_end_wall_ms"
     const val KEY_BOOT_COUNT = "key_fortress_boot_count"
+    const val KEY_REMAINING_MS = "key_fortress_remaining_ms"
+    const val KEY_NEEDS_TRUSTED_RECONCILE = "key_fortress_needs_trusted_reconcile"
 
     // Legacy Nap preferences constants preserved here so migration survives NapConfig removal.
     private const val LEGACY_NAP_PREFS_NAME = "antiporn_nap_prefs"
@@ -49,6 +51,7 @@ internal object FortressSessionPrefsStore {
         endWall: Long,
         bootCount: Int
     ) {
+        val initialRemainingMs = (endElapsed - startElapsed).coerceAtLeast(0L)
         prefs(context).edit()
             .putBoolean(KEY_ACTIVE, true)
             .putString(KEY_FORTRESS_ID, fortressId)
@@ -59,6 +62,8 @@ internal object FortressSessionPrefsStore {
             .putLong(KEY_START_WALL_MS, startWallMs)
             .putLong(KEY_END_ELAPSED, endElapsed)
             .putLong(KEY_END_WALL_MS, endWall)
+            .putLong(KEY_REMAINING_MS, initialRemainingMs)
+            .putBoolean(KEY_NEEDS_TRUSTED_RECONCILE, false)
             .putInt(KEY_BOOT_COUNT, bootCount)
             .commit()
     }
@@ -71,14 +76,35 @@ internal object FortressSessionPrefsStore {
         endWall: Long,
         bootCount: Int
     ) {
+        val remainingMs = (endElapsed - startElapsed).coerceAtLeast(0L)
         prefs(context).edit()
             .putLong(KEY_START_ELAPSED, startElapsed)
             .putLong(KEY_START_WALL_MS, startWallMs)
             .putLong(KEY_END_ELAPSED, endElapsed)
             .putLong(KEY_END_WALL_MS, endWall)
+            .putLong(KEY_REMAINING_MS, remainingMs)
+            .putBoolean(KEY_NEEDS_TRUSTED_RECONCILE, false)
             .putInt(KEY_BOOT_COUNT, bootCount)
             .putBoolean(KEY_ACTIVE, true)
             .commit()
+    }
+
+    fun updateRemainingMs(
+        context: Context,
+        remainingMs: Long,
+        synchronous: Boolean = false
+    ) {
+        try {
+            val editor = prefs(context).edit()
+                .putLong(KEY_REMAINING_MS, remainingMs.coerceAtLeast(0L))
+            if (synchronous) {
+                editor.commit()
+            } else {
+                editor.apply()
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "updateRemainingMs failed")
+        }
     }
 
     fun clearSession(context: Context) {
@@ -93,6 +119,8 @@ internal object FortressSessionPrefsStore {
                 .remove(KEY_START_WALL_MS)
                 .putLong(KEY_END_ELAPSED, 0L)
                 .putLong(KEY_END_WALL_MS, 0L)
+                .remove(KEY_REMAINING_MS)
+                .remove(KEY_NEEDS_TRUSTED_RECONCILE)
                 .putInt(KEY_BOOT_COUNT, -1)
                 .commit()
         } catch (e: Exception) {

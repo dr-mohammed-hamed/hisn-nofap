@@ -48,14 +48,52 @@ internal class WordInputSessionTracker(
         activePackage = pkg
         if (hasEditableFocus) sawEditableFocus = true
         if (isImeVisible) sawImeVisible = true
-        val boundedText = if (text.length > WordTextNormalizer.MAX_INPUT_SCAN_CHARS) {
-            var end = WordTextNormalizer.MAX_INPUT_SCAN_CHARS
-            if (Character.isHighSurrogate(text[end - 1])) end--
-            text.substring(0, end)
-        } else {
-            text
-        }
+        val boundedText = compactAndBoundInput(text)
         updateBufferedText(boundedText, removedCount, addedCount, hasEditableFocus, isImeVisible)
+    }
+
+    private fun compactAndBoundInput(text: String): String {
+        if (text.isEmpty()) return ""
+        val rawLimit = if (text.length > WordTextNormalizer.MAX_RAW_SCAN_CHARS) {
+            var end = WordTextNormalizer.MAX_RAW_SCAN_CHARS
+            if (Character.isHighSurrogate(text[end - 1])) end--
+            end
+        } else {
+            text.length
+        }
+        val sb = StringBuilder(minOf(rawLimit, WordTextNormalizer.MAX_INPUT_SCAN_CHARS))
+        var lastWasSpace = true
+        var i = 0
+        while (i < rawLimit && sb.length < WordTextNormalizer.MAX_INPUT_SCAN_CHARS) {
+            val ch = text[i]
+            if (WordTextNormalizer.isIgnorableChar(ch)) {
+                i++
+                continue
+            }
+            if (WordTextNormalizer.isWordWhitespace(ch)) {
+                if (!lastWasSpace) {
+                    sb.append(' ')
+                    lastWasSpace = true
+                }
+                i++
+                continue
+            }
+            if (Character.isHighSurrogate(ch) && i + 1 < rawLimit && Character.isLowSurrogate(text[i + 1])) {
+                if (sb.length + 2 > WordTextNormalizer.MAX_INPUT_SCAN_CHARS) break
+                sb.append(ch)
+                sb.append(text[i + 1])
+                lastWasSpace = false
+                i += 2
+                continue
+            }
+            sb.append(ch)
+            lastWasSpace = false
+            i++
+        }
+        if (sb.isNotEmpty() && sb[sb.length - 1] == ' ') {
+            sb.setLength(sb.length - 1)
+        }
+        return sb.toString()
     }
 
     @VisibleForTesting
