@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 internal data class OutcomeDispatchContext(
     val context: Context,
@@ -39,7 +40,8 @@ internal data class OutcomeDispatchContext(
     val connectPort: Int,
     val onStopService: () -> Unit,
     val flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
-    val allowDirectEnable: Boolean = false
+    val allowDirectEnable: Boolean = false,
+    val attemptToken: String = ""
 )
 
 /**
@@ -51,6 +53,22 @@ internal object AdbPairingOutcomeDispatcher {
     private const val TAG = "AntiPorn_OutcomeDisp"
     private val telemetryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val promptGeneration = AtomicLong(0L)
+    private val lastSilentPostResult = AtomicReference<com.drmohammed.antiporn.provisioning.engine.SilentUpgradePostResult?>(null)
+
+    const val EXTRA_POST_UPGRADE_OUTCOME = "extra_post_upgrade_outcome"
+    const val EXTRA_FREEZE_LEDGER_PENDING = "extra_freeze_ledger_pending"
+    const val EXTRA_PROMPT_DISABLE_DEV_OPTIONS = "extra_prompt_disable_dev_options"
+    const val EXTRA_PARTIAL_SUCCESS_MESSAGE = "extra_partial_success_message"
+    const val EXTRA_MISSING_WSS = "extra_missing_wss"
+
+    internal fun recordCompletedSilentPostResult(
+        result: com.drmohammed.antiporn.provisioning.engine.SilentUpgradePostResult
+    ) {
+        lastSilentPostResult.set(result)
+    }
+
+    internal fun consumeCompletedSilentPostResult(): com.drmohammed.antiporn.provisioning.engine.SilentUpgradePostResult? =
+        lastSilentPostResult.getAndSet(null)
 
     private fun invalidatePendingPrompt() {
         promptGeneration.incrementAndGet()
@@ -61,12 +79,29 @@ internal object AdbPairingOutcomeDispatcher {
         snapshot: PortPromptSnapshot,
         ports: Pair<Int, Int>,
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
-        allowDirectEnable: Boolean = false
+        allowDirectEnable: Boolean = false,
+        attemptToken: String = "",
+        discoveryGeneration: Long? = null
     ) {
         Timber.tag(TAG).i("Port state updated: pairingAvailable=${ports.first > 0}, connectAvailable=${ports.second > 0}")
-        broadcastPorts(context, ports.first, ports.second, snapshot.unsubmittedPortCaptureCount)
+        broadcastPorts(
+            context,
+            ports.first,
+            ports.second,
+            snapshot.unsubmittedPortCaptureCount,
+            flowMode = flowMode,
+            discoveryGeneration = discoveryGeneration
+        )
         if (snapshot.shouldPrompt) {
-            notifyPairingPrompt(context, snapshot.pairingPort, snapshot.connectPort, alertOnce = false, flowMode = flowMode, allowDirectEnable = allowDirectEnable)
+            notifyPairingPrompt(
+                context,
+                snapshot.pairingPort,
+                snapshot.connectPort,
+                alertOnce = false,
+                flowMode = flowMode,
+                allowDirectEnable = allowDirectEnable,
+                attemptToken = attemptToken
+            )
             val appCtx = context.applicationContext ?: context
             telemetryScope.launch {
                 val diag = ProvisioningNotificationHealthChecker.inspect(appCtx)
@@ -80,9 +115,23 @@ internal object AdbPairingOutcomeDispatcher {
         }
     }
 
-    fun dispatchServiceLost(context: Context, snapshot: ServiceLostSnapshot, ports: Pair<Int, Int>, connectServiceLost: Boolean = false) {
+    fun dispatchServiceLost(
+        context: Context,
+        snapshot: ServiceLostSnapshot,
+        ports: Pair<Int, Int>,
+        connectServiceLost: Boolean = false,
+        flowMode: WirelessAdbFlowMode? = null,
+        discoveryGeneration: Long? = null
+    ) {
         if (snapshot.shouldBroadcast) {
-            broadcastPorts(context, ports.first, ports.second, connectServiceLost = connectServiceLost)
+            broadcastPorts(
+                context,
+                ports.first,
+                ports.second,
+                connectServiceLost = connectServiceLost,
+                flowMode = flowMode,
+                discoveryGeneration = discoveryGeneration
+            )
         }
         if (snapshot.shouldCancelPrompt) {
             cancelPairingPromptNotification(context)
@@ -93,9 +142,11 @@ internal object AdbPairingOutcomeDispatcher {
         context: Context,
         snapshot: ClearStickySnapshot,
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
-        allowDirectEnable: Boolean = false
+        allowDirectEnable: Boolean = false,
+        isServicePromoting: Boolean = false,
+        attemptToken: String = ""
     ) {
-        if (!snapshot.cleared) return
+        if (!snapshot.cleared || isServicePromoting || DeviceOwnerPromoter.isPromotionActive) return
         val nm = notificationManager(context) ?: return
         invalidatePendingPrompt()
         nm.cancel(AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID)
@@ -106,7 +157,8 @@ internal object AdbPairingOutcomeDispatcher {
                 connectPort = snapshot.connectPort,
                 alertOnce = false,
                 flowMode = flowMode,
-                allowDirectEnable = allowDirectEnable
+                allowDirectEnable = allowDirectEnable,
+                attemptToken = attemptToken
             )
         }
     }
@@ -129,17 +181,21 @@ internal object AdbPairingOutcomeDispatcher {
         alertOnce: Boolean = false,
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
         allowDirectEnable: Boolean = false,
-        precomputedCanSubmit: Boolean? = null
+        precomputedCanSubmit: Boolean? = null,
+        errorHint: String? = null,
+        attemptToken: String = ""
     ) {
         val appCtx = context.applicationContext ?: context
         val token = promptGeneration.incrementAndGet()
         val isSilentUpgrade = flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
         val resolvedCanSubmit = precomputedCanSubmit ?: when {
+            pairingPort !in 1..65535 -> false
             isSilentUpgrade -> true
             ProvisioningAckStore.hasValidAck(appCtx) -> true
             else -> null
         }
         if (resolvedCanSubmit != null) {
+            cancelStaleReplyReopenNotification(appCtx)
             notificationManager(appCtx)?.notify(
                 AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
                 AdbPairingNotificationFactory.buildPairingPromptNotification(
@@ -149,7 +205,9 @@ internal object AdbPairingOutcomeDispatcher {
                     alertOnce = alertOnce,
                     flowMode = flowMode,
                     allowDirectEnable = allowDirectEnable,
-                    canSubmitFromNotif = resolvedCanSubmit
+                    canSubmitFromNotif = resolvedCanSubmit,
+                    errorHint = errorHint,
+                    attemptToken = attemptToken
                 )
             )
             return
@@ -165,6 +223,7 @@ internal object AdbPairingOutcomeDispatcher {
                 false
             }
             if (promptGeneration.get() != token) return@launch
+            cancelStaleReplyReopenNotification(appCtx)
             notificationManager(appCtx)?.notify(
                 AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
                 AdbPairingNotificationFactory.buildPairingPromptNotification(
@@ -174,15 +233,50 @@ internal object AdbPairingOutcomeDispatcher {
                     alertOnce = alertOnce,
                     flowMode = flowMode,
                     allowDirectEnable = allowDirectEnable,
-                    canSubmitFromNotif = canSubmit
+                    canSubmitFromNotif = canSubmit,
+                    errorHint = errorHint,
+                    attemptToken = attemptToken
                 )
             )
         }
     }
 
+    fun dispatchStaleOrInvalidReply(
+        context: Context,
+        flowMode: WirelessAdbFlowMode,
+        allowDirectEnable: Boolean = false
+    ) {
+        invalidatePendingPrompt()
+        // W02: Post under a dedicated ID so stopping an idle FGS cancels 9902 without wiping this reopen prompt.
+        notificationManager(context)?.notify(
+            NotificationRegistry.EVENT_STALE_PAIRING_REPLY_ID,
+            AdbPairingNotificationFactory.buildStaleReplyReopenNotification(
+                context = context,
+                flowMode = flowMode,
+                allowDirectEnable = allowDirectEnable
+            )
+        )
+    }
+
+    fun cancelStaleReplyReopenNotification(context: Context) {
+        notificationManager(context)?.cancel(NotificationRegistry.EVENT_STALE_PAIRING_REPLY_ID)
+    }
+
     fun cancelPairingPromptNotification(context: Context) {
         invalidatePendingPrompt()
         notificationManager(context)?.cancel(AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID)
+    }
+
+    fun dispatchBusy(
+        context: Context,
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+        allowDirectEnable: Boolean = false
+    ) {
+        invalidatePendingPrompt()
+        notificationManager(context)?.notify(
+            AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
+            AdbPairingNotificationFactory.buildBusyNotification(context, flowMode, allowDirectEnable)
+        )
     }
 
     fun dispatchInvalidPairingInput(
@@ -192,11 +286,22 @@ internal object AdbPairingOutcomeDispatcher {
         port: Int,
         ports: Pair<Int, Int>,
         flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
-        allowDirectEnable: Boolean = false
+        allowDirectEnable: Boolean = false,
+        attemptToken: String = ""
     ) {
         Timber.tag(TAG).w("ACTION_SUBMIT_PAIRING_CODE invalid code: len=$codeLength, portAvailable=${port > 0}")
         BlackBoxRecorder.recordPairing(context, "REMOTE_INPUT_EMPTY_OR_INVALID", isSuccess = false, details = "rawCodeNull=$rawCodeNull, portAvailable=${port > 0}")
-        notifyPairingPrompt(context, ports.first, ports.second, alertOnce = true, flowMode = flowMode, allowDirectEnable = allowDirectEnable)
+        // N10 (MINOR): When live pairing port is 0, never fall back to a stale Intent EXTRA_PAIRING_PORT.
+        val validPairingPort = ports.first.takeIf { it in 1..65535 } ?: 0
+        notifyPairingPrompt(
+            context,
+            validPairingPort,
+            ports.second,
+            alertOnce = true,
+            flowMode = flowMode,
+            allowDirectEnable = allowDirectEnable,
+            attemptToken = attemptToken
+        )
     }
 
     fun dispatchAckRequiredBlocked(context: Context, port: Int, ports: Pair<Int, Int>) {
@@ -210,6 +315,7 @@ internal object AdbPairingOutcomeDispatcher {
         invalidatePendingPrompt()
         when (result) {
             is PromotionResult.Success -> dispatchSuccess(dispatchCtx)
+            is PromotionResult.PartialSuccess -> dispatchPartialSuccess(dispatchCtx, result)
             is PromotionResult.SecondaryUsersBlocking -> dispatchSecondaryUsersBlocking(dispatchCtx, result.users)
             is PromotionResult.OemPermissionRequired -> dispatchOemPermissionRequired(dispatchCtx, result.oemType, result.message)
             is PromotionResult.AccountsBlocking -> dispatchAccountsBlocking(dispatchCtx, result)
@@ -217,10 +323,16 @@ internal object AdbPairingOutcomeDispatcher {
                 val alreadyInProgressMsg = dispatchCtx.context.getString(R.string.provisioning_error_already_in_progress)
                 if (DeviceOwnerPromoter.isPromotionActive && result.message == alreadyInProgressMsg) {
                     dispatchCtx.promptState.cancelPromotionWithoutStickyOutcome()
+                    dispatchBusy(dispatchCtx.context, dispatchCtx.flowMode, dispatchCtx.allowDirectEnable)
                     Timber.tag(TAG).i("Ignoring concurrent lock rejection because another promotion is active")
                     return
                 }
-                dispatchFailure(dispatchCtx, result.message, result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT)
+                dispatchFailure(
+                    dispatchCtx = dispatchCtx,
+                    message = result.message,
+                    connectRecovery = result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT,
+                    recoverableOnSamePort = result.reason == PromotionFailureReason.WRONG_PAIRING_CODE
+                )
             }
         }
     }
@@ -235,39 +347,114 @@ internal object AdbPairingOutcomeDispatcher {
     private suspend fun dispatchSuccess(dispatchCtx: OutcomeDispatchContext) {
         val context = dispatchCtx.context
         AdbPairingNotificationService.pendingStickyOutcome = null
-        dispatchCtx.promptState.markPromotionSuccess()
         val mainIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
 
         if (dispatchCtx.flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE) {
             Timber.tag(TAG).i("Silent permission upgrade succeeded via service submission")
-            withContext(Dispatchers.IO) {
+            val postResult = withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
                 SilentUpgradePostProcessor.applyPostUpgradeActions(context, dispatchCtx.allowDirectEnable)
             }
-            sendResultBroadcast(context, success = true, flowMode = dispatchCtx.flowMode)
+            recordCompletedSilentPostResult(postResult)
+            dispatchCtx.promptState.markPromotionSuccess()
+            sendResultBroadcast(
+                context = context,
+                success = true,
+                flowMode = dispatchCtx.flowMode,
+                allowDirectEnable = dispatchCtx.allowDirectEnable,
+                postUpgradeOutcome = postResult.activationOutcome.name,
+                freezeLedgerPending = postResult.freezeLedgerPending,
+                promptDisableDevOptions = postResult.shouldPromptDisableDevOptions
+            )
             notificationManager(context)?.notify(
                 AdbPairingNotificationService.SUCCESS_NOTIFICATION_ID,
                 AdbPairingNotificationFactory.buildSuccessNotification(context, mainIntent, dispatchCtx.flowMode)
             )
+            // W07: On background notification-reply path, alert user to review optional dev-options disable.
+            if (postResult.shouldPromptDisableDevOptions && !SilentActivationUpgradeActivity.isForegroundActive) {
+                val reviewIntent = SilentActivationUpgradeActivity.createDevOptionsReviewIntent(
+                    context = context,
+                    allowDirectEnable = dispatchCtx.allowDirectEnable,
+                    postUpgradeOutcome = postResult.activationOutcome.name
+                )
+                notificationManager(context)?.notify(
+                    NotificationRegistry.EVENT_DEV_OPTIONS_REVIEW_ID,
+                    AdbPairingNotificationFactory.buildDevOptionsReviewNotification(context, reviewIntent)
+                )
+            }
             dispatchCtx.onStopService()
             return
         }
 
+        dispatchCtx.promptState.markPromotionSuccess()
         Timber.tag(TAG).i("Promotion succeeded via service submission")
         ProvisioningAckStore.clearAck(context)
         AdbShellValidation.cancelFreezeRecoveryNotification(context)
 
-        try {
-            context.startActivity(mainIntent)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Direct launch of MainActivity failed")
+        // N12: Broadcast first; only launch MainActivity when the wizard is NOT foreground so the
+        // foreground wizard can run showPostProvisionDisableDevDialog() without MainActivity racing over it.
+        sendResultBroadcast(context, success = true, flowMode = dispatchCtx.flowMode)
+        if (!ProvisioningWizardActivity.isForegroundActive) {
+            try {
+                context.startActivity(mainIntent)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Direct launch of MainActivity failed")
+            }
         }
 
-        sendResultBroadcast(context, success = true, flowMode = dispatchCtx.flowMode)
         notificationManager(context)?.notify(
             AdbPairingNotificationService.SUCCESS_NOTIFICATION_ID,
             AdbPairingNotificationFactory.buildSuccessNotification(context, mainIntent, dispatchCtx.flowMode)
+        )
+        dispatchCtx.onStopService()
+    }
+
+    private fun dispatchPartialSuccess(
+        dispatchCtx: OutcomeDispatchContext,
+        result: PromotionResult.PartialSuccess
+    ) {
+        val context = dispatchCtx.context
+        AdbPairingNotificationService.pendingStickyOutcome = null
+        dispatchCtx.promptState.markPromotionSuccess()
+        ProvisioningAckStore.clearAck(context)
+        AdbShellValidation.cancelFreezeRecoveryNotification(context)
+
+        val targetIntent = if (result.missingWriteSecureSettings &&
+            android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+        ) {
+            Intent(context, SilentActivationUpgradeActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(EXTRA_PARTIAL_SUCCESS_MESSAGE, result.message)
+                putExtra(EXTRA_MISSING_WSS, true)
+            }
+        } else {
+            Intent(context, ProvisioningWizardActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_PARTIAL_SUCCESS_MESSAGE, result.message)
+                putExtra(EXTRA_MISSING_WSS, false)
+            }
+        }
+
+        context.sendBroadcast(Intent(PairingCodeReceiver.ACTION_PROVISIONING_RESULT).apply {
+            setPackage(context.packageName)
+            putExtra(PairingCodeReceiver.EXTRA_SUCCESS, true)
+            putExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE, dispatchCtx.flowMode.name)
+            putExtra(EXTRA_PARTIAL_SUCCESS_MESSAGE, result.message)
+            putExtra(EXTRA_MISSING_WSS, result.missingWriteSecureSettings)
+        })
+
+        if (!ProvisioningWizardActivity.isForegroundActive) {
+            try {
+                context.startActivity(targetIntent)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Direct launch after partial success failed")
+            }
+        }
+
+        notificationManager(context)?.notify(
+            AdbPairingNotificationService.SUCCESS_NOTIFICATION_ID,
+            AdbPairingNotificationFactory.buildPartialSuccessNotification(context, targetIntent, result.message)
         )
         dispatchCtx.onStopService()
     }
@@ -276,7 +463,7 @@ internal object AdbPairingOutcomeDispatcher {
         val context = dispatchCtx.context
         dispatchCtx.promptState.markStickyOutcome(dispatchCtx.pairingPort)
         val effectiveConnectPort = dispatchCtx.connectPort.takeIf { it > 0 } ?: dispatchCtx.promptState.capturedConnectPort
-        val usersJson = BlockingSecondaryUser.listToJson(users)
+        val usersJson = BlockingSecondaryUser.listToIpcSummaryJson(users)
         AdbPairingNotificationService.pendingStickyOutcome =
             AdbPairingNotificationService.StickyOutcomePayload.BlockingUsers(usersJson, effectiveConnectPort)
         Timber.tag(TAG).w("Promotion paused: ${users.size} blocking secondary user(s) detected")
@@ -320,7 +507,8 @@ internal object AdbPairingOutcomeDispatcher {
             AdbPairingNotificationService.StickyOutcomePayload.OemPermission(
                 oemTypeName = oemType.name,
                 connectPort = effectiveConnectPort,
-                flowMode = dispatchCtx.flowMode
+                flowMode = dispatchCtx.flowMode,
+                allowDirectEnable = dispatchCtx.allowDirectEnable
             )
         Timber.tag(TAG).w("Promotion paused: OEM permission toggle required (${oemType.name})")
 
@@ -429,27 +617,69 @@ internal object AdbPairingOutcomeDispatcher {
         }
     }
 
-    private suspend fun dispatchFailure(dispatchCtx: OutcomeDispatchContext, message: String, connectRecovery: Boolean = false) {
+    private suspend fun dispatchFailure(
+        dispatchCtx: OutcomeDispatchContext,
+        message: String,
+        connectRecovery: Boolean = false,
+        recoverableOnSamePort: Boolean = false
+    ) {
         val context = dispatchCtx.context
-        dispatchCtx.promptState.markStickyOutcome(dispatchCtx.pairingPort)
         val effectiveConnectPort = dispatchCtx.connectPort.takeIf { it > 0 } ?: dispatchCtx.promptState.capturedConnectPort
-        Timber.tag(TAG).e("Promotion failed (flowMode=${dispatchCtx.flowMode}): $message")
+        Timber.tag(TAG).e("Promotion failed (flowMode=${dispatchCtx.flowMode}, recoverable=$recoverableOnSamePort): $message")
+
+        // N10: Keep wrong-code / recoverable pairing failures retryable on the same live pairing port.
+        if (recoverableOnSamePort &&
+            dispatchCtx.pairingPort in 1..65535 &&
+            dispatchCtx.promptState.capturedPairingPort == dispatchCtx.pairingPort
+        ) {
+            dispatchCtx.promptState.markRecoverableFailure()
+            sendResultBroadcast(
+                context,
+                success = false,
+                errorMessage = message,
+                connectPort = effectiveConnectPort,
+                flowMode = dispatchCtx.flowMode
+            )
+            notifyPairingPrompt(
+                context = context,
+                pairingPort = dispatchCtx.pairingPort,
+                connectPort = effectiveConnectPort,
+                alertOnce = false,
+                flowMode = dispatchCtx.flowMode,
+                allowDirectEnable = dispatchCtx.allowDirectEnable,
+                errorHint = message,
+                attemptToken = dispatchCtx.attemptToken
+            )
+            return
+        }
+
+        dispatchCtx.promptState.markStickyOutcome(dispatchCtx.pairingPort)
         sendResultBroadcast(
             context,
             success = false,
             errorMessage = message,
             connectPort = if (connectRecovery) 0 else effectiveConnectPort,
             connectRecovery = connectRecovery,
-            flowMode = dispatchCtx.flowMode
+            flowMode = dispatchCtx.flowMode,
+            allowDirectEnable = dispatchCtx.allowDirectEnable
         )
 
         if (dispatchCtx.flowMode == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE) {
+            val retryIntent = Intent(context, SilentActivationUpgradeActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(WirelessAdbFlowMode.EXTRA_ALLOW_DIRECT_ENABLE, dispatchCtx.allowDirectEnable)
+                if (connectRecovery) {
+                    putExtra(PairingCodeReceiver.EXTRA_CONNECT_PORT_RECOVERY, true)
+                }
+            }
             notificationManager(context)?.notify(
                 AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
                 AdbPairingNotificationFactory.buildFailureNotification(
-                    context,
-                    if (connectRecovery) context.getString(R.string.provisioning_connect_recovery_notification) else message,
-                    flowMode = dispatchCtx.flowMode
+                    context = context,
+                    errorMessage = if (connectRecovery) context.getString(R.string.provisioning_connect_recovery_notification) else message,
+                    targetIntent = retryIntent,
+                    flowMode = dispatchCtx.flowMode,
+                    allowDirectEnable = dispatchCtx.allowDirectEnable
                 )
             )
             return
@@ -501,13 +731,21 @@ internal object AdbPairingOutcomeDispatcher {
         pairingPort: Int,
         connectPort: Int,
         unsubmittedCaptureCount: Int? = null,
-        connectServiceLost: Boolean = false
+        connectServiceLost: Boolean = false,
+        flowMode: WirelessAdbFlowMode? = null,
+        discoveryGeneration: Long? = null
     ) {
         context.sendBroadcast(Intent(AdbPairingNotificationService.ACTION_PORTS_DISCOVERED).apply {
             setPackage(context.packageName)
             putExtra(AdbPairingNotificationService.EXTRA_PAIRING_PORT, pairingPort)
             putExtra(AdbPairingNotificationService.EXTRA_CONNECT_PORT, connectPort)
             putExtra(AdbPairingNotificationService.EXTRA_CONNECT_SERVICE_LOST, connectServiceLost)
+            if (flowMode != null) {
+                putExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE, flowMode.name)
+            }
+            if (discoveryGeneration != null) {
+                putExtra(AdbPairingNotificationService.EXTRA_DISCOVERY_GENERATION, discoveryGeneration)
+            }
             if (unsubmittedCaptureCount != null) {
                 putExtra(AdbPairingNotificationService.EXTRA_UNSUBMITTED_CAPTURE_COUNT, unsubmittedCaptureCount)
             }
@@ -520,15 +758,23 @@ internal object AdbPairingOutcomeDispatcher {
         errorMessage: String? = null,
         connectPort: Int = 0,
         connectRecovery: Boolean = false,
-        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+        allowDirectEnable: Boolean = false,
+        postUpgradeOutcome: String? = null,
+        freezeLedgerPending: Boolean = false,
+        promptDisableDevOptions: Boolean = false
     ) {
         context.sendBroadcast(Intent(PairingCodeReceiver.ACTION_PROVISIONING_RESULT).apply {
             setPackage(context.packageName)
             putExtra(PairingCodeReceiver.EXTRA_SUCCESS, success)
             putExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE, flowMode.name)
+            putExtra(WirelessAdbFlowMode.EXTRA_ALLOW_DIRECT_ENABLE, allowDirectEnable)
             if (errorMessage != null) putExtra(PairingCodeReceiver.EXTRA_ERROR_MESSAGE, errorMessage)
             if (connectRecovery) putExtra(PairingCodeReceiver.EXTRA_CONNECT_PORT_RECOVERY, true)
             if (connectPort > 0) putExtra(AdbPairingNotificationService.EXTRA_CONNECT_PORT, connectPort)
+            if (postUpgradeOutcome != null) putExtra(EXTRA_POST_UPGRADE_OUTCOME, postUpgradeOutcome)
+            if (freezeLedgerPending) putExtra(EXTRA_FREEZE_LEDGER_PENDING, true)
+            if (promptDisableDevOptions) putExtra(EXTRA_PROMPT_DISABLE_DEV_OPTIONS, true)
         })
     }
 

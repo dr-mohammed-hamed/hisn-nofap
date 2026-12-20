@@ -151,7 +151,7 @@ internal object DeviceOwnerUnwindHelper {
     }
 
     /**
-     * Clears local approval requests and watcher state ONLY after Device/Profile Owner
+     * Clears local approval requests and watcher state ONLY after Device Owner
      * privileges have been verified as removed.
      */
     suspend fun clearPostOwnershipLocalData(appContext: Context) {

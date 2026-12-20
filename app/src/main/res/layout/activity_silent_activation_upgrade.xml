@@ -54,6 +54,19 @@
                 android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                 android:textColor="?attr/colorOnSurfaceVariant" />
 
+            <!-- W07 Upfront Disclosure -->
+            <TextView
+                android:id="@+id/tvDisclosure"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/bg_tip_callout"
+                android:lineSpacingExtra="2dp"
+                android:padding="12dp"
+                android:text="@string/silent_upgrade_disclosure_text"
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
             <!-- Error Banner Card -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardErrorBanner"
@@ -409,7 +422,7 @@
                         android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                         android:textColor="?attr/colorOnSurface" />
 
-                    <!-- Fast-Path Container (already paired + connect port ready) -->
+                    <!-- Fast-Path Container (saved key / connect recovery + connect port ready) -->
                     <LinearLayout
                         android:id="@+id/layoutFastPath"
                         android:layout_width="match_parent"
@@ -420,6 +433,7 @@
                         android:visibility="gone">
 
                         <TextView
+                            android:id="@+id/tvFastPathTitle"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:text="@string/silent_upgrade_fast_path_title"
@@ -427,6 +441,7 @@
                             android:textColor="?attr/colorPrimary" />
 
                         <TextView
+                            android:id="@+id/tvFastPathDesc"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="4dp"

@@ -17,7 +17,7 @@ import timber.log.Timber
  * and strict adherence to the project constitution's file size ceiling (< 500 lines).
  * 
  * Strict Guarantees:
- * 1. Pre-flight permission verification (`isAdminActive`, `isDeviceOwnerApp || isProfileOwnerApp`).
+ * 1. Pre-flight permission verification (`isAdminActive`, `isDeviceOwnerApp`).
  * 2. Mandatory background execution off the Main Thread (`Dispatchers.IO`).
  * 3. Accurate execution latency tracking in milliseconds.
  * 4. Surgical exception catching (SecurityException, IllegalArgumentException, IllegalStateException) preventing swallowed failures.
@@ -55,12 +55,12 @@ object SafeDpmGateway : SafeDpmPackageBridge, SafeDpmPolicyBridge, SafeDpmPrefer
     }
 
     /**
-     * Checks if the app is actively running as the device-wide Device Owner or Profile Owner.
+     * Checks if the app is actively running as the device-wide Device Owner.
      */
     fun isDeviceOwner(context: Context): Boolean {
         return try {
             val dpm = context.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager ?: return false
-            dpm.isDeviceOwnerApp(context.packageName) || dpm.isProfileOwnerApp(context.packageName)
+            dpm.isDeviceOwnerApp(context.packageName)
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Error checking isDeviceOwnerApp")
             false
@@ -240,7 +240,7 @@ object SafeDpmGateway : SafeDpmPackageBridge, SafeDpmPolicyBridge, SafeDpmPrefer
         // 3. Pre-Flight: Check Device Owner status if required
         if (requireDeviceOwner) {
             val isDeviceOwner = try {
-                dpm.isDeviceOwnerApp(appContext.packageName) || dpm.isProfileOwnerApp(appContext.packageName)
+                dpm.isDeviceOwnerApp(appContext.packageName)
             } catch (e: Exception) {
                 val msg = "Exception checking isDeviceOwnerApp: ${e.message}"
                 Log.e(TAG, "Pre-flight exception for [$actionName]: $msg", e)

@@ -27,19 +27,27 @@ class PairingCodeReceiver : BroadcastReceiver() {
             ?: intent.getStringExtra(EXTRA_PAIRING_CODE)
         val pairingCode = sanitizePairingCode(rawCode)
 
+        val flowMode = WirelessAdbFlowMode.fromIntentOrNull(intent)
+        if (flowMode == null) {
+            Timber.tag(TAG).w("PairingCodeReceiver rejected intent with missing or unknown flowMode")
+            return
+        }
+
         val pairingPort = intent.getIntExtra(EXTRA_PAIRING_PORT, 0).takeIf { it > 0 }
             ?: AdbPairingNotificationService.capturedPairingPort
         val connectPort = intent.getIntExtra(EXTRA_CONNECT_PORT, 0).takeIf { it > 0 }
             ?: AdbPairingNotificationService.capturedConnectPort
+        val attemptToken = intent.getStringExtra(WirelessAdbFlowMode.EXTRA_ATTEMPT_TOKEN)
 
-        Timber.tag(TAG).i("PairingCodeReceiver received payload: codeLength=${pairingCode.length}, pairingPortAvailable=${pairingPort > 0}")
+        Timber.tag(TAG).i("PairingCodeReceiver received payload: flowMode=%s, codeLength=%d, pairingPortAvailable=%b", flowMode.name, pairingCode.length, pairingPort > 0)
 
         val serviceIntent = Intent(context, AdbPairingNotificationService::class.java).apply {
-            action = AdbPairingNotificationService.ACTION_SUBMIT_PAIRING_CODE
+            action = AdbPairingNotificationService.submitActionForMode(flowMode)
             putExtra(AdbPairingNotificationService.EXTRA_PAIRING_PORT, pairingPort)
             putExtra(AdbPairingNotificationService.EXTRA_CONNECT_PORT, connectPort)
-            if (intent.hasExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE)) {
-                putExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE, WirelessAdbFlowMode.fromIntent(intent).name)
+            putExtra(WirelessAdbFlowMode.EXTRA_FLOW_MODE, flowMode.name)
+            if (!attemptToken.isNullOrBlank()) {
+                putExtra(WirelessAdbFlowMode.EXTRA_ATTEMPT_TOKEN, attemptToken)
             }
             if (intent.hasExtra(WirelessAdbFlowMode.EXTRA_ALLOW_DIRECT_ENABLE)) {
                 putExtra(

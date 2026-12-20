@@ -95,7 +95,9 @@ class AdbPostPromotionVerifierTest {
                 timeline += "apply_enforcement"
             },
             pollIntervalMs = 0L,
-            sdkInt = 34
+            sdkInt = 34,
+            postDisableCheckDelayMs = 0L,
+            localAdbWifiEnabledChecker = { false }
         )
 
         assertEquals(PromotionResult.Success, result)
@@ -146,9 +148,12 @@ class AdbPostPromotionVerifierTest {
                 true
             },
             privateDnsProvisioner = {},
+            postDoHardeningRunner = {},
             applyEnforcement = {},
             pollIntervalMs = 0L,
-            sdkInt = 34
+            sdkInt = 34,
+            postDisableCheckDelayMs = 0L,
+            localAdbWifiEnabledChecker = { false }
         )
 
         assertEquals(PromotionResult.Success, result)
@@ -187,9 +192,12 @@ class AdbPostPromotionVerifierTest {
                 usageStatsGranted
             },
             privateDnsProvisioner = {},
+            postDoHardeningRunner = {},
             applyEnforcement = {},
             pollIntervalMs = 0L,
-            sdkInt = 34
+            sdkInt = 34,
+            postDisableCheckDelayMs = 0L,
+            localAdbWifiEnabledChecker = { false }
         )
 
         assertEquals(PromotionResult.Success, result)
@@ -264,8 +272,9 @@ class AdbPostPromotionVerifierTest {
     }
 
     @Test
-    fun postPromotionVerifier_whenUsageStatsCannotBeGranted_keepsWirelessAdbOpenAndFails() = runBlocking {
+    fun postPromotionVerifier_whenMissingWssOrUsageStatsWithDoConfirmed_returnsPartialSuccessAndStillAppliesEnforcement() = runBlocking {
         val executedCommands = mutableListOf<String>()
+        var enforcementCalled = false
 
         val result = AdbPostPromotionVerifier.verifyAndFinalizeWithShell(
             context = context,
@@ -276,22 +285,103 @@ class AdbPostPromotionVerifierTest {
                 shellOk("")
             },
             isDeviceOwnerChecker = { true },
-            canWriteSecureSettingsChecker = { true },
+            canWriteSecureSettingsChecker = { false },
             hasUsageStatsChecker = { false },
             privateDnsProvisioner = {},
-            applyEnforcement = {},
+            postDoHardeningRunner = {},
+            applyEnforcement = { enforcementCalled = true },
             pollIntervalMs = 0L,
-            sdkInt = 34
+            sdkInt = 34,
+            postDisableCheckDelayMs = 0L,
+            localAdbWifiEnabledChecker = { true }
         )
 
-        assertTrue(result is PromotionResult.Failure)
+        assertTrue("D11: Must return PartialSuccess, not Failure", result is PromotionResult.PartialSuccess)
+        val partial = result as PromotionResult.PartialSuccess
+        assertTrue(partial.missingWriteSecureSettings)
+        assertTrue(partial.missingUsageStats)
+        assertTrue("D11: Must accurately reflect live adb_wifi_enabled state", partial.adbWifiStillEnabled)
+        assertTrue("D11: ProtectionEngine.applyAllSync must still run when WSS is missing", enforcementCalled)
         assertTrue(
             "GET_USAGE_STATS retry must have been attempted",
             executedCommands.any { it.contains("GET_USAGE_STATS") }
         )
         assertFalse(
-            "Wireless ADB must remain open when GET_USAGE_STATS is still missing",
+            "Wireless ADB must remain open when capabilities are missing",
             executedCommands.contains("settings put global adb_wifi_enabled 0")
         )
+    }
+
+    @Test
+    fun postPromotionVerifier_whenLocalAdbWifiStillEnabledAfterDisable_reportsPartialSuccessWithoutReadingShell() = runBlocking {
+        val executedCommands = mutableListOf<String>()
+        var localChecks = 0
+
+        val result = AdbPostPromotionVerifier.verifyAndFinalizeWithShell(
+            context = context,
+            userId = 0,
+            didSetupBypass = false,
+            shellExecutor = { cmd ->
+                executedCommands += cmd
+                if (cmd.contains("get global adb_wifi_enabled")) {
+                    error("D11: Must NEVER read adb_wifi_enabled over the dead ADB shell")
+                }
+                shellOk("")
+            },
+            isDeviceOwnerChecker = { true },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            privateDnsProvisioner = {},
+            postDoHardeningRunner = {},
+            applyEnforcement = {},
+            pollIntervalMs = 0L,
+            sdkInt = 34,
+            postDisableCheckDelayMs = 0L,
+            localAdbWifiEnabledChecker = {
+                localChecks++
+                true
+            }
+        )
+
+        assertEquals(1, localChecks)
+        assertTrue(result is PromotionResult.PartialSuccess)
+        assertTrue((result as PromotionResult.PartialSuccess).adbWifiStillEnabled)
+        assertEquals(listOf("settings put global adb_wifi_enabled 0"), executedCommands)
+    }
+
+    @Test
+    fun postPromotionVerifier_runsPostDoHardeningBeforeDisablingWirelessAdb() = runBlocking {
+        val timeline = mutableListOf<String>()
+        val result = AdbPostPromotionVerifier.verifyAndFinalizeWithShell(
+            context = context,
+            userId = 0,
+            didSetupBypass = false,
+            shellExecutor = { cmd ->
+                timeline += "shell:$cmd"
+                shellOk("")
+            },
+            isDeviceOwnerChecker = {
+                timeline += "do_confirmed"
+                true
+            },
+            canWriteSecureSettingsChecker = { true },
+            hasUsageStatsChecker = { true },
+            privateDnsProvisioner = { timeline += "private_dns" },
+            postDoHardeningRunner = { timeline += "post_do_hardening" },
+            applyEnforcement = { timeline += "apply_enforcement" },
+            pollIntervalMs = 0L,
+            sdkInt = 34,
+            postDisableCheckDelayMs = 0L,
+            localAdbWifiEnabledChecker = { false }
+        )
+
+        assertEquals(PromotionResult.Success, result)
+        val hardeningIdx = timeline.indexOf("post_do_hardening")
+        val dnsIdx = timeline.indexOf("private_dns")
+        val enforcementIdx = timeline.indexOf("apply_enforcement")
+        val disableWifiIdx = timeline.indexOf("shell:settings put global adb_wifi_enabled 0")
+        assertTrue(hardeningIdx > dnsIdx)
+        assertTrue(hardeningIdx < enforcementIdx)
+        assertTrue(enforcementIdx < disableWifiIdx)
     }
 }

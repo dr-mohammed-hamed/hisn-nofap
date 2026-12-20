@@ -4,7 +4,8 @@ internal data class PortPromptSnapshot(
     val pairingPort: Int,
     val connectPort: Int,
     val shouldPrompt: Boolean,
-    val unsubmittedPortCaptureCount: Int = 0
+    val unsubmittedPortCaptureCount: Int = 0,
+    val clearedStickyOutcome: Boolean = false
 )
 
 internal data class ServiceLostSnapshot(
@@ -79,11 +80,14 @@ internal class AdbPairingPromptState {
         capturedPairingPort = port
         // A different ephemeral pairing port means the user opened a fresh pairing dialog,
         // so an earlier failure/blocking-users sticky notice must no longer suppress prompts.
-        if (isShowingStickyOutcome && port != stickyOutcomePairingPort) {
+        val clearedSticky = if (isShowingStickyOutcome && port != stickyOutcomePairingPort) {
             isShowingStickyOutcome = false
             stickyOutcomePairingPort = null
+            true
+        } else {
+            false
         }
-        buildPortPromptSnapshotLocked(isExternalPromotionActive)
+        buildPortPromptSnapshotLocked(isExternalPromotionActive, clearedStickyOutcome = clearedSticky)
     }
 
     fun onConnectPortDiscovered(port: Int, isExternalPromotionActive: Boolean = false): PortPromptSnapshot = synchronized(lock) {
@@ -108,16 +112,18 @@ internal class AdbPairingPromptState {
     }
 
     fun onPairingServiceLost(isExternalPromotionActive: Boolean = false): ServiceLostSnapshot = synchronized(lock) {
-        if (isPromoting || isExternalPromotionActive) {
-            return@synchronized ServiceLostSnapshot(
-                pairingPort = capturedPairingPort,
-                connectPort = capturedConnectPort,
-                shouldCancelPrompt = false,
-                shouldBroadcast = false
-            )
-        }
+        // N05: Always clear the dead ephemeral pairing port even while a promotion is active
+        // so a failed pairing attempt can never leave a stale dead port behind.
         capturedPairingPort = 0
         lastPromptedPairingPort = 0
+        if (isPromoting || isExternalPromotionActive) {
+            return@synchronized ServiceLostSnapshot(
+                pairingPort = 0,
+                connectPort = capturedConnectPort,
+                shouldCancelPrompt = false,
+                shouldBroadcast = true
+            )
+        }
         ServiceLostSnapshot(
             pairingPort = 0,
             connectPort = capturedConnectPort,
@@ -160,6 +166,12 @@ internal class AdbPairingPromptState {
         stickyOutcomePairingPort = pairingPort?.takeIf { it > 0 } ?: capturedPairingPort.takeIf { it > 0 }
     }
 
+    fun markRecoverableFailure() = synchronized(lock) {
+        isPromoting = false
+        isShowingStickyOutcome = false
+        stickyOutcomePairingPort = null
+    }
+
     fun cancelPromotionWithoutStickyOutcome() = synchronized(lock) {
         isPromoting = false
     }
@@ -168,7 +180,12 @@ internal class AdbPairingPromptState {
         isExternalPromotionActive: Boolean = false,
         refreshPrompt: Boolean = true
     ): ClearStickySnapshot = synchronized(lock) {
+        // N20: Always clear sticky flags synchronously so a concurrent promotion lock acquisition
+        // cannot strand stale sticky state; only skip cancelling/re-prompting while active.
+        isShowingStickyOutcome = false
+        stickyOutcomePairingPort = null
         if (isPromoting || isExternalPromotionActive) {
+            lastPromptedPairingPort = 0
             return@synchronized ClearStickySnapshot(
                 cleared = false,
                 shouldRefreshPrompt = false,
@@ -176,8 +193,6 @@ internal class AdbPairingPromptState {
                 connectPort = capturedConnectPort
             )
         }
-        isShowingStickyOutcome = false
-        stickyOutcomePairingPort = null
         val shouldRefresh = refreshPrompt && capturedPairingPort > 0
         lastPromptedPairingPort = if (shouldRefresh) capturedPairingPort else 0
         ClearStickySnapshot(
@@ -202,7 +217,10 @@ internal class AdbPairingPromptState {
         unsubmittedPortCaptureCount = 0
     }
 
-    private fun buildPortPromptSnapshotLocked(isExternalPromotionActive: Boolean = false): PortPromptSnapshot {
+    private fun buildPortPromptSnapshotLocked(
+        isExternalPromotionActive: Boolean = false,
+        clearedStickyOutcome: Boolean = false
+    ): PortPromptSnapshot {
         val shouldPrompt = capturedPairingPort > 0 &&
             capturedPairingPort != lastPromptedPairingPort &&
             !isPromoting &&
@@ -216,7 +234,8 @@ internal class AdbPairingPromptState {
             pairingPort = capturedPairingPort,
             connectPort = capturedConnectPort,
             shouldPrompt = shouldPrompt,
-            unsubmittedPortCaptureCount = unsubmittedPortCaptureCount
+            unsubmittedPortCaptureCount = unsubmittedPortCaptureCount,
+            clearedStickyOutcome = clearedStickyOutcome
         )
     }
 }

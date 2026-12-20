@@ -3,10 +3,12 @@ package com.drmohammed.antiporn.provisioning.ui
 import android.content.Intent
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
+import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
 import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
+import com.drmohammed.antiporn.ui.common.hasActiveOrPendingDialog
 
 /**
  * Coordinates the mutually exclusive provisioning outcome dialogs that are not yet backed by
@@ -65,14 +67,14 @@ internal class ProvisioningOutcomeDialogCoordinator {
     fun consumeIntentExtras(
         targetIntent: Intent?,
         activity: AppCompatActivity,
-        dangerDialogHelper: ProvisioningDangerDialogHelper,
+        onRequireDangerAck: () -> Unit,
         onRetryAlreadyPaired: () -> Unit,
         onRecoveryRequested: () -> Unit
     ) {
         if (targetIntent == null) return
         if (targetIntent.getBooleanExtra(ProvisioningWizardActivity.EXTRA_REQUIRE_DANGER_ACK, false)) {
             targetIntent.removeExtra(ProvisioningWizardActivity.EXTRA_REQUIRE_DANGER_ACK)
-            dangerDialogHelper.ensureDangerAcknowledgedBeforeAction(activity) {}
+            onRequireDangerAck()
         }
         targetIntent.getStringExtra(ProvisioningWizardActivity.EXTRA_OEM_PERMISSION_TYPE)?.let { rawType ->
             targetIntent.removeExtra(ProvisioningWizardActivity.EXTRA_OEM_PERMISSION_TYPE)
@@ -95,9 +97,9 @@ internal class ProvisioningOutcomeDialogCoordinator {
     fun reconcilePendingStickyOutcome(
         activity: AppCompatActivity,
         isLocalPromoting: Boolean,
-        dangerDialogHelper: ProvisioningDangerDialogHelper,
         onConnectPortDiscovered: (Int) -> Unit,
-        onRetryAlreadyPaired: () -> Unit
+        onRetryAlreadyPaired: () -> Unit,
+        onBlockingUsers: (List<BlockingSecondaryUser>) -> Unit = {}
     ) {
         if (DeviceOwnerPromoter.isPromotionActive || isLocalPromoting || hasAnyPendingOutcome()) return
         when (val pending = AdbPairingNotificationService.pendingStickyOutcome ?: return) {
@@ -114,8 +116,20 @@ internal class ProvisioningOutcomeDialogCoordinator {
                     showAccountsBlocking(activity, it, onRetryAlreadyPaired)
                 }
             }
-            // BlockingUsers sticky outcomes are consumed by the Activity's DialogFragment path.
-            is AdbPairingNotificationService.StickyOutcomePayload.BlockingUsers -> Unit
+            // N11: Re-deliver blocking secondary users after BAL blocked a background startActivity,
+            // clearing the sticky payload once handed off so it is never shown twice.
+            is AdbPairingNotificationService.StickyOutcomePayload.BlockingUsers -> {
+                if (activity.supportFragmentManager.hasActiveOrPendingDialog(BlockingSecondaryUsersDialogFragment.TAG)) {
+                    AdbPairingNotificationService.pendingStickyOutcome = null
+                    return
+                }
+                if (pending.connectPort > 0) onConnectPortDiscovered(pending.connectPort)
+                val users = BlockingSecondaryUser.listFromJson(pending.usersJson)
+                AdbPairingNotificationService.pendingStickyOutcome = null
+                if (users.isNotEmpty()) {
+                    onBlockingUsers(users)
+                }
+            }
         }
     }
 

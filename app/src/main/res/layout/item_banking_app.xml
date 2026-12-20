@@ -44,7 +44,7 @@
                     android:maxLines="2"
                     android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                     android:textColor="?attr/colorOnSurface"
-                    tools:text="إنستاباي - InstaPay" />
+                    tools:text="تطبيق بنكي - Banking App" />
 
                 <TextView
                     android:id="@+id/tvZeroRatedBadge"

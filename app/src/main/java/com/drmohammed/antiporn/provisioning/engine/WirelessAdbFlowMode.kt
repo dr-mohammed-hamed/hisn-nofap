@@ -13,11 +13,19 @@ enum class WirelessAdbFlowMode {
     companion object {
         const val EXTRA_FLOW_MODE = "extra_wireless_adb_flow_mode"
         const val EXTRA_ALLOW_DIRECT_ENABLE = "extra_allow_direct_enable"
+        const val EXTRA_ATTEMPT_TOKEN = "extra_wireless_adb_attempt_token"
 
-        fun fromIntent(intent: Intent?): WirelessAdbFlowMode {
-            val raw = intent?.getStringExtra(EXTRA_FLOW_MODE) ?: return DEVICE_OWNER_PROVISIONING
-            return entries.firstOrNull { it.name == raw } ?: DEVICE_OWNER_PROVISIONING
+        /**
+         * Strictly parses [WirelessAdbFlowMode] from [intent], returning `null` for missing or
+         * unknown values so security-sensitive routing paths never fail open to Device Owner.
+         */
+        fun fromIntentOrNull(intent: Intent?): WirelessAdbFlowMode? {
+            val raw = intent?.getStringExtra(EXTRA_FLOW_MODE) ?: return null
+            return entries.firstOrNull { it.name == raw }
         }
+
+        fun fromIntent(intent: Intent?): WirelessAdbFlowMode =
+            fromIntentOrNull(intent) ?: DEVICE_OWNER_PROVISIONING
 
         fun allowDirectEnableFromIntent(intent: Intent?, defaultValue: Boolean = false): Boolean =
             intent?.getBooleanExtra(EXTRA_ALLOW_DIRECT_ENABLE, defaultValue) ?: defaultValue

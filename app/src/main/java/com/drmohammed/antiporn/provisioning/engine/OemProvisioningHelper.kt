@@ -84,8 +84,11 @@ object OemProvisioningHelper {
     fun hasHighRiskConflictingProfile(context: Context): Boolean =
         SecondaryProfileRiskClassifier.classify(context) is SecondaryProfileRiskResult.HighRisk
 
-    fun requiresPreActivationDangerAck(context: Context): Boolean =
-        isSamsung() || hasHighRiskConflictingProfile(context)
+    fun requiresPreActivationDangerAck(
+        context: Context,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): Boolean =
+        isSamsung() || isXiaomi() || sdkInt >= Build.VERSION_CODES.VANILLA_ICE_CREAM || hasHighRiskConflictingProfile(context)
 
     fun isDangerConditionStillPresent(context: Context): Boolean =
         if (isSamsung()) hasConflictingProfile(context) else hasHighRiskConflictingProfile(context)
@@ -115,66 +118,109 @@ object OemProvisioningHelper {
         val dangerDialogCopy: DangerDialogCopy
     )
 
-    suspend fun inspectPreActivationRisk(context: Context): PreActivationRiskSnapshot =
+    suspend fun inspectPreActivationRisk(
+        context: Context,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): PreActivationRiskSnapshot =
         withContext(Dispatchers.IO) {
             val appCtx = context.applicationContext ?: context
             val samsung = isSamsung()
             val xiaomi = isXiaomi()
             val riskResult = SecondaryProfileRiskClassifier.classify(appCtx)
             val isHighRisk = riskResult is SecondaryProfileRiskResult.HighRisk
-            val hasConflict = hasConflictingProfile(appCtx) || isHighRisk
+            val hasConflict = if (samsung) (hasConflictingProfile(appCtx) || isHighRisk) else isHighRisk
+            val requiresApi35PrivateSpaceAck = sdkInt >= Build.VERSION_CODES.VANILLA_ICE_CREAM
             PreActivationRiskSnapshot(
-                requiresDangerAck = samsung || isHighRisk,
+                requiresDangerAck = samsung || xiaomi || requiresApi35PrivateSpaceAck || isHighRisk,
                 hasConflictingProfile = hasConflict,
                 dangerDialogCopy = buildDangerDialogStrings(
                     isSamsung = samsung,
                     isXiaomi = xiaomi,
-                    hasConflict = hasConflict
+                    hasConflict = hasConflict,
+                    sdkInt = sdkInt
                 )
             )
         }
 
-    fun getDangerDialogStrings(context: Context): DangerDialogCopy {
+    fun getDangerDialogStrings(
+        context: Context,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): DangerDialogCopy {
+        val samsung = isSamsung()
         val riskResult = SecondaryProfileRiskClassifier.classify(context)
-        val hasConflict = hasConflictingProfile(context) || riskResult is SecondaryProfileRiskResult.HighRisk
+        val isHighRisk = riskResult is SecondaryProfileRiskResult.HighRisk
+        val hasConflict = if (samsung) (hasConflictingProfile(context) || isHighRisk) else isHighRisk
         return buildDangerDialogStrings(
-            isSamsung = isSamsung(),
+            isSamsung = samsung,
             isXiaomi = isXiaomi(),
-            hasConflict = hasConflict
+            hasConflict = hasConflict,
+            sdkInt = sdkInt
         )
     }
+
+    @VisibleForTesting
+    internal fun shouldTreatAsDangerConflict(
+        isSamsung: Boolean,
+        hasAnyConflictingProfile: Boolean,
+        isHighRisk: Boolean
+    ): Boolean = if (isSamsung) (hasAnyConflictingProfile || isHighRisk) else isHighRisk
 
     @VisibleForTesting
     internal fun buildDangerDialogStrings(
         isSamsung: Boolean,
         isXiaomi: Boolean,
-        hasConflict: Boolean
-    ): DangerDialogCopy = when {
-        isSamsung && hasConflict -> DangerDialogCopy(
-            R.string.oem_samsung_multiuser_title,
-            R.string.oem_samsung_multiuser_desc,
-            showRecheckButton = true
-        )
-        isXiaomi && hasConflict -> DangerDialogCopy(
-            R.string.oem_xiaomi_multiuser_title,
-            R.string.oem_xiaomi_multiuser_desc,
-            showRecheckButton = true
-        )
-        hasConflict -> DangerDialogCopy(
-            R.string.dialog_danger_private_space_title,
-            R.string.dialog_danger_private_space_desc,
-            showRecheckButton = true
-        )
-        isSamsung -> DangerDialogCopy(
-            R.string.dialog_danger_private_space_title,
-            R.string.dialog_danger_samsung_preventive_desc,
-            showRecheckButton = false
-        )
-        else -> DangerDialogCopy(
-            R.string.dialog_danger_private_space_title,
-            R.string.dialog_danger_private_space_desc,
-            showRecheckButton = false
-        )
+        hasConflict: Boolean,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): DangerDialogCopy {
+        val isApi35Plus = sdkInt >= Build.VERSION_CODES.VANILLA_ICE_CREAM
+        return when {
+            isSamsung && hasConflict -> DangerDialogCopy(
+                R.string.oem_samsung_multiuser_title,
+                R.string.oem_samsung_multiuser_desc,
+                showRecheckButton = true
+            )
+            isXiaomi && hasConflict -> DangerDialogCopy(
+                R.string.oem_xiaomi_multiuser_title,
+                R.string.oem_xiaomi_multiuser_desc,
+                showRecheckButton = true
+            )
+            hasConflict -> DangerDialogCopy(
+                R.string.dialog_danger_private_space_title,
+                if (isApi35Plus) R.string.dialog_danger_private_space_desc
+                else R.string.dialog_danger_secondary_space_legacy_desc,
+                showRecheckButton = true
+            )
+            isSamsung && isApi35Plus -> DangerDialogCopy(
+                R.string.dialog_danger_private_space_title,
+                R.string.dialog_danger_samsung_and_private_space_preventive_desc,
+                showRecheckButton = false
+            )
+            isSamsung -> DangerDialogCopy(
+                R.string.dialog_danger_private_space_title,
+                R.string.dialog_danger_samsung_preventive_desc,
+                showRecheckButton = false
+            )
+            isXiaomi && isApi35Plus -> DangerDialogCopy(
+                R.string.dialog_danger_xiaomi_second_space_preventive_title,
+                R.string.dialog_danger_xiaomi_and_private_space_preventive_desc,
+                showRecheckButton = false
+            )
+            isXiaomi -> DangerDialogCopy(
+                R.string.dialog_danger_xiaomi_second_space_preventive_title,
+                R.string.dialog_danger_xiaomi_second_space_preventive_desc,
+                showRecheckButton = false
+            )
+            isApi35Plus -> DangerDialogCopy(
+                R.string.dialog_danger_private_space_title,
+                R.string.dialog_danger_private_space_preventive_desc,
+                showRecheckButton = false
+            )
+            else -> DangerDialogCopy(
+                R.string.dialog_danger_private_space_title,
+                R.string.dialog_danger_secondary_space_legacy_desc,
+                showRecheckButton = false
+            )
+        }
     }
 
     suspend fun getAllOemWarningsAsync(context: Context): List<OemWarning> =
@@ -221,7 +267,8 @@ object OemProvisioningHelper {
         isXiaomi: Boolean,
         isRealmeOrOppo: Boolean,
         isOnlyCloneProfile: Boolean = false,
-        isBenignCloneOnly: Boolean = false
+        isBenignCloneOnly: Boolean = false,
+        sdkInt: Int = Build.VERSION.SDK_INT
     ): List<OemWarning> {
         val warnings = mutableListOf<OemWarning>()
         if (hasConflictingProfile) {
@@ -249,7 +296,8 @@ object OemProvisioningHelper {
                     )
                     else -> OemWarning(
                         R.string.dialog_danger_private_space_title,
-                        R.string.dialog_danger_private_space_desc,
+                        if (sdkInt >= Build.VERSION_CODES.VANILLA_ICE_CREAM) R.string.dialog_danger_private_space_desc
+                        else R.string.dialog_danger_secondary_space_legacy_desc,
                         isCritical = true
                     )
                 }
@@ -258,7 +306,8 @@ object OemProvisioningHelper {
             warnings.add(
                 OemWarning(
                     R.string.oem_samsung_preventive_title,
-                    R.string.oem_samsung_preventive_desc,
+                    if (sdkInt >= Build.VERSION_CODES.VANILLA_ICE_CREAM) R.string.dialog_danger_samsung_and_private_space_preventive_desc
+                    else R.string.oem_samsung_preventive_desc,
                     isCritical = true
                 )
             )

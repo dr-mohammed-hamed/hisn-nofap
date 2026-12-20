@@ -10,6 +10,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.telemetry.DpmErrorType
 import com.drmohammed.antiporn.telemetry.DpmExecutionResult
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import kotlinx.coroutines.CancellationException
@@ -281,7 +282,7 @@ class SystemAppsManagerViewModel(
                     _events.send(
                         SystemAppsManagerEvent.FreezeFailed(
                             packageName = item.packageName,
-                            errorResId = R.string.toast_freeze_protected_error
+                            errorResId = resolveOperationErrorResId(targetHidden, setResult, verification)
                         )
                     )
                 }
@@ -291,12 +292,58 @@ class SystemAppsManagerViewModel(
                 _events.send(
                     SystemAppsManagerEvent.FreezeFailed(
                         packageName = item.packageName,
-                        errorResId = R.string.toast_freeze_protected_error
+                        errorResId = if (targetHidden) R.string.toast_freeze_failed_error
+                        else R.string.toast_unfreeze_failed_error
                     )
                 )
             } finally {
                 _uiState.update { it.copy(inFlightPackages = it.inFlightPackages - item.packageName) }
             }
+        }
+    }
+
+    @VisibleForTesting
+    internal fun resolveOperationErrorResId(
+        targetHidden: Boolean,
+        setResult: DpmExecutionResult<Boolean>,
+        verification: DpmExecutionResult<Boolean>
+    ): Int {
+        if (setResult is DpmExecutionResult.Failure) {
+            return mapDpmFailureToErrorRes(targetHidden, setResult, isVerificationRead = false)
+        }
+        if (verification is DpmExecutionResult.Failure) {
+            return mapDpmFailureToErrorRes(targetHidden, verification, isVerificationRead = true)
+        }
+        return if (targetHidden) R.string.toast_freeze_protected_error
+        else R.string.toast_unfreeze_failed_error
+    }
+
+    private fun mapDpmFailureToErrorRes(
+        targetHidden: Boolean,
+        failure: DpmExecutionResult.Failure,
+        isVerificationRead: Boolean
+    ): Int {
+        val msg = failure.message
+        if (failure.errorType == DpmErrorType.NOT_DEVICE_OWNER) {
+            return R.string.toast_app_op_not_device_owner
+        }
+        if (msg.contains("NameNotFoundException", ignoreCase = true) ||
+            msg.contains("not found", ignoreCase = true) ||
+            msg.contains("Unknown package", ignoreCase = true)
+        ) {
+            return R.string.toast_app_op_package_not_found
+        }
+        if (isVerificationRead) {
+            return R.string.toast_app_op_verify_read_error
+        }
+        return when (failure.errorType) {
+            DpmErrorType.SECURITY_EXCEPTION,
+            DpmErrorType.INVALID_ARGUMENT ->
+                if (targetHidden) R.string.toast_freeze_protected_error
+                else R.string.toast_unfreeze_failed_error
+            else ->
+                if (targetHidden) R.string.toast_freeze_failed_error
+                else R.string.toast_unfreeze_failed_error
         }
     }
 

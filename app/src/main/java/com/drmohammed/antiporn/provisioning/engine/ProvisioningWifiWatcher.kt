@@ -25,17 +25,24 @@ class ProvisioningWifiWatcher(
         appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    @Volatile
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val localNetworksLock = Any()
+    private val localNetworks = mutableSetOf<Network>()
 
     /**
-     * Synchronously checks if the device is currently connected to Wi-Fi or local network.
+     * Synchronously checks if the device is currently connected to Wi-Fi or local network,
+     * including Wi-Fi without external internet or behind a VPN.
      */
     fun isWifiConnectedAndValidated(): Boolean {
+        synchronized(localNetworksLock) {
+            if (localNetworks.isNotEmpty()) return true
+        }
         val cm = connectivityManager ?: return false
         val activeNetwork = cm.activeNetwork ?: return false
         val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return false
         return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
     }
 
     /**
@@ -57,21 +64,47 @@ class ProvisioningWifiWatcher(
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
 
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                mainHandler.post { onWifiStateChanged(true) }
+                if (networkCallback !== this) return
+                val hasLocal = synchronized(localNetworksLock) {
+                    if (networkCallback !== this) return
+                    localNetworks.add(network)
+                    localNetworks.isNotEmpty()
+                }
+                mainHandler.post {
+                    if (networkCallback === this) onWifiStateChanged(hasLocal)
+                }
             }
 
             override fun onLost(network: Network) {
-                mainHandler.post { onWifiStateChanged(isWifiConnectedAndValidated()) }
+                if (networkCallback !== this) return
+                val hasLocal = synchronized(localNetworksLock) {
+                    if (networkCallback !== this) return
+                    localNetworks.remove(network)
+                    localNetworks.isNotEmpty()
+                }
+                mainHandler.post {
+                    if (networkCallback === this) onWifiStateChanged(hasLocal || isWifiConnectedAndValidated())
+                }
             }
 
             override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
-                val isValid = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                        networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-                mainHandler.post { onWifiStateChanged(isValid) }
+                if (networkCallback !== this) return
+                val matchesTransport = networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                val hasLocal = synchronized(localNetworksLock) {
+                    if (networkCallback !== this) return
+                    if (matchesTransport) localNetworks.add(network) else localNetworks.remove(network)
+                    localNetworks.isNotEmpty()
+                }
+                mainHandler.post {
+                    if (networkCallback === this) onWifiStateChanged(hasLocal)
+                }
             }
         }
 
@@ -88,15 +121,19 @@ class ProvisioningWifiWatcher(
      * Unregisters the callback to prevent leaks.
      */
     fun stopWatching() {
-        mainHandler.removeCallbacksAndMessages(null)
-        networkCallback?.let {
+        val activeCallback = networkCallback
+        networkCallback = null
+        activeCallback?.let {
             try {
                 connectivityManager?.unregisterNetworkCallback(it)
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Failed unregistering network callback")
             }
-            networkCallback = null
         }
+        synchronized(localNetworksLock) {
+            localNetworks.clear()
+        }
+        mainHandler.removeCallbacksAndMessages(null)
     }
 
     companion object {

@@ -212,19 +212,29 @@ class ProvisioningFlowUnitTest {
         AdbMdnsDiscovery.lastDiscoveredPairingHost = "192.168.1.50"
         AdbMdnsDiscovery.lastDiscoveredConnectHost = "192.168.1.60"
         AdbMdnsDiscovery.lastDiscoveredHost = "192.168.1.60"
+        val localProvider = { setOf("192.168.1.50", "192.168.1.60") }
         try {
             assertEquals(
                 listOf("127.0.0.1", "192.168.1.50", "192.168.1.60"),
-                DeviceOwnerPromoter.pairingCandidateHosts()
+                DeviceOwnerPromoter.pairingCandidateHosts(localAddressesProvider = localProvider)
             )
             assertEquals(
                 listOf("127.0.0.1", "192.168.1.60"),
-                DeviceOwnerPromoter.connectCandidateHosts()
+                DeviceOwnerPromoter.connectCandidateHosts(localAddressesProvider = localProvider)
+            )
+            // Remote non-local IP must be filtered out
+            assertEquals(
+                listOf("127.0.0.1"),
+                DeviceOwnerPromoter.pairingCandidateHosts(
+                    pairingHost = "10.99.99.99",
+                    legacyHost = "evil.example.com",
+                    localAddressesProvider = localProvider
+                )
             )
 
             // Transport ConnectException falls back to pairing host and succeeds
             val triedTransport = mutableListOf<String>()
-            DeviceOwnerPromoter.pairWithHostFallback(37111, "123456") { host, _, _ ->
+            DeviceOwnerPromoter.pairWithHostFallback(37111, "123456", localAddressesProvider = localProvider) { host, _, _ ->
                 triedTransport.add(host)
                 if (host == "127.0.0.1") throw ConnectException("Connection refused")
             }
@@ -234,7 +244,7 @@ class ProvisioningFlowUnitTest {
             val triedAuthFail = mutableListOf<String>()
             var threwAuth = false
             try {
-                DeviceOwnerPromoter.pairWithHostFallback(37111, "000000") { host, _, _ ->
+                DeviceOwnerPromoter.pairWithHostFallback(37111, "000000", localAddressesProvider = localProvider) { host, _, _ ->
                     triedAuthFail.add(host)
                     throw IllegalStateException("SPAKE2 authentication failed")
                 }

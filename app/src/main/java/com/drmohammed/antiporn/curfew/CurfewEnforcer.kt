@@ -385,7 +385,7 @@ object CurfewEnforcer {
             return false
         }
         if (!SafeDpmGateway.isDeviceOwner(context)) {
-            Timber.tag(TAG).w("Cannot enforce curfew: Not Device/Profile Owner")
+            Timber.tag(TAG).w("Cannot enforce curfew: Not Device Owner")
             return false
         }
 

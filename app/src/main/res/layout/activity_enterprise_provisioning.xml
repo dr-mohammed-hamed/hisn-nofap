@@ -53,6 +53,41 @@
             android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
             android:textColor="?attr/colorOutline" />
 
+        <TextView
+            android:id="@+id/tvProvisioningShieldStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:textAppearance="@style/TextAppearance.Hisn.Caption"
+            android:textColor="@color/status_orange"
+            android:visibility="gone"
+            tools:visibility="visible" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnRetryProvisioning"
+            style="@style/Widget.Hisn.Button.Primary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:minHeight="56dp"
+            android:text="@string/provisioning_setup_retry"
+            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+            android:visibility="gone"
+            app:cornerRadius="16dp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCancelProvisioning"
+            style="@style/Widget.Hisn.Button.Text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="@string/provisioning_setup_cancel"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+            android:visibility="gone"
+            app:cornerRadius="12dp" />
+
         <com.google.android.material.progressindicator.CircularProgressIndicator
             android:id="@+id/progressProvisioning"
             android:layout_width="wrap_content"

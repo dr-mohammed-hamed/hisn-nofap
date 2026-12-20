@@ -182,6 +182,9 @@ internal object AdbPromotionExecutor {
             lower.contains("user 95") ||
             lower.contains("user 999")
 
+    private fun isProfileOwnerConflictOutput(lower: String): Boolean =
+        lower.contains("profile owner") || lower.contains("already has a profile owner")
+
     internal fun classifySetupBypassOutput(context: Context?, output: String, isXiaomi: Boolean, isRealmeOrOppo: Boolean): SetupBypassOutcome {
         if (isDpmOwnerSetSuccess(output)) return SetupBypassOutcome.Success
         val lower = output.lowercase(Locale.ROOT)
@@ -190,6 +193,10 @@ internal object AdbPromotionExecutor {
                 SetupBypassOutcome.SecondaryUsersError(output)
             isPermissionDenialOutput(lower) -> buildOemOrHardStop(context, output, isXiaomi, isRealmeOrOppo)
             isAccountsBlockedOutput(lower) -> SetupBypassOutcome.AccountsBlockedFailure(output)
+            isProfileOwnerConflictOutput(lower) ->
+                SetupBypassOutcome.HardStopFailure(
+                    context.safeGetString(R.string.provisioning_error_profile_owner_conflict) ?: sanitizeUserFacingError(output)
+                )
             !lower.contains("already provisioned") && lower.contains("already") && lower.contains("owner") ->
                 SetupBypassOutcome.HardStopFailure(context.safeGetString(R.string.provisioning_error_already_device_owner) ?: sanitizeUserFacingError(output))
             lower.contains("precondition 99") ->
@@ -248,6 +255,10 @@ internal object AdbPromotionExecutor {
         },
         setupBypassRunner: suspend (Context, suspend (String) -> ShellResult, String, Int, Boolean, Boolean, (Context) -> Boolean) -> SetupBypassOutcome = { ctx, exec, comp, uid, xiaomi, realmeOppo, canWrite ->
             AtomicSetupBypassRunner.execute(ctx, exec, comp, uid, xiaomi, realmeOppo, canWrite)
+        },
+        targetUserGuard: suspend (Context, suspend (String) -> ShellResult) -> String? = { ctx, exec ->
+            ProvisioningTargetGuard.checkLocalTargetUser(ctx)
+                ?: ProvisioningTargetGuard.checkShellCurrentUserIsZero(ctx, exec)
         }
     ): PromotionResult {
         require(userId >= 0) { "Invalid userId: $userId" }
@@ -255,17 +266,23 @@ internal object AdbPromotionExecutor {
 
         val appContext = context.applicationContext ?: context
         suspend fun finalizeIfSuccess(result: PromotionResult): PromotionResult {
-            if (result is PromotionResult.Success) {
+            if (result is PromotionResult.Success || result is PromotionResult.PartialSuccess) {
                 verifyLiveAppConnectivity(appContext, liveConnectivityProbe)
             }
             return result
         }
 
-        AdbPackageFreezeManager.healStrandedPackagesWithShell(appContext, shellExecutor)
-        if (ProvisioningFreezeRecoveryStore.getPendingLedger(appContext) != null) {
+        if (ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext) is LedgerReadResult.Loaded) {
+            AdbPackageFreezeManager.healStrandedPackagesWithShell(appContext, shellExecutor)
+        }
+        if (ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext) !is LedgerReadResult.Empty) {
             return PromotionResult.Failure(appContext.safeGetString(R.string.provisioning_error_heal_failed) ?: "Could not re-enable stranded apps via Wireless ADB.")
         }
         if (isDeviceOwnerChecker(appContext)) return finalizeIfSuccess(postPromotionVerifier(appContext, userId, true))
+
+        targetUserGuard(appContext, shellExecutor)?.let { err ->
+            return PromotionResult.Failure(err)
+        }
 
         val sdkVersion = sdkVersionProvider()
         when (val existingOwner = existingOwnerInspector(appContext, sdkVersion, shellExecutor)) {
@@ -284,9 +301,10 @@ internal object AdbPromotionExecutor {
             is ExistingOwnerCheckResult.None -> Unit
         }
         grantPrivilegedAppOpsAndPermissions(
-            appContext, shellExecutor, canWriteSecureSettingsChecker, hasUsageStatsChecker, isXiaomi, isRealmeOrOppo, sdkVersion
+            appContext, shellExecutor, canWriteSecureSettingsChecker, hasUsageStatsChecker, isXiaomi, isRealmeOrOppo
         )?.let { return it }
-        provisionPrivateDnsViaAdbWithShell(appContext, shellExecutor)
+        // Non-essential system mutations (Private DNS, deviceidle, netpolicy, RUN_ANY_IN_BACKGROUND,
+        // Xiaomi 10020/10021) are deferred to AdbPostPromotionVerifier AFTER Device Owner is confirmed.
         val fastPath = tryFastPathZeroAccountPromotion(
             appContext, shellExecutor, adminComponent, userId, sdkVersion, isXiaomi, isRealmeOrOppo, isSamsung,
             blockingUsersInspector, postPromotionVerifier, localMultiAuthenticatorProvider
@@ -543,8 +561,7 @@ internal object AdbPromotionExecutor {
         canWriteSecureSettingsChecker: (Context) -> Boolean,
         hasUsageStatsChecker: (Context) -> Boolean,
         isXiaomi: Boolean,
-        isRealmeOrOppo: Boolean,
-        sdkVersion: Int
+        isRealmeOrOppo: Boolean
     ): PromotionResult? {
         if (isXiaomi) {
             runShellStep("Read Xiaomi persist.security.adbinput") {
@@ -598,6 +615,20 @@ internal object AdbPromotionExecutor {
             )
         }
         BlackBoxRecorder.recordPairing(appContext, "ADB_GET_USAGE_STATS_GRANT", isSuccess = true)
+        return null
+    }
+
+    /**
+     * Applies non-essential system-wide battery, background, and OEM AppOps hardening
+     * strictly AFTER Device Owner promotion is confirmed and BEFORE Wireless ADB is disabled.
+     * Ensures failed DO attempts never leave modified deviceidle/netpolicy/background/OEM state.
+     */
+    internal suspend fun applyPostDoSystemHardeningWithShell(
+        appContext: Context,
+        shellExecutor: suspend (String) -> ShellResult,
+        isXiaomi: Boolean = OemProvisioningHelper.isXiaomi(),
+        sdkVersion: Int = Build.VERSION.SDK_INT
+    ) {
         runShellStep("Whitelist package in deviceidle and verify") {
             val addRes = shellExecutor("dumpsys deviceidle whitelist +${appContext.packageName}")
             val listRes = shellExecutor("dumpsys deviceidle whitelist")
@@ -670,7 +701,6 @@ internal object AdbPromotionExecutor {
                 }
             }
         }
-        return null
     }
 
     private suspend inline fun runShellStep(label: String, action: () -> Unit) {
@@ -755,13 +785,18 @@ internal object AdbPromotionExecutor {
         val lower = output.lowercase(Locale.ROOT)
         return when {
             isSecondaryUsersErrorText(lower) ->
-                context.safeGetString(R.string.provisioning_error_samsung_secure_folder) ?: sanitized
+                context.safeGetString(
+                    if (OemProvisioningHelper.isSamsung()) R.string.provisioning_error_samsung_secure_folder
+                    else R.string.provisioning_error_secondary_users_generic
+                ) ?: sanitized
             lower.contains("precondition 99") ->
                 context.safeGetString(R.string.provisioning_error_realme_precondition) ?: sanitized
             isAccountsBlockedOutput(lower) ->
                 context.safeGetString(R.string.provisioning_error_accounts_blocked_generic) ?: "Active accounts on the device are preventing Device Owner activation."
             AdbShellValidation.isAdminBeingRemovedOutput(output) ->
                 context.safeGetString(R.string.provisioning_error_admin_removing) ?: "System is finishing a previous reset. Please retry in a few seconds."
+            isProfileOwnerConflictOutput(lower) ->
+                context.safeGetString(R.string.provisioning_error_profile_owner_conflict) ?: sanitized
             !lower.contains("already provisioned") && lower.contains("already") && lower.contains("owner") ->
                 context.safeGetString(R.string.provisioning_error_already_device_owner) ?: sanitized
             isPermissionDenialOutput(lower) -> when {

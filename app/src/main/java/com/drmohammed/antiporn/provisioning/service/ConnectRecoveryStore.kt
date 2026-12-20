@@ -1,32 +1,82 @@
 package com.drmohammed.antiporn.provisioning.service
 
 import android.content.Context
+import android.os.SystemClock
+import android.provider.Settings
 import android.util.AtomicFile
+import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import java.io.File
 
-/** Stores only the pending stage and its expiry, outside Android backup. */
+/**
+ * Stores the pending stage, monotonic expiry (`elapsedRealtime`), boot count, and [WirelessAdbFlowMode]
+ * outside Android backup. Legacy 2- and 3-field untyped entries are cleanly expired on read.
+ */
 object ConnectRecoveryStore {
-    private const val VALIDITY_MS = 15 * 60 * 1000L
+    internal const val VALIDITY_MS = 15 * 60 * 1000L
     private const val FILE_NAME = "connect_recovery_state"
     private val lock = Any()
+
+    @VisibleForTesting
+    internal var nowMsProvider: (() -> Long)? = null
+
+    @VisibleForTesting
+    internal var bootCountProvider: ((Context) -> Int)? = null
+
+    @VisibleForTesting
+    internal var rawReadOverride: ((File) -> String?)? = null
+
+    @VisibleForTesting
+    internal var rawWriteOverride: ((File, String) -> Unit)? = null
+
+    @VisibleForTesting
+    internal var rawDeleteOverride: ((File) -> Unit)? = null
+
     enum class Stage { FIRST_PENDING, SECOND_PENDING, MANUAL_REQUIRED }
 
-    fun markAttempt(context: Context, attempt: Int) {
-        require(attempt in 1..2)
-        save(context, if (attempt == 1) Stage.FIRST_PENDING else Stage.SECOND_PENDING)
+    internal data class RecoveryEntry(
+        val stage: Stage,
+        val expiryElapsedMs: Long,
+        val bootCount: Int?,
+        val flowMode: WirelessAdbFlowMode?
+    )
+
+    private fun currentElapsedMs(): Long = nowMsProvider?.invoke() ?: SystemClock.elapsedRealtime()
+
+    private fun currentBootCount(context: Context): Int {
+        val appContext = context.applicationContext ?: context
+        bootCountProvider?.let { return it(appContext) }
+        return runCatching {
+            Settings.Global.getInt(appContext.contentResolver, Settings.Global.BOOT_COUNT, -1)
+        }.getOrDefault(-1)
     }
 
-    fun markManualRequired(context: Context) = save(context, Stage.MANUAL_REQUIRED)
+    fun markAttempt(context: Context, attempt: Int, flowMode: WirelessAdbFlowMode) {
+        require(attempt in 1..2)
+        save(context, if (attempt == 1) Stage.FIRST_PENDING else Stage.SECOND_PENDING, flowMode)
+    }
 
-    private fun save(context: Context, stage: Stage) = synchronized(lock) {
-        val file = AtomicFile(File(context.noBackupFilesDir, FILE_NAME))
-        val now = System.currentTimeMillis()
-        val expiry = readEntry(file)?.second?.takeIf { it > now && it <= now + VALIDITY_MS }
-            ?: (now + VALIDITY_MS)
+    fun markManualRequired(context: Context, flowMode: WirelessAdbFlowMode) =
+        save(context, Stage.MANUAL_REQUIRED, flowMode)
+
+    private fun save(context: Context, stage: Stage, flowMode: WirelessAdbFlowMode) = synchronized(lock) {
+        val rawFile = File(context.noBackupFilesDir, FILE_NAME)
+        val file = AtomicFile(rawFile)
+        val now = currentElapsedMs()
+        val bootCount = currentBootCount(context)
+        val existing = readEntry(rawFile, file)
+        val expiry = existing?.takeIf {
+            it.flowMode == flowMode && isEntryValid(it, now, bootCount)
+        }?.expiryElapsedMs ?: (now + VALIDITY_MS)
+        val payload = "${stage.name}|$expiry|$bootCount|${flowMode.name}"
+        rawWriteOverride?.let { writer ->
+            writer(rawFile, payload)
+            return@synchronized
+        }
         var stream: java.io.FileOutputStream? = null
         try {
             stream = file.startWrite()
-            stream.write("${stage.name}|$expiry".toByteArray(Charsets.UTF_8))
+            stream.write(payload.toByteArray(Charsets.UTF_8))
             file.finishWrite(stream)
         } catch (e: Exception) {
             stream?.let { file.failWrite(it) }
@@ -34,37 +84,94 @@ object ConnectRecoveryStore {
         }
     }
 
-    fun isManualRequired(context: Context): Boolean = readStage(context) == Stage.MANUAL_REQUIRED
+    fun isManualRequired(context: Context, flowMode: WirelessAdbFlowMode): Boolean =
+        readStage(context, flowMode) == Stage.MANUAL_REQUIRED
 
-    fun readStage(context: Context): Stage? = synchronized(lock) {
-        val file = AtomicFile(File(context.noBackupFilesDir, FILE_NAME))
-        val entry = readEntry(file) ?: return@synchronized null
-        val now = System.currentTimeMillis()
-        if (entry.second <= now || entry.second > now + VALIDITY_MS) {
-            file.delete()
+    fun readStage(context: Context, flowMode: WirelessAdbFlowMode): Stage? = synchronized(lock) {
+        val rawFile = File(context.noBackupFilesDir, FILE_NAME)
+        val file = AtomicFile(rawFile)
+        val entry = readEntry(rawFile, file) ?: return@synchronized null
+        val now = currentElapsedMs()
+        val bootCount = currentBootCount(context)
+        if (!isEntryValid(entry, now, bootCount)) {
+            deleteFile(rawFile, file)
             null
-        } else entry.first
-    }
-
-    internal fun parseEntry(value: String): Pair<Stage, Long>? {
-        val fields = value.split('|')
-        return if (fields.size != 2) null else {
-            val stage = Stage.entries.firstOrNull { it.name == fields[0] }
-            val expiry = fields[1].toLongOrNull()
-            if (stage == null || expiry == null) null else stage to expiry
+        } else if (entry.flowMode != flowMode) {
+            null
+        } else {
+            entry.stage
         }
     }
 
-    private fun readEntry(file: AtomicFile): Pair<Stage, Long>? = try {
-        parseEntry(file.openRead().bufferedReader().use { it.readText() })
-    } catch (_: java.io.FileNotFoundException) {
-        null
-    } catch (e: java.io.IOException) {
-        timber.log.Timber.w(e, "Cannot read connection recovery state")
-        null
+    internal fun isEntryValid(entry: RecoveryEntry, nowElapsedMs: Long, currentBootCount: Int): Boolean {
+        val savedBoot = entry.bootCount ?: return false // Legacy wall-clock entries expire cleanly.
+        if (entry.flowMode == null) return false // Legacy untyped 3-field entries expire cleanly.
+        if ((savedBoot < 0) != (currentBootCount < 0)) return false
+        if (currentBootCount >= 0 && savedBoot >= 0 && currentBootCount != savedBoot) return false
+        return entry.expiryElapsedMs > nowElapsedMs && entry.expiryElapsedMs <= nowElapsedMs + VALIDITY_MS
     }
 
-    fun clear(context: Context) = synchronized(lock) {
-        AtomicFile(File(context.noBackupFilesDir, FILE_NAME)).delete()
+    internal fun parseEntry(value: String): RecoveryEntry? {
+        val fields = value.trim().split('|')
+        return when (fields.size) {
+            4 -> {
+                val stage = Stage.entries.firstOrNull { it.name == fields[0] } ?: return null
+                val expiry = fields[1].toLongOrNull() ?: return null
+                val bootCount = fields[2].toIntOrNull() ?: return null
+                val flowMode = WirelessAdbFlowMode.entries.firstOrNull { it.name == fields[3] } ?: return null
+                RecoveryEntry(stage, expiry, bootCount, flowMode)
+            }
+            3 -> {
+                // Legacy untyped monotonic format: recognized so callers can cleanly expire/delete it.
+                val stage = Stage.entries.firstOrNull { it.name == fields[0] } ?: return null
+                val expiry = fields[1].toLongOrNull() ?: return null
+                val bootCount = fields[2].toIntOrNull() ?: return null
+                RecoveryEntry(stage, expiry, bootCount, flowMode = null)
+            }
+            2 -> {
+                // Legacy wall-clock format: recognized so callers can cleanly expire/delete it.
+                val stage = Stage.entries.firstOrNull { it.name == fields[0] } ?: return null
+                val expiry = fields[1].toLongOrNull() ?: return null
+                RecoveryEntry(stage, expiry, bootCount = null, flowMode = null)
+            }
+            else -> null
+        }
+    }
+
+    private fun readEntry(rawFile: File, file: AtomicFile): RecoveryEntry? {
+        rawReadOverride?.let { reader ->
+            val text = reader(rawFile) ?: return null
+            return parseEntry(text)
+        }
+        return try {
+            parseEntry(file.openRead().bufferedReader().use { it.readText() })
+        } catch (_: java.io.FileNotFoundException) {
+            null
+        } catch (e: java.io.IOException) {
+            timber.log.Timber.w(e, "Cannot read connection recovery state")
+            null
+        }
+    }
+
+    private fun deleteFile(rawFile: File, file: AtomicFile) {
+        rawDeleteOverride?.let { deleter ->
+            deleter(rawFile)
+            return
+        }
+        file.delete()
+    }
+
+    fun clear(context: Context, flowMode: WirelessAdbFlowMode) = synchronized(lock) {
+        val rawFile = File(context.noBackupFilesDir, FILE_NAME)
+        val file = AtomicFile(rawFile)
+        val entry = readEntry(rawFile, file) ?: run {
+            deleteFile(rawFile, file)
+            return@synchronized
+        }
+        val now = currentElapsedMs()
+        val bootCount = currentBootCount(context)
+        if (!isEntryValid(entry, now, bootCount) || entry.flowMode == flowMode) {
+            deleteFile(rawFile, file)
+        }
     }
 }

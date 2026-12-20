@@ -21,6 +21,7 @@ import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityRequirementReason
+import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.control.SilentActivationEligibility
 import com.drmohammed.antiporn.databinding.BottomSheetAccessibilityOnboardingBinding
 import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
@@ -61,28 +62,53 @@ class AccessibilityOnboardingBottomSheet : BottomSheetDialogFragment() {
             if (requestKey == null) {
                 requestKey = arguments?.getString(ARG_REQUEST_KEY)
             }
-            deliverResult(RESULT_UPGRADED)
             val ctx = context ?: return@registerForActivityResult
             val appCtx = ctx.applicationContext ?: ctx
+            val postOutcome = result.data?.getStringExtra(SilentActivationUpgradeActivity.EXTRA_POST_UPGRADE_OUTCOME)
             lifecycleScope.launch {
-                val isProtected = try {
+                // W06: Account for Android's async Accessibility binding (100-800ms); treat enabled-in-settings
+                // as enabled-and-binding rather than falsely failing while instance is still null.
+                val isProtectedOrBinding = try {
                     withContext(Dispatchers.IO) {
-                        AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(appCtx)
+                        AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(appCtx) ||
+                            AccessibilitySelfActivator.isServiceEnabledInSettings(appCtx)
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     Timber.tag(TAG).w(e, "Failed checking protection status after silent upgrade")
                     false
                 }
-                if (isProtected && isAdded) {
+                if (!isAdded) return@launch
+                if (isProtectedOrBinding) {
+                    deliverResult(RESULT_UPGRADED)
                     Toast.makeText(
                         appCtx,
                         R.string.a11y_onboarding_enabled_success_toast,
                         Toast.LENGTH_SHORT
                     ).show()
-                }
-                if (isAdded) {
                     dismissAllowingStateLoss()
+                } else {
+                    // W06: Do NOT deliver RESULT_UPGRADED or dismiss blindly when manual activation is still required.
+                    Timber.tag(TAG).i("Silent upgrade returned OK but manual A11y activation still required (outcome=%s)", postOutcome)
+                    val hasWssNow = withContext(Dispatchers.IO) {
+                        AccessibilitySelfActivator.canWriteSecureSettings(appCtx)
+                    }
+                    if (!isAdded) return@launch
+                    _binding?.let { b ->
+                        if (hasWssNow) {
+                            b.cardSilentUpgradePrimary.visibility = View.GONE
+                            b.layoutLegacyHeader.visibility = View.GONE
+                        }
+                        b.layoutLegacyManualContent.visibility = View.VISIBLE
+                        b.ivLegacyChevron.rotation = chevronRotation(expanded = true)
+                    }
+                    if (postOutcome != AccessibilityActivationOutcome.REQUIRES_MANUAL_ACTIVATION.name) {
+                        Toast.makeText(
+                            appCtx,
+                            R.string.silent_upgrade_partial_success_manual_a11y,
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
                 }
             }
         }

@@ -150,8 +150,8 @@
     <string name="stepper_step_1">1. Wireless</string>
     <string name="stepper_step_2">2. Pairing &amp; Activate</string>
 
-    <string name="provisioning_zero_account_banner_title">Instant Activation Without Removing Accounts</string>
-    <string name="provisioning_zero_account_banner_desc">Hisn bypasses account restrictions automatically; your Google, WhatsApp, and Telegram accounts remain completely safe and untouched.</string>
+    <string name="provisioning_zero_account_banner_title">Automatic Account Handling</string>
+    <string name="provisioning_zero_account_banner_desc">On most devices, Hisn handles account restrictions automatically; your Google, WhatsApp, and Telegram accounts remain safe without deletion.</string>
 
     <string name="provisioning_legacy_title">Android 7 to 10 Devices</string>
     <string name="provisioning_legacy_desc">Because Android 10 and below do not support on-device Wireless Debugging pairing, please connect your phone via USB cable to our web installer (hisn.uk) to activate in 1 click without removing accounts.</string>
@@ -213,11 +213,15 @@
     <string name="provisioning_webadb_copy_link">Copy Website Link</string>
     <string name="provisioning_webadb_link_copied">Website link copied successfully</string>
     <string name="provisioning_error_samsung_secure_folder">Please move all important files out of Samsung \'Secure Folder\' or \'Dual Messenger\', then remove them before retrying activation to avoid permanent data loss.</string>
+    <string name="provisioning_error_secondary_users_generic">A secondary user, work profile, or private space is blocking activation on this device. Please back up important data, remove it first, and retry.</string>
+    <string name="provisioning_error_freeze_ledger_corrupt">Could not safely read the paused-apps recovery ledger. Please check disabled apps in device Settings and re-enable them manually before continuing.</string>
     <string name="provisioning_error_ack_required">Activation blocked: Device Owner activation requires confirming the data safety acknowledgment in the setup wizard first (valid for 15 minutes).</string>
     <string name="provisioning_prompt_ack_required_title">Data Safety Confirmation Required</string>
-    <string name="provisioning_prompt_ack_required_desc">To protect Secure Folder data from permanent loss, tap here to open the wizard, review the warning, and confirm acknowledgment first.</string>
+    <string name="provisioning_prompt_ack_required_desc">To protect secondary space data from permanent loss, tap here to open the wizard, review the warning, and confirm acknowledgment first.</string>
     <string name="provisioning_error_realme_precondition">For Realme and Oppo devices: Please sign out of HeyTap/Realme account in Settings and enable \'Disable permission monitoring\' in Developer options.</string>
     <string name="provisioning_error_already_device_owner">A Device Owner is already registered on this device, or protection was previously activated.</string>
+    <string name="provisioning_error_profile_owner_conflict">Android blocked activation because a Profile Owner is active. Review the profile\'s administrator.</string>
+    <string name="provisioning_error_unsupported_user">Hisn can only be activated on the primary (owner) user, and headless system user mode is not supported.</string>
     <string name="provisioning_error_existing_other_owner">Another Device Owner app is currently managing this device: %1$s (%2$s). Please remove it first before activating Hisn.</string>
     <string name="provisioning_failed_accounts_title">Activation Failed: Accounts Must Be Removed</string>
     <string name="provisioning_failed_accounts_desc">Found %1$d active accounts on device preventing Device Owner.</string>
@@ -408,6 +412,14 @@
     <string name="critical_system_warning_message">Package (%1$s) is a critical core system component. Freezing it may cause UI instability or system malfunctions. Are you sure you want to freeze it?</string>
     <string name="btn_confirm_freeze">Freeze Anyway</string>
     <string name="toast_freeze_protected_error">Unable to freeze this app because it is system-protected</string>
+    <string name="toast_freeze_failed_error">Unable to freeze this app. Please try again.</string>
+    <string name="toast_unfreeze_failed_error">Unable to unfreeze this app. Please try again.</string>
+    <string name="toast_app_op_not_device_owner">Device Owner permission is not active for this action.</string>
+    <string name="toast_app_op_package_not_found">This app is no longer installed on the device.</string>
+    <string name="toast_app_op_verify_read_error">Request sent, but could not verify the app\'s current state.</string>
+    <string name="toast_open_link_failed">Could not open the link. Please copy and open it in a browser.</string>
+    <string name="toast_copy_failed">Could not copy to clipboard.</string>
+    <string name="provisioning_account_label_payment_app">Payment app</string>
     <string name="toast_freeze_success">%1$s frozen successfully</string>
     <string name="toast_unfreeze_success">%1$s unfrozen successfully</string>
     <string name="empty_apps_search">No apps match your search</string>
@@ -1417,7 +1429,7 @@
     <string name="banking_shortcut_long_label">Safe Banking App</string>
     <string name="banking_shortcut_custom_long_label_format">%1$s (Safe)</string>
     <string name="card_banking_list_title">Safe Banking</string>
-    <string name="card_banking_list_desc">Launch InstaPay and banking apps without protection conflicts</string>
+    <string name="card_banking_list_desc">Launch banking and payment apps without protection conflicts</string>
     <string name="bottom_sheet_banking_title">Safe Banking</string>
     <string name="bottom_sheet_banking_subtitle">Pauses protection during your banking session and restores it automatically</string>
     <string name="btn_safe_launch">Safe Launch</string>
@@ -1567,17 +1579,17 @@
     <string name="a11y_onboarding_silent_upgrade_title">Silent Automatic Activation</string>
     <string name="a11y_onboarding_silent_upgrade_bullet_auto">Works automatically without manual steps every time</string>
     <string name="a11y_onboarding_silent_upgrade_bullet_standby">Smart battery saving and automatic standby</string>
-    <string name="a11y_onboarding_silent_upgrade_bullet_banking">Full, seamless compatibility with banking apps</string>
-    <string name="a11y_onboarding_silent_upgrade_bullet_vision" formatted="false">100% instant blur for Vision Guard without screen-share prompts</string>
+    <string name="a11y_onboarding_silent_upgrade_bullet_banking">Improves banking app compatibility with fewer manual steps</string>
+    <string name="a11y_onboarding_silent_upgrade_bullet_vision">Fast Vision Guard blur without screen-share prompts on Android 14+</string>
     <string name="a11y_onboarding_silent_upgrade_btn">Upgrade to Silent Auto-Activation (Recommended)</string>
     <string name="a11y_onboarding_legacy_header_title">Traditional Method (Manual Setup in Settings)</string>
     <string name="a11y_onboarding_legacy_header_subtitle">Requires manual re-activation when needed</string>
     <string name="a11y_onboarding_mp_fallback_btn">Continue with Alternative Mode (Screen Share)</string>
 
     <string name="do_silent_activation_title">Silent Automatic Activation</string>
-    <string name="do_silent_activation_status_active">Active &amp; Running Automatically</string>
+    <string name="do_silent_activation_status_active">Silent Permission Granted</string>
     <string name="do_silent_activation_status_available">Available for Upgrade</string>
-    <string name="do_silent_activation_desc_active">Your protection shield runs automatically and smoothly without repeated manual steps.</string>
+    <string name="do_silent_activation_desc_active">Automatic activation permission is granted. The accessibility service starts when needed based on your device settings.</string>
     <string name="do_silent_activation_desc_available">Upgrade in two simple steps so protection and banking compatibility run fully automatically.</string>
     <string name="do_silent_activation_upgrade_btn">Upgrade Now</string>
 
@@ -1620,19 +1632,25 @@
     <string name="home_a11y_required_desc_guardian">Your guardian enabled protection that requires Hisn Accessibility Service. Tap below to complete setup.</string>
     <string name="home_a11y_required_btn">Complete Setup Now</string>
 
-    <string name="banking_mode_hint_a11y_off">InstaPay and banking apps now work directly from your home screen without needing this menu.</string>
+    <string name="banking_mode_hint_a11y_off">Banking and payment apps now work directly from your home screen without needing this menu.</string>
     <string name="banking_mode_hint_a11y_on_adb">Protection will pause momentarily when opening your bank and automatically resume as soon as you leave.</string>
     <string name="banking_mode_hint_a11y_on_qr">Accessibility will turn off cleanly to open your bank, and you will need one tap from the notification to re-enable the shield afterwards.</string>
     <string name="banking_mode_hint_vision_ai_active">Vision Guard AI is currently active and may conflict with direct banking launch; opening from here will pause it temporarily.</string>
 
     <!-- Universal Private Space & Secure Folder Danger Modal -->
     <string name="dialog_danger_private_space_title">Critical Warning: Permanent Data Loss Risk</string>
-    <string name="dialog_danger_private_space_desc">A \'Secure Folder\' or \'Private Space\' was detected on your device.\n\nWhen you activate Full Protection, Android (especially Android 15 and Samsung devices) will automatically and permanently delete this space and erase all photos, documents, and files inside it.\n\nMove your important files outside this space and remove it before continuing.</string>
+    <string name="dialog_danger_private_space_desc">A Private Space or secondary space was detected on your device.\n\nWhen you activate Full Protection, Android may automatically and permanently delete this space and erase all photos, documents, and files inside it.\n\nMove your important files outside this space and remove it before continuing.</string>
     <string name="dialog_danger_private_space_checkbox">I acknowledge that I have moved all important files (or do not need them), and I take full responsibility for removing this space.</string>
     <string name="dialog_danger_private_space_btn_recheck">Re-check Now</string>
     <string name="dialog_danger_private_space_btn_proceed">Proceed at My Own Risk</string>
     <string name="dialog_danger_private_space_cleared">Great! No conflicting profiles found. You may now safely activate.</string>
-    <string name="dialog_danger_private_space_still_exists">Warning: Secure Folder / Private Space is still active. Please remove it first, then tap re-check.</string>
+    <string name="dialog_danger_private_space_still_exists">Warning: Private Space or secondary space is still active. Please remove it first, then tap re-check.</string>
+    <string name="dialog_danger_xiaomi_second_space_preventive_title">Quick Notice: Xiaomi Second Space</string>
+    <string name="dialog_danger_xiaomi_second_space_preventive_desc">If you use Second Space on Xiaomi, Android may require removing it before activation completes, which can erase its data. Please back up any important files stored there first.</string>
+    <string name="dialog_danger_xiaomi_and_private_space_preventive_desc">If you use Second Space on Xiaomi or Private Space on Android 15+, Android may require removing them before activation completes, which can erase their data. Please back up any important files first.</string>
+    <string name="dialog_danger_samsung_and_private_space_preventive_desc">On Samsung devices running Android 15+, Secure Folder or Private Space may not appear in initial checks, but activating Device Owner may remove them and permanently erase their contents.\n\nIf you use either, back up your important files outside and remove them before continuing.</string>
+    <string name="dialog_danger_private_space_preventive_desc">On Android 15+, Private Space may be locked and hidden from initial checks. If you use it, move your important files outside before continuing because activating Device Owner may remove it.</string>
+    <string name="dialog_danger_secondary_space_legacy_desc">If you use a secondary user or space on your device, Android may require removing it before completing full protection activation. Please back up important files before continuing.</string>
 
     <!-- Guardian Immediate Device Owner Removal (Danger Zone & Two-Stage Warning) -->
     <string name="other_settings_danger_zone_title">Danger Zone: Full Permission Removal</string>
@@ -1778,11 +1796,13 @@
     <!-- Smart ADB Secondary-User Detection & Explicit-Consent Cleanup -->
     <string name="provisioning_blocking_dialog_title">Activation Paused to Protect Your Data</string>
     <string name="provisioning_blocking_dialog_intro">We detected secondary spaces or profiles on your device that block Android from activating full protection. Please review every item below before proceeding:</string>
-    <string name="provisioning_blocking_irreversible_warning">Irreversible warning: Deleting these spaces (including Dual Apps) permanently erases all their chats, files, and data (such as Dual WhatsApp) from the device and cannot be undone.</string>
-    <string name="provisioning_blocking_consent_checkbox">I confirm I have reviewed the list above, backed up any important files or chats, and consent to delete only these spaces to complete activation.</string>
+    <string name="provisioning_blocking_irreversible_warning">Irreversible warning: Deleting the selected items permanently erases all their chats, files, and data from the device even if activation fails later, and cannot be undone.</string>
+    <string name="provisioning_blocking_consent_checkbox">I confirm I have reviewed only the items I selected, backed up any important files or chats, and consent to permanently delete them.</string>
     <string name="provisioning_blocking_btn_open_settings">Open Settings to Back Up Data First</string>
     <string name="provisioning_blocking_btn_confirm_countdown">Wait %1$d seconds to confirm...</string>
     <string name="provisioning_blocking_btn_confirm_ready">Yes, Delete Listed &amp; Activate</string>
+    <string name="provisioning_blocking_btn_confirm_selected_count">Delete selected items (%1$d)</string>
+    <string name="provisioning_blocking_select_row">Select for deletion</string>
     <string name="provisioning_blocking_btn_cancel">Cancel Without Deleting</string>
     <string name="provisioning_blocking_apps_format">Affected apps: %1$s</string>
     <string name="provisioning_blocking_apps_more_format">%1$s and more (+%2$d)</string>
@@ -1796,7 +1816,7 @@
     <string name="provisioning_blocking_cat_private_space_title">Private Space — ID %1$d</string>
     <string name="provisioning_blocking_cat_private_space_note">Deleting it removes only this Private Space and its contents without touching your main account.</string>
     <string name="provisioning_blocking_cat_work_profile_title">Work Profile — ID %1$d</string>
-    <string name="provisioning_blocking_cat_work_profile_note">Deleting it removes only the Work Profile and its apps without touching personal apps.</string>
+    <string name="provisioning_blocking_cat_work_profile_note">Deleting it removes only the Work Profile and its apps without touching personal apps. Work profiles may be managed by an organization.</string>
     <string name="provisioning_blocking_cat_guest_user_title">Guest User — ID %1$d</string>
     <string name="provisioning_blocking_cat_guest_user_note">Deleting it removes only the Guest session and its data without touching your main account.</string>
     <string name="provisioning_blocking_cat_secondary_user_title">Secondary User — ID %1$d</string>
@@ -1806,13 +1826,32 @@
     <string name="provisioning_blocking_users_notif_desc">Activation paused to protect your data. Tap here to review affected apps and profiles before deletion.</string>
     <string name="provisioning_cleaning_and_activating">Cleaning up and activating protection...</string>
     <string name="provisioning_error_adb_not_paired">Wireless pairing session expired. Please enter a new pairing code from Developer Options.</string>
+    <string name="provisioning_error_wrong_pairing_code">Wrong pairing code. Check the 6-digit code shown in the pairing dialog and try again.</string>
     <string name="provisioning_error_remove_secondary_user_failed">Could not remove user/profile (%1$s) via Wireless ADB. Please open Settings and remove it manually, then retry.</string>
+    <string name="provisioning_error_remove_secondary_user_partial">Removed: (%1$s), but could not finish remaining: (%2$s). Review Settings before retrying.</string>
+    <string name="provisioning_error_remove_succeeded_promotion_failed">The selected items (%1$s) were permanently removed, but activation failed afterward: %2$s</string>
     <string name="provisioning_error_consent_required">Explicit user consent for valid secondary user IDs is required before removal.</string>
     <string name="provisioning_error_already_in_progress">Activation is already in progress.</string>
     <string name="provisioning_error_not_paired">Device has not been paired yet.</string>
     <string name="provisioning_error_timeout_seconds">Activation timed out after %1$d seconds.</string>
     <string name="provisioning_error_connect_port_timeout">Connect port discovery timed out after successful pairing.</string>
     <string name="provisioning_error_post_verify_failed">Device Owner verification failed after activation. Wireless debugging was kept open for safety; please retry.</string>
+    <string name="provisioning_partial_success_title">Device Owner Active (Action Needed)</string>
+    <string name="provisioning_partial_success_desc">Device Owner is active and available shields were applied, but some additional permissions still need setup: %1$s</string>
+    <string name="provisioning_partial_success_missing_wss">WRITE_SECURE_SETTINGS — open Silent Upgrade to finish granting it</string>
+    <string name="provisioning_partial_success_missing_usage">Usage Access permission</string>
+    <string name="provisioning_partial_success_dns_failed">Private DNS could not be configured yet</string>
+    <string name="provisioning_partial_success_adb_wifi_on">Wireless debugging is still enabled — please turn it off</string>
+    <string name="provisioning_partial_success_btn_finish_upgrade">Finish Setup Now</string>
+    <string name="provisioning_partial_success_btn_continue">Continue to App</string>
+    <string name="provisioning_setup_failed_title">Device Owner Setup Incomplete</string>
+    <string name="provisioning_setup_failed_subtitle">The system has not confirmed Device Owner status yet. Tap Retry to verify again.</string>
+    <string name="provisioning_setup_retry">Retry</string>
+    <string name="provisioning_setup_cancel">Cancel Setup</string>
+    <string name="provisioning_setup_shields_partial_note">Note: Some shields could not be applied yet (%1$s) — for example while offline. You can finish setup and they will retry automatically.</string>
+    <string name="provisioning_setup_shields_deferred_label">baseline protection</string>
+    <string name="provisioning_connect_recovery_title">Finish Wireless Connection</string>
+    <string name="provisioning_connect_recovery_subtitle">Your device is already paired. Enter only the connect port to finish activation (no pairing code needed).</string>
     <string name="provisioning_error_usage_stats_required">Could not grant Usage Access permission automatically. Please enable Usage Access for Hisn in Settings and retry.</string>
     <string name="provisioning_manual_port_toggle">Could not detect port automatically? Enter it manually</string>
     <string name="provisioning_manual_pairing_port_hint">Pairing port (5 digits)</string>
@@ -1820,6 +1859,11 @@
     <string name="provisioning_manual_port_helper">Only needed if automatic radar failed after retrying. Copy the pairing port from the \"Pair device with pairing code\" dialog.</string>
     <string name="provisioning_radar_port_manual">Manual pairing port entered (%1$d)</string>
     <string name="provisioning_manual_port_invalid_range">Enter a port between 1 and 65535</string>
+    <string name="provisioning_manual_ports_same_warning">Pairing port and connect port cannot be the same</string>
+    <string name="provisioning_prompt_busy_title">Activation in progress…</string>
+    <string name="provisioning_prompt_busy_desc">An activation attempt is already running. Please wait a moment.</string>
+    <string name="provisioning_prompt_missing_port_desc">Pairing port is no longer available. Tap to open the setup wizard or reopen the pairing dialog.</string>
+    <string name="provisioning_fgs_start_failed">Could not start the activation helper in the background. Use split screen or manual port entry to continue.</string>
     <string name="provisioning_error_heal_failed">Could not re-enable stranded apps via Wireless ADB. Please retry or re-enable them manually.</string>
     <string name="provisioning_error_accounts_blocked_generic">Active accounts on the device are preventing automatic Device Owner activation.</string>
     <string name="provisioning_error_admin_removing">The system is finishing a previous cleanup. Please retry in a few seconds.</string>
@@ -1836,6 +1880,7 @@
     <string name="provisioning_accounts_btn_retry_now">Retry Now</string>
     <string name="provisioning_accounts_notif_title">Action Needed: Temporarily Remove Accounts</string>
     <string name="provisioning_accounts_notif_desc">Tap here to open Account Settings (%1$s) and retry without re-pairing.</string>
+    <string name="provisioning_accounts_notif_public_desc">Open the app to see the next step required to finish activation.</string>
     <string name="provisioning_accounts_fallback_label">Registered device accounts (such as Google or OEM account)</string>
     <string name="provisioning_accounts_list_item">• %1$s</string>
     <string name="provisioning_account_label_google">Google</string>
@@ -1892,7 +1937,7 @@
     <string name="waqf_hero_body" formatted="false">Hisn was built by an independent developer — the culmination of years of medical study and real-world experience overcoming digital addiction, brought to life through continuous software engineering to remain 100% free, open-source, and ad-free for everyone seeking focus, self-discipline, and protection from digital addiction.\n\nKeeping the app actively maintained — covering cloud OTA hosting, on-device AI development hardware, and continuous engineering work — requires ongoing time and expenses.\n\nIf Hisn has made a real difference in your life and you wish to thank God for that benefit and appreciate the developer’s work, your voluntary financial support directly helps keep this project alive and free for all. If you cannot contribute today, a sincere prayer and sharing the app with someone who needs it mean just as much.</string>
     <string name="waqf_hero_notice">Transparency Note: Hisn is an independent open-source software project maintained by an individual developer — not a registered charity, NGO, fundraising campaign, or official endowment (Waqf). Any financial contribution is a voluntary personal tip/sponsorship directly to the developer to appreciate his work and help cover development and hosting costs, and has no effect on the app remaining completely free for everyone.</string>
     <string name="waqf_offline_banner_title">Offline Mode</string>
-    <string name="waqf_offline_banner_desc">Only the primary InstaPay link is shown right now. Connect to the internet and tap Retry to load mobile wallets and additional channels.</string>
+    <string name="waqf_offline_banner_desc">Only the primary support link is shown right now. Connect to the internet and tap Retry to load mobile wallets and additional channels.</string>
     <string name="waqf_btn_retry">Retry</string>
     <string name="waqf_channels_section_title">Developer Support Channels</string>
     <string name="waqf_tap_to_copy_hint">Tap to copy</string>
@@ -2453,7 +2498,7 @@
     <string name="dialog_data_saver_local_vpn_title">Data Saver blocks Local VPN filtering</string>
     <string name="dialog_data_saver_local_vpn_msg">Enabling the Local DNS tunnel while Data Saver blocks Hisn will cut off internet access. Enable \"Unrestricted data usage\" first (on Xiaomi HyperOS, also check \"Restrict data usage\" in App Info).</string>
     <string name="dialog_post_provision_dev_opts_title">Disable Developer Options for banking apps</string>
-    <string name="dialog_post_provision_dev_opts_msg">Provisioning succeeded! Leaving Developer Options or USB Debugging enabled causes most banking apps (such as InstaPay) to refuse to open. Disable them now?</string>
+    <string name="dialog_post_provision_dev_opts_msg">Provisioning succeeded! Leaving Developer Options or USB Debugging enabled causes most banking and payment apps to refuse to open. Disable them now?</string>
     <string name="banking_dev_opts_warning_title">Developer Options are enabled</string>
     <string name="banking_dev_opts_warning_msg">Most banking apps and wallets refuse to open while Developer Options or USB Debugging are enabled. Turn them off first.</string>
     <string name="btn_disable_dev_options_now">Turn off Developer Options</string>
@@ -2732,11 +2777,12 @@
     <string name="silent_upgrade_oem_hint_xiaomi">Note for Xiaomi / Redmi / POCO: You may need to enable Security settings inside Developer Options.</string>
     <string name="silent_upgrade_oem_hint_realme">Note for Realme / OPPO / OnePlus: You may need to turn on Disable permission monitoring at the bottom of Developer Options.</string>
     <string name="silent_upgrade_step2_title">Step 2: Complete Activation</string>
-    <string name="silent_upgrade_fast_path_title">Your device is already paired</string>
-    <string name="silent_upgrade_fast_path_desc">An existing pairing was found for this device. Tap below to finish activation immediately without entering a new code.</string>
+    <string name="silent_upgrade_fast_path_title">A saved key is available</string>
+    <string name="silent_upgrade_fast_path_desc">Try connecting before entering a new code.</string>
     <string name="silent_upgrade_btn_fast_path">Complete Instant Activation Now</string>
     <string name="silent_upgrade_radar_waiting">Waiting to detect Wireless Debugging automatically…</string>
-    <string name="silent_upgrade_radar_ready">Device detected automatically (port %1$d) — ready for pairing code.</string>
+    <string name="silent_upgrade_radar_ready">Device detected automatically (port %1$d) — ready to continue.</string>
+    <string name="silent_upgrade_radar_manual_ready">Using manually entered port (port %1$d) — ready to continue.</string>
     <string name="silent_upgrade_code_hint">6-digit pairing code</string>
     <string name="silent_upgrade_btn_manual_ports">Enter ports manually</string>
     <string name="silent_upgrade_manual_ports_helper">If automatic detection does not appear, enter the port number shown below the IP address on the pairing screen.</string>
@@ -2747,7 +2793,7 @@
     <string name="silent_upgrade_oem_card_title">Extra Developer Options Permission Required</string>
     <string name="silent_upgrade_oem_card_xiaomi_desc">Xiaomi / Redmi / POCO devices block activation until an extra security toggle is turned on. Open Developer Options, scroll down and enable Security settings, then return and tap Retry Now.</string>
     <string name="silent_upgrade_oem_card_realme_desc">Realme / OPPO / OnePlus devices block activation until permission monitoring is turned off. Open Developer Options, scroll to the bottom and enable Disable permission monitoring, then return and tap Retry Now.</string>
-    <string name="silent_upgrade_oem_card_realme_reboot_hint">Permission monitoring is disabled on your device, but Realme / OPPO devices require restarting the phone once for the setting to take effect. Restart your phone, then tap Retry Now.</string>
+    <string name="silent_upgrade_oem_card_realme_reboot_hint">Permission monitoring appears disabled. If prompted on your Realme / OPPO device, restart your phone once so the setting takes effect, then tap Retry Now.</string>
     <string name="silent_upgrade_prestep_realme_title">Realme / OPPO Device Preparation</string>
     <string name="silent_upgrade_prestep_realme_desc">Before starting Wireless Debugging, turn on Disable permission monitoring inside Developer Options and restart your phone if needed.</string>
     <string name="silent_upgrade_prestep_realme_btn">Jump Directly to Disable Permission Monitoring</string>
@@ -2761,6 +2807,30 @@
     <string name="silent_upgrade_error_missing_port">Pairing port not detected yet. Open the pairing screen or enter the port manually.</string>
     <string name="silent_upgrade_error_wifi_required">Please connect to Wi-Fi first to continue.</string>
     <string name="silent_upgrade_success_toast">Silent automatic activation completed successfully</string>
+    <string name="silent_upgrade_disclosure_text">This setup only grants WRITE_SECURE_SETTINGS so Hisn can enable and pause Accessibility automatically without changing Device Owner state. Afterward, you can optionally turn off debugging settings to protect banking apps.</string>
+    <string name="silent_upgrade_connect_recovery_title">Paired — Enter connection port</string>
+    <string name="silent_upgrade_connect_recovery_desc">Pairing succeeded, but the connection port was not detected automatically. Enter the connection port shown below the IP address in Wireless Debugging (no new 6-digit code needed).</string>
+    <string name="silent_upgrade_connect_recovery_btn">Connect &amp; Finish</string>
+    <string name="silent_upgrade_partial_success_manual_a11y">Permission granted. Finish turning on the accessibility service in Settings.</string>
+    <string name="silent_upgrade_dev_opts_review_title">Review Developer Options for banking apps</string>
+    <string name="silent_upgrade_dev_opts_review_msg_both">Some banking and payment apps may not work while Developer options or USB debugging are on. Turn them off now?</string>
+    <string name="silent_upgrade_dev_opts_review_msg_dev_only">Some banking and payment apps may not work while Developer options is on. Turn it off now?</string>
+    <string name="silent_upgrade_dev_opts_review_msg_usb_only">Some banking and payment apps may not work while USB debugging is on. Turn it off now?</string>
+    <string name="silent_upgrade_dev_opts_review_btn_turn_off">Turn off now</string>
+    <string name="silent_upgrade_dev_opts_review_btn_keep">Keep for now</string>
+    <string name="silent_upgrade_dev_opts_disable_failed_title">Could not turn off automatically</string>
+    <string name="silent_upgrade_dev_opts_disable_failed_msg">We could not turn off Developer options or USB debugging automatically. Open Settings to turn them off manually for banking apps.</string>
+    <string name="silent_upgrade_dev_opts_btn_open_settings">Open Settings</string>
+    <string name="silent_upgrade_dev_opts_btn_done">Done</string>
+    <string name="silent_upgrade_dev_opts_disabled_toast">Developer settings turned off for banking apps</string>
+    <string name="silent_upgrade_dev_opts_kept_for_recovery">Permission granted. Debugging stayed on so pending app recovery can finish.</string>
+    <string name="silent_upgrade_dev_opts_notif_title">Review Developer Options for banking apps</string>
+    <string name="silent_upgrade_dev_opts_notif_desc">Permission granted. Tap to optionally turn off Developer options or USB debugging.</string>
+    <string name="silent_upgrade_prestep_realme_unknown_title">Check permission monitoring setting</string>
+    <string name="silent_upgrade_prestep_realme_unknown_desc">We could not verify this toggle automatically. Make sure Disable permission monitoring is enabled in Developer options.</string>
+    <string name="silent_upgrade_prestep_xiaomi_unknown_title">Check Security settings</string>
+    <string name="silent_upgrade_prestep_xiaomi_unknown_desc">We could not verify this toggle automatically. Make sure Security settings is enabled in Developer options.</string>
+    <string name="silent_upgrade_prompt_stale_reopen_desc">The previous pairing session expired or changed. Tap to reopen and enter the current code.</string>
     <string name="notif_self_control_single_lock_reset_by_guardian_msg">Your guardian remotely unlocked \"%1$s\" for Self-Control.</string>
     <string name="self_control_perm_lock_settings_title">Self-Control Lock Settings</string>
     <string name="self_control_perm_lock_settings_desc">Allow the ward to configure or modify Self-Control page locks</string>

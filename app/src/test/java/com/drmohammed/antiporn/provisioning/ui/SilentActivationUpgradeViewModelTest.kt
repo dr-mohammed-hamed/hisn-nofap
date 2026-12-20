@@ -1,13 +1,19 @@
 package com.drmohammed.antiporn.provisioning.ui
 
 import android.app.Application
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
+import com.drmohammed.antiporn.provisioning.engine.PromotionFailureReason
 import com.drmohammed.antiporn.provisioning.engine.PromotionResult
+import com.drmohammed.antiporn.provisioning.engine.SilentUpgradePostResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,7 +25,7 @@ import org.junit.Test
 class SilentActivationUpgradeViewModelTest {
 
     @Test
-    fun `updateDiscoveredPorts preserves existing connect port when zero`() {
+    fun `updateDiscoveredPorts preserves existing connect port when zero and clears on explicit service loss`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val vm = createViewModel(scope)
@@ -28,13 +34,17 @@ class SilentActivationUpgradeViewModelTest {
 
             assertEquals(37999, vm.uiState.value.pairingPort)
             assertEquals(41234, vm.uiState.value.connectPort)
+
+            // W04: Explicit connect service loss clears stale connectPort.
+            vm.updateDiscoveredPorts(pairingPort = 37999, connectPort = 0, connectServiceLost = true)
+            assertEquals(0, vm.uiState.value.connectPort)
         } finally {
             scope.cancel()
         }
     }
 
     @Test
-    fun `updateManualPorts validates port range and effective ports prefer manual when expanded`() {
+    fun `updateManualPorts validates port range, ignores collapsed manual ports, and prefers manual when expanded`() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             val vm = createViewModel(scope)
@@ -48,10 +58,27 @@ class SilentActivationUpgradeViewModelTest {
             assertEquals(37000, vm.uiState.value.effectivePairingPort())
             assertEquals(41000, vm.uiState.value.effectiveConnectPort())
 
+            // W04: Collapsed manual ports never resurrect even when discovered ports are 0.
+            vm.updateDiscoveredPorts(pairingPort = 0, connectPort = 0, connectServiceLost = true)
+            assertEquals(0, vm.uiState.value.effectivePairingPort())
+            assertEquals(0, vm.uiState.value.effectiveConnectPort())
+            assertFalse(vm.uiState.value.isEffectivePairingPortManual())
+            assertFalse(vm.uiState.value.isEffectiveConnectPortManual())
+
             vm.toggleManualPortsExpanded()
             assertTrue(vm.uiState.value.isManualPortsExpanded)
             assertEquals(38000, vm.uiState.value.effectivePairingPort())
             assertEquals(42000, vm.uiState.value.effectiveConnectPort())
+            assertTrue(vm.uiState.value.isEffectivePairingPortManual())
+            assertTrue(vm.uiState.value.isEffectiveConnectPortManual())
+
+            // W03/W04: During connect recovery, manual connect port stays active even if collapsed.
+            vm.enterConnectRecovery()
+            vm.toggleManualPortsExpanded()
+            assertFalse(vm.uiState.value.isManualPortsExpanded)
+            assertTrue(vm.uiState.value.isConnectRecovery)
+            assertEquals(42000, vm.uiState.value.effectiveConnectPort())
+            assertTrue(vm.uiState.value.isEffectiveConnectPortManual())
         } finally {
             scope.cancel()
         }
@@ -100,6 +127,7 @@ class SilentActivationUpgradeViewModelTest {
         try {
             var capturedAllowDirectEnable: Boolean? = null
             var capturedCode: String? = null
+            val expectedPost = defaultPostResult()
             val vm = createViewModel(
                 scope = scope,
                 pairAction = { _, _, _, code ->
@@ -108,6 +136,7 @@ class SilentActivationUpgradeViewModelTest {
                 },
                 postAction = { _, allowDirectEnable ->
                     capturedAllowDirectEnable = allowDirectEnable
+                    expectedPost
                 }
             )
             vm.updateWifiConnected(true)
@@ -120,7 +149,10 @@ class SilentActivationUpgradeViewModelTest {
             assertTrue(vm.uiState.value.isCompleted)
             assertFalse(vm.uiState.value.isPromoting)
             assertNull(vm.uiState.value.errorMessage)
-            assertEquals(SilentUpgradeEvent.Completed, vm.events.first())
+            assertEquals(
+                SilentUpgradeEvent.Completed(expectedPost, ranPostProcessorLocally = true),
+                vm.events.first()
+            )
         } finally {
             scope.cancel()
         }
@@ -133,13 +165,16 @@ class SilentActivationUpgradeViewModelTest {
             var postCalled = false
             val vm = createViewModel(
                 scope = scope,
-                retryAction = { _, _ ->
+                retryAction = { _, _, _ ->
                     PromotionResult.OemPermissionRequired(
                         OemPermissionType.XIAOMI_SECURITY_SETTINGS,
                         "OEM permission required"
                     )
                 },
-                postAction = { _, _ -> postCalled = true }
+                postAction = { _, _ ->
+                    postCalled = true
+                    defaultPostResult()
+                }
             )
             vm.updateWifiConnected(true)
             vm.updateDiscoveredPorts(0, 41234)
@@ -159,19 +194,52 @@ class SilentActivationUpgradeViewModelTest {
     }
 
     @Test
+    fun `retryWithExistingPairing passes resumeAttempt and enters connect recovery on timeout`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var capturedPort = 0
+            var capturedResumeAttempt: Int? = null
+            val vm = createViewModel(
+                scope = scope,
+                retryAction = { _, port, resumeAttempt ->
+                    capturedPort = port
+                    capturedResumeAttempt = resumeAttempt
+                    PromotionResult.Failure("connect timeout", reason = PromotionFailureReason.CONNECT_PORT_TIMEOUT)
+                }
+            )
+            vm.updateWifiConnected(true)
+            vm.offerConnectDiscoveryResume(2)
+            assertTrue(vm.uiState.value.isConnectRecovery)
+            assertTrue(vm.uiState.value.isManualPortsExpanded)
+            vm.updateManualPorts(pairingPort = 0, connectPort = 43210)
+
+            vm.retryWithExistingPairing(Application(), allowDirectEnable = false)
+
+            assertEquals(43210, capturedPort)
+            assertEquals(2, capturedResumeAttempt)
+            assertTrue(vm.uiState.value.isConnectRecovery)
+            assertNull(vm.uiState.value.resumeConnectDiscoveryAttempt)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun `retryWithExistingPairing success runs post processor and emits completion`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             var capturedPort = 0
             var postCalled = false
+            val expectedPost = defaultPostResult()
             val vm = createViewModel(
                 scope = scope,
-                retryAction = { _, port ->
+                retryAction = { _, port, _ ->
                     capturedPort = port
                     PromotionResult.Success
                 },
                 postAction = { _, allowDirect ->
                     postCalled = !allowDirect
+                    expectedPost
                 }
             )
             vm.updateWifiConnected(true)
@@ -179,39 +247,52 @@ class SilentActivationUpgradeViewModelTest {
 
             vm.retryWithExistingPairing(Application(), allowDirectEnable = false)
 
-            assertEquals(43210, capturedPort)
+            assertEquals("Discovered connect port must not override live mDNS/loopback discovery", 0, capturedPort)
             assertTrue(postCalled)
             assertTrue(vm.uiState.value.isCompleted)
-            assertEquals(SilentUpgradeEvent.Completed, vm.events.first())
+            assertEquals(
+                SilentUpgradeEvent.Completed(expectedPost, ranPostProcessorLocally = true),
+                vm.events.first()
+            )
         } finally {
             scope.cancel()
         }
     }
 
     @Test
-    fun `onExternalResult handles success without re-running post processor, OEM, and failure`() = runBlocking {
+    fun `onExternalResult handles success without re-running post processor, OEM, connectRecovery, and failure`() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         try {
             var postCalled = false
+            val externalPost = defaultPostResult(shouldPromptDevOpts = true)
             val vm = createViewModel(
                 scope = scope,
-                postAction = { _, _ -> postCalled = true }
+                postAction = { _, _ ->
+                    postCalled = true
+                    defaultPostResult()
+                }
             )
 
             vm.onExternalResult(success = false, oemType = OemPermissionType.REALME_OPPO_PERMISSION_MONITORING, errorMsg = "ignored")
             assertEquals(OemPermissionType.REALME_OPPO_PERMISSION_MONITORING, vm.uiState.value.oemGuidance)
             assertNull(vm.uiState.value.errorMessage)
 
-            vm.onExternalResult(success = false, oemType = null, errorMsg = "Connection failed")
-            assertEquals("Connection failed", vm.uiState.value.errorMessage)
-            assertEquals(SilentUpgradeEvent.ShowError("Connection failed"), vm.events.first())
+            vm.onExternalResult(success = false, oemType = null, errorMsg = "Port timed out", connectRecovery = true)
+            assertTrue(vm.uiState.value.isConnectRecovery)
+            assertTrue(vm.uiState.value.isManualPortsExpanded)
+            assertEquals("Port timed out", vm.uiState.value.errorMessage)
+            assertEquals(SilentUpgradeEvent.ShowError("Port timed out"), vm.events.first())
 
-            vm.onExternalResult(success = true, oemType = null, errorMsg = null)
+            vm.onExternalResult(success = true, oemType = null, errorMsg = null, externalPostResult = externalPost)
             assertFalse(postCalled)
             assertTrue(vm.uiState.value.isCompleted)
+            assertFalse(vm.uiState.value.isConnectRecovery)
             assertNull(vm.uiState.value.oemGuidance)
             assertNull(vm.uiState.value.errorMessage)
-            assertEquals(SilentUpgradeEvent.Completed, vm.events.first())
+            assertEquals(
+                SilentUpgradeEvent.Completed(externalPost, ranPostProcessorLocally = false),
+                vm.events.first()
+            )
         } finally {
             scope.cancel()
         }
@@ -244,13 +325,47 @@ class SilentActivationUpgradeViewModelTest {
             vm.submitPairingCode(Application(), "١٢٣٤٥٦", allowDirectEnable = false)
 
             assertEquals(38111, capturedPairingPort)
-            assertEquals(41555, capturedConnectPort)
+            assertEquals("Discovered connect port must not be passed as explicitPort", 0, capturedConnectPort)
             assertEquals("123456", capturedCode)
             assertTrue(serviceStopped)
             assertTrue(vm.uiState.value.isCompleted)
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun `submitPairingCode cancels hung pairing attempt when scope is cancelled`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        var postCalled = false
+        val vm = createViewModel(
+            scope = scope,
+            pairAction = { _, _, _, _ ->
+                started.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled.complete(Unit)
+                }
+            },
+            postAction = { _, _ ->
+                postCalled = true
+                defaultPostResult()
+            }
+        )
+        vm.updateWifiConnected(true)
+        vm.updateDiscoveredPorts(37123, 41234)
+
+        val job = launch {
+            vm.submitPairingCode(Application(), "123456", allowDirectEnable = false)
+        }
+        started.await()
+        scope.cancel()
+        cancelled.await()
+        job.join()
+        assertFalse("Post processor must not run after cancelled pairing", postCalled)
     }
 
     @Test
@@ -275,13 +390,90 @@ class SilentActivationUpgradeViewModelTest {
         }
     }
 
+    @Test
+    fun `offerConnectDiscoveryResume enables fast path retry even without known connect port and passes 0 explicit port`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var capturedConnectPort = -1
+            var capturedResumeAttempt: Int? = -1
+            val vm = createViewModel(
+                scope = scope,
+                retryAction = { _, connectPort, resumeAttempt ->
+                    capturedConnectPort = connectPort
+                    capturedResumeAttempt = resumeAttempt
+                    PromotionResult.Success
+                }
+            )
+            vm.updateWifiConnected(true)
+            vm.offerConnectDiscoveryResume(1)
+
+            assertTrue("Resume attempt must enable fast-path button even when connectPort == 0", vm.uiState.value.canFastPathRetry())
+            vm.retryWithExistingPairing(Application(), allowDirectEnable = false)
+
+            assertEquals(0, capturedConnectPort)
+            assertEquals(1, capturedResumeAttempt)
+            assertTrue(vm.uiState.value.isCompleted)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `NOT_PAIRED failure exits connect recovery so pairing inputs reappear`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(
+                scope = scope,
+                retryAction = { _, _, _ ->
+                    PromotionResult.Failure("Not paired", reason = PromotionFailureReason.NOT_PAIRED)
+                }
+            )
+            vm.updateWifiConnected(true)
+            vm.enterConnectRecovery()
+            vm.updateManualPorts(pairingPort = 0, connectPort = 41234)
+            assertTrue(vm.uiState.value.isConnectRecovery)
+
+            vm.retryWithExistingPairing(Application(), allowDirectEnable = false)
+
+            assertFalse("NOT_PAIRED must exit connect recovery mode", vm.uiState.value.isConnectRecovery)
+            assertEquals(null, vm.uiState.value.resumeConnectDiscoveryAttempt)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `onExternalResult non-recovery failure exits connect recovery`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope = scope)
+            vm.enterConnectRecovery()
+            assertTrue(vm.uiState.value.isConnectRecovery)
+
+            vm.onExternalResult(success = false, oemType = null, errorMsg = "Session expired", connectRecovery = false)
+
+            assertFalse(vm.uiState.value.isConnectRecovery)
+            assertEquals("Session expired", vm.uiState.value.errorMessage)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    private fun defaultPostResult(shouldPromptDevOpts: Boolean = false) = SilentUpgradePostResult(
+        activationOutcome = AccessibilityActivationOutcome.ENABLED_SILENTLY,
+        wirelessAdbDisabled = true,
+        freezeLedgerPending = false,
+        shouldPromptDisableDevOptions = shouldPromptDevOpts
+    )
+
     private fun createViewModel(
         scope: CoroutineScope,
         pairAction: suspend (android.content.Context, Int, Int, String) -> PromotionResult =
             { _, _, _, _ -> PromotionResult.Success },
-        retryAction: suspend (android.content.Context, Int) -> PromotionResult =
-            { _, _ -> PromotionResult.Success },
-        postAction: (android.content.Context, Boolean) -> Unit = { _, _ -> },
+        retryAction: suspend (android.content.Context, Int, Int?) -> PromotionResult =
+            { _, _, _ -> PromotionResult.Success },
+        postAction: (android.content.Context, Boolean) -> SilentUpgradePostResult =
+            { _, _ -> defaultPostResult() },
         stopServiceAction: (android.content.Context) -> Unit = { },
         isActiveCheck: () -> Boolean = { false },
         hasKeyCheck: (android.content.Context) -> Boolean = { true }

@@ -283,7 +283,7 @@ class ApprovalRepository(
             return false
         }
         if (!isDeviceOwnerProvider()) {
-            Timber.tag(TAG).w("Cannot freeze $packageName: Not Device/Profile Owner")
+            Timber.tag(TAG).w("Cannot freeze $packageName: Not Device Owner")
             return false
         }
 

@@ -11,7 +11,6 @@ class DeviceOwnerBrandingManagerTest {
 
     private class FakeBrandingOperations(
         private val deviceOwner: Boolean = true,
-        private val profileOwner: Boolean = false,
         private val failOnOrgName: Boolean = false,
         private val currentOrgName: CharSequence? = null,
         private val currentLockInfo: CharSequence? = null,
@@ -28,7 +27,6 @@ class DeviceOwnerBrandingManagerTest {
         var longMsgValue: CharSequence? = "UNSET"
 
         override fun isDeviceOwner(): Boolean = deviceOwner
-        override fun isProfileOwner(): Boolean = profileOwner
         override fun getOrganizationName(): CharSequence? = currentOrgName
         override fun getLockScreenInfo(): CharSequence? = currentLockInfo
         override fun getShortSupportMessage(): CharSequence? = currentShortMsg
@@ -229,31 +227,16 @@ class DeviceOwnerBrandingManagerTest {
     }
 
     @Test
-    fun profileOwner_appliesAndClearsWithoutLockScreenInfo() {
-        val applyOps = FakeBrandingOperations(deviceOwner = false, profileOwner = true)
-        DeviceOwnerBrandingManager.applyBrandingInternal(
-            strings = sampleStrings,
-            ops = applyOps,
-            apiLevel = Build.VERSION_CODES.O
-        )
-
-        assertTrue(applyOps.orgNameCalled)
-        assertFalse(applyOps.lockInfoCalled)
-        assertTrue(applyOps.shortMsgCalled)
-        assertTrue(applyOps.longMsgCalled)
-
-        val clearOps = FakeBrandingOperations(deviceOwner = false, profileOwner = true)
+    fun clearBranding_notDeviceOwner_noOps() {
+        val clearOps = FakeBrandingOperations(deviceOwner = false)
         DeviceOwnerBrandingManager.clearBrandingInternal(
             ops = clearOps,
             apiLevel = Build.VERSION_CODES.O
         )
 
-        assertTrue(clearOps.orgNameCalled)
-        assertNull(clearOps.orgNameValue)
+        assertFalse(clearOps.orgNameCalled)
         assertFalse(clearOps.lockInfoCalled)
-        assertTrue(clearOps.shortMsgCalled)
-        assertNull(clearOps.shortMsgValue)
-        assertTrue(clearOps.longMsgCalled)
-        assertNull(clearOps.longMsgValue)
+        assertFalse(clearOps.shortMsgCalled)
+        assertFalse(clearOps.longMsgCalled)
     }
 }

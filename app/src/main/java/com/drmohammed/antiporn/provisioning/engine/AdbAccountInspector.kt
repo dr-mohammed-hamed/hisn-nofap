@@ -742,7 +742,8 @@ internal object AdbAccountInspector {
                     label(R.string.provisioning_account_label_viber, "Viber")
                 l.contains("instagram") -> "Instagram"
                 l.contains("truecaller") -> "Truecaller"
-                l.contains("instapay") -> "InstaPay"
+                l.contains("instapay") ->
+                    label(R.string.provisioning_account_label_payment_app, "Payment app")
                 l.contains("yandex") -> "Yandex"
                 l.contains("adobe") -> "Adobe"
                 l.contains("wps") -> "WPS Office"

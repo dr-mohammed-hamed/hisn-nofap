@@ -99,6 +99,9 @@ internal class ProvisioningWizardViewBinder {
     private lateinit var tvStep2Desc: TextView
     private lateinit var btnOpenDevOptions: MaterialButton
     private lateinit var cardStep3: MaterialCardView
+    private var tvStep3Title: TextView? = null
+    private var tvSplitModeTitle: TextView? = null
+    private var tvSplitModeSubtitle: TextView? = null
     private lateinit var tvRadarStatus: TextView
     private lateinit var ivRadarIcon: ImageView
     private lateinit var etPairingCode: TextInputEditText
@@ -122,7 +125,8 @@ internal class ProvisioningWizardViewBinder {
     fun bindViews(
         activity: AppCompatActivity,
         onCodeChanged: () -> Unit,
-        onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit
+        onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit,
+        onManualPortErrorsChanged: (pairingInvalid: Boolean, connectInvalid: Boolean) -> Unit = { _, _ -> }
     ) {
         activity.findViewById<View>(R.id.scrollWizard)?.let { scrollView ->
             val baseL = scrollView.paddingLeft
@@ -196,6 +200,9 @@ internal class ProvisioningWizardViewBinder {
         tvStep2Desc = activity.findViewById(R.id.tvStep2Desc)
         btnOpenDevOptions = activity.findViewById(R.id.btnOpenDevOptions)
         cardStep3 = activity.findViewById(R.id.cardStep3)
+        tvStep3Title = activity.findViewById(R.id.tvStep3Title)
+        tvSplitModeTitle = activity.findViewById(R.id.tvSplitModeTitle)
+        tvSplitModeSubtitle = activity.findViewById(R.id.tvSplitModeSubtitle)
         ivRadarIcon = activity.findViewById(R.id.ivRadarIcon)
         tvRadarStatus = activity.findViewById(R.id.tvRadarStatus)
         etPairingCode = activity.findViewById(R.id.etPairingCode)
@@ -258,7 +265,7 @@ internal class ProvisioningWizardViewBinder {
             tvSplitRadarStatus = tvSplitRadarStatus,
             ivSplitRadarIcon = ivSplitRadarIcon
         )
-        inputSyncHelper.bind(activity, onCodeChanged, onManualPortsChanged)
+        inputSyncHelper.bind(activity, onCodeChanged, onManualPortsChanged, onManualPortErrorsChanged)
     }
 
     fun bindListeners(callbacks: WizardClickCallbacks) {
@@ -338,9 +345,15 @@ internal class ProvisioningWizardViewBinder {
         tilSplitManualPairingPort.visibility = pairingVisibility
         if (state.isConnectRecovery || state.resumeConnectDiscoveryAttempt != null) {
             if (!etPairingCode.text.isNullOrEmpty()) etPairingCode.setText("")
+            tvStep3Title?.setText(R.string.provisioning_connect_recovery_title)
+            tvSplitModeTitle?.setText(R.string.provisioning_connect_recovery_title)
+            tvSplitModeSubtitle?.setText(R.string.provisioning_connect_recovery_subtitle)
             manualHelper.setText(R.string.provisioning_connect_recovery_help)
             splitManualHelper.setText(R.string.provisioning_connect_recovery_help)
         } else {
+            tvStep3Title?.setText(R.string.provisioning_step3_title)
+            tvSplitModeTitle?.setText(R.string.provisioning_split_mode_title)
+            tvSplitModeSubtitle?.setText(R.string.provisioning_split_mode_subtitle)
             manualHelper.setText(R.string.provisioning_manual_port_helper)
             splitManualHelper.setText(R.string.provisioning_manual_port_helper)
         }
@@ -357,9 +370,10 @@ internal class ProvisioningWizardViewBinder {
     }
 
     fun updateMultiWindowUi(context: Context, isInMultiWindow: Boolean, state: ProvisioningWizardUiState) {
-        layoutSplitScreenMode.visibility = if (isInMultiWindow) View.VISIBLE else View.GONE
-        layoutStandardWizard.visibility = if (isInMultiWindow) View.GONE else View.VISIBLE
-        inputSyncHelper.syncForMultiWindowMode(isInMultiWindow)
+        val showSplit = isInMultiWindow && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R
+        layoutSplitScreenMode.visibility = if (showSplit) View.VISIBLE else View.GONE
+        layoutStandardWizard.visibility = if (showSplit) View.GONE else View.VISIBLE
+        inputSyncHelper.syncForMultiWindowMode(showSplit)
         updateRadarUi(context, state)
     }
 
@@ -388,9 +402,11 @@ internal class ProvisioningWizardViewBinder {
         val isValid = if (state.resumeConnectDiscoveryAttempt != null) {
             isWifiValid
         } else if (state.isConnectRecovery) {
-            state.manualConnectPort != null && isWifiValid
+            state.manualConnectPort != null && !state.isManualConnectPortInputInvalid && isWifiValid
         } else currentPairingCode().length == 6 &&
             state.effectivePairingPort() > 0 &&
+            !state.hasInvalidExpandedManualPort() &&
+            !state.hasMatchingManualPorts() &&
             isWifiValid
         btnPairAndActivate.isEnabled = isValid
         btnSplitPairAndActivate.isEnabled = isValid

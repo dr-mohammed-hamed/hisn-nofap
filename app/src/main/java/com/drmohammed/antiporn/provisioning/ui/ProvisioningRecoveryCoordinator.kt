@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.HealingOutcome
+import com.drmohammed.antiporn.provisioning.engine.LedgerReadResult
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import kotlinx.coroutines.CancellationException
@@ -66,15 +67,32 @@ internal class ProvisioningRecoveryCoordinator {
         onConnectPortDiscovered: (Int) -> Unit,
         onBusyChanged: (Int?) -> Unit,
         onValidationNeeded: () -> Unit,
-        onDeviceOwnerConfirmed: () -> Unit
+        onDeviceOwnerConfirmed: () -> Unit,
+        onPartialSuccessMissingWss: (() -> Unit)? = null
     ) {
         val appContext = activity.applicationContext
         activity.lifecycleScope.launch(Dispatchers.IO) {
+            if (ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext) is LedgerReadResult.Corrupt) {
+                withContext(Dispatchers.Main) {
+                    if (activity.isFinishing || activity.isDestroyed) return@withContext
+                    hasPendingFreezeRecovery = true
+                    pendingRecoveryHealingHint = activity.getString(R.string.provisioning_error_freeze_ledger_corrupt)
+                    Toast.makeText(activity, R.string.provisioning_error_freeze_ledger_corrupt, Toast.LENGTH_LONG).show()
+                }
+                return@launch
+            }
             val stranded = ProvisioningFreezeRecoveryStore.findStillDisabledTrackedPackages(appContext)
+            val missingWss = stranded.isEmpty() &&
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R &&
+                !com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator.canWriteSecureSettings(appContext)
             withContext(Dispatchers.Main) {
                 if (activity.isFinishing || activity.isDestroyed) return@withContext
                 if (stranded.isEmpty()) {
-                    onDeviceOwnerConfirmed()
+                    if (missingWss && onPartialSuccessMissingWss != null) {
+                        onPartialSuccessMissingWss()
+                    } else {
+                        onDeviceOwnerConfirmed()
+                    }
                 } else {
                     hasPendingFreezeRecovery = true
                     recoveryDialogDismissedByUser = false
@@ -86,7 +104,8 @@ internal class ProvisioningRecoveryCoordinator {
                         discoveredConnectPort = discoveredConnectPort,
                         onBusyChanged = onBusyChanged,
                         onValidationNeeded = onValidationNeeded,
-                        onDeviceOwnerConfirmed = onDeviceOwnerConfirmed
+                        onDeviceOwnerConfirmed = onDeviceOwnerConfirmed,
+                        onPartialSuccessMissingWss = onPartialSuccessMissingWss
                     )
                 }
             }
@@ -100,20 +119,36 @@ internal class ProvisioningRecoveryCoordinator {
         onBusyChanged: (Int?) -> Unit,
         onValidationNeeded: () -> Unit,
         onDeviceOwnerConfirmed: () -> Unit,
-        healingHint: String? = pendingRecoveryHealingHint
+        healingHint: String? = pendingRecoveryHealingHint,
+        onPartialSuccessMissingWss: (() -> Unit)? = null
     ) {
         if (activity.isFinishing || activity.isDestroyed || !canShowDialog() || recoveryDialogDismissedByUser) return
         val appContext = activity.applicationContext
         activity.lifecycleScope.launch(Dispatchers.IO) {
+            if (ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext) is LedgerReadResult.Corrupt) {
+                withContext(Dispatchers.Main) {
+                    if (activity.isFinishing || activity.isDestroyed) return@withContext
+                    hasPendingFreezeRecovery = true
+                    pendingRecoveryHealingHint = activity.getString(R.string.provisioning_error_freeze_ledger_corrupt)
+                    Toast.makeText(activity, R.string.provisioning_error_freeze_ledger_corrupt, Toast.LENGTH_LONG).show()
+                }
+                return@launch
+            }
             val stranded = ProvisioningFreezeRecoveryStore.findStillDisabledTrackedPackages(appContext)
+            val isDo = ProtectionEngine.isDeviceOwner(appContext)
+            val missingWss = isDo && stranded.isEmpty() && isMissingWriteSecureSettingsApi30Plus(appContext)
             withContext(Dispatchers.Main) {
                 if (activity.isFinishing || activity.isDestroyed) return@withContext
                 if (stranded.isEmpty()) {
                     hasPendingFreezeRecovery = false
                     pendingRecoveryHealingHint = null
                     AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
-                    if (ProtectionEngine.isDeviceOwner(activity)) {
-                        onDeviceOwnerConfirmed()
+                    if (isDo) {
+                        if (missingWss && onPartialSuccessMissingWss != null) {
+                            onPartialSuccessMissingWss()
+                        } else {
+                            onDeviceOwnerConfirmed()
+                        }
                     }
                     return@withContext
                 }
@@ -131,7 +166,8 @@ internal class ProvisioningRecoveryCoordinator {
                                 discoveredConnectPort = discoveredConnectPort,
                                 onBusyChanged = onBusyChanged,
                                 onValidationNeeded = onValidationNeeded,
-                                onDeviceOwnerConfirmed = onDeviceOwnerConfirmed
+                                onDeviceOwnerConfirmed = onDeviceOwnerConfirmed,
+                                onPartialSuccessMissingWss = onPartialSuccessMissingWss
                             )
                         },
                         onDismissedByUser = { recoveryDialogDismissedByUser = true }
@@ -147,7 +183,8 @@ internal class ProvisioningRecoveryCoordinator {
         discoveredConnectPort: () -> Int,
         onBusyChanged: (Int?) -> Unit,
         onValidationNeeded: () -> Unit,
-        onDeviceOwnerConfirmed: () -> Unit
+        onDeviceOwnerConfirmed: () -> Unit,
+        onPartialSuccessMissingWss: (() -> Unit)? = null
     ) {
         if (isHealing || DeviceOwnerPromoter.isPromotionActive || !canShowDialog()) {
             Toast.makeText(activity, R.string.provisioning_error_already_in_progress, Toast.LENGTH_SHORT).show()
@@ -163,7 +200,7 @@ internal class ProvisioningRecoveryCoordinator {
             recoveryDialogDismissedByUser = false
             Toast.makeText(activity, R.string.provisioning_error_heal_failed, Toast.LENGTH_LONG).show()
             checkAndShowIfNeeded(
-                activity, canShowDialog, discoveredConnectPort, onBusyChanged, onValidationNeeded, onDeviceOwnerConfirmed, hint
+                activity, canShowDialog, discoveredConnectPort, onBusyChanged, onValidationNeeded, onDeviceOwnerConfirmed, hint, onPartialSuccessMissingWss
             )
             return
         }
@@ -180,7 +217,7 @@ internal class ProvisioningRecoveryCoordinator {
                 if (!activity.isFinishing && !activity.isDestroyed) {
                     onBusyChanged(null)
                     handleHealingOutcome(
-                        activity, outcome, canShowDialog, discoveredConnectPort, onBusyChanged, onValidationNeeded, onDeviceOwnerConfirmed
+                        activity, outcome, canShowDialog, discoveredConnectPort, onBusyChanged, onValidationNeeded, onDeviceOwnerConfirmed, onPartialSuccessMissingWss
                     )
                 }
             } catch (t: Throwable) {
@@ -193,7 +230,7 @@ internal class ProvisioningRecoveryCoordinator {
                     pendingRecoveryHealingHint = hint
                     recoveryDialogDismissedByUser = false
                     checkAndShowIfNeeded(
-                        activity, canShowDialog, discoveredConnectPort, onBusyChanged, onValidationNeeded, onDeviceOwnerConfirmed, hint
+                        activity, canShowDialog, discoveredConnectPort, onBusyChanged, onValidationNeeded, onDeviceOwnerConfirmed, hint, onPartialSuccessMissingWss
                     )
                 }
             } finally {
@@ -210,7 +247,8 @@ internal class ProvisioningRecoveryCoordinator {
         discoveredConnectPort: () -> Int,
         onBusyChanged: (Int?) -> Unit,
         onValidationNeeded: () -> Unit,
-        onDeviceOwnerConfirmed: () -> Unit
+        onDeviceOwnerConfirmed: () -> Unit,
+        onPartialSuccessMissingWss: (() -> Unit)? = null
     ) {
         when (outcome) {
             is HealingOutcome.Healed -> {
@@ -222,14 +260,14 @@ internal class ProvisioningRecoveryCoordinator {
                     activity.getString(R.string.provisioning_recovery_toast_healed, outcome.healedCount),
                     Toast.LENGTH_LONG
                 ).show()
-                if (ProtectionEngine.isDeviceOwner(activity)) onDeviceOwnerConfirmed()
+                dispatchConfirmedDeviceOwner(activity, onDeviceOwnerConfirmed, onPartialSuccessMissingWss)
             }
             is HealingOutcome.NothingToHeal -> {
                 hasPendingFreezeRecovery = false
                 pendingRecoveryHealingHint = null
                 AdbShellValidation.cancelFreezeRecoveryNotification(activity)
                 Toast.makeText(activity, R.string.provisioning_recovery_toast_already_restored, Toast.LENGTH_SHORT).show()
-                if (ProtectionEngine.isDeviceOwner(activity)) onDeviceOwnerConfirmed()
+                dispatchConfirmedDeviceOwner(activity, onDeviceOwnerConfirmed, onPartialSuccessMissingWss)
             }
             is HealingOutcome.NotPaired -> {
                 Toast.makeText(activity, R.string.provisioning_recovery_toast_not_paired, Toast.LENGTH_LONG).show()
@@ -237,7 +275,7 @@ internal class ProvisioningRecoveryCoordinator {
                 pendingRecoveryHealingHint = hint
                 recoveryDialogDismissedByUser = false
                 checkAndShowIfNeeded(
-                    activity, canShowDialog, discoveredConnectPort, onBusyChanged, onValidationNeeded, onDeviceOwnerConfirmed, hint
+                    activity, canShowDialog, discoveredConnectPort, onBusyChanged, onValidationNeeded, onDeviceOwnerConfirmed, hint, onPartialSuccessMissingWss
                 )
             }
             is HealingOutcome.Failed -> {
@@ -246,9 +284,26 @@ internal class ProvisioningRecoveryCoordinator {
                 pendingRecoveryHealingHint = hint
                 recoveryDialogDismissedByUser = false
                 checkAndShowIfNeeded(
-                    activity, canShowDialog, discoveredConnectPort, onBusyChanged, onValidationNeeded, onDeviceOwnerConfirmed, hint
+                    activity, canShowDialog, discoveredConnectPort, onBusyChanged, onValidationNeeded, onDeviceOwnerConfirmed, hint, onPartialSuccessMissingWss
                 )
             }
+        }
+    }
+
+    private fun isMissingWriteSecureSettingsApi30Plus(context: android.content.Context): Boolean =
+        android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R &&
+            !com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator.canWriteSecureSettings(context)
+
+    private fun dispatchConfirmedDeviceOwner(
+        activity: AppCompatActivity,
+        onDeviceOwnerConfirmed: () -> Unit,
+        onPartialSuccessMissingWss: (() -> Unit)?
+    ) {
+        if (!ProtectionEngine.isDeviceOwner(activity)) return
+        if (onPartialSuccessMissingWss != null && isMissingWriteSecureSettingsApi30Plus(activity.applicationContext)) {
+            onPartialSuccessMissingWss()
+        } else {
+            onDeviceOwnerConfirmed()
         }
     }
 

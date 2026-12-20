@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
+import timber.log.Timber
 
 @VisibleForTesting
 internal data class SilentActivationEligibilityDeps(
@@ -19,6 +20,8 @@ internal data class SilentActivationEligibilityDeps(
  * self-service Silent Activation Upgrade flow.
  */
 object SilentActivationEligibility {
+
+    private const val TAG = "AntiPorn_SilentElig"
 
     @VisibleForTesting
     @Volatile
@@ -38,16 +41,31 @@ object SilentActivationEligibility {
         val sdk = currentDeps.sdkInt?.invoke() ?: Build.VERSION.SDK_INT
         if (sdk < Build.VERSION_CODES.R) return false
 
-        val teardownActive = currentDeps.isTeardownInProgress?.invoke()
-            ?: ProtectionTransitionGuard.isTeardownInProgress
+        val teardownActive = try {
+            currentDeps.isTeardownInProgress?.invoke()
+                ?: ProtectionTransitionGuard.isTeardownInProgress
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed checking teardown state during silent activation eligibility check")
+            return false
+        }
         if (teardownActive) return false
 
-        val isDo = currentDeps.isDeviceOwner?.invoke(appCtx)
-            ?: SafeDpmGateway.isDeviceOwner(appCtx)
+        val isDo = try {
+            currentDeps.isDeviceOwner?.invoke(appCtx)
+                ?: SafeDpmGateway.isDeviceOwner(appCtx)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed checking Device Owner status during silent activation eligibility check")
+            return false
+        }
         if (!isDo) return false
 
-        val hasSecureSettings = currentDeps.canWriteSecureSettings?.invoke(appCtx)
-            ?: AccessibilitySelfActivator.canWriteSecureSettings(appCtx)
+        val hasSecureSettings = try {
+            currentDeps.canWriteSecureSettings?.invoke(appCtx)
+                ?: AccessibilitySelfActivator.canWriteSecureSettings(appCtx)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed checking WRITE_SECURE_SETTINGS during silent activation eligibility check")
+            return false
+        }
         return !hasSecureSettings
     }
 

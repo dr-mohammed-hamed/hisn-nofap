@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.provisioning.engine
 import android.content.Context
 import android.os.Build
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.ADMIN_COMPONENT_REGEX
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.DPM_BEGIN_MARKER
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation.DPM_END_MARKER
@@ -244,15 +245,37 @@ internal object AdbPackageFreezeManager {
             queryDisabledPackages(userId, shellExecutor)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Timber.tag(TAG).w(e, "Failed querying pre-existing disabled packages")
-            emptySet()
+            val errDetail = AdbShellValidation.sanitizeUserFacingError("${e.javaClass.simpleName}: ${e.message}", 250)
+            Timber.tag(TAG).e(e, "Aborting freeze pass: failed querying pre-existing disabled packages")
+            appContext?.let {
+                BlackBoxRecorder.recordPairing(it, "ADB_FREEZE_ABORT_DISABLED_QUERY", isSuccess = false, error = errDetail)
+            }
+            return PromotionResult.Failure(
+                appContext.safeGetString(R.string.provisioning_error_unknown)
+                    ?: "Could not verify disabled packages before temporary freeze."
+            )
+        }
+        val enabledPackages = try {
+            queryEnabledPackages(userId, shellExecutor)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            val errDetail = AdbShellValidation.sanitizeUserFacingError("${e.javaClass.simpleName}: ${e.message}", 250)
+            Timber.tag(TAG).e(e, "Aborting freeze pass: failed querying enabled packages")
+            appContext?.let {
+                BlackBoxRecorder.recordPairing(it, "ADB_FREEZE_ABORT_ENABLED_QUERY", isSuccess = false, error = errDetail)
+            }
+            return PromotionResult.Failure(
+                appContext.safeGetString(R.string.provisioning_error_unknown)
+                    ?: "Could not verify enabled packages before temporary freeze."
+            )
         }
 
         val effectivePackagesByType = auditReport.packagesByType
             .mapValues { it.value.toMutableList() }
             .toMutableMap()
         val initialSafePackages = orderPackagesForSafeFreeze(
-            filterSafePackagesForFreeze(candidates, alreadyDisabled, appContext?.packageName),
+            filterSafePackagesForFreeze(candidates, alreadyDisabled, appContext?.packageName)
+                .filter { it in enabledPackages },
             auditReport.packagesByType
         )
         if (initialSafePackages.isEmpty()) {
@@ -281,8 +304,13 @@ internal object AdbPackageFreezeManager {
             )
 
             val result = passOutcome.promotionResult
+            if (!passOutcome.restoredCleanly) {
+                val healMsg = appContext.safeGetString(R.string.provisioning_error_heal_failed)
+                    ?: "Could not re-enable stranded apps via Wireless ADB."
+                Timber.tag(TAG).e("Freeze pass ended with stranded packages; prioritizing recovery error over %s", result.javaClass.simpleName)
+                return PromotionResult.Failure(healMsg)
+            }
             if (result !is PromotionResult.AccountsBlocking ||
-                !passOutcome.restoredCleanly ||
                 !passOutcome.survivingAuth.observed ||
                 passOutcome.survivingAuth.types.isEmpty() ||
                 round >= MAX_CONVERGENCE_ROUNDS
@@ -308,7 +336,7 @@ internal object AdbPackageFreezeManager {
                 packages = escalationCandidates,
                 alreadyDisabledPackages = alreadyDisabled,
                 selfPackageName = appContext?.packageName
-            )
+            ).filter { it in enabledPackages }
             val trulyNew = filteredEscalation.filter { it !in cumulativeSafePackages }
             if (trulyNew.isEmpty()) {
                 Timber.tag(TAG).i("Convergence stopped monotonically after round $round: 0 new failover packages")
@@ -382,16 +410,59 @@ internal object AdbPackageFreezeManager {
         shellExecutor: suspend (String) -> ShellResult,
         reconnectAndHeal: (suspend (List<String>, Int) -> Set<String>)?
     ): FreezePassOutcome {
-        val priorLedgerPackages = appContext?.let { ctx ->
-            ProvisioningFreezeRecoveryStore.getPendingLedger(ctx)
-                ?.takeIf { it.userId == userId }
-                ?.packages
-                ?.filter { it !in safePackages }
-                .orEmpty()
-        }.orEmpty()
+        val priorLedgerPackages = if (appContext != null) {
+            when (val readResult = ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext)) {
+                is LedgerReadResult.Empty -> emptyList()
+                is LedgerReadResult.Loaded -> readResult.ledger
+                    .takeIf { it.userId == userId }
+                    ?.packages
+                    ?.filter { it !in safePackages }
+                    .orEmpty()
+                is LedgerReadResult.Corrupt -> {
+                    Timber.tag(TAG).e(readResult.error, "Aborting freeze pass: existing recovery ledger is corrupt")
+                    BlackBoxRecorder.recordPairing(
+                        appContext,
+                        "ADB_FREEZE_ABORT_LEDGER_CORRUPT",
+                        isSuccess = false,
+                        error = AdbShellValidation.sanitizeUserFacingError("${readResult.error.javaClass.simpleName}: ${readResult.error.message}", 250)
+                    )
+                    return FreezePassOutcome(
+                        promotionResult = PromotionResult.Failure(
+                            appContext.safeGetString(R.string.provisioning_error_heal_failed)
+                                ?: "Could not verify recovery ledger before temporary freeze."
+                        ),
+                        survivingAuth = SurvivingAuthSnapshot(observed = false, types = emptyList()),
+                        restoredCleanly = true
+                    )
+                }
+            }
+        } else {
+            emptyList()
+        }
 
         val lockPath = lockPathForAttempt(userId)
-        appContext?.let { ProvisioningFreezeRecoveryStore.recordPendingFreeze(it, userId, priorLedgerPackages + safePackages) }
+        val ledgerPersisted = appContext?.let {
+            ProvisioningFreezeRecoveryStore.recordPendingFreeze(it, userId, priorLedgerPackages + safePackages)
+        } ?: true
+        if (!ledgerPersisted) {
+            Timber.tag(TAG).e("Aborting freeze pass BEFORE pm disable-user: recovery ledger commit/read-back failed")
+            appContext?.let {
+                BlackBoxRecorder.recordPairing(
+                    it,
+                    "ADB_FREEZE_ABORT_LEDGER_PERSIST_FAILED",
+                    isSuccess = false,
+                    details = "userId=$userId, count=${(priorLedgerPackages + safePackages).size}"
+                )
+            }
+            return FreezePassOutcome(
+                promotionResult = PromotionResult.Failure(
+                    appContext.safeGetString(R.string.provisioning_error_heal_failed)
+                        ?: "Could not persist recovery ledger before temporary freeze."
+                ),
+                survivingAuth = SurvivingAuthSnapshot(observed = false, types = emptyList()),
+                restoredCleanly = true
+            )
+        }
 
         var promotionResult: PromotionResult? = null
         var survivingAuth = SurvivingAuthSnapshot(observed = false, types = emptyList())
@@ -401,7 +472,31 @@ internal object AdbPackageFreezeManager {
             val delaySeconds = (safePackages.size * 2 + 35).coerceIn(40, 70)
             val watchdogScript = buildWatchdogScript(lockPath, userId, safePackages, delaySeconds)
             try {
-                withTimeoutOrNull(WATCHDOG_LAUNCH_TIMEOUT_MS) { shellExecutor(watchdogScript) }
+                val watchdogRes = withTimeoutOrNull(WATCHDOG_LAUNCH_TIMEOUT_MS) { shellExecutor(watchdogScript) }
+                if (watchdogRes == null) {
+                    Timber.tag(TAG).w("Watchdog launch timed out after ${WATCHDOG_LAUNCH_TIMEOUT_MS}ms; continuing with trap + finally")
+                    appContext?.let {
+                        BlackBoxRecorder.recordPairing(
+                            it,
+                            "ADB_FREEZE_WATCHDOG_LAUNCH",
+                            isSuccess = false,
+                            details = "userId=$userId, timeoutMs=$WATCHDOG_LAUNCH_TIMEOUT_MS",
+                            error = "watchdog_launch_timeout"
+                        )
+                    }
+                } else if (!watchdogRes.isSuccess) {
+                    val errText = AdbShellValidation.sanitizeUserFacingError(watchdogRes.combinedOutput(), 200)
+                    Timber.tag(TAG).w("Watchdog launch returned exit=${watchdogRes.exitCode}: $errText")
+                    appContext?.let {
+                        BlackBoxRecorder.recordPairing(
+                            it,
+                            "ADB_FREEZE_WATCHDOG_LAUNCH",
+                            isSuccess = false,
+                            details = "userId=$userId, exit=${watchdogRes.exitCode}",
+                            error = errText.ifBlank { "non_zero_exit" }
+                        )
+                    }
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).w(e, "Watchdog launch returned non-fatal error; continuing with trap + finally")
@@ -504,7 +599,14 @@ internal object AdbPackageFreezeManager {
         shellExecutor: suspend (String) -> ShellResult
     ): Int {
         val appContext = context.applicationContext ?: context
-        val ledger = ProvisioningFreezeRecoveryStore.getPendingLedger(appContext) ?: return 0
+        val ledger = when (val readResult = ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext)) {
+            is LedgerReadResult.Empty -> return 0
+            is LedgerReadResult.Loaded -> readResult.ledger
+            is LedgerReadResult.Corrupt -> {
+                Timber.tag(TAG).e(readResult.error, "Refusing to heal or clear corrupt freeze recovery ledger")
+                throw IllegalStateException("Freeze recovery ledger is unreadable", readResult.error)
+            }
+        }
         if (ledger.userId < 0) {
             ProvisioningFreezeRecoveryStore.clearLedger(appContext)
             AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
@@ -568,13 +670,19 @@ internal object AdbPackageFreezeManager {
                 null
             }
         }
-        val remainingDisabled = primaryRemaining ?: withTimeoutOrNull(RECONNECT_FINALLY_TIMEOUT_MS) {
-            reconnectAndHeal?.let { heal ->
-                try { heal(safePackages, userId) } catch (re: Exception) {
-                    if (re is CancellationException) throw re
-                    Timber.tag(TAG).w(re, "Reconnect heal failed"); null
+        val remainingDisabled = if (primaryRemaining == null || primaryRemaining.isNotEmpty()) {
+            val reconnectTarget = primaryRemaining?.toList() ?: safePackages
+            val reconnected = withTimeoutOrNull(RECONNECT_FINALLY_TIMEOUT_MS) {
+                reconnectAndHeal?.let { heal ->
+                    try { heal(reconnectTarget, userId) } catch (re: Exception) {
+                        if (re is CancellationException) throw re
+                        Timber.tag(TAG).w(re, "Reconnect heal failed"); null
+                    }
                 }
             }
+            reconnected ?: primaryRemaining
+        } else {
+            primaryRemaining
         }
         val finalRemaining = remainingDisabled ?: safePackages.toSet()
         if (appContext != null) {
@@ -626,17 +734,42 @@ internal object AdbPackageFreezeManager {
         }
     }
 
+    private fun hasPmListError(res: ShellResult): Boolean {
+        val stderr = res.stderrText
+        val stdout = res.stdoutText
+        return !res.isSuccess ||
+            stderr.contains("Exception", ignoreCase = true) ||
+            stderr.contains("Permission Denial", ignoreCase = true) ||
+            stderr.contains("Error", ignoreCase = true) ||
+            stderr.contains("Can't find service", ignoreCase = true) ||
+            stdout.contains("Exception:", ignoreCase = true) ||
+            stdout.contains("Permission Denial", ignoreCase = true) ||
+            stdout.contains("Error:", ignoreCase = true) ||
+            stdout.contains("Unknown option", ignoreCase = true) ||
+            stdout.contains("Can't find service", ignoreCase = true)
+    }
+
     private suspend fun queryDisabledPackages(userId: Int, shellExecutor: suspend (String) -> ShellResult): Set<String> {
         val res = shellExecutor("pm list packages -d --user $userId")
-        val combined = res.combinedOutput()
-        if (!res.isSuccess || combined.contains("Exception", ignoreCase = true) || combined.contains("Permission Denial", ignoreCase = true)) {
-            throw IllegalStateException("pm list packages -d failed (exit=${res.exitCode}): $combined")
+        if (hasPmListError(res)) {
+            throw IllegalStateException("pm list packages -d failed (exit=${res.exitCode}): ${res.combinedOutput()}")
         }
-        return res.stdoutText.lineSequence()
+        return parsePackageListOutput(res.stdoutText)
+    }
+
+    private suspend fun queryEnabledPackages(userId: Int, shellExecutor: suspend (String) -> ShellResult): Set<String> {
+        val res = shellExecutor("pm list packages -e --user $userId")
+        if (hasPmListError(res)) {
+            throw IllegalStateException("pm list packages -e failed (exit=${res.exitCode}): ${res.combinedOutput()}")
+        }
+        return parsePackageListOutput(res.stdoutText)
+    }
+
+    private fun parsePackageListOutput(stdout: String): Set<String> =
+        stdout.lineSequence()
             .map { it.trim() }
             .filter { it.startsWith("package:") }
             .map { it.removePrefix("package:").trim() }
             .filter { PACKAGE_NAME_REGEX.matches(it) }
             .toSet()
-    }
 }

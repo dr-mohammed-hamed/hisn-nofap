@@ -113,43 +113,36 @@ object DeviceOwnerTeardownManager {
                 AccessibilityPolicyCoordinator.awaitIdleForTeardown()
 
                 val isDo = dpm.isDeviceOwnerApp(appContext.packageName)
-                val isPo = dpm.isProfileOwnerApp(appContext.packageName)
-                val isOwner = isDo || isPo
 
                 // 1. إلغاء Always-On VPN أولاً ثم إيقاف خدمة الـ VPN وجميع المحركات والمنبهات
-                DeviceOwnerUnwindHelper.clearAlwaysOnVpnAndStopService(appContext, dpm, admin, isOwner)
+                DeviceOwnerUnwindHelper.clearAlwaysOnVpnAndStopService(appContext, dpm, admin, isDo)
                 DeviceOwnerUnwindHelper.stopBackgroundEnginesAndAlarms(appContext)
 
-                // 2. تفكيك كافة الحزم والقيود وإعدادات النظام إذا كانت الصلاحية نشطة
-                if (isOwner) {
-                    DeviceOwnerUnwindHelper.unwindAllManagedPackages(appContext, dpm, admin, isDo)
+                // 2. تفكيك كافة الحزم والقيود وإعدادات النظام إذا كانت صلاحية مالك الجهاز نشطة
+                if (isDo) {
+                    DeviceOwnerUnwindHelper.unwindAllManagedPackages(appContext, dpm, admin, true)
                     DeviceOwnerUnwindHelper.clearAllUserRestrictions(dpm, admin)
                     DeviceOwnerUnwindHelper.restorePrivateDnsAndTimeAndSystemSettings(
                         appContext = appContext,
                         dpm = dpm,
                         admin = admin,
-                        isDeviceOwner = isDo
+                        isDeviceOwner = true
                     )
                     DeviceOwnerBrandingManager.clearBrandingWithDpm(
                         dpm = dpm,
                         admin = admin,
-                        isDeviceOwner = isDo,
-                        isProfileOwner = isPo
+                        isDeviceOwner = true
                     )
                 } else {
-                    Timber.tag(TAG).w("Device is not Device/Profile Owner; cleaning supervision & local state only.")
+                    Timber.tag(TAG).w("Device is not Device Owner; cleaning supervision & local state only.")
                 }
 
-                // 3. إسقاط صلاحية مالك الجهاز/الملف الشخصي والتحقق الفعلي قبل مسح الإشراف أو السياسة المحلية
+                // 3. إسقاط صلاحية مالك الجهاز والتحقق الفعلي قبل مسح الإشراف أو السياسة المحلية
                 try {
                     if (dpm.isDeviceOwnerApp(appContext.packageName)) {
                         @Suppress("DEPRECATION")
                         dpm.clearDeviceOwnerApp(appContext.packageName)
                         Timber.tag(TAG).i("[TEARDOWN_SUCCESS] clearDeviceOwnerApp invoked")
-                    } else if (dpm.isProfileOwnerApp(appContext.packageName)) {
-                        @Suppress("DEPRECATION")
-                        dpm.clearProfileOwner(admin)
-                        Timber.tag(TAG).i("[TEARDOWN_SUCCESS] clearProfileOwner invoked")
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
@@ -176,8 +169,7 @@ object DeviceOwnerTeardownManager {
                     Timber.tag(TAG).w(e, "Could not removeActiveAdmin: %s", e.message)
                 }
 
-                val stillOwner = dpm.isDeviceOwnerApp(appContext.packageName) ||
-                    dpm.isProfileOwnerApp(appContext.packageName)
+                val stillOwner = dpm.isDeviceOwnerApp(appContext.packageName)
                 if (stillOwner) {
                     val msg = "Device Owner privilege is still active after clearDeviceOwnerApp"
                     Timber.tag(TAG).e("[TEARDOWN_VERIFY_FAILED] %s", msg)

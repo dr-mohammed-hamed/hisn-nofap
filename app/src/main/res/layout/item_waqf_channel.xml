@@ -53,7 +53,7 @@
                     android:paddingVertical="2dp"
                     android:textAppearance="@style/TextAppearance.Hisn.Overline"
                     android:visibility="gone"
-                    tools:text="إنستاباي"
+                    tools:text="دفع فوري"
                     tools:visibility="visible" />
 
                 <TextView
@@ -62,7 +62,7 @@
                     android:layout_height="wrap_content"
                     android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                     android:textColor="?attr/colorOnSurface"
-                    tools:text="InstaPay" />
+                    tools:text="Payment App" />
 
                 <TextView
                     android:id="@+id/tvChannelSubtitle"
@@ -126,7 +126,7 @@
             android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
             android:textColor="?attr/colorOnSurfaceVariant"
             android:visibility="gone"
-            tools:text="يتم فتح تطبيق إنستاباي بأمان مع تفعيل وضع التخفي البنكي تلقائياً."
+            tools:text="يتم فتح تطبيق الدفع بأمان مع تفعيل وضع التخفي البنكي تلقائياً."
             tools:visibility="visible" />
 
         <!-- Primary & Secondary Action Buttons -->
@@ -168,7 +168,7 @@
                 app:iconSize="16dp"
                 app:layout_constrainedWidth="true"
                 tools:icon="@drawable/ic_open_in_new"
-                tools:text="التحويل عبر إنستاباي" />
+                tools:text="التحويل عبر تطبيق الدفع" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnSecondaryAction"

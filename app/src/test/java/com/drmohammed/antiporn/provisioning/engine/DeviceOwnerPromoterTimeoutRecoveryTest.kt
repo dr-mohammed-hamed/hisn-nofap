@@ -1,9 +1,11 @@
 package com.drmohammed.antiporn.provisioning.engine
 
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
+import io.github.rhythmcache.adb.AdbException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import java.net.SocketTimeoutException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,5 +160,89 @@ class DeviceOwnerPromoterTimeoutRecoveryTest {
         assertTrue("Must fail closed when ledger read throws", result is PromotionResult.Failure)
         assertTrue("Expected setup state repair to run after timeout", repaired)
         assertFalse("Must NOT finalize when ledger cannot be verified", finalized)
+    }
+
+    @Test
+    fun classifyConnectFailure_distinguishesNotPairedFromTransientSocketErrors() {
+        val notPaired = DeviceOwnerPromoter.classifyConnectFailure(
+            appContext = context,
+            lastException = AdbException.NotPaired("revoked", null),
+            usedLoopbackFallbackOnly = true,
+            preserveRecoveryOnTransientError = true
+        )
+        assertEquals(PromotionFailureReason.NOT_PAIRED, notPaired?.reason)
+
+        val staleSocket = DeviceOwnerPromoter.classifyConnectFailure(
+            appContext = context,
+            lastException = SocketTimeoutException("timed out"),
+            usedLoopbackFallbackOnly = false,
+            preserveRecoveryOnTransientError = true
+        )
+        assertEquals(PromotionFailureReason.CONNECT_PORT_TIMEOUT, staleSocket?.reason)
+
+        val adbIo = DeviceOwnerPromoter.classifyConnectFailure(
+            appContext = context,
+            lastException = AdbException.Io("reset", null),
+            usedLoopbackFallbackOnly = false,
+            preserveRecoveryOnTransientError = true
+        )
+        assertEquals(PromotionFailureReason.CONNECT_PORT_TIMEOUT, adbIo?.reason)
+    }
+
+    @Test
+    fun recordPromotionOutcome_accountsBlockingLogsTypesCountOnlyNotRawTypes() {
+        val secretType = "com.example.privatecorp.account"
+        var capturedDetails: String? = null
+        var capturedAction: String? = null
+        DeviceOwnerTimeoutRecovery.recordPromotionOutcome(
+            appContext = context,
+            result = PromotionResult.AccountsBlocking(
+                accountLabels = listOf("Work"),
+                accountTypes = listOf(secretType),
+                message = "blocked"
+            ),
+            durationMs = 100L,
+            afterCleanup = false,
+            pairingLogger = { action, _, _, details, _ ->
+                capturedAction = action
+                capturedDetails = details
+            }
+        )
+        assertEquals("PROMOTION_PAUSED_ACCOUNTS_BLOCKING", capturedAction)
+        assertEquals("count=1, typesCount=1", capturedDetails)
+        assertFalse("Must NOT log raw account type names into BlackBoxRecorder", capturedDetails.orEmpty().contains(secretType))
+    }
+
+    @Test
+    fun isRecoverableWrongPairingCode_matchesCodeOrDecryptErrorsOnly() {
+        assertTrue(
+            DeviceOwnerPromoter.isRecoverableWrongPairingCode(
+                io.github.rhythmcache.adb.pairing.PairingException("Wrong pairing code or peer rejected")
+            )
+        )
+        assertTrue(
+            DeviceOwnerPromoter.isRecoverableWrongPairingCode(
+                io.github.rhythmcache.adb.pairing.PairingException("Failed to decrypt peer info")
+            )
+        )
+        assertFalse(
+            DeviceOwnerPromoter.isRecoverableWrongPairingCode(
+                io.github.rhythmcache.adb.pairing.PairingException("Cipher initialization failed")
+            )
+        )
+    }
+
+    @Test
+    fun healStrandedPackagesViaAdb_failsClosedOnCorruptLedgerInsteadOfNothingToHeal() = runBlocking {
+        val prefs = context.getSharedPreferences(ProvisioningFreezeRecoveryStore.PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        prefs.edit().putString("freeze_recovery_ledger_json", "{corrupt_json").commit()
+
+        val outcome = DeviceOwnerPromoter.healStrandedPackagesViaAdb(context, connectPort = 0)
+        assertTrue("Corrupt ledger must return Failed, never NothingToHeal", outcome is HealingOutcome.Failed)
+        assertTrue((outcome as HealingOutcome.Failed).message.isNotBlank())
+        assertTrue(
+            "Corrupt ledger must remain preserved",
+            ProvisioningFreezeRecoveryStore.readPendingLedgerResult(context) is LedgerReadResult.Corrupt
+        )
     }
 }

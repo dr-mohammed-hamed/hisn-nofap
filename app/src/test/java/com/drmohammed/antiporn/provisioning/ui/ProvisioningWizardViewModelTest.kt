@@ -253,16 +253,26 @@ class ProvisioningWizardViewModelTest {
             assertEquals(0, observedConnect)
             assertEquals(ProvisioningWizardEvent.PromotionSucceeded, vm.events.first())
 
-            // Radar discovery clears exhausted flag without wiping manual ports
+            // N07: When manual ports are expanded with a valid manualPairingPort, it takes precedence over radar.
             vm.updateDiscoveredPorts(pairingPort = 39000, connectPort = 0)
             assertFalse(vm.uiState.value.isAutoDiscoveryExhausted)
-            assertEquals(39000, vm.uiState.value.effectivePairingPort())
+            assertEquals(38123, vm.uiState.value.effectivePairingPort())
             assertEquals(38123, vm.uiState.value.manualPairingPort)
 
             vm.updateDiscoveredPorts(39000, 41000)
             vm.updateManualPorts(38123, 41234)
             vm.startPairingAndPromotion("123456")
             assertEquals(41234, observedConnect)
+            assertEquals(ProvisioningWizardEvent.PromotionSucceeded, vm.events.first())
+
+            // N07: When collapsed, hidden manual ports are completely ignored.
+            vm.setManualPortExpanded(false)
+            assertEquals(39000, vm.uiState.value.effectivePairingPort())
+            assertEquals(41000, vm.uiState.value.effectiveConnectPort())
+            assertEquals(0, vm.uiState.value.explicitManualConnectPort())
+            vm.startPairingAndPromotion("123456")
+            assertEquals(39000, observedPairing)
+            assertEquals(0, observedConnect)
             assertEquals(ProvisioningWizardEvent.PromotionSucceeded, vm.events.first())
         } finally {
             scope.cancel()
@@ -358,5 +368,196 @@ class ProvisioningWizardViewModelTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun `N07 invalid or equal expanded manual ports block pairing submission`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var calls = 0
+            val vm = createViewModel(scope, pairAction = { _, _, _ -> calls++; PromotionResult.Success })
+            vm.updateDiscoveredPorts(37000, 41000)
+            vm.setManualPortExpanded(true)
+
+            vm.updateManualPortValidation(pairingInvalid = false, connectInvalid = true)
+            assertTrue(vm.uiState.value.hasInvalidExpandedManualPort())
+            vm.startPairingAndPromotion("123456")
+            assertEquals(0, calls)
+
+            vm.updateManualPortValidation(pairingInvalid = false, connectInvalid = false)
+            vm.updateManualPorts(pairingPort = 40000, connectPort = 40000)
+            assertTrue(vm.uiState.value.hasMatchingManualPorts())
+            vm.startPairingAndPromotion("123456")
+            assertEquals(0, calls)
+
+            // Collapsed matching ports do not block radar-based submission
+            vm.setManualPortExpanded(false)
+            assertFalse(vm.uiState.value.hasMatchingManualPorts())
+            vm.startPairingAndPromotion("123456")
+            assertEquals(1, calls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `N08 retryAlreadyPaired and removeSecondaryUsers pass zero for discovered port`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var retryPort = -1
+            var removePort = -1
+            val vm = createViewModel(
+                scope = scope,
+                removeAction = { port, _ -> removePort = port; PromotionResult.Success }
+            ).apply {
+                promoteIfAlreadyPairedAction = { port -> retryPort = port; PromotionResult.Success }
+            }
+            vm.updateDiscoveredPorts(pairingPort = 37000, connectPort = 41000)
+            vm.retryAlreadyPaired()
+            assertEquals("Discovered connect port must not be passed as explicitPort", 0, retryPort)
+
+            vm.startRemoveSecondaryUsersAndPromote(setOf(10))
+            assertEquals("Discovered connect port must not be passed as explicitPort", 0, removePort)
+
+            vm.setManualPortExpanded(true)
+            vm.updateManualPorts(pairingPort = null, connectPort = 42345)
+            vm.retryAlreadyPaired()
+            assertEquals(42345, retryPort)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `N13 cancellation invokes non-cancellable cleanup hook before rethrowing`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var cleanupPort = -1
+            val vm = createViewModel(scope)
+            vm.updateDiscoveredPorts(37000, 41555)
+            vm.pairAndPromoteAction = { _, _, _ -> throw kotlinx.coroutines.CancellationException("vm cleared") }
+            vm.onCancellationCleanup = { port -> cleanupPort = port }
+
+            vm.startPairingAndPromotion("123456")
+            assertEquals(0, cleanupPort)
+            assertFalse(vm.uiState.value.isPromoting)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `N13 cancellation cleanup skips stopping service when DO active or flow not owned by DO wizard`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var stopCalls = 0
+            val vm = createViewModel(scope).apply {
+                isDeviceOwnerCheck = { true }
+                stopOwnedServiceAction = { stopCalls++ }
+            }
+            vm.performCancellationCleanup(41000)
+            assertEquals("Must not stop service when Device Owner is already active", 0, stopCalls)
+
+            vm.isDeviceOwnerCheck = { false }
+            vm.isPromotionActiveCheck = { true }
+            vm.performCancellationCleanup(41000)
+            assertEquals("Must not stop service while promotion is active", 0, stopCalls)
+
+            vm.isPromotionActiveCheck = { false }
+            vm.performCancellationCleanup(41000)
+            assertEquals("Stops owned service when idle and DO not active", 1, stopCalls)
+
+            assertFalse(
+                com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService.shouldStopServiceForOwner(
+                    isDeviceOwner = false,
+                    activeFlowMode = com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
+                    expectedMode = com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                    isServicePromoting = false,
+                    isExternalPromotionActive = false
+                )
+            )
+            assertFalse(
+                com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService.shouldStopServiceForOwner(
+                    isDeviceOwner = true,
+                    activeFlowMode = com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                    expectedMode = com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                    isServicePromoting = false,
+                    isExternalPromotionActive = false
+                )
+            )
+            assertTrue(
+                com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService.shouldStopServiceForOwner(
+                    isDeviceOwner = false,
+                    activeFlowMode = com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                    expectedMode = com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
+                    isServicePromoting = false,
+                    isExternalPromotionActive = false
+                )
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `D11 partial success positive button only launches silent upgrade when offerUpgrade is true on API 30+`() {
+        assertTrue(
+            ProvisioningWizardActivity.shouldLaunchSilentUpgradeAfterPartialSuccess(
+                positiveClicked = true,
+                offerUpgrade = true,
+                sdkInt = 30
+            )
+        )
+        assertFalse(
+            "Continue to App (offerUpgrade=false) must NOT misroute to SilentActivationUpgradeActivity",
+            ProvisioningWizardActivity.shouldLaunchSilentUpgradeAfterPartialSuccess(
+                positiveClicked = true,
+                offerUpgrade = false,
+                sdkInt = 34
+            )
+        )
+        assertFalse(
+            "Negative button must always continue to MainActivity",
+            ProvisioningWizardActivity.shouldLaunchSilentUpgradeAfterPartialSuccess(
+                positiveClicked = false,
+                offerUpgrade = true,
+                sdkInt = 34
+            )
+        )
+        assertFalse(
+            "API 29 must never launch Wireless ADB silent upgrade",
+            ProvisioningWizardActivity.shouldLaunchSilentUpgradeAfterPartialSuccess(
+                positiveClicked = true,
+                offerUpgrade = true,
+                sdkInt = 29
+            )
+        )
+    }
+
+    @Test
+    fun `startPairingAndPromotion cancels hung attempt when scope is cancelled and runs cleanup`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val cancelled = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var cleanupCalled = false
+        val vm = createViewModel(
+            scope = scope,
+            pairAction = { _, _, _ ->
+                started.complete(Unit)
+                try {
+                    kotlinx.coroutines.awaitCancellation()
+                } finally {
+                    cancelled.complete(Unit)
+                }
+            }
+        ).apply {
+            onCancellationCleanup = { cleanupCalled = true }
+        }
+        vm.updateDiscoveredPorts(pairingPort = 37123, connectPort = 41234)
+        vm.startPairingAndPromotion("123456")
+        started.await()
+        scope.cancel()
+        cancelled.await()
+        assertTrue("Cancellation cleanup must run after cancelling hung pairing", cleanupCalled)
     }
 }

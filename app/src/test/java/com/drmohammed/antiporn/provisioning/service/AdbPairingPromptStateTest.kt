@@ -110,8 +110,10 @@ class AdbPairingPromptStateTest {
 
         val blockedByExternal = state.clearStickyOutcome(isExternalPromotionActive = true)
         assertFalse(blockedByExternal.cleared)
-        assertTrue(state.isShowingStickyOutcome)
+        assertFalse("N20: sticky flags clear synchronously even if external promotion just started", state.isShowingStickyOutcome)
+        assertNull(state.stickyOutcomePairingPort)
 
+        state.markStickyOutcome(37123)
         val clearedWhenIdle = state.clearStickyOutcome(isExternalPromotionActive = false)
         assertTrue(clearedWhenIdle.cleared)
         assertTrue(clearedWhenIdle.shouldRefreshPrompt)
@@ -140,9 +142,30 @@ class AdbPairingPromptStateTest {
         assertTrue(state.onPairingPortDiscovered(37124).shouldPrompt)
         assertTrue(state.tryBeginPromotion())
         val lostWhilePromoting = state.onPairingServiceLost()
-        assertFalse(lostWhilePromoting.shouldCancelPrompt)
-        assertFalse(lostWhilePromoting.shouldBroadcast)
-        assertEquals(37124, state.capturedPairingPort)
+        assertFalse("Must not cancel in-progress notification while promoting", lostWhilePromoting.shouldCancelPrompt)
+        assertTrue("N05: broadcast cleared dead ephemeral port to UI", lostWhilePromoting.shouldBroadcast)
+        assertEquals("N05: dead ephemeral pairing port must clear even during promotion", 0, state.capturedPairingPort)
+        assertTrue("Active promotion metadata stays intact", state.isPromoting)
+    }
+
+    @Test
+    fun testMarkRecoverableFailure_keepsLivePortRetryableAndNewPortFlagsClearedSticky() {
+        val state = AdbPairingPromptState()
+        assertTrue(state.onPairingPortDiscovered(37123).shouldPrompt)
+        assertTrue(state.tryBeginPromotion())
+
+        state.markRecoverableFailure()
+        assertFalse(state.isPromoting)
+        assertFalse(state.isShowingStickyOutcome)
+        assertNull(state.stickyOutcomePairingPort)
+        assertEquals(37123, state.capturedPairingPort)
+
+        // Sticky outcome cleared on fresh pairing port sets clearedStickyOutcome = true
+        assertTrue(state.tryBeginPromotion())
+        state.markStickyOutcome(37123)
+        val fresh = state.onPairingPortDiscovered(41111)
+        assertTrue(fresh.clearedStickyOutcome)
+        assertTrue(fresh.shouldPrompt)
     }
 
     @Test

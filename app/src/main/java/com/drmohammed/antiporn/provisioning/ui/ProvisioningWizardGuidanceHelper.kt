@@ -220,6 +220,37 @@ internal class ProvisioningWizardGuidanceHelper(
                 iconView?.setColorFilter(green)
                 jumpButton?.visibility = View.GONE
             }
+            OemPreFlightStatus.UNKNOWN -> {
+                val isXiaomi = inspection.oemType == OemPermissionType.XIAOMI_SECURITY_SETTINGS
+                titleView.setText(
+                    if (isXiaomi) R.string.silent_upgrade_prestep_xiaomi_unknown_title
+                    else R.string.silent_upgrade_prestep_realme_unknown_title
+                )
+                descView.setText(
+                    if (isXiaomi) R.string.silent_upgrade_prestep_xiaomi_unknown_desc
+                    else R.string.silent_upgrade_prestep_realme_unknown_desc
+                )
+                titleView.setTextColor(defaultColor)
+                card.strokeColor = defaultColor
+                iconView?.setImageResource(R.drawable.ic_warning_amber)
+                iconView?.setColorFilter(defaultColor)
+                if (devEnabled && activity != null) {
+                    val btnTextRes = if (isXiaomi) {
+                        R.string.provisioning_oem_btn_jump_xiaomi
+                    } else {
+                        R.string.provisioning_oem_btn_jump_realme
+                    }
+                    jumpButton?.setText(btnTextRes)
+                    jumpButton?.visibility = View.VISIBLE
+                    jumpButton?.setOnClickListener {
+                        if (!activity.isFinishing && !activity.isDestroyed) {
+                            OemDeveloperSettingNavigator.openPermissionMonitorSetting(activity, inspection.oemType)
+                        }
+                    }
+                } else {
+                    jumpButton?.visibility = View.GONE
+                }
+            }
             OemPreFlightStatus.NEEDS_ACTION -> {
                 titleView.setText(warning.titleRes)
                 descView.setText(warning.descRes)
@@ -275,19 +306,29 @@ internal class ProvisioningWizardGuidanceHelper(
             })
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed opening external URL for res=$urlRes")
+            Toast.makeText(context, R.string.toast_open_link_failed, Toast.LENGTH_SHORT).show()
         }
     }
 
     fun copyWebAdbLink(context: Context) {
         val appCtx = context.applicationContext ?: context
         val clipboard = appCtx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(
-            ClipData.newPlainText(
-                appCtx.getString(R.string.provisioning_webadb_title),
-                appCtx.getString(R.string.provisioning_webadb_url)
+        if (clipboard == null) {
+            Toast.makeText(appCtx, R.string.toast_copy_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            clipboard.setPrimaryClip(
+                ClipData.newPlainText(
+                    appCtx.getString(R.string.provisioning_webadb_title),
+                    appCtx.getString(R.string.provisioning_webadb_url)
+                )
             )
-        )
-        Toast.makeText(appCtx, R.string.provisioning_webadb_link_copied, Toast.LENGTH_SHORT).show()
+            Toast.makeText(appCtx, R.string.provisioning_webadb_link_copied, Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed copying WebADB URL to clipboard")
+            Toast.makeText(appCtx, R.string.toast_copy_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     companion object {

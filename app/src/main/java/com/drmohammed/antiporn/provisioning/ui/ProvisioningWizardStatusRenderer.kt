@@ -87,7 +87,8 @@ internal class ProvisioningWizardStatusRenderer(
                 context.getString(R.string.provisioning_radar_port_found, state.discoveredPairingPort) to colorGreen
             }
             effectivePort in 1..65535 -> {
-                context.getString(R.string.provisioning_radar_port_manual, effectivePort) to colorGreen
+                // N16: Unverified manually entered port uses amber/neutral status, not green success.
+                context.getString(R.string.provisioning_radar_port_manual, effectivePort) to colorOrange
             }
             else -> {
                 context.getString(R.string.provisioning_radar_waiting) to colorOrange

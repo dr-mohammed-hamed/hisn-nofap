@@ -103,7 +103,7 @@ class OemPermissionMonitorHelperTest {
     }
 
     @Test
-    fun `inspect returns NEEDS_ACTION on Xiaomi when persist_security_adbinput is 0 or missing`() {
+    fun `inspect returns NEEDS_ACTION on Xiaomi when persist_security_adbinput is 0`() {
         OemPermissionMonitorHelper.deps = OemPermissionMonitorDeps(
             isRealmeOrOppo = { false },
             isXiaomi = { true },
@@ -116,12 +116,41 @@ class OemPermissionMonitorHelperTest {
     }
 
     @Test
-    fun `inspect handles exceptions from providers gracefully`() {
+    fun `inspect returns UNKNOWN on Xiaomi when persist_security_adbinput is missing or blank`() {
+        OemPermissionMonitorHelper.deps = OemPermissionMonitorDeps(
+            isRealmeOrOppo = { false },
+            isXiaomi = { true },
+            readSystemProperty = { null }
+        )
+        assertEquals(OemPreFlightStatus.UNKNOWN, OemPermissionMonitorHelper.inspect(context).status)
+
+        OemPermissionMonitorHelper.deps = OemPermissionMonitorHelper.deps.copy(
+            readSystemProperty = { "  " }
+        )
+        assertEquals(OemPreFlightStatus.UNKNOWN, OemPermissionMonitorHelper.inspect(context).status)
+    }
+
+    @Test
+    fun `inspect returns UNKNOWN when providers throw or return default sentinel`() {
         OemPermissionMonitorHelper.deps = OemPermissionMonitorDeps(
             isRealmeOrOppo = { true },
             isXiaomi = { false },
             readGlobalInt = { _, _, _ -> throw SecurityException("denied") },
             readSystemProperty = { throw IllegalStateException("unavailable") }
+        )
+
+        val result = OemPermissionMonitorHelper.inspect(context)
+        assertEquals(OemPreFlightStatus.UNKNOWN, result.status)
+        assertEquals(OemPermissionType.REALME_OPPO_PERMISSION_MONITORING, result.oemType)
+    }
+
+    @Test
+    fun `inspect returns NEEDS_ACTION on Realme when global flag is explicitly 0`() {
+        OemPermissionMonitorHelper.deps = OemPermissionMonitorDeps(
+            isRealmeOrOppo = { true },
+            isXiaomi = { false },
+            readGlobalInt = { _, _, _ -> 0 },
+            readSystemProperty = { null }
         )
 
         val result = OemPermissionMonitorHelper.inspect(context)

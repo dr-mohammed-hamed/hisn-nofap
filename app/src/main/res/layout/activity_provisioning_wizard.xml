@@ -1133,7 +1133,8 @@
                     android:paddingVertical="8dp"
                     android:text="@string/provisioning_webadb_url"
                     android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                    android:textColor="?attr/colorPrimary" />
+                    android:textColor="?attr/colorPrimary"
+                    android:textIsSelectable="true" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -1187,6 +1188,7 @@
                     android:padding="16dp">
 
                     <TextView
+                        android:id="@+id/tvSplitModeTitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/provisioning_split_mode_title"
@@ -1194,6 +1196,7 @@
                         android:textColor="?attr/colorPrimary" />
 
                     <TextView
+                        android:id="@+id/tvSplitModeSubtitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"

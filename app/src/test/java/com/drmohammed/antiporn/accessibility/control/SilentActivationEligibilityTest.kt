@@ -82,4 +82,31 @@ class SilentActivationEligibilityTest {
 
         assertFalse(SilentActivationEligibility.isEligible(context))
     }
+
+    @Test
+    fun isEligible_failsClosedWhenChecksThrow() {
+        SilentActivationEligibility.deps = SilentActivationEligibilityDeps(
+            sdkInt = { Build.VERSION_CODES.TIRAMISU },
+            isDeviceOwner = { true },
+            canWriteSecureSettings = { throw SecurityException("check failed") },
+            isTeardownInProgress = { false }
+        )
+        assertFalse(SilentActivationEligibility.isEligible(context))
+
+        SilentActivationEligibility.deps = SilentActivationEligibilityDeps(
+            sdkInt = { Build.VERSION_CODES.TIRAMISU },
+            isDeviceOwner = { throw IllegalStateException("dpm failed") },
+            canWriteSecureSettings = { false },
+            isTeardownInProgress = { false }
+        )
+        assertFalse(SilentActivationEligibility.isEligible(context))
+
+        SilentActivationEligibility.deps = SilentActivationEligibilityDeps(
+            sdkInt = { Build.VERSION_CODES.TIRAMISU },
+            isDeviceOwner = { true },
+            canWriteSecureSettings = { false },
+            isTeardownInProgress = { throw RuntimeException("guard failed") }
+        )
+        assertFalse(SilentActivationEligibility.isEligible(context))
+    }
 }

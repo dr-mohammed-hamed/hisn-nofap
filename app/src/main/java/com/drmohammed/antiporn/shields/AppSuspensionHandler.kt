@@ -202,7 +202,7 @@ internal object AppSuspensionHandler {
             }
         }
         if (!SafeDpmGateway.isDeviceOwner(appContext)) {
-            Log.w(TAG, "Cannot freeze $packageName: App is not Device/Profile Owner")
+            Log.w(TAG, "Cannot freeze $packageName: App is not Device Owner")
             return
         }
         Log.i(TAG, "Freezing blacklisted or unapproved app on install: $packageName")
@@ -219,7 +219,7 @@ internal object AppSuspensionHandler {
     fun enforceBlacklistFast(context: Context, shieldId: String) {
         val appContext = context.applicationContext ?: context
         if (!SafeDpmGateway.isDeviceOwner(appContext)) {
-            Log.w(TAG, "enforceBlacklistFast skipped: not Device/Profile Owner")
+            Log.w(TAG, "enforceBlacklistFast skipped: not Device Owner")
             return
         }
 

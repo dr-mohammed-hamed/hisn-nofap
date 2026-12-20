@@ -28,14 +28,15 @@ internal class ProvisioningWizardInputSyncHelper(
     fun bind(
         context: Context,
         onCodeChanged: () -> Unit,
-        onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit
+        onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit,
+        onManualPortErrorsChanged: (pairingInvalid: Boolean, connectInvalid: Boolean) -> Unit = { _, _ -> }
     ) {
         bindMirroredInput(etPairingCode, etSplitPairingCode, onCodeChanged)
         bindMirroredInput(etManualPairingPort, etSplitManualPairingPort) {
-            emitManualPorts(context, onManualPortsChanged)
+            emitManualPorts(context, onManualPortsChanged, onManualPortErrorsChanged)
         }
         bindMirroredInput(etManualConnectPort, etSplitManualConnectPort) {
-            emitManualPorts(context, onManualPortsChanged)
+            emitManualPorts(context, onManualPortsChanged, onManualPortErrorsChanged)
         }
     }
 
@@ -105,7 +106,8 @@ internal class ProvisioningWizardInputSyncHelper(
 
     private fun emitManualPorts(
         context: Context,
-        onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit
+        onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit,
+        onManualPortErrorsChanged: (pairingInvalid: Boolean, connectInvalid: Boolean) -> Unit
     ) {
         val rawPairing = PairingCodeReceiver.sanitizePairingCode(etManualPairingPort.text?.toString())
         val inputConnect = etManualConnectPort.text?.toString().orEmpty()
@@ -115,17 +117,27 @@ internal class ProvisioningWizardInputSyncHelper(
         val pairingPort = rawPairing.toIntOrNull()
         val connectPort = rawConnect.takeIf { it.length in 1..5 && it.all { ch -> ch in '0'..'9' } }?.toIntOrNull()
 
-        val pairingErr = if (rawPairing.isNotEmpty() && pairingPort !in 1..65535) {
+        val pairingInvalid = rawPairing.isNotEmpty() && pairingPort !in 1..65535
+        val connectInvalid = rawConnect.isNotEmpty() && (connectPort == null || connectPort !in 1..65535)
+        val samePorts = pairingPort != null &&
+            connectPort != null &&
+            pairingPort in 1..65535 &&
+            pairingPort == connectPort
+
+        val pairingErr = if (pairingInvalid) {
             context.getString(R.string.provisioning_manual_port_invalid_range)
         } else null
-        val connectErr = if (rawConnect.isNotEmpty() && (connectPort == null || connectPort !in 1..65535)) {
-            context.getString(R.string.provisioning_manual_port_invalid_range)
-        } else null
+        val connectErr = when {
+            connectInvalid -> context.getString(R.string.provisioning_manual_port_invalid_range)
+            samePorts -> context.getString(R.string.provisioning_manual_ports_same_warning)
+            else -> null
+        }
         tilManualPairingPort.error = pairingErr
         tilSplitManualPairingPort.error = pairingErr
         tilManualConnectPort.error = connectErr
         tilSplitManualConnectPort.error = connectErr
 
+        onManualPortErrorsChanged(pairingInvalid, connectInvalid)
         onManualPortsChanged(pairingPort, connectPort)
     }
 

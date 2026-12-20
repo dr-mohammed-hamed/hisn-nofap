@@ -2,7 +2,6 @@ package com.drmohammed.antiporn.provisioning.engine
 
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
@@ -31,13 +30,26 @@ import java.io.File
  */
 enum class OemPermissionType { XIAOMI_SECURITY_SETTINGS, REALME_OPPO_PERMISSION_MONITORING }
 
-enum class PromotionFailureReason { OTHER, CONNECT_PORT_TIMEOUT }
+enum class PromotionFailureReason {
+    OTHER,
+    CONNECT_PORT_TIMEOUT,
+    ACK_REQUIRED,
+    NOT_PAIRED,
+    WRONG_PAIRING_CODE
+}
 
 /**
  * Result sealed class for the Device Owner promotion workflow.
  */
 sealed class PromotionResult {
     data object Success : PromotionResult()
+    data class PartialSuccess(
+        val missingWriteSecureSettings: Boolean = false,
+        val missingUsageStats: Boolean = false,
+        val privateDnsFailed: Boolean = false,
+        val adbWifiStillEnabled: Boolean = false,
+        val message: String = ""
+    ) : PromotionResult()
     data class SecondaryUsersBlocking(val users: List<BlockingSecondaryUser>) : PromotionResult()
     data class OemPermissionRequired(val oemType: OemPermissionType, val message: String) : PromotionResult()
     data class AccountsBlocking(val accountLabels: List<String>, val accountTypes: List<String>, val message: String) : PromotionResult()
@@ -94,8 +106,8 @@ object DeviceOwnerPromoter {
         get() = promotionMutex.isLocked
 
     internal fun deleteAdbPairingKey(appContext: Context, forceEvenIfPendingLedger: Boolean = false) {
-        if (!forceEvenIfPendingLedger && ProvisioningFreezeRecoveryStore.getPendingLedger(appContext) != null) {
-            Timber.tag(TAG).d("Skipping ADB pairing key deletion while freeze recovery ledger is pending")
+        if (!forceEvenIfPendingLedger && ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext) !is LedgerReadResult.Empty) {
+            Timber.tag(TAG).d("Skipping ADB pairing key deletion while freeze recovery ledger is pending or corrupt")
             return
         }
         val filesDir = appContext.filesDir ?: return
@@ -148,7 +160,7 @@ object DeviceOwnerPromoter {
             allowDoTimeoutSuccessRecovery = true,
             requiresPairingPhase = true
         ) { startTime ->
-            ConnectRecoveryStore.clear(appContext)
+            ConnectRecoveryStore.clear(appContext, WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING)
             val filesDir = appContext.filesDir ?: return@runWithPromotionLockAndTimeout PromotionResult.Failure(
                 localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
             )
@@ -166,6 +178,20 @@ object DeviceOwnerPromoter {
                     timeoutMs = PAIRING_TIMEOUT_MS,
                     allowDoTimeoutSuccessRecovery = false
                 )
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (isRecoverableWrongPairingCode(e)) {
+                    Timber.tag(TAG).w("Pairing code rejected or recoverable pairing error: ${e.javaClass.simpleName}")
+                    val err = localizedString(appContext, R.string.provisioning_error_wrong_pairing_code)
+                        ?: "Wrong pairing code. Check the 6-digit code and try again."
+                    BlackBoxRecorder.recordPairing(appContext, "PAIR_TLS_CODE_FAILED", isSuccess = false, error = e.message ?: err)
+                    return@runWithPromotionLockAndTimeout PromotionResult.Failure(
+                        message = err,
+                        cause = e,
+                        reason = PromotionFailureReason.WRONG_PAIRING_CODE
+                    )
+                }
+                throw e
             }
             pairingSucceeded.set(true)
 
@@ -228,9 +254,11 @@ object DeviceOwnerPromoter {
             ownsRecovery = true,
             applyOuterTimeout = false,
             allowDoTimeoutSuccessRecovery = false,
-            requiresPairingPhase = true
+            requiresPairingPhase = true,
+            flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
         ) { startTime ->
-            ConnectRecoveryStore.clear(appContext)
+            AdbSilentUpgradeExecutor.verifyPreconditions(appContext)?.let { return@runWithPromotionLockAndTimeout it }
+            ConnectRecoveryStore.clear(appContext, WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE)
             val filesDir = appContext.filesDir ?: return@runWithPromotionLockAndTimeout PromotionResult.Failure(
                 localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
             )
@@ -248,6 +276,20 @@ object DeviceOwnerPromoter {
                     timeoutMs = PAIRING_TIMEOUT_MS,
                     allowDoTimeoutSuccessRecovery = false
                 )
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (isRecoverableWrongPairingCode(e)) {
+                    Timber.tag(TAG).w("Pairing code rejected or recoverable pairing error: ${e.javaClass.simpleName}")
+                    val err = localizedString(appContext, R.string.provisioning_error_wrong_pairing_code)
+                        ?: "Wrong pairing code. Check the 6-digit code and try again."
+                    BlackBoxRecorder.recordPairing(appContext, "PAIR_TLS_CODE_FAILED", isSuccess = false, error = e.message ?: err)
+                    return@runWithPromotionLockAndTimeout PromotionResult.Failure(
+                        message = err,
+                        cause = e,
+                        reason = PromotionFailureReason.WRONG_PAIRING_CODE
+                    )
+                }
+                throw e
             }
             pairingSucceeded.set(true)
 
@@ -303,8 +345,10 @@ object DeviceOwnerPromoter {
             checkDangerAck = false,
             operationName = "upgradeSilentPermissionsIfAlreadyPaired",
             exceptionEventName = "SILENT_UPGRADE_CONNECT_EXCEPTION",
-            ownsRecovery = true
+            ownsRecovery = true,
+            flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE
         ) { startTime ->
+            AdbSilentUpgradeExecutor.verifyPreconditions(appContext)?.let { return@runWithPromotionLockAndTimeout it }
             val filesDir = appContext.filesDir ?: return@runWithPromotionLockAndTimeout PromotionResult.Failure(
                 localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
             )
@@ -333,47 +377,61 @@ object DeviceOwnerPromoter {
     }
 
     @VisibleForTesting
-    internal fun isTransportConnectFailure(t: Throwable): Boolean {
-        var cur: Throwable? = t
-        while (cur != null) {
-            if (cur is java.net.ConnectException ||
-                cur is java.net.NoRouteToHostException ||
-                cur is java.net.UnknownHostException ||
-                cur is java.net.SocketTimeoutException
-            ) return true
-            cur = cur.cause
-        }
-        return false
-    }
+    internal fun isNotPairedException(t: Throwable): Boolean =
+        AdbConnectSessionController.isNotPairedException(t)
+
+    @VisibleForTesting
+    internal fun isRecoverableWrongPairingCode(t: Throwable): Boolean =
+        AdbConnectSessionController.isRecoverableWrongPairingCode(t)
+
+    @VisibleForTesting
+    internal fun isTransportConnectFailure(t: Throwable): Boolean =
+        AdbConnectSessionController.isTransportConnectFailure(t)
+
+    @VisibleForTesting
+    internal fun classifyConnectFailure(
+        appContext: Context,
+        lastException: Throwable?,
+        usedLoopbackFallbackOnly: Boolean,
+        preserveRecoveryOnTransientError: Boolean
+    ): PromotionResult.Failure? = AdbConnectSessionController.classifyConnectFailure(
+        appContext = appContext,
+        lastException = lastException,
+        usedLoopbackFallbackOnly = usedLoopbackFallbackOnly,
+        preserveRecoveryOnTransientError = preserveRecoveryOnTransientError
+    )
 
     @VisibleForTesting
     internal fun pairingCandidateHosts(
         pairingHost: String? = AdbMdnsDiscovery.lastDiscoveredPairingHost,
-        legacyHost: String? = AdbMdnsDiscovery.lastDiscoveredHost
-    ): List<String> = listOfNotNull(
-        LOCALHOST,
-        pairingHost?.trim()?.takeIf { it.isNotBlank() && it != LOCALHOST },
-        legacyHost?.trim()?.takeIf { it.isNotBlank() && it != LOCALHOST }
-    ).distinct()
+        legacyHost: String? = AdbMdnsDiscovery.lastDiscoveredHost,
+        localAddressesProvider: () -> Set<String> = LocalAdbEndpointPolicy::queryLocalInterfaceAddresses
+    ): List<String> = AdbConnectSessionController.pairingCandidateHosts(
+        pairingHost = pairingHost,
+        legacyHost = legacyHost,
+        localAddressesProvider = localAddressesProvider
+    )
 
     @VisibleForTesting
     internal fun connectCandidateHosts(
         connectHost: String? = AdbMdnsDiscovery.lastDiscoveredConnectHost,
-        legacyHost: String? = AdbMdnsDiscovery.lastDiscoveredHost
-    ): List<String> = listOfNotNull(
-        LOCALHOST,
-        connectHost?.trim()?.takeIf { it.isNotBlank() && it != LOCALHOST },
-        legacyHost?.trim()?.takeIf { it.isNotBlank() && it != LOCALHOST }
-    ).distinct()
+        legacyHost: String? = AdbMdnsDiscovery.lastDiscoveredHost,
+        localAddressesProvider: () -> Set<String> = LocalAdbEndpointPolicy::queryLocalInterfaceAddresses
+    ): List<String> = AdbConnectSessionController.connectCandidateHosts(
+        connectHost = connectHost,
+        legacyHost = legacyHost,
+        localAddressesProvider = localAddressesProvider
+    )
 
     @VisibleForTesting
     internal suspend fun pairWithHostFallback(
         pairingPort: Int,
         pairingCode: String,
+        localAddressesProvider: () -> Set<String> = LocalAdbEndpointPolicy::queryLocalInterfaceAddresses,
         pairExecutor: suspend (String, Int, String) -> Unit
     ) {
         require(pairingPort in 1..65535) { "Invalid pairingPort: $pairingPort" }
-        val candidateHosts = pairingCandidateHosts()
+        val candidateHosts = pairingCandidateHosts(localAddressesProvider = localAddressesProvider)
         var lastError: Exception? = null
         for (host in candidateHosts) {
             try {
@@ -456,7 +514,8 @@ object DeviceOwnerPromoter {
         context: Context,
         connectPort: Int,
         approvedUserIds: Set<Int>,
-        explicitUserConsentConfirmed: Boolean
+        explicitUserConsentConfirmed: Boolean,
+        expectedSnapshots: Map<Int, UserRemovalTargetSnapshot> = emptyMap()
     ): PromotionResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
         if (!explicitUserConsentConfirmed || approvedUserIds.isEmpty() || approvedUserIds.any { it <= 0 }) {
@@ -488,18 +547,50 @@ object DeviceOwnerPromoter {
                 keyProvider,
                 remainingBudgetProvider = remainingBudgetProvider
             ) { client, reconnectProvider ->
-                val outcome = AdbSecondaryUserInspector.removeApprovedUsers(appContext, client, approvedUserIds)
-                if (outcome.failedIds.isNotEmpty()) {
-                    return@connectWithRetry PromotionResult.Failure(
-                        localizedString(appContext, R.string.provisioning_error_remove_secondary_user_failed, outcome.failedIds.joinToString(", "))
-                            ?: "Could not remove user/profile (${outcome.failedIds.joinToString(", ")})"
-                    )
+                val pollBudgetMs = (remainingBudgetProvider() - MIN_PROMOTION_CONNECT_RESERVE_MS)
+                    .coerceIn(0L, AdbSecondaryUserInspector.TOTAL_REMOVAL_POLL_TIMEOUT_MS)
+                val outcome = AdbSecondaryUserInspector.removeApprovedUsers(
+                    context = appContext,
+                    client = client,
+                    approvedUserIds = approvedUserIds,
+                    expectedSnapshots = expectedSnapshots,
+                    pollTimeoutMs = pollBudgetMs
+                )
+                val unfinishedIds = outcome.itemStatuses.filterValues { it != UserRemovalItemStatus.REMOVED }.keys.toList()
+                if (outcome.failedIds.isNotEmpty() || unfinishedIds.isNotEmpty()) {
+                    val remainingLabel = (outcome.failedIds + unfinishedIds).distinct().joinToString(", ")
+                    val errorMsg = if (outcome.removedIds.isNotEmpty()) {
+                        val removedLabel = outcome.removedIds.joinToString(", ")
+                        localizedString(appContext, R.string.provisioning_error_remove_secondary_user_partial, removedLabel, remainingLabel)
+                            ?: "Removed ($removedLabel), but could not finish ($remainingLabel)"
+                    } else {
+                        localizedString(appContext, R.string.provisioning_error_remove_secondary_user_failed, remainingLabel)
+                            ?: "Could not remove user/profile ($remainingLabel)"
+                    }
+                    return@connectWithRetry PromotionResult.Failure(errorMsg)
                 }
                 if (outcome.remainingUsers.isNotEmpty()) return@connectWithRetry PromotionResult.SecondaryUsersBlocking(outcome.remainingUsers)
+                if (outcome.remainingInspectionFailed) {
+                    val err = localizedString(appContext, R.string.provisioning_error_unknown)
+                        ?: "Could not verify remaining secondary users after removal."
+                    return@connectWithRetry PromotionResult.Failure(err)
+                }
                 delay(1200L)
-                AdbPromotionExecutor.executeZeroAccountPromotion(
+                val promotionOutcome = AdbPromotionExecutor.executeZeroAccountPromotion(
                     appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
                 )
+                if (promotionOutcome is PromotionResult.Failure && outcome.removedIds.isNotEmpty()) {
+                    val removedLabel = outcome.removedIds.joinToString(", ")
+                    val combinedMsg = localizedString(
+                        appContext,
+                        R.string.provisioning_error_remove_succeeded_promotion_failed,
+                        removedLabel,
+                        promotionOutcome.message
+                    ) ?: "Removed ($removedLabel), but activation failed afterward: ${promotionOutcome.message}"
+                    PromotionResult.Failure(combinedMsg, promotionOutcome.cause, promotionOutcome.reason)
+                } else {
+                    promotionOutcome
+                }
             }
             recordPromotionOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime, afterCleanup = true)
             finalResult
@@ -518,8 +609,18 @@ object DeviceOwnerPromoter {
             )
         }
         try {
-            val initialLedger = ProvisioningFreezeRecoveryStore.getPendingLedger(appContext)
-                ?: return@withContext HealingOutcome.NothingToHeal
+            val initialLedger = when (val initialRead = ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext)) {
+                is LedgerReadResult.Empty -> return@withContext HealingOutcome.NothingToHeal
+                is LedgerReadResult.Loaded -> initialRead.ledger
+                is LedgerReadResult.Corrupt -> {
+                    Timber.tag(TAG).e(initialRead.error, "Refusing to heal or clear corrupt freeze recovery ledger")
+                    return@withContext HealingOutcome.Failed(
+                        localizedString(appContext, R.string.provisioning_error_freeze_ledger_corrupt)
+                            ?: localizedString(appContext, R.string.provisioning_error_heal_failed)
+                            ?: "Freeze recovery ledger is unreadable."
+                    )
+                }
+            }
             val keyFile = File(appContext.filesDir, ADB_KEY_FILENAME)
             if (!keyFile.exists()) return@withContext HealingOutcome.NotPaired
 
@@ -567,25 +668,35 @@ object DeviceOwnerPromoter {
                             ?: "Could not connect over Wireless ADB to heal stranded packages."
                     )
                 val healed = activeClient.use { client -> AdbPackageFreezeManager.healStrandedPackagesViaAdb(appContext, client) }
-                val ledgerAfter = ProvisioningFreezeRecoveryStore.getPendingLedger(appContext)
-                if (ledgerAfter == null) {
-                    AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
-                    if (SafeDpmGateway.isDeviceOwner(appContext)) {
-                        deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
-                    }
-                    if (healed > 0) HealingOutcome.Healed(healed) else HealingOutcome.NothingToHeal
-                } else {
-                    val remaining = ProvisioningFreezeRecoveryStore.findStillDisabledTrackedPackages(appContext)
-                    when {
-                        remaining.isEmpty() -> {
-                            AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
-                            val inferredHealed = if (healed > 0) healed else initialLedger.packages.size
-                            if (inferredHealed > 0) HealingOutcome.Healed(inferredHealed) else HealingOutcome.NothingToHeal
+                when (val afterRead = ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext)) {
+                    is LedgerReadResult.Empty -> {
+                        AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
+                        if (SafeDpmGateway.isDeviceOwner(appContext)) {
+                            deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
                         }
-                        else -> HealingOutcome.Failed(
-                            localizedString(appContext, R.string.provisioning_error_heal_failed)
-                                ?: "Could not re-enable all stranded packages."
+                        if (healed > 0) HealingOutcome.Healed(healed) else HealingOutcome.NothingToHeal
+                    }
+                    is LedgerReadResult.Corrupt -> {
+                        Timber.tag(TAG).e(afterRead.error, "Freeze recovery ledger unreadable after heal pass")
+                        HealingOutcome.Failed(
+                            localizedString(appContext, R.string.provisioning_error_freeze_ledger_corrupt)
+                                ?: localizedString(appContext, R.string.provisioning_error_heal_failed)
+                                ?: "Freeze recovery ledger is unreadable."
                         )
+                    }
+                    is LedgerReadResult.Loaded -> {
+                        val remaining = ProvisioningFreezeRecoveryStore.findStillDisabledTrackedPackages(appContext)
+                        when {
+                            remaining.isEmpty() -> {
+                                AdbShellValidation.cancelFreezeRecoveryNotification(appContext)
+                                val inferredHealed = if (healed > 0) healed else initialLedger.packages.size
+                                if (inferredHealed > 0) HealingOutcome.Healed(inferredHealed) else HealingOutcome.NothingToHeal
+                            }
+                            else -> HealingOutcome.Failed(
+                                localizedString(appContext, R.string.provisioning_error_heal_failed)
+                                    ?: "Could not re-enable all stranded packages."
+                            )
+                        }
                     }
                 }
             }
@@ -618,6 +729,7 @@ object DeviceOwnerPromoter {
         applyOuterTimeout: Boolean = true,
         allowDoTimeoutSuccessRecovery: Boolean = false,
         requiresPairingPhase: Boolean = false,
+        flowMode: WirelessAdbFlowMode = WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING,
         block: suspend (startTime: Long) -> PromotionResult
     ): PromotionResult {
         if (!promotionMutex.tryLock()) {
@@ -643,17 +755,36 @@ object DeviceOwnerPromoter {
                     result.cause is TimeoutCancellationException &&
                     pairingSucceeded.get() &&
                     !promotionConnected.get()
-                if (result is PromotionResult.Failure && (result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT || timedOutBeforeConnect)) {
-                    ConnectRecoveryStore.markManualRequired(appContext)
-                } else {
-                    ConnectRecoveryStore.clear(appContext)
-                }
+                updateConnectRecoveryAfterPromotion(appContext, result, flowMode, timedOutBeforeConnect)
             }
             result
         } finally {
             promotionConnected.set(false)
             pairingSucceeded.set(true)
             promotionMutex.unlock()
+        }
+    }
+
+    @VisibleForTesting
+    internal fun updateConnectRecoveryAfterPromotion(
+        appContext: Context,
+        result: PromotionResult,
+        flowMode: WirelessAdbFlowMode,
+        timedOutBeforeConnect: Boolean
+    ) {
+        when {
+            result is PromotionResult.Failure && result.reason == PromotionFailureReason.ACK_REQUIRED -> {
+                // N09: preserve pending connect recovery when user only needs to re-ack danger warning.
+            }
+            result is PromotionResult.Failure && result.reason == PromotionFailureReason.NOT_PAIRED -> {
+                ConnectRecoveryStore.clear(appContext, flowMode)
+            }
+            result is PromotionResult.Failure && (result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT || timedOutBeforeConnect) -> {
+                ConnectRecoveryStore.markManualRequired(appContext, flowMode)
+            }
+            else -> {
+                ConnectRecoveryStore.clear(appContext, flowMode)
+            }
         }
     }
 
@@ -696,7 +827,7 @@ object DeviceOwnerPromoter {
                 val err = appContext.getString(R.string.provisioning_error_ack_required)
                 Timber.tag(TAG).e("Promotion blocked by defense-in-depth: Danger acknowledgment required but missing or expired")
                 BlackBoxRecorder.recordPairing(appContext, "PROMOTION_BLOCKED_NO_ACK", isSuccess = false, error = err)
-                return PromotionResult.Failure(err)
+                return PromotionResult.Failure(err, reason = PromotionFailureReason.ACK_REQUIRED)
             }
             if (applyOuterTimeout) withTimeout(timeoutMs) { block(startTime) } else block(startTime)
         } catch (te: TimeoutCancellationException) {
@@ -728,52 +859,17 @@ object DeviceOwnerPromoter {
         remainingBudgetProvider: () -> Long = { Long.MAX_VALUE },
         probeReserveBudgetMs: Long = AdbLoopbackPortProber.MIN_RESERVE_FOR_DPM_MS,
         onLoopbackCandidates: (List<Int>) -> Unit = {}
-    ): DiscoveryResolution {
-        return ConnectPortDiscoveryCoordinator.resolveWithCandidates(
-            explicitPort = connectPort,
-            currentPort = { AdbPairingNotificationService.capturedConnectPort },
-            refresh = {
-                AdbPairingNotificationService.refreshMdns(
-                    appContext,
-                    forConnectPort = true,
-                    flowMode = flowMode,
-                    allowServiceStart = false
-                )
-            },
-            now = { SystemClock.elapsedRealtime() },
-            wait = { delay(it) },
-            onAttempt = { attempt ->
-                if (trackRecovery) {
-                    ConnectRecoveryStore.markAttempt(appContext, attempt)
-                    AdbPairingNotificationService.reportConnectDiscoveryAttempt(attempt)
-                    BlackBoxRecorder.recordPairing(appContext, "CONNECT_DISCOVERY_ATTEMPT", isSuccess = true, details = "attempt=$attempt")
-                    appContext.sendBroadcast(Intent(ACTION_CONNECT_DISCOVERY_ATTEMPT).setPackage(appContext.packageName).putExtra(EXTRA_CONNECT_DISCOVERY_ATTEMPT, attempt))
-                }
-            },
-            startAttempt = startAttempt,
-            fallbackCandidatesProvider = {
-                if (connectPort in 1..65535) {
-                    emptyList()
-                } else {
-                    val excluded = excludedPairingPort.takeIf { it in 1..65535 }?.let { setOf(it) } ?: emptySet()
-                    val candidates = AdbLoopbackPortProber.probeOpenCandidatePorts(
-                        context = appContext,
-                        excludedPorts = excluded,
-                        remainingBudgetMs = remainingBudgetProvider(),
-                        reserveBudgetMs = probeReserveBudgetMs
-                    )
-                    onLoopbackCandidates(candidates)
-                    BlackBoxRecorder.recordPairing(
-                        appContext,
-                        "CONNECT_LOOPBACK_PROBE",
-                        isSuccess = candidates.isNotEmpty(),
-                        details = "candidates=${candidates.size}"
-                    )
-                    candidates
-                }
-            }
-        )
-    }
+    ): DiscoveryResolution = AdbConnectSessionController.resolveConnectPort(
+        appContext = appContext,
+        connectPort = connectPort,
+        trackRecovery = trackRecovery,
+        startAttempt = startAttempt,
+        flowMode = flowMode,
+        excludedPairingPort = excludedPairingPort,
+        remainingBudgetProvider = remainingBudgetProvider,
+        probeReserveBudgetMs = probeReserveBudgetMs,
+        onLoopbackCandidates = onLoopbackCandidates
+    )
 
     private suspend fun openFreshAdbClient(
         appContext: Context,
@@ -781,28 +877,13 @@ object DeviceOwnerPromoter {
         keyProvider: FileKeyProvider,
         hostsOverride: List<String>? = null,
         connectTimeoutMs: Long? = null
-    ): AdbClient? {
-        val port = fallbackPort.takeIf { it in 1..65535 }
-            ?: AdbPairingNotificationService.capturedConnectPort.takeIf { it in 1..65535 }
-            ?: return null
-        val hosts = hostsOverride ?: connectCandidateHosts()
-        for (host in hosts) {
-            try {
-                val client = if (connectTimeoutMs != null) {
-                    AdbClient.connectTls(host, port, keyProvider, null, connectTimeoutMs)
-                } else {
-                    AdbClient.connectTls(host, port, keyProvider)
-                }
-                AdbLoopbackPortProber.saveLastConnectPort(appContext, port)
-                return client
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.tag(TAG).w("TLS reconnect failed: ${e.javaClass.simpleName}")
-            }
-        }
-        return null
-    }
+    ): AdbClient? = AdbConnectSessionController.openFreshAdbClient(
+        appContext = appContext,
+        fallbackPort = fallbackPort,
+        keyProvider = keyProvider,
+        hostsOverride = hostsOverride,
+        connectTimeoutMs = connectTimeoutMs
+    )
 
     @VisibleForTesting
     internal fun shouldTreatConnectFailureAsPortTimeout(
@@ -810,10 +891,12 @@ object DeviceOwnerPromoter {
         primaryPort: Int,
         probedLoopbackPorts: Set<Int>,
         additionalMdnsPorts: List<Int>
-    ): Boolean = !hasExplicitPort &&
-        probedLoopbackPorts.isNotEmpty() &&
-        primaryPort in probedLoopbackPorts &&
-        additionalMdnsPorts.isEmpty()
+    ): Boolean = AdbConnectSessionController.shouldTreatConnectFailureAsPortTimeout(
+        hasExplicitPort = hasExplicitPort,
+        primaryPort = primaryPort,
+        probedLoopbackPorts = probedLoopbackPorts,
+        additionalMdnsPorts = additionalMdnsPorts
+    )
 
     @VisibleForTesting
     internal fun computeLoopbackCandidateTimeoutMs(
@@ -821,12 +904,12 @@ object DeviceOwnerPromoter {
         remainingBudgetMs: Long,
         reserveBudgetMs: Long,
         maxTimeoutMs: Long = LOOPBACK_CONNECT_TIMEOUT_MS
-    ): Long? {
-        if (candidateIndex > 0 && remainingBudgetMs <= reserveBudgetMs) return null
-        if (remainingBudgetMs == Long.MAX_VALUE) return maxTimeoutMs
-        val availableMs = if (candidateIndex > 0) remainingBudgetMs - reserveBudgetMs else remainingBudgetMs
-        return availableMs.coerceIn(500L, maxTimeoutMs)
-    }
+    ): Long? = AdbConnectSessionController.computeLoopbackCandidateTimeoutMs(
+        candidateIndex = candidateIndex,
+        remainingBudgetMs = remainingBudgetMs,
+        reserveBudgetMs = reserveBudgetMs,
+        maxTimeoutMs = maxTimeoutMs
+    )
 
     private suspend fun connectWithRetry(
         appContext: Context,
@@ -839,132 +922,20 @@ object DeviceOwnerPromoter {
         remainingBudgetProvider: () -> Long = { Long.MAX_VALUE },
         candidateReserveBudgetMs: Long = MIN_PROMOTION_CONNECT_RESERVE_MS,
         block: suspend (AdbClient, suspend () -> AdbClient?) -> PromotionResult
-    ): PromotionResult {
-        val hasExplicitPort = connectPort in 1..65535
-        val excludedPort = excludedPairingPort.takeIf { it in 1..65535 }
-        var probedLoopbackPorts: Set<Int> = emptySet()
-        val resolution = resolveConnectPort(
-            appContext = appContext,
-            connectPort = connectPort,
-            trackRecovery = trackRecovery,
-            startAttempt = startAttempt,
-            flowMode = flowMode,
-            excludedPairingPort = excludedPairingPort,
-            remainingBudgetProvider = remainingBudgetProvider,
-            onLoopbackCandidates = { probedLoopbackPorts = it.toSet() }
-        )
-        var effectiveConnectPort = resolution.primaryPort
-        if (effectiveConnectPort <= 0) {
-            val timeoutErr = localizedString(appContext, R.string.provisioning_error_connect_port_timeout)
-                ?: "Connect port discovery timed out after successful pairing"
-            Timber.tag(TAG).e(timeoutErr)
-            BlackBoxRecorder.recordPairing(appContext, "CONNECT_PORT_TIMEOUT", isSuccess = false, error = timeoutErr)
-            return PromotionResult.Failure(timeoutErr, reason = PromotionFailureReason.CONNECT_PORT_TIMEOUT)
-        }
-        Timber.tag(TAG).i("Connecting to discovered ADB service")
-        var lastException: Exception? = null
-        var connectedClient: AdbClient? = null
-        var connectedPort = effectiveConnectPort
-        var isRetry = false
-
-        val localAddresses = runCatching {
-            java.net.NetworkInterface.getNetworkInterfaces().toList()
-                .flatMap { it.inetAddresses.toList() }.mapNotNull { it.hostAddress?.substringBefore('%') }.toSet()
-        }.getOrDefault(emptySet())
-        val targetHosts = connectCandidateHosts().filter { it == LOCALHOST || it.substringBefore('%') in localAddresses }
-        val hostsForPrimary = if (effectiveConnectPort in probedLoopbackPorts) listOf(LOCALHOST) else targetHosts
-        val fallbackLoopbackPorts = if (hasExplicitPort) emptyList() else {
-            resolution.fallbackPorts
-                .filter { it in 1..65535 && it != effectiveConnectPort && it != excludedPort }
-                .distinct()
-        }
-        val additionalPorts = if (hasExplicitPort) emptyList() else {
-            AdbPairingNotificationService.discoveredConnectCandidates()
-                .filter { (_, host) -> host?.substringBefore('%') in localAddresses }
-                .map { it.first }
-                .filter {
-                    it in 1..65535 &&
-                        it != effectiveConnectPort &&
-                        it != excludedPort &&
-                        it !in fallbackLoopbackPorts
-                }
-                .distinct()
-        }
-        val usedLoopbackFallbackOnly = shouldTreatConnectFailureAsPortTimeout(
-            hasExplicitPort = hasExplicitPort,
-            primaryPort = resolution.primaryPort,
-            probedLoopbackPorts = probedLoopbackPorts,
-            additionalMdnsPorts = additionalPorts
-        )
-        val endpoints = (hostsForPrimary.map { it to effectiveConnectPort } +
-            additionalPorts.map { LOCALHOST to it } +
-            fallbackLoopbackPorts.map { LOCALHOST to it }).distinct()
-        val singleAttemptPorts = probedLoopbackPorts + fallbackLoopbackPorts
-        hostLoop@ for ((index, endpoint) in endpoints.withIndex()) {
-            val (host, candidatePort) = endpoint
-            val remainingBudgetMs = remainingBudgetProvider()
-            if (index > 0 && remainingBudgetMs <= candidateReserveBudgetMs) {
-                Timber.tag(TAG).w("Stopping connect candidate attempts due to low remaining budget")
-                break@hostLoop
-            }
-            effectiveConnectPort = candidatePort
-            val maxAttempts = if (candidatePort in singleAttemptPorts) 1 else 2
-            for (attempt in 1..maxAttempts) {
-                if (isRetry && !hasExplicitPort && candidatePort !in additionalPorts && candidatePort !in singleAttemptPorts) {
-                    effectiveConnectPort = AdbPairingNotificationService.capturedConnectPort
-                        .takeIf { it in 1..65535 && it != excludedPort }
-                        ?: effectiveConnectPort
-                }
-                try {
-                    Timber.tag(TAG).i("Connecting to ADB service (attempt $attempt)")
-                    connectedClient = if (candidatePort in singleAttemptPorts) {
-                        val candidateTimeoutMs = computeLoopbackCandidateTimeoutMs(
-                            candidateIndex = index,
-                            remainingBudgetMs = remainingBudgetMs,
-                            reserveBudgetMs = candidateReserveBudgetMs
-                        ) ?: break@hostLoop
-                        AdbClient.connectTls(host, effectiveConnectPort, keyProvider, null, candidateTimeoutMs)
-                    } else {
-                        AdbClient.connectTls(host, effectiveConnectPort, keyProvider)
-                    }
-                    connectedPort = effectiveConnectPort
-                    promotionConnected.set(true)
-                    AdbLoopbackPortProber.saveLastConnectPort(appContext, connectedPort)
-                    break@hostLoop
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    lastException = e
-                    isRetry = true
-                    Timber.tag(TAG).w("Connect attempt $attempt failed: ${e.javaClass.simpleName}")
-                    if (attempt < maxAttempts) delay(500)
-                }
-            }
-        }
-        val client = connectedClient
-        if (client == null) {
-            if (usedLoopbackFallbackOnly) {
-                val timeoutErr = localizedString(appContext, R.string.provisioning_error_connect_port_timeout)
-                    ?: "Connect port discovery timed out after successful pairing"
-                Timber.tag(TAG).e(lastException, "All loopback fallback connect candidates failed; treating as CONNECT_PORT_TIMEOUT")
-                BlackBoxRecorder.recordPairing(
-                    appContext,
-                    "CONNECT_PORT_TIMEOUT",
-                    isSuccess = false,
-                    details = "loopbackFallbackCandidates=${probedLoopbackPorts.size}",
-                    error = lastException?.let { "${it.javaClass.simpleName}: ${it.message ?: timeoutErr}" } ?: timeoutErr
-                )
-                return PromotionResult.Failure(
-                    message = timeoutErr,
-                    cause = lastException,
-                    reason = PromotionFailureReason.CONNECT_PORT_TIMEOUT
-                )
-            }
-            throw (lastException ?: IllegalStateException("Failed to connect over TLS"))
-        }
-        val reconnectProvider: suspend () -> AdbClient? = { openFreshAdbClient(appContext, connectedPort, keyProvider) }
-        return client.use { block(it, reconnectProvider) }
-    }
+    ): PromotionResult = AdbConnectSessionController.connectWithRetry(
+        appContext = appContext,
+        connectPort = connectPort,
+        keyProvider = keyProvider,
+        trackRecovery = trackRecovery,
+        startAttempt = startAttempt,
+        flowMode = flowMode,
+        excludedPairingPort = excludedPairingPort,
+        remainingBudgetProvider = remainingBudgetProvider,
+        candidateReserveBudgetMs = candidateReserveBudgetMs,
+        preserveRecoveryOnTransientError = pairingSucceeded.get(),
+        onConnected = { promotionConnected.set(true) },
+        block = block
+    )
 
     private fun recordPromotionOutcome(appContext: Context, result: PromotionResult, durationMs: Long, afterCleanup: Boolean) =
         DeviceOwnerTimeoutRecovery.recordPromotionOutcome(appContext, result, durationMs, afterCleanup)

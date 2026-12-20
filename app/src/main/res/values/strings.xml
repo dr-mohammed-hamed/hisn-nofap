@@ -681,8 +681,8 @@
     <string name="stepper_step_1">1. اللاسلكي</string>
     <string name="stepper_step_2">2. الاقتران والتفعيل</string>
 
-    <string name="provisioning_zero_account_banner_title">تفعيل مباشر دون حذف الحسابات</string>
-    <string name="provisioning_zero_account_banner_desc">يتجاوز حِصْن قيود الحسابات تلقائياً؛ حساباتك (Google وواتساب وتيليجرام) آمنة تماماً ولن تتأثر.</string>
+    <string name="provisioning_zero_account_banner_title">التعامل التلقائي مع الحسابات</string>
+    <string name="provisioning_zero_account_banner_desc">في معظم الأجهزة، يتعامل حِصْن مع قيود الحسابات تلقائياً؛ حساباتك (Google وواتساب وتيليجرام) تبقى محفوظة دون حذف.</string>
 
     <string name="provisioning_legacy_title">هواتف أندرويد 7 إلى 10</string>
     <string name="provisioning_legacy_desc">نظراً لأن أندرويد 10 فما دون لا يدعم التصحيح اللاسلكي برمز إقران، يمكنك التفعيل بنقرة واحدة عبر كابل USB من موقع التثبيت (hisn.uk) دون حذف أي حساب.</string>
@@ -806,11 +806,15 @@
     <string name="provisioning_webadb_copy_link">نسخ رابط الموقع</string>
     <string name="provisioning_webadb_link_copied">تم نسخ رابط الموقع بنجاح</string>
     <string name="provisioning_error_samsung_secure_folder">يرجى نقل كافة الملفات الهامة خارج «المجلد الآمن» (Secure Folder) أو «المرسال المزدوج» في سامسونج ثم إزالتهما نهائياً قبل إعادة محاولة التفعيل لتجنب فقدان البيانات.</string>
+    <string name="provisioning_error_secondary_users_generic">توجد مساحة خاصة أو ملف عمل أو مستخدم ثانوي يمنع التفعيل على هذا الجهاز. يرجى نقل بياناتك المهمة منها وإزالتها أولاً ثم إعادة المحاولة.</string>
+    <string name="provisioning_error_freeze_ledger_corrupt">تعذرت قراءة سجل استعادة التطبيقات المجمّدة بأمان. يرجى التحقق من التطبيقات المعطّلة في إعدادات الجهاز وإعادة تفعيلها يدوياً قبل المتابعة.</string>
     <string name="provisioning_error_ack_required">تم إيقاف التفعيل: يتطلب تفعيل مالك الجهاز تأكيد إقرار حماية البيانات في المعالج أولاً (صلاحية الإقرار 15 دقيقة).</string>
     <string name="provisioning_prompt_ack_required_title">مطلوب تأكيد أمان البيانات في المعالج</string>
-    <string name="provisioning_prompt_ack_required_desc">لحماية بيانات المجلد الآمن من الحذف الدائم، يرجى النقر هنا لفتح المعالج وقراءة التحذير وتأكيد المتابعة أولاً.</string>
+    <string name="provisioning_prompt_ack_required_desc">لحماية بيانات المساحات الثانوية من الحذف الدائم، يرجى النقر هنا لفتح المعالج وقراءة التحذير وتأكيد المتابعة أولاً.</string>
     <string name="provisioning_error_realme_precondition">لهواتف ريلمي وأوبو: يرجى تسجيل الخروج من حساب HeyTap/Realme في الإعدادات وتفعيل \'تعطيل مراقبة الأذونات\' بخيارات المطور.</string>
     <string name="provisioning_error_already_device_owner">يوجد بالفعل تطبيق مالك مسجل على الجهاز، أو تم تفعيل الحماية مسبقاً.</string>
+    <string name="provisioning_error_profile_owner_conflict">رفض النظام التفعيل لوجود مسؤول ملف شخصي (Profile Owner). راجع مسؤول الملف.</string>
+    <string name="provisioning_error_unsupported_user">يجب تفعيل «حِصْن» من المستخدم الأساسي (المالك) فقط، ولا يُدعم هذا الوضع على هذا الجهاز.</string>
     <string name="provisioning_error_existing_other_owner">يوجد تطبيق مالك جهاز آخر نشط حالياً: %1$s (%2$s). يرجى إزالته أو إلغاء صلاحياته أولاً قبل تفعيل «حِصْن».</string>
     <string name="provisioning_failed_accounts_title">تعذر التفعيل: يرجى حذف الحسابات أولاً</string>
     <string name="provisioning_failed_accounts_desc">يوجد %1$d حسابات مسجلة على الهاتف تمنع تفعيل صلاحية المالك.</string>
@@ -951,6 +955,14 @@
     <string name="critical_system_warning_message">الحزمة (%1$s) من مكونات النظام الأساسية الحساسة. قد يؤدي تجميدها إلى عدم استقرار واجهة الهاتف أو تعطل بعض الوظائف. هل أنت متأكد من رغبتك في تجميدها؟</string>
     <string name="btn_confirm_freeze">تجميد على مسؤوليتي</string>
     <string name="toast_freeze_protected_error">تعذر تجميد هذا التطبيق لأنه محمي من نواة النظام</string>
+    <string name="toast_freeze_failed_error">تعذر تجميد هذا التطبيق. يرجى المحاولة مرة أخرى.</string>
+    <string name="toast_unfreeze_failed_error">تعذر إلغاء تجميد هذا التطبيق. يرجى المحاولة مرة أخرى.</string>
+    <string name="toast_app_op_not_device_owner">صلاحية مالك الجهاز غير مفعّلة لتنفيذ هذا الإجراء.</string>
+    <string name="toast_app_op_package_not_found">هذا التطبيق غير موجود على الجهاز حالياً.</string>
+    <string name="toast_app_op_verify_read_error">تم إرسال الطلب، لكن تعذر التحقق من الحالة الحالية للتطبيق.</string>
+    <string name="toast_open_link_failed">تعذر فتح الرابط. يرجى نسخه وفتحه في المتصفح.</string>
+    <string name="toast_copy_failed">تعذر النسخ إلى الحافظة.</string>
+    <string name="provisioning_account_label_payment_app">تطبيق دفع</string>
     <string name="toast_freeze_success">تم تجميد %1$s بنجاح</string>
     <string name="toast_unfreeze_success">تم فك تجميد %1$s بنجاح</string>
     <string name="empty_apps_search">لم يتم العثور على تطبيقات مطابقة للبحث</string>
@@ -1693,7 +1705,7 @@
     <string name="banking_shortcut_long_label">تطبيق بنكي آمن</string>
     <string name="banking_shortcut_custom_long_label_format">%1$s (آمن)</string>
     <string name="card_banking_list_title">الدخول البنكي الآمن</string>
-    <string name="card_banking_list_desc">تشغيل إنستاباي وتطبيقات البنوك دون تعارض مع الحماية</string>
+    <string name="card_banking_list_desc">تشغيل تطبيقات البنوك والدفع دون تعارض مع الحماية</string>
     <string name="bottom_sheet_banking_title">الدخول البنكي الآمن</string>
     <string name="bottom_sheet_banking_subtitle">يوقف الحماية لحظياً أثناء استخدام البنك ثم يعيدها تلقائياً</string>
     <string name="btn_safe_launch">تشغيل آمن</string>
@@ -1843,17 +1855,17 @@
     <string name="a11y_onboarding_silent_upgrade_title">التفعيل التلقائي الصامت</string>
     <string name="a11y_onboarding_silent_upgrade_bullet_auto">يعمل تلقائياً بدون تدخل يدوي في كل مرة</string>
     <string name="a11y_onboarding_silent_upgrade_bullet_standby">توفير ذكي للطاقة ووضع الاستعداد التلقائي</string>
-    <string name="a11y_onboarding_silent_upgrade_bullet_banking">توافق كامل وسريع مع التطبيقات البنكية</string>
-    <string name="a11y_onboarding_silent_upgrade_bullet_vision" formatted="false">تعتيم فوري 100% لحارس غض البصر بدون إشعار مشاركة الشاشة</string>
+    <string name="a11y_onboarding_silent_upgrade_bullet_banking">تحسين التوافق مع التطبيقات البنكية وتقليل الخطوات اليدوية</string>
+    <string name="a11y_onboarding_silent_upgrade_bullet_vision">تعتيم سريع لحارس غض البصر بدون إشعار مشاركة الشاشة على أندرويد 14+</string>
     <string name="a11y_onboarding_silent_upgrade_btn">ترقية للتفعيل التلقائي الصامت (موصى به)</string>
     <string name="a11y_onboarding_legacy_header_title">الطريقة التقليدية (التفعيل اليدوي من الإعدادات)</string>
     <string name="a11y_onboarding_legacy_header_subtitle">يتطلب إعادة التفعيل يدوياً عند الحاجة</string>
     <string name="a11y_onboarding_mp_fallback_btn">المتابعة بالوضع البديل (مشاركة الشاشة)</string>
 
     <string name="do_silent_activation_title">التفعيل التلقائي الصامت</string>
-    <string name="do_silent_activation_status_active">مفعّل ويعمل تلقائياً</string>
+    <string name="do_silent_activation_status_active">تم منح إذن التفعيل الصامت</string>
     <string name="do_silent_activation_status_available">متاح للترقية</string>
-    <string name="do_silent_activation_desc_active">يعمل درع الحماية تلقائياً بسلاسة دون الحاجة لتدخل يدوي أو خطوات متكررة.</string>
+    <string name="do_silent_activation_desc_active">إذن التفعيل التلقائي ممنوح. يتم تشغيل خدمة إمكانية الوصول عند الحاجة وبحسب إعدادات جهازك.</string>
     <string name="do_silent_activation_desc_available">رقِّ جهازك في خطوتين بسيطتين ليعمل درع الحماية والتوافق البنكي تلقائياً بالكامل.</string>
     <string name="do_silent_activation_upgrade_btn">ترقية الآن</string>
 
@@ -1896,19 +1908,25 @@
     <string name="home_a11y_required_desc_guardian">قام مشرفك بتفعيل حماية تتطلب تشغيل خدمة إمكانية الوصول لتطبيق «الحِصْن». اضغط أدناه لإكمال التفعيل.</string>
     <string name="home_a11y_required_btn">إكمال التفعيل الآن</string>
 
-    <string name="banking_mode_hint_a11y_off">إنستاباي وتطبيقات البنوك تعمل الآن مباشرة من الشاشة الرئيسية دون الحاجة لهذه القائمة.</string>
+    <string name="banking_mode_hint_a11y_off">تطبيقات البنوك والدفع تعمل الآن مباشرة من الشاشة الرئيسية دون الحاجة لهذه القائمة.</string>
     <string name="banking_mode_hint_a11y_on_adb">سيتم إيقاف الحماية لحظياً عند فتح البنك وإعادتها تلقائياً فور خروجك.</string>
     <string name="banking_mode_hint_a11y_on_qr">سيتم إيقاف خدمة الوصول نظيفاً لفتح البنك، وستحتاج ضغطة واحدة من الإشعار لإعادة تفعيل الدرع بعد الانتهاء.</string>
     <string name="banking_mode_hint_vision_ai_active">محرك غض البصر نشط حالياً وقد يتعارض مع الفتح المباشر للبنوك؛ عند فتح البنك من هنا سيتوقف مؤقتاً ويعود بعد الانتهاء.</string>
 
     <!-- Universal Private Space & Secure Folder Danger Modal -->
     <string name="dialog_danger_private_space_title">تنبيه شديد الخطورة: احتمال فقدان بيانات دائم</string>
-    <string name="dialog_danger_private_space_desc">تم رصد «المجلد الآمن» أو «المساحة الخاصة» على جهازك.\n\nعند تفعيل الحماية الكاملة، سيحذف نظام أندرويد (خصوصاً أندرويد 15 وهواتف سامسونج) هذه المساحة فوراً ويمسح كافة الصور والمستندات والملفات بداخلها نهائياً وبلا رجعة.\n\nانقل ملفاتك وصورك المهمة خارجها ثم أزِل المساحة قبل المتابعة.</string>
+    <string name="dialog_danger_private_space_desc">تم رصد مساحة خاصة أو مساحة ثانوية على جهازك.\n\nعند تفعيل الحماية الكاملة، قد يحذف نظام أندرويد هذه المساحة ويمسح كافة الصور والمستندات والملفات بداخلها نهائياً وبلا رجعة.\n\nانقل ملفاتك وصورك المهمة خارجها ثم أزِل المساحة قبل المتابعة.</string>
     <string name="dialog_danger_private_space_checkbox">أقر بأنني قمت بنقل جميع ملفاتي الهامة (أو لا أحتاجها)، وأتحمل كامل المسؤولية عن حذف هذه المساحة.</string>
     <string name="dialog_danger_private_space_btn_recheck">إعادة الفحص الآن</string>
     <string name="dialog_danger_private_space_btn_proceed">متابعة التفعيل على مسؤوليتي</string>
     <string name="dialog_danger_private_space_cleared">رائع! تم التأكد من خلو الجهاز من المساحات الخاصة، يمكنك التفعيل بأمان الآن.</string>
-    <string name="dialog_danger_private_space_still_exists">تنبيه: ما زالت المساحة الخاصة أو المجلد الآمن نشطاً في الهاتف. يرجى إزالتها أولاً ثم الضغط مجدداً.</string>
+    <string name="dialog_danger_private_space_still_exists">تنبيه: ما زالت المساحة الخاصة أو الثانوية نشطة في الهاتف. يرجى إزالتها أولاً ثم الضغط مجدداً.</string>
+    <string name="dialog_danger_xiaomi_second_space_preventive_title">تنبيه سريع: الواجهة الثانية في شاومي</string>
+    <string name="dialog_danger_xiaomi_second_space_preventive_desc">إذا كنت تستخدم «الواجهة الثانية (Second Space)» على هاتف شاومي، فقد يطلب نظام أندرويد إزالتها قبل إتمام التفعيل، وقد تُحذف بياناتها. تأكد من نسخ ملفاتك المهمة داخلها احتياطياً أولاً.</string>
+    <string name="dialog_danger_xiaomi_and_private_space_preventive_desc">إذا كنت تستخدم «الواجهة الثانية (Second Space)» على هاتف شاومي أو «المساحة الخاصة (Private Space)» في أندرويد 15+، فقد يطلب النظام إزالتها قبل إتمام التفعيل، وقد تُحذف بياناتها. تأكد من نسخ ملفاتك المهمة احتياطياً أولاً.</string>
+    <string name="dialog_danger_samsung_and_private_space_preventive_desc">على هواتف سامسونج (أندرويد 15+)، قد لا يظهر «المجلد الآمن» أو «المساحة الخاصة» في الفحص المبدئي، ولكن تفعيل مالك الجهاز قد يزيلهما ويمسح محتوياتهما نهائياً.\n\nإذا كنت تستخدم أياً منهما، انقل ملفاتك المهمة خارجه وأزِله قبل المتابعة.</string>
+    <string name="dialog_danger_private_space_preventive_desc">على أندرويد 15 فأحدث، قد توجد «المساحة الخاصة (Private Space)» مقفلة ولا تظهر في الفحص المبدئي. إذا كنت تستخدمها، انقل ملفاتك المهمة خارجها قبل المتابعة لأن تفعيل مالك الجهاز قد يزيلها.</string>
+    <string name="dialog_danger_secondary_space_legacy_desc">إذا كنت تستخدم مساحة أو حساب مستخدم ثانوي على جهازك، فقد يطلب نظام أندرويد إزالته قبل إتمام تفعيل الحماية الكاملة. تأكد من نسخ ملفاتك المهمة احتياطياً قبل المتابعة.</string>
 
     <!-- Guardian Immediate Device Owner Removal (Danger Zone & Two-Stage Warning) -->
     <string name="other_settings_danger_zone_title">منطقة الخطر: إزالة الصلاحية بالكامل</string>
@@ -2054,11 +2072,13 @@
     <!-- Smart ADB Secondary-User Detection & Explicit-Consent Cleanup -->
     <string name="provisioning_blocking_dialog_title">تم إيقاف التفعيل مؤقتاً لحماية بياناتك</string>
     <string name="provisioning_blocking_dialog_intro">رصدنا مساحات أو حسابات فرعية على جهازك تمنع نظام أندرويد من تفعيل الحماية الكاملة. راجع العناصر التالية بعناية قبل اتخاذ أي إجراء:</string>
-    <string name="provisioning_blocking_irreversible_warning">تحذير نهائي: حذف هذه المساحات (بما فيها التطبيقات المزدوجة Dual Apps) سيمحو جميع محادثاتها وملفاتها وبياناتها (مثل واتساب المنسوخ) من الجهاز نهائياً ولا يمكن التراجع عنه بعد التأكيد.</string>
-    <string name="provisioning_blocking_consent_checkbox">أؤكد أنني راجعت القائمة أعلاه ونقلت أي ملفات أو محادثات مهمة أحتاجها، وأوافق على حذف هذه المساحات فقط لإتمام التفعيل.</string>
+    <string name="provisioning_blocking_irreversible_warning">تحذير نهائي: حذف العناصر المحددة سيمحو جميع محادثاتها وملفاتها وبياناتها من الجهاز نهائياً حتى لو فشل إكمال التفعيل لاحقاً، ولا يمكن التراجع عنه بعد التأكيد.</string>
+    <string name="provisioning_blocking_consent_checkbox">أؤكد أنني راجعت العناصر التي حددتها فقط ونقلت أي ملفات أو محادثات مهمة أحتاجها، وأوافق على حذفها نهائياً.</string>
     <string name="provisioning_blocking_btn_open_settings">فتح الإعدادات لنقل بياناتي أولاً</string>
     <string name="provisioning_blocking_btn_confirm_countdown">انتظر %1$d ثوانٍ للتأكيد...</string>
     <string name="provisioning_blocking_btn_confirm_ready">نعم، احذف المحدد وأكمل التفعيل</string>
+    <string name="provisioning_blocking_btn_confirm_selected_count">حذف العناصر المحددة (%1$d)</string>
+    <string name="provisioning_blocking_select_row">تحديد للحذف</string>
     <string name="provisioning_blocking_btn_cancel">إلغاء دون حذف أي شيء</string>
     <string name="provisioning_blocking_apps_format">التطبيقات المتأثرة: %1$s</string>
     <string name="provisioning_blocking_apps_more_format">%1$s وغيرها (+%2$d)</string>
@@ -2072,7 +2092,7 @@
     <string name="provisioning_blocking_cat_private_space_title">المساحة الخاصة (Private Space) — رقم %1$d</string>
     <string name="provisioning_blocking_cat_private_space_note">حذفه يزيل هذه المساحة الخاصة ومحتوياتها فقط ولا يمس حسابك الأساسي.</string>
     <string name="provisioning_blocking_cat_work_profile_title">ملف العمل (Work Profile) — رقم %1$d</string>
-    <string name="provisioning_blocking_cat_work_profile_note">حذفه يزيل ملف العمل وتطبيقاته فقط ولا يمس تطبيقاتك الشخصية.</string>
+    <string name="provisioning_blocking_cat_work_profile_note">حذفه يزيل ملف العمل وتطبيقاته فقط ولا يمس تطبيقاتك الشخصية. قد يكون ملف العمل مُداراً من جهة عمل أو مؤسسة.</string>
     <string name="provisioning_blocking_cat_guest_user_title">مستخدم ضيف (Guest) — رقم %1$d</string>
     <string name="provisioning_blocking_cat_guest_user_note">حذفه يزيل جلسة الضيف ومحتوياتها فقط ولا يمس حسابك الأساسي.</string>
     <string name="provisioning_blocking_cat_secondary_user_title">مستخدم ثانوي إضافي — رقم %1$d</string>
@@ -2082,13 +2102,32 @@
     <string name="provisioning_blocking_users_notif_desc">تم إيقاف التفعيل مؤقتاً لحماية بياناتك. اضغط هنا لمراجعة التطبيقات والمساحات المتأثرة قبل الحذف.</string>
     <string name="provisioning_cleaning_and_activating">جاري التنظيف وتفعيل الحماية...</string>
     <string name="provisioning_error_adb_not_paired">انتهت جلسة الاقتران اللاسلكي. يرجى إدخال رمز اقتران جديد من خيارات المطور.</string>
+    <string name="provisioning_error_wrong_pairing_code">رمز الاقتران غير صحيح. تأكد من إدخال الأرقام الستة المعروضة في نافذة الاقتران وحاول مجدداً.</string>
     <string name="provisioning_error_remove_secondary_user_failed">تعذر حذف المستخدم/المساحة (%1$s) عبر التصحيح اللاسلكي. يرجى فتح الإعدادات وحذفها يدوياً ثم إعادة المحاولة.</string>
+    <string name="provisioning_error_remove_secondary_user_partial">تم حذف: (%1$s) لكن تعذر إكمال البقية: (%2$s). راجع الإعدادات قبل إعادة المحاولة.</string>
+    <string name="provisioning_error_remove_succeeded_promotion_failed">تم حذف العناصر المحددة (%1$s) نهائياً، لكن فشل إكمال التفعيل بعد ذلك: %2$s</string>
     <string name="provisioning_error_consent_required">مطلوب موافقة صريحة من المستخدم على أرقام المساحات المحددة قبل الحذف.</string>
     <string name="provisioning_error_already_in_progress">عملية التفعيل جارية بالفعل.</string>
     <string name="provisioning_error_not_paired">لم يتم إقران الجهاز بعد.</string>
     <string name="provisioning_error_timeout_seconds">انتهت مهلة التفعيل بعد %1$d ثانية.</string>
     <string name="provisioning_error_connect_port_timeout">انتهت مهلة اكتشاف منفذ الاتصال بعد نجاح الاقتران.</string>
     <string name="provisioning_error_post_verify_failed">تعذر التحقق من تفعيل صلاحية مالك الجهاز بعد الانتهاء. تم الإبقاء على التصحيح اللاسلكي مفتوحاً للأمان، يرجى إعادة المحاولة.</string>
+    <string name="provisioning_partial_success_title">تم تفعيل مالك الجهاز (يلزم استكمال خطوة)</string>
+    <string name="provisioning_partial_success_desc">تم تفعيل صلاحية مالك الجهاز بنجاح وتطبيق دروع الحماية المتاحة، لكن تعذر استكمال بعض الصلاحيات الإضافية: %1$s</string>
+    <string name="provisioning_partial_success_missing_wss">صلاحية الإعدادات الآمنة (WRITE_SECURE_SETTINGS) — افتح الترقية الصامتة لإكمالها</string>
+    <string name="provisioning_partial_success_missing_usage">صلاحية بيانات الاستخدام (Usage Access)</string>
+    <string name="provisioning_partial_success_dns_failed">تعذر ضبط DNS الآمن حالياً</string>
+    <string name="provisioning_partial_success_adb_wifi_on">التصحيح اللاسلكي ما زال مفعلاً — يُنصح بإيقافه</string>
+    <string name="provisioning_partial_success_btn_finish_upgrade">استكمال الصلاحيات الآن</string>
+    <string name="provisioning_partial_success_btn_continue">المتابعة إلى التطبيق</string>
+    <string name="provisioning_setup_failed_title">لم يكتمل تفعيل مالك الجهاز</string>
+    <string name="provisioning_setup_failed_subtitle">لم يؤكد النظام تفعيل صلاحية مالك الجهاز بعد. يرجى الضغط على إعادة المحاولة للتحقق مرة أخرى.</string>
+    <string name="provisioning_setup_retry">إعادة المحاولة</string>
+    <string name="provisioning_setup_cancel">إلغاء الإعداد</string>
+    <string name="provisioning_setup_shields_partial_note">ملاحظة: تعذر تطبيق بعض الدروع حالياً (%1$s) — مثلاً عند عدم توفر إنترنت. يمكنك إكمال الإعداد وسيُعاد تطبيقها تلقائياً.</string>
+    <string name="provisioning_setup_shields_deferred_label">الحماية الأساسية</string>
+    <string name="provisioning_connect_recovery_title">استكمال الاتصال اللاسلكي</string>
+    <string name="provisioning_connect_recovery_subtitle">الجهاز مقترن بالفعل. أدخل منفذ الاتصال فقط لاستكمال التفعيل (دون رمز اقتران).</string>
     <string name="provisioning_error_usage_stats_required">تعذر منح صلاحية الوصول إلى بيانات الاستخدام تلقائياً. يرجى تفعيل الصلاحية لتطبيق حصن من الإعدادات ثم إعادة المحاولة.</string>
     <string name="provisioning_manual_port_toggle">تعذر التقاط المنفذ تلقائياً؟ أدخله يدوياً</string>
     <string name="provisioning_manual_pairing_port_hint">منفذ الاقتران (5 أرقام)</string>
@@ -2096,6 +2135,11 @@
     <string name="provisioning_manual_port_helper">يُستخدم فقط عند فشل الرادار التلقائي بعد إعادة المحاولة. انسخ رقم المنفذ من نافذة «إقران الجهاز برمز الإقران».</string>
     <string name="provisioning_radar_port_manual">تم إدخال منفذ الاقتران يدوياً (%1$d)</string>
     <string name="provisioning_manual_port_invalid_range">أدخل رقماً بين 1 و65535</string>
+    <string name="provisioning_manual_ports_same_warning">لا يمكن أن يكون منفذ الاقتران ومنفذ الاتصال متطابقين</string>
+    <string name="provisioning_prompt_busy_title">جاري معالجة التفعيل…</string>
+    <string name="provisioning_prompt_busy_desc">توجد محاولة تفعيل قيد التنفيذ بالفعل، يرجى الانتظار قليلاً.</string>
+    <string name="provisioning_prompt_missing_port_desc">انتهت صلاحية منفذ الاقتران. اضغط هنا لفتح معالج الإعداد أو أعد فتح نافذة الاقتران.</string>
+    <string name="provisioning_fgs_start_failed">تعذر تشغيل خدمة التفعيل في الخلفية. يمكنك استخدام وضع تقسيم الشاشة أو الإدخال اليدوي للمتابعة.</string>
     <string name="provisioning_error_heal_failed">تعذر إعادة تفعيل التطبيقات المجمّدة عبر التصحيح اللاسلكي. يرجى إعادة المحاولة أو تفعيلها يدوياً.</string>
     <string name="provisioning_error_accounts_blocked_generic">توجد حسابات نشطة على الهاتف تمنع تفعيل صلاحية مالك الجهاز تلقائياً.</string>
     <string name="provisioning_error_admin_removing">النظام يُنهي تنظيف محاولة سابقة حالياً. يرجى إعادة المحاولة بعد ثوانٍ قليلة.</string>
@@ -2112,6 +2156,7 @@
     <string name="provisioning_accounts_btn_retry_now">أعد المحاولة الآن</string>
     <string name="provisioning_accounts_notif_title">إجراء مطلوب: أزل الحسابات مؤقتاً لإكمال التفعيل</string>
     <string name="provisioning_accounts_notif_desc">اضغط هنا لفتح إعدادات الحسابات (%1$s) وإكمال التفعيل دون إعادة اقتران.</string>
+    <string name="provisioning_accounts_notif_public_desc">افتح التطبيق لمعرفة الخطوة المطلوبة لإكمال التفعيل.</string>
     <string name="provisioning_accounts_fallback_label">حسابات الهاتف المسجلة (مثل جوجل أو حساب الشركة)</string>
     <string name="provisioning_accounts_list_item">• %1$s</string>
     <string name="provisioning_account_label_google">جوجل (Google)</string>
@@ -2168,7 +2213,7 @@
     <string name="waqf_hero_body" formatted="false">بُني تطبيق «حِصْن» بجهدٍ فرديّ خالص، ليكون خلاصةَ سنواتٍ من الدراسة الطبية والتجربة العملية الواقعية في مواجهة الإدمان الرقمي، تُوّجت بعملٍ برمجيّ متواصل لإخراجه للناس مجاناً بنسبة 100% بلا إعلانات ولا اشتراكات مدفوعة، عوناً لكل من يسعى لحفظ وقته وقلبه وأسرته.\n\nاستمرار هذا التطبيق قوياً ومتجدداً — وتغطية التكاليف الفعلية لخوادم التحديثات السحابية، وعتاد تطوير نماذج الذكاء الاصطناعي، وساعات البحث والبرمجة المتواصلة — يتطلب وقتاً ونفقةً مستمرة.\n\nإن وجدت في «حِصْن» أثراً حقيقياً في حياتك، وأردت أن تشكر الله على هذه النعمة وتُكافئ مطور التطبيق على جهده، فدعمك المادي الاختياري هو رسالة تقدير عملية تُعينني على الاستمرار في تطويره وإبقائه مجانياً للجميع. وإن لم يتيسر لك ذلك اليوم، فدعوةٌ صادقةٌ بظهر الغيب هي أثمنُ مكافأة.</string>
     <string name="waqf_hero_notice">توضيح شفاف: «حِصْن» مشروع برمجي مفتوح المصدر يطوّره ويديره مطوّر فردي بصفة شخصية، وليس جمعية خيرية أو مؤسسة أهلية أو صندوق تبرعات أو وقفاً رسمياً. أي تحويل مالي هو مكافأة تقديرية ودعم شخصي اختياري مباشر للمطوّر مقابل جهده ولتغطية تكاليف التشغيل والتطوير، ولا يؤثر بأي شكل على مجانية التطبيق الكاملة للجميع.</string>
     <string name="waqf_offline_banner_title">وضع عدم الاتصال</string>
-    <string name="waqf_offline_banner_desc">يظهر حالياً رابط InstaPay الأساسي فقط. اتصل بالإنترنت واضغط إعادة المحاولة لتحميل المحافظ الإلكترونية وبقية قنوات الدعم.</string>
+    <string name="waqf_offline_banner_desc">يظهر حالياً رابط الدعم الأساسي فقط. اتصل بالإنترنت واضغط إعادة المحاولة لتحميل المحافظ الإلكترونية وبقية قنوات الدعم.</string>
     <string name="waqf_btn_retry">إعادة المحاولة</string>
     <string name="waqf_channels_section_title">قنوات دعم المطور</string>
     <string name="waqf_tap_to_copy_hint">اضغط للنسخ</string>
@@ -2740,7 +2785,7 @@
     <string name="dialog_data_saver_local_vpn_title">موفر البيانات يحظر الفلترة المحلية</string>
     <string name="dialog_data_saver_local_vpn_msg">تفعيل نفق الـ DNS المحلي بينما موفر البيانات يحظر تطبيق حِصْن سيؤدي لانقطاع الإنترنت. فعّل «استخدام البيانات غير المقيدة» أولاً (وعلى أجهزة شاومي HyperOS تأكد أيضاً من «تقييد استخدام البيانات» في معلومات التطبيق).</string>
     <string name="dialog_post_provision_dev_opts_title">إغلاق خيارات المطورين لتطبيقات البنوك</string>
-    <string name="dialog_post_provision_dev_opts_msg">تم التفعيل بنجاح! بقاء «خيارات المطورين» أو «تصحيح USB» مفعّلاً يجعل أغلب تطبيقات البنوك (مثل InstaPay) ترفض الفتح. هل تريد إغلاقها الآن؟</string>
+    <string name="dialog_post_provision_dev_opts_msg">تم التفعيل بنجاح! بقاء «خيارات المطورين» أو «تصحيح USB» مفعّلاً يجعل أغلب تطبيقات البنوك والدفع ترفض الفتح. هل تريد إغلاقها الآن؟</string>
     <string name="banking_dev_opts_warning_title">خيارات المطورين مفعّلة على الجهاز</string>
     <string name="banking_dev_opts_warning_msg">أغلب تطبيقات البنوك والمحافظ ترفض الفتح أثناء تفعيل خيارات المطورين أو تصحيح USB. أغلقها أولاً لتعمل البنوك بسلاسة.</string>
     <string name="btn_disable_dev_options_now">إغلاق خيارات المطورين الآن</string>
@@ -3023,11 +3068,12 @@
     <string name="silent_upgrade_oem_hint_xiaomi">تنبيه لأجهزة شاومي / ريدمي / بوكو: قد يلزم تفعيل خيار «إعدادات الأمان» داخل خيارات المطور.</string>
     <string name="silent_upgrade_oem_hint_realme">تنبيه لأجهزة ريلمي / أوبو / ون بلس: قد يلزم تفعيل خيار «تعطيل مراقبة الأذونات» أسفل خيارات المطور.</string>
     <string name="silent_upgrade_step2_title">الخطوة ٢: إتمام التفعيل</string>
-    <string name="silent_upgrade_fast_path_title">جهازك مقترن مسبقاً</string>
-    <string name="silent_upgrade_fast_path_desc">تم العثور على ربط سابق مع هذا الجهاز. يمكنك إكمال التفعيل مباشرة بضغطة واحدة دون إدخال رمز جديد.</string>
+    <string name="silent_upgrade_fast_path_title">يتوفر مفتاح إقران محفوظ</string>
+    <string name="silent_upgrade_fast_path_desc">يمكنك محاولة الاتصال بالمفتاح المحفوظ أولاً قبل إدخال رمز إقران جديد.</string>
     <string name="silent_upgrade_btn_fast_path">إكمال التفعيل الفوري الآن</string>
     <string name="silent_upgrade_radar_waiting">بانتظار رصد خدمة التصحيح اللاسلكي تلقائياً…</string>
-    <string name="silent_upgrade_radar_ready">تم رصد الجهاز تلقائياً (المنفذ %1$d) — جاهز لإدخال الرمز.</string>
+    <string name="silent_upgrade_radar_ready">تم رصد الجهاز تلقائياً (المنفذ %1$d) — جاهز للمتابعة.</string>
+    <string name="silent_upgrade_radar_manual_ready">تم إدخال المنفذ يدوياً (المنفذ %1$d) — جاهز للمتابعة.</string>
     <string name="silent_upgrade_code_hint">رمز الإقران (٦ أرقام)</string>
     <string name="silent_upgrade_btn_manual_ports">إدخال المنافذ يدوياً</string>
     <string name="silent_upgrade_manual_ports_helper">إذا لم يتم الرصد تلقائياً، أدخل رقم المنفذ الظاهر أسفل عنوان IP في شاشة الإقران.</string>
@@ -3038,7 +3084,7 @@
     <string name="silent_upgrade_oem_card_title">مطلوب إذن إضافي من خيارات المطور</string>
     <string name="silent_upgrade_oem_card_xiaomi_desc">تمنع أجهزة شاومي / ريدمي / بوكو إتمام التفعيل قبل تفعيل خيار الأمان الإضافي داخل خيارات المطور. افتح خيارات المطور، مرّر للأسفل وفعّل «إعدادات الأمان»، ثم ارجع واضغط «إعادة المحاولة الآن».</string>
     <string name="silent_upgrade_oem_card_realme_desc">تمنع أجهزة ريلمي / أوبو / ون بلس إتمام التفعيل قبل تعطيل مراقبة الأذونات. افتح خيارات المطور، مرّر للأسفل وفعّل «تعطيل مراقبة الأذونات»، ثم ارجع واضغط «إعادة المحاولة الآن».</string>
-    <string name="silent_upgrade_oem_card_realme_reboot_hint">تم تعطيل مراقبة الأذونات على جهازك، ولكن أجهزة ريلمي / أوبو تتطلب إعادة تشغيل الهاتف مرة واحدة لتطبيق الإعداد قبل إتمام التفعيل. أعد تشغيل الهاتف ثم اضغط «إعادة المحاولة الآن».</string>
+    <string name="silent_upgrade_oem_card_realme_reboot_hint">تم تعطيل مراقبة الأذونات على جهازك، ولكن إذا طُلب منك ذلك على بعض أجهزة ريلمي / أوبو فقد تحتاج لإعادة تشغيل الهاتف مرة واحدة لتطبيق الإعداد ثم الضغط على «إعادة المحاولة الآن».</string>
     <string name="silent_upgrade_prestep_realme_title">خطوة تجهيز لجهاز ريلمي / أوبو</string>
     <string name="silent_upgrade_prestep_realme_desc">قبل البدء بالتصحيح اللاسلكي، يلزم تفعيل خيار «تعطيل مراقبة الأذونات» داخل خيارات المطور ثم إعادة تشغيل الهاتف إذا لزم الأمر.</string>
     <string name="silent_upgrade_prestep_realme_btn">الانتقال مباشرة لتعطيل مراقبة الأذونات</string>
@@ -3052,6 +3098,30 @@
     <string name="silent_upgrade_error_missing_port">لم يتم رصد منفذ الإقران بعد. افتح شاشة الإقران أو أدخل المنفذ يدوياً.</string>
     <string name="silent_upgrade_error_wifi_required">يرجى الاتصال بشبكة Wi-Fi أولاً للمتابعة.</string>
     <string name="silent_upgrade_success_toast">تم تفعيل الخدمة الصامتة التلقائية بنجاح</string>
+    <string name="silent_upgrade_disclosure_text">يُستخدم هذا الإعداد لمنح إذن WRITE_SECURE_SETTINGS فقط لتفعيل خدمة إمكانية الوصول وإيقافها تلقائياً دون تغيير وضع مالك الجهاز. بعد الإتمام، ستتم مراجعة إعدادات التصحيح معك اختيارياً لحماية تطبيقات البنوك.</string>
+    <string name="silent_upgrade_connect_recovery_title">تم الإقران — أدخل منفذ الاتصال</string>
+    <string name="silent_upgrade_connect_recovery_desc">نجحت خطوة الإقران بالفعل لكن تعذّر رصد منفذ الاتصال تلقائياً. أدخل منفذ الاتصال الظاهر أسفل عنوان IP في شاشة التصحيح اللاسلكي (بدون الحاجة لرمز ٦ أرقام جديد).</string>
+    <string name="silent_upgrade_connect_recovery_btn">الاتصال وإتمام التفعيل</string>
+    <string name="silent_upgrade_partial_success_manual_a11y">تم منح الإذن. أكمل تشغيل خدمة إمكانية الوصول من الإعدادات.</string>
+    <string name="silent_upgrade_dev_opts_review_title">مراجعة إعدادات المطورين لتطبيقات البنوك</string>
+    <string name="silent_upgrade_dev_opts_review_msg_both">قد لا تعمل بعض تطبيقات البنوك والدفع أثناء تفعيل خيارات المطور أو تصحيح USB. هل تريد إيقافهما الآن؟</string>
+    <string name="silent_upgrade_dev_opts_review_msg_dev_only">قد لا تعمل بعض تطبيقات البنوك والدفع أثناء تفعيل خيارات المطور. هل تريد إيقافها الآن؟</string>
+    <string name="silent_upgrade_dev_opts_review_msg_usb_only">قد لا تعمل بعض تطبيقات البنوك والدفع أثناء تفعيل تصحيح USB. هل تريد إيقافه الآن؟</string>
+    <string name="silent_upgrade_dev_opts_review_btn_turn_off">إيقاف الآن</string>
+    <string name="silent_upgrade_dev_opts_review_btn_keep">إبقاء حالياً</string>
+    <string name="silent_upgrade_dev_opts_disable_failed_title">تعذّر الإيقاف التلقائي</string>
+    <string name="silent_upgrade_dev_opts_disable_failed_msg">لم نتمكن من إيقاف خيارات المطور أو تصحيح USB تلقائياً. يمكنك إيقافهما يدوياً من الإعدادات لحماية تطبيقات البنوك.</string>
+    <string name="silent_upgrade_dev_opts_btn_open_settings">فتح الإعدادات</string>
+    <string name="silent_upgrade_dev_opts_btn_done">تم</string>
+    <string name="silent_upgrade_dev_opts_disabled_toast">تم إيقاف إعدادات المطورين لحماية تطبيقات البنوك</string>
+    <string name="silent_upgrade_dev_opts_kept_for_recovery">تم منح الإذن. أبقينا إعدادات التصحيح مفتوحة لإتمام استعادة التطبيقات المعلقة.</string>
+    <string name="silent_upgrade_dev_opts_notif_title">راجع خيارات المطورين لتطبيقات البنوك</string>
+    <string name="silent_upgrade_dev_opts_notif_desc">تم منح الإذن بنجاح. اضغط لمراجعة إيقاف خيارات المطور أو تصحيح USB اختيارياً.</string>
+    <string name="silent_upgrade_prestep_realme_unknown_title">تحقق من إعداد مراقبة الأذونات</string>
+    <string name="silent_upgrade_prestep_realme_unknown_desc">تعذّر التحقق من حالة الخيار تلقائياً. تأكد من تفعيل «تعطيل مراقبة الأذونات» داخل خيارات المطور إذا لم يكن مفعّلاً.</string>
+    <string name="silent_upgrade_prestep_xiaomi_unknown_title">تحقق من إعدادات الأمان</string>
+    <string name="silent_upgrade_prestep_xiaomi_unknown_desc">تعذّر التحقق من حالة الخيار تلقائياً. تأكد من تفعيل «إعدادات الأمان» داخل خيارات المطور إذا لم يكن مفعّلاً.</string>
+    <string name="silent_upgrade_prompt_stale_reopen_desc">انتهت صلاحية جلسة الإقران السابقة أو تغيّرت. اضغط لفتح الشاشة وإدخال الرمز الحالي.</string>
     <string name="notif_self_control_single_lock_reset_by_guardian_msg">قام المشرف بفك قفل «%1$s» عن بُعد لصفحة التحكم الذاتي.</string>
     <string name="self_control_perm_lock_settings_title">إعدادات أقفال التحكم الذاتي</string>
     <string name="self_control_perm_lock_settings_desc">السماح للمكفول بإدارة أو تعديل أقفال صفحة التحكم الذاتي</string>

@@ -373,7 +373,7 @@ object ProtectionEngine {
             )
         }
         if (!isDeviceOwner(appContext)) {
-            Timber.tag(TAG).w("App is not Device/Profile Owner. Cannot run DNS fast-path enforcement.")
+            Timber.tag(TAG).w("App is not Device Owner. Cannot run DNS fast-path enforcement.")
             return ShieldResult(
                 shieldId = DnsShield.id,
                 success = false,
@@ -427,7 +427,7 @@ object ProtectionEngine {
             var notDeviceOwnerResult: List<ShieldResult>? = null
             val localResults = ProtectionTransitionGuard.runInternalTransition {
                 if (!isDeviceOwnerFn(appContext)) {
-                    Timber.tag(TAG).w("App is not Device/Profile Owner. Cannot apply shields.")
+                    Timber.tag(TAG).w("App is not Device Owner. Cannot apply shields.")
                     notDeviceOwnerResult = listOf(
                         ShieldResult(
                             shieldId = "engine",
@@ -686,7 +686,7 @@ object ProtectionEngine {
     }
 
     /**
-     * Checks if the app is currently the active Device Owner or Profile Owner.
+     * Checks if the app is currently the active Device Owner.
      */
     fun isDeviceOwner(context: Context): Boolean {
         return com.drmohammed.antiporn.telemetry.SafeDpmGateway.isDeviceOwner(context)

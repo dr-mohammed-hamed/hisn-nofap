@@ -240,17 +240,19 @@ class AdbSecondaryUserInspectorTest {
         var listUsersCalls = 0
         val outcome = AdbSecondaryUserInspector.removeApprovedUsersWithShell(
             context = context,
-            approvedUserIds = setOf(10, 95, 150)
+            approvedUserIds = setOf(10, 95, 150),
+            pollIntervalMs = 0L
         ) { cmd ->
             executedCommands += cmd
             when (cmd) {
                 "am get-current-user" -> shellOk("10")
+                "dumpsys user" -> shellOk("")
                 "pm list users" -> {
                     listUsersCalls++
-                    if (listUsersCalls == 1) {
-                        shellOk("Users:\n\tUserInfo{0:Owner:4c13}\n\tUserInfo{10:Active:10} running\n\tUserInfo{95:DUAL_APP:20001010}\n\tUserInfo{150:Secure Folder:10061030}")
-                    } else {
-                        shellOk("Users:\n\tUserInfo{0:Owner:4c13}\n\tUserInfo{10:Active:10} running")
+                    when (listUsersCalls) {
+                        1 -> shellOk("Users:\n\tUserInfo{0:Owner:4c13}\n\tUserInfo{10:Active:10} running\n\tUserInfo{95:DUAL_APP:20001010}\n\tUserInfo{150:Secure Folder:10061030}")
+                        2, 3 -> shellOk("Users:\n\tUserInfo{0:Owner:4c13}\n\tUserInfo{10:Active:10} running\n\tUserInfo{150:Secure Folder:10061030}")
+                        else -> shellOk("Users:\n\tUserInfo{0:Owner:4c13}\n\tUserInfo{10:Active:10} running")
                     }
                 }
                 "am stop-user -f 95" -> shellFail("", "Warning: user 95 already stopped", 1)
@@ -266,6 +268,8 @@ class AdbSecondaryUserInspectorTest {
         assertEquals(listOf(95, 150), outcome.removedIds)
         assertTrue(outcome.failedIds.isEmpty())
         assertTrue(outcome.remainingUsers.isEmpty())
+        assertEquals(UserRemovalItemStatus.REMOVED, outcome.itemStatuses[95])
+        assertEquals(UserRemovalItemStatus.REMOVED, outcome.itemStatuses[150])
         assertTrue(
             "am stop-user -f 95 must execute before pm remove-user 95 even if stop exits non-zero",
             executedCommands.indexOf("am stop-user -f 95") in 0 until executedCommands.indexOf("pm remove-user 95")
@@ -277,30 +281,36 @@ class AdbSecondaryUserInspectorTest {
     }
 
     @Test
-    fun removeApprovedUsersWithShell_returnsImmediatelyWithoutPollingWhenAllRemovalsFailImmediately() = runBlocking {
+    fun removeApprovedUsersWithShell_failFastStopsOnFirstImmediateFailureAndMarksRemainingNotStarted() = runBlocking {
         val context = FakeAppContext()
+        val executedCommands = mutableListOf<String>()
         var listUsersCalls = 0
         val initialUsers = "Users:\n\tUserInfo{0:Owner:4c13} running\n\tUserInfo{95:DUAL_APP:20001010}\n\tUserInfo{150:Secure Folder:10061030}"
         val outcome = AdbSecondaryUserInspector.removeApprovedUsersWithShell(
             context = context,
-            approvedUserIds = setOf(95, 150)
+            approvedUserIds = setOf(95, 150),
+            pollIntervalMs = 0L
         ) { cmd ->
+            executedCommands += cmd
             when (cmd) {
                 "am get-current-user" -> shellOk("0")
+                "dumpsys user" -> shellOk("")
                 "pm list users" -> {
                     listUsersCalls++
                     shellOk(initialUsers)
                 }
                 "pm remove-user 95" -> shellFail("", "Error: couldn't remove user 95", 1)
-                "pm remove-user 150" -> shellOk("Failure: Couldn't remove user 150")
+                "pm remove-user 150" -> error("D05 fail-fast: must not attempt 150 after 95 fails")
                 else -> shellOk("")
             }
         }
 
         assertEquals("pm list users must be called only twice (initial + final inspect)", 2, listUsersCalls)
         assertTrue(outcome.removedIds.isEmpty())
-        assertEquals(listOf(95, 150), outcome.failedIds)
-        assertEquals(setOf(95, 150), outcome.failureMessages.keys)
+        assertEquals(listOf(95), outcome.failedIds)
+        assertEquals(UserRemovalItemStatus.FAILED, outcome.itemStatuses[95])
+        assertEquals(UserRemovalItemStatus.NOT_STARTED, outcome.itemStatuses[150])
+        assertEquals(setOf(95), outcome.failureMessages.keys)
         assertEquals(setOf(95, 150), outcome.remainingUsers.map { it.userId }.toSet())
     }
 
@@ -310,10 +320,12 @@ class AdbSecondaryUserInspectorTest {
         var listUsersCalls = 0
         val outcome = AdbSecondaryUserInspector.removeApprovedUsersWithShell(
             context = context,
-            approvedUserIds = setOf(95, 150)
+            approvedUserIds = setOf(95, 150),
+            pollIntervalMs = 0L
         ) { cmd ->
             when (cmd) {
                 "am get-current-user" -> shellOk("0")
+                "dumpsys user" -> shellOk("")
                 "pm list users" -> {
                     listUsersCalls++
                     if (listUsersCalls == 1) {
@@ -329,11 +341,90 @@ class AdbSecondaryUserInspectorTest {
             }
         }
 
-        assertEquals(3, listUsersCalls)
+        // initial list + poll(95 gone) + re-list before 150 + final inspect = 4
+        assertEquals(4, listUsersCalls)
         assertEquals(listOf(95), outcome.removedIds)
         assertEquals(listOf(150), outcome.failedIds)
+        assertEquals(UserRemovalItemStatus.REMOVED, outcome.itemStatuses[95])
+        assertEquals(UserRemovalItemStatus.FAILED, outcome.itemStatuses[150])
         assertEquals(listOf(150), outcome.remainingUsers.map { it.userId })
         assertTrue(outcome.failureMessages[150]?.contains("Failure") == true)
+    }
+
+    @Test
+    fun parseUserSerialsFromDumpsys_parsesInlineAndMultilineSerialsGracefully() {
+        val output = """
+            Users:
+              UserInfo{0:Owner:4c13} serialNo=0 isPrimary=true
+              UserInfo{10:Work profile:1030}
+                SerialNo: 10042
+              UserInfo{150:Secure Folder:10061030}
+        """.trimIndent()
+        val serials = AdbSecondaryUserInspector.parseUserSerialsFromDumpsys(output)
+        assertEquals("0", serials[0])
+        assertEquals("10042", serials[10])
+        assertNull(serials[150])
+    }
+
+    @Test
+    fun removeApprovedUsersWithShell_identityMismatchStopsRemovalImmediately() = runBlocking {
+        val context = FakeAppContext()
+        val executed = mutableListOf<String>()
+        val outcome = AdbSecondaryUserInspector.removeApprovedUsersWithShell(
+            context = context,
+            approvedUserIds = setOf(10, 150),
+            expectedSnapshots = mapOf(
+                10 to UserRemovalTargetSnapshot(10, "Old Work", "1030", "1001"),
+                150 to UserRemovalTargetSnapshot(150, "Secure Folder", "10061030")
+            ),
+            pollIntervalMs = 0L
+        ) { cmd ->
+            executed += cmd
+            when (cmd) {
+                "am get-current-user" -> shellOk("0")
+                "pm list users" -> shellOk("Users:\n\tUserInfo{0:Owner:4c13}\n\tUserInfo{10:Renamed Work:1030}\n\tUserInfo{150:Secure Folder:10061030}")
+                "dumpsys user" -> shellOk("UserInfo{10:Renamed Work:1030} serialNo=9999")
+                "pm remove-user 10",
+                "pm remove-user 150" -> error("Must not remove when identity snapshot mismatches")
+                else -> shellOk("")
+            }
+        }
+        assertTrue(outcome.removedIds.isEmpty())
+        assertEquals(listOf(10), outcome.failedIds)
+        assertEquals(UserRemovalItemStatus.FAILED, outcome.itemStatuses[10])
+        assertEquals(UserRemovalItemStatus.NOT_STARTED, outcome.itemStatuses[150])
+        assertTrue(outcome.failureMessages[10]?.contains("identity changed") == true)
+    }
+
+    @Test
+    fun removeApprovedUsersWithShell_sharedDeadlineMarksIndeterminateAndNotStarted() = runBlocking {
+        val context = FakeAppContext()
+        var nowMs = 1_000L
+        var pollCalls = 0
+        val outcome = AdbSecondaryUserInspector.removeApprovedUsersWithShell(
+            context = context,
+            approvedUserIds = setOf(95, 150),
+            pollTimeoutMs = 1_000L,
+            clockMs = { nowMs },
+            pollIntervalMs = 0L
+        ) { cmd ->
+            when (cmd) {
+                "am get-current-user" -> shellOk("0")
+                "dumpsys user" -> shellOk("")
+                "pm list users" -> {
+                    pollCalls++
+                    if (pollCalls >= 2) nowMs += 600L
+                    shellOk("Users:\n\tUserInfo{0:Owner:4c13}\n\tUserInfo{95:DUAL_APP:20001010}\n\tUserInfo{150:Secure Folder:10061030}")
+                }
+                "pm remove-user 95" -> shellOk("Success: removed user")
+                "pm remove-user 150" -> error("Must stop after indeterminate removal for 95")
+                else -> shellOk("")
+            }
+        }
+        assertTrue(outcome.removedIds.isEmpty())
+        assertEquals(listOf(95), outcome.failedIds)
+        assertEquals(UserRemovalItemStatus.INDETERMINATE, outcome.itemStatuses[95])
+        assertEquals(UserRemovalItemStatus.NOT_STARTED, outcome.itemStatuses[150])
     }
 
     @Test
@@ -393,5 +484,58 @@ class AdbSecondaryUserInspectorTest {
             assertTrue(result is PromotionResult.Failure)
             assertTrue((result as PromotionResult.Failure).message.contains("Explicit user consent"))
         }
+    }
+
+    @Test
+    fun removeApprovedUsersWithShell_rethrowsCancellationExceptionFromInspection() = runBlocking {
+        val context = FakeAppContext()
+        var caughtCancellation = false
+        try {
+            AdbSecondaryUserInspector.removeApprovedUsersWithShell(
+                context = context,
+                approvedUserIds = setOf(0),
+                pollIntervalMs = 0L
+            ) { cmd ->
+                when (cmd) {
+                    "am get-current-user" -> shellOk("0")
+                    "pm list users" -> throw kotlinx.coroutines.CancellationException("cancelled")
+                    else -> shellOk("")
+                }
+            }
+        } catch (_: kotlinx.coroutines.CancellationException) {
+            caughtCancellation = true
+        }
+        assertTrue("CancellationException must propagate instead of being swallowed", caughtCancellation)
+    }
+
+    @Test
+    fun removeApprovedUsersWithShell_marksRemainingInspectionFailedWhenFinalInspectThrows() = runBlocking {
+        val context = FakeAppContext()
+        var listUsersCalls = 0
+        val outcome = AdbSecondaryUserInspector.removeApprovedUsersWithShell(
+            context = context,
+            approvedUserIds = setOf(95),
+            pollIntervalMs = 0L
+        ) { cmd ->
+            when (cmd) {
+                "am get-current-user" -> shellOk("0")
+                "dumpsys user" -> shellOk("")
+                "pm list users" -> {
+                    listUsersCalls++
+                    when (listUsersCalls) {
+                        1 -> shellOk("Users:\n\tUserInfo{0:Owner:4c13} running\n\tUserInfo{95:DUAL_APP:20001010}")
+                        2 -> shellOk("Users:\n\tUserInfo{0:Owner:4c13} running")
+                        else -> throw RuntimeException("transient adb failure during final inspect")
+                    }
+                }
+                "am stop-user -f 95",
+                "pm remove-user 95" -> shellOk("Success: removed user")
+                else -> shellOk("")
+            }
+        }
+
+        assertEquals(listOf(95), outcome.removedIds)
+        assertTrue(outcome.failedIds.isEmpty())
+        assertTrue("Final inspection failure must be flagged so caller fails closed", outcome.remainingInspectionFailed)
     }
 }

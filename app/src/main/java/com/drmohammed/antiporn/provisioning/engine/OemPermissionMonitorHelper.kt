@@ -8,7 +8,8 @@ import timber.log.Timber
 enum class OemPreFlightStatus {
     NOT_APPLICABLE,
     READY,
-    NEEDS_ACTION
+    NEEDS_ACTION,
+    UNKNOWN
 }
 
 data class OemPreFlightInspection(
@@ -86,7 +87,7 @@ object OemPermissionMonitorHelper {
             }
 
             val propVal = try {
-                deps.readSystemProperty(PROP_PERSIST_SYS_PERMISSION_ENABLE)
+                deps.readSystemProperty(PROP_PERSIST_SYS_PERMISSION_ENABLE)?.trim()
             } catch (e: Exception) {
                 Timber.tag(TAG).d(e, "Failed reading %s", PROP_PERSIST_SYS_PERMISSION_ENABLE)
                 null
@@ -98,15 +99,18 @@ object OemPermissionMonitorHelper {
                 )
             }
 
+            val explicitlyOff = globalFlag == 0 ||
+                (propVal != null && (propVal.equals("true", ignoreCase = true) || propVal == "1"))
+
             return OemPreFlightInspection(
-                status = OemPreFlightStatus.NEEDS_ACTION,
+                status = if (explicitlyOff) OemPreFlightStatus.NEEDS_ACTION else OemPreFlightStatus.UNKNOWN,
                 oemType = OemPermissionType.REALME_OPPO_PERMISSION_MONITORING
             )
         }
 
         if (deps.isXiaomi()) {
             val adbInputProp = try {
-                deps.readSystemProperty(PROP_PERSIST_SECURITY_ADBINPUT)
+                deps.readSystemProperty(PROP_PERSIST_SECURITY_ADBINPUT)?.trim()
             } catch (e: Exception) {
                 Timber.tag(TAG).d(e, "Failed reading %s", PROP_PERSIST_SECURITY_ADBINPUT)
                 null
@@ -118,8 +122,11 @@ object OemPermissionMonitorHelper {
                 )
             }
 
+            val explicitlyOff = adbInputProp != null &&
+                (adbInputProp == "0" || adbInputProp.equals("false", ignoreCase = true))
+
             return OemPreFlightInspection(
-                status = OemPreFlightStatus.NEEDS_ACTION,
+                status = if (explicitlyOff) OemPreFlightStatus.NEEDS_ACTION else OemPreFlightStatus.UNKNOWN,
                 oemType = OemPermissionType.XIAOMI_SECURITY_SETTINGS
             )
         }

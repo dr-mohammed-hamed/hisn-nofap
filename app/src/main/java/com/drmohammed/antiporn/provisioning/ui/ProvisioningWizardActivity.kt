@@ -18,13 +18,12 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.provisioning.engine.AdbSecondaryUserInspector
-import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
+import com.drmohammed.antiporn.provisioning.engine.LedgerReadResult
 import com.drmohammed.antiporn.provisioning.engine.NotificationBlockReason
 import com.drmohammed.antiporn.provisioning.engine.NotificationDiagnosticSnapshot
 import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
@@ -34,12 +33,15 @@ import com.drmohammed.antiporn.provisioning.engine.ProvisioningAckStore
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningNotificationHealthChecker
 import com.drmohammed.antiporn.provisioning.engine.ProvisioningWifiWatcher
+import com.drmohammed.antiporn.provisioning.engine.UserRemovalTargetSnapshot
 import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
+import com.drmohammed.antiporn.provisioning.service.AdbPairingOutcomeDispatcher
 import com.drmohammed.antiporn.provisioning.service.ConnectRecoveryStore
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.hasActiveOrPendingDialog
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
 import kotlinx.coroutines.CancellationException
@@ -62,7 +64,9 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     private val viewBinder = ProvisioningWizardViewBinder()
     private val outcomeDialogs = ProvisioningOutcomeDialogCoordinator()
     private val recoveryCoordinator = ProvisioningRecoveryCoordinator()
-    private val dangerDialogHelper = ProvisioningDangerDialogHelper { viewBinder.setupOemGuidance(this) }
+    private val postSuccessHandler = ProvisioningPostSuccessHandler(
+        onClearOutcomeDialogs = { outcomeDialogs.clearAll() }
+    )
 
     private var isWifiValid = false
     private var hasAutoLaunchedAdjacent = false
@@ -85,7 +89,14 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 DeviceOwnerPromoter.ACTION_CONNECT_DISCOVERY_ATTEMPT -> {
+                    if (WirelessAdbFlowMode.fromIntentOrNull(intent) == WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE) return
                     viewModel.setConnectDiscoveryAttempt(intent.getIntExtra(DeviceOwnerPromoter.EXTRA_CONNECT_DISCOVERY_ATTEMPT, 0))
+                }
+                AdbPairingNotificationService.ACTION_FGS_START_FAILED -> {
+                    if (isFinishing || isDestroyed) return
+                    val msg = intent.getStringExtra(AdbPairingNotificationService.EXTRA_FGS_ERROR_MESSAGE)
+                        ?: getString(R.string.provisioning_fgs_start_failed)
+                    Toast.makeText(this@ProvisioningWizardActivity, msg, Toast.LENGTH_LONG).show()
                 }
                 AdbPairingNotificationService.ACTION_PORTS_DISCOVERED -> {
                     val pairingPort = intent.getIntExtra(AdbPairingNotificationService.EXTRA_PAIRING_PORT, 0)
@@ -102,12 +113,20 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                     )
                 }
                 PairingCodeReceiver.ACTION_PROVISIONING_RESULT -> {
-                    if (WirelessAdbFlowMode.fromIntent(intent) != WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING) return
+                    if (WirelessAdbFlowMode.fromIntentOrNull(intent) != WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING) return
                     viewModel.setConnectDiscoveryAttempt(0)
                     if (isFinishing || isDestroyed) return
                     if (intent.getBooleanExtra(PairingCodeReceiver.EXTRA_SUCCESS, false)) {
                         viewModel.setPendingBlockingUsersJson(null)
-                        onProvisioningSuccessful()
+                        val partialMsg = intent.getStringExtra(AdbPairingOutcomeDispatcher.EXTRA_PARTIAL_SUCCESS_MESSAGE)
+                        if (!partialMsg.isNullOrBlank()) {
+                            onProvisioningPartialSuccess(
+                                message = partialMsg,
+                                missingWriteSecureSettings = intent.getBooleanExtra(AdbPairingOutcomeDispatcher.EXTRA_MISSING_WSS, false)
+                            )
+                        } else {
+                            onProvisioningSuccessful()
+                        }
                     } else {
                         val blockingJson = intent.getStringExtra(PairingCodeReceiver.EXTRA_BLOCKING_USERS_JSON)
                         val connPort = intent.getIntExtra(AdbPairingNotificationService.EXTRA_CONNECT_PORT, 0)
@@ -143,6 +162,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             onManualPortsChanged = { pairingPort, connectPort ->
                 viewModel.updateManualPorts(pairingPort, connectPort)
                 validateInputs()
+            },
+            onManualPortErrorsChanged = { pairingInvalid, connectInvalid ->
+                viewModel.updateManualPortValidation(pairingInvalid, connectInvalid)
+                validateInputs()
             }
         )
         setupFragmentResultListeners()
@@ -156,6 +179,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             handleMultiWindowChange(true)
         }
         if (savedInstanceState != null) {
+            hasAutoLaunchedAdjacent = savedInstanceState.getBoolean(KEY_HAS_AUTO_LAUNCHED_ADJACENT, false)
+            postSuccessHandler.restoreState(savedInstanceState)
             if (savedInstanceState.getBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, false)) {
                 viewModel.setAutoDiscoveryExhausted(true)
             }
@@ -197,10 +222,18 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun consumeOutcomeIntentExtras(targetIntent: Intent?) {
+        val partialMsg = targetIntent?.getStringExtra(AdbPairingOutcomeDispatcher.EXTRA_PARTIAL_SUCCESS_MESSAGE)
+        if (!partialMsg.isNullOrBlank()) {
+            val missingWss = targetIntent.getBooleanExtra(AdbPairingOutcomeDispatcher.EXTRA_MISSING_WSS, false)
+            targetIntent.removeExtra(AdbPairingOutcomeDispatcher.EXTRA_PARTIAL_SUCCESS_MESSAGE)
+            targetIntent.removeExtra(AdbPairingOutcomeDispatcher.EXTRA_MISSING_WSS)
+            onProvisioningPartialSuccess(message = partialMsg, missingWriteSecureSettings = missingWss)
+            return
+        }
         outcomeDialogs.consumeIntentExtras(
             targetIntent = targetIntent,
             activity = this,
-            dangerDialogHelper = dangerDialogHelper,
+            onRequireDangerAck = { ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_NONE) {} },
             onRetryAlreadyPaired = ::executeRetryAlreadyPaired,
             onRecoveryRequested = {
                 recoveryCoordinator.markRequestedFromIntent()
@@ -217,6 +250,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         }
         outState.putBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, state.isAutoDiscoveryExhausted)
         outState.putBoolean(KEY_MANUAL_PORT_EXPANDED, state.isManualPortExpanded)
+        outState.putBoolean(KEY_HAS_AUTO_LAUNCHED_ADJACENT, hasAutoLaunchedAdjacent)
+        postSuccessHandler.saveState(outState)
         outcomeDialogs.saveState(outState)
         recoveryCoordinator.saveState(outState)
     }
@@ -304,6 +339,14 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.provisioning_input_label, Toast.LENGTH_SHORT).show()
             return
         }
+        if (state.hasInvalidExpandedManualPort()) {
+            Toast.makeText(this, R.string.provisioning_manual_port_invalid_range, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (state.hasMatchingManualPorts()) {
+            Toast.makeText(this, R.string.provisioning_manual_ports_same_warning, Toast.LENGTH_SHORT).show()
+            return
+        }
         ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_PAIR, code) {
             executePairingAndPromotion(code)
         }
@@ -324,6 +367,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                         if (isFinishing || isDestroyed) return@collect
                         when (event) {
                             is ProvisioningWizardEvent.PromotionSucceeded -> onProvisioningSuccessful()
+                            is ProvisioningWizardEvent.PromotionPartialSuccess -> onProvisioningPartialSuccess(
+                                message = event.message,
+                                missingWriteSecureSettings = event.missingWriteSecureSettings
+                            )
                             is ProvisioningWizardEvent.SecondaryUsersBlocking -> showBlockingSecondaryUsersDialog(event.users)
                             is ProvisioningWizardEvent.OemPermissionRequired -> {
                                 outcomeDialogs.showOemPermission(this@ProvisioningWizardActivity, event.oemType, ::executeRetryAlreadyPaired)
@@ -337,6 +384,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                                     getString(R.string.toast_provisioning_failed, event.message),
                                     Toast.LENGTH_LONG
                                 ).show()
+                                checkAndShowRecoveryDialogIfNeeded()
                             }
                             is ProvisioningWizardEvent.UnexpectedError -> {
                                 val errMsg = "${event.className}: ${event.message ?: getString(R.string.provisioning_error_unknown)}"
@@ -345,6 +393,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                                     getString(R.string.toast_provisioning_failed, errMsg),
                                     Toast.LENGTH_LONG
                                 ).show()
+                                checkAndShowRecoveryDialogIfNeeded()
                             }
                         }
                     }
@@ -387,7 +436,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                     val approvedUserIds = bundle.getIntArray(BlockingSecondaryUsersDialogFragment.RESULT_USER_IDS)
                         ?.toSet()
                         ?: emptySet()
-                    executeRemoveSecondaryUsersAndPromote(approvedUserIds)
+                    val snapshots = UserRemovalTargetSnapshot.mapFromJson(
+                        bundle.getString(BlockingSecondaryUsersDialogFragment.RESULT_USER_SNAPSHOTS_JSON)
+                    )
+                    executeRemoveSecondaryUsersAndPromote(approvedUserIds, snapshots)
                 }
                 BlockingSecondaryUsersDialogFragment.ACTION_CANCEL -> viewModel.setPendingBlockingUsersJson(null)
             }
@@ -401,20 +453,29 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 DangerPrivateSpaceDialogFragment.ACTION_PROCEED -> {
                     ProvisioningAckStore.recordAck(this)
                     AdbPairingNotificationService.refreshNotificationState(this)
+                    val pendingCode = viewModel.pendingPairingCodeForAck
+                    viewModel.pendingPairingCodeForAck = null
                     when (bundle.getString(DangerPrivateSpaceDialogFragment.RESULT_ACTION_TYPE)) {
                         DANGER_ACTION_DEV_OPTIONS -> {
                             if (!isDevOptionsEnabled()) showEnableDevOptionsDialog() else launchWirelessDebuggingScreen()
                         }
                         DANGER_ACTION_ADJACENT -> launchAdjacentDevSettings()
                         DANGER_ACTION_SPLIT_GUIDE -> SplitScreenGuideDialogHelper.show(this)
+                        DANGER_ACTION_RETRY_PAIRED -> doExecuteRetryAlreadyPaired()
                         DANGER_ACTION_PAIR -> {
-                            val code = bundle.getString(DangerPrivateSpaceDialogFragment.RESULT_PAIRING_CODE).orEmpty()
+                            val code = pendingCode.orEmpty()
                             if (code.length == 6) executePairingAndPromotion(code)
                         }
                     }
                 }
-                DangerPrivateSpaceDialogFragment.ACTION_CLEARED_PROFILE -> viewBinder.setupOemGuidance(this)
-                DangerPrivateSpaceDialogFragment.ACTION_CANCEL -> ProvisioningAckStore.clearAck(this)
+                DangerPrivateSpaceDialogFragment.ACTION_CLEARED_PROFILE -> {
+                    viewModel.pendingPairingCodeForAck = null
+                    viewBinder.setupOemGuidance(this)
+                }
+                DangerPrivateSpaceDialogFragment.ACTION_CANCEL -> {
+                    viewModel.pendingPairingCodeForAck = null
+                    ProvisioningAckStore.clearAck(this)
+                }
             }
         }
 
@@ -434,49 +495,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             }
         }
 
-        supportFragmentManager.setFragmentResultListener(REQ_POST_PROVISION_DISABLE_DEV, this) { _, bundle ->
-            val positive = bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) ==
-                ConfirmActionDialogFragment.BUTTON_POSITIVE
-            if (positive) {
-                val appCtx = applicationContext ?: this
-                lifecycleScope.launch(Dispatchers.IO) {
-                    val silentOutcome = com.drmohammed.antiporn.banking.DeveloperOptionsDisabler
-                        .tryDisableSilently(appCtx)
-                    withContext(Dispatchers.Main) {
-                        if (!isFinishing && !isDestroyed) {
-                            when (silentOutcome) {
-                                com.drmohammed.antiporn.banking.DeveloperOptionsDisabler.DisableOutcome.DISABLED_SILENTLY -> {
-                                    Toast.makeText(
-                                        this@ProvisioningWizardActivity,
-                                        R.string.toast_dev_options_disabled_success,
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                    navigateToMainAfterProvisioning()
-                                }
-                                com.drmohammed.antiporn.banking.DeveloperOptionsDisabler.DisableOutcome.ALREADY_DISABLED -> {
-                                    navigateToMainAfterProvisioning()
-                                }
-                                else -> {
-                                    // Launch MainActivity underneath and System Developer Settings on top
-                                    // so the user lands directly in Developer Options and returns to MainActivity.
-                                    navigateToMainAfterProvisioning()
-                                    val opened = com.drmohammed.antiporn.banking.DeveloperOptionsDisabler
-                                        .openDeveloperSettings(appCtx)
-                                    BlackBoxRecorder.recordBanking(
-                                        appCtx,
-                                        "DEV_OPTIONS_FALLBACK_SETTINGS",
-                                        isSuccess = opened,
-                                        details = "opened=$opened"
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                navigateToMainAfterProvisioning()
-            }
-        }
+        postSuccessHandler.registerResultListeners(this)
 
         supportFragmentManager.setFragmentResultListener(
             SplitScreenGuideDialogHelper.REQ_SPLIT_SCREEN_GUIDE,
@@ -491,20 +510,43 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     private fun showBlockingSecondaryUsersDialog(users: List<BlockingSecondaryUser>) {
         if (isFinishing || isDestroyed || users.isEmpty()) return
-        if (supportFragmentManager.findFragmentByTag(BlockingSecondaryUsersDialogFragment.TAG) != null) return
-        viewModel.setPendingBlockingUsersJson(BlockingSecondaryUser.listToJson(users))
-        supportFragmentManager.showSafely(BlockingSecondaryUsersDialogFragment.TAG) {
+        if (supportFragmentManager.hasActiveOrPendingDialog(BlockingSecondaryUsersDialogFragment.TAG)) return
+        viewModel.setPendingBlockingUsersJson(BlockingSecondaryUser.listToIpcSummaryJson(users))
+        val shown = supportFragmentManager.showSafely(BlockingSecondaryUsersDialogFragment.TAG) {
             BlockingSecondaryUsersDialogFragment.newInstance(users)
+        }
+        if (shown) {
+            if (AdbPairingNotificationService.pendingStickyOutcome is AdbPairingNotificationService.StickyOutcomePayload.BlockingUsers) {
+                AdbPairingNotificationService.pendingStickyOutcome = null
+            }
+        } else {
+            Timber.tag(TAG).w("Deferred BlockingSecondaryUsersDialogFragment because FragmentManager could not commit")
         }
     }
 
-    private fun executeRemoveSecondaryUsersAndPromote(approvedUserIds: Set<Int>) {
+    private fun executeRemoveSecondaryUsersAndPromote(
+        approvedUserIds: Set<Int>,
+        expectedSnapshots: Map<Int, UserRemovalTargetSnapshot> = emptyMap()
+    ) {
         AdbPairingNotificationService.clearStickyOutcome(this, suppressReprompt = true)
         AdbPairingNotificationService.resetUnsubmittedCaptureCount()
-        viewModel.startRemoveSecondaryUsersAndPromote(approvedUserIds)
+        viewModel.startRemoveSecondaryUsersAndPromote(approvedUserIds, expectedSnapshots)
     }
 
     private fun executeRetryAlreadyPaired() {
+        if (viewModel.uiState.value.isPromoting || recoveryCoordinator.isHealing ||
+            DeviceOwnerPromoter.isPromotionActive
+        ) {
+            Toast.makeText(this, R.string.provisioning_error_already_in_progress, Toast.LENGTH_SHORT).show()
+            return
+        }
+        // N09: Check/open danger ack dialog before retry so an expired ack never fails silently.
+        ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_RETRY_PAIRED) {
+            doExecuteRetryAlreadyPaired()
+        }
+    }
+
+    private fun doExecuteRetryAlreadyPaired() {
         if (viewModel.uiState.value.isPromoting || recoveryCoordinator.isHealing ||
             DeviceOwnerPromoter.isPromotionActive
         ) {
@@ -529,7 +571,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             discoveredConnectPort = { viewModel.uiState.value.effectiveConnectPort() },
             onBusyChanged = ::setPromotionButtonsBusy,
             onValidationNeeded = ::validateInputs,
-            onDeviceOwnerConfirmed = ::onProvisioningSuccessful
+            onDeviceOwnerConfirmed = ::onProvisioningSuccessful,
+            onPartialSuccessMissingWss = ::onPartialSuccessMissingWss
         )
     }
 
@@ -538,7 +581,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             !recoveryCoordinator.isHealing &&
             !DeviceOwnerPromoter.isPromotionActive &&
             !outcomeDialogs.isAnyShowing() &&
-            !dangerDialogHelper.isAnyDialogShowing() &&
+            !postSuccessHandler.hasActiveOrPendingDialog(supportFragmentManager) &&
+            !supportFragmentManager.hasActiveOrPendingDialog(DangerPrivateSpaceDialogFragment.TAG) &&
+            !supportFragmentManager.hasActiveOrPendingDialog(BlockingSecondaryUsersDialogFragment.TAG) &&
+            !supportFragmentManager.hasActiveOrPendingDialog(TAG_ENABLE_DEV_OPTIONS) &&
             !recoveryCoordinator.recoveryDialogDismissedByUser
 
     private fun ensureDangerAcknowledgedBeforeAction(
@@ -567,12 +613,21 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                     isSuccess = true,
                     details = "action=$actionType, conflictProfile=${snapshot.hasConflictingProfile}"
                 )
-                supportFragmentManager.showSafely(DangerPrivateSpaceDialogFragment.TAG) {
+                // N18: Hold pending pairing code in memory only, never in Fragment arguments/results Bundles.
+                if (actionType == DANGER_ACTION_PAIR) {
+                    viewModel.pendingPairingCodeForAck = pairingCode
+                }
+                val shown = supportFragmentManager.showSafely(DangerPrivateSpaceDialogFragment.TAG) {
                     DangerPrivateSpaceDialogFragment.newInstance(
                         actionType = actionType,
-                        pairingCode = pairingCode,
                         dangerDialogCopy = snapshot.dangerDialogCopy
                     )
+                }
+                if (!shown) {
+                    Timber.tag(TAG).w("Could not show DangerPrivateSpaceDialogFragment for action=%s", actionType)
+                    if (actionType == DANGER_ACTION_PAIR) {
+                        viewModel.pendingPairingCodeForAck = null
+                    }
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -609,6 +664,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun onWifiStateChanged(isValid: Boolean) {
+        if (isFinishing || isDestroyed) return
         isWifiValid = isValid
         viewBinder.updateWifiWarning(isValid)
         syncAutoDiscoveryEscalation(viewModel.uiState.value)
@@ -646,11 +702,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        isForegroundActive = !isFinishing && !isDestroyed
         if (!viewModel.uiState.value.isPromoting &&
             !DeviceOwnerPromoter.isPromotionActive && !ProtectionEngine.isDeviceOwner(this)
         ) {
             viewModel.setConnectDiscoveryAttempt(0)
-            when (ConnectRecoveryStore.readStage(this)) {
+            when (ConnectRecoveryStore.readStage(this, WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING)) {
                 ConnectRecoveryStore.Stage.MANUAL_REQUIRED -> if (!viewModel.uiState.value.isConnectRecovery) viewModel.enterConnectRecovery()
                 ConnectRecoveryStore.Stage.FIRST_PENDING -> viewModel.offerConnectDiscoveryResume(1)
                 ConnectRecoveryStore.Stage.SECOND_PENDING -> viewModel.offerConnectDiscoveryResume(2)
@@ -661,10 +718,11 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             addAction(AdbPairingNotificationService.ACTION_PORTS_DISCOVERED)
             addAction(PairingCodeReceiver.ACTION_PROVISIONING_RESULT)
             addAction(DeviceOwnerPromoter.ACTION_CONNECT_DISCOVERY_ATTEMPT)
+            addAction(AdbPairingNotificationService.ACTION_FGS_START_FAILED)
         }
         ContextCompat.registerReceiver(this, provisioningReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         val needsRecoveryAdb = recoveryCoordinator.hasPendingFreezeRecovery ||
-            ProvisioningFreezeRecoveryStore.getPendingLedger(this) != null
+            ProvisioningFreezeRecoveryStore.readPendingLedgerResult(this) !is LedgerReadResult.Empty
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
             (!ProtectionEngine.isDeviceOwner(this) || needsRecoveryAdb)
         ) {
@@ -677,6 +735,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (postSuccessHandler.pendingPostProvisionDisableDevDialog && !isFinishing && !isDestroyed) {
+            postSuccessHandler.showPostProvisionDisableDevDialog(this)
+            return
+        }
         if (ProtectionEngine.isDeviceOwner(this) && !DeviceOwnerPromoter.isPromotionActive &&
             !viewModel.uiState.value.isPromoting && !recoveryCoordinator.isHealing
         ) {
@@ -687,7 +749,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 onConnectPortDiscovered = { viewModel.updateConnectPort(it) },
                 onBusyChanged = ::setPromotionButtonsBusy,
                 onValidationNeeded = ::validateInputs,
-                onDeviceOwnerConfirmed = ::onProvisioningSuccessful
+                onDeviceOwnerConfirmed = ::onProvisioningSuccessful,
+                onPartialSuccessMissingWss = ::onPartialSuccessMissingWss
             )
             return
         }
@@ -708,16 +771,16 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             viewModel.uiState.value.effectivePairingPort() > 0
         )
         viewBinder.updateRadarUi(this, viewModel.uiState.value)
-        if (isInMultiWindowMode) handleMultiWindowChange(true)
         validateInputs()
         outcomeDialogs.reconcilePendingStickyOutcome(
             activity = this,
             isLocalPromoting = viewModel.uiState.value.isPromoting,
-            dangerDialogHelper = dangerDialogHelper,
             onConnectPortDiscovered = { viewModel.updateConnectPort(it) },
-            onRetryAlreadyPaired = ::executeRetryAlreadyPaired
+            onRetryAlreadyPaired = ::executeRetryAlreadyPaired,
+            onBlockingUsers = ::showBlockingSecondaryUsersDialog
         )
         checkAndShowRecoveryDialogIfNeeded()
+        if (isInMultiWindowMode) handleMultiWindowChange(true)
     }
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
@@ -766,10 +829,23 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun handleMultiWindowChange(isInMultiWindow: Boolean) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            // N15: On API 24–29 keep the legacy card visible even in multi-window mode.
+            viewBinder.updateMultiWindowUi(this, false, viewModel.uiState.value)
+            viewBinder.setupLegacyPureSite()
+            return
+        }
         viewBinder.updateMultiWindowUi(this, isInMultiWindow, viewModel.uiState.value)
         if (isInMultiWindow) {
             SplitScreenGuideDialogHelper.dismissIfShowing(this)
-            if (!hasAutoLaunchedAdjacent) {
+            val hasPendingOutcome = outcomeDialogs.isAnyShowing() ||
+                AdbPairingNotificationService.pendingStickyOutcome != null ||
+                recoveryCoordinator.hasPendingFreezeRecovery ||
+                postSuccessHandler.hasActiveOrPendingDialog(supportFragmentManager) ||
+                !viewModel.uiState.value.pendingBlockingUsersJson.isNullOrBlank()
+            val ackSatisfied = !OemProvisioningHelper.requiresPreActivationDangerAck(this) ||
+                ProvisioningAckStore.hasValidAck(this)
+            if (!hasAutoLaunchedAdjacent && isWifiValid && isDevOptionsEnabled() && ackSatisfied && !hasPendingOutcome) {
                 hasAutoLaunchedAdjacent = true
                 launchAdjacentDevSettings()
             }
@@ -808,6 +884,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        isForegroundActive = false
         super.onStop()
         cancelAutoDiscoveryEscalation()
         wifiWatcher.stopWatching()
@@ -816,11 +893,11 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        isForegroundActive = false
         dangerAckCheckJob?.cancel()
         dangerAckCheckJob = null
         outcomeDialogs.dismissAll()
         recoveryCoordinator.dismiss()
-        dangerDialogHelper.dismiss()
         val promoting = viewModel.uiState.value.isPromoting || DeviceOwnerPromoter.isPromotionActive ||
             recoveryCoordinator.isHealing
         if (!isChangingConfigurations && !ProtectionEngine.isDeviceOwner(this) && !promoting) {
@@ -846,7 +923,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
     private fun showEnableDevOptionsDialog() {
         if (isFinishing || isDestroyed) return
-        supportFragmentManager.showSafely(TAG_ENABLE_DEV_OPTIONS) {
+        val shown = supportFragmentManager.showSafely(TAG_ENABLE_DEV_OPTIONS) {
             ConfirmActionDialogFragment.newInstance(
                 requestKey = REQ_ENABLE_DEV_OPTIONS,
                 titleRes = R.string.dialog_enable_dev_title,
@@ -854,6 +931,9 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 positiveRes = R.string.dialog_enable_dev_btn_open,
                 negativeRes = R.string.btn_back
             )
+        }
+        if (!shown) {
+            Timber.tag(TAG).w("Could not show enable dev options dialog")
         }
     }
 
@@ -865,38 +945,24 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         )
     }
 
-    private fun onProvisioningSuccessful() {
-        if (isFinishing || isDestroyed) return
-        outcomeDialogs.clearAll()
-        AdbPairingNotificationService.pendingStickyOutcome = null
-        ProvisioningAckStore.clearAck(this)
-        AdbShellValidation.cancelFreezeRecoveryNotification(this)
-        AdbPairingNotificationService.stop(this)
-        Toast.makeText(this, R.string.toast_provisioning_success, Toast.LENGTH_LONG).show()
-        if (com.drmohammed.antiporn.banking.BankingCloakManager.isDeveloperOptionsEnabled(this)) {
-            supportFragmentManager.showSafely(TAG_POST_PROVISION_DISABLE_DEV) {
-                ConfirmActionDialogFragment.newInstance(
-                    requestKey = REQ_POST_PROVISION_DISABLE_DEV,
-                    titleRes = R.string.dialog_post_provision_dev_opts_title,
-                    messageText = getString(R.string.dialog_post_provision_dev_opts_msg),
-                    positiveRes = R.string.btn_disable_dev_options_now,
-                    negativeRes = R.string.btn_later
-                )
-            }
-        } else {
-            navigateToMainAfterProvisioning()
-        }
-    }
+    private fun onPartialSuccessMissingWss() =
+        postSuccessHandler.onPartialSuccessMissingWss(this)
 
-    private fun navigateToMainAfterProvisioning() {
-        if (isFinishing || isDestroyed) return
-        startActivity(Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        })
-        finish()
-    }
+    private fun onProvisioningPartialSuccess(message: String, missingWriteSecureSettings: Boolean) =
+        postSuccessHandler.onProvisioningPartialSuccess(this, message, missingWriteSecureSettings)
+
+    private fun onProvisioningSuccessful() =
+        postSuccessHandler.onProvisioningSuccessful(this)
 
     companion object {
+        internal fun shouldLaunchSilentUpgradeAfterPartialSuccess(
+            positiveClicked: Boolean,
+            offerUpgrade: Boolean,
+            sdkInt: Int = Build.VERSION.SDK_INT
+        ): Boolean = positiveClicked && offerUpgrade && sdkInt >= Build.VERSION_CODES.R
+
+        @Volatile
+        internal var isForegroundActive: Boolean = false
         private const val TAG = "AntiPorn_WizardAct"
         private const val AUTO_REFRESH_MDNS_DELAY_MS = 6_000L
         private const val MANUAL_FALLBACK_REVEAL_DELAY_MS = 5_500L
@@ -904,17 +970,17 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         private const val KEY_DISCOVERED_CONNECT_PORT = "key_discovered_connect_port"
         private const val KEY_AUTO_DISCOVERY_EXHAUSTED = "key_auto_discovery_exhausted"
         private const val KEY_MANUAL_PORT_EXPANDED = "key_manual_port_expanded"
+        private const val KEY_HAS_AUTO_LAUNCHED_ADJACENT = "key_has_auto_launched_adjacent"
         private const val KEY_MANUAL_PAIRING_PORT = "key_manual_pairing_port"
         private const val KEY_MANUAL_CONNECT_PORT = "key_manual_connect_port"
         private const val DANGER_ACTION_NONE = "danger_action_none"
         private const val DANGER_ACTION_DEV_OPTIONS = "danger_action_dev_options"
         private const val DANGER_ACTION_ADJACENT = "danger_action_adjacent"
         private const val DANGER_ACTION_SPLIT_GUIDE = "danger_action_split_guide"
+        private const val DANGER_ACTION_RETRY_PAIRED = "danger_action_retry_paired"
         private const val DANGER_ACTION_PAIR = "danger_action_pair"
         private const val REQ_ENABLE_DEV_OPTIONS = "req_wizard_enable_dev_options"
         private const val TAG_ENABLE_DEV_OPTIONS = "tag_wizard_enable_dev_options"
-        private const val REQ_POST_PROVISION_DISABLE_DEV = "req_post_provision_disable_dev"
-        private const val TAG_POST_PROVISION_DISABLE_DEV = "tag_post_provision_disable_dev"
         const val EXTRA_REQUIRE_DANGER_ACK = "extra_require_danger_ack"
         const val EXTRA_BLOCKING_USERS_JSON = "extra_blocking_users_json"
         const val EXTRA_OEM_PERMISSION_TYPE = "extra_oem_permission_type"

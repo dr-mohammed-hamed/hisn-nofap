@@ -33,6 +33,22 @@ internal object AdbPostPromotionVerifier {
     private const val TAG = "AntiPorn_PostVerify"
     private const val DO_POLL_ATTEMPTS = 10
     private const val DO_POLL_INTERVAL_MS = 200L
+    private const val POST_DISABLE_CHECK_DELAY_MS = 300L
+
+    internal data class PostVerifyCapabilities(
+        val hasWriteSecureSettings: Boolean,
+        val hasUsageStats: Boolean,
+        val privateDnsConfigured: Boolean?
+    )
+
+    internal fun readLocalAdbWifiEnabled(appContext: Context): Boolean? = try {
+        val resolver = appContext.contentResolver ?: return null
+        Settings.Global.getInt(resolver, "adb_wifi_enabled", 0) == 1
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Timber.tag(TAG).w(e, "Failed reading local adb_wifi_enabled state")
+        null
+    }
 
     /**
      * Runs the 7-step post-promotion verification gate.
@@ -85,6 +101,7 @@ internal object AdbPostPromotionVerifier {
         canWriteSecureSettingsChecker: (Context) -> Boolean = { AccessibilitySelfActivator.canWriteSecureSettings(it) },
         hasUsageStatsChecker: (Context) -> Boolean = { com.drmohammed.antiporn.curfew.CurfewForegroundWatcher.hasUsageStatsPermission(it) },
         privateDnsProvisioner: suspend (Context) -> Unit = {},
+        postDoHardeningRunner: (suspend (Context) -> Unit)? = null,
         applyEnforcement: suspend (Context) -> Unit = { appCtx ->
             withContext(Dispatchers.IO) {
                 try {
@@ -114,7 +131,9 @@ internal object AdbPostPromotionVerifier {
             }
         },
         pollIntervalMs: Long = DO_POLL_INTERVAL_MS,
-        sdkInt: Int = Build.VERSION.SDK_INT
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        postDisableCheckDelayMs: Long = POST_DISABLE_CHECK_DELAY_MS,
+        localAdbWifiEnabledChecker: (Context) -> Boolean? = { readLocalAdbWifiEnabled(it) }
     ): PromotionResult {
         val appContext = context.applicationContext ?: context
 
@@ -150,7 +169,7 @@ internal object AdbPostPromotionVerifier {
         val allFrozenPackagesHealed = verifyAndHealFrozenPackages(appContext, shellExecutor)
 
         // 4. Re-check WRITE_SECURE_SETTINGS, GET_USAGE_STATS, and Private DNS
-        val capabilitiesVerified = verifySecureSettingsAndPrivateDns(
+        val caps = verifySecureSettingsAndPrivateDns(
             appContext,
             shellExecutor,
             canWriteSecureSettingsChecker,
@@ -159,21 +178,23 @@ internal object AdbPostPromotionVerifier {
             sdkInt
         )
 
-        // 5. Apply all shields and heal pre-installed OEM stores on Dispatchers.IO
-        applyEnforcement(appContext)
-
-        if (!capabilitiesVerified) {
-            Timber.tag(TAG).e("Post-promotion gate keeping Wireless ADB open: a required capability is still missing.")
-            BlackBoxRecorder.recordPairing(
-                appContext,
-                "DO_POST_VERIFY_CAPABILITY_FAILED",
-                isSuccess = false,
-                error = "WRITE_SECURE_SETTINGS or GET_USAGE_STATS not granted"
+        // 4.5. Apply deferred non-essential system hardening (deviceidle, netpolicy,
+        // RUN_ANY_IN_BACKGROUND, Xiaomi 10020/10021) strictly AFTER Device Owner is confirmed
+        // and BEFORE disabling Wireless ADB.
+        if (postDoHardeningRunner != null) {
+            postDoHardeningRunner(appContext)
+        } else {
+            AdbPromotionExecutor.applyPostDoSystemHardeningWithShell(
+                appContext = appContext,
+                shellExecutor = shellExecutor,
+                isXiaomi = OemProvisioningHelper.isXiaomi(),
+                sdkVersion = sdkInt
             )
-            val capabilityFailureMessage = appContext.safeGetString(R.string.provisioning_error_post_verify_failed)
-                ?: "Post-promotion capability verification failed."
-            return PromotionResult.Failure(capabilityFailureMessage)
         }
+
+        // 5. Apply all shields and heal pre-installed OEM stores on Dispatchers.IO
+        // (D11: NEVER skip ProtectionEngine.applyAllSync when WRITE_SECURE_SETTINGS or GET_USAGE_STATS fails!)
+        applyEnforcement(appContext)
 
         if (!allFrozenPackagesHealed) {
             Timber.tag(TAG).e("Post-promotion gate keeping Wireless ADB open: stranded frozen packages still remain.")
@@ -188,17 +209,78 @@ internal object AdbPostPromotionVerifier {
             return PromotionResult.Failure(healFailureMessage)
         }
 
+        val missingWss = !caps.hasWriteSecureSettings
+        val missingUsage = !caps.hasUsageStats
+        val dnsFailed = caps.privateDnsConfigured == false
+        if (missingWss || missingUsage) {
+            Timber.tag(TAG).w(
+                "DO confirmed and freeze ledger clean, but capabilities incomplete (wss=%b, usage=%b, dns=%s); returning PartialSuccess",
+                caps.hasWriteSecureSettings, caps.hasUsageStats, caps.privateDnsConfigured
+            )
+            BlackBoxRecorder.recordPairing(
+                appContext,
+                "DO_POST_VERIFY_PARTIAL_CAPABILITIES",
+                isSuccess = true,
+                details = "doConfirmed=true, ledgerClean=true, wss=${caps.hasWriteSecureSettings}, usage=${caps.hasUsageStats}, dns=${caps.privateDnsConfigured}"
+            )
+            val adbWifiOn = localAdbWifiEnabledChecker(appContext) == true
+            val msg = buildPartialSuccessMessage(appContext, missingWss, missingUsage, dnsFailed, adbWifiStillEnabled = adbWifiOn)
+            return PromotionResult.PartialSuccess(
+                missingWriteSecureSettings = missingWss,
+                missingUsageStats = missingUsage,
+                privateDnsFailed = dnsFailed,
+                adbWifiStillEnabled = adbWifiOn,
+                message = msg
+            )
+        }
+
         // 6. Record verification success BEFORE disabling wireless ADB
         BlackBoxRecorder.recordPairing(
             appContext,
             "DO_POST_VERIFY_SUCCESS",
             isSuccess = true,
-            details = "userId=$userId, didSetupBypass=$didSetupBypass"
+            details = "userId=$userId, didSetupBypass=$didSetupBypass, wss=true, usage=true, dns=${caps.privateDnsConfigured}"
         )
 
-        // 7. Absolute final step: disable Wireless ADB
+        // 7. Absolute final step: disable Wireless ADB, then verify locally (NEVER over dead ADB shell!)
         disableWirelessAdbSilently(shellExecutor)
+        if (postDisableCheckDelayMs > 0L) delay(postDisableCheckDelayMs)
+        val adbWifiStillEnabled = localAdbWifiEnabledChecker(appContext) == true
+        if (adbWifiStillEnabled || dnsFailed) {
+            val msg = buildPartialSuccessMessage(appContext, false, false, dnsFailed, adbWifiStillEnabled)
+            BlackBoxRecorder.recordPairing(
+                appContext,
+                "DO_POST_VERIFY_PARTIAL_POST_DISABLE",
+                isSuccess = true,
+                details = "adbWifiStillEnabled=$adbWifiStillEnabled, dns=${caps.privateDnsConfigured}"
+            )
+            return PromotionResult.PartialSuccess(
+                missingWriteSecureSettings = false,
+                missingUsageStats = false,
+                privateDnsFailed = dnsFailed,
+                adbWifiStillEnabled = adbWifiStillEnabled,
+                message = msg
+            )
+        }
         return PromotionResult.Success
+    }
+
+    private fun buildPartialSuccessMessage(
+        appContext: Context,
+        missingWss: Boolean,
+        missingUsage: Boolean,
+        dnsFailed: Boolean,
+        adbWifiStillEnabled: Boolean
+    ): String {
+        val issues = buildList {
+            if (missingWss) add(appContext.safeGetString(R.string.provisioning_partial_success_missing_wss) ?: "WRITE_SECURE_SETTINGS missing")
+            if (missingUsage) add(appContext.safeGetString(R.string.provisioning_partial_success_missing_usage) ?: "Usage Access missing")
+            if (dnsFailed) add(appContext.safeGetString(R.string.provisioning_partial_success_dns_failed) ?: "Private DNS not configured")
+            if (adbWifiStillEnabled) add(appContext.safeGetString(R.string.provisioning_partial_success_adb_wifi_on) ?: "Wireless debugging still enabled")
+        }
+        val joined = issues.joinToString(" • ")
+        return appContext.safeGetString(R.string.provisioning_partial_success_desc, joined)
+            ?: "Device Owner is active, with pending items: $joined"
     }
 
     private suspend fun awaitDeviceOwnerConfirmed(
@@ -275,7 +357,7 @@ internal object AdbPostPromotionVerifier {
                 Timber.tag(TAG).w("Found ${stillDisabled.size} still-disabled tracked package(s); healing via ADB")
                 AdbPackageFreezeManager.healStrandedPackagesWithShell(appContext, shellExecutor)
             }
-            ProvisioningFreezeRecoveryStore.getPendingLedger(appContext) == null
+            ProvisioningFreezeRecoveryStore.readPendingLedgerResult(appContext) is LedgerReadResult.Empty
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Timber.tag(TAG).w(e, "Failed healing stranded packages in post-verify")
@@ -290,10 +372,10 @@ internal object AdbPostPromotionVerifier {
         hasUsageStatsChecker: (Context) -> Boolean,
         privateDnsProvisioner: suspend (Context) -> Unit,
         sdkInt: Int
-    ): Boolean {
-        var capabilitiesVerified = true
+    ): PostVerifyCapabilities {
+        var hasWriteSecureSettings = canWriteSecureSettingsChecker(appContext)
 
-        if (!canWriteSecureSettingsChecker(appContext)) {
+        if (!hasWriteSecureSettings) {
             var granted = false
             try {
                 val res = shellExecutor("pm grant ${appContext.packageName} android.permission.WRITE_SECURE_SETTINGS")
@@ -308,10 +390,11 @@ internal object AdbPostPromotionVerifier {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).w(e, "Retry pm grant WRITE_SECURE_SETTINGS failed")
             }
-            if (!granted) capabilitiesVerified = false
+            hasWriteSecureSettings = granted
         }
 
-        if (!hasUsageStatsChecker(appContext)) {
+        var hasUsageStats = hasUsageStatsChecker(appContext)
+        if (!hasUsageStats) {
             var granted = false
             try {
                 try {
@@ -339,31 +422,40 @@ internal object AdbPostPromotionVerifier {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).w(e, "Retry appops GET_USAGE_STATS failed")
             }
-            if (!granted) capabilitiesVerified = false
+            hasUsageStats = granted
         }
 
+        var privateDnsConfigured: Boolean? = null
         if (sdkInt >= Build.VERSION_CODES.Q) {
-            val isDnsConfigured = try {
-                val resolver = appContext.contentResolver
-                if (resolver == null) {
-                    Timber.tag(TAG).w("ContentResolver unavailable while checking Private DNS in post-verify")
-                    false
-                } else {
+            val resolver = try {
+                appContext.contentResolver
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).w(e, "ContentResolver unavailable while checking Private DNS in post-verify")
+                null
+            }
+            fun checkDnsConfigured(): Boolean {
+                if (resolver == null) return false
+                return try {
                     val mode = Settings.Global.getString(resolver, "private_dns_mode")
                     val specifier = Settings.Global.getString(resolver, "private_dns_specifier")
                     val expectedHost = DeviceOwnerPromoter.sanitizeDnsHostForAdb(DnsShield.getEffectiveDnsHost(appContext))
                     mode.equals("hostname", ignoreCase = true) && specifier.equals(expectedHost, ignoreCase = true)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Timber.tag(TAG).w(e, "Failed checking Private DNS configuration in post-verify")
+                    false
                 }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Timber.tag(TAG).w(e, "Failed checking Private DNS configuration in post-verify")
-                false
             }
+            var isDnsConfigured = checkDnsConfigured()
             if (!isDnsConfigured) {
                 privateDnsProvisioner(appContext)
+                isDnsConfigured = checkDnsConfigured()
             }
+            // Only flag DNS failure when ContentResolver is available to verify it.
+            privateDnsConfigured = if (resolver != null) isDnsConfigured else null
         }
-        return capabilitiesVerified
+        return PostVerifyCapabilities(hasWriteSecureSettings, hasUsageStats, privateDnsConfigured)
     }
 
     private suspend fun disableWirelessAdbSilently(shellExecutor: suspend (String) -> ShellResult) {

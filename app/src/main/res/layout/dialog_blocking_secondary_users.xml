@@ -61,6 +61,7 @@
 
                 <com.google.android.material.checkbox.MaterialCheckBox
                     android:id="@+id/chkBlockingConsent"
+                    android:saveEnabled="false"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:minHeight="48dp"
@@ -82,7 +83,7 @@
             android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
             app:cornerRadius="12dp" />
 
-        <!-- Confirm Delete & Activate (Disabled until 5s countdown finishes AND checkbox checked) -->
+        <!-- Confirm Delete Selected & Activate (Disabled until item selected, 5s countdown finishes, AND consent checked) -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnConfirmRemoveAndActivate"
             style="@style/Widget.Hisn.Button.Primary"
@@ -90,7 +91,7 @@
             android:layout_height="wrap_content"
             android:layout_marginBottom="6dp"
             android:enabled="false"
-            android:text="@string/provisioning_blocking_btn_confirm_ready"
+            tools:text="حذف العناصر المحددة (0)"
             android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
             app:cornerRadius="12dp" />
 

@@ -38,14 +38,19 @@ internal class FakeProvisioningContext : ContextWrapper(null) {
             R.string.provisioning_error_xiaomi_security_settings -> "xiaomi_security_settings"
             R.string.provisioning_error_realme_permission_monitoring -> "realme_permission_monitoring"
             R.string.provisioning_error_already_device_owner -> "already_device_owner"
+            R.string.provisioning_error_profile_owner_conflict -> "profile_owner_conflict"
+            R.string.provisioning_error_unsupported_user -> "unsupported_user"
             R.string.provisioning_error_existing_other_owner -> "other_owner:%1\$s:%2\$s"
             R.string.provisioning_error_realme_precondition -> "realme_precondition"
             R.string.provisioning_error_samsung_secure_folder -> "samsung_secure_folder"
+            R.string.provisioning_error_secondary_users_generic -> "secondary_users_generic"
+            R.string.provisioning_error_freeze_ledger_corrupt -> "freeze_ledger_corrupt"
             R.string.provisioning_error_post_verify_failed -> "post_verify_failed"
             R.string.provisioning_error_heal_failed -> "heal_failed"
             R.string.provisioning_error_accounts_blocked_generic -> "accounts_blocked_generic"
             R.string.provisioning_error_admin_removing -> "admin_removing"
             R.string.provisioning_accounts_list_item -> "• %1\$s"
+            R.string.provisioning_account_label_payment_app -> localized("تطبيق دفع", "Payment app")
             R.string.provisioning_account_label_google -> localized("جوجل (Google)", "Google")
             R.string.provisioning_account_label_samsung -> localized("سامسونج (Samsung)", "Samsung")
             R.string.provisioning_account_label_xiaomi -> localized("شاومي (Xiaomi)", "Xiaomi")

@@ -517,7 +517,7 @@ class AdbAccountInspectorTest {
                 "cn.wps.moffice"
             )
         )
-        assertEquals(listOf("Instagram", "Truecaller", "InstaPay", "Yandex", "Adobe", "WPS Office"), labels)
+        assertEquals(listOf("Instagram", "Truecaller", "Payment app", "Yandex", "Adobe", "WPS Office"), labels)
     }
 
     @Test

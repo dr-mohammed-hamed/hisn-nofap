@@ -192,8 +192,7 @@ class DangerPrivateSpaceDialogFragment : DialogFragment() {
             REQUEST_KEY,
             bundleOf(
                 RESULT_ACTION to action,
-                RESULT_ACTION_TYPE to args.getString(ARG_ACTION_TYPE).orEmpty(),
-                RESULT_PAIRING_CODE to args.getString(ARG_PAIRING_CODE)
+                RESULT_ACTION_TYPE to args.getString(ARG_ACTION_TYPE).orEmpty()
             )
         )
     }
@@ -203,14 +202,12 @@ class DangerPrivateSpaceDialogFragment : DialogFragment() {
         const val REQUEST_KEY = "danger_private_space_request"
         const val RESULT_ACTION = "result_action"
         const val RESULT_ACTION_TYPE = "result_action_type"
-        const val RESULT_PAIRING_CODE = "result_pairing_code"
 
         const val ACTION_PROCEED = "action_proceed"
         const val ACTION_CANCEL = "action_cancel"
         const val ACTION_CLEARED_PROFILE = "action_cleared_profile"
 
         private const val ARG_ACTION_TYPE = "arg_action_type"
-        private const val ARG_PAIRING_CODE = "arg_pairing_code"
         private const val ARG_TITLE_RES = "arg_title_res"
         private const val ARG_DESC_RES = "arg_desc_res"
         private const val ARG_SHOW_RECHECK = "arg_show_recheck"
@@ -218,13 +215,11 @@ class DangerPrivateSpaceDialogFragment : DialogFragment() {
 
         fun newInstance(
             actionType: String,
-            pairingCode: String? = null,
             dangerDialogCopy: OemProvisioningHelper.DangerDialogCopy? = null
         ): DangerPrivateSpaceDialogFragment {
             return DangerPrivateSpaceDialogFragment().apply {
                 arguments = bundleOf(
-                    ARG_ACTION_TYPE to actionType,
-                    ARG_PAIRING_CODE to pairingCode
+                    ARG_ACTION_TYPE to actionType
                 ).apply {
                     if (dangerDialogCopy != null) {
                         putInt(ARG_TITLE_RES, dangerDialogCopy.titleRes)

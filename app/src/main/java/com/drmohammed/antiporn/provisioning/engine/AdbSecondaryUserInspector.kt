@@ -21,9 +21,11 @@ import java.util.Locale
 object AdbSecondaryUserInspector {
 
     private const val TAG = "AntiPorn_AdbUserInsp"
-    private const val REMOVAL_POLL_ATTEMPTS = 30
     private const val REMOVAL_POLL_INTERVAL_MS = 400L
+    internal const val TOTAL_REMOVAL_POLL_TIMEOUT_MS = 15_000L
     private val USER_INFO_REGEX = Regex("""UserInfo\{(\d+):(.*):([0-9a-fA-F]+)\}""")
+    private val SERIAL_NO_INLINE_REGEX = Regex("""\bserialNo\s*=\s*([^\s,]+)""", RegexOption.IGNORE_CASE)
+    private val SERIAL_NO_LABEL_REGEX = Regex("""\bSerialNo\s*:\s*([^\s,]+)""", RegexOption.IGNORE_CASE)
     private val REMOVING_OR_PARTIAL_MARKER_REGEX = Regex("""<(removing|partial)>""", RegexOption.IGNORE_CASE)
     private val CLONE_USER_IDS = setOf(95, 96, 999)
     private val HARD_BLOCK_MARKERS = listOf("SecurityException", "Permission Denial", "does not have permission")
@@ -34,6 +36,48 @@ object AdbSecondaryUserInspector {
 
     private fun ShellResult.combinedOutput(): String = (stdoutText + "\n" + stderrText).trim()
     private fun String.containsAny(vararg needles: String): Boolean = needles.any { contains(it) }
+
+    @VisibleForTesting
+    internal fun parseUserSerialsFromDumpsys(output: String): Map<Int, String> {
+        if (output.isBlank()) return emptyMap()
+        val result = linkedMapOf<Int, String>()
+        var lastUserId: Int? = null
+        for (line in output.lineSequence()) {
+            val userMatch = USER_INFO_REGEX.find(line)
+            if (userMatch != null) {
+                val userId = userMatch.groupValues[1].toIntOrNull()
+                if (userId != null && userId >= 0) {
+                    lastUserId = userId
+                    val trailing = line.substring(userMatch.range.last + 1)
+                    val inlineSerial = SERIAL_NO_INLINE_REGEX.find(trailing)?.groupValues?.get(1)?.trim()
+                        ?: SERIAL_NO_LABEL_REGEX.find(trailing)?.groupValues?.get(1)?.trim()
+                    if (!inlineSerial.isNullOrBlank()) {
+                        result[userId] = inlineSerial
+                    }
+                }
+                continue
+            }
+            val currentUserId = lastUserId ?: continue
+            if (currentUserId in result) continue
+            val serial = SERIAL_NO_LABEL_REGEX.find(line)?.groupValues?.get(1)?.trim()
+                ?: SERIAL_NO_INLINE_REGEX.find(line)?.groupValues?.get(1)?.trim()
+            if (!serial.isNullOrBlank()) {
+                result[currentUserId] = serial
+            }
+        }
+        return result
+    }
+
+    private suspend fun fetchUserSerialsBestEffort(
+        shellExecutor: suspend (String) -> ShellResult
+    ): Map<Int, String> = try {
+        val res = shellExecutor("dumpsys user")
+        if (res.isSuccess) parseUserSerialsFromDumpsys(res.combinedOutput()) else emptyMap()
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Timber.tag(TAG).d(e, "Optional dumpsys user serial lookup skipped")
+        emptyMap()
+    }
 
     @VisibleForTesting
     internal fun parseRemovingOrPartialUsersFromDumpsysUser(output: String): List<Int> {
@@ -187,8 +231,11 @@ object AdbSecondaryUserInspector {
 
         val pm: PackageManager? = appContext.packageManager
         val isSamsung = OemProvisioningHelper.isSamsung()
+        val serialsById = fetchUserSerialsBestEffort(shellExecutor)
         return parsedUsers.map { parsed ->
-            inspectSingleUser(appContext, pm, isSamsung, parsed, localProfilesById[parsed.userId], shellExecutor)
+            inspectSingleUser(
+                appContext, pm, isSamsung, parsed, localProfilesById[parsed.userId], serialsById[parsed.userId], shellExecutor
+            )
         }.sortedWith(compareBy<BlockingSecondaryUser> { categorySortOrder(it.category) }.thenBy { it.userId })
     }
 
@@ -198,6 +245,7 @@ object AdbSecondaryUserInspector {
         isSamsung: Boolean,
         parsed: ParsedAdbUser,
         localProfile: SecondaryProfileDetector.UnaffiliatedProfileInfo?,
+        serialNo: String?,
         shellExecutor: suspend (String) -> ShellResult
     ): BlockingSecondaryUser {
         val category = classifyAdbUser(parsed.userId, parsed.rawName, parsed.flagsHex, isSamsung, localProfile?.profileType)
@@ -226,20 +274,32 @@ object AdbSecondaryUserInspector {
 
         return BlockingSecondaryUser(
             parsed.userId, parsed.rawName, parsed.flagsHex, category,
-            mergedAppNames, mergedPackages, isAppsInspectionBlocked
+            mergedAppNames, mergedPackages, isAppsInspectionBlocked,
+            serialNo = serialNo
         )
     }
 
     suspend fun removeApprovedUsers(
         context: Context,
         client: AdbClient,
-        approvedUserIds: Set<Int>
-    ): SecondaryUserRemovalOutcome = removeApprovedUsersWithShell(context, approvedUserIds) { cmd -> client.shell(cmd) }
+        approvedUserIds: Set<Int>,
+        expectedSnapshots: Map<Int, UserRemovalTargetSnapshot> = emptyMap(),
+        pollTimeoutMs: Long = TOTAL_REMOVAL_POLL_TIMEOUT_MS
+    ): SecondaryUserRemovalOutcome = removeApprovedUsersWithShell(
+        context = context,
+        approvedUserIds = approvedUserIds,
+        expectedSnapshots = expectedSnapshots,
+        pollTimeoutMs = pollTimeoutMs
+    ) { cmd -> client.shell(cmd) }
 
     @VisibleForTesting
     internal suspend fun removeApprovedUsersWithShell(
         context: Context,
         approvedUserIds: Set<Int>,
+        expectedSnapshots: Map<Int, UserRemovalTargetSnapshot> = emptyMap(),
+        pollTimeoutMs: Long = TOTAL_REMOVAL_POLL_TIMEOUT_MS,
+        clockMs: () -> Long = { System.nanoTime() / 1_000_000L },
+        pollIntervalMs: Long = REMOVAL_POLL_INTERVAL_MS,
         shellExecutor: suspend (String) -> ShellResult
     ): SecondaryUserRemovalOutcome {
         val appContext = context.applicationContext ?: context
@@ -250,22 +310,104 @@ object AdbSecondaryUserInspector {
             it > 0 && it != currentUserId && (localProcessUserId == null || it != localProcessUserId)
         }.toSet()
         if (safeApproved.isEmpty()) {
+            val remaining = try {
+                inspectBlockingUsersWithShell(appContext, shellExecutor)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).w(e, "Failed inspecting remaining users after empty approval filter")
+                emptyList()
+            }
+            val statuses = approvedUserIds.associateWith { UserRemovalItemStatus.FAILED }
             return SecondaryUserRemovalOutcome(
-                emptyList(),
-                approvedUserIds.toList(),
-                inspectBlockingUsersWithShell(appContext, shellExecutor),
-                approvedUserIds.associateWith { "Refused invalid or active userId=$it" }
+                removedIds = emptyList(),
+                failedIds = approvedUserIds.toList(),
+                remainingUsers = remaining,
+                failureMessages = approvedUserIds.associateWith { "Refused invalid or active userId=$it" },
+                itemStatuses = statuses
             )
         }
 
         val initialUsersOutput = listUsersOrThrow(shellExecutor)
-        val liveTargets = parsePmListUsers(initialUsersOutput, currentUserId).map { it.userId }.filter { it in safeApproved }
-        if (liveTargets.isEmpty()) {
-            return SecondaryUserRemovalOutcome(emptyList(), emptyList(), inspectBlockingUsersWithShell(appContext, shellExecutor), emptyMap())
+        val initialParsed = parsePmListUsers(initialUsersOutput, currentUserId)
+        val orderedTargets = initialParsed.map { it.userId }.filter { it in safeApproved }
+        if (orderedTargets.isEmpty()) {
+            var inspectionFailed = false
+            val remaining = try {
+                inspectBlockingUsersWithShell(appContext, shellExecutor)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).w(e, "Failed inspecting remaining users when approved targets were already absent")
+                inspectionFailed = true
+                emptyList()
+            }
+            return SecondaryUserRemovalOutcome(
+                removedIds = emptyList(),
+                failedIds = emptyList(),
+                remainingUsers = remaining,
+                failureMessages = emptyMap(),
+                itemStatuses = emptyMap(),
+                remainingInspectionFailed = inspectionFailed
+            )
         }
 
-        val failureMessages = mutableMapOf<Int, String>()
-        for (targetId in liveTargets) {
+        val hasSerialSnapshots = expectedSnapshots.values.any { !it.serialNo.isNullOrBlank() }
+        val pollDeadlineMs = clockMs() + pollTimeoutMs.coerceAtLeast(0L)
+        val removedIds = mutableListOf<Int>()
+        val failedIds = mutableListOf<Int>()
+        val failureMessages = linkedMapOf<Int, String>()
+        val itemStatuses = linkedMapOf<Int, UserRemovalItemStatus>()
+
+        for ((index, targetId) in orderedTargets.withIndex()) {
+            // Re-list pm list users immediately before each pm remove-user and verify identity snapshot (D04).
+            val liveUsers = try {
+                val usersOutput = if (index == 0) initialUsersOutput else listUsersOrThrow(shellExecutor)
+                parsePmListUsers(usersOutput, currentUserId)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                failureMessages[targetId] = "Could not re-verify user $targetId before removal: ${e.message ?: e.javaClass.simpleName}"
+                failedIds.add(targetId)
+                itemStatuses[targetId] = UserRemovalItemStatus.FAILED
+                orderedTargets.drop(index + 1).forEach { itemStatuses[it] = UserRemovalItemStatus.NOT_STARTED }
+                break
+            }
+
+            if (targetId == currentUserId || (localProcessUserId != null && targetId == localProcessUserId)) {
+                failureMessages[targetId] = "Refused active or process userId=$targetId"
+                failedIds.add(targetId)
+                itemStatuses[targetId] = UserRemovalItemStatus.FAILED
+                orderedTargets.drop(index + 1).forEach { itemStatuses[it] = UserRemovalItemStatus.NOT_STARTED }
+                break
+            }
+
+            val liveUser = liveUsers.firstOrNull { it.userId == targetId }
+            if (liveUser == null) {
+                failureMessages[targetId] = "User $targetId disappeared before removal"
+                failedIds.add(targetId)
+                itemStatuses[targetId] = UserRemovalItemStatus.FAILED
+                orderedTargets.drop(index + 1).forEach { itemStatuses[it] = UserRemovalItemStatus.NOT_STARTED }
+                break
+            }
+
+            val snapshot = expectedSnapshots[targetId]
+            if (snapshot != null) {
+                val liveSerials = if (hasSerialSnapshots && !snapshot.serialNo.isNullOrBlank()) {
+                    fetchUserSerialsBestEffort(shellExecutor)
+                } else {
+                    emptyMap()
+                }
+                val liveSerial = liveSerials[targetId]
+                val nameMatches = liveUser.rawName == snapshot.rawName
+                val flagsMatch = liveUser.flagsHex.equals(snapshot.flagsHex, ignoreCase = true)
+                val serialMatches = snapshot.serialNo.isNullOrBlank() || liveSerial.isNullOrBlank() || liveSerial == snapshot.serialNo
+                if (!nameMatches || !flagsMatch || !serialMatches) {
+                    failureMessages[targetId] = "User $targetId identity changed before removal"
+                    failedIds.add(targetId)
+                    itemStatuses[targetId] = UserRemovalItemStatus.FAILED
+                    orderedTargets.drop(index + 1).forEach { itemStatuses[it] = UserRemovalItemStatus.NOT_STARTED }
+                    break
+                }
+            }
+
             try {
                 val stopRes = shellExecutor("am stop-user -f $targetId")
                 val stopOut = stopRes.combinedOutput()
@@ -280,54 +422,99 @@ object AdbSecondaryUserInspector {
                 if (e is CancellationException) throw e
                 Timber.tag(TAG).w(e, "am stop-user -f $targetId threw (non-fatal)")
             }
-            val res = shellExecutor("pm remove-user $targetId")
-            val output = res.combinedOutput()
-            val hasError = hasRemoveUserError(res)
-            if (hasError) failureMessages[targetId] = output.ifBlank { "pm remove-user failed (exit=${res.exitCode})" }
+
+            val removeRes = try {
+                shellExecutor("pm remove-user $targetId")
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                val msg = "Removal command for user $targetId interrupted: ${e.message ?: e.javaClass.simpleName}"
+                failureMessages[targetId] = msg
+                failedIds.add(targetId)
+                itemStatuses[targetId] = UserRemovalItemStatus.INDETERMINATE
+                orderedTargets.drop(index + 1).forEach { itemStatuses[it] = UserRemovalItemStatus.NOT_STARTED }
+                BlackBoxRecorder.recordPairing(appContext, "ADB_REMOVE_SECONDARY_USER", isSuccess = false, details = "userId=$targetId, status=INDETERMINATE")
+                break
+            }
+
+            val output = removeRes.combinedOutput()
+            val hasError = hasRemoveUserError(removeRes)
             BlackBoxRecorder.recordPairing(
                 appContext, "ADB_REMOVE_SECONDARY_USER", isSuccess = !hasError,
-                details = "userId=$targetId, exit=${res.exitCode}, output=${output.take(150)}"
+                details = "userId=$targetId, exit=${removeRes.exitCode}, output=${output.take(150)}"
             )
+            if (hasError) {
+                failureMessages[targetId] = output.ifBlank { "pm remove-user failed (exit=${removeRes.exitCode})" }
+                failedIds.add(targetId)
+                itemStatuses[targetId] = UserRemovalItemStatus.FAILED
+                orderedTargets.drop(index + 1).forEach { itemStatuses[it] = UserRemovalItemStatus.NOT_STARTED }
+                break
+            }
+
+            val confirmedRemoved = pollUntilSingleUserRemoved(
+                targetId = targetId,
+                currentUserId = currentUserId,
+                deadlineMs = pollDeadlineMs,
+                clockMs = clockMs,
+                pollIntervalMs = pollIntervalMs,
+                shellExecutor = shellExecutor
+            )
+            if (confirmedRemoved) {
+                removedIds.add(targetId)
+                itemStatuses[targetId] = UserRemovalItemStatus.REMOVED
+            } else {
+                failureMessages[targetId] = "Removal status for user $targetId could not be confirmed within the shared timeout"
+                failedIds.add(targetId)
+                itemStatuses[targetId] = UserRemovalItemStatus.INDETERMINATE
+                orderedTargets.drop(index + 1).forEach { itemStatuses[it] = UserRemovalItemStatus.NOT_STARTED }
+                break
+            }
         }
 
-        val immediateFailedIds = failureMessages.keys.toSet()
-        val pendingPollIds = liveTargets.filter { it !in immediateFailedIds }
-        val stillPresentPendingIds = if (pendingPollIds.isNotEmpty()) {
-            pollUntilPendingUsersRemoved(pendingPollIds, currentUserId, shellExecutor)
-        } else {
-            emptySet()
+        var remainingInspectionFailed = false
+        val remainingUsers = try {
+            inspectBlockingUsersWithShell(appContext, shellExecutor)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Timber.tag(TAG).w(e, "Failed inspecting remaining users after removal")
+            remainingInspectionFailed = true
+            emptyList()
         }
-
-        val removedIds = pendingPollIds.filter { it !in stillPresentPendingIds }
-        val failedIds = liveTargets.filter { it in immediateFailedIds || it in stillPresentPendingIds }
-        failedIds.forEach { failureMessages.putIfAbsent(it, "User $it still present after pm remove-user") }
-
-        return SecondaryUserRemovalOutcome(removedIds, failedIds, inspectBlockingUsersWithShell(appContext, shellExecutor), failureMessages)
+        return SecondaryUserRemovalOutcome(
+            removedIds = removedIds,
+            failedIds = failedIds,
+            remainingUsers = remainingUsers,
+            failureMessages = failureMessages,
+            itemStatuses = itemStatuses,
+            remainingInspectionFailed = remainingInspectionFailed
+        )
     }
 
-    private suspend fun pollUntilPendingUsersRemoved(
-        pendingPollIds: List<Int>,
+    private suspend fun pollUntilSingleUserRemoved(
+        targetId: Int,
         currentUserId: Int,
+        deadlineMs: Long,
+        clockMs: () -> Long,
+        pollIntervalMs: Long,
         shellExecutor: suspend (String) -> ShellResult
-    ): Set<Int> {
-        var stillPresentPendingIds = pendingPollIds.toSet()
-        repeat(REMOVAL_POLL_ATTEMPTS) { attempt ->
+    ): Boolean {
+        while (true) {
             val pollRes = try {
                 shellExecutor("pm list users")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Timber.tag(TAG).w(e, "Polling pm list users failed on attempt $attempt")
+                Timber.tag(TAG).w(e, "Polling pm list users failed while verifying removal of user $targetId")
                 null
             }
             val pollOutput = pollRes?.combinedOutput().orEmpty()
             if (pollRes != null && pollRes.isSuccess && pollOutput.contains("UserInfo{")) {
                 val currentLiveIds = parsePmListUsers(pollOutput, currentUserId).map { it.userId }.toSet()
-                stillPresentPendingIds = pendingPollIds.filter { it in currentLiveIds }.toSet()
-                if (stillPresentPendingIds.isEmpty()) return emptySet()
+                if (targetId !in currentLiveIds) return true
             }
-            if (attempt < REMOVAL_POLL_ATTEMPTS - 1) delay(REMOVAL_POLL_INTERVAL_MS)
+            val remainingMs = deadlineMs - clockMs()
+            if (remainingMs <= 0L) return false
+            val sleepMs = minOf(pollIntervalMs, remainingMs)
+            if (sleepMs > 0L) delay(sleepMs)
         }
-        return stillPresentPendingIds
     }
 
     fun resolveSettingsIntentForUsers(context: Context, users: List<BlockingSecondaryUser>): Intent =

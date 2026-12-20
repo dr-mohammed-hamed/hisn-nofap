@@ -52,6 +52,8 @@ class EnterpriseProvisioningActivity : AppCompatActivity() {
 
     private val isProvisioningCompleted = AtomicBoolean(false)
 
+    private var isInFailedNonOwnerState = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -81,10 +83,17 @@ class EnterpriseProvisioningActivity : AppCompatActivity() {
                     }
                 }
 
-                // Protect provisioning flow against accidental back press dismissal
+                // Protect provisioning flow against accidental back press dismissal while active.
+                // Allow backing out ONLY when Device Owner genuinely failed to bind (isInFailedNonOwnerState).
                 onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
                     override fun handleOnBackPressed() {
-                        Log.w(TAG, "Back button press ignored during active provisioning compliance.")
+                        if (isInFailedNonOwnerState) {
+                            isComplianceFlowActive = false
+                            setResult(Activity.RESULT_CANCELED)
+                            finish()
+                        } else {
+                            Log.w(TAG, "Back button press ignored during active provisioning compliance.")
+                        }
                     }
                 })
                 handleAdminPolicyCompliance()
@@ -119,40 +128,107 @@ class EnterpriseProvisioningActivity : AppCompatActivity() {
         Log.i(TAG, "Setup Wizard initiated ADMIN_POLICY_COMPLIANCE. Applying baseline shields in background...")
         val appContext = applicationContext
 
+        isInFailedNonOwnerState = false
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) {
+                findViewById<View>(R.id.progressProvisioning)?.visibility = View.VISIBLE
+                findViewById<View>(R.id.btnRetryProvisioning)?.visibility = View.GONE
+                findViewById<View>(R.id.btnCancelProvisioning)?.visibility = View.GONE
+                findViewById<View>(R.id.layoutProvisioningActions)?.visibility = View.GONE
+                findViewById<View>(R.id.tvProvisioningShieldStatus)?.visibility = View.GONE
+                findViewById<android.widget.TextView>(R.id.tvProvisioningTitle)?.setText(R.string.provisioning_setup_title)
+                findViewById<android.widget.TextView>(R.id.tvProvisioningSubtitle)?.setText(R.string.provisioning_setup_subtitle)
+            }
+        }
+
         lifecycleScope.launch(Dispatchers.IO) {
+            var isDoConfirmed = false
+            var deferredShieldLabels: List<String> = emptyList()
             try {
-                // 1. Enforce baseline security shields (DNS, Anti-tamper, VPN lock, Curfew)
-                try {
-                    ProtectionEngine.applyAllSync(appContext)
-                    Log.i(TAG, "Baseline protection successfully applied during compliance.")
+                // D12: Confirm Device Owner status BEFORE claiming setup completed.
+                isDoConfirmed = try {
+                    com.drmohammed.antiporn.telemetry.SafeDpmGateway.isDeviceOwner(appContext)
                 } catch (t: Throwable) {
-                    Log.e(TAG, "Non-fatal error applying protection shields in compliance", t)
+                    Log.e(TAG, "Failed checking Device Owner status during compliance", t)
+                    false
                 }
 
-                // 2. Dual-layer resilience: ensure core system applications remain active across all OEMs
-                try {
-                    if (com.drmohammed.antiporn.telemetry.SafeDpmGateway.isDeviceOwner(appContext)) {
-                        enableCoreSystemApps(appContext)
+                if (isDoConfirmed) {
+                    // 1. Enforce baseline security shields (DNS, Anti-tamper, VPN lock, Curfew)
+                    try {
+                        val shieldResults = ProtectionEngine.applyAllSync(appContext)
+                        val titleById = ProtectionEngine.shields.associate { it.id to appContext.getString(it.titleResId) }
+                        val fallbackLabel = appContext.getString(R.string.provisioning_setup_shields_deferred_label)
+                        deferredShieldLabels = shieldResults
+                            .filterNot { it.success }
+                            .map { titleById[it.shieldId] ?: fallbackLabel }
+                            .distinct()
+                        Log.i(TAG, "Baseline protection applied during compliance (deferred=${deferredShieldLabels.size}).")
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "Non-fatal error applying protection shields in compliance", t)
+                        deferredShieldLabels = listOf(appContext.getString(R.string.provisioning_setup_shields_deferred_label))
                     }
-                } catch (t: Throwable) {
-                    Log.e(TAG, "Non-fatal error enabling core system apps in compliance", t)
+
+                    // 2. Dual-layer resilience: ensure core system applications remain active across all OEMs
+                    try {
+                        enableCoreSystemApps(appContext)
+                    } catch (t: Throwable) {
+                        Log.e(TAG, "Non-fatal error enabling core system apps in compliance", t)
+                    }
                 }
             } finally {
-                // 3. Transition UI to completed state on UI thread (do NOT finish automatically)
+                // 3. Transition UI truthfully based on actual Device Owner status.
                 runOnUiThread {
                     if (!isFinishing && !isDestroyed) {
-                        showSetupCompletedUi()
+                        if (isDoConfirmed) {
+                            showSetupCompletedUi(deferredShieldLabels)
+                        } else {
+                            showSetupFailedUi()
+                        }
                     }
                 }
             }
         }
     }
 
-    private fun showSetupCompletedUi() {
+    private fun showSetupFailedUi() {
+        isInFailedNonOwnerState = true
         findViewById<View>(R.id.progressProvisioning)?.visibility = View.GONE
+        findViewById<View>(R.id.layoutProvisioningActions)?.visibility = View.GONE
+        findViewById<View>(R.id.tvProvisioningShieldStatus)?.visibility = View.GONE
+        findViewById<android.widget.TextView>(R.id.tvProvisioningTitle)?.setText(R.string.provisioning_setup_failed_title)
+        findViewById<android.widget.TextView>(R.id.tvProvisioningSubtitle)?.setText(R.string.provisioning_setup_failed_subtitle)
+        findViewById<View>(R.id.btnRetryProvisioning)?.apply {
+            visibility = View.VISIBLE
+            setOnClickListener { handleAdminPolicyCompliance() }
+        }
+        findViewById<View>(R.id.btnCancelProvisioning)?.apply {
+            visibility = View.VISIBLE
+            setOnClickListener {
+                isComplianceFlowActive = false
+                setResult(Activity.RESULT_CANCELED)
+                finish()
+            }
+        }
+    }
+
+    private fun showSetupCompletedUi(deferredShieldLabels: List<String>) {
+        isInFailedNonOwnerState = false
+        findViewById<View>(R.id.progressProvisioning)?.visibility = View.GONE
+        findViewById<View>(R.id.btnRetryProvisioning)?.visibility = View.GONE
+        findViewById<View>(R.id.btnCancelProvisioning)?.visibility = View.GONE
         findViewById<android.widget.TextView>(R.id.tvProvisioningTitle)?.setText(R.string.provisioning_setup_completed_title)
         findViewById<android.widget.TextView>(R.id.tvProvisioningSubtitle)?.setText(R.string.provisioning_setup_completed_subtitle)
         findViewById<View>(R.id.tvProvisioningNotice)?.visibility = View.GONE
+
+        findViewById<android.widget.TextView>(R.id.tvProvisioningShieldStatus)?.apply {
+            if (deferredShieldLabels.isNotEmpty()) {
+                text = getString(R.string.provisioning_setup_shields_partial_note, deferredShieldLabels.joinToString(", "))
+                visibility = View.VISIBLE
+            } else {
+                visibility = View.GONE
+            }
+        }
 
         val layoutActions = findViewById<View>(R.id.layoutProvisioningActions)
         layoutActions?.visibility = View.VISIBLE

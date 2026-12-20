@@ -17,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.BlockingUserCategory
+import com.drmohammed.antiporn.provisioning.engine.UserRemovalTargetSnapshot
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.color.MaterialColors
@@ -27,15 +28,19 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * Rotation-safe [DialogFragment] presenting detected blocking secondary users/profiles,
- * enforcing a 5-second safety countdown and explicit consent checkbox across configuration changes.
+ * Rotation-safe [DialogFragment] presenting detected blocking secondary users/profiles
+ * with explicit per-row selection (initially unchecked).
+ * Enforces a 5-second safety countdown only when at least one item is selected, consent is
+ * checked, and the dialog is visibly started; resets countdown and clears consent on selection
+ * changes, `onStop`, opening Settings, or config/process restore.
  */
 class BlockingSecondaryUsersDialogFragment : DialogFragment() {
 
     private var usersJson: String = ""
     private var users: List<BlockingSecondaryUser> = emptyList()
+    private val selectedUserIds = linkedSetOf<Int>()
     private var countdownStartElapsedMs: Long = 0L
-    private var isConsentChecked: Boolean = false
+    private var isDialogStarted: Boolean = false
     private var actionTaken: Boolean = false
     private var countdownJob: Job? = null
 
@@ -48,11 +53,9 @@ class BlockingSecondaryUsersDialogFragment : DialogFragment() {
         usersJson = savedInstanceState?.getString(STATE_USERS_JSON)
             ?: arguments?.getString(ARG_USERS_JSON).orEmpty()
         users = BlockingSecondaryUser.listFromJson(usersJson)
-        countdownStartElapsedMs = savedInstanceState?.getLong(
-            STATE_COUNTDOWN_START_ELAPSED_MS,
-            SystemClock.elapsedRealtime()
-        ) ?: SystemClock.elapsedRealtime()
-        isConsentChecked = savedInstanceState?.getBoolean(STATE_CONSENT_CHECKED, false) ?: false
+        // D04: Never restore active countdown, selection, or consent across config/process restore.
+        selectedUserIds.clear()
+        countdownStartElapsedMs = 0L
 
         if (users.isEmpty()) {
             dismissAllowingStateLoss()
@@ -90,6 +93,7 @@ class BlockingSecondaryUsersDialogFragment : DialogFragment() {
 
         users.forEach { user ->
             val itemView = inflater.inflate(R.layout.item_blocking_secondary_user, container, false)
+            val chkSelect = itemView.findViewById<MaterialCheckBox>(R.id.chkSelectBlockingUser)
             val tvTitle = itemView.findViewById<TextView>(R.id.tvUserCategoryTitle)
             val tvApps = itemView.findViewById<TextView>(R.id.tvUserAffectedApps)
             val tvNote = itemView.findViewById<TextView>(R.id.tvUserCategoryNote)
@@ -97,17 +101,31 @@ class BlockingSecondaryUsersDialogFragment : DialogFragment() {
             tvTitle.text = ctx.getString(categoryTitleRes(user.category), user.userId)
             tvNote.setText(categoryNoteRes(user.category))
 
+            // D04: Initially unchecked so the user explicitly chooses each item to delete.
+            chkSelect.isSaveEnabled = false
+            chkSelect.isChecked = false
+            chkSelect.setOnCheckedChangeListener { _, checked ->
+                if (checked) {
+                    selectedUserIds.add(user.userId)
+                } else {
+                    selectedUserIds.remove(user.userId)
+                }
+                resetCountdownAndConsent()
+            }
+
             when {
                 user.installedAppNames.isNotEmpty() -> {
-                    val formattedApps = if (user.installedAppNames.size > 6) {
-                        val firstSix = user.installedAppNames.take(6).joinToString(", ")
+                    val displayedApps = user.installedAppNames.take(BlockingSecondaryUser.MAX_IPC_APP_NAMES)
+                    val totalApps = maxOf(user.totalInstalledAppsCount, user.installedAppNames.size)
+                    val formattedApps = if (totalApps > displayedApps.size) {
+                        val shown = displayedApps.joinToString(", ")
                         ctx.getString(
                             R.string.provisioning_blocking_apps_more_format,
-                            firstSix,
-                            user.installedAppNames.size - 6
+                            shown,
+                            totalApps - displayedApps.size
                         )
                     } else {
-                        user.installedAppNames.joinToString(", ")
+                        displayedApps.joinToString(", ")
                     }
                     tvApps.text = ctx.getString(R.string.provisioning_blocking_apps_format, formattedApps)
                     tvApps.setTextColor(colorError)
@@ -125,8 +143,6 @@ class BlockingSecondaryUsersDialogFragment : DialogFragment() {
             container.addView(itemView)
         }
 
-        // main: explicit disabled-state colors so the confirm button is never shown as enabled
-        // while the safety countdown is running or consent has not been given.
         val disabledBg = ColorUtils.setAlphaComponent(colorOnSurface, 31)
         val disabledText = ColorUtils.setAlphaComponent(colorOnSurface, 97)
         btnConfirm.backgroundTintList = ColorStateList(
@@ -140,31 +156,41 @@ class BlockingSecondaryUsersDialogFragment : DialogFragment() {
             )
         )
 
-        chkConsent.isChecked = isConsentChecked
+        chkConsent.isSaveEnabled = false
+        chkConsent.isChecked = false
         updateConfirmButtonState()
 
         chkConsent.setOnCheckedChangeListener { _, checked ->
-            isConsentChecked = checked
+            if (checked && selectedUserIds.isNotEmpty() && isDialogStarted) {
+                startCountdown()
+            } else {
+                cancelCountdown()
+            }
             updateConfirmButtonState()
         }
 
         btnOpenSettings.setOnClickListener {
+            resetCountdownAndConsent()
             deliverAction(ACTION_OPEN_SETTINGS)
         }
 
         btnConfirm.setOnClickListener {
-            if (actionTaken || remainingSeconds() > 0 || !chkConsent.isChecked) return@setOnClickListener
+            if (actionTaken || selectedUserIds.isEmpty() || !chkConsent.isChecked ||
+                countdownStartElapsedMs <= 0L || remainingSeconds() > 0
+            ) return@setOnClickListener
             actionTaken = true
             btnConfirm.isEnabled = false
-            countdownJob?.cancel()
-            countdownJob = null
-            val approvedIds = users.map { it.userId }.filter { it > 0 }.toIntArray()
+            cancelCountdown()
+            val selectedUsers = users.filter { it.userId > 0 && it.userId in selectedUserIds }
+            val approvedIds = selectedUsers.map { it.userId }.toIntArray()
+            val snapshotsJson = UserRemovalTargetSnapshot.mapToJson(selectedUsers.map { it.toSnapshot() })
             val reqKey = arguments?.getString(ARG_REQUEST_KEY) ?: REQUEST_KEY
             parentFragmentManager.setFragmentResult(
                 reqKey,
                 bundleOf(
                     RESULT_ACTION to ACTION_CONFIRM,
-                    RESULT_USER_IDS to approvedIds
+                    RESULT_USER_IDS to approvedIds,
+                    RESULT_USER_SNAPSHOTS_JSON to snapshotsJson
                 )
             )
             dismissAllowingStateLoss()
@@ -184,22 +210,13 @@ class BlockingSecondaryUsersDialogFragment : DialogFragment() {
 
     override fun onStart() {
         super.onStart()
+        isDialogStarted = true
         updateConfirmButtonState()
-        if (remainingSeconds() > 0) {
-            countdownJob?.cancel()
-            countdownJob = lifecycleScope.launch {
-                while (isActive && remainingSeconds() > 0) {
-                    delay(1000L)
-                    if (!isAdded) break
-                    updateConfirmButtonState()
-                }
-            }
-        }
     }
 
     override fun onStop() {
-        countdownJob?.cancel()
-        countdownJob = null
+        isDialogStarted = false
+        resetCountdownAndConsent()
         super.onStop()
     }
 
@@ -213,20 +230,46 @@ class BlockingSecondaryUsersDialogFragment : DialogFragment() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        // D04: Persist only the user list JSON; NEVER persist active countdown or consent state.
         outState.putString(STATE_USERS_JSON, usersJson)
-        outState.putLong(STATE_COUNTDOWN_START_ELAPSED_MS, countdownStartElapsedMs)
-        outState.putBoolean(STATE_CONSENT_CHECKED, activeChkConsent?.isChecked ?: isConsentChecked)
     }
 
     override fun onDestroy() {
-        countdownJob?.cancel()
-        countdownJob = null
+        cancelCountdown()
         activeChkConsent = null
         activeBtnConfirm = null
         super.onDestroy()
     }
 
+    private fun startCountdown() {
+        cancelCountdown()
+        countdownStartElapsedMs = SystemClock.elapsedRealtime()
+        countdownJob = lifecycleScope.launch {
+            while (isActive && remainingSeconds() > 0) {
+                delay(1000L)
+                if (!isAdded) break
+                updateConfirmButtonState()
+            }
+            if (isAdded) updateConfirmButtonState()
+        }
+    }
+
+    private fun cancelCountdown() {
+        countdownJob?.cancel()
+        countdownJob = null
+        countdownStartElapsedMs = 0L
+    }
+
+    private fun resetCountdownAndConsent() {
+        cancelCountdown()
+        activeChkConsent?.let { chk ->
+            if (chk.isChecked) chk.isChecked = false
+        }
+        updateConfirmButtonState()
+    }
+
     private fun remainingSeconds(): Int {
+        if (countdownStartElapsedMs <= 0L) return SAFETY_COUNTDOWN_SECONDS
         val elapsedSec = ((SystemClock.elapsedRealtime() - countdownStartElapsedMs) / 1000L).toInt()
         return (SAFETY_COUNTDOWN_SECONDS - elapsedSec).coerceAtLeast(0)
     }
@@ -235,13 +278,17 @@ class BlockingSecondaryUsersDialogFragment : DialogFragment() {
         val btnConfirm = activeBtnConfirm ?: return
         val chkConsent = activeChkConsent ?: return
         val ctx = context ?: return
-        val rem = remainingSeconds()
-        if (rem > 0) {
+        val selectedCount = selectedUserIds.size
+        val hasSelection = selectedCount > 0
+        val countdownActive = hasSelection && chkConsent.isChecked && countdownStartElapsedMs > 0L
+        val rem = if (countdownActive) remainingSeconds() else SAFETY_COUNTDOWN_SECONDS
+
+        if (countdownActive && rem > 0) {
             btnConfirm.text = ctx.getString(R.string.provisioning_blocking_btn_confirm_countdown, rem)
         } else {
-            btnConfirm.setText(R.string.provisioning_blocking_btn_confirm_ready)
+            btnConfirm.text = ctx.getString(R.string.provisioning_blocking_btn_confirm_selected_count, selectedCount)
         }
-        val ready = rem <= 0 && chkConsent.isChecked
+        val ready = hasSelection && chkConsent.isChecked && countdownStartElapsedMs > 0L && rem <= 0
         btnConfirm.isEnabled = ready
         btnConfirm.alpha = if (ready) 1f else 0.7f
     }
@@ -290,6 +337,7 @@ class BlockingSecondaryUsersDialogFragment : DialogFragment() {
         const val REQUEST_KEY = "blocking_secondary_users_request"
         const val RESULT_ACTION = "result_action"
         const val RESULT_USER_IDS = "result_user_ids"
+        const val RESULT_USER_SNAPSHOTS_JSON = "result_user_snapshots_json"
         const val RESULT_USERS_JSON = "result_users_json"
 
         const val ACTION_OPEN_SETTINGS = "action_open_settings"
@@ -299,8 +347,6 @@ class BlockingSecondaryUsersDialogFragment : DialogFragment() {
         private const val ARG_REQUEST_KEY = "arg_request_key"
         private const val ARG_USERS_JSON = "arg_users_json"
         private const val STATE_USERS_JSON = "state_users_json"
-        private const val STATE_COUNTDOWN_START_ELAPSED_MS = "state_countdown_start_elapsed_ms"
-        private const val STATE_CONSENT_CHECKED = "state_consent_checked"
         private const val SAFETY_COUNTDOWN_SECONDS = 5
 
         fun newInstance(
@@ -310,7 +356,7 @@ class BlockingSecondaryUsersDialogFragment : DialogFragment() {
             return BlockingSecondaryUsersDialogFragment().apply {
                 arguments = bundleOf(
                     ARG_REQUEST_KEY to requestKey,
-                    ARG_USERS_JSON to BlockingSecondaryUser.listToJson(users)
+                    ARG_USERS_JSON to BlockingSecondaryUser.listToIpcSummaryJson(users)
                 )
             }
         }

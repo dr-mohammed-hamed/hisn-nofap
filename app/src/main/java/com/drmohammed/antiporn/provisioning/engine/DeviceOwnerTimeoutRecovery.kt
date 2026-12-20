@@ -147,28 +147,49 @@ internal object DeviceOwnerTimeoutRecovery {
         }
     }
 
-    internal fun recordPromotionOutcome(appContext: Context, result: PromotionResult, durationMs: Long, afterCleanup: Boolean) {
+    internal fun recordPromotionOutcome(
+        appContext: Context,
+        result: PromotionResult,
+        durationMs: Long,
+        afterCleanup: Boolean,
+        pairingLogger: (action: String, isSuccess: Boolean, executionTimeMs: Long, details: String?, error: String?) -> Unit = { action, isSuccess, execMs, details, error ->
+            BlackBoxRecorder.recordPairing(appContext, action, isSuccess = isSuccess, executionTimeMs = execMs, details = details, error = error)
+        }
+    ) {
         when (result) {
             is PromotionResult.Success -> {
                 ProvisioningAckStore.clearAck(appContext)
                 DeviceOwnerPromoter.deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
-                BlackBoxRecorder.recordPairing(appContext, if (afterCleanup) "PROMOTION_SUCCESS_AFTER_USER_CLEANUP" else "PROMOTION_SUCCESS", isSuccess = true, executionTimeMs = durationMs)
+                pairingLogger(if (afterCleanup) "PROMOTION_SUCCESS_AFTER_USER_CLEANUP" else "PROMOTION_SUCCESS", true, durationMs, null, null)
             }
-            is PromotionResult.SecondaryUsersBlocking -> BlackBoxRecorder.recordPairing(
-                appContext, "PROMOTION_PAUSED_SECONDARY_USERS", isSuccess = false, executionTimeMs = durationMs,
-                details = "count=${result.users.size}, ids=${result.users.joinToString(",") { it.userId.toString() }}"
+            is PromotionResult.PartialSuccess -> {
+                ProvisioningAckStore.clearAck(appContext)
+                if (!result.missingWriteSecureSettings && !result.missingUsageStats) {
+                    DeviceOwnerPromoter.deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
+                }
+                pairingLogger(
+                    if (afterCleanup) "PROMOTION_PARTIAL_SUCCESS_AFTER_USER_CLEANUP" else "PROMOTION_PARTIAL_SUCCESS",
+                    true,
+                    durationMs,
+                    "missingWss=${result.missingWriteSecureSettings}, missingUsage=${result.missingUsageStats}, dnsFailed=${result.privateDnsFailed}, adbWifiOn=${result.adbWifiStillEnabled}",
+                    result.message
+                )
+            }
+            is PromotionResult.SecondaryUsersBlocking -> pairingLogger(
+                "PROMOTION_PAUSED_SECONDARY_USERS", false, durationMs,
+                "count=${result.users.size}, ids=${result.users.joinToString(",") { it.userId.toString() }}", null
             )
-            is PromotionResult.OemPermissionRequired -> BlackBoxRecorder.recordPairing(
-                appContext, "PROMOTION_OEM_PERMISSION_REQUIRED", isSuccess = false, executionTimeMs = durationMs,
-                details = "oemType=${result.oemType.name}", error = result.message
+            is PromotionResult.OemPermissionRequired -> pairingLogger(
+                "PROMOTION_OEM_PERMISSION_REQUIRED", false, durationMs,
+                "oemType=${result.oemType.name}", result.message
             )
-            is PromotionResult.AccountsBlocking -> BlackBoxRecorder.recordPairing(
-                appContext, "PROMOTION_PAUSED_ACCOUNTS_BLOCKING", isSuccess = false, executionTimeMs = durationMs,
-                details = "count=${result.accountTypes.size}, types=${result.accountTypes.joinToString(",")}"
+            is PromotionResult.AccountsBlocking -> pairingLogger(
+                "PROMOTION_PAUSED_ACCOUNTS_BLOCKING", false, durationMs,
+                "count=${result.accountTypes.size}, typesCount=${result.accountTypes.size}", null
             )
-            is PromotionResult.Failure -> BlackBoxRecorder.recordPairing(
-                appContext, if (afterCleanup) "PROMOTION_FAILURE_AFTER_USER_CLEANUP" else "PROMOTION_FAILURE",
-                isSuccess = false, executionTimeMs = durationMs, error = result.message
+            is PromotionResult.Failure -> pairingLogger(
+                if (afterCleanup) "PROMOTION_FAILURE_AFTER_USER_CLEANUP" else "PROMOTION_FAILURE",
+                false, durationMs, null, result.message
             )
         }
     }
@@ -179,6 +200,11 @@ internal object DeviceOwnerTimeoutRecovery {
                 DeviceOwnerPromoter.deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
                 BlackBoxRecorder.recordPairing(
                     appContext, "SILENT_UPGRADE_ADB_SUCCESS", isSuccess = true, executionTimeMs = durationMs
+                )
+            }
+            is PromotionResult.PartialSuccess -> {
+                BlackBoxRecorder.recordPairing(
+                    appContext, "SILENT_UPGRADE_ADB_PARTIAL", isSuccess = true, executionTimeMs = durationMs, error = result.message
                 )
             }
             is PromotionResult.OemPermissionRequired -> BlackBoxRecorder.recordPairing(

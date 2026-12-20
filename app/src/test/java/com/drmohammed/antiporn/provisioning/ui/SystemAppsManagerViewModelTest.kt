@@ -115,7 +115,7 @@ class SystemAppsManagerViewModelTest {
 
         val event = vm.events.first()
         assertEquals(
-            SystemAppsManagerEvent.FreezeFailed("com.example.frozen", R.string.toast_freeze_protected_error),
+            SystemAppsManagerEvent.FreezeFailed("com.example.frozen", R.string.toast_app_op_verify_read_error),
             event
         )
         assertFalse(vm.uiState.value.inFlightPackages.contains("com.example.frozen"))
@@ -171,7 +171,7 @@ class SystemAppsManagerViewModelTest {
 
         val event = vm.events.first()
         assertEquals(
-            SystemAppsManagerEvent.FreezeFailed("com.example.frozen", R.string.toast_freeze_protected_error),
+            SystemAppsManagerEvent.FreezeFailed("com.example.frozen", R.string.toast_app_op_not_device_owner),
             event
         )
         assertFalse(vm.uiState.value.inFlightPackages.contains("com.example.frozen"))
@@ -194,10 +194,41 @@ class SystemAppsManagerViewModelTest {
         vm.executeFreezeChange(item, targetHidden = true)
 
         assertEquals(
-            SystemAppsManagerEvent.FreezeFailed("com.example.crash", R.string.toast_freeze_protected_error),
+            SystemAppsManagerEvent.FreezeFailed("com.example.crash", R.string.toast_freeze_failed_error),
             vm.events.first()
         )
         assertTrue(vm.uiState.value.inFlightPackages.isEmpty())
+    }
+
+    @Test
+    fun `executeFreezeChange distinguishes unfreeze error and package not found`() = runBlocking {
+        val vm = createViewModel(
+            setAction = { _, _, _ ->
+                DpmExecutionResult.Failure(
+                    DpmErrorType.EXECUTION_FAILED,
+                    "android.content.pm.PackageManager\$NameNotFoundException: com.gone",
+                    1L,
+                    "setApplicationHidden"
+                )
+            },
+            isHiddenAction = { _, _ -> DpmExecutionResult.Success(true, 1L, "isApplicationHidden") }
+        )
+        val item = SystemAppItem("com.gone", "Gone", isSystem = false, isHidden = true, isSelfApp = false, isCritical = false)
+
+        vm.executeFreezeChange(item, targetHidden = false)
+        assertEquals(
+            SystemAppsManagerEvent.FreezeFailed("com.gone", R.string.toast_app_op_package_not_found),
+            vm.events.first()
+        )
+
+        vm.setApplicationHiddenAction = { _, _, _ ->
+            DpmExecutionResult.Failure(DpmErrorType.SECURITY_EXCEPTION, "denied", 1L, "setApplicationHidden")
+        }
+        vm.executeFreezeChange(item, targetHidden = false)
+        assertEquals(
+            SystemAppsManagerEvent.FreezeFailed("com.gone", R.string.toast_unfreeze_failed_error),
+            vm.events.first()
+        )
     }
 
     @Test

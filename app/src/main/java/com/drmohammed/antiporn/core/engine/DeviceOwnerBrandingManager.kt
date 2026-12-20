@@ -36,7 +36,6 @@ object DeviceOwnerBrandingManager {
     @VisibleForTesting
     internal interface BrandingOperations {
         fun isDeviceOwner(): Boolean
-        fun isProfileOwner(): Boolean = false
         fun getOrganizationName(): CharSequence? = null
         fun setOrganizationName(title: CharSequence?)
         fun getLockScreenInfo(): CharSequence? = null
@@ -57,8 +56,7 @@ object DeviceOwnerBrandingManager {
         val dpm = appContext.getSystemService(Context.DEVICE_POLICY_SERVICE) as? DevicePolicyManager ?: return
         val admin = SafeDpmGateway.getAdminComponent(appContext)
         val isDo = runSafelyValue { dpm.isDeviceOwnerApp(appContext.packageName) } ?: false
-        val isPo = runSafelyValue { dpm.isProfileOwnerApp(appContext.packageName) } ?: false
-        if (!isDo && !isPo) return
+        if (!isDo) return
 
         val strings = BrandingStrings(
             organizationName = appContext.getString(R.string.do_branding_org_name),
@@ -68,7 +66,6 @@ object DeviceOwnerBrandingManager {
         )
         val ops = object : BrandingOperations {
             override fun isDeviceOwner(): Boolean = isDo
-            override fun isProfileOwner(): Boolean = isPo
             override fun getOrganizationName(): CharSequence? =
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     runSafelyValue { dpm.getOrganizationName(admin) }
@@ -96,18 +93,16 @@ object DeviceOwnerBrandingManager {
     }
 
     /**
-     * Clears all branding and support messages directly via [dpm] during Device/Profile Owner teardown.
+     * Clears all branding and support messages directly via [dpm] during Device Owner teardown.
      * Every call is isolated in runSafely so teardown never aborts on OEM quirks.
      */
     fun clearBrandingWithDpm(
         dpm: DevicePolicyManager,
         admin: ComponentName,
-        isDeviceOwner: Boolean,
-        isProfileOwner: Boolean = false
+        isDeviceOwner: Boolean
     ) {
         val ops = object : BrandingOperations {
             override fun isDeviceOwner(): Boolean = isDeviceOwner
-            override fun isProfileOwner(): Boolean = isProfileOwner
             override fun setOrganizationName(title: CharSequence?) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     dpm.setOrganizationName(admin, title)
@@ -132,9 +127,7 @@ object DeviceOwnerBrandingManager {
         ops: BrandingOperations,
         apiLevel: Int
     ) {
-        val isDo = ops.isDeviceOwner()
-        val isPo = ops.isProfileOwner()
-        if (!isDo && !isPo) return
+        if (!ops.isDeviceOwner()) return
 
         if (apiLevel >= Build.VERSION_CODES.O) {
             runSafely("setOrganizationName") {
@@ -143,11 +136,9 @@ object DeviceOwnerBrandingManager {
                 }
             }
         }
-        if (isDo) {
-            runSafely("setLockScreenInfo") {
-                if (ops.getLockScreenInfo()?.toString() != strings.lockScreenInfo) {
-                    ops.setLockScreenInfo(strings.lockScreenInfo)
-                }
+        runSafely("setLockScreenInfo") {
+            if (ops.getLockScreenInfo()?.toString() != strings.lockScreenInfo) {
+                ops.setLockScreenInfo(strings.lockScreenInfo)
             }
         }
         runSafely("setShortSupportMessage") {
@@ -168,16 +159,12 @@ object DeviceOwnerBrandingManager {
         ops: BrandingOperations,
         apiLevel: Int
     ) {
-        val isDo = ops.isDeviceOwner()
-        val isPo = ops.isProfileOwner()
-        if (!isDo && !isPo) return
+        if (!ops.isDeviceOwner()) return
 
         if (apiLevel >= Build.VERSION_CODES.O) {
             runSafely("clearOrganizationName") { ops.setOrganizationName(null) }
         }
-        if (isDo) {
-            runSafely("clearLockScreenInfo") { ops.setLockScreenInfo(null) }
-        }
+        runSafely("clearLockScreenInfo") { ops.setLockScreenInfo(null) }
         runSafely("clearShortSupportMessage") { ops.setShortSupportMessage(null) }
         runSafely("clearLongSupportMessage") { ops.setLongSupportMessage(null) }
     }

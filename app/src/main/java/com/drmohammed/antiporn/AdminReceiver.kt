@@ -33,8 +33,19 @@ class AdminReceiver : DeviceAdminReceiver() {
 
     override fun onProfileProvisioningComplete(context: Context, intent: Intent) {
         super.onProfileProvisioningComplete(context, intent)
-        Timber.tag(TAG).i("Profile provisioning complete. Enforcing DNS and security policies...")
         val appContext = context.applicationContext ?: context
+        val dpm = appContext.getSystemService(Context.DEVICE_POLICY_SERVICE) as? android.app.admin.DevicePolicyManager
+        val isDeviceOwner = try {
+            dpm?.isDeviceOwnerApp(appContext.packageName) == true
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed checking isDeviceOwnerApp in onProfileProvisioningComplete")
+            false
+        }
+        if (!isDeviceOwner) {
+            Timber.tag(TAG).w("onProfileProvisioningComplete fired without Device Owner status; skipping DO timestamp and enforcement.")
+            return
+        }
+        Timber.tag(TAG).i("Profile provisioning complete (Device Owner verified). Enforcing DNS and security policies...")
         try {
             com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(appContext).recordDeviceOwnerEnabledTimestamp()
         } catch (e: Exception) {

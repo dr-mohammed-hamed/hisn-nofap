@@ -1,15 +1,27 @@
 package com.drmohammed.antiporn.provisioning.ui
 
 import android.app.Application
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.annotation.VisibleForTesting
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
-import com.drmohammed.antiporn.provisioning.engine.PromotionResult
 import com.drmohammed.antiporn.provisioning.engine.PromotionFailureReason
+import com.drmohammed.antiporn.provisioning.engine.PromotionResult
+import com.drmohammed.antiporn.provisioning.engine.ProvisioningFreezeRecoveryStore
+import com.drmohammed.antiporn.provisioning.engine.UserRemovalTargetSnapshot
+import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
+import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationFactory
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
+import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -31,6 +43,8 @@ data class ProvisioningWizardUiState(
     val discoveredConnectPort: Int = 0,
     val manualPairingPort: Int? = null,
     val manualConnectPort: Int? = null,
+    val isManualPairingPortInputInvalid: Boolean = false,
+    val isManualConnectPortInputInvalid: Boolean = false,
     val isAutoDiscoveryExhausted: Boolean = false,
     val isManualPortExpanded: Boolean = false,
     val isConnectRecovery: Boolean = false,
@@ -44,20 +58,42 @@ data class ProvisioningWizardUiState(
 ) {
     fun shouldSuggestSplitScreenFallback(): Boolean =
         unsubmittedPortCaptureCount >= 2 && !isPromoting && !isSplitScreenEscalationDismissed
+
+    // N07: Prefer valid manual pairing port when expanded; ignore collapsed manual ports.
     fun effectivePairingPort(): Int =
-        discoveredPairingPort.takeIf { it in 1..65535 }
-            ?: manualPairingPort?.takeIf { it in 1..65535 }
+        (if (isManualPortExpanded) manualPairingPort?.takeIf { it in 1..65535 } else null)
+            ?: discoveredPairingPort.takeIf { it in 1..65535 }
             ?: 0
 
     fun effectiveConnectPort(): Int =
         (if (isManualPortExpanded) manualConnectPort?.takeIf { it in 1..65535 } else null)
             ?: discoveredConnectPort.takeIf { it in 1..65535 }
-            ?: manualConnectPort?.takeIf { it in 1..65535 }
             ?: 0
+
+    // N08: Only pass explicitPort when the user actively entered a valid expanded manual connect port.
+    fun explicitManualConnectPort(): Int =
+        if (isManualPortExpanded) manualConnectPort?.takeIf { it in 1..65535 } ?: 0 else 0
+
+    fun hasInvalidExpandedManualPort(): Boolean =
+        isManualPortExpanded && (isManualPairingPortInputInvalid || isManualConnectPortInputInvalid)
+
+    fun hasMatchingManualPorts(): Boolean =
+        isManualPortExpanded &&
+            !isConnectRecovery &&
+            manualPairingPort != null &&
+            manualConnectPort != null &&
+            manualPairingPort in 1..65535 &&
+            manualPairingPort == manualConnectPort
 }
 
 sealed class ProvisioningWizardEvent {
     data object PromotionSucceeded : ProvisioningWizardEvent()
+    data class PromotionPartialSuccess(
+        val message: String,
+        val missingWriteSecureSettings: Boolean,
+        val missingUsageStats: Boolean,
+        val adbWifiStillEnabled: Boolean
+    ) : ProvisioningWizardEvent()
     data class SecondaryUsersBlocking(val users: List<BlockingSecondaryUser>) : ProvisioningWizardEvent()
     data class OemPermissionRequired(val oemType: OemPermissionType) : ProvisioningWizardEvent()
     data class AccountsBlocking(val payload: BlockingAccountsPayload) : ProvisioningWizardEvent()
@@ -95,9 +131,12 @@ class ProvisioningWizardViewModel(
                 context = getApplication(),
                 connectPort = connectPort,
                 approvedUserIds = approvedUserIds,
-                explicitUserConsentConfirmed = true
+                explicitUserConsentConfirmed = true,
+                expectedSnapshots = pendingExpectedSnapshots
             )
         }
+
+    private var pendingExpectedSnapshots: Map<Int, UserRemovalTargetSnapshot> = emptyMap()
 
     @VisibleForTesting
     internal var promoteIfAlreadyPairedAction: suspend (Int) -> PromotionResult = { connectPort ->
@@ -111,6 +150,22 @@ class ProvisioningWizardViewModel(
 
     @VisibleForTesting
     internal var isPromotionActiveCheck: () -> Boolean = { DeviceOwnerPromoter.isPromotionActive }
+
+    @VisibleForTesting
+    internal var isDeviceOwnerCheck: () -> Boolean = { SafeDpmGateway.isDeviceOwner(getApplication()) }
+
+    @VisibleForTesting
+    internal var stopOwnedServiceAction: (Context) -> Unit = { ctx ->
+        AdbPairingNotificationService.stopIfOwnedBy(ctx, WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING)
+    }
+
+    @VisibleForTesting
+    internal var onCancellationCleanup: suspend (Int) -> Unit = { connectPortSnapshot ->
+        performCancellationCleanup(connectPortSnapshot)
+    }
+
+    // N18: Keep pending pairing code in memory only during danger ack dialog (never in Fragment Bundles).
+    var pendingPairingCodeForAck: String? = null
 
     private val _uiState = MutableStateFlow(ProvisioningWizardUiState())
     val uiState: StateFlow<ProvisioningWizardUiState> = _uiState.asStateFlow()
@@ -180,6 +235,15 @@ class ProvisioningWizardViewModel(
         }
     }
 
+    fun updateManualPortValidation(pairingInvalid: Boolean, connectInvalid: Boolean) {
+        _uiState.update {
+            it.copy(
+                isManualPairingPortInputInvalid = pairingInvalid,
+                isManualConnectPortInputInvalid = connectInvalid
+            )
+        }
+    }
+
     fun updateConnectPort(connectPort: Int) {
         if (connectPort <= 0) return
         _uiState.update { it.copy(discoveredConnectPort = connectPort) }
@@ -198,7 +262,7 @@ class ProvisioningWizardViewModel(
         _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false, connectDiscoveryAttempt = 0) }
         workScope.launch {
             if (blockingUsers.isNotEmpty()) {
-                _uiState.update { it.copy(pendingBlockingUsersJson = BlockingSecondaryUser.listToJson(blockingUsers)) }
+                _uiState.update { it.copy(pendingBlockingUsersJson = BlockingSecondaryUser.listToIpcSummaryJson(blockingUsers)) }
                 _events.send(ProvisioningWizardEvent.SecondaryUsersBlocking(blockingUsers))
             } else {
                 _events.send(ProvisioningWizardEvent.PromotionFailed(errorMessage.orEmpty()))
@@ -228,7 +292,7 @@ class ProvisioningWizardViewModel(
             when {
                 blockingUsers.isNotEmpty() -> {
                     _uiState.update {
-                        it.copy(pendingBlockingUsersJson = BlockingSecondaryUser.listToJson(blockingUsers))
+                        it.copy(pendingBlockingUsersJson = BlockingSecondaryUser.listToIpcSummaryJson(blockingUsers))
                     }
                     _events.send(ProvisioningWizardEvent.SecondaryUsersBlocking(blockingUsers))
                 }
@@ -244,11 +308,13 @@ class ProvisioningWizardViewModel(
      * an active promotion survives rotation.
      */
     fun retryAlreadyPaired() {
-        if (_uiState.value.isPromoting || isPromotionActiveCheck()) return
-        val resumeAttempt = _uiState.value.resumeConnectDiscoveryAttempt
-        if (_uiState.value.isConnectRecovery && _uiState.value.manualConnectPort == null) return
-        val connectPort = _uiState.value.effectiveConnectPort().takeIf { it > 0 }
-            ?: AdbPairingNotificationService.capturedConnectPort
+        val state = _uiState.value
+        if (state.isPromoting || isPromotionActiveCheck()) return
+        val resumeAttempt = state.resumeConnectDiscoveryAttempt
+        if (state.isConnectRecovery && (state.manualConnectPort == null || state.isManualConnectPortInputInvalid)) return
+        // N08: Only pass explicitPort when the user actively entered a valid expanded manual connect port.
+        val connectPort = state.explicitManualConnectPort()
+        val lastKnownConnectPort = connectPort.takeIf { it > 0 } ?: AdbPairingNotificationService.capturedConnectPort
         _uiState.update {
             it.copy(
                 isPromoting = true,
@@ -259,16 +325,22 @@ class ProvisioningWizardViewModel(
         }
         workScope.launch {
             try {
-                val result = withContext(ioDispatcher + NonCancellable) {
+                val result = withContext(ioDispatcher) {
                     if (resumeAttempt != null) resumeConnectDiscoveryAction(resumeAttempt)
                     else promoteIfAlreadyPairedAction(connectPort)
                 }
                 handlePromotionResult(result)
-                if (result is PromotionResult.Failure && result.reason != PromotionFailureReason.CONNECT_PORT_TIMEOUT) {
+                if (result is PromotionResult.Failure &&
+                    result.reason != PromotionFailureReason.CONNECT_PORT_TIMEOUT &&
+                    result.reason != PromotionFailureReason.ACK_REQUIRED
+                ) {
                     exitConnectRecovery()
                 }
             } catch (t: Throwable) {
-                if (t is CancellationException) throw t
+                if (t is CancellationException) {
+                    runCancellationCleanup(lastKnownConnectPort)
+                    throw t
+                }
                 Timber.tag(TAG).e(t, "Unexpected error during already-paired retry")
                 exitConnectRecovery()
                 _events.send(ProvisioningWizardEvent.UnexpectedError(t.javaClass.simpleName, t.message))
@@ -281,6 +353,7 @@ class ProvisioningWizardViewModel(
     fun startPairingAndPromotion(code: String) {
         val state = _uiState.value
         if (state.isPromoting || isPromotionActiveCheck()) return
+        if (state.hasInvalidExpandedManualPort() || state.hasMatchingManualPorts()) return
 
         _uiState.update {
             it.copy(
@@ -290,19 +363,22 @@ class ProvisioningWizardViewModel(
             )
         }
         val pairingPort = state.effectivePairingPort()
-        // Zero lets the engine use live discovery and retry alternate candidates.
-        val connectPort = if (state.isManualPortExpanded || state.discoveredConnectPort <= 0) {
-            state.manualConnectPort ?: 0
-        } else 0
+        // N07 + N08: Zero lets the engine use live discovery and retry alternate candidates;
+        // collapsed manual ports are never submitted.
+        val connectPort = state.explicitManualConnectPort()
+        val lastKnownConnectPort = connectPort.takeIf { it > 0 } ?: AdbPairingNotificationService.capturedConnectPort
 
         workScope.launch {
             try {
-                val result = withContext(ioDispatcher + NonCancellable) {
+                val result = withContext(ioDispatcher) {
                     pairAndPromoteAction(pairingPort, connectPort, code)
                 }
                 handlePromotionResult(result)
             } catch (t: Throwable) {
-                if (t is CancellationException) throw t
+                if (t is CancellationException) {
+                    runCancellationCleanup(lastKnownConnectPort)
+                    throw t
+                }
                 Timber.tag(TAG).e(t, "Unexpected error in wizard activation")
                 _events.send(ProvisioningWizardEvent.UnexpectedError(t.javaClass.simpleName, t.message))
             } finally {
@@ -311,10 +387,14 @@ class ProvisioningWizardViewModel(
         }
     }
 
-    fun startRemoveSecondaryUsersAndPromote(approvedUserIds: Set<Int>) {
+    fun startRemoveSecondaryUsersAndPromote(
+        approvedUserIds: Set<Int>,
+        expectedSnapshots: Map<Int, UserRemovalTargetSnapshot> = emptyMap()
+    ) {
         val state = _uiState.value
         if (state.isPromoting || isPromotionActiveCheck()) return
 
+        pendingExpectedSnapshots = expectedSnapshots
         _uiState.update {
             it.copy(
                 isPromoting = true,
@@ -323,22 +403,69 @@ class ProvisioningWizardViewModel(
                 unsubmittedPortCaptureCount = 0
             )
         }
-        val effectiveConnectPort = state.effectiveConnectPort().takeIf { it > 0 }
-            ?: AdbPairingNotificationService.capturedConnectPort
+        // N08: Keep mDNS refresh and loopback fallback enabled unless user entered a manual connect port.
+        val effectiveConnectPort = state.explicitManualConnectPort()
+        val lastKnownConnectPort = effectiveConnectPort.takeIf { it > 0 } ?: AdbPairingNotificationService.capturedConnectPort
 
         workScope.launch {
             try {
-                val result = withContext(ioDispatcher + NonCancellable) {
+                val result = withContext(ioDispatcher) {
                     removeSecondaryUsersAndPromoteAction(effectiveConnectPort, approvedUserIds)
                 }
                 handlePromotionResult(result)
             } catch (t: Throwable) {
-                if (t is CancellationException) throw t
+                if (t is CancellationException) {
+                    runCancellationCleanup(lastKnownConnectPort)
+                    throw t
+                }
                 Timber.tag(TAG).e(t, "Unexpected error during secondary user removal and activation")
                 _events.send(ProvisioningWizardEvent.UnexpectedError(t.javaClass.simpleName, t.message))
             } finally {
+                pendingExpectedSnapshots = emptyMap()
                 _uiState.update { it.copy(isPromoting = false, isCleaningSecondaryUsers = false, connectDiscoveryAttempt = 0) }
             }
+        }
+    }
+
+    private suspend fun runCancellationCleanup(connectPortSnapshot: Int) {
+        withContext(NonCancellable + ioDispatcher) {
+            try {
+                onCancellationCleanup(connectPortSnapshot)
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Non-fatal cancellation cleanup error in ViewModel")
+            }
+        }
+    }
+
+    @VisibleForTesting
+    internal fun performCancellationCleanup(connectPortSnapshot: Int) {
+        val appCtx = getApplication<Application>()
+        if (!isPromotionActiveCheck() && !isDeviceOwnerCheck()) {
+            stopOwnedServiceAction(appCtx)
+        }
+        try {
+            val stranded = ProvisioningFreezeRecoveryStore.findStillDisabledTrackedPackages(appCtx)
+            if (stranded.isEmpty()) return
+            val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(
+                    appCtx,
+                    android.Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            if (!canNotify) return
+            val recoveryIntent = Intent(appCtx, ProvisioningWizardActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(ProvisioningWizardActivity.EXTRA_SHOW_RECOVERY_DIALOG, true)
+                if (connectPortSnapshot > 0) putExtra(ProvisioningWizardActivity.EXTRA_CONNECT_PORT, connectPortSnapshot)
+            }
+            val notif = AdbPairingNotificationFactory.buildFreezeRecoveryNotification(
+                context = appCtx,
+                affectedCount = stranded.size,
+                wizardIntent = recoveryIntent
+            )
+            (appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+                ?.notify(NotificationRegistry.EVENT_FREEZE_RECOVERY_ID, notif)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed posting freeze recovery notification on ViewModel cancellation")
         }
     }
 
@@ -353,9 +480,25 @@ class ProvisioningWizardViewModel(
                 }
                 _events.send(ProvisioningWizardEvent.PromotionSucceeded)
             }
+            is PromotionResult.PartialSuccess -> {
+                _uiState.update {
+                    it.copy(
+                        pendingBlockingUsersJson = null,
+                        unsubmittedPortCaptureCount = 0
+                    )
+                }
+                _events.send(
+                    ProvisioningWizardEvent.PromotionPartialSuccess(
+                        message = result.message,
+                        missingWriteSecureSettings = result.missingWriteSecureSettings,
+                        missingUsageStats = result.missingUsageStats,
+                        adbWifiStillEnabled = result.adbWifiStillEnabled
+                    )
+                )
+            }
             is PromotionResult.SecondaryUsersBlocking -> {
                 _uiState.update {
-                    it.copy(pendingBlockingUsersJson = BlockingSecondaryUser.listToJson(result.users))
+                    it.copy(pendingBlockingUsersJson = BlockingSecondaryUser.listToIpcSummaryJson(result.users))
                 }
                 _events.send(ProvisioningWizardEvent.SecondaryUsersBlocking(result.users))
             }

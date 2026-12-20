@@ -7,13 +7,17 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationOutcome
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionMonitorHelper
 import com.drmohammed.antiporn.provisioning.engine.OemPermissionType
 import com.drmohammed.antiporn.provisioning.engine.OemPreFlightInspection
 import com.drmohammed.antiporn.provisioning.engine.OemPreFlightStatus
+import com.drmohammed.antiporn.provisioning.engine.PromotionFailureReason
 import com.drmohammed.antiporn.provisioning.engine.PromotionResult
 import com.drmohammed.antiporn.provisioning.engine.SilentUpgradePostProcessor
+import com.drmohammed.antiporn.provisioning.engine.SilentUpgradePostResult
+import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import kotlinx.coroutines.CancellationException
@@ -46,22 +50,37 @@ data class SilentUpgradeUiState(
     val isManualPortsExpanded: Boolean = false,
     val isPromoting: Boolean = false,
     val isInSplitScreen: Boolean = false,
+    val isConnectRecovery: Boolean = false,
+    val resumeConnectDiscoveryAttempt: Int? = null,
+    val connectDiscoveryAttempt: Int = 0,
     val oemPreFlight: OemPreFlightInspection = OemPreFlightInspection(OemPreFlightStatus.NOT_APPLICABLE, null),
     val oemGuidance: OemPermissionType? = null,
     val errorMessage: String? = null,
-    val isCompleted: Boolean = false
+    val isCompleted: Boolean = false,
+    val postUpgradeResult: SilentUpgradePostResult? = null
 ) {
     fun effectivePairingPort(): Int =
-        (if (isManualPortsExpanded) manualPairingPort.takeIf { it in 1..65535 } else null)
-            ?: pairingPort.takeIf { it in 1..65535 }
-            ?: manualPairingPort.takeIf { it in 1..65535 }
-            ?: 0
+        if (isManualPortsExpanded) {
+            manualPairingPort.takeIf { it in 1..65535 } ?: pairingPort.takeIf { it in 1..65535 } ?: 0
+        } else {
+            pairingPort.takeIf { it in 1..65535 } ?: 0
+        }
 
     fun effectiveConnectPort(): Int =
-        (if (isManualPortsExpanded) manualConnectPort.takeIf { it in 1..65535 } else null)
-            ?: connectPort.takeIf { it in 1..65535 }
-            ?: manualConnectPort.takeIf { it in 1..65535 }
-            ?: 0
+        if (isManualPortsExpanded || isConnectRecovery) {
+            manualConnectPort.takeIf { it in 1..65535 } ?: connectPort.takeIf { it in 1..65535 } ?: 0
+        } else {
+            connectPort.takeIf { it in 1..65535 } ?: 0
+        }
+
+    fun isEffectivePairingPortManual(): Boolean =
+        isManualPortsExpanded && manualPairingPort in 1..65535
+
+    fun isEffectiveConnectPortManual(): Boolean =
+        (isManualPortsExpanded || isConnectRecovery) && manualConnectPort in 1..65535
+
+    fun explicitManualConnectPort(): Int =
+        if (isEffectiveConnectPortManual()) manualConnectPort else 0
 
     fun canSubmitPairingCode(code: String): Boolean {
         val sanitized = PairingCodeReceiver.sanitizePairingCode(code)
@@ -74,12 +93,17 @@ data class SilentUpgradeUiState(
     fun canFastPathRetry(): Boolean =
         !isPromoting &&
             isWifiConnected &&
-            hasSavedPairingKey &&
-            effectiveConnectPort() in 1..65535
+            (
+                resumeConnectDiscoveryAttempt != null ||
+                    ((hasSavedPairingKey || isConnectRecovery) && effectiveConnectPort() in 1..65535)
+                )
 }
 
 sealed class SilentUpgradeEvent {
-    data object Completed : SilentUpgradeEvent()
+    data class Completed(
+        val postResult: SilentUpgradePostResult?,
+        val ranPostProcessorLocally: Boolean
+    ) : SilentUpgradeEvent()
     data class ShowError(val message: String) : SilentUpgradeEvent()
 }
 
@@ -108,20 +132,20 @@ class SilentActivationUpgradeViewModel(
         }
 
     @VisibleForTesting
-    internal var upgradeIfAlreadyPairedAction: suspend (Context, Int) -> PromotionResult =
-        { ctx, connectPort ->
-            DeviceOwnerPromoter.upgradeSilentPermissionsIfAlreadyPaired(ctx, connectPort)
+    internal var upgradeIfAlreadyPairedAction: suspend (Context, Int, Int?) -> PromotionResult =
+        { ctx, connectPort, resumeAttempt ->
+            DeviceOwnerPromoter.upgradeSilentPermissionsIfAlreadyPaired(ctx, connectPort, resumeAttempt)
         }
 
     @VisibleForTesting
-    internal var postUpgradeAction: (Context, Boolean) -> Unit =
+    internal var postUpgradeAction: (Context, Boolean) -> SilentUpgradePostResult =
         { ctx, allowDirectEnable ->
             SilentUpgradePostProcessor.applyPostUpgradeActions(ctx, allowDirectEnable)
         }
 
     @VisibleForTesting
     internal var stopPairingServiceAction: (Context) -> Unit =
-        { ctx -> AdbPairingNotificationService.stop(ctx) }
+        { ctx -> AdbPairingNotificationService.stopIfOwnedBy(ctx, WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE) }
 
     @VisibleForTesting
     internal var isPromotionActiveCheck: () -> Boolean = { DeviceOwnerPromoter.isPromotionActive }
@@ -217,11 +241,55 @@ class SilentActivationUpgradeViewModel(
         _uiState.update { it.copy(isInSplitScreen = inSplitScreen) }
     }
 
-    fun updateDiscoveredPorts(pairingPort: Int, connectPort: Int) {
+    fun updateDiscoveredPorts(
+        pairingPort: Int,
+        connectPort: Int,
+        connectServiceLost: Boolean = false
+    ) {
         _uiState.update { current ->
             current.copy(
                 pairingPort = if (pairingPort in 0..65535) pairingPort else current.pairingPort,
-                connectPort = if (connectPort in 1..65535) connectPort else current.connectPort
+                connectPort = when {
+                    connectServiceLost -> 0
+                    connectPort in 1..65535 -> connectPort
+                    else -> current.connectPort
+                }
+            )
+        }
+    }
+
+    fun setConnectDiscoveryAttempt(attempt: Int) {
+        _uiState.update { it.copy(connectDiscoveryAttempt = attempt) }
+    }
+
+    fun enterConnectRecovery() {
+        _uiState.update {
+            it.copy(
+                isConnectRecovery = true,
+                resumeConnectDiscoveryAttempt = null,
+                isManualPortsExpanded = true,
+                connectDiscoveryAttempt = 0
+            )
+        }
+    }
+
+    fun offerConnectDiscoveryResume(attempt: Int) {
+        if (attempt !in 1..2) return
+        _uiState.update {
+            it.copy(
+                isConnectRecovery = true,
+                resumeConnectDiscoveryAttempt = attempt,
+                isManualPortsExpanded = true
+            )
+        }
+    }
+
+    fun exitConnectRecovery() {
+        _uiState.update {
+            it.copy(
+                isConnectRecovery = false,
+                resumeConnectDiscoveryAttempt = null,
+                connectDiscoveryAttempt = 0
             )
         }
     }
@@ -261,7 +329,7 @@ class SilentActivationUpgradeViewModel(
             emitError(msg)
             return
         }
-        val connectPort = state.effectiveConnectPort()
+        val connectPort = state.explicitManualConnectPort()
 
         _uiState.update {
             it.copy(
@@ -273,15 +341,20 @@ class SilentActivationUpgradeViewModel(
 
         workScope.launch {
             try {
-                val result = withContext(ioDispatcher + NonCancellable) {
-                    val outcome = pairAndUpgradeAction(appCtx, pairingPort, connectPort, sanitizedCode)
-                    if (outcome is PromotionResult.Success) {
-                        postUpgradeAction(appCtx, allowDirectEnable)
-                        stopPairingServiceAction(appCtx)
-                    }
-                    outcome
+                // W08: Only post-success cleanup runs inside NonCancellable so pressing Back cancels hung pairing.
+                val outcome = withContext(ioDispatcher) {
+                    pairAndUpgradeAction(appCtx, pairingPort, connectPort, sanitizedCode)
                 }
-                handlePromotionResult(appCtx, result)
+                val postResult = if (outcome is PromotionResult.Success) {
+                    withContext(ioDispatcher + NonCancellable) {
+                        val post = postUpgradeAction(appCtx, allowDirectEnable)
+                        stopPairingServiceAction(appCtx)
+                        post
+                    }
+                } else {
+                    null
+                }
+                handlePromotionResult(appCtx, outcome, postResult)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 Timber.tag(TAG).e(t, "Unexpected error during silent upgrade pairing")
@@ -311,13 +384,13 @@ class SilentActivationUpgradeViewModel(
             return
         }
 
-        val connectPort = state.effectiveConnectPort().takeIf { it in 1..65535 }
-            ?: AdbPairingNotificationService.capturedConnectPort.takeIf { it in 1..65535 }
-            ?: 0
+        val connectPort = state.explicitManualConnectPort()
+        val resumeAttempt = state.resumeConnectDiscoveryAttempt
 
         _uiState.update {
             it.copy(
                 isPromoting = true,
+                resumeConnectDiscoveryAttempt = null,
                 errorMessage = null,
                 oemGuidance = null
             )
@@ -325,15 +398,20 @@ class SilentActivationUpgradeViewModel(
 
         workScope.launch {
             try {
-                val result = withContext(ioDispatcher + NonCancellable) {
-                    val outcome = upgradeIfAlreadyPairedAction(appCtx, connectPort)
-                    if (outcome is PromotionResult.Success) {
-                        postUpgradeAction(appCtx, allowDirectEnable)
-                        stopPairingServiceAction(appCtx)
-                    }
-                    outcome
+                // W08: Only post-success cleanup runs inside NonCancellable so pressing Back cancels hung connect.
+                val outcome = withContext(ioDispatcher) {
+                    upgradeIfAlreadyPairedAction(appCtx, connectPort, resumeAttempt)
                 }
-                handlePromotionResult(appCtx, result)
+                val postResult = if (outcome is PromotionResult.Success) {
+                    withContext(ioDispatcher + NonCancellable) {
+                        val post = postUpgradeAction(appCtx, allowDirectEnable)
+                        stopPairingServiceAction(appCtx)
+                        post
+                    }
+                } else {
+                    null
+                }
+                handlePromotionResult(appCtx, outcome, postResult)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 Timber.tag(TAG).e(t, "Unexpected error during silent upgrade fast-path retry")
@@ -345,19 +423,29 @@ class SilentActivationUpgradeViewModel(
         }
     }
 
-    fun onExternalResult(success: Boolean, oemType: OemPermissionType?, errorMsg: String?) {
+    fun onExternalResult(
+        success: Boolean,
+        oemType: OemPermissionType?,
+        errorMsg: String?,
+        connectRecovery: Boolean = false,
+        externalPostResult: SilentUpgradePostResult? = null
+    ) {
         if (success) {
             // AdbPairingOutcomeDispatcher already executed SilentUpgradePostProcessor.applyPostUpgradeActions.
             _uiState.update {
                 it.copy(
                     isPromoting = false,
                     isCompleted = true,
+                    isConnectRecovery = false,
+                    resumeConnectDiscoveryAttempt = null,
+                    connectDiscoveryAttempt = 0,
                     oemGuidance = null,
-                    errorMessage = null
+                    errorMessage = null,
+                    postUpgradeResult = externalPostResult
                 )
             }
             workScope.launch {
-                _events.send(SilentUpgradeEvent.Completed)
+                _events.send(SilentUpgradeEvent.Completed(externalPostResult, ranPostProcessorLocally = false))
             }
         } else if (oemType != null) {
             _uiState.update {
@@ -367,11 +455,31 @@ class SilentActivationUpgradeViewModel(
                     errorMessage = null
                 )
             }
+        } else if (connectRecovery) {
+            val msg = errorMsg?.takeIf { it.isNotBlank() }
+            _uiState.update {
+                it.copy(
+                    isPromoting = false,
+                    isConnectRecovery = true,
+                    resumeConnectDiscoveryAttempt = null,
+                    isManualPortsExpanded = true,
+                    connectDiscoveryAttempt = 0,
+                    errorMessage = msg
+                )
+            }
+            if (msg != null) {
+                workScope.launch {
+                    _events.send(SilentUpgradeEvent.ShowError(msg))
+                }
+            }
         } else {
             val msg = errorMsg?.takeIf { it.isNotBlank() }
             _uiState.update {
                 it.copy(
                     isPromoting = false,
+                    isConnectRecovery = false,
+                    resumeConnectDiscoveryAttempt = null,
+                    connectDiscoveryAttempt = 0,
                     errorMessage = msg
                 )
             }
@@ -393,18 +501,26 @@ class SilentActivationUpgradeViewModel(
 
     private suspend fun handlePromotionResult(
         appCtx: Context,
-        result: PromotionResult
+        result: PromotionResult,
+        postResult: SilentUpgradePostResult? = null
     ) {
         when (result) {
             is PromotionResult.Success -> {
                 _uiState.update {
                     it.copy(
                         isCompleted = true,
+                        isConnectRecovery = false,
+                        resumeConnectDiscoveryAttempt = null,
+                        connectDiscoveryAttempt = 0,
                         oemGuidance = null,
-                        errorMessage = null
+                        errorMessage = null,
+                        postUpgradeResult = postResult
                     )
                 }
-                _events.send(SilentUpgradeEvent.Completed)
+                _events.send(SilentUpgradeEvent.Completed(postResult, ranPostProcessorLocally = true))
+            }
+            is PromotionResult.PartialSuccess -> {
+                emitError(result.message.ifBlank { safeString(appCtx, R.string.provisioning_error_unknown, "Unknown error") })
             }
             is PromotionResult.OemPermissionRequired -> {
                 _uiState.update {
@@ -419,6 +535,11 @@ class SilentActivationUpgradeViewModel(
                 if (isPromotionActiveCheck() && alreadyInProgress.isNotEmpty() && result.message == alreadyInProgress) {
                     Timber.tag(TAG).i("Ignoring concurrent lock rejection because another promotion is active")
                     return
+                }
+                if (result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT) {
+                    enterConnectRecovery()
+                } else {
+                    exitConnectRecovery()
                 }
                 emitError(result.message)
             }
