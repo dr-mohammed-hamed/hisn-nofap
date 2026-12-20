@@ -69,10 +69,19 @@ open class AccountabilityViewModel(
     private val _uiState = MutableStateFlow(AccountabilityUiState())
     val uiState: StateFlow<AccountabilityUiState> = _uiState.asStateFlow()
 
+    private val _pairingCodeAutoRefreshedPending = MutableStateFlow(false)
+    val pairingCodeAutoRefreshedPending: StateFlow<Boolean> = _pairingCodeAutoRefreshedPending.asStateFlow()
+
+    fun consumePairingCodeAutoRefreshed() {
+        _pairingCodeAutoRefreshedPending.value = false
+    }
+
     private val pairingSessionMutex = Mutex()
+    private val activePairingGenerations = java.util.concurrent.atomic.AtomicInteger(0)
     private val wardsFlowRevision = AtomicLong(0L)
     private val guardiansFlowRevision = AtomicLong(0L)
     private var loadPartnersJob: Job? = null
+    @Volatile
     private var loadPairingCodeJob: Job? = null
     private var loadPendingApprovalsJob: Job? = null
     private var breakoutCountdownJob: Job? = null
@@ -83,6 +92,7 @@ open class AccountabilityViewModel(
         if (shouldAutoObserveOnInit()) {
             observePolicyFlow()
             observeCloudSyncFlow()
+            observeUidChanges()
             observePartnersFlows()
             observePendingApprovalsCount()
             refreshAll()
@@ -148,6 +158,43 @@ open class AccountabilityViewModel(
                     loadPendingApprovals()
                 }
                 lastObservedEnabled = enabled
+            }
+        }
+    }
+
+    @VisibleForTesting
+    internal fun observeUidChanges() {
+        viewModelScope.launch(ioDispatcher) {
+            try {
+                accountabilityRepo.uidChangedFlow.collect { (_, newUid) ->
+                    val app = getApplication<Application>()
+                    val currentState = _uiState.value
+                    val activeSession = com.drmohammed.antiporn.cloud.CloudSyncManager.getActivePairingSession(app)
+                    val isCodeLocked = currentState.isPairingCodeLocked ||
+                        currentState.myPairingCode == com.drmohammed.antiporn.data.repository.AccountabilityRepository.CODE_LOCKED
+                    val hasDisplayedCode = currentState.isTemporaryPairingActive ||
+                        (currentState.wards.isEmpty() &&
+                            currentState.myPairingCode.isNotBlank() &&
+                            currentState.myPairingCode != "------" &&
+                            !isCodeLocked)
+                    val hasStaleSession = activeSession != null &&
+                        activeSession.ownerUid != null &&
+                        activeSession.ownerUid != newUid
+                    if (!currentState.isSupervised && !isCodeLocked && (hasDisplayedCode || hasStaleSession)) {
+                        if (com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(app)) {
+                            startTemporaryPairingSession { result ->
+                                if (result.isSuccess &&
+                                    result.getOrNull() != com.drmohammed.antiporn.data.repository.AccountabilityRepository.CODE_LOCKED
+                                ) {
+                                    _pairingCodeAutoRefreshedPending.value = true
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                safeLogError("Failed observing uidChangedFlow", e)
             }
         }
     }
@@ -307,6 +354,7 @@ open class AccountabilityViewModel(
 
     fun startTemporaryPairingSession(onComplete: (Result<String>) -> Unit) {
         loadPairingCodeJob?.cancel()
+        activePairingGenerations.incrementAndGet()
         _uiState.update { it.copy(isGeneratingPairingCode = true) }
         viewModelScope.launch(ioDispatcher) {
             var callbackResult: Result<String>? = null
@@ -320,6 +368,21 @@ open class AccountabilityViewModel(
                             startFirestoreSyncAction()
                         }
                         val code = accountabilityRepo.getOrCreateMyPairingCode()
+                        if (code == com.drmohammed.antiporn.data.repository.AccountabilityRepository.CODE_LOCKED) {
+                            withContext(mainDispatcher) {
+                                _uiState.update {
+                                    it.copy(
+                                        isPairingCodeLocked = true,
+                                        isTemporaryPairingActive = false,
+                                        myPairingCode = code,
+                                        pairingExpiresAt = 0L,
+                                        pairingRemainingMs = 0L
+                                    )
+                                }
+                            }
+                            callbackResult = Result.success(code)
+                            return@withLock
+                        }
                         val session = com.drmohammed.antiporn.cloud.CloudSyncManager.getActivePairingSession(app)
                         val expiresAt = session?.expiresAt ?: (TrustedTimeProvider.currentTimeMillis(app) + 15 * 60 * 1000L)
                         withContext(mainDispatcher) {
@@ -328,8 +391,7 @@ open class AccountabilityViewModel(
                                     isCloudSyncEnabled = true,
                                     isTemporaryPairingActive = true,
                                     myPairingCode = code,
-                                    pairingExpiresAt = expiresAt,
-                                    isGeneratingPairingCode = false
+                                    pairingExpiresAt = expiresAt
                                 )
                             }
                             startPairingTicker(expiresAt)
@@ -347,8 +409,7 @@ open class AccountabilityViewModel(
                                     myPairingCode = "",
                                     pairingExpiresAt = 0L,
                                     pairingRemainingMs = 0L,
-                                    isCloudSyncEnabled = cloudStillEnabled,
-                                    isGeneratingPairingCode = false
+                                    isCloudSyncEnabled = cloudStillEnabled
                                 )
                             }
                         }
@@ -356,8 +417,10 @@ open class AccountabilityViewModel(
                     }
                 }
             } finally {
-                withContext(NonCancellable + mainDispatcher) {
-                    _uiState.update { it.copy(isGeneratingPairingCode = false) }
+                if (activePairingGenerations.decrementAndGet() == 0) {
+                    withContext(NonCancellable + mainDispatcher) {
+                        _uiState.update { it.copy(isGeneratingPairingCode = false) }
+                    }
                 }
             }
             callbackResult?.let { result ->

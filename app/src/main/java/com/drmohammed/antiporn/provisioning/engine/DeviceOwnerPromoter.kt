@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
 import java.io.File
 
@@ -69,6 +70,8 @@ object DeviceOwnerPromoter {
     private const val TAG = "AntiPorn_Promoter"
     private const val LOCALHOST = "127.0.0.1"
     private const val ADB_KEY_FILENAME = "antiporn_adb.key"
+    private const val PAIRING_TIMEOUT_MS = 60_000L
+    private const val PAIR_PER_HOST_TIMEOUT_MS = 20_000L
     private const val PROMOTION_TIMEOUT_MS = 65_000L
     private const val PROMOTION_TIMEOUT_API30_MS = 90_000L
     private const val HEAL_TIMEOUT_MS = 25_000L
@@ -81,6 +84,7 @@ object DeviceOwnerPromoter {
     private val DNS_LABEL_REGEX = Regex("^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
     private val promotionMutex = Mutex()
     private val promotionConnected = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val pairingSucceeded = java.util.concurrent.atomic.AtomicBoolean(true)
 
     @VisibleForTesting
     internal fun promotionTimeoutMs(sdkInt: Int = Build.VERSION.SDK_INT): Long =
@@ -133,33 +137,72 @@ object DeviceOwnerPromoter {
     ): PromotionResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
         val timeoutMs = promotionTimeoutMs()
-        runWithPromotionLockAndTimeout(appContext, timeoutMs, true, "pairAndPromote", "PAIR_AND_PROMOTE_EXCEPTION", ownsRecovery = true) { startTime ->
+        runWithPromotionLockAndTimeout(
+            appContext = appContext,
+            timeoutMs = timeoutMs,
+            checkDangerAck = true,
+            operationName = "pairAndPromote",
+            exceptionEventName = "PAIR_AND_PROMOTE_EXCEPTION",
+            ownsRecovery = true,
+            applyOuterTimeout = false,
+            allowDoTimeoutSuccessRecovery = true,
+            requiresPairingPhase = true
+        ) { startTime ->
             ConnectRecoveryStore.clear(appContext)
-            val keyProvider = FileKeyProvider(File(appContext.filesDir, ADB_KEY_FILENAME))
+            val filesDir = appContext.filesDir ?: return@runWithPromotionLockAndTimeout PromotionResult.Failure(
+                localizedString(appContext, R.string.provisioning_error_unknown) ?: "Storage unavailable."
+            )
+            val keyProvider = FileKeyProvider(File(filesDir, ADB_KEY_FILENAME))
             BlackBoxRecorder.recordPairing(appContext, "PAIR_TLS_START", isSuccess = true)
-            pairWithHostFallback(pairingPort, pairingCode.trim(), keyProvider)
+            try {
+                withTimeout(PAIRING_TIMEOUT_MS) {
+                    pairWithHostFallback(pairingPort, pairingCode.trim(), keyProvider)
+                }
+            } catch (te: TimeoutCancellationException) {
+                return@runWithPromotionLockAndTimeout resolveTimeoutRecoveryOutcome(
+                    appContext = appContext,
+                    te = te,
+                    totalDurationMs = SystemClock.elapsedRealtime() - startTime,
+                    timeoutMs = PAIRING_TIMEOUT_MS,
+                    allowDoTimeoutSuccessRecovery = false
+                )
+            }
+            pairingSucceeded.set(true)
 
             val pairDuration = SystemClock.elapsedRealtime() - startTime
             Timber.tag(TAG).i("Pairing handshake successful in ${pairDuration}ms! Waiting 500ms for adbd key persistence...")
             BlackBoxRecorder.recordPairing(appContext, "PAIR_TLS_SUCCESS", isSuccess = true, executionTimeMs = pairDuration)
-            delay(500)
 
-            val adminComponent = ComponentName(appContext, AdminReceiver::class.java).flattenToShortString()
-            val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
-            val finalResult = connectWithRetry(
-                appContext,
-                connectPort,
-                keyProvider,
-                trackRecovery = true,
-                excludedPairingPort = pairingPort,
-                remainingBudgetProvider = remainingBudgetProvider
-            ) { client, reconnectProvider ->
-                AdbPromotionExecutor.executeZeroAccountPromotion(
-                    appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
+            val promotionStartTime = SystemClock.elapsedRealtime()
+            try {
+                withTimeout(timeoutMs) {
+                    delay(500)
+                    val adminComponent = ComponentName(appContext, AdminReceiver::class.java).flattenToShortString()
+                    val remainingBudgetProvider: () -> Long = { (promotionStartTime + timeoutMs) - SystemClock.elapsedRealtime() }
+                    val finalResult = connectWithRetry(
+                        appContext,
+                        connectPort,
+                        keyProvider,
+                        trackRecovery = true,
+                        excludedPairingPort = pairingPort,
+                        remainingBudgetProvider = remainingBudgetProvider
+                    ) { client, reconnectProvider ->
+                        AdbPromotionExecutor.executeZeroAccountPromotion(
+                            appContext, client, adminComponent, 0, reconnectProvider, remainingBudgetProvider
+                        )
+                    }
+                    recordPromotionOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - promotionStartTime, afterCleanup = false)
+                    finalResult
+                }
+            } catch (te: TimeoutCancellationException) {
+                resolveTimeoutRecoveryOutcome(
+                    appContext = appContext,
+                    te = te,
+                    totalDurationMs = SystemClock.elapsedRealtime() - promotionStartTime,
+                    timeoutMs = timeoutMs,
+                    allowDoTimeoutSuccessRecovery = true
                 )
             }
-            recordPromotionOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime, afterCleanup = false)
-            finalResult
         }
     }
 
@@ -177,12 +220,15 @@ object DeviceOwnerPromoter {
         val appContext = context.applicationContext ?: context
         val timeoutMs = promotionTimeoutMs()
         runWithPromotionLockAndTimeout(
-            appContext,
-            timeoutMs,
+            appContext = appContext,
+            timeoutMs = timeoutMs,
             checkDangerAck = false,
             operationName = "pairAndUpgradeSilentPermissions",
             exceptionEventName = "SILENT_UPGRADE_PAIR_EXCEPTION",
-            ownsRecovery = true
+            ownsRecovery = true,
+            applyOuterTimeout = false,
+            allowDoTimeoutSuccessRecovery = false,
+            requiresPairingPhase = true
         ) { startTime ->
             ConnectRecoveryStore.clear(appContext)
             val filesDir = appContext.filesDir ?: return@runWithPromotionLockAndTimeout PromotionResult.Failure(
@@ -190,27 +236,53 @@ object DeviceOwnerPromoter {
             )
             val keyProvider = FileKeyProvider(File(filesDir, ADB_KEY_FILENAME))
             BlackBoxRecorder.recordPairing(appContext, "SILENT_UPGRADE_PAIR_TLS_START", isSuccess = true)
-            pairWithHostFallback(pairingPort, pairingCode.trim(), keyProvider)
+            try {
+                withTimeout(PAIRING_TIMEOUT_MS) {
+                    pairWithHostFallback(pairingPort, pairingCode.trim(), keyProvider)
+                }
+            } catch (te: TimeoutCancellationException) {
+                return@runWithPromotionLockAndTimeout resolveTimeoutRecoveryOutcome(
+                    appContext = appContext,
+                    te = te,
+                    totalDurationMs = SystemClock.elapsedRealtime() - startTime,
+                    timeoutMs = PAIRING_TIMEOUT_MS,
+                    allowDoTimeoutSuccessRecovery = false
+                )
+            }
+            pairingSucceeded.set(true)
 
             val pairDuration = SystemClock.elapsedRealtime() - startTime
             Timber.tag(TAG).i("Silent upgrade pairing handshake succeeded in ${pairDuration}ms")
             BlackBoxRecorder.recordPairing(appContext, "SILENT_UPGRADE_PAIR_TLS_SUCCESS", isSuccess = true, executionTimeMs = pairDuration)
-            delay(500)
 
-            val remainingBudgetProvider: () -> Long = { (startTime + timeoutMs) - SystemClock.elapsedRealtime() }
-            val finalResult = connectWithRetry(
-                appContext,
-                connectPort,
-                keyProvider,
-                trackRecovery = true,
-                flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
-                excludedPairingPort = pairingPort,
-                remainingBudgetProvider = remainingBudgetProvider
-            ) { client, reconnectProvider ->
-                AdbSilentUpgradeExecutor.executeSilentPermissionUpgrade(appContext, client, reconnectProvider)
+            val promotionStartTime = SystemClock.elapsedRealtime()
+            try {
+                withTimeout(timeoutMs) {
+                    delay(500)
+                    val remainingBudgetProvider: () -> Long = { (promotionStartTime + timeoutMs) - SystemClock.elapsedRealtime() }
+                    val finalResult = connectWithRetry(
+                        appContext,
+                        connectPort,
+                        keyProvider,
+                        trackRecovery = true,
+                        flowMode = WirelessAdbFlowMode.SILENT_PERMISSION_UPGRADE,
+                        excludedPairingPort = pairingPort,
+                        remainingBudgetProvider = remainingBudgetProvider
+                    ) { client, reconnectProvider ->
+                        AdbSilentUpgradeExecutor.executeSilentPermissionUpgrade(appContext, client, reconnectProvider)
+                    }
+                    recordSilentUpgradeOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - promotionStartTime)
+                    finalResult
+                }
+            } catch (te: TimeoutCancellationException) {
+                resolveTimeoutRecoveryOutcome(
+                    appContext = appContext,
+                    te = te,
+                    totalDurationMs = SystemClock.elapsedRealtime() - promotionStartTime,
+                    timeoutMs = timeoutMs,
+                    allowDoTimeoutSuccessRecovery = false
+                )
             }
-            recordSilentUpgradeOutcome(appContext, finalResult, SystemClock.elapsedRealtime() - startTime)
-            finalResult
         }
     }
 
@@ -306,8 +378,18 @@ object DeviceOwnerPromoter {
         for (host in candidateHosts) {
             try {
                 Timber.tag(TAG).i("Starting SPAKE2 pairing")
-                pairExecutor(host, pairingPort, pairingCode)
-                return
+                val completed = if (candidateHosts.size > 1) {
+                    withTimeoutOrNull(PAIR_PER_HOST_TIMEOUT_MS) {
+                        pairExecutor(host, pairingPort, pairingCode)
+                        true
+                    }
+                } else {
+                    pairExecutor(host, pairingPort, pairingCode)
+                    true
+                }
+                if (completed == true) return
+                lastError = java.net.SocketTimeoutException("SPAKE2 pairing timed out after ${PAIR_PER_HOST_TIMEOUT_MS}ms")
+                Timber.tag(TAG).w("SPAKE2 pairing timed out on host candidate after ${PAIR_PER_HOST_TIMEOUT_MS}ms")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -330,7 +412,15 @@ object DeviceOwnerPromoter {
     suspend fun promoteIfAlreadyPaired(context: Context, connectPort: Int, resumeAttempt: Int? = null): PromotionResult = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext ?: context
         val timeoutMs = promotionTimeoutMs()
-        runWithPromotionLockAndTimeout(appContext, timeoutMs, true, "promoteIfAlreadyPaired", "PAIR_AND_PROMOTE_EXCEPTION", ownsRecovery = true) { startTime ->
+        runWithPromotionLockAndTimeout(
+            appContext,
+            timeoutMs,
+            true,
+            "promoteIfAlreadyPaired",
+            "PAIR_AND_PROMOTE_EXCEPTION",
+            ownsRecovery = true,
+            allowDoTimeoutSuccessRecovery = true
+        ) { startTime ->
             val keyFile = File(appContext.filesDir, ADB_KEY_FILENAME)
             if (!keyFile.exists()) {
                 return@runWithPromotionLockAndTimeout PromotionResult.Failure(
@@ -375,7 +465,14 @@ object DeviceOwnerPromoter {
             return@withContext PromotionResult.Failure(err)
         }
         val timeoutMs = promotionTimeoutMs()
-        runWithPromotionLockAndTimeout(appContext, timeoutMs, false, "removeSecondaryUsersAndPromote", "REMOVE_USERS_AND_PROMOTE_EXCEPTION") { startTime ->
+        runWithPromotionLockAndTimeout(
+            appContext,
+            timeoutMs,
+            false,
+            "removeSecondaryUsersAndPromote",
+            "REMOVE_USERS_AND_PROMOTE_EXCEPTION",
+            allowDoTimeoutSuccessRecovery = true
+        ) { startTime ->
             val keyFile = File(appContext.filesDir, ADB_KEY_FILENAME)
             if (!keyFile.exists()) {
                 return@runWithPromotionLockAndTimeout PromotionResult.Failure(
@@ -518,6 +615,9 @@ object DeviceOwnerPromoter {
         operationName: String,
         exceptionEventName: String,
         ownsRecovery: Boolean = false,
+        applyOuterTimeout: Boolean = true,
+        allowDoTimeoutSuccessRecovery: Boolean = false,
+        requiresPairingPhase: Boolean = false,
         block: suspend (startTime: Long) -> PromotionResult
     ): PromotionResult {
         if (!promotionMutex.tryLock()) {
@@ -527,10 +627,21 @@ object DeviceOwnerPromoter {
         }
         return try {
             promotionConnected.set(false)
-            val result = runLockedPromotion(appContext, timeoutMs, checkDangerAck, operationName, exceptionEventName, block)
+            pairingSucceeded.set(!requiresPairingPhase)
+            val result = runLockedPromotion(
+                appContext = appContext,
+                timeoutMs = timeoutMs,
+                checkDangerAck = checkDangerAck,
+                operationName = operationName,
+                exceptionEventName = exceptionEventName,
+                applyOuterTimeout = applyOuterTimeout,
+                allowDoTimeoutSuccessRecovery = allowDoTimeoutSuccessRecovery,
+                block = block
+            )
             if (ownsRecovery) {
                 val timedOutBeforeConnect = result is PromotionResult.Failure &&
                     result.cause is TimeoutCancellationException &&
+                    pairingSucceeded.get() &&
                     !promotionConnected.get()
                 if (result is PromotionResult.Failure && (result.reason == PromotionFailureReason.CONNECT_PORT_TIMEOUT || timedOutBeforeConnect)) {
                     ConnectRecoveryStore.markManualRequired(appContext)
@@ -541,13 +652,42 @@ object DeviceOwnerPromoter {
             result
         } finally {
             promotionConnected.set(false)
+            pairingSucceeded.set(true)
             promotionMutex.unlock()
         }
     }
 
+    @VisibleForTesting
+    internal suspend fun resolveTimeoutRecoveryOutcome(
+        appContext: Context,
+        te: TimeoutCancellationException,
+        totalDurationMs: Long,
+        timeoutMs: Long,
+        allowDoTimeoutSuccessRecovery: Boolean,
+        setupStateRepair: (Context) -> Unit = { SetupStateRecoveryGuard.repairIfStuck(it) },
+        isDeviceOwnerChecker: (Context) -> Boolean = { SafeDpmGateway.isDeviceOwner(it) },
+        pendingLedgerProvider: (Context) -> FreezeRecoveryLedger? = { ProvisioningFreezeRecoveryStore.getPendingLedgerOrThrow(it) },
+        finalizeLocalActivation: (suspend (Context) -> Unit)? = null
+    ): PromotionResult = DeviceOwnerTimeoutRecovery.resolve(
+        appContext = appContext,
+        te = te,
+        totalDurationMs = totalDurationMs,
+        timeoutMs = timeoutMs,
+        allowDoTimeoutSuccessRecovery = allowDoTimeoutSuccessRecovery,
+        setupStateRepair = setupStateRepair,
+        isDeviceOwnerChecker = isDeviceOwnerChecker,
+        pendingLedgerProvider = pendingLedgerProvider,
+        finalizeLocalActivation = finalizeLocalActivation
+    )
+
     private suspend fun runLockedPromotion(
-        appContext: Context, timeoutMs: Long, checkDangerAck: Boolean,
-        operationName: String, exceptionEventName: String,
+        appContext: Context,
+        timeoutMs: Long,
+        checkDangerAck: Boolean,
+        operationName: String,
+        exceptionEventName: String,
+        applyOuterTimeout: Boolean = true,
+        allowDoTimeoutSuccessRecovery: Boolean = false,
         block: suspend (Long) -> PromotionResult
     ): PromotionResult {
         val startTime = SystemClock.elapsedRealtime()
@@ -558,15 +698,16 @@ object DeviceOwnerPromoter {
                 BlackBoxRecorder.recordPairing(appContext, "PROMOTION_BLOCKED_NO_ACK", isSuccess = false, error = err)
                 return PromotionResult.Failure(err)
             }
-            withTimeout(timeoutMs) { block(startTime) }
+            if (applyOuterTimeout) withTimeout(timeoutMs) { block(startTime) } else block(startTime)
         } catch (te: TimeoutCancellationException) {
             val totalDuration = SystemClock.elapsedRealtime() - startTime
-            val timeoutSeconds = (timeoutMs / 1000L).toInt()
-            val errorMsg = localizedString(appContext, R.string.provisioning_error_timeout_seconds, timeoutSeconds)
-                ?: "Promotion timed out after $timeoutSeconds seconds"
-            Timber.tag(TAG).e(te, "%s", errorMsg)
-            BlackBoxRecorder.recordPairing(appContext, "PROMOTION_TIMEOUT", isSuccess = false, executionTimeMs = totalDuration, error = errorMsg)
-            PromotionResult.Failure(errorMsg, te)
+            resolveTimeoutRecoveryOutcome(
+                appContext = appContext,
+                te = te,
+                totalDurationMs = totalDuration,
+                timeoutMs = timeoutMs,
+                allowDoTimeoutSuccessRecovery = allowDoTimeoutSuccessRecovery
+            )
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             Timber.tag(TAG).e(t, "Failed during $operationName")
@@ -825,53 +966,11 @@ object DeviceOwnerPromoter {
         return client.use { block(it, reconnectProvider) }
     }
 
-    private fun recordPromotionOutcome(appContext: Context, result: PromotionResult, durationMs: Long, afterCleanup: Boolean) {
-        when (result) {
-            is PromotionResult.Success -> {
-                ProvisioningAckStore.clearAck(appContext)
-                deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
-                BlackBoxRecorder.recordPairing(appContext, if (afterCleanup) "PROMOTION_SUCCESS_AFTER_USER_CLEANUP" else "PROMOTION_SUCCESS", isSuccess = true, executionTimeMs = durationMs)
-            }
-            is PromotionResult.SecondaryUsersBlocking -> BlackBoxRecorder.recordPairing(
-                appContext, "PROMOTION_PAUSED_SECONDARY_USERS", isSuccess = false, executionTimeMs = durationMs,
-                details = "count=${result.users.size}, ids=${result.users.joinToString(",") { it.userId.toString() }}"
-            )
-            is PromotionResult.OemPermissionRequired -> BlackBoxRecorder.recordPairing(
-                appContext, "PROMOTION_OEM_PERMISSION_REQUIRED", isSuccess = false, executionTimeMs = durationMs,
-                details = "oemType=${result.oemType.name}", error = result.message
-            )
-            is PromotionResult.AccountsBlocking -> BlackBoxRecorder.recordPairing(
-                appContext, "PROMOTION_PAUSED_ACCOUNTS_BLOCKING", isSuccess = false, executionTimeMs = durationMs,
-                details = "count=${result.accountTypes.size}, types=${result.accountTypes.joinToString(",")}"
-            )
-            is PromotionResult.Failure -> BlackBoxRecorder.recordPairing(
-                appContext, if (afterCleanup) "PROMOTION_FAILURE_AFTER_USER_CLEANUP" else "PROMOTION_FAILURE",
-                isSuccess = false, executionTimeMs = durationMs, error = result.message
-            )
-        }
-    }
+    private fun recordPromotionOutcome(appContext: Context, result: PromotionResult, durationMs: Long, afterCleanup: Boolean) =
+        DeviceOwnerTimeoutRecovery.recordPromotionOutcome(appContext, result, durationMs, afterCleanup)
 
-    private fun recordSilentUpgradeOutcome(appContext: Context, result: PromotionResult, durationMs: Long) {
-        when (result) {
-            is PromotionResult.Success -> {
-                deleteAdbPairingKey(appContext, forceEvenIfPendingLedger = false)
-                BlackBoxRecorder.recordPairing(
-                    appContext, "SILENT_UPGRADE_ADB_SUCCESS", isSuccess = true, executionTimeMs = durationMs
-                )
-            }
-            is PromotionResult.OemPermissionRequired -> BlackBoxRecorder.recordPairing(
-                appContext, "SILENT_UPGRADE_OEM_PERMISSION_REQUIRED", isSuccess = false, executionTimeMs = durationMs,
-                details = "oemType=${result.oemType.name}", error = result.message
-            )
-            is PromotionResult.Failure -> BlackBoxRecorder.recordPairing(
-                appContext, "SILENT_UPGRADE_ADB_FAILURE", isSuccess = false, executionTimeMs = durationMs, error = result.message
-            )
-            is PromotionResult.SecondaryUsersBlocking,
-            is PromotionResult.AccountsBlocking -> BlackBoxRecorder.recordPairing(
-                appContext, "SILENT_UPGRADE_UNEXPECTED_RESULT", isSuccess = false, executionTimeMs = durationMs
-            )
-        }
-    }
+    private fun recordSilentUpgradeOutcome(appContext: Context, result: PromotionResult, durationMs: Long) =
+        DeviceOwnerTimeoutRecovery.recordSilentUpgradeOutcome(appContext, result, durationMs)
 
     suspend fun executeZeroAccountPromotion(
         context: Context,

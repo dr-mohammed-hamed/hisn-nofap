@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.data.repository
 import android.content.Context
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.cloud.CloudSyncManager
+import com.drmohammed.antiporn.cloud.auth.FirebaseAuthCoordinator
 import com.drmohammed.antiporn.cloud.fcm.AntiPornFirebaseMessagingService
 import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
@@ -41,7 +42,11 @@ internal class PolicyCloudSyncBridge(
     private val isCloudSyncEnabledProvider: () -> Boolean = { CloudSyncManager.isCloudSyncEnabled(appContext) },
     private val policyStateLock: Any = Any()
 ) {
+    private val listenerLock = Any()
+    @Volatile
     private var firestoreListener: ListenerRegistration? = null
+    @Volatile
+    private var pendingAuthSyncJob: kotlinx.coroutines.Job? = null
     private val firestoreSyncMutex = Mutex()
     private val snapshotProcessingMutex = Mutex()
     private val listenerGeneration = AtomicLong(0L)
@@ -73,40 +78,46 @@ internal class PolicyCloudSyncBridge(
             val auth = FirebaseAuth.getInstance()
             val user = auth.currentUser
             if (user == null) {
-                auth.signInAnonymously()
-                    .addOnSuccessListener { result ->
-                        if (!isCloudSyncEnabledProvider()) {
-                            Timber.tag(TAG).i("Cloud sync disabled before anonymous auth completed; skipping listener attachment")
-                            return@addOnSuccessListener
+                synchronized(listenerLock) {
+                    pendingAuthSyncJob?.cancel()
+                    val authGen = listenerGeneration.get()
+                    pendingAuthSyncJob = repositoryScope.launch {
+                        val uid = try {
+                            FirebaseAuthCoordinator.ensureSignedInUid(auth)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).w("Failed anonymous auth for policy sync, falling back to persistent device UID: ${e.message}")
+                            null
                         }
-                        result.user?.uid?.let { uid ->
-                            AccountabilityRepository.getInstance(appContext).persistUid(uid)
+                        if (!isCloudSyncEnabledProvider() || authGen != listenerGeneration.get()) {
+                            Timber.tag(TAG).i("Cloud sync disabled or listener generation changed before anonymous auth completed; skipping listener attachment")
+                            return@launch
+                        }
+                        val repo = AccountabilityRepository.getInstance(appContext)
+                        if (!uid.isNullOrBlank()) {
+                            repo.persistUid(uid)
                             AntiPornFirebaseMessagingService.syncPersistedToken(appContext, uid)
                             attachPolicyListener(uid)
                             ApprovalRepository.getInstance(appContext).startApprovalsSync(uid)
-                            repositoryScope.launch {
-                                val repo = AccountabilityRepository.getInstance(appContext)
-                                val partnerRes = repo.syncPartnersFromCloud()
-                                if (partnerRes.isFailure) {
-                                    repo.checkAndSelfHealSupervisionStatus()
-                                }
+                            val partnerRes = repo.syncPartnersFromCloud()
+                            if (partnerRes.isFailure) {
+                                repo.checkAndSelfHealSupervisionStatus()
                             }
+                        } else {
+                            Timber.tag(TAG).w("Anonymous auth returned null UID for policy sync, falling back to persistent device UID")
+                            val fallbackUid = repo.getCachedUid()
+                            attachPolicyListener(fallbackUid)
+                            ApprovalRepository.getInstance(appContext).startApprovalsSync(fallbackUid)
+                            repo.checkAndSelfHealSupervisionStatus()
                         }
                     }
-                    .addOnFailureListener { e ->
-                        if (!isCloudSyncEnabledProvider()) {
-                            Timber.tag(TAG).i("Cloud sync disabled before anonymous auth fallback; skipping listener attachment")
-                            return@addOnFailureListener
-                        }
-                        Timber.tag(TAG).w("Failed anonymous auth for policy sync, falling back to persistent device UID: ${e.message}")
-                        val fallbackUid = AccountabilityRepository.getInstance(appContext).getCachedUid()
-                        attachPolicyListener(fallbackUid)
-                        ApprovalRepository.getInstance(appContext).startApprovalsSync(fallbackUid)
-                        repositoryScope.launch {
-                            AccountabilityRepository.getInstance(appContext).checkAndSelfHealSupervisionStatus()
-                        }
-                    }
+                }
             } else {
+                synchronized(listenerLock) {
+                    pendingAuthSyncJob?.cancel()
+                    pendingAuthSyncJob = null
+                }
                 AccountabilityRepository.getInstance(appContext).persistUid(user.uid)
                 AntiPornFirebaseMessagingService.syncPersistedToken(appContext, user.uid)
                 attachPolicyListener(user.uid)
@@ -126,9 +137,13 @@ internal class PolicyCloudSyncBridge(
 
     fun stopFirestoreSync() {
         try {
-            listenerGeneration.incrementAndGet()
-            firestoreListener?.remove()
-            firestoreListener = null
+            synchronized(listenerLock) {
+                pendingAuthSyncJob?.cancel()
+                pendingAuthSyncJob = null
+                listenerGeneration.incrementAndGet()
+                firestoreListener?.remove()
+                firestoreListener = null
+            }
             lastUnchangedLoggedSignature = null
             lastSyncedCloudVersion = 0L
             lastSyncedPolicyUid = null
@@ -143,12 +158,16 @@ internal class PolicyCloudSyncBridge(
     }
 
     private fun attachPolicyListener(uid: String) {
-        if (!isCloudSyncEnabledProvider()) {
-            Timber.tag(TAG).i("Cloud sync is disabled; aborting attachPolicyListener")
-            return
+        val gen = synchronized(listenerLock) {
+            if (!isCloudSyncEnabledProvider()) {
+                Timber.tag(TAG).i("Cloud sync is disabled; aborting attachPolicyListener")
+                return
+            }
+            val nextGen = listenerGeneration.incrementAndGet()
+            firestoreListener?.remove()
+            firestoreListener = null
+            nextGen
         }
-        val gen = listenerGeneration.incrementAndGet()
-        firestoreListener?.remove()
         repositoryScope.launch {
             try {
                 AccountabilityRepository.getInstance(appContext).updateHeartbeat()
@@ -161,7 +180,7 @@ internal class PolicyCloudSyncBridge(
             val firestore = FirebaseFirestore.getInstance()
             val maskedUid = AiTelemetryReporter.maskIdentifier(uid)
             Timber.tag(TAG).i("[SelfControlDiag] attachPolicyListener: Attaching Firestore listener to /policies/$maskedUid")
-            firestoreListener = firestore.collection("policies").document(uid)
+            val registration = firestore.collection("policies").document(uid)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
                         Timber.tag(TAG).e("[SelfControlDiag] Firestore Snapshot ERROR on /policies/$maskedUid: ${error.message} (code=${error.code})")
@@ -174,6 +193,13 @@ internal class PolicyCloudSyncBridge(
                         }
                     }
                 }
+            synchronized(listenerLock) {
+                if (gen != listenerGeneration.get() || !isCloudSyncEnabledProvider()) {
+                    registration.remove()
+                    return
+                }
+                firestoreListener = registration
+            }
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Error attaching Firestore policy listener")
         }

@@ -33,6 +33,7 @@ object CloudSyncManager {
     const val KEY_CLOUD_MIGRATION_CHECKED = "cloud_migration_checked"
     const val KEY_PAIRING_SESSION_CODE = "pairing_session_code"
     const val KEY_PAIRING_SESSION_EXPIRES_AT = "pairing_session_expires_at"
+    const val KEY_PAIRING_SESSION_OWNER_UID = "pairing_session_owner_uid"
     private const val KEY_PENDING_CLOUD_TEARDOWN_ACK_UID = "pending_cloud_teardown_ack_uid"
     private const val KEY_PENDING_CLOUD_TEARDOWN_ACK_TS = "pending_cloud_teardown_ack_ts"
 
@@ -46,7 +47,8 @@ object CloudSyncManager {
 
     data class PairingSession(
         val code: String,
-        val expiresAt: Long
+        val expiresAt: Long,
+        val ownerUid: String? = null
     )
 
     @Volatile
@@ -278,22 +280,71 @@ object CloudSyncManager {
         }
     }
 
+    private val pairingSessionLock = Any()
+
     /**
      * Starts an active 15-minute temporary pairing session.
      * Persists session expiry and code, enables cloud sync and triggers Firestore sync.
      */
-    fun startTemporaryPairingSession(context: Context, code: String, expiresAt: Long) {
-        currentPairingSession = PairingSession(code, expiresAt)
-        try {
-            getPrefs(context)?.edit()
-                ?.putString(KEY_PAIRING_SESSION_CODE, code)
-                ?.putLong(KEY_PAIRING_SESSION_EXPIRES_AT, expiresAt)
-                ?.apply()
-        } catch (_: Throwable) {
-            // SharedPreferences fallback
+    fun startTemporaryPairingSession(
+        context: Context,
+        code: String,
+        expiresAt: Long,
+        ownerUid: String? = null
+    ) {
+        val normalizedOwnerUid = ownerUid?.takeIf { it.isNotBlank() }
+        synchronized(pairingSessionLock) {
+            currentPairingSession = PairingSession(code, expiresAt, normalizedOwnerUid)
+            try {
+                val editor = getPrefs(context)?.edit()
+                    ?.putString(KEY_PAIRING_SESSION_CODE, code)
+                    ?.putLong(KEY_PAIRING_SESSION_EXPIRES_AT, expiresAt)
+                if (normalizedOwnerUid != null) {
+                    editor?.putString(KEY_PAIRING_SESSION_OWNER_UID, normalizedOwnerUid)
+                } else {
+                    editor?.remove(KEY_PAIRING_SESSION_OWNER_UID)
+                }
+                editor?.commit()
+            } catch (e: Throwable) {
+                safeLog(Log.WARN, "Failed persisting temporary pairing session: ${e.message}")
+            }
         }
         setCloudSyncEnabled(context, true)
-        safeLog(Log.INFO, "Temporary pairing session started for code $code (expiresAt=$expiresAt)")
+        val maskedCode = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(code)
+        safeLog(Log.INFO, "Temporary pairing session started for code $maskedCode (expiresAt=$expiresAt)")
+    }
+
+    /**
+     * Synchronously clears the active pairing session if it matches [code] and does not belong to [newOwnerUid].
+     * Does not trigger cloud-sync auto-rollback so UID transitions can immediately refresh the session.
+     */
+    fun clearStalePairingSessionIfMismatched(
+        context: Context,
+        code: String,
+        newOwnerUid: String
+    ): Boolean = synchronized(pairingSessionLock) {
+        val prefs = getPrefs(context)
+        val memSession = currentPairingSession
+        val prefsCode = prefs?.getString(KEY_PAIRING_SESSION_CODE, null)
+        val prefsOwner = prefs?.getString(KEY_PAIRING_SESSION_OWNER_UID, null)?.takeIf { it.isNotBlank() }
+
+        val shouldClearMem = memSession != null && memSession.code == code && memSession.ownerUid != newOwnerUid
+        val shouldClearPrefs = prefsCode == code && prefsOwner != newOwnerUid
+        if (shouldClearMem) {
+            currentPairingSession = null
+        }
+        if (shouldClearPrefs) {
+            try {
+                prefs.edit()
+                    .remove(KEY_PAIRING_SESSION_CODE)
+                    .remove(KEY_PAIRING_SESSION_EXPIRES_AT)
+                    .remove(KEY_PAIRING_SESSION_OWNER_UID)
+                    .commit()
+            } catch (e: Throwable) {
+                safeLog(Log.WARN, "Failed clearing stale pairing session prefs: ${e.message}")
+            }
+        }
+        shouldClearMem || shouldClearPrefs
     }
 
     /**
@@ -301,17 +352,21 @@ object CloudSyncManager {
      * Uses TrustedTimeProvider to prevent device clock tampering.
      */
     fun getActivePairingSession(context: Context? = null): PairingSession? {
-        var session = currentPairingSession
-        if (session == null && context != null) {
-            val prefs = getPrefs(context)
-            val savedCode = prefs?.getString(KEY_PAIRING_SESSION_CODE, null)
-            val savedExpiresAt = prefs?.getLong(KEY_PAIRING_SESSION_EXPIRES_AT, 0L) ?: 0L
-            if (!savedCode.isNullOrBlank() && savedExpiresAt > 0L) {
-                session = PairingSession(savedCode, savedExpiresAt)
-                currentPairingSession = session
+        val current = synchronized(pairingSessionLock) {
+            var session = currentPairingSession
+            if (session == null && context != null) {
+                val prefs = getPrefs(context)
+                val savedCode = prefs?.getString(KEY_PAIRING_SESSION_CODE, null)
+                val savedExpiresAt = prefs?.getLong(KEY_PAIRING_SESSION_EXPIRES_AT, 0L) ?: 0L
+                val savedOwnerUid = prefs?.getString(KEY_PAIRING_SESSION_OWNER_UID, null)?.takeIf { it.isNotBlank() }
+                if (!savedCode.isNullOrBlank() && savedExpiresAt > 0L) {
+                    session = PairingSession(savedCode, savedExpiresAt, savedOwnerUid)
+                    currentPairingSession = session
+                }
             }
-        }
-        val current = session ?: return null
+            session
+        } ?: return null
+
         val now = if (context != null) {
             try {
                 com.drmohammed.antiporn.core.time.TrustedTimeProvider.currentTimeMillis(context)
@@ -325,14 +380,27 @@ object CloudSyncManager {
         return if (now <= current.expiresAt) {
             current
         } else {
-            currentPairingSession = null
-            if (context != null) {
-                try {
-                    getPrefs(context)?.edit()
-                        ?.remove(KEY_PAIRING_SESSION_CODE)
-                        ?.remove(KEY_PAIRING_SESSION_EXPIRES_AT)
-                        ?.apply()
-                } catch (_: Throwable) {}
+            val expiredCleared = synchronized(pairingSessionLock) {
+                if (currentPairingSession?.code == current.code && currentPairingSession?.expiresAt == current.expiresAt) {
+                    currentPairingSession = null
+                    if (context != null) {
+                        try {
+                            val prefs = getPrefs(context)
+                            if (prefs?.getString(KEY_PAIRING_SESSION_CODE, null) == current.code) {
+                                prefs.edit()
+                                    .remove(KEY_PAIRING_SESSION_CODE)
+                                    .remove(KEY_PAIRING_SESSION_EXPIRES_AT)
+                                    .remove(KEY_PAIRING_SESSION_OWNER_UID)
+                                    .commit()
+                            }
+                        } catch (_: Throwable) {}
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+            if (expiredCleared && context != null) {
                 checkAndAutoRollbackIfUnsupervised(context)
             }
             null
@@ -342,31 +410,60 @@ object CloudSyncManager {
     /**
      * Cancels the temporary pairing session and rolls back to offline mode if unsupervised.
      */
-    suspend fun cancelTemporaryPairingSession(context: Context, code: String) = withContext(Dispatchers.IO) {
-        val session = currentPairingSession
-        if (session != null && session.code == code) {
-            currentPairingSession = null
+    suspend fun cancelTemporaryPairingSession(
+        context: Context,
+        code: String,
+        expectedOwnerUid: String? = null,
+        evaluateAutoRollback: Boolean = true
+    ) = withContext(Dispatchers.IO) {
+        val removed = synchronized(pairingSessionLock) {
+            val prefs = getPrefs(context)
+            val memSession = currentPairingSession
+            val prefsCode = prefs?.getString(KEY_PAIRING_SESSION_CODE, null)
+            val prefsOwner = prefs?.getString(KEY_PAIRING_SESSION_OWNER_UID, null)?.takeIf { it.isNotBlank() }
+
+            val shouldClearMem = (code.isBlank() && expectedOwnerUid == null) ||
+                (memSession != null && memSession.code == code && (expectedOwnerUid == null || memSession.ownerUid == expectedOwnerUid))
+            val shouldClearPrefs = (code.isBlank() && expectedOwnerUid == null) ||
+                (prefsCode == code && (expectedOwnerUid == null || prefsOwner == expectedOwnerUid))
+
+            if (shouldClearMem) {
+                currentPairingSession = null
+            }
+            if (shouldClearPrefs) {
+                try {
+                    prefs?.edit()
+                        ?.remove(KEY_PAIRING_SESSION_CODE)
+                        ?.remove(KEY_PAIRING_SESSION_EXPIRES_AT)
+                        ?.remove(KEY_PAIRING_SESSION_OWNER_UID)
+                        ?.commit()
+                } catch (e: Throwable) {
+                    safeLog(Log.WARN, "Failed removing cancelled pairing session prefs: ${e.message}")
+                }
+            }
+            shouldClearMem || shouldClearPrefs
         }
-        try {
-            getPrefs(context)?.edit()
-                ?.remove(KEY_PAIRING_SESSION_CODE)
-                ?.remove(KEY_PAIRING_SESSION_EXPIRES_AT)
-                ?.apply()
-        } catch (_: Throwable) {}
-        checkAndAutoRollbackIfUnsupervisedSuspend(context)
+        if (removed && evaluateAutoRollback) {
+            checkAndAutoRollbackIfUnsupervisedSuspend(context)
+        }
     }
 
     /**
      * Confirms that pairing succeeded; locks cloud sync permanently as enabled.
      */
     fun confirmPairingSuccess(context: Context) {
-        currentPairingSession = null
-        try {
-            getPrefs(context)?.edit()
-                ?.remove(KEY_PAIRING_SESSION_CODE)
-                ?.remove(KEY_PAIRING_SESSION_EXPIRES_AT)
-                ?.apply()
-        } catch (_: Throwable) {}
+        synchronized(pairingSessionLock) {
+            currentPairingSession = null
+            try {
+                getPrefs(context)?.edit()
+                    ?.remove(KEY_PAIRING_SESSION_CODE)
+                    ?.remove(KEY_PAIRING_SESSION_EXPIRES_AT)
+                    ?.remove(KEY_PAIRING_SESSION_OWNER_UID)
+                    ?.commit()
+            } catch (e: Throwable) {
+                safeLog(Log.WARN, "Failed clearing pairing session on confirm: ${e.message}")
+            }
+        }
         setCloudSyncEnabled(context, true)
         setMigrationChecked(context, true)
         safeLog(Log.INFO, "Pairing successfully confirmed; cloud sync locked as enabled.")

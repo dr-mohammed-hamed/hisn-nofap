@@ -94,25 +94,34 @@ object ProvisioningFreezeRecoveryStore {
     }
 
     /**
+     * Reads and parses the current freeze recovery ledger, throwing on storage or JSON corruption.
+     */
+    @Synchronized
+    fun getPendingLedgerOrThrow(context: Context): FreezeRecoveryLedger? {
+        val raw = getPrefs(context).getString(KEY_LEDGER_JSON, null)
+        if (raw.isNullOrBlank()) return null
+        val obj = JSONObject(raw)
+        val userId = obj.optInt("userId", -1)
+        val recordedAtMs = obj.optLong("recordedAtMs", 0L)
+        val arr = obj.optJSONArray("packages")
+            ?: throw IllegalStateException("Freeze recovery ledger JSON missing 'packages' array")
+        val packages = buildList {
+            for (i in 0 until arr.length()) {
+                if (arr.isNull(i)) continue
+                val pkg = arr.optString(i, "").trim()
+                if (PACKAGE_NAME_REGEX.matches(pkg)) add(pkg)
+            }
+        }.distinct()
+        return if (userId < 0 || packages.isEmpty()) null else FreezeRecoveryLedger(userId, packages, recordedAtMs)
+    }
+
+    /**
      * Reads and parses the current freeze recovery ledger, or null if none is stored or valid.
      */
     @Synchronized
     fun getPendingLedger(context: Context): FreezeRecoveryLedger? {
         return try {
-            val raw = getPrefs(context).getString(KEY_LEDGER_JSON, null)
-            if (raw.isNullOrBlank()) return null
-            val obj = JSONObject(raw)
-            val userId = obj.optInt("userId", -1)
-            val recordedAtMs = obj.optLong("recordedAtMs", 0L)
-            val arr = obj.optJSONArray("packages") ?: return null
-            val packages = buildList {
-                for (i in 0 until arr.length()) {
-                    if (arr.isNull(i)) continue
-                    val pkg = arr.optString(i, "").trim()
-                    if (PACKAGE_NAME_REGEX.matches(pkg)) add(pkg)
-                }
-            }.distinct()
-            if (userId < 0 || packages.isEmpty()) null else FreezeRecoveryLedger(userId, packages, recordedAtMs)
+            getPendingLedgerOrThrow(context)
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Failed reading freeze recovery ledger")
             null

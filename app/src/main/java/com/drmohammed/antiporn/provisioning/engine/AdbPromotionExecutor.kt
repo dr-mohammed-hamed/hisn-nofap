@@ -43,6 +43,10 @@ internal sealed class SetupBypassOutcome {
 internal object AdbPromotionExecutor {
 
     private const val TAG = "AntiPorn_PromoterExec"
+    internal const val DPM_CACHE_POISON_MARKER =
+        "Non test-only owner can't be installed with existing accounts"
+    private const val DEFAULT_CACHE_POISON_REBOOT_MESSAGE =
+        "Android cached an inconsistent account state from a previous attempt. Please restart your phone and retry activation directly inside Hisn without removing any accounts."
 
     @VisibleForTesting
     internal fun filterSafePackagesForFreeze(packages: Collection<String>): List<String> =
@@ -55,6 +59,98 @@ internal object AdbPromotionExecutor {
     internal fun isPermissionDenialOutput(lower: String): Boolean =
         lower.contains("securityexception") || lower.contains("permission denial") ||
             lower.contains("usb debugging (security settings)") || lower.contains("permission monitoring")
+
+    internal fun isGenericCantSetDeviceOwnerError(output: String): Boolean {
+        val lower = output.lowercase(Locale.ROOT).replace('\u2019', '\'')
+        return (lower.contains("can't set package") || lower.contains("cannot set package")) &&
+            lower.contains("as device owner")
+    }
+
+    internal suspend fun captureDeviceEpochSec(shellExecutor: suspend (String) -> ShellResult): Long? = try {
+        val res = shellExecutor("date +%s")
+        if (!res.isSuccess) null else res.stdoutText.trim().toLongOrNull()
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Timber.tag(TAG).d(e, "Could not capture device epoch timestamp for logcat probe")
+        null
+    }
+
+    private val LOGCAT_EPOCH_PREFIX_REGEX = Regex("""^\s*(\d+)(?:\.\d+)?\b""")
+
+    @VisibleForTesting
+    internal fun logcatOutputMatchesMarkerSince(
+        logOutput: String,
+        marker: String,
+        sinceEpochSec: Long?
+    ): Boolean {
+        if (sinceEpochSec == null) {
+            return logOutput.contains(marker, ignoreCase = true)
+        }
+        return logOutput.lineSequence().any { line ->
+            if (!line.contains(marker, ignoreCase = true)) return@any false
+            val lineEpoch = LOGCAT_EPOCH_PREFIX_REGEX.find(line)?.groupValues?.get(1)?.toLongOrNull()
+            lineEpoch != null && lineEpoch >= sinceEpochSec
+        }
+    }
+
+    internal suspend fun probeDpmAccountCachePoisoned(
+        appContext: Context,
+        shellExecutor: suspend (String) -> ShellResult,
+        sinceEpochSec: Long? = null
+    ): SetupBypassOutcome.HardStopFailure? {
+        val command = if (sinceEpochSec != null) {
+            "logcat -d -t 50 -v epoch -s DevicePolicyManager:*"
+        } else {
+            "logcat -d -t 50 -s DevicePolicyManager:*"
+        }
+        val logOutput = try {
+            val res = shellExecutor(command)
+            if (!res.isSuccess) return null
+            res.combinedOutput()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Timber.tag(TAG).w(e, "Failed probing DevicePolicyManager logcat for cache poisoning")
+            return null
+        }
+        if (!logcatOutputMatchesMarkerSince(logOutput, DPM_CACHE_POISON_MARKER, sinceEpochSec)) return null
+        BlackBoxRecorder.recordPairing(
+            appContext,
+            "DPM_ACCOUNT_CACHE_POISONED",
+            isSuccess = false,
+            error = DPM_CACHE_POISON_MARKER
+        )
+        val msg = appContext.safeGetString(R.string.provisioning_error_dpm_cache_poisoned_reboot)
+            ?: DEFAULT_CACHE_POISON_REBOOT_MESSAGE
+        return SetupBypassOutcome.HardStopFailure(msg)
+    }
+
+    private suspend fun appendRemovingUserHintIfDetected(
+        appContext: Context,
+        baseMessage: String,
+        shellExecutor: suspend (String) -> ShellResult
+    ): String {
+        val removingIds = AdbSecondaryUserInspector.detectRemovingOrPartialUserIds(shellExecutor)
+        return formatRemovingUserHint(appContext, baseMessage, removingIds)
+    }
+
+    private fun formatRemovingUserHint(
+        appContext: Context,
+        baseMessage: String,
+        removingIds: List<Int>
+    ): String {
+        if (removingIds.isEmpty()) return baseMessage
+        val idsText = removingIds.joinToString(", ")
+        Timber.tag(TAG).w("Detected hidden <removing>/<partial> secondary user ID(s) in dumpsys user: %s", idsText)
+        BlackBoxRecorder.recordPairing(
+            appContext,
+            "ADB_REMOVING_USER_DETECTED",
+            isSuccess = false,
+            details = "userIds=$idsText"
+        )
+        val hint = appContext.safeGetString(R.string.provisioning_error_removing_user_reboot_hint, idsText)
+            ?: "A removed secondary user ($idsText) is still cleaning up. Please restart your phone and try again."
+        return if (baseMessage.contains(hint)) baseMessage else "$baseMessage\n$hint"
+    }
 
     private fun isAccountsBlockedOutput(lower: String): Boolean =
         lower.contains("already some accounts") || lower.contains("accounts on the device") ||
@@ -206,8 +302,27 @@ internal object AdbPromotionExecutor {
             ) {
                 is SetupBypassOutcome.Success -> finalizeIfSuccess(postPromotionVerifier(appContext, userId, true))
                 is SetupBypassOutcome.OemPermissionRequired -> PromotionResult.OemPermissionRequired(outcome.oemType, outcome.message)
-                is SetupBypassOutcome.SecondaryUsersError -> recheckSecondaryUsersOrFail(appContext, blockingUsersInspector, outcome.rawOutput)
-                is SetupBypassOutcome.HardStopFailure -> PromotionResult.Failure(outcome.message)
+                is SetupBypassOutcome.SecondaryUsersError -> {
+                    val result = recheckSecondaryUsersOrFail(appContext, blockingUsersInspector, outcome.rawOutput)
+                    if (result is PromotionResult.Failure) {
+                        PromotionResult.Failure(appendRemovingUserHintIfDetected(appContext, result.message, shellExecutor), result.cause, result.reason)
+                    } else {
+                        val removingIds = AdbSecondaryUserInspector.detectRemovingOrPartialUserIds(shellExecutor)
+                        if (removingIds.isNotEmpty()) {
+                            BlackBoxRecorder.recordPairing(
+                                appContext,
+                                "ADB_REMOVING_USER_DETECTED",
+                                isSuccess = false,
+                                details = "userIds=${removingIds.joinToString(",")}"
+                            )
+                        }
+                        result
+                    }
+                }
+                is SetupBypassOutcome.HardStopFailure -> {
+                    val finalMessage = appendRemovingUserHintIfDetected(appContext, outcome.message, shellExecutor)
+                    PromotionResult.Failure(finalMessage)
+                }
                 is SetupBypassOutcome.AccountsBlockedFailure -> {
                     Timber.tag(TAG).w("Setup bypass blocked by accounts; invoking triple-failsafe package freeze")
                     delay(1500L)
@@ -289,10 +404,7 @@ internal object AdbPromotionExecutor {
             val permDenied = SocketBlockClassifier.isPermissionDenied(t)
             Timber.tag(TAG).w(
                 t,
-                "Post-provision live connectivity check failed (elapsedMs=%d, errno=%s, dataSaverBlocked=%s)",
-                elapsedMs,
-                errno ?: "NONE",
-                dataSaverBlocked
+                "Post-provision live connectivity check failed (elapsedMs=$elapsedMs, errno=${errno ?: "NONE"}, dataSaverBlocked=$dataSaverBlocked)"
             )
             BlackBoxRecorder.recordPairing(
                 appContext,
@@ -374,6 +486,7 @@ internal object AdbPromotionExecutor {
             xmlAuthCount = localDiscovery.xmlAuthCount
         )
         if (audit.status != AccountAuditStatus.VERIFIED_ZERO) return FastPathResult(null, audit)
+        val beforeDpmEpochSec = captureDeviceEpochSec(shellExecutor)
         val output = runDpmSetDeviceOwnerWithUserFallback(userId, adminComponent, shellExecutor)
         BlackBoxRecorder.recordPairing(appContext, "FAST_PATH_ZERO_ACCOUNT_DPM", isSuccess = isDpmOwnerSetSuccess(output), details = sanitizeUserFacingError(output))
         val outcomeResult = when (val outcome = classifySetupBypassOutput(appContext, output, isXiaomi, isRealmeOrOppo)) {
@@ -384,7 +497,12 @@ internal object AdbPromotionExecutor {
                     Timber.tag(TAG).i("Fast-path reported secondary users on non-Samsung API %d; deferring to atomic setup bypass", sdkVersion)
                     null
                 } else {
-                    recheckSecondaryUsersOrFail(appContext, blockingUsersInspector, outcome.rawOutput)
+                    val rechecked = recheckSecondaryUsersOrFail(appContext, blockingUsersInspector, outcome.rawOutput)
+                    if (rechecked is PromotionResult.Failure) {
+                        PromotionResult.Failure(appendRemovingUserHintIfDetected(appContext, rechecked.message, shellExecutor), rechecked.cause, rechecked.reason)
+                    } else {
+                        rechecked
+                    }
                 }
             }
             is SetupBypassOutcome.AccountsBlockedFailure -> null
@@ -393,8 +511,12 @@ internal object AdbPromotionExecutor {
                 if (sdkVersion >= 30 && isSetupStateRejectionOutput(output)) {
                     Timber.tag(TAG).i("Fast-path hit setup-state rejection on API %d; deferring to atomic setup bypass", sdkVersion)
                     null
+                } else if (beforeDpmEpochSec != null && isGenericCantSetDeviceOwnerError(output)) {
+                    val poisoned = probeDpmAccountCachePoisoned(appContext, shellExecutor, sinceEpochSec = beforeDpmEpochSec)
+                    val baseMsg = poisoned?.message ?: outcome.message
+                    PromotionResult.Failure(appendRemovingUserHintIfDetected(appContext, baseMsg, shellExecutor))
                 } else {
-                    PromotionResult.Failure(outcome.message)
+                    PromotionResult.Failure(appendRemovingUserHintIfDetected(appContext, outcome.message, shellExecutor))
                 }
             }
         }

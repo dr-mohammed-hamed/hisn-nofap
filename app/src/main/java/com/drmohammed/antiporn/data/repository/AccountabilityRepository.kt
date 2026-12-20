@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.util.Log
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.cloud.auth.FirebaseAuthCoordinator
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.local.db.HisnRoomDatabase
@@ -25,6 +26,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -59,6 +63,9 @@ open class AccountabilityRepository(
     internal val syncPartnersMutex = Mutex()
     internal val capabilitiesSyncMutex = Mutex()
     internal val revocationMutex = Mutex()
+    private val uidPersistLock = Any()
+    private val _uidChangedFlow = MutableSharedFlow<Pair<String, String>>(extraBufferCapacity = 4)
+    open val uidChangedFlow: SharedFlow<Pair<String, String>> = _uidChangedFlow.asSharedFlow()
     private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val identityMigrator by lazy {
         AccountabilityIdentityMigrator(
@@ -104,8 +111,7 @@ open class AccountabilityRepository(
             return@withContext user.uid
         }
         try {
-            val result = auth.signInAnonymously().await()
-            val uid = result.user?.uid
+            val uid = FirebaseAuthCoordinator.ensureSignedInUid(auth)
             if (!uid.isNullOrBlank()) {
                 persistUid(uid)
                 com.drmohammed.antiporn.cloud.fcm.AntiPornFirebaseMessagingService.syncPersistedToken(appContext, uid)
@@ -133,19 +139,88 @@ open class AccountabilityRepository(
     }
 
     fun persistUid(uid: String) {
-        val oldUid = prefs.getString(KEY_PERSISTED_UID, null)
-        if (uid.isNotBlank() && oldUid != uid) {
-            prefs.edit().putString(KEY_PERSISTED_UID, uid).apply()
-            val maskedUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(uid)
-            safeLog(Log.INFO, "Persisted synchronized UID: $maskedUid")
-            if (!oldUid.isNullOrBlank()) {
-                val maskedOldUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(oldUid)
-                safeLog(Log.INFO, "UID transitioned from $maskedOldUid to $maskedUid. Invalidating old cached pairing code.")
-                prefs.edit().remove(KEY_MY_PAIRING_CODE).apply()
-                val migrationSecret = consumePendingMigrationSecret(oldUid)
-                repositoryScope.launch(Dispatchers.IO) {
-                    migrateUserIdentity(oldUid, uid, migrationSecret)
+        var persistedNewUid = false
+        var transitionedFrom: String? = null
+        var stalePairingCode: String? = null
+        var migrationSecret: String? = null
+
+        synchronized(uidPersistLock) {
+            val oldUid = prefs.getString(KEY_PERSISTED_UID, null)
+            if (uid.isNotBlank() && oldUid != uid) {
+                val editor = prefs.edit().putString(KEY_PERSISTED_UID, uid)
+                if (!oldUid.isNullOrBlank()) {
+                    stalePairingCode = prefs.getString(KEY_MY_PAIRING_CODE, null)
+                    editor.remove(KEY_MY_PAIRING_CODE)
+                    migrationSecret = consumePendingMigrationSecret(oldUid)
+                    transitionedFrom = oldUid
                 }
+                editor.apply()
+                persistedNewUid = true
+            }
+        }
+
+        if (!persistedNewUid) return
+
+        val maskedUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(uid)
+        safeLog(Log.INFO, "Persisted synchronized UID: $maskedUid")
+
+        val oldUid = transitionedFrom ?: return
+        val maskedOldUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(oldUid)
+        safeLog(Log.INFO, "UID transitioned from $maskedOldUid to $maskedUid. Invalidating old cached pairing code.")
+
+        val capturedStaleCode = stalePairingCode
+        val capturedMigrationSecret = migrationSecret
+        if (!capturedStaleCode.isNullOrBlank() && capturedStaleCode != CODE_LOCKED) {
+            com.drmohammed.antiporn.cloud.CloudSyncManager.clearStalePairingSessionIfMismatched(
+                appContext,
+                capturedStaleCode,
+                uid
+            )
+        }
+        _uidChangedFlow.tryEmit(oldUid to uid)
+
+        repositoryScope.launch(Dispatchers.IO) {
+            try {
+                migrateUserIdentity(oldUid, uid, capturedMigrationSecret)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                safeLog(Log.WARN, "Identity migration after UID transition failed: ${e.message}")
+            }
+
+            if (!capturedStaleCode.isNullOrBlank() && capturedStaleCode != CODE_LOCKED) {
+                try {
+                    val activeSession = com.drmohammed.antiporn.cloud.CloudSyncManager.getActivePairingSession(appContext)
+                    if (activeSession != null && activeSession.code == capturedStaleCode && activeSession.ownerUid != uid) {
+                        com.drmohammed.antiporn.cloud.CloudSyncManager.cancelTemporaryPairingSession(
+                            context = appContext,
+                            code = capturedStaleCode,
+                            expectedOwnerUid = activeSession.ownerUid,
+                            evaluateAutoRollback = false
+                        )
+                    }
+                    val deleted = withTimeoutOrNull(5_000L) {
+                        firestore.collection("pairings").document(capturedStaleCode).delete().await()
+                        true
+                    }
+                    if (deleted != true) {
+                        safeLog(Log.WARN, "Timed out deleting stale pairing code after UID transition")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    safeLog(Log.WARN, "Best-effort cleanup of stale pairing code failed: ${e.message}")
+                }
+            }
+
+            try {
+                if (com.drmohammed.antiporn.cloud.CloudSyncManager.isCloudSyncEnabled(appContext)) {
+                    PolicyRepository.getInstance(appContext).startFirestoreSync()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                safeLog(Log.WARN, "Could not re-attach policy Firestore listener after UID transition: ${e.message}")
             }
         }
     }
@@ -309,7 +384,12 @@ open class AccountabilityRepository(
                 }
 
                 prefs.edit().putString(KEY_MY_PAIRING_CODE, currentCode).apply()
-                com.drmohammed.antiporn.cloud.CloudSyncManager.startTemporaryPairingSession(appContext, currentCode, publishedExpiresAt)
+                com.drmohammed.antiporn.cloud.CloudSyncManager.startTemporaryPairingSession(
+                    context = appContext,
+                    code = currentCode,
+                    expiresAt = publishedExpiresAt,
+                    ownerUid = uid
+                )
                 registered = true
                 val maskedCode = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(currentCode)
                 val maskedUid = com.drmohammed.antiporn.telemetry.AiTelemetryReporter.maskIdentifier(uid)

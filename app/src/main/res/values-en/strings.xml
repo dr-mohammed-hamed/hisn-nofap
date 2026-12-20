@@ -377,6 +377,7 @@
     <string name="btn_generate_pairing_code_for_me">Generate Pairing Code for My Device</string>
     <string name="btn_generating_pairing_code">Generating pairing code…</string>
     <string name="error_pairing_code_publish_failed">Unable to connect to the cloud to generate a pairing code. Check your internet connection and try again.</string>
+    <string name="pairing_code_auto_refreshed">Your pairing code was refreshed automatically to match this device\'s current identity. Please use the new code shown.</string>
     <string name="toast_partner_delete_failed">Failed to delete partner: %1$s</string>
     <string name="dialog_revoke_ward_title">Revoke Supervision &amp; Release Protection</string>
     <string name="error_ward_already_has_guardian">This device is already linked to another supervisor and cannot be paired!</string>
@@ -1821,6 +1822,8 @@
     <string name="provisioning_error_heal_failed">Could not re-enable stranded apps via Wireless ADB. Please retry or re-enable them manually.</string>
     <string name="provisioning_error_accounts_blocked_generic">Active accounts on the device are preventing automatic Device Owner activation.</string>
     <string name="provisioning_error_admin_removing">The system is finishing a previous cleanup. Please retry in a few seconds.</string>
+    <string name="provisioning_error_dpm_cache_poisoned_reboot">Android cached an inconsistent account state from a previous attempt. Please restart your phone and retry activation directly inside Hisn without removing any accounts.</string>
+    <string name="provisioning_error_removing_user_reboot_hint">Note: A secondary profile (%1$s) is stuck being removed. Please restart your phone to finish cleaning it up, then retry.</string>
     <string name="provisioning_error_unknown">Unknown error</string>
 
     <!-- Blocking Accounts Guidance Dialog & Notification -->

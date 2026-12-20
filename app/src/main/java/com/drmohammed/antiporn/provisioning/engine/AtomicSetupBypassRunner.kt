@@ -137,6 +137,7 @@ internal object AtomicSetupBypassRunner {
             return SetupBypassOutcome.FallbackToPackageFreeze(didSetupBypass = false, reason = reason)
         }
 
+        val beforeBypassEpochSec = AdbPromotionExecutor.captureDeviceEpochSec(shellExecutor)
         val script = buildAtomicBypassScript(userId, adminComponent, validatedApkPath)
         var shellThrew = false
         var didPossiblyToggle = true
@@ -200,11 +201,20 @@ internal object AtomicSetupBypassRunner {
             val dpmOutput = extractDelimitedDpmOutput(rawOutput)
             Timber.tag(TAG).i("Atomic DPM bypass output: %s", sanitizeUserFacingError(dpmOutput))
             val classified = AdbPromotionExecutor.classifySetupBypassOutput(appContext, dpmOutput, isXiaomi, isRealmeOrOppo)
-            return if (classified is SetupBypassOutcome.HardStopFailure && AdbPromotionExecutor.isSetupStateRejectionOutput(dpmOutput)) {
-                SetupBypassOutcome.AccountsBlockedFailure(dpmOutput)
-            } else {
-                classified
+            if (classified is SetupBypassOutcome.HardStopFailure && AdbPromotionExecutor.isSetupStateRejectionOutput(dpmOutput)) {
+                return SetupBypassOutcome.AccountsBlockedFailure(dpmOutput)
             }
+            if (beforeBypassEpochSec != null &&
+                classified is SetupBypassOutcome.HardStopFailure &&
+                AdbPromotionExecutor.isGenericCantSetDeviceOwnerError(dpmOutput)
+            ) {
+                AdbPromotionExecutor.probeDpmAccountCachePoisoned(
+                    appContext,
+                    shellExecutor,
+                    sinceEpochSec = beforeBypassEpochSec
+                )?.let { return it }
+            }
+            return classified
         } finally {
             withContext(NonCancellable) {
                 withTimeoutOrNull(RECOVERY_TIMEOUT_MS) {

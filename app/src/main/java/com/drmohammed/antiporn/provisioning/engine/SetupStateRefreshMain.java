@@ -8,7 +8,7 @@ import java.lang.reflect.Method;
 
 /**
  * Pure zero-dependency entrypoint executed via {@code app_process} from the app APK
- * to refresh DevicePolicyManager's cached {@code user_setup_complete} flag across API 30-36.
+ * to refresh DevicePolicyManager's cached {@code user_setup_complete} flag across API 30-37.
  */
 public final class SetupStateRefreshMain {
 

@@ -54,6 +54,35 @@ class AdbSecondaryUserInspectorTest {
     }
 
     @Test
+    fun parseRemovingOrPartialUsersFromDumpsysUser_detectsRemovingAndPartialIgnoringOwnerAndNormal() {
+        val dumpsysOutput = """
+            Users:
+              UserInfo{0:Owner:4c13} serialNo=0 isPrimary=true <removing>
+              UserInfo{10:Work profile:1030} serialNo=10
+              UserInfo{12:<removing> name:1030} serialNo=12
+              UserInfo{999:XSpace:20001010} serialNo=999 <REMOVING> <partial>
+              UserInfo{150:Secure Folder:10061030} serialNo=150 <partial>
+              UserInfo{11:Private space:1090} serialNo=11
+        """.trimIndent()
+
+        val detected = AdbSecondaryUserInspector.parseRemovingOrPartialUsersFromDumpsysUser(dumpsysOutput)
+        assertEquals(listOf(150, 999), detected)
+    }
+
+    @Test
+    fun detectRemovingOrPartialUserIds_returnsEmptyOnFailureAndException() = runBlocking {
+        val nonZero = AdbSecondaryUserInspector.detectRemovingOrPartialUserIds {
+            ShellResult("UserInfo{150:SF:10061030} <removing>".toByteArray(), ByteArray(0), 1)
+        }
+        assertEquals(emptyList<Int>(), nonZero)
+
+        val threw = AdbSecondaryUserInspector.detectRemovingOrPartialUserIds {
+            throw IllegalStateException("shell died")
+        }
+        assertEquals(emptyList<Int>(), threw)
+    }
+
+    @Test
     fun classifyAdbUser_allCategoriesArabicEnglishAndLocalProfileType() {
         assertEquals(BlockingUserCategory.SECURE_FOLDER, AdbSecondaryUserInspector.classifyAdbUser(150, "Secure Folder", "10061030", true))
         assertEquals(BlockingUserCategory.SECURE_FOLDER, AdbSecondaryUserInspector.classifyAdbUser(152, "المجلد الآمن", "61090", true))

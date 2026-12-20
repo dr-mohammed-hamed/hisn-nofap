@@ -51,6 +51,16 @@ internal object AdbPackageFreezeManager {
         "com.android.providers.media", "com.android.providers.media.module"
     )
 
+    private val CANONICAL_AUTHENTICATOR_PACKAGES = setOf(
+        "com.whatsapp",
+        "com.whatsapp.w4b",
+        "org.telegram.messenger",
+        "com.facebook.orca",
+        "com.facebook.katana",
+        "com.google.android.gms",
+        "com.google.android.gsf"
+    )
+
     private fun lockPathForAttempt(userId: Int): String =
         "/data/local/tmp/antiporn_freeze_${userId}_${System.nanoTime()}_${LOCK_SEQ.incrementAndGet()}.lock"
 
@@ -76,6 +86,38 @@ internal object AdbPackageFreezeManager {
             Timber.tag(TAG).w("Filtered invalid package name(s) before shell interpolation: $rejectedInvalid")
         }
         return filtered
+    }
+
+    /**
+     * Orders packages so that for any account type with multiple registered authenticators
+     * (e.g. `com.whatsapp` + a secondary/clone package such as `com.universe.messenger`),
+     * secondary/non-canonical packages are frozen BEFORE the canonical package to avoid
+     * prematurely firing `action_authenticator_remove` while the secondary authenticator is still alive.
+     */
+    @VisibleForTesting
+    internal fun orderPackagesForSafeFreeze(
+        packages: List<String>,
+        packagesByType: Map<String, List<String>> = emptyMap()
+    ): List<String> {
+        if (packages.size <= 1 || packagesByType.isEmpty()) return packages
+        val secondaryPackages = linkedSetOf<String>()
+        val canonicalPackages = linkedSetOf<String>()
+        for ((accountType, pkgsForType) in packagesByType) {
+            val distinctGroup = pkgsForType.distinct()
+            if (distinctGroup.size <= 1) continue
+            for (pkg in distinctGroup) {
+                if (pkg == accountType || pkg in CANONICAL_AUTHENTICATOR_PACKAGES) {
+                    canonicalPackages.add(pkg)
+                } else {
+                    secondaryPackages.add(pkg)
+                }
+            }
+        }
+        if (secondaryPackages.isEmpty() || canonicalPackages.isEmpty()) return packages
+        val prioritizedSecondary = packages.filter { it in secondaryPackages }
+        val deferredCanonical = packages.filter { it in canonicalPackages && it !in secondaryPackages }
+        val others = packages.filter { it !in secondaryPackages && it !in canonicalPackages }
+        return prioritizedSecondary + others + deferredCanonical
     }
 
     @VisibleForTesting
@@ -206,7 +248,13 @@ internal object AdbPackageFreezeManager {
             emptySet()
         }
 
-        val initialSafePackages = filterSafePackagesForFreeze(candidates, alreadyDisabled, appContext?.packageName)
+        val effectivePackagesByType = auditReport.packagesByType
+            .mapValues { it.value.toMutableList() }
+            .toMutableMap()
+        val initialSafePackages = orderPackagesForSafeFreeze(
+            filterSafePackagesForFreeze(candidates, alreadyDisabled, appContext?.packageName),
+            auditReport.packagesByType
+        )
         if (initialSafePackages.isEmpty()) {
             val output = AdbPromotionExecutor.runDpmSetDeviceOwnerWithUserFallback(userId, adminComponent, shellExecutor)
             Timber.tag(TAG).i("DPM direct execution (no freeze targets) output: ${AdbShellValidation.sanitizeUserFacingError(output)}")
@@ -271,7 +319,14 @@ internal object AdbPackageFreezeManager {
                 Timber.tag(TAG).w("Skipping convergence round ${round + 1}: remaining budget ${remainingBudgetMs}ms < ${MIN_CONVERGENCE_BUDGET_MS}ms")
                 return result
             }
-            cumulativeSafePackages = cumulativeSafePackages + trulyNew
+            passOutcome.survivingAuth.survivingServices.forEach { (accountType, pkgs) ->
+                val list = effectivePackagesByType.getOrPut(accountType) { mutableListOf() }
+                pkgs.forEach { pkg -> if (pkg !in list) list.add(pkg) }
+            }
+            cumulativeSafePackages = orderPackagesForSafeFreeze(
+                cumulativeSafePackages + trulyNew,
+                effectivePackagesByType
+            )
             newFailoverPkgsCount = trulyNew.size
             round++
         }

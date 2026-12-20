@@ -24,6 +24,7 @@ object AdbSecondaryUserInspector {
     private const val REMOVAL_POLL_ATTEMPTS = 30
     private const val REMOVAL_POLL_INTERVAL_MS = 400L
     private val USER_INFO_REGEX = Regex("""UserInfo\{(\d+):(.*):([0-9a-fA-F]+)\}""")
+    private val REMOVING_OR_PARTIAL_MARKER_REGEX = Regex("""<(removing|partial)>""", RegexOption.IGNORE_CASE)
     private val CLONE_USER_IDS = setOf(95, 96, 999)
     private val HARD_BLOCK_MARKERS = listOf("SecurityException", "Permission Denial", "does not have permission")
     private val BLOCKED_PKG_ERROR_MARKERS = listOf("Exception", "Error:", "Failure", "is locked", "user locked")
@@ -33,6 +34,37 @@ object AdbSecondaryUserInspector {
 
     private fun ShellResult.combinedOutput(): String = (stdoutText + "\n" + stderrText).trim()
     private fun String.containsAny(vararg needles: String): Boolean = needles.any { contains(it) }
+
+    @VisibleForTesting
+    internal fun parseRemovingOrPartialUsersFromDumpsysUser(output: String): List<Int> {
+        if (output.isBlank()) return emptyList()
+        val detectedIds = linkedSetOf<Int>()
+        for (line in output.lineSequence()) {
+            if (!line.contains("UserInfo{")) continue
+            val match = USER_INFO_REGEX.find(line) ?: continue
+            val trailingMetadata = line.substring(match.range.last + 1)
+            if (!REMOVING_OR_PARTIAL_MARKER_REGEX.containsMatchIn(trailingMetadata)) continue
+            val userId = match.groupValues[1].toIntOrNull() ?: continue
+            if (userId > 0) detectedIds.add(userId)
+        }
+        return detectedIds.sorted()
+    }
+
+    internal suspend fun detectRemovingOrPartialUserIds(
+        shellExecutor: suspend (String) -> ShellResult
+    ): List<Int> = try {
+        val res = shellExecutor("dumpsys user")
+        if (!res.isSuccess) {
+            Timber.tag(TAG).w("dumpsys user exited with non-zero status (${res.exitCode}) while checking removing/partial users")
+            emptyList()
+        } else {
+            parseRemovingOrPartialUsersFromDumpsysUser(res.combinedOutput())
+        }
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Timber.tag(TAG).w(e, "Failed probing dumpsys user for removing/partial users")
+        emptyList()
+    }
 
     @VisibleForTesting
     internal fun parsePmListUsers(output: String, currentUserId: Int = 0): List<ParsedAdbUser> {

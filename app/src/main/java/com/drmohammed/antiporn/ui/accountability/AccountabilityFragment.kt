@@ -201,8 +201,20 @@ class AccountabilityFragment : Fragment() {
     private fun observeViewModel() {
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.uiState.collect { state ->
-                    render(state)
+                launch {
+                    viewModel.uiState.collect { state ->
+                        render(state)
+                    }
+                }
+                launch {
+                    viewModel.pairingCodeAutoRefreshedPending.collect { pending ->
+                        if (pending && isAdded && _binding != null) {
+                            viewModel.consumePairingCodeAutoRefreshed()
+                            context?.let { ctx ->
+                                Toast.makeText(ctx, R.string.pairing_code_auto_refreshed, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
                 }
             }
         }
