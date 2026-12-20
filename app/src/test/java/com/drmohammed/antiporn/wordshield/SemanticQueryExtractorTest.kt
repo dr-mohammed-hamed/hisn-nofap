@@ -153,6 +153,58 @@ class SemanticQueryExtractorTest {
         assertTrue(fallbackRoot.recycled)
     }
 
+    @Test
+    fun extractQueryFromWindows_scansKnownBrowserWindowForCustomTabAndSkipsOwnAndBanking() {
+        val ownRoot = FakeWindowRoot("com.drmohammed.antiporn", "own_secret")
+        val bankRoot = FakeWindowRoot("com.cib.mobilebanking", "bank_secret")
+        val customTabRoot = FakeWindowRoot("com.android.chrome", "https://bad.example/search?q=test")
+        val fallbackRoot = FakeWindowRoot("com.twitter.android", "fallback")
+
+        val result = SemanticQueryExtractor.extractQueryFromWindows(
+            packageName = "com.twitter.android",
+            windows = listOf(
+                AccessibilityWindowInfo.TYPE_APPLICATION to ownRoot,
+                AccessibilityWindowInfo.TYPE_APPLICATION to bankRoot,
+                AccessibilityWindowInfo.TYPE_APPLICATION to customTabRoot
+            ),
+            fallbackRootProvider = { fallbackRoot },
+            rootPackageProvider = { it.pkg },
+            rootScanner = { root, out -> out.append(root.extracted) },
+            recycleRoot = { it.recycled = true }
+        )
+
+        assertEquals("https://bad.example/search?q=test", result)
+        assertTrue(ownRoot.recycled)
+        assertTrue(bankRoot.recycled)
+        assertTrue(customTabRoot.recycled)
+        assertFalseFallbackNotUsed(fallbackRoot)
+    }
+
+    @Test
+    fun extractQueryFromWindows_skipsInactiveBrowserWindowAndDoesNotConcatenateDifferentPackages() {
+        val targetRoot = FakeWindowRoot("com.twitter.android", "safe query")
+        val inactiveBrowserRoot = FakeWindowRoot("com.android.chrome", "https://bad.example")
+        val fallbackRoot = FakeWindowRoot("com.twitter.android", "fallback")
+
+        val result = SemanticQueryExtractor.extractQueryFromWindows(
+            packageName = "com.twitter.android",
+            windows = listOf(
+                AccessibilityWindowInfo.TYPE_APPLICATION to targetRoot,
+                AccessibilityWindowInfo.TYPE_APPLICATION to inactiveBrowserRoot
+            ),
+            fallbackRootProvider = { fallbackRoot },
+            rootPackageProvider = { it.pkg },
+            rootScanner = { root, out -> out.append(root.extracted) },
+            recycleRoot = { it.recycled = true },
+            isWindowActiveProvider = { it !== inactiveBrowserRoot }
+        )
+
+        assertEquals("safe query", result)
+        assertTrue(targetRoot.recycled)
+        assertTrue(inactiveBrowserRoot.recycled)
+        assertFalseFallbackNotUsed(fallbackRoot)
+    }
+
     private fun assertFalseFallbackNotUsed(fallbackRoot: FakeWindowRoot) {
         org.junit.Assert.assertFalse(fallbackRoot.recycled)
     }

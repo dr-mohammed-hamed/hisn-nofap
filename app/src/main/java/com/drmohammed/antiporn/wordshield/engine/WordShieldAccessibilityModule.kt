@@ -19,6 +19,7 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
 import timber.log.Timber
+import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -102,6 +103,10 @@ class WordShieldAccessibilityModule internal constructor(
 
     private val matcherBuildLock = Any()
     private val sessionLock = Any()
+    private val triggerLock = Any()
+    private val navigationScanLock = Any()
+    @Volatile private var navigationScanGeneration: Long = 0L
+    private val pendingNavigationRunnables = mutableListOf<Runnable>()
     private val sessionTracker = WordInputSessionTracker()
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
     private val trailingSlot by lazy { newDelayedSlot(keepExistingSamePkg = true) }
@@ -156,8 +161,10 @@ class WordShieldAccessibilityModule internal constructor(
 
     override fun onPolicyUpdated(policy: DevicePolicyBundle) {
         val normalizedConfig = policy.wordShieldConfig.normalized()
+        var configChanged = false
         synchronized(matcherBuildLock) {
             val current = state
+            configChanged = current.config != normalizedConfig
             val nextMatcher = if (current.config.blockedWords != normalizedConfig.blockedWords) {
                 if (normalizedConfig.blockedWords.isEmpty()) WordAhoCorasickMatcher.EMPTY
                 else WordAhoCorasickMatcher(normalizedConfig.blockedWords)
@@ -169,7 +176,10 @@ class WordShieldAccessibilityModule internal constructor(
             trailingSlot.cancel()
             postWakeSlot.cancel()
             postSubmitSlot.cancel()
+            cancelNavigationSafetyScans()
             synchronized(sessionLock) { sessionTracker.reset() }
+        } else if (configChanged) {
+            cancelNavigationSafetyScans()
         }
         Timber.tag(TAG).i(
             "WordShield policy updated: enabled=%b, wordCount=%d, reaction=%s",
@@ -188,6 +198,7 @@ class WordShieldAccessibilityModule internal constructor(
         trailingSlot.cancel()
         postWakeSlot.cancel()
         postSubmitSlot.cancel()
+        cancelNavigationSafetyScans()
         currentForegroundPackage = null
         lastNonEditableEraseSignature = null
         synchronized(sessionLock) { sessionTracker.reset() }
@@ -204,6 +215,7 @@ class WordShieldAccessibilityModule internal constructor(
         trailingSlot.cancel()
         postWakeSlot.cancel()
         postSubmitSlot.cancel()
+        cancelNavigationSafetyScans()
         synchronized(sessionLock) { sessionTracker.onPackageChanged(packageName) }
     }
 
@@ -226,7 +238,7 @@ class WordShieldAccessibilityModule internal constructor(
                 BankingAppRegistry.isAllowed(packageName)
         }
         if (shouldAbort()) return ModuleDispatchResult.IGNORED
-        return evaluateCurrentState(
+        val result = evaluateCurrentState(
             service = service,
             event = null,
             pkg = packageName,
@@ -234,6 +246,10 @@ class WordShieldAccessibilityModule internal constructor(
             shouldAbort = shouldAbort,
             requireForegroundForTrigger = requireForegroundMatch
         )
+        if (requireForegroundMatch && result != ModuleDispatchResult.ACTION_TAKEN && !shouldAbort()) {
+            scheduleNavigationSafetyScans(service, packageName)
+        }
+        return result
     }
 
     override fun onForegroundChanged(
@@ -248,7 +264,11 @@ class WordShieldAccessibilityModule internal constructor(
         if (!WordShieldScopeResolver.isPackageTargeted(resolveAppContext(service), state.config, packageName)) {
             return ModuleDispatchResult.IGNORED
         }
-        return evaluateCurrentState(service, event, packageName, allowUrlBar = true)
+        val result = evaluateCurrentState(service, event, packageName, allowUrlBar = true)
+        if (result != ModuleDispatchResult.ACTION_TAKEN) {
+            scheduleNavigationSafetyScans(service, packageName)
+        }
+        return result
     }
 
     override fun onEvent(
@@ -341,6 +361,12 @@ class WordShieldAccessibilityModule internal constructor(
             completeTrigger(service, event, pkg, snapshot)
             return ModuleDispatchResult.ACTION_TAKEN
         }
+        if (!result.isEditableTarget &&
+            (deepBrowserChecker(resolveAppContext(service), pkg) || pkg in WordShieldScopeResolver.DEFAULT_SMART_SCOPE_PACKAGES) &&
+            !triggerThrottle.isInCooldown("trigger:$pkg", POST_TRIGGER_COOLDOWN_MS)
+        ) {
+            scheduleNavigationSafetyScans(service, pkg)
+        }
         return ModuleDispatchResult.OBSERVED
     }
 
@@ -417,7 +443,8 @@ class WordShieldAccessibilityModule internal constructor(
         shouldAbort: () -> Boolean = { false }
     ): Boolean {
         if (shouldAbort()) return false
-        if (deepBrowserChecker(resolveAppContext(service), pkg)) {
+        val ctx = resolveAppContext(service)
+        if (deepBrowserChecker(ctx, pkg) || pkg in WordShieldScopeResolver.DEFAULT_SMART_SCOPE_PACKAGES) {
             val urlText = if (urlBarExtractor === DEFAULT_URL_BAR_EXTRACTOR) {
                 BrowserUrlBarExtractor.extractUrlBarText(service, pkg, shouldAbort)
             } else {
@@ -425,11 +452,7 @@ class WordShieldAccessibilityModule internal constructor(
             }
             if (shouldAbort()) return false
             if (!urlText.isNullOrBlank() && snapshot.matcher.containsBlockedWord(urlText)) {
-                if (shouldSuppressRepeatedNonEditableErase(pkg, snapshot.config, urlText)) {
-                    return false
-                }
-                recordNonEditableEraseIfNeeded(pkg, snapshot.config, urlText)
-                return true
+                return checkAndRecordNonEditableMatch(pkg, snapshot.config, urlText)
             }
         }
         if (shouldAbort()) return false
@@ -440,13 +463,21 @@ class WordShieldAccessibilityModule internal constructor(
         }
         if (shouldAbort()) return false
         if (!semanticText.isNullOrBlank() && snapshot.matcher.containsBlockedWord(semanticText)) {
-            if (shouldSuppressRepeatedNonEditableErase(pkg, snapshot.config, semanticText)) {
-                return false
-            }
-            recordNonEditableEraseIfNeeded(pkg, snapshot.config, semanticText)
-            return true
+            return checkAndRecordNonEditableMatch(pkg, snapshot.config, semanticText)
         }
         return false
+    }
+
+    private fun checkAndRecordNonEditableMatch(
+        pkg: String,
+        config: WordShieldConfig,
+        matchedText: String
+    ): Boolean = synchronized(triggerLock) {
+        if (shouldSuppressRepeatedNonEditableErase(pkg, config, matchedText)) {
+            return false
+        }
+        recordNonEditableEraseIfNeeded(pkg, config, matchedText)
+        true
     }
 
     private fun shouldSuppressRepeatedNonEditableErase(
@@ -527,6 +558,91 @@ class WordShieldAccessibilityModule internal constructor(
         postWakeSlot.schedule(service, pkg, POST_WAKE_SAFETY_DELAY_MS)
     }
 
+    private fun scheduleNavigationSafetyScans(service: AccessibilityService, pkg: String) {
+        if (pkg.isBlank() || pkg == ownPackageProvider(service) || BankingAppRegistry.isAllowed(pkg)) return
+        val snapshot = state
+        val appContext = resolveAppContext(service)
+        if (!snapshot.config.isEffectivelyActive() ||
+            !WordShieldScopeResolver.isPackageTargeted(appContext, snapshot.config, pkg)
+        ) return
+        if (currentForegroundPackage != pkg ||
+            triggerThrottle.isInCooldown("trigger:$pkg", POST_TRIGGER_COOLDOWN_MS)
+        ) return
+
+        val expectedGeneration = synchronized(navigationScanLock) {
+            clearPendingNavigationHandlerCallbacksLocked()
+            ++navigationScanGeneration
+        }
+        val serviceRef = WeakReference(service)
+
+        for (delayMs in NAVIGATION_SETTLE_DELAYS_MS) {
+            lateinit var runnable: Runnable
+            runnable = Runnable {
+                try {
+                    val activeSvc = serviceRef.get() ?: return@Runnable
+                    val shouldAbort = {
+                        val currentState = state
+                        navigationScanGeneration != expectedGeneration ||
+                            activeServiceProvider() !== activeSvc ||
+                            currentForegroundPackage != pkg ||
+                            BankingAppRegistry.isAllowed(pkg) ||
+                            !currentState.config.isEffectivelyActive() ||
+                            !WordShieldScopeResolver.isPackageTargeted(resolveAppContext(activeSvc), currentState.config, pkg)
+                    }
+                    if (shouldAbort()) return@Runnable
+                    evaluateCurrentState(
+                        service = activeSvc,
+                        event = null,
+                        pkg = pkg,
+                        allowUrlBar = true,
+                        shouldAbort = shouldAbort
+                    )
+                } finally {
+                    synchronized(navigationScanLock) {
+                        pendingNavigationRunnables.remove(runnable)
+                    }
+                }
+            }
+            val testScheduler = trailingScheduler
+            if (testScheduler != null) {
+                testScheduler.invoke(delayMs, runnable)
+            } else {
+                val bgScheduler = backgroundTaskScheduler
+                val scheduledInBg = if (bgScheduler != null) {
+                    runCatching { bgScheduler.invoke(delayMs, runnable) }
+                        .onFailure { e -> Timber.tag(TAG).d(e, "Background navigation scan scheduler failed (delayMs=%d)", delayMs) }
+                        .getOrDefault(false)
+                } else {
+                    false
+                }
+                if (!scheduledInBg) {
+                    synchronized(navigationScanLock) {
+                        if (navigationScanGeneration == expectedGeneration &&
+                            mainHandler.postDelayed(runnable, delayMs)
+                        ) {
+                            pendingNavigationRunnables.add(runnable)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun cancelNavigationSafetyScans() {
+        synchronized(navigationScanLock) {
+            navigationScanGeneration++
+            clearPendingNavigationHandlerCallbacksLocked()
+        }
+    }
+
+    private fun clearPendingNavigationHandlerCallbacksLocked() {
+        if (pendingNavigationRunnables.isEmpty()) return
+        for (runnable in pendingNavigationRunnables) {
+            mainHandler.removeCallbacks(runnable)
+        }
+        pendingNavigationRunnables.clear()
+    }
+
     private fun completeTrigger(
         service: AccessibilityService,
         event: AccessibilityEvent?,
@@ -538,6 +654,7 @@ class WordShieldAccessibilityModule internal constructor(
         trailingSlot.cancel()
         postWakeSlot.cancel()
         postSubmitSlot.cancel()
+        cancelNavigationSafetyScans()
         triggerReaction(service, event, pkg, snapshot.config, snapshot.policy, requireForegroundForTrigger)
     }
 
@@ -549,11 +666,19 @@ class WordShieldAccessibilityModule internal constructor(
         policy: DevicePolicyBundle,
         requireForegroundForTrigger: Boolean = true
     ) {
-        if (!state.config.isEffectivelyActive() ||
-            (requireForegroundForTrigger && currentForegroundPackage != pkg) ||
-            BankingAppRegistry.isAllowed(pkg)
-        ) return
-        triggerThrottle.markAction("trigger:$pkg")
+        val allowed = synchronized(triggerLock) {
+            if (!state.config.isEffectivelyActive() ||
+                (requireForegroundForTrigger && currentForegroundPackage != pkg) ||
+                BankingAppRegistry.isAllowed(pkg) ||
+                triggerThrottle.isInCooldown("trigger:$pkg", POST_TRIGGER_COOLDOWN_MS)
+            ) {
+                false
+            } else {
+                triggerThrottle.markAction("trigger:$pkg")
+                true
+            }
+        }
+        if (!allowed) return
         Timber.tag(TAG).i("WordShield triggered reaction=%s for pkg=%s", config.reaction.name, pkg)
         reactionExecutor(service, event, pkg, config, policy)
     }
@@ -566,6 +691,7 @@ class WordShieldAccessibilityModule internal constructor(
         internal const val TRAILING_CHECK_DELAY_MS = 180L
         internal const val POST_WAKE_SAFETY_DELAY_MS = 350L
         internal const val POST_SUBMIT_DELAY_MS = 400L
+        internal val NAVIGATION_SETTLE_DELAYS_MS = listOf(350L, 950L, 1800L)
         internal const val URL_BAR_THROTTLE_MS = 300L
         internal const val POST_TRIGGER_COOLDOWN_MS = 500L
         internal const val NON_EDITABLE_ERASE_SUPPRESS_TTL_MS = 15_000L

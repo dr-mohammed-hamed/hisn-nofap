@@ -325,4 +325,159 @@ class AccessibilityDriftWatcherTest {
         assertTrue(succeededHeal)
         assertEquals(1, cancelCalls)
     }
+
+    @Test
+    fun evaluateAndHeal_doubleDisableWithinRateLimitSchedulesSingleCoalescedRetryThatHeals() {
+        var now = 10_000L
+        var enableCalls = 0
+        val scheduled = mutableListOf<Pair<Long, () -> Unit>>()
+        val watcher = AccessibilityDriftWatcher(
+            isActiveGeneration = { true },
+            clockMs = { now },
+            scheduleRetry = { delayMs, action -> scheduled.add(delayMs to action) }
+        )
+
+        // First disable heals immediately at t=10_000
+        assertTrue(invokeEvaluate(watcher, enableResult = true, onEnable = { enableCalls++ }))
+        assertEquals(1, enableCalls)
+        assertTrue(scheduled.isEmpty())
+
+        // Second disable at t=10_400 is rate-limited; schedules trailing retry for 1100ms
+        now = 10_400L
+        assertFalse(invokeEvaluate(watcher, enableResult = true, onEnable = { enableCalls++ }))
+        assertEquals(1, enableCalls)
+        assertEquals(1, scheduled.size)
+        assertEquals(1_100L, scheduled[0].first)
+
+        // Third disable at t=10_900 coalesces into the same pending retry (no duplicate scheduled)
+        now = 10_900L
+        assertFalse(invokeEvaluate(watcher, enableResult = true, onEnable = { enableCalls++ }))
+        assertEquals(1, enableCalls)
+        assertEquals(1, scheduled.size)
+
+        // When the scheduled retry fires at t=11_500, it heals the service
+        now = 11_500L
+        scheduled[0].second.invoke()
+        assertEquals(2, enableCalls)
+    }
+
+    @Test
+    fun evaluateAndHeal_backoffSchedulesAtMostOnePostBackoffRetry() {
+        var now = 10_000L
+        var enableCalls = 0
+        var enableResult = false
+        val scheduled = mutableListOf<Pair<Long, () -> Unit>>()
+        val watcher = AccessibilityDriftWatcher(
+            isActiveGeneration = { true },
+            clockMs = { now },
+            scheduleRetry = { delayMs, action -> scheduled.add(delayMs to action) }
+        )
+
+        // 3 consecutive failures trigger 60s backoff
+        assertFalse(invokeEvaluate(watcher, enableResult = enableResult, onEnable = { enableCalls++ }))
+        now += 1_500L
+        assertFalse(invokeEvaluate(watcher, enableResult = enableResult, onEnable = { enableCalls++ }))
+        now += 1_500L
+        assertFalse(invokeEvaluate(watcher, enableResult = enableResult, onEnable = { enableCalls++ }))
+
+        assertEquals(3, enableCalls)
+        assertEquals(1, scheduled.size)
+        assertEquals(AccessibilityDriftWatcher.BACKOFF_DURATION_MS, scheduled[0].first)
+
+        // Additional drift events during backoff do NOT schedule another retry
+        now += 10_000L
+        assertFalse(invokeEvaluate(watcher, enableResult = enableResult, onEnable = { enableCalls++ }))
+        now += 20_000L
+        assertFalse(invokeEvaluate(watcher, enableResult = enableResult, onEnable = { enableCalls++ }))
+        assertEquals(1, scheduled.size)
+        assertEquals(3, enableCalls)
+
+        // Post-backoff retry executes once at expiry; even if it fails, no infinite retry loop is scheduled
+        now += 30_000L
+        scheduled[0].second.invoke()
+        assertEquals(4, enableCalls)
+        assertEquals(1, scheduled.size)
+    }
+
+    @Test
+    fun unregister_cancelsAndInvalidatesPendingRetry() {
+        var now = 10_000L
+        var enableCalls = 0
+        val scheduled = mutableListOf<Pair<Long, () -> Unit>>()
+        val watcher = AccessibilityDriftWatcher(
+            isActiveGeneration = { true },
+            clockMs = { now },
+            scheduleRetry = { delayMs, action -> scheduled.add(delayMs to action) }
+        )
+
+        // First heal succeeds; second call within rate limit schedules trailing retry
+        assertTrue(invokeEvaluate(watcher, enableResult = true, onEnable = { enableCalls++ }))
+        now += 300L
+        assertFalse(invokeEvaluate(watcher, enableResult = true, onEnable = { enableCalls++ }))
+        assertEquals(1, enableCalls)
+        assertEquals(1, scheduled.size)
+
+        // Unregister invalidates the pending retry so running it later safely no-ops
+        watcher.unregister(dummyContext)
+        now += 1_200L
+        scheduled[0].second.invoke()
+        assertEquals(1, enableCalls)
+    }
+
+    @Test
+    fun evaluateAndHeal_persistentFailuresAfterFirstBackoffCycleDoNotLoopInfinitely() {
+        var now = 10_000L
+        var enableCalls = 0
+        val scheduled = mutableListOf<Pair<Long, () -> Unit>>()
+        val watcher = AccessibilityDriftWatcher(
+            isActiveGeneration = { true },
+            clockMs = { now },
+            scheduleRetry = { delayMs, action -> scheduled.add(delayMs to action) }
+        )
+
+        // First 3 failures enter backoff #1 and schedule 1 auto retry
+        repeat(3) {
+            assertFalse(invokeEvaluate(watcher, enableResult = false, onEnable = { enableCalls++ }))
+            now += 1_500L
+        }
+        assertEquals(1, scheduled.size)
+
+        // Post-backoff retry fires at expiry and fails; 2 more external events enter backoff #2
+        now += AccessibilityDriftWatcher.BACKOFF_DURATION_MS
+        scheduled[0].second.invoke()
+        now += 1_500L
+        assertFalse(invokeEvaluate(watcher, enableResult = false, onEnable = { enableCalls++ }))
+        now += 1_500L
+        assertFalse(invokeEvaluate(watcher, enableResult = false, onEnable = { enableCalls++ }))
+
+        // Backoff #2 must NOT auto-schedule another retry (no infinite loop)
+        assertEquals(6, enableCalls)
+        assertEquals(1, scheduled.size)
+    }
+
+    @Test
+    fun evaluateAndHeal_throwingSchedulerDoesNotWedgePendingRetry() {
+        var now = 10_000L
+        var shouldThrow = true
+        var enableCalls = 0
+        val scheduled = mutableListOf<Pair<Long, () -> Unit>>()
+        val watcher = AccessibilityDriftWatcher(
+            isActiveGeneration = { true },
+            clockMs = { now },
+            scheduleRetry = { delayMs, action ->
+                if (shouldThrow) throw IllegalStateException("scheduler boom")
+                scheduled.add(delayMs to action)
+            }
+        )
+
+        assertTrue(invokeEvaluate(watcher, enableResult = true, onEnable = { enableCalls++ }))
+        now += 300L
+        assertFalse(invokeEvaluate(watcher, enableResult = true, onEnable = { enableCalls++ }))
+
+        // Because the previous throw rolled back pendingRetryRunnable, a later retry schedules cleanly
+        shouldThrow = false
+        now += 100L
+        assertFalse(invokeEvaluate(watcher, enableResult = true, onEnable = { enableCalls++ }))
+        assertEquals(1, scheduled.size)
+    }
 }

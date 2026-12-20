@@ -186,4 +186,41 @@ class WordTextNormalizerAndMatcherTest {
         val normalized = WordTextNormalizer.normalizeInput(inputWithSplitEmoji)
         assertEquals(prefix, normalized.collapsedText)
     }
+
+    @Test
+    fun arabicFourCharSmartMatching_matchesDefinitePrefixDigitsAndUrlWithoutBreakingShortBoundaries() {
+        val matcher = WordAhoCorasickMatcher(listOf("خالد", "جنس", "sex"))
+
+        // 4-letter Arabic pattern matches exact, definite article, trailing digits, and URL path
+        assertTrue(matcher.containsBlockedWord("خالد"))
+        assertTrue(matcher.containsBlockedWord("الخالد"))
+        assertTrue(matcher.containsBlockedWord("خالد1"))
+        assertTrue(matcher.containsBlockedWord("site.com/خالد"))
+
+        // 3-letter Arabic pattern remains exact-word boundary matched
+        assertTrue(matcher.containsBlockedWord("جنس"))
+        assertFalse(matcher.containsBlockedWord("جنسية"))
+
+        // Short Latin token <= 4 chars remains exact-word boundary matched
+        assertTrue(matcher.containsBlockedWord("sex"))
+        assertFalse(matcher.containsBlockedWord("Essex"))
+    }
+
+    @Test
+    fun arabicFourCharSmartMatching_preventsCrossWordAndIntraWordFalsePositives() {
+        val matcher = WordAhoCorasickMatcher(listOf("خالد", "عاري", "مثلي"))
+
+        // Arabic-Indic trailing digit still matches
+        assertTrue(matcher.containsBlockedWord("خالد١"))
+
+        // Cross-word collapsed collision ("تاريخالدواء" contains "خالد") must NOT match
+        assertFalse(matcher.containsBlockedWord("تاريخ الدواء"))
+        assertFalse(matcher.containsBlockedWord("تاريخ الدولة"))
+
+        // Intra-word benign Arabic words must NOT match
+        assertFalse(matcher.containsBlockedWord("تعاريف"))
+        assertFalse(matcher.containsBlockedWord("معارف"))
+        assertFalse(matcher.containsBlockedWord("ممثلين"))
+        assertFalse(matcher.containsBlockedWord("الممثلة"))
+    }
 }

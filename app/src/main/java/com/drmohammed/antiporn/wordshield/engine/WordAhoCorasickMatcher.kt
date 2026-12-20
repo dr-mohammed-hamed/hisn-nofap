@@ -14,6 +14,7 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
         var failureLink: Int = 0
         var longestLongPatternLen: Int = 0
         var shortPatternLengths: IntArray? = null
+        var arabicFlexPatternLengths: IntArray? = null
     }
 
     private val nodes: List<TrieNode>
@@ -27,7 +28,7 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
         val dedupSet = HashSet<String>()
         var hasAnyPattern = false
 
-        fun insertPattern(pattern: String, isShort: Boolean) {
+        fun insertPattern(pattern: String, isShort: Boolean, allowTrailingDigits: Boolean = false) {
             if (pattern.isEmpty()) return
             hasAnyPattern = true
             var current = 0
@@ -51,6 +52,14 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
                 } else if (!prev.contains(pattern.length)) {
                     terminal.shortPatternLengths = prev + pattern.length
                 }
+                if (allowTrailingDigits) {
+                    val prevFlex = terminal.arabicFlexPatternLengths
+                    if (prevFlex == null) {
+                        terminal.arabicFlexPatternLengths = intArrayOf(pattern.length)
+                    } else if (!prevFlex.contains(pattern.length)) {
+                        terminal.arabicFlexPatternLengths = prevFlex + pattern.length
+                    }
+                }
             } else if (pattern.length > terminal.longestLongPatternLen) {
                 terminal.longestLongPatternLen = pattern.length
             }
@@ -60,14 +69,24 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
             if (raw.isBlank()) continue
             val (norm, collapsed, dedupCollapsed) = WordTextNormalizer.normalizePatternWithDedup(raw)
             if (collapsed.isEmpty()) continue
+            val isArabicFourPlus = collapsed.length >= ARABIC_FLEX_MIN_LENGTH && isArabicWord(collapsed)
             val isShort = collapsed.length <= SHORT_TOKEN_MAX_LENGTH
             if (isShort) {
                 shortSet.add(collapsed)
-                insertPattern(collapsed, isShort = true)
+                insertPattern(collapsed, isShort = true, allowTrailingDigits = isArabicFourPlus)
+                if (isArabicFourPlus && !collapsed.startsWith(ARABIC_DEFINITE_PREFIX)) {
+                    val definite = "$ARABIC_DEFINITE_PREFIX$collapsed"
+                    shortSet.add(definite)
+                    insertPattern(definite, isShort = true, allowTrailingDigits = true)
+                }
             } else {
                 insertPattern(norm, isShort = false)
                 if (collapsed != norm) {
                     insertPattern(collapsed, isShort = false)
+                }
+                if (isArabicFourPlus && !collapsed.startsWith(ARABIC_DEFINITE_PREFIX)) {
+                    val definite = "$ARABIC_DEFINITE_PREFIX$collapsed"
+                    dedupSet.add(definite)
                 }
                 dedupSet.add(collapsed)
                 if (dedupCollapsed.length > SHORT_TOKEN_MAX_LENGTH && dedupCollapsed != collapsed) {
@@ -114,6 +133,20 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
                         }
                     }
                     nextNode.shortPatternLengths = merged
+                }
+                val failFlex = failNode.arabicFlexPatternLengths
+                if (failFlex != null) {
+                    var mergedFlex = nextNode.arabicFlexPatternLengths
+                    for (len in failFlex) {
+                        mergedFlex = if (mergedFlex == null) {
+                            intArrayOf(len)
+                        } else if (!mergedFlex.contains(len)) {
+                            mergedFlex + len
+                        } else {
+                            mergedFlex
+                        }
+                    }
+                    nextNode.arabicFlexPatternLengths = mergedFlex
                 }
             }
         }
@@ -197,16 +230,24 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
                 return true
             }
             if (allowShortBoundaryMatches) {
+                val endIdx = i + 1
+                val atStrictEnd = endIdx == text.length || text[endIdx] == ' '
+                val atDigitEnd = endIdx < text.length && isAnyDigit(text[endIdx])
                 val shorts = node.shortPatternLengths
-                if (shorts != null) {
-                    val endIdx = i + 1
-                    val atEnd = endIdx == text.length || text[endIdx] == ' '
-                    if (atEnd) {
-                        for (len in shorts) {
-                            val startIdx = endIdx - len
-                            if (startIdx == 0 || text[startIdx - 1] == ' ') {
-                                return true
-                            }
+                if (shorts != null && atStrictEnd) {
+                    for (len in shorts) {
+                        val startIdx = endIdx - len
+                        if (startIdx == 0 || text[startIdx - 1] == ' ') {
+                            return true
+                        }
+                    }
+                }
+                val flexShorts = node.arabicFlexPatternLengths
+                if (flexShorts != null && atDigitEnd) {
+                    for (len in flexShorts) {
+                        val startIdx = endIdx - len
+                        if (startIdx == 0 || text[startIdx - 1] == ' ') {
+                            return true
                         }
                     }
                 }
@@ -217,6 +258,25 @@ class WordAhoCorasickMatcher(rawBlockedWords: List<String>) {
 
     companion object {
         internal const val SHORT_TOKEN_MAX_LENGTH = 4
+        internal const val ARABIC_FLEX_MIN_LENGTH = 4
+        private const val ARABIC_DEFINITE_PREFIX = "ال"
         val EMPTY = WordAhoCorasickMatcher(emptyList())
+
+        /**
+         * Expects already-normalized text from [WordTextNormalizer].
+         * Presentation forms (0xFB50..0xFDFF / 0xFE70..0xFEFC) and unnormalized combining marks
+         * are outside the 0x0600..0x06FF letter range.
+         */
+        internal fun isArabicWord(text: String): Boolean {
+            if (text.isEmpty()) return false
+            for (i in text.indices) {
+                val ch = text[i]
+                if (ch.code !in 0x0600..0x06FF || !ch.isLetter()) return false
+            }
+            return true
+        }
+
+        private fun isAnyDigit(ch: Char): Boolean =
+            ch in '0'..'9' || ch in '\u0660'..'\u0669' || ch in '\u06F0'..'\u06F9'
     }
 }

@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.shields
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.network.dns.DnsPolicyEvaluator
 import com.drmohammed.antiporn.core.network.dns.WebProxyBypassRegistry
+import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,6 +104,104 @@ class BrowserShieldTest {
         assertFalse(entries.containsKey("DefaultSearchProviderName"))
         assertFalse(entries.containsKey("DefaultSearchProviderSearchURL"))
         assertFalse(entries.containsKey("DefaultSearchProviderSuggestURL"))
+    }
+
+    @Test
+    fun extractExplicitDomainsFromWordShield_filtersStrictlyAndCapsAtMax() {
+        val overCapDomains = (1..250).map { "blocked$it.example" }
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf(
+                    "badsite.com",
+                    "https://site.net/path",
+                    "خالد",
+                    "s.e.x",
+                    "*",
+                    "*.wildcard.com",
+                    "x.com",
+                    "   ",
+                    "two words.com"
+                ) + overCapDomains
+            )
+        )
+
+        val extracted = BrowserShield.extractExplicitDomainsFromWordShield(policy)
+
+        assertTrue(extracted.contains("badsite.com"))
+        assertTrue(extracted.contains("site.net/path"))
+        assertTrue(extracted.contains("x.com"))
+        assertFalse(extracted.contains("خالد"))
+        assertFalse(extracted.contains("s.e.x"))
+        assertFalse(extracted.contains("*"))
+        assertFalse(extracted.contains("*.wildcard.com"))
+        assertFalse(extracted.contains("two words.com"))
+        assertEquals(BrowserShield.MAX_WORD_SHIELD_CHROMIUM_DOMAINS, extracted.size)
+    }
+
+    @Test
+    fun resolveUrlFilterLists_includesWordShieldDomainsWhenBrowserFilterOff() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_OFF,
+            isTelegramWebBlocked = false,
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("badsite.com", "https://site.net/path", "خالد", "s.e.x")
+            )
+        )
+
+        val (blocklist, allowlist) = BrowserShield.resolveUrlFilterLists(policy)
+
+        assertTrue(blocklist.contains("badsite.com"))
+        assertTrue(blocklist.contains("site.net/path"))
+        assertFalse(blocklist.contains("خالد"))
+        assertFalse(blocklist.contains("s.e.x"))
+        assertEquals(0, allowlist.size)
+    }
+
+    @Test
+    fun extractExplicitDomainsFromWordShield_returnsEmptyWhenDisabled() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = false,
+                blockedWords = listOf("badsite.com")
+            )
+        )
+        assertTrue(BrowserShield.extractExplicitDomainsFromWordShield(policy).isEmpty())
+    }
+
+    @Test
+    fun extractExplicitDomainsFromWordShield_rejectsNumericIpv4AndFragmentUrls() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf(
+                    "3.14",
+                    "192.168.1.10",
+                    "v1.10",
+                    "https://example.com#badword",
+                    "valid.example"
+                )
+            )
+        )
+
+        val extracted = BrowserShield.extractExplicitDomainsFromWordShield(policy)
+        assertEquals(listOf("valid.example"), extracted)
+    }
+
+    @Test
+    fun resolveUrlFilterLists_whitelistOnlyIgnoresWordShieldDomains() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            browserFilterMode = DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY,
+            wordShieldConfig = WordShieldConfig(
+                isEnabled = true,
+                blockedWords = listOf("badsite.com")
+            )
+        )
+
+        val (blocklist, _) = BrowserShield.resolveUrlFilterLists(policy)
+        assertFalse(blocklist.contains("badsite.com"))
+        assertTrue(blocklist.contains("*"))
     }
 
     private fun Array<String>.containsAllSafe(expected: Collection<String>): Boolean {

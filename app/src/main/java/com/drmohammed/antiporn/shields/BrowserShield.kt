@@ -29,6 +29,7 @@ object BrowserShield : ProtectionShield {
         "https://www.google.com/search?q={searchTerms}&safe=active"
     private const val DEFAULT_SEARCH_PROVIDER_SUGGEST_URL =
         "https://www.google.com/complete/search?output=chrome&q={searchTerms}"
+    internal const val MAX_WORD_SHIELD_CHROMIUM_DOMAINS = 200
 
     override val id: String = "browser"
     override val titleResId: Int = R.string.card_browser_title
@@ -42,21 +43,29 @@ object BrowserShield : ProtectionShield {
         val isTelegramWebBlocked: Boolean,
         val customBlockedUrls: Set<String>,
         val customAllowedUrls: Set<String>,
+        val wordShieldBlockedDomains: Set<String>,
         val targetPackages: List<String>
     )
+
+    private val restrictionsLock = Any()
 
     @Volatile
     private var lastAppliedCacheKey: BrowserRestrictionsCacheKey? = null
 
     fun invalidateRestrictionsCache() {
-        lastAppliedCacheKey = null
+        synchronized(restrictionsLock) {
+            lastAppliedCacheKey = null
+        }
     }
 
     val TARGET_BROWSER_PACKAGES: List<String> get() = AppPolicyRegistry.getTargetBrowserPackages()
 
     @androidx.annotation.VisibleForTesting
-    internal fun buildBrowserRestrictionsEntries(policy: DevicePolicyBundle): Map<String, Any> {
-        val (blocklist, allowlist) = resolveUrlFilterLists(policy)
+    internal fun buildBrowserRestrictionsEntries(
+        policy: DevicePolicyBundle,
+        precomputedWordShieldDomains: List<String>? = null
+    ): Map<String, Any> {
+        val (blocklist, allowlist) = resolveUrlFilterLists(policy, precomputedWordShieldDomains)
         return linkedMapOf<String, Any>().apply {
             put("IncognitoModeAvailability", if (policy.isIncognitoBlocked) 1 else 0)
             put("InPrivateModeAvailability", if (policy.isIncognitoBlocked) 1 else 0)
@@ -84,9 +93,12 @@ object BrowserShield : ProtectionShield {
         }
     }
 
-    fun buildBrowserRestrictionsBundle(policy: DevicePolicyBundle): Bundle {
+    fun buildBrowserRestrictionsBundle(
+        policy: DevicePolicyBundle,
+        precomputedWordShieldDomains: List<String>? = null
+    ): Bundle {
         return Bundle().apply {
-            for ((key, value) in buildBrowserRestrictionsEntries(policy)) {
+            for ((key, value) in buildBrowserRestrictionsEntries(policy, precomputedWordShieldDomains)) {
                 when (value) {
                     is Int -> putInt(key, value)
                     is Boolean -> putBoolean(key, value)
@@ -98,27 +110,57 @@ object BrowserShield : ProtectionShield {
     }
 
     @androidx.annotation.VisibleForTesting
-    internal fun resolveUrlFilterLists(policy: DevicePolicyBundle): Pair<Array<String>, Array<String>> {
+    internal fun extractExplicitDomainsFromWordShield(policy: DevicePolicyBundle): List<String> {
+        if (!policy.wordShieldConfig.isEffectivelyActive()) return emptyList()
+        val result = LinkedHashSet<String>()
+        for (raw in policy.wordShieldConfig.blockedWords) {
+            if (result.size >= MAX_WORD_SHIELD_CHROMIUM_DOMAINS) break
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) continue
+            if (trimmed.contains('*') || trimmed.contains('#') || !trimmed.contains('.')) continue
+
+            val sanitized = BrowserUrlSanitizer.sanitize(trimmed) ?: continue
+            if (sanitized.contains('*')) continue
+
+            val hostPart = sanitized.substringBefore('/').substringBefore('?').substringBefore(':')
+            val labels = hostPart.split('.')
+            if (labels.size < 2) continue
+            val tld = labels.last()
+            if (tld.length < 2 || tld.none { it.isLetter() }) continue
+            if (labels.all { label -> label.all { it.isDigit() } }) continue
+            if (labels.all { it.length == 1 }) continue
+
+            result.add(sanitized)
+        }
+        return result.toList()
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun resolveUrlFilterLists(
+        policy: DevicePolicyBundle,
+        precomputedWordShieldDomains: List<String>? = null
+    ): Pair<Array<String>, Array<String>> {
+        if (policy.browserFilterMode == DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY) {
+            val rawAllowed = policy.customAllowedUrls.map { BrowserUrlSanitizer.cleanForChromiumAllowlist(it) }
+            val fullAllowlist = (rawAllowed +
+                    BrowserUrlSanitizer.CAPTIVE_PORTAL_EXEMPTIONS +
+                    BrowserUrlSanitizer.EDUCATIONAL_ALLOWLIST_RULES +
+                    BrowserUrlSanitizer.TECHNICAL_HELPER_EXEMPTIONS
+            ).distinct()
+            return arrayOf("*", "chrome://flags*") to fullAllowlist.toTypedArray()
+        }
         val webProxyBlocked = com.drmohammed.antiporn.core.network.dns.WebProxyBypassRegistry.CHROMIUM_URL_BLOCKLIST_ENTRIES
         val telegramBlocked = if (policy.isTelegramWebBlocked) {
             com.drmohammed.antiporn.core.network.dns.DnsPolicyEvaluator.TELEGRAM_WEB_DOMAINS
         } else {
             emptySet()
         }
-        val alwaysBlocked = (webProxyBlocked + telegramBlocked).distinct()
+        val wordShieldDomains = precomputedWordShieldDomains ?: extractExplicitDomainsFromWordShield(policy)
+        val alwaysBlocked = (webProxyBlocked + telegramBlocked + wordShieldDomains).distinct()
 
         return when (policy.browserFilterMode) {
             DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST ->
                 (policy.customBlockedUrls + alwaysBlocked).distinct().toTypedArray() to emptyArray()
-            DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY -> {
-                val rawAllowed = policy.customAllowedUrls.map { BrowserUrlSanitizer.cleanForChromiumAllowlist(it) }
-                val fullAllowlist = (rawAllowed +
-                        BrowserUrlSanitizer.CAPTIVE_PORTAL_EXEMPTIONS +
-                        BrowserUrlSanitizer.EDUCATIONAL_ALLOWLIST_RULES +
-                        BrowserUrlSanitizer.TECHNICAL_HELPER_EXEMPTIONS
-                ).distinct()
-                arrayOf("*", "chrome://flags*") to fullAllowlist.toTypedArray()
-            }
             else ->
                 alwaysBlocked.toTypedArray() to emptyArray()
         }
@@ -154,11 +196,16 @@ object BrowserShield : ProtectionShield {
         admin: ComponentName,
         policy: DevicePolicyBundle,
         context: Context? = null
-    ): Boolean {
+    ): Boolean = synchronized(restrictionsLock) {
         val targetPackages = if (context != null) {
             resolveInstalledTargetBrowsers(context.packageManager)
         } else {
             TARGET_BROWSER_PACKAGES
+        }
+        val wordShieldDomains = if (policy.browserFilterMode == DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY) {
+            emptyList()
+        } else {
+            extractExplicitDomainsFromWordShield(policy)
         }
         val cacheKey = BrowserRestrictionsCacheKey(
             policyVersion = policy.version,
@@ -169,14 +216,15 @@ object BrowserShield : ProtectionShield {
             isTelegramWebBlocked = policy.isTelegramWebBlocked,
             customBlockedUrls = policy.customBlockedUrls,
             customAllowedUrls = policy.customAllowedUrls,
+            wordShieldBlockedDomains = wordShieldDomains.toSet(),
             targetPackages = targetPackages
         )
         if (lastAppliedCacheKey == cacheKey) {
             Log.d(TAG, "Skipping setApplicationRestrictions; bundle unchanged (policyVersion=${policy.version}, targets=${targetPackages.size})")
-            return true
+            return@synchronized true
         }
 
-        val bundle = buildBrowserRestrictionsBundle(policy)
+        val bundle = buildBrowserRestrictionsBundle(policy, wordShieldDomains)
         var appliedCount = 0
         for (pkg in targetPackages) {
             try {
@@ -187,11 +235,13 @@ object BrowserShield : ProtectionShield {
                 Log.d(TAG, "Could not apply browser restrictions to $pkg: ${e.message}")
             }
         }
-        if (appliedCount > 0) {
+        if (targetPackages.isNotEmpty() && appliedCount == targetPackages.size) {
             lastAppliedCacheKey = cacheKey
+        } else {
+            lastAppliedCacheKey = null
         }
         Log.i(TAG, "Applied browser restrictions to $appliedCount/${targetPackages.size} packages")
-        return appliedCount > 0
+        return@synchronized appliedCount > 0
     }
 
     fun applyBrowserRestrictions(
@@ -235,16 +285,19 @@ object BrowserShield : ProtectionShield {
                     val currentMode = restrictions?.getInt("IncognitoModeAvailability", 0) ?: 0
                     if (currentMode != expectedMode) {
                         Log.w(TAG, "Installed browser $pkg Incognito mode ($currentMode) does not match expected ($expectedMode)!")
+                        invalidateRestrictionsCache()
                         return false
                     }
                     if (isForceGoogleSearchEnabled &&
                         restrictions?.getBoolean("DefaultSearchProviderEnabled", false) != true
                     ) {
                         Log.w(TAG, "Installed browser $pkg DefaultSearchProviderEnabled does not match expected (true)!")
+                        invalidateRestrictionsCache()
                         return false
                     }
                 } catch (e: Exception) {
                     Log.d(TAG, "Could not check restrictions for $pkg: ${e.message}")
+                    invalidateRestrictionsCache()
                     return false
                 }
             }

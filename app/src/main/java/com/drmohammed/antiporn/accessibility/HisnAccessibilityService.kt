@@ -287,6 +287,21 @@ class HisnAccessibilityService : AccessibilityService() {
                 }
                 if (isNonAppOrOverlay) {
                     if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+                        val eventClass = try {
+                            evt.className?.toString()
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).d(e, "Failed reading evt.className for SystemUI scroll")
+                            null
+                        }
+                        if (eventPkg == RecentsLockGuardPackages.SYSTEM_UI_PACKAGE &&
+                            !A11yWindowStateHandler.isSystemUiShadeOrKeyguard(eventClass) &&
+                            RecentsLockGuardModule.getInstance().isGuardActive()
+                        ) {
+                            val guard = RecentsLockGuardModule.getInstance()
+                            if ((guard.requiredEventTypes(eventPkg) and eventType) != 0) {
+                                guard.onEvent(this, evt, alreadyBlockedByHigherPriority = false)
+                            }
+                        }
                         return
                     }
                 } else {
@@ -372,7 +387,13 @@ class HisnAccessibilityService : AccessibilityService() {
         val startElapsedMs = SystemClock.elapsedRealtime()
         var allowLeadingPageShield = false
         try {
-            restoreFromTransientSystemUiIfNeeded(pkg)
+            if (transientSystemUiActive &&
+                pkg != RecentsLockGuardPackages.SYSTEM_UI_PACKAGE &&
+                pkg == currentForegroundPackage &&
+                A11yWindowStateHandler.resolveFocusedWindowPackageSafely(this) == pkg
+            ) {
+                restoreFromTransientSystemUiIfNeeded(pkg)
+            }
             clearSystemUiShadeIfNeeded(pkg)
             val snapshot = A11yEventSnapshot(
                 packageName = pkg,

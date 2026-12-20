@@ -81,15 +81,15 @@ class RecentsLockGuardModuleTest {
     }
 
     @Test
-    fun requiredFlags_requestsReportViewIdsOnlyWhenMonitoredPackageIsActive() {
+    fun requiredFlags_requestsReportViewIdsAndInteractiveWindowsOnlyWhenMonitoredPackageIsActive() {
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = false))
         assertEquals(0, module.requiredFlags("com.miui.securitycenter"))
 
         module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
-        val expectedFlags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+        val expectedFlags = AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+            AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         val miuiFlags = module.requiredFlags("com.miui.securitycenter")
         assertEquals(expectedFlags, miuiFlags)
-        assertEquals(0, miuiFlags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS)
         assertEquals(expectedFlags, module.requiredFlags("com.android.launcher"))
         assertEquals(expectedFlags, module.requiredFlags("com.coloros.phonemanager"))
         assertEquals(expectedFlags, module.requiredFlags("com.android.systemui"))
@@ -247,5 +247,38 @@ class RecentsLockGuardModuleTest {
         )
         assertEquals(ModuleDispatchResult.IGNORED, result)
         assertFalse(module.hasRecentHisnAnchor())
+    }
+
+    @Test
+    fun scrollDuringClickCarryover_schedulesDeferredSettleScanInsteadOfDropping() {
+        module.onPolicyUpdated(DevicePolicyBundle.defaultPolicy().copy(isRecentsLockGuardEnabled = true))
+        val capturedRunnables = mutableListOf<Runnable>()
+        module.scanExecutorOverride = { runnable -> capturedRunnables.add(runnable) }
+
+        val fakeService = object : AccessibilityService() {
+            override fun getApplicationContext(): android.content.Context = this
+            override fun getPackageName(): String = "com.drmohammed.antiporn"
+            override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+            override fun onInterrupt() {}
+        }
+
+        val clickResult = module.dispatchEventForTesting(
+            service = fakeService,
+            packageName = "com.android.systemui",
+            eventType = AccessibilityEvent.TYPE_VIEW_CLICKED
+        )
+        assertEquals(ModuleDispatchResult.OBSERVED, clickResult)
+        assertEquals(1, capturedRunnables.size)
+        val genAfterClick = module.currentScanGenerationForTesting()
+
+        val scrollResult = module.dispatchEventForTesting(
+            service = fakeService,
+            packageName = "com.android.systemui",
+            eventType = AccessibilityEvent.TYPE_VIEW_SCROLLED
+        )
+        assertEquals(ModuleDispatchResult.OBSERVED, scrollResult)
+        assertEquals(2, capturedRunnables.size)
+        assertTrue(module.hasPendingScanForTesting())
+        assertTrue(module.currentScanGenerationForTesting() > genAfterClick)
     }
 }

@@ -39,4 +39,73 @@ class RecentsLockGuardScannerTest {
     fun extractClickedNodeSnapshot_returnsNullForNullEvent() {
         assertNull(RecentsLockGuardScanner.extractClickedNodeSnapshot(null))
     }
+
+    @Test
+    fun resolveMaxTreeNodes_expandsBudgetOnlyForOemSecurityPackages() {
+        assertTrue(
+            RecentsLockGuardScanner.resolveMaxTreeNodes("com.miui.securitycenter") >
+                RecentsLockGuardScanner.resolveMaxTreeNodes("com.android.launcher")
+        )
+        assertTrue(
+            RecentsLockGuardScanner.resolveMaxTreeNodes("com.coloros.phonemanager") >
+                RecentsLockGuardScanner.resolveMaxTreeNodes(RecentsLockGuardPackages.SYSTEM_UI_PACKAGE)
+        )
+    }
+
+    @Test
+    fun shouldFallbackToBackgroundWindows_runsOnlyWhenUnlockSignalPresentAndNoCenteredAnchor() {
+        val popupOnly = listOf(GuardNodeSnapshot(text = "إلغاء التأمين", isInActiveWindow = true))
+        assertTrue(RecentsLockGuardScanner.shouldFallbackToBackgroundWindows(isOwnHint = false, popupOnly, screenWidthPx = 1080))
+        assertFalse(RecentsLockGuardScanner.shouldFallbackToBackgroundWindows(isOwnHint = true, popupOnly, screenWidthPx = 1080))
+
+        val popupWithCenteredAnchor = popupOnly + GuardNodeSnapshot(text = "حصن", isInActiveWindow = true, centerX = 540)
+        assertFalse(RecentsLockGuardScanner.shouldFallbackToBackgroundWindows(isOwnHint = false, popupWithCenteredAnchor, screenWidthPx = 1080))
+
+        val noSignal = listOf(GuardNodeSnapshot(text = "WhatsApp", isInActiveWindow = true))
+        assertFalse(RecentsLockGuardScanner.shouldFallbackToBackgroundWindows(isOwnHint = false, noSignal, screenWidthPx = 1080))
+    }
+
+    @Test
+    fun isBackgroundAnchorAccepted_acceptsCenteredHisnAndRejectsPeekingSideCard() {
+        assertTrue(
+            RecentsLockGuardScanner.isBackgroundAnchorAccepted(
+                text = "حصن",
+                contentDescription = "",
+                centerX = 540,
+                screenWidthPx = 1080
+            )
+        )
+        assertFalse(
+            RecentsLockGuardScanner.isBackgroundAnchorAccepted(
+                text = "حصن",
+                contentDescription = "",
+                centerX = 1010,
+                screenWidthPx = 1080
+            )
+        )
+        assertFalse(
+            RecentsLockGuardScanner.isBackgroundAnchorAccepted(
+                text = "حصن",
+                contentDescription = "",
+                centerX = -1,
+                screenWidthPx = 1080
+            )
+        )
+        assertFalse(
+            RecentsLockGuardScanner.isBackgroundAnchorAccepted(
+                text = "WhatsApp",
+                contentDescription = "",
+                centerX = 540,
+                screenWidthPx = 1080
+            )
+        )
+        assertFalse(
+            RecentsLockGuardScanner.isBackgroundAnchorAccepted(
+                text = "حصن",
+                contentDescription = "",
+                centerX = 540,
+                screenWidthPx = 0
+            )
+        )
+    }
 }

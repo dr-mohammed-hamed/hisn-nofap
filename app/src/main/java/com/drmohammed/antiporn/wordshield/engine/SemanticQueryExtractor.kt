@@ -5,7 +5,9 @@ import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
+import com.drmohammed.antiporn.banking.BankingAppRegistry
 import timber.log.Timber
+import java.util.IdentityHashMap
 import java.util.Locale
 
 /**
@@ -15,6 +17,7 @@ import java.util.Locale
 object SemanticQueryExtractor {
 
     private const val TAG = "AntiPorn_SemanticQuery"
+    private const val HISN_PACKAGE = "com.drmohammed.antiporn"
     internal const val MAX_SCAN_NODES = 100
     internal const val MAX_SCAN_DEPTH = 10
     internal const val MAX_SEMANTIC_NODE_TEXT_LEN = 140
@@ -65,6 +68,7 @@ object SemanticQueryExtractor {
         }
         if (shouldAbort()) return null
 
+        val activeFlags = IdentityHashMap<AccessibilityNodeInfo, Boolean>()
         val windowPairs = appWindows?.mapNotNull { window ->
             if (window == null || shouldAbort()) return@mapNotNull null
             val windowType = try {
@@ -76,14 +80,29 @@ object SemanticQueryExtractor {
             if (windowType != AccessibilityWindowInfo.TYPE_APPLICATION) {
                 return@mapNotNull null
             }
+            val isActiveOrFocused = try {
+                window.isActive || window.isFocused
+            } catch (e: Exception) {
+                Timber.tag(TAG).d(e, "Failed reading window active/focused state")
+                false
+            }
             val root = try {
                 window.root
             } catch (e: Exception) {
                 Timber.tag(TAG).d(e, "Failed reading window.root")
                 null
             } ?: return@mapNotNull null
+            activeFlags[root] = isActiveOrFocused
             windowType to root
         }
+
+        val appContext = try {
+            service.applicationContext
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed reading applicationContext")
+            null
+        }
+        val ownPackage = appContext?.packageName?.takeIf { it.isNotBlank() } ?: HISN_PACKAGE
 
         return extractQueryFromWindows(
             packageName = packageName,
@@ -106,7 +125,13 @@ object SemanticQueryExtractor {
             },
             rootScanner = { root, out -> scanRoot(root, out, shouldAbort) },
             recycleRoot = { root -> AccessibilityTreeWalker.safeRecycle(root) },
-            shouldAbort = shouldAbort
+            shouldAbort = shouldAbort,
+            ownPackageName = ownPackage,
+            isKnownOrInstalledBrowser = { pkg ->
+                pkg in WordShieldScopeResolver.KNOWN_BROWSER_PACKAGES ||
+                    (appContext != null && InstalledBrowsersCache.isInstalledBrowser(appContext, pkg))
+            },
+            isWindowActiveProvider = { root -> activeFlags[root] ?: false }
         )
     }
 
@@ -117,26 +142,39 @@ object SemanticQueryExtractor {
         rootPackageProvider: (R) -> String?,
         rootScanner: (R, StringBuilder) -> Unit,
         recycleRoot: (R) -> Unit,
-        shouldAbort: () -> Boolean = { false }
+        shouldAbort: () -> Boolean = { false },
+        ownPackageName: String = HISN_PACKAGE,
+        isKnownOrInstalledBrowser: (String) -> Boolean = { it in WordShieldScopeResolver.KNOWN_BROWSER_PACKAGES },
+        isWindowActiveProvider: (R) -> Boolean = { true }
     ): String? {
         if (packageName.isBlank() || shouldAbort()) {
             windows?.forEach { (_, root) -> recycleRoot(root) }
             return null
         }
 
-        val sb = StringBuilder()
-        var scannedAnyWindow = false
+        val targetSb = StringBuilder()
+        val browserFallbackSb = StringBuilder()
+        var scannedTargetWindow = false
+        var scannedBrowserFallback = false
 
         if (windows != null) {
             for ((windowType, root) in windows) {
                 try {
-                    if (!shouldAbort() &&
-                        sb.length < MAX_COMBINED_CHARS &&
-                        windowType == AccessibilityWindowInfo.TYPE_APPLICATION &&
-                        rootPackageProvider(root) == packageName
-                    ) {
-                        scannedAnyWindow = true
-                        rootScanner(root, sb)
+                    if (!shouldAbort() && windowType == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                        val rootPkg = rootPackageProvider(root)
+                        if (isAllowedNonExcludedPackage(rootPkg, ownPackageName)) {
+                            if (rootPkg == packageName && targetSb.length < MAX_COMBINED_CHARS) {
+                                scannedTargetWindow = true
+                                rootScanner(root, targetSb)
+                            } else if (!scannedTargetWindow &&
+                                browserFallbackSb.length < MAX_COMBINED_CHARS &&
+                                isKnownOrInstalledBrowser(rootPkg!!) &&
+                                isWindowActiveProvider(root)
+                            ) {
+                                scannedBrowserFallback = true
+                                rootScanner(root, browserFallbackSb)
+                            }
+                        }
                     }
                 } finally {
                     recycleRoot(root)
@@ -144,11 +182,16 @@ object SemanticQueryExtractor {
             }
         }
 
-        if (!scannedAnyWindow && !shouldAbort()) {
+        val sb = if (scannedTargetWindow) targetSb else browserFallbackSb
+        if (!scannedTargetWindow && !scannedBrowserFallback && !shouldAbort()) {
             val root = fallbackRootProvider()
             if (root != null) {
                 try {
-                    if (!shouldAbort() && rootPackageProvider(root) == packageName) {
+                    val rootPkg = rootPackageProvider(root)
+                    if (!shouldAbort() &&
+                        isAllowedNonExcludedPackage(rootPkg, ownPackageName) &&
+                        (rootPkg == packageName || isKnownOrInstalledBrowser(rootPkg!!))
+                    ) {
                         rootScanner(root, sb)
                     }
                 } finally {
@@ -160,6 +203,14 @@ object SemanticQueryExtractor {
         if (shouldAbort()) return null
         val combined = sb.toString().trim()
         return if (combined.isBlank()) null else BrowserUrlBarExtractor.normalizeUrlForMatching(combined)
+    }
+
+    private fun isAllowedNonExcludedPackage(
+        rootPkg: String?,
+        ownPackageName: String
+    ): Boolean {
+        if (rootPkg.isNullOrBlank()) return false
+        return rootPkg != ownPackageName && !BankingAppRegistry.isAllowed(rootPkg)
     }
 
     private fun scanRoot(

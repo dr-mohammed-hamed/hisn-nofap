@@ -146,26 +146,17 @@ object RecentsLockGuardMatcher {
         "التجميد السريع للتطبيقات", "locked apps", "app quick freeze"
     )
 
-    // Safe Android Settings pages (Accessibility detail, App Info, Battery, Permissions) that may display "حصن"
+    // Safe Android Settings Accessibility detail pages that may display "حصن"
     private val SAFE_ACCESSIBILITY_SETTINGS_MARKERS = listOf(
         "امكانية الوصول",
         "الخدمات التي تم تنزيلها",
         "التطبيقات التي تم تنزيلها",
-        "معلومات التطبيق",
         "استخدام الخدمة",
-        "الاذونات",
-        "الاشعارات",
-        "مساحة التخزين",
         "accessibility",
         "downloaded apps",
         "downloaded services",
         "installed services",
-        "app info",
-        "use service",
-        "permissions",
-        "notifications",
-        "storage & cache",
-        "storage and cache"
+        "use service"
     )
 
     fun evaluate(

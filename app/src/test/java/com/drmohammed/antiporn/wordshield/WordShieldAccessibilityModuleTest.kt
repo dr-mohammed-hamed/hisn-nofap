@@ -777,4 +777,145 @@ class WordShieldAccessibilityModuleTest {
         assertEquals(ModuleDispatchResult.ACTION_TAKEN, module.onEvent(service, event, false))
         assertEquals(listOf("com.instagram.android"), triggeredPackages)
     }
+
+    @Test
+    fun onForegroundChanged_slowFirstVisitNavigation_caughtByMultiStageSettlingRescans() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            eventPackageNameProvider = { fakePkg },
+            eventWindowIdProvider = { 42 },
+            eventTypeProvider = { fakeEventType },
+            eventRemovedCountProvider = { fakeRemovedCount },
+            eventAddedCountProvider = { fakeAddedCount },
+            isPasswordEventProvider = { fakeIsPassword },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> fakeSelfSuppressed },
+            editableFocusChecker = { _, pkg -> fakeEditableFocusByPkg[pkg] ?: fakeEditableFocus },
+            imeVisibleChecker = { fakeImeVisible },
+            inputTextExtractor = { _, _, _ -> fakeExtractedText },
+            clickExtractor = { fakeClickResult },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> fakeDeepBrowser },
+            urlBarExtractor = { _, _ -> fakeUrlBarText },
+            semanticQueryExtractor = { _, _ -> fakeSemanticQueryText },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("xnxx")
+                    )
+                )
+            )
+        }
+
+        fakeEditableFocus = false
+        fakeDeepBrowser = true
+        fakeUrlBarText = "https://google.com"
+        val initialResult = module.onForegroundChanged(
+            service = service,
+            packageName = "com.android.chrome",
+            className = null,
+            event = null,
+            alreadyBlockedByHigherPriority = false
+        )
+        assertEquals(ModuleDispatchResult.IGNORED, initialResult)
+        assertEquals(listOf(350L, 950L, 1800L), scheduled.map { it.first })
+        assertTrue(triggeredPackages.isEmpty())
+
+        // 350ms fire: page still loading
+        fakeClockMs = 1_350L
+        scheduled[0].second.run()
+        assertTrue(triggeredPackages.isEmpty())
+
+        // 950ms fire: slow navigation finished and URL bar now has blocked word
+        fakeClockMs = 1_950L
+        fakeUrlBarText = "https://xnxx.com"
+        scheduled[1].second.run()
+        assertEquals(listOf("com.android.chrome"), triggeredPackages)
+
+        // 1800ms fire: cancelled by completeTrigger, must not re-fire
+        fakeClockMs = 2_800L
+        scheduled[2].second.run()
+        assertEquals(1, triggeredPackages.size)
+    }
+
+    @Test
+    fun onEvent_nonEditableClickWithoutMatch_schedulesSettlingRescansAndCancelsOnPackageChange() {
+        val scheduled = mutableListOf<Pair<Long, Runnable>>()
+        val service = dummyService()
+        val module = WordShieldAccessibilityModule(
+            activeServiceProvider = { service },
+            clockMs = { fakeClockMs },
+            eventPackageNameProvider = { fakePkg },
+            eventWindowIdProvider = { 42 },
+            eventTypeProvider = { fakeEventType },
+            eventRemovedCountProvider = { fakeRemovedCount },
+            eventAddedCountProvider = { fakeAddedCount },
+            isPasswordEventProvider = { fakeIsPassword },
+            ownPackageProvider = { "com.drmohammed.antiporn" },
+            selfSuppressionChecker = { _, _ -> fakeSelfSuppressed },
+            editableFocusChecker = { _, pkg -> fakeEditableFocusByPkg[pkg] ?: fakeEditableFocus },
+            imeVisibleChecker = { fakeImeVisible },
+            inputTextExtractor = { _, _, _ -> fakeExtractedText },
+            clickExtractor = { fakeClickResult },
+            reactionExecutor = { _, _, pkg, _, _ -> triggeredPackages.add(pkg) },
+            deepBrowserChecker = { _, _ -> fakeDeepBrowser },
+            urlBarExtractor = { _, _ -> fakeUrlBarText },
+            semanticQueryExtractor = { _, _ -> fakeSemanticQueryText },
+            trailingScheduler = { delayMs, runnable -> scheduled.add(delayMs to runnable) }
+        ).apply {
+            onPolicyUpdated(
+                DevicePolicyBundle.defaultPolicy().copy(
+                    wordShieldConfig = WordShieldConfig(
+                        isEnabled = true,
+                        blockedWords = listOf("xnxx")
+                    )
+                )
+            )
+        }
+
+        val event = allocateDummyEvent()
+        fakePkg = "com.android.chrome"
+        fakeEventType = AccessibilityEvent.TYPE_VIEW_CLICKED
+        fakeEditableFocus = false
+        fakeClickResult = WordShieldClickExtractor.ClickExtractionResult(
+            isEditableTarget = false,
+            extractedText = "Open link"
+        )
+        assertEquals(ModuleDispatchResult.OBSERVED, module.onEvent(service, event, false))
+        assertEquals(listOf(350L, 950L, 1800L), scheduled.map { it.first })
+
+        // User switches away before settling scan fires -> must cancel cleanly
+        module.onForegroundStateReset("com.google.android.youtube")
+        fakeUrlBarText = "https://xnxx.com"
+        scheduled.forEach { it.second.run() }
+        assertTrue(triggeredPackages.isEmpty())
+    }
+
+    @Test
+    fun onForegroundChanged_smartScopeAppHostingCustomTab_checksUrlBarExtractor() {
+        val service = dummyService()
+        val module = createModule(enableWord = "xnxx", serviceProvider = { service })
+        val event = allocateDummyEvent()
+        fakePkg = "com.google.android.googlequicksearchbox"
+        fakeDeepBrowser = false
+        fakeEditableFocus = false
+        fakeUrlBarText = "https://xnxx.com"
+        fakeSemanticQueryText = null
+
+        val result = module.onForegroundChanged(
+            service = service,
+            packageName = "com.google.android.googlequicksearchbox",
+            className = null,
+            event = event,
+            alreadyBlockedByHigherPriority = false
+        )
+        assertEquals(ModuleDispatchResult.ACTION_TAKEN, result)
+        assertEquals(listOf("com.google.android.googlequicksearchbox"), triggeredPackages)
+    }
 }

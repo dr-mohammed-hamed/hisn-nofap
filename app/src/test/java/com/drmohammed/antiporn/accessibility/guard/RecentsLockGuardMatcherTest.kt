@@ -727,4 +727,33 @@ class RecentsLockGuardMatcherTest {
         assertTrue(result.shouldBlock)
         assertEquals(RecentsGuardMatchType.OEM_SECURITY_LOCK_MANAGER, result.matchType)
     }
+
+    @Test
+    fun settingsLockedAppsScreenIsNotSuppressedByGenericAppInfoOrNotificationsLabels() {
+        val englishResult = RecentsLockGuardMatcher.evaluate(
+            packageName = RecentsLockGuardPackages.SETTINGS_PACKAGE,
+            isDefaultLauncher = false,
+            nodes = listOf(
+                GuardNodeSnapshot(text = "Locked apps"),
+                GuardNodeSnapshot(text = "Hisn"),
+                GuardNodeSnapshot(text = "App info"),
+                GuardNodeSnapshot(text = "Notifications")
+            )
+        )
+        assertTrue(englishResult.shouldBlock)
+        assertEquals(RecentsGuardMatchType.OEM_SECURITY_LOCK_MANAGER, englishResult.matchType)
+
+        val arabicResult = RecentsLockGuardMatcher.evaluate(
+            packageName = RecentsLockGuardPackages.SETTINGS_PACKAGE,
+            isDefaultLauncher = false,
+            nodes = listOf(
+                GuardNodeSnapshot(text = "التطبيقات المؤمنة"),
+                GuardNodeSnapshot(text = "حِصْن"),
+                GuardNodeSnapshot(text = "معلومات التطبيق"),
+                GuardNodeSnapshot(text = "الإشعارات")
+            )
+        )
+        assertTrue(arabicResult.shouldBlock)
+        assertEquals(RecentsGuardMatchType.OEM_SECURITY_LOCK_MANAGER, arabicResult.matchType)
+    }
 }
