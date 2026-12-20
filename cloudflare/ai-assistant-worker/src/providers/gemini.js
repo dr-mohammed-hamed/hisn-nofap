@@ -1,30 +1,9 @@
 // Emergency free fallback provider: Google Gemini REST API
 // (static systemInstruction for Gemini Implicit Caching + thinkingBudget: 0).
 
-export class ProviderError extends Error {
-  constructor(
-    message,
-    {
-      status = 500,
-      retryable = true,
-      provider = "gemini",
-      model = null,
-      code = "provider_error",
-      accountWide = false,
-      usage = null,
-    } = {}
-  ) {
-    super(message);
-    this.name = "ProviderError";
-    this.status = status;
-    this.retryable = retryable;
-    this.provider = provider;
-    this.model = model;
-    this.code = code;
-    this.accountWide = accountWide;
-    this.usage = usage;
-  }
-}
+import { ProviderError, readBoundedJson } from "./http_utils.js";
+
+export { ProviderError };
 
 export function buildThinkingConfig(modelName) {
   if (typeof modelName !== "string") return undefined;
@@ -67,6 +46,7 @@ export async function callGemini({
   systemPrefix,
   history,
   userPrompt,
+  images = [],
   maxOutputTokens = 950,
   temperature = 0.35,
   fetchImpl = globalThis.fetch,
@@ -97,9 +77,20 @@ export async function callGemini({
       parts: [{ text: item.content }],
     });
   }
+  const userParts = [{ text: userPrompt }];
+  if (Array.isArray(images) && images.length > 0) {
+    for (const img of images) {
+      userParts.push({
+        inlineData: {
+          mimeType: img.mimeType,
+          data: img.dataBase64,
+        },
+      });
+    }
+  }
   contents.push({
     role: "user",
-    parts: [{ text: userPrompt }],
+    parts: userParts,
   });
 
   const generationConfig = {
@@ -152,18 +143,11 @@ export async function callGemini({
     });
   }
 
-  let data;
-  try {
-    data = await response.json();
-  } catch {
-    throw new ProviderError("Gemini returned invalid JSON", {
-      status: 502,
-      retryable: true,
-      provider: providerId,
-      model: resolvedModel,
-      code: "invalid_json",
-    });
-  }
+  const data = await readBoundedJson(response, {
+    provider: providerId,
+    model: resolvedModel,
+    label: "Gemini",
+  });
 
   const parts = data?.candidates?.[0]?.content?.parts;
   const text = Array.isArray(parts)

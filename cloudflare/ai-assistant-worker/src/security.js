@@ -1,34 +1,176 @@
-// Security, authentication, kill-switch, rate-limiting, and zero-log aggregate metrics.
-// ZERO-LOG POLICY: Never store or log user messages, summaries, notes, deviceContext, installId, sessionId, or IP in metrics.
+// Security, authentication, kill-switch, Free-plan KV-optimized rate limiting (<= 2 KV writes/req),
+// and zero-log aggregate daily metrics.
+// ZERO-LOG POLICY: Never store or log user messages, images, base64, summaries, notes, deviceContext,
+// installId, sessionId, or IP in metrics.
 
 const METRICS_TTL_SECONDS = 14 * 24 * 60 * 60; // 14 days
-const inMemoryCounters = new Map();
+const DEVICE_DAILY_TTL_SECONDS = 172_800; // 48 hours
+const MINUTE_BUCKET_TTL_SECONDS = 120;
+const PRUNE_INTERVAL_MS = 60_000;
+const MIN_SIZE_PRUNE_INTERVAL_MS = 5_000;
+const PRUNE_SIZE_THRESHOLD = 512;
+const MAX_IN_MEMORY_ENTRIES = 2048;
+const MAX_SECRET_HEADER_LENGTH = 512;
+const FORBIDDEN_METRIC_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const inMemoryMinuteCounters = new Map();
+const inMemoryIpDailyCounters = new Map();
+const inMemoryCounters = new Map(); // Fallback only when env.RATE_LIMIT_KV is unbound
 const inMemoryMetrics = new Map();
+const dailyKeyLocks = new Map();
+const lastKnownKvFlags = new Map();
+let inFlightGlobal = 0;
+let lastPruneMs = 0;
 
 export function resetInMemoryRateLimits() {
+  inMemoryMinuteCounters.clear();
+  inMemoryIpDailyCounters.clear();
   inMemoryCounters.clear();
   inMemoryMetrics.clear();
+  dailyKeyLocks.clear();
+  lastKnownKvFlags.clear();
+  inFlightGlobal = 0;
+  lastPruneMs = 0;
 }
 
-export function constantTimeEqual(a, b) {
+function pruneExpiredMapEntries(map, nowMs) {
+  for (const [key, entry] of map) {
+    if (!entry || entry.expiresAt <= nowMs) {
+      map.delete(key);
+    }
+  }
+}
+
+function enforceMaxMapSize(map, maxEntries) {
+  while (map.size > maxEntries) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+}
+
+function maybePruneInMemoryMaps(nowMs) {
+  const elapsed = nowMs - lastPruneMs;
+  const needsTimePrune = elapsed >= PRUNE_INTERVAL_MS;
+  const needsSizePrune =
+    elapsed >= MIN_SIZE_PRUNE_INTERVAL_MS &&
+    (inMemoryMinuteCounters.size >= PRUNE_SIZE_THRESHOLD ||
+      inMemoryIpDailyCounters.size >= PRUNE_SIZE_THRESHOLD);
+  if (!needsTimePrune && !needsSizePrune) return;
+  lastPruneMs = nowMs;
+  pruneExpiredMapEntries(inMemoryMinuteCounters, nowMs);
+  pruneExpiredMapEntries(inMemoryIpDailyCounters, nowMs);
+  enforceMaxMapSize(inMemoryMinuteCounters, MAX_IN_MEMORY_ENTRIES);
+  enforceMaxMapSize(inMemoryIpDailyCounters, MAX_IN_MEMORY_ENTRIES);
+}
+
+function readInMemoryCounter(map, key, nowMs) {
+  const entry = map.get(key);
+  if (!entry) return 0;
+  if (entry.expiresAt <= nowMs) {
+    map.delete(key);
+    return 0;
+  }
+  return entry.count;
+}
+
+function incrementInMemoryCounter(map, key, ttlSeconds, nowMs) {
+  const current = readInMemoryCounter(map, key, nowMs);
+  if (!map.has(key) && map.size >= MAX_IN_MEMORY_ENTRIES) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey !== undefined) {
+      map.delete(oldestKey);
+    }
+  }
+  const next = current + 1;
+  map.set(key, {
+    count: next,
+    expiresAt: nowMs + ttlSeconds * 1000,
+  });
+  return next;
+}
+
+function decrementInMemoryCounter(map, key, nowMs) {
+  const entry = map.get(key);
+  if (!entry) return;
+  if (entry.expiresAt <= nowMs) {
+    map.delete(key);
+    return;
+  }
+  if (entry.count <= 1) {
+    map.delete(key);
+  } else {
+    entry.count -= 1;
+  }
+}
+
+async function withDailyKeyLock(key, fn) {
+  const prev = dailyKeyLocks.get(key) || Promise.resolve();
+  let release;
+  const next = new Promise((resolve) => {
+    release = resolve;
+  });
+  const tail = prev.then(() => next, () => next);
+  dailyKeyLocks.set(key, tail);
+  try {
+    await prev;
+    return await fn();
+  } finally {
+    release();
+    if (dailyKeyLocks.get(key) === tail) {
+      dailyKeyLocks.delete(key);
+    }
+  }
+}
+
+function hasFiniteNonNegNumber(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function toNonNegInt(value) {
+  if (typeof value === "number") {
+    return Number.isFinite(value) && value > 0 ? Math.trunc(value) : 0;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^\d+$/.test(trimmed)) return 0;
+    const n = Number(trimmed);
+    return Number.isSafeInteger(n) && n > 0 ? n : 0;
+  }
+  return 0;
+}
+
+export async function constantTimeEqual(a, b) {
   if (typeof a !== "string" || typeof b !== "string") return false;
   const enc = new TextEncoder();
-  const bufA = enc.encode(a);
-  const bufB = enc.encode(b);
-  const maxLen = Math.max(bufA.length, bufB.length);
-  let diff = bufA.length ^ bufB.length;
-  for (let i = 0; i < maxLen; i++) {
-    const x = i < bufA.length ? bufA[i] : 0;
-    const y = i < bufB.length ? bufB[i] : 0;
-    diff |= x ^ y;
+  const [hashA, hashB] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(a)),
+    crypto.subtle.digest("SHA-256", enc.encode(b)),
+  ]);
+  const viewA = new Uint8Array(hashA);
+  const viewB = new Uint8Array(hashB);
+  if (typeof crypto.subtle.timingSafeEqual === "function") {
+    return crypto.subtle.timingSafeEqual(viewA, viewB);
+  }
+  // Fixed 32-byte digest comparison fallback for runtimes without crypto.subtle.timingSafeEqual (e.g., Node.js)
+  let diff = 0;
+  for (let i = 0; i < 32; i++) {
+    diff |= viewA[i] ^ viewB[i];
   }
   return diff === 0;
 }
 
-export function isAuthorizedClient(request, env) {
+export async function isAuthorizedClient(request, env) {
   const expectedKey = typeof env?.HISN_CLIENT_KEY === "string" ? env.HISN_CLIENT_KEY : "";
   const providedKey = request.headers.get("X-Hisn-Client-Key") || "";
-  if (!expectedKey || !providedKey) return false;
+  if (
+    !expectedKey ||
+    !providedKey ||
+    expectedKey.length > MAX_SECRET_HEADER_LENGTH ||
+    providedKey.length > MAX_SECRET_HEADER_LENGTH
+  ) {
+    return false;
+  }
   return constantTimeEqual(providedKey, expectedKey);
 }
 
@@ -36,10 +178,17 @@ export function hasAdminKeyConfigured(env) {
   return typeof env?.HISN_ADMIN_KEY === "string" && env.HISN_ADMIN_KEY.trim().length > 0;
 }
 
-export function isAuthorizedAdmin(request, env) {
+export async function isAuthorizedAdmin(request, env) {
   const expectedKey = typeof env?.HISN_ADMIN_KEY === "string" ? env.HISN_ADMIN_KEY.trim() : "";
   const providedKey = (request.headers.get("X-Hisn-Admin-Key") || "").trim();
-  if (!expectedKey || !providedKey) return false;
+  if (
+    !expectedKey ||
+    !providedKey ||
+    expectedKey.length > MAX_SECRET_HEADER_LENGTH ||
+    providedKey.length > MAX_SECRET_HEADER_LENGTH
+  ) {
+    return false;
+  }
   return constantTimeEqual(providedKey, expectedKey);
 }
 
@@ -56,7 +205,8 @@ export async function hashSessionId(rawSessionId) {
       hex += bytes[i].toString(16).padStart(2, "0");
     }
     return hex;
-  } catch {
+  } catch (err) {
+    console.warn(JSON.stringify({ event: "hash_session_failed", errorName: err?.name || "Error" }));
     return null;
   }
 }
@@ -69,8 +219,16 @@ export function sanitizeInstallId(raw) {
 }
 
 function parsePositiveInt(val, fallback) {
-  const n = Number.parseInt(String(val ?? ""), 10);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
+  if (typeof val === "number") {
+    return Number.isInteger(val) && val > 0 ? val : fallback;
+  }
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    if (!/^\d+$/.test(trimmed)) return fallback;
+    const n = Number(trimmed);
+    return Number.isSafeInteger(n) && n > 0 ? n : fallback;
+  }
+  return fallback;
 }
 
 export function getRateLimitConfig(env) {
@@ -81,21 +239,47 @@ export function getRateLimitConfig(env) {
   };
 }
 
-async function readKvBooleanFlag(env, kvKey, envValue, defaultBoolean) {
+export function getImageDailyLimit(env) {
+  return parsePositiveInt(env?.IMAGE_DAILY_LIMIT_PER_DEVICE, 5);
+}
+
+async function readKvBooleanFlag(
+  env,
+  kvKey,
+  envValue,
+  defaultBoolean,
+  { failClosedOnKvError = false } = {}
+) {
   if (env?.RATE_LIMIT_KV && typeof env.RATE_LIMIT_KV.get === "function") {
     try {
       const kvFlag = await env.RATE_LIMIT_KV.get(kvKey);
       if (kvFlag !== null && kvFlag !== undefined) {
         const normalized = String(kvFlag).trim().toLowerCase();
         if (normalized === "false" || normalized === "0" || normalized === "off") {
+          lastKnownKvFlags.set(kvKey, false);
           return false;
         }
         if (normalized === "true" || normalized === "1" || normalized === "on") {
+          lastKnownKvFlags.set(kvKey, true);
           return true;
         }
+      } else {
+        lastKnownKvFlags.delete(kvKey);
       }
-    } catch {
-      // Fall back to env var if KV read fails transiently
+    } catch (err) {
+      console.warn(
+        JSON.stringify({
+          event: "kv_flag_read_failed",
+          key: kvKey,
+          errorName: err?.name || "Error",
+        })
+      );
+      if (lastKnownKvFlags.has(kvKey)) {
+        return lastKnownKvFlags.get(kvKey);
+      }
+      if (failClosedOnKvError) {
+        return false;
+      }
     }
   }
   const fallbackRaw = envValue ?? (defaultBoolean ? "true" : "false");
@@ -104,27 +288,130 @@ async function readKvBooleanFlag(env, kvKey, envValue, defaultBoolean) {
 }
 
 export async function isAiEnabled(env) {
-  return readKvBooleanFlag(env, "AI_ENABLED", env?.AI_ENABLED, true);
+  return readKvBooleanFlag(env, "AI_ENABLED", env?.AI_ENABLED, true, {
+    failClosedOnKvError: false,
+  });
+}
+
+export async function isImageEnabled(env) {
+  return readKvBooleanFlag(env, "IMAGE_ENABLED", env?.IMAGE_ENABLED, true, {
+    failClosedOnKvError: true,
+  });
 }
 
 export async function isPaidFallbackEnabled(env) {
-  return readKvBooleanFlag(env, "PAID_FALLBACK_ENABLED", env?.PAID_FALLBACK_ENABLED, true);
+  return readKvBooleanFlag(env, "PAID_FALLBACK_ENABLED", env?.PAID_FALLBACK_ENABLED, true, {
+    failClosedOnKvError: true,
+  });
 }
 
 export function getPaidDailyCap(env) {
   return parsePositiveInt(env?.PAID_DAILY_CAP, 300);
 }
 
+async function readLegacyCounter(env, key, nowMs) {
+  if (env?.RATE_LIMIT_KV && typeof env.RATE_LIMIT_KV.get === "function") {
+    const raw = await env.RATE_LIMIT_KV.get(key);
+    return toNonNegInt(raw);
+  }
+  return readInMemoryCounter(inMemoryCounters, key, nowMs);
+}
+
+function parseDeviceDailyValue(raw) {
+  if (raw === null || raw === undefined) {
+    return { count: 0, imgCount: 0 };
+  }
+  const trimmed = String(raw).trim();
+  if (!trimmed) {
+    return { count: 0, imgCount: 0 };
+  }
+  // Backward compatibility with legacy plain-integer KV values (e.g. "7")
+  if (/^\d+$/.test(trimmed)) {
+    return { count: toNonNegInt(trimmed), imgCount: 0 };
+  }
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (typeof parsed === "number") {
+      return { count: toNonNegInt(parsed), imgCount: 0 };
+    }
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return {
+        count: toNonNegInt(parsed.count),
+        imgCount: toNonNegInt(parsed.imgCount),
+      };
+    }
+  } catch (err) {
+    console.warn(JSON.stringify({ event: "parse_device_daily_failed", errorName: err?.name || "Error" }));
+    return { count: 0, imgCount: 0 };
+  }
+  return { count: 0, imgCount: 0 };
+}
+
+async function readDeviceDailyState(env, key, nowMs) {
+  if (env?.RATE_LIMIT_KV && typeof env.RATE_LIMIT_KV.get === "function") {
+    const raw = await env.RATE_LIMIT_KV.get(key);
+    return parseDeviceDailyValue(raw);
+  }
+  const entry = inMemoryCounters.get(key);
+  if (!entry) return { count: 0, imgCount: 0 };
+  if (entry.expiresAt <= nowMs) {
+    inMemoryCounters.delete(key);
+    return { count: 0, imgCount: 0 };
+  }
+  return parseDeviceDailyValue(entry.value);
+}
+
+async function writeDeviceDailyState(env, key, state, nowMs) {
+  const serialized = JSON.stringify({
+    count: toNonNegInt(state?.count),
+    imgCount: toNonNegInt(state?.imgCount),
+  });
+  if (env?.RATE_LIMIT_KV && typeof env.RATE_LIMIT_KV.put === "function") {
+    await env.RATE_LIMIT_KV.put(key, serialized, { expirationTtl: DEVICE_DAILY_TTL_SECONDS });
+    return;
+  }
+  inMemoryCounters.set(key, {
+    value: serialized,
+    expiresAt: nowMs + DEVICE_DAILY_TTL_SECONDS * 1000,
+  });
+}
+
+function getIsoDate(nowMs) {
+  return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+function getDailyMetricsKey(isoDate) {
+  return `metrics:daily:${isoDate}`;
+}
+
+function getDeviceDailyKey(safeId, isoDate) {
+  return `rl:day:${safeId}:${isoDate}`;
+}
+
+async function readPaidUsedToday(env, isoDate, nowMs, { preloadedMetrics, metricsLoaded = false } = {}) {
+  let blob = null;
+  if (metricsLoaded) {
+    blob = preloadedMetrics;
+  } else {
+    const state = await readDailyMetricsState(env, getDailyMetricsKey(isoDate), nowMs);
+    blob = state.data;
+  }
+  if (blob && hasFiniteNonNegNumber(blob.paidUsed)) {
+    return Math.trunc(blob.paidUsed);
+  }
+  // Backward-compatible fallback for legacy rl:paid:<date> key
+  return readLegacyCounter(env, `rl:paid:${isoDate}`, nowMs);
+}
+
 export async function getPaidUsageStatus(env, nowMs = Date.now()) {
   const enabled = await isPaidFallbackEnabled(env);
   const dailyCap = getPaidDailyCap(env);
-  const isoDate = new Date(nowMs).toISOString().slice(0, 10);
-  const key = `rl:paid:${isoDate}`;
+  const isoDate = getIsoDate(nowMs);
   let usedToday = 0;
   try {
-    usedToday = await readCounter(env, key, nowMs);
+    usedToday = await readPaidUsedToday(env, isoDate, nowMs);
   } catch (err) {
-    console.warn("Failed to read paid usage counter:", err?.message || err);
+    console.warn(JSON.stringify({ event: "paid_usage_read_failed", errorName: err?.name || "Error" }));
     usedToday = null;
   }
   return {
@@ -135,171 +422,251 @@ export async function getPaidUsageStatus(env, nowMs = Date.now()) {
   };
 }
 
-export async function canUsePaidQuota(env, nowMs = Date.now()) {
+export async function canUsePaidQuota(
+  env,
+  nowMs = Date.now(),
+  { preloadedMetrics, metricsLoaded = false, inFlightPaid = 0 } = {}
+) {
   const enabled = await isPaidFallbackEnabled(env);
   if (!enabled) {
-    return { allowed: false, reason: "paid_disabled" };
+    return { allowed: false, reason: "paid_disabled", usedToday: 0, dailyCap: 0, remainingToday: 0 };
   }
   const dailyCap = getPaidDailyCap(env);
-  const isoDate = new Date(nowMs).toISOString().slice(0, 10);
-  const key = `rl:paid:${isoDate}`;
-  const used = await readCounter(env, key, nowMs);
-  if (used >= dailyCap) {
-    return { allowed: false, reason: "paid_daily_cap_exceeded" };
+  const isoDate = getIsoDate(nowMs);
+  const used = await readPaidUsedToday(env, isoDate, nowMs, { preloadedMetrics, metricsLoaded });
+  const effectiveUsed = used + toNonNegInt(inFlightPaid);
+  if (effectiveUsed >= dailyCap) {
+    return {
+      allowed: false,
+      reason: "paid_daily_cap_exceeded",
+      usedToday: used,
+      dailyCap,
+      remainingToday: 0,
+    };
   }
   return {
     allowed: true,
     usedToday: used,
-    remainingToday: Math.max(0, dailyCap - used),
+    dailyCap,
+    remainingToday: Math.max(0, dailyCap - effectiveUsed),
   };
 }
 
-export async function tryConsumePaidQuota(env, nowMs = Date.now()) {
-  const enabled = await isPaidFallbackEnabled(env);
-  if (!enabled) {
-    return { allowed: false, reason: "paid_disabled" };
+export async function getDeviceQuotaStatus(env, installId, nowMs = Date.now()) {
+  const { dailyLimit } = getRateLimitConfig(env);
+  const imageDailyLimit = getImageDailyLimit(env);
+  const safeId = sanitizeInstallId(installId);
+  const dailyKey = getDeviceDailyKey(safeId, getIsoDate(nowMs));
+  try {
+    const dev = await readDeviceDailyState(env, dailyKey, nowMs);
+    return {
+      dailyLimit,
+      remainingToday: Math.max(0, dailyLimit - dev.count),
+      imageDailyLimit,
+      imageRemainingToday: Math.max(0, imageDailyLimit - dev.imgCount),
+    };
+  } catch (err) {
+    console.warn(JSON.stringify({ event: "device_quota_read_failed", errorName: err?.name || "Error" }));
+    return {
+      dailyLimit,
+      remainingToday: null,
+      imageDailyLimit,
+      imageRemainingToday: null,
+    };
   }
-  const dailyCap = getPaidDailyCap(env);
-  const isoDate = new Date(nowMs).toISOString().slice(0, 10);
-  const key = `rl:paid:${isoDate}`;
-  const used = await readCounter(env, key, nowMs);
-  if (used >= dailyCap) {
-    return { allowed: false, reason: "paid_daily_cap_exceeded" };
-  }
-  const nextUsed = used + 1;
-  await writeCounter(env, key, nextUsed, 172800, nowMs);
-  return {
-    allowed: true,
-    usedToday: nextUsed,
-    remainingToday: Math.max(0, dailyCap - nextUsed),
-  };
 }
 
-async function readCounter(env, key, nowMs) {
-  if (env?.RATE_LIMIT_KV && typeof env.RATE_LIMIT_KV.get === "function") {
-    const raw = await env.RATE_LIMIT_KV.get(key);
-    const parsed = Number.parseInt(raw || "0", 10);
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+export async function refundDeviceDailyQuota(
+  env,
+  installId,
+  nowMs = Date.now(),
+  { hasImages = false } = {}
+) {
+  const safeId = sanitizeInstallId(installId);
+  const dailyKey = getDeviceDailyKey(safeId, getIsoDate(nowMs));
+  try {
+    await withDailyKeyLock(dailyKey, async () => {
+      const dev = await readDeviceDailyState(env, dailyKey, nowMs);
+      const nextCount = Math.max(0, dev.count - 1);
+      const nextImgCount = Math.max(0, dev.imgCount - (hasImages ? 1 : 0));
+      if (nextCount === dev.count && nextImgCount === dev.imgCount) return;
+      await writeDeviceDailyState(env, dailyKey, { count: nextCount, imgCount: nextImgCount }, nowMs);
+    });
+  } catch (err) {
+    console.warn(JSON.stringify({ event: "refund_device_quota_failed", errorName: err?.name || "Error" }));
   }
-  const entry = inMemoryCounters.get(key);
-  if (!entry) return 0;
-  if (entry.expiresAt <= nowMs) {
-    inMemoryCounters.delete(key);
-    return 0;
-  }
-  return entry.count;
-}
-
-async function writeCounter(env, key, value, ttlSeconds, nowMs) {
-  if (env?.RATE_LIMIT_KV && typeof env.RATE_LIMIT_KV.put === "function") {
-    await env.RATE_LIMIT_KV.put(key, String(value), { expirationTtl: ttlSeconds });
-    return;
-  }
-  inMemoryCounters.set(key, {
-    count: value,
-    expiresAt: nowMs + ttlSeconds * 1000,
-  });
-}
-
-function getBucketKeys(installId, nowMs) {
-  const isoDate = new Date(nowMs).toISOString().slice(0, 10);
-  const minuteBucket = Math.floor(nowMs / 60000);
-  return {
-    minuteKey: `rl:min:${installId}:${minuteBucket}`,
-    dailyKey: `rl:day:${installId}:${isoDate}`,
-    globalKey: `rl:global:${isoDate}`,
-  };
 }
 
 export async function getRemainingToday(env, installId, nowMs = Date.now()) {
-  const { dailyLimit } = getRateLimitConfig(env);
-  const safeId = sanitizeInstallId(installId);
-  const { dailyKey } = getBucketKeys(safeId, nowMs);
-  try {
-    const used = await readCounter(env, dailyKey, nowMs);
-    return Math.max(0, dailyLimit - used);
-  } catch {
-    return null;
-  }
+  const status = await getDeviceQuotaStatus(env, installId, nowMs);
+  return status.remainingToday;
 }
 
-export async function checkAndIncrementRateLimits(env, installId, nowMs = Date.now(), clientIp = null) {
+export async function getImageRemainingToday(env, installId, nowMs = Date.now()) {
+  const status = await getDeviceQuotaStatus(env, installId, nowMs);
+  return status.imageRemainingToday;
+}
+
+export async function checkAndIncrementRateLimits(
+  env,
+  installId,
+  nowMs = Date.now(),
+  clientIp = null,
+  { hasImages = false } = {}
+) {
   const { dailyLimit, minuteLimit, globalDailyCap } = getRateLimitConfig(env);
+  const imageDailyLimit = getImageDailyLimit(env);
   const safeId = sanitizeInstallId(installId);
   const safeIp = clientIp ? sanitizeInstallId(clientIp) : null;
+  const isoDate = getIsoDate(nowMs);
+  const minuteBucket = Math.floor(nowMs / 60_000);
 
-  // Optional native Cloudflare [[ratelimits]] binding
-  if (env?.RATE_LIMITER && typeof env.RATE_LIMITER.limit === "function") {
-    const limiterKey = safeIp ? `${safeId}:${safeIp}` : safeId;
-    const { success } = await env.RATE_LIMITER.limit({ key: limiterKey });
-    if (!success) {
-      return {
-        allowed: false,
-        reason: "minute_limit_exceeded",
-        retryAfterSeconds: 60,
-        remainingToday: await getRemainingToday(env, safeId, nowMs),
-      };
-    }
-  }
+  maybePruneInMemoryMaps(nowMs);
 
-  const { minuteKey, dailyKey, globalKey } = getBucketKeys(safeId, nowMs);
-  const ipBuckets = safeIp ? getBucketKeys(`ip_${safeIp}`, nowMs) : null;
+  const dailyKey = getDeviceDailyKey(safeId, isoDate);
+  const metricsKey = getDailyMetricsKey(isoDate);
+  const minuteKey = `rl:min:dev:${safeId}:${minuteBucket}`;
+  const ipMinuteKey = safeIp ? `rl:min:ip:${safeIp}:${minuteBucket}` : null;
+  const ipDailyKey = safeIp ? `rl:day:ip:${safeIp}:${isoDate}` : null;
 
-  const [minuteCount, dailyCount, globalCount, ipMinuteCount, ipDailyCount] = await Promise.all([
-    readCounter(env, minuteKey, nowMs),
-    readCounter(env, dailyKey, nowMs),
-    readCounter(env, globalKey, nowMs),
-    ipBuckets ? readCounter(env, ipBuckets.minuteKey, nowMs) : Promise.resolve(0),
-    ipBuckets ? readCounter(env, ipBuckets.dailyKey, nowMs) : Promise.resolve(0),
-  ]);
+  // Synchronous in-memory pre-check before any await to prevent TOCTOU races.
+  const minuteCount = readInMemoryCounter(inMemoryMinuteCounters, minuteKey, nowMs);
+  const ipMinuteCount = ipMinuteKey
+    ? readInMemoryCounter(inMemoryMinuteCounters, ipMinuteKey, nowMs)
+    : 0;
+  const ipDailyCount = ipDailyKey
+    ? readInMemoryCounter(inMemoryIpDailyCounters, ipDailyKey, nowMs)
+    : 0;
 
-  if (globalCount >= globalDailyCap) {
-    return {
-      allowed: false,
-      reason: "global_daily_cap_exceeded",
-      retryAfterSeconds: 3600,
-      remainingToday: Math.max(0, dailyLimit - dailyCount),
-    };
-  }
-
-  if (minuteCount >= minuteLimit || (ipBuckets && ipMinuteCount >= minuteLimit * 2)) {
+  if (minuteCount >= minuteLimit || (ipMinuteKey && ipMinuteCount >= minuteLimit * 2)) {
+    const quota = await getDeviceQuotaStatus(env, safeId, nowMs);
     return {
       allowed: false,
       reason: "minute_limit_exceeded",
       retryAfterSeconds: 60,
-      remainingToday: Math.max(0, dailyLimit - dailyCount),
+      remainingToday: quota.remainingToday,
+      imageRemainingToday: quota.imageRemainingToday,
     };
   }
 
-  if (dailyCount >= dailyLimit || (ipBuckets && ipDailyCount >= dailyLimit * 3)) {
+  if (ipDailyKey && ipDailyCount >= dailyLimit * 3) {
+    const quota = await getDeviceQuotaStatus(env, safeId, nowMs);
     return {
       allowed: false,
       reason: "daily_limit_exceeded",
       retryAfterSeconds: 3600,
-      remainingToday: 0,
+      remainingToday: quota.remainingToday,
+      imageRemainingToday: quota.imageRemainingToday,
     };
   }
 
-  const nextDaily = dailyCount + 1;
-  const writes = [
-    writeCounter(env, minuteKey, minuteCount + 1, 120, nowMs),
-    writeCounter(env, dailyKey, nextDaily, 172800, nowMs),
-    writeCounter(env, globalKey, globalCount + 1, 172800, nowMs),
-  ];
-  if (ipBuckets) {
-    writes.push(
-      writeCounter(env, ipBuckets.minuteKey, ipMinuteCount + 1, 120, nowMs),
-      writeCounter(env, ipBuckets.dailyKey, ipDailyCount + 1, 172800, nowMs)
-    );
+  // Synchronously reserve in-memory minute/IP counters before awaiting KV/limiter bindings.
+  incrementInMemoryCounter(inMemoryMinuteCounters, minuteKey, MINUTE_BUCKET_TTL_SECONDS, nowMs);
+  if (ipMinuteKey) {
+    incrementInMemoryCounter(inMemoryMinuteCounters, ipMinuteKey, MINUTE_BUCKET_TTL_SECONDS, nowMs);
   }
-  await Promise.all(writes);
+  if (ipDailyKey) {
+    incrementInMemoryCounter(inMemoryIpDailyCounters, ipDailyKey, DEVICE_DAILY_TTL_SECONDS, nowMs);
+  }
 
-  return {
-    allowed: true,
-    reason: null,
-    retryAfterSeconds: 0,
-    remainingToday: Math.max(0, dailyLimit - nextDaily),
+  let committed = false;
+  const rollbackMemoryReservations = () => {
+    decrementInMemoryCounter(inMemoryMinuteCounters, minuteKey, nowMs);
+    if (ipMinuteKey) {
+      decrementInMemoryCounter(inMemoryMinuteCounters, ipMinuteKey, nowMs);
+    }
+    if (ipDailyKey) {
+      decrementInMemoryCounter(inMemoryIpDailyCounters, ipDailyKey, nowMs);
+    }
   };
+
+  try {
+    // Optional native Cloudflare [[ratelimits]] binding
+    if (env?.RATE_LIMITER && typeof env.RATE_LIMITER.limit === "function") {
+      const limiterKey = safeIp ? `${safeId}:${safeIp}` : safeId;
+      const { success } = await env.RATE_LIMITER.limit({ key: limiterKey });
+      if (!success) {
+        const quota = await getDeviceQuotaStatus(env, safeId, nowMs);
+        return {
+          allowed: false,
+          reason: "minute_limit_exceeded",
+          retryAfterSeconds: 60,
+          remainingToday: quota.remainingToday,
+          imageRemainingToday: quota.imageRemainingToday,
+        };
+      }
+    }
+
+    // Serialize same-isolate read-check-write per device daily key to eliminate TOCTOU races.
+    return await withDailyKeyLock(dailyKey, async () => {
+      const priorGlobalInFlight = inFlightGlobal++;
+      try {
+        // Read device daily JSON and daily metrics blob in parallel (0 KV reads for minute/IP buckets).
+        const [dev, metricsState] = await Promise.all([
+          readDeviceDailyState(env, dailyKey, nowMs),
+          readDailyMetricsState(env, metricsKey, nowMs),
+        ]);
+
+        const metrics = metricsState.data;
+        const globalCount = metrics ? toNonNegInt(metrics.globalUsed ?? metrics.requestsTotal) : 0;
+
+        if (globalCount + priorGlobalInFlight >= globalDailyCap) {
+          return {
+            allowed: false,
+            reason: "global_daily_cap_exceeded",
+            retryAfterSeconds: 3600,
+            remainingToday: Math.max(0, dailyLimit - dev.count),
+            imageRemainingToday: Math.max(0, imageDailyLimit - dev.imgCount),
+          };
+        }
+
+        if (dev.count >= dailyLimit) {
+          return {
+            allowed: false,
+            reason: "daily_limit_exceeded",
+            retryAfterSeconds: 3600,
+            remainingToday: 0,
+            imageRemainingToday: 0,
+          };
+        }
+
+        if (hasImages && dev.imgCount >= imageDailyLimit) {
+          return {
+            allowed: false,
+            reason: "image_daily_limit_exceeded",
+            retryAfterSeconds: 3600,
+            remainingToday: Math.max(0, dailyLimit - dev.count),
+            imageRemainingToday: 0,
+          };
+        }
+
+        // Single KV write for device daily text + image counters.
+        const nextCount = dev.count + 1;
+        const nextImgCount = dev.imgCount + (hasImages ? 1 : 0);
+        await writeDeviceDailyState(env, dailyKey, { count: nextCount, imgCount: nextImgCount }, nowMs);
+        committed = true;
+
+        return {
+          allowed: true,
+          reason: null,
+          retryAfterSeconds: 0,
+          remainingToday: Math.max(0, dailyLimit - nextCount),
+          imageRemainingToday: Math.max(0, imageDailyLimit - nextImgCount),
+          dailyLimit,
+          imageDailyLimit,
+          metricsLoaded: true,
+          metrics,
+          metricsCorrupt: metricsState.corrupt,
+        };
+      } finally {
+        inFlightGlobal = Math.max(0, inFlightGlobal - 1);
+      }
+    });
+  } finally {
+    if (!committed) {
+      rollbackMemoryReservations();
+    }
+  }
 }
 
 function emptyDailyMetrics(isoDate) {
@@ -308,6 +675,10 @@ function emptyDailyMetrics(isoDate) {
     requestsTotal: 0,
     requestsSucceeded: 0,
     requestsFailed: 0,
+    globalUsed: 0,
+    paidUsed: 0,
+    imageRequests: 0,
+    imagesTotal: 0,
     failovers: 0,
     memoryUpdatesExtracted: 0,
     memoryUpdatesInvalid: 0,
@@ -321,24 +692,31 @@ function safeMetricKey(raw) {
     .slice(0, 64);
 }
 
-async function readDailyMetricsBlob(env, key, nowMs) {
+async function readDailyMetricsState(env, key, nowMs) {
   if (env?.RATE_LIMIT_KV && typeof env.RATE_LIMIT_KV.get === "function") {
     const raw = await env.RATE_LIMIT_KV.get(key);
-    if (!raw) return null;
+    if (!raw) return { data: null, corrupt: false };
     try {
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
-    } catch {
-      return null;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return { data: parsed, corrupt: false };
+      }
+      console.warn(JSON.stringify({ event: "parse_daily_metrics_failed", errorName: "InvalidShape" }));
+      return { data: null, corrupt: true };
+    } catch (err) {
+      console.warn(
+        JSON.stringify({ event: "parse_daily_metrics_failed", errorName: err?.name || "Error" })
+      );
+      return { data: null, corrupt: true };
     }
   }
   const entry = inMemoryMetrics.get(key);
-  if (!entry) return null;
+  if (!entry) return { data: null, corrupt: false };
   if (entry.expiresAt <= nowMs) {
     inMemoryMetrics.delete(key);
-    return null;
+    return { data: null, corrupt: false };
   }
-  return structuredClone(entry.data);
+  return { data: structuredClone(entry.data), corrupt: false };
 }
 
 async function writeDailyMetricsBlob(env, key, blob, nowMs) {
@@ -353,7 +731,8 @@ async function writeDailyMetricsBlob(env, key, blob, nowMs) {
 }
 
 /**
- * Records a single zero-log aggregate daily metrics object per UTC date.
+ * Records a single zero-log aggregate daily metrics object per UTC date (1 KV write).
+ * Consolidates globalUsed, paidUsed, imageRequests, imagesTotal, and per-model token/cost stats.
  * Note: KV is eventually consistent; under high concurrency a rare increment can be lost.
  * OpenRouter dashboard remains the billing source of truth.
  */
@@ -365,21 +744,66 @@ export async function recordDailyMetrics(
     memoryExtracted = false,
     memoryInvalid = false,
     attempts = [],
+    usedPaid = false,
+    hasImages = false,
+    imageCount = 0,
+    preloadedMetrics = undefined,
+    metricsLoaded = false,
+    metricsCorrupt = false,
   } = {},
   nowMs = Date.now()
 ) {
-  const isoDate = new Date(nowMs).toISOString().slice(0, 10);
-  const key = `metrics:daily:${isoDate}`;
+  const isoDate = getIsoDate(nowMs);
+  const key = getDailyMetricsKey(isoDate);
   try {
-    const existing = await readDailyMetricsBlob(env, key, nowMs);
+    if (metricsCorrupt) {
+      console.warn(JSON.stringify({ event: "skip_corrupt_daily_metrics_write" }));
+      return;
+    }
+    let existing = null;
+    if (metricsLoaded) {
+      existing = preloadedMetrics ?? null;
+    } else {
+      const metricsState = await readDailyMetricsState(env, key, nowMs);
+      if (metricsState.corrupt) {
+        console.warn(JSON.stringify({ event: "skip_corrupt_daily_metrics_write" }));
+        return;
+      }
+      existing = metricsState.data;
+    }
+
     const blob = existing ? { ...emptyDailyMetrics(isoDate), ...existing } : emptyDailyMetrics(isoDate);
+    if (hasFiniteNonNegNumber(existing?.globalUsed)) {
+      blob.globalUsed = Math.trunc(existing.globalUsed);
+    } else {
+      const legacyGlobal = await readLegacyCounter(env, `rl:global:${isoDate}`, nowMs);
+      blob.globalUsed = Math.max(toNonNegInt(existing?.requestsTotal), legacyGlobal);
+    }
+    if (hasFiniteNonNegNumber(existing?.paidUsed)) {
+      blob.paidUsed = Math.trunc(existing.paidUsed);
+    } else {
+      blob.paidUsed = await readLegacyCounter(env, `rl:paid:${isoDate}`, nowMs);
+    }
+    blob.imageRequests = toNonNegInt(blob.imageRequests);
+    blob.imagesTotal = toNonNegInt(blob.imagesTotal);
     if (!blob.byModel || typeof blob.byModel !== "object" || Array.isArray(blob.byModel)) {
       blob.byModel = {};
     }
 
     blob.requestsTotal += 1;
+    if (usedPaid) {
+      blob.paidUsed += 1;
+    }
+    if (hasImages) {
+      blob.imageRequests += 1;
+    }
+    const safeImageCount = toNonNegInt(imageCount);
+    if (safeImageCount > 0) {
+      blob.imagesTotal += safeImageCount;
+    }
     if (ok) {
       blob.requestsSucceeded += 1;
+      blob.globalUsed += 1;
     } else {
       blob.requestsFailed += 1;
     }
@@ -397,7 +821,8 @@ export async function recordDailyMetrics(
       for (const att of attempts) {
         if (!att || typeof att !== "object") continue;
         const modelKey = safeMetricKey(att.model || att.id);
-        if (!blob.byModel[modelKey]) {
+        if (FORBIDDEN_METRIC_KEYS.has(modelKey)) continue;
+        if (!Object.hasOwn(blob.byModel, modelKey)) {
           blob.byModel[modelKey] = {
             ok: 0,
             fail: 0,
@@ -432,7 +857,9 @@ export async function recordDailyMetrics(
 
     await writeDailyMetricsBlob(env, key, blob, nowMs);
   } catch (err) {
-    console.warn("Failed to record aggregate metrics:", err?.message || err);
+    console.warn(
+      JSON.stringify({ event: "record_daily_metrics_failed", errorName: err?.name || "Error" })
+    );
   }
 }
 
@@ -441,11 +868,11 @@ export async function getMetricsSummary(env, days = 7, nowMs = Date.now()) {
   const daily = [];
   for (let i = 0; i < safeDays; i++) {
     const dayMs = nowMs - i * 86_400_000;
-    const isoDate = new Date(dayMs).toISOString().slice(0, 10);
-    const key = `metrics:daily:${isoDate}`;
-    const blob = await readDailyMetricsBlob(env, key, nowMs);
-    if (blob) {
-      daily.push(blob);
+    const isoDate = getIsoDate(dayMs);
+    const key = getDailyMetricsKey(isoDate);
+    const { data } = await readDailyMetricsState(env, key, nowMs);
+    if (data) {
+      daily.push(data);
     }
   }
   return {

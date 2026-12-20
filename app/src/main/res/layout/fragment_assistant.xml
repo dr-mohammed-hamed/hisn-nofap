@@ -66,18 +66,6 @@
                 android:textColor="?attr/colorOnSecondaryContainer" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/tvQuotaBadge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="4dp"
-            android:background="?attr/colorSurfaceContainerHigh"
-            android:paddingHorizontal="8dp"
-            android:paddingVertical="4dp"
-            android:textAppearance="@style/TextAppearance.Hisn.Overline"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            android:visibility="gone" />
-
         <ImageButton
             android:id="@+id/btnIncognitoToggle"
             android:layout_width="48dp"
@@ -468,6 +456,18 @@
             android:paddingTop="8dp"
             android:paddingBottom="6dp">
 
+            <!-- Subtle low-quota notice (shown only for 3, 2, or 1 remaining today) -->
+            <TextView
+                android:id="@+id/tvQuotaLowNotice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:paddingHorizontal="4dp"
+                android:paddingBottom="4dp"
+                android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+
             <!-- Slot 1: Context / Active Mode Chip Strip -->
             <LinearLayout
                 android:id="@+id/layoutComposerContextRail"
@@ -483,6 +483,16 @@
                     android:layout_height="wrap_content"
                     app:closeIconVisible="true" />
             </LinearLayout>
+
+            <!-- Pending image attachments preview rail -->
+            <LinearLayout
+                android:id="@+id/layoutPendingImagesRail"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="6dp"
+                android:visibility="gone" />
 
             <!-- Slot 2: Clean Multi-Line Input -->
             <EditText
@@ -522,12 +532,26 @@
                     android:src="@drawable/ic_add_circle"
                     app:tint="?attr/colorOnSurfaceVariant" />
 
+                <ImageButton
+                    android:id="@+id/btnAttachImage"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/assistant_attach_image_desc"
+                    android:padding="12dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_add_photo"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipComposerMode"
                     style="@style/Widget.Material3.Chip.Assist"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
+                    android:ellipsize="end"
+                    android:maxWidth="148dp"
+                    android:singleLine="true"
                     android:text="@string/assistant_mode_chat"
                     app:chipIcon="@drawable/ic_tune"
                     app:chipIconSize="16dp" />

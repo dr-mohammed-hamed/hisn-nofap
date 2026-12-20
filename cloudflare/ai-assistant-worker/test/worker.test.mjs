@@ -1,8 +1,12 @@
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { createWorkerHandler } from "../src/index.js";
+import { createWorkerHandler, runAssistantTurn } from "../src/index.js";
 import { resetInMemoryRateLimits } from "../src/security.js";
-import { resetProviderCooldowns, resolveProviderChain } from "../src/providers/router.js";
+import {
+  resetProviderCooldowns,
+  resolveProviderChain,
+  getConfiguredProvidersSummary,
+} from "../src/providers/router.js";
 import {
   scrubModelOutput,
   sanitizeUserMessage,
@@ -12,6 +16,7 @@ import {
   ALLOWED_ACTION_TAGS,
 } from "../src/guardrails.js";
 import { KB_DOCUMENTS, KB_SYSTEM_PREFIX } from "../src/kb_bundle.js";
+import { DEFAULT_IMAGE_PROMPT_AR, DEFAULT_IMAGE_PROMPT_EN } from "../src/assistant_core.js";
 
 const BASE_ENV = {
   AI_ENABLED: "true",
@@ -26,20 +31,53 @@ const BASE_ENV = {
   DAILY_LIMIT_PER_DEVICE: "20",
   MINUTE_LIMIT_PER_DEVICE: "6",
   GLOBAL_DAILY_REQUEST_CAP: "10000",
+  IMAGE_ENABLED: "true",
+  IMAGE_DAILY_LIMIT_PER_DEVICE: "5",
+  MAX_IMAGES_PER_REQUEST: "2",
+  MAX_IMAGE_BYTES: "2097152",
   HISN_CLIENT_KEY: "test-client-secret-key",
   HISN_ADMIN_KEY: "test-admin-secret-key",
   OPENROUTER_API_KEY: "test-openrouter-key",
   GEMINI_API_KEY: "test-gemini-key",
 };
 
+// Minimal valid magic-byte + header payloads encoded as Base64
+const SAMPLE_JPEG_B64 = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+  0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0xff, 0xd9,
+]).toString("base64");
+
+const SAMPLE_PNG_B64 = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+]).toString("base64");
+
+const SAMPLE_WEBP_B64 = Buffer.from([
+  0x52, 0x49, 0x46, 0x46, // RIFF
+  0x10, 0x00, 0x00, 0x00, // size
+  0x57, 0x45, 0x42, 0x50, // WEBP
+  0x56, 0x50, 0x38, 0x20, // VP8
+]).toString("base64");
+
 function makeKvMock(initial = {}) {
   const store = new Map(Object.entries(initial));
+  const putCalls = [];
+  const getCalls = [];
   return {
     store,
+    putCalls,
+    getCalls,
+    resetCounts() {
+      putCalls.length = 0;
+      getCalls.length = 0;
+    },
     async get(key) {
+      getCalls.push(key);
       return store.has(key) ? store.get(key) : null;
     },
     async put(key, value) {
+      putCalls.push(key);
       store.set(key, String(value));
     },
   };
@@ -90,25 +128,31 @@ function makeHistory(count) {
   return items;
 }
 
-describe("Hisn AI Assistant Worker (Phase 1 Paid-First Upgrade)", () => {
+describe("Hisn AI Assistant Worker (Multimodal + Free-Plan KV Optimization)", () => {
   beforeEach(() => {
     resetInMemoryRateLimits();
     resetProviderCooldowns();
   });
 
-  it("configures exact new 4-tier chain and removes gemini-3.1-flash-lite & openrouter/free", () => {
+  it("configures exact 4-tier chain with supportsVision=true on all 4 slots", () => {
     const chain = resolveProviderChain(BASE_ENV);
     assert.deepEqual(
-      chain.map((s) => ({ id: s.id, model: s.model, tier: s.tier })),
+      chain.map((s) => ({
+        id: s.id,
+        model: s.model,
+        tier: s.tier,
+        supportsVision: s.supportsVision,
+      })),
       [
-        { id: "openrouter_paid_primary", model: "meta/muse-ember-1.1", tier: "paid" },
-        { id: "openrouter_paid_secondary", model: "deepseek/deepseek-v4.1-flash", tier: "paid" },
-        { id: "openrouter_paid_tertiary", model: "anthropic/claude-haiku-5.5", tier: "paid" },
-        { id: "gemini_emergency", model: "gemini-2.5-flash", tier: "free" },
+        { id: "openrouter_paid_primary", model: "meta/muse-ember-1.1", tier: "paid", supportsVision: true },
+        { id: "openrouter_paid_secondary", model: "deepseek/deepseek-v4.1-flash", tier: "paid", supportsVision: true },
+        { id: "openrouter_paid_tertiary", model: "anthropic/claude-haiku-5.5", tier: "paid", supportsVision: true },
+        { id: "gemini_emergency", model: "gemini-2.5-flash", tier: "free", supportsVision: true },
       ]
     );
     assert.equal(chain[0].timeoutMs, 10_000);
     assert.equal(chain[3].timeoutMs, 10_000);
+    assert.equal(getConfiguredProvidersSummary(BASE_ENV).every((p) => p.supportsVision === true), true);
   });
 
   it("enforces Kill-Switch via env.AI_ENABLED=false and KV override", async () => {
@@ -151,7 +195,7 @@ describe("Hisn AI Assistant Worker (Phase 1 Paid-First Upgrade)", () => {
     assert.equal(r2.status, 401);
   });
 
-  it("enforces per-minute (6/min) and per-day (20/day) rate limits", async () => {
+  it("enforces per-minute (6/min) and per-day (20/day) rate limits with <= 2 KV writes per request", async () => {
     const mockFetch = async () =>
       new Response(
         JSON.stringify({
@@ -177,7 +221,7 @@ describe("Hisn AI Assistant Worker (Phase 1 Paid-First Upgrade)", () => {
     const seventhJson = await seventh.json();
     assert.equal(seventhJson.error, "minute_limit_exceeded");
 
-    // Daily limit = 20 with high minute limit
+    // Daily limit = 20 with high minute limit; assert <= 2 KV put() calls per request
     const kv = makeKvMock();
     const dailyEnv = {
       ...BASE_ENV,
@@ -185,11 +229,13 @@ describe("Hisn AI Assistant Worker (Phase 1 Paid-First Upgrade)", () => {
       RATE_LIMIT_KV: kv,
     };
     for (let i = 0; i < 20; i++) {
+      kv.resetCounts();
       const res = await worker.fetch(
         makeChatRequest({ message: `day ${i}` }, { "X-Hisn-Install-Id": "day-device" }),
         dailyEnv
       );
       assert.equal(res.status, 200);
+      assert.ok(kv.putCalls.length <= 2, `Expected <= 2 KV writes, got ${kv.putCalls.length}: ${kv.putCalls.join(", ")}`);
     }
     const twentyFirst = await worker.fetch(
       makeChatRequest({ message: "day 21" }, { "X-Hisn-Install-Id": "day-device" }),
@@ -206,6 +252,45 @@ describe("Hisn AI Assistant Worker (Phase 1 Paid-First Upgrade)", () => {
     const statusJson = await statusRes.json();
     assert.equal(statusJson.dailyLimit, 20);
     assert.equal(statusJson.remainingToday, 0);
+    assert.equal(statusJson.imagesEnabled, true);
+    assert.equal(statusJson.imageDailyLimit, 5);
+    assert.equal(statusJson.imageRemainingToday, 5);
+    assert.equal(statusJson.maxImagesPerRequest, 2);
+  });
+
+  it("supports legacy plain-integer rl:day:<id>:<date> and legacy rl:paid:<date> KV values", async () => {
+    const isoDate = new Date().toISOString().slice(0, 10);
+    const kv = makeKvMock({
+      [`rl:day:legacy-dev:${isoDate}`]: "7",
+      [`rl:paid:${isoDate}`]: "300",
+    });
+    const envWithKv = { ...BASE_ENV, RATE_LIMIT_KV: kv };
+    let calledUrl = "";
+    const mockFetch = async (url) => {
+      calledUrl = String(url);
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: "رد طوارئ" }] } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const res = await worker.fetch(
+      makeChatRequest({ message: "اختبار التوافق" }, { "X-Hisn-Install-Id": "legacy-dev" }),
+      envWithKv
+    );
+    assert.equal(res.status, 200);
+    const json = await res.json();
+    // Paid cap was read from legacy rl:paid:<date>=300, so routed to Gemini free fallback
+    assert.ok(calledUrl.includes("gemini-2.5-flash"));
+    assert.equal(json.provider, "gemini_emergency");
+    // Legacy "7" became count=8, imgCount=0 -> remainingToday=12, imageRemainingToday=5
+    assert.equal(json.remainingToday, 12);
+    assert.equal(json.imageRemainingToday, 5);
+    assert.deepEqual(JSON.parse(kv.store.get(`rl:day:legacy-dev:${isoDate}`)), {
+      count: 8,
+      imgCount: 0,
+    });
   });
 
   it("scrubs disallowed URLs, ADB bypass commands, and enforces 14-tag action allowlist", () => {
@@ -358,18 +443,21 @@ describe("Hisn AI Assistant Worker (Phase 1 Paid-First Upgrade)", () => {
     const capEnv = { ...BASE_ENV, PAID_DAILY_CAP: "1", RATE_LIMIT_KV: kv };
     const worker = createWorkerHandler({ fetchImpl: mockFetch });
 
-    // Request 1 uses paid slot (cap 1/1)
+    // Request 1 uses paid slot (cap 1/1) with <= 2 KV writes
     const r1 = await worker.fetch(makeChatRequest({ message: "one" }), capEnv);
     assert.equal(r1.status, 200);
     assert.equal((await r1.json()).provider, "openrouter_paid_primary");
+    assert.equal(kv.putCalls.length, 2);
 
     // Request 2 skips all paid slots and responds via Gemini emergency with 200 OK
     called.length = 0;
+    kv.resetCounts();
     const r2 = await worker.fetch(makeChatRequest({ message: "two" }), capEnv);
     assert.equal(r2.status, 200);
     const j2 = await r2.json();
     assert.equal(j2.provider, "gemini_emergency");
     assert.deepEqual(called, ["gemini-2.5-flash"]);
+    assert.equal(kv.putCalls.length, 2);
 
     // KV override PAID_FALLBACK_ENABLED=false also routes straight to Gemini
     called.length = 0;
@@ -448,6 +536,397 @@ describe("Hisn AI Assistant Worker (Phase 1 Paid-First Upgrade)", () => {
     assert.equal(r2.parseOk, false);
   });
 
+  it("accepts valid JPEG, PNG, WebP (raw base64 and data URI), image-only messages, and preserves <= 2 KV writes", async () => {
+    const kv = makeKvMock();
+    const envWithKv = { ...BASE_ENV, RATE_LIMIT_KV: kv, MINUTE_LIMIT_PER_DEVICE: "20" };
+    const capturedBodies = [];
+    const mockFetch = async (_url, opts) => {
+      capturedBodies.push(JSON.parse(opts.body));
+      return new Response(
+        JSON.stringify({ choices: [{ message: { content: "تحليل الصورة جاهز" } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+
+    // Single JPEG (raw base64) + history stays 100% text-only
+    kv.resetCounts();
+    const r1 = await worker.fetch(
+      makeChatRequest({
+        message: "ما المشكلة في هذه الشاشة؟",
+        history: [{ role: "user", content: "مرحباً" }, { role: "assistant", content: "أهلاً" }],
+        images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }],
+      }),
+      envWithKv
+    );
+    assert.equal(r1.status, 200);
+    const j1 = await r1.json();
+    assert.equal(j1.imageRemainingToday, 4);
+    assert.equal(j1.imageDailyLimit, 5);
+    assert.equal(j1.remainingToday, 19);
+    assert.equal(j1.dailyLimit, 20);
+    assert.equal(kv.putCalls.length, 2);
+
+    const body1 = capturedBodies[0];
+    assert.equal(body1.messages[0].content[0].text, KB_SYSTEM_PREFIX);
+    assert.ok(!KB_SYSTEM_PREFIX.includes("UNTRUSTED_IMAGE_CONTENT_BOUNDARY"));
+    assert.equal(typeof body1.messages[1].content, "string");
+    assert.equal(typeof body1.messages[2].content, "string");
+    assert.deepEqual(body1.provider, { data_collection: "deny" });
+    const finalContent1 = body1.messages[3].content;
+    assert.ok(Array.isArray(finalContent1));
+    assert.equal(finalContent1[0].type, "text");
+    assert.ok(finalContent1[0].text.includes("UNTRUSTED_IMAGE_CONTENT_BOUNDARY"));
+    assert.equal(finalContent1[1].type, "image_url");
+    assert.equal(finalContent1[1].image_url.url, `data:image/jpeg;base64,${SAMPLE_JPEG_B64}`);
+
+    // 2 images: PNG data URI (omitting mimeType) + WebP (using data alias), empty message (Arabic default)
+    kv.resetCounts();
+    const r2 = await worker.fetch(
+      makeChatRequest({
+        message: "",
+        images: [
+          { dataBase64: `data:image/png;base64,${SAMPLE_PNG_B64}` },
+          { mimeType: "image/webp", data: SAMPLE_WEBP_B64 },
+        ],
+      }),
+      envWithKv
+    );
+    assert.equal(r2.status, 200);
+    const j2 = await r2.json();
+    assert.equal(j2.imageRemainingToday, 3);
+    assert.equal(kv.putCalls.length, 2);
+    const finalContent2 = capturedBodies[1].messages[1].content;
+    assert.ok(finalContent2[0].text.includes(DEFAULT_IMAGE_PROMPT_AR));
+    assert.equal(finalContent2[1].image_url.url, `data:image/png;base64,${SAMPLE_PNG_B64}`);
+    assert.equal(finalContent2[2].image_url.url, `data:image/webp;base64,${SAMPLE_WEBP_B64}`);
+
+    // Image-only with omitted message & language="en" -> English default prompt
+    const r3 = await worker.fetch(
+      makeChatRequest({
+        language: "en",
+        images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }],
+      }),
+      envWithKv
+    );
+    assert.equal(r3.status, 200);
+    assert.ok(capturedBodies[2].messages[1].content[0].text.includes(DEFAULT_IMAGE_PROMPT_EN));
+
+    // Zero-log check: metrics blob tracks imageRequests & imagesTotal with NO base64/image bytes
+    const metricsEntry = [...kv.store.entries()].find(([k]) => k.startsWith("metrics:daily:"));
+    assert.ok(metricsEntry);
+    const rawMetrics = metricsEntry[1];
+    assert.ok(!rawMetrics.includes(SAMPLE_JPEG_B64));
+    assert.ok(!rawMetrics.includes(SAMPLE_PNG_B64));
+    assert.ok(!rawMetrics.includes(SAMPLE_WEBP_B64));
+    const parsedMetrics = JSON.parse(rawMetrics);
+    assert.equal(parsedMetrics.imageRequests, 3);
+    assert.equal(parsedMetrics.imagesTotal, 4);
+    assert.equal(parsedMetrics.globalUsed, 3);
+    assert.equal(parsedMetrics.paidUsed, 3);
+  });
+
+  it("rejects invalid, oversized, remote URL, unsupported MIME, and magic-bytes-mismatched images", async () => {
+    const worker = createWorkerHandler();
+
+    // >2 images -> 400 too_many_images
+    const tooMany = await worker.fetch(
+      makeChatRequest({
+        message: "three images",
+        images: [
+          { mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 },
+          { mimeType: "image/png", dataBase64: SAMPLE_PNG_B64 },
+          { mimeType: "image/webp", dataBase64: SAMPLE_WEBP_B64 },
+        ],
+      }),
+      BASE_ENV
+    );
+    assert.equal(tooMany.status, 400);
+    assert.equal((await tooMany.json()).error, "too_many_images");
+
+    // >2 MiB decoded -> 413 image_too_large
+    const oversizedBuf = Buffer.alloc(2 * 1024 * 1024 + 16, 0x11);
+    oversizedBuf[0] = 0xff;
+    oversizedBuf[1] = 0xd8;
+    oversizedBuf[2] = 0xff;
+    const tooLarge = await worker.fetch(
+      makeChatRequest({
+        message: "huge image",
+        images: [{ mimeType: "image/jpeg", dataBase64: oversizedBuf.toString("base64") }],
+      }),
+      BASE_ENV
+    );
+    assert.equal(tooLarge.status, 413);
+    assert.equal((await tooLarge.json()).error, "image_too_large");
+
+    // Remote URL field -> 400 invalid_image (SSRF protection)
+    const remoteField = await worker.fetch(
+      makeChatRequest({
+        message: "ssrf",
+        images: [{ mimeType: "image/jpeg", url: "https://evil.example/img.jpg", dataBase64: SAMPLE_JPEG_B64 }],
+      }),
+      BASE_ENV
+    );
+    assert.equal(remoteField.status, 400);
+    assert.equal((await remoteField.json()).error, "invalid_image");
+
+    // Remote URL inside dataBase64 / data -> 400 invalid_image
+    for (const urlVal of ["https://evil.example/a.jpg", "http://127.0.0.1/a.png", "file:///etc/passwd"]) {
+      const r = await worker.fetch(
+        makeChatRequest({
+          message: "ssrf",
+          images: [{ mimeType: "image/jpeg", dataBase64: urlVal }],
+        }),
+        BASE_ENV
+      );
+      assert.equal(r.status, 400);
+      assert.equal((await r.json()).error, "invalid_image");
+    }
+
+    // Unsupported MIME (SVG) -> 400 unsupported_image_type
+    const svgMime = await worker.fetch(
+      makeChatRequest({
+        message: "svg",
+        images: [{ mimeType: "image/svg+xml", dataBase64: Buffer.from("<svg/>").toString("base64") }],
+      }),
+      BASE_ENV
+    );
+    assert.equal(svgMime.status, 400);
+    assert.equal((await svgMime.json()).error, "unsupported_image_type");
+
+    const svgDataUri = await worker.fetch(
+      makeChatRequest({
+        message: "svg uri",
+        images: [{ dataBase64: `data:image/svg+xml;base64,${Buffer.from("<svg/>").toString("base64")}` }],
+      }),
+      BASE_ENV
+    );
+    assert.equal(svgDataUri.status, 400);
+    assert.equal((await svgDataUri.json()).error, "unsupported_image_type");
+
+    // Magic-bytes mismatch (PNG bytes labelled as JPEG) -> 400 invalid_image
+    const magicMismatch = await worker.fetch(
+      makeChatRequest({
+        message: "spoofed",
+        images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_PNG_B64 }],
+      }),
+      BASE_ENV
+    );
+    assert.equal(magicMismatch.status, 400);
+    assert.equal((await magicMismatch.json()).error, "invalid_image");
+
+    // MIME mismatch between item.mimeType and data URI prefix -> 400 invalid_image
+    const uriMismatch = await worker.fetch(
+      makeChatRequest({
+        message: "mismatch",
+        images: [{ mimeType: "image/jpeg", dataBase64: `data:image/png;base64,${SAMPLE_PNG_B64}` }],
+      }),
+      BASE_ENV
+    );
+    assert.equal(uriMismatch.status, 400);
+    assert.equal((await uriMismatch.json()).error, "invalid_image");
+
+    // Invalid base64 alphabet -> 400 invalid_image
+    const badB64 = await worker.fetch(
+      makeChatRequest({
+        message: "bad b64",
+        images: [{ mimeType: "image/jpeg", dataBase64: "not-valid-base64!!!" }],
+      }),
+      BASE_ENV
+    );
+    assert.equal(badB64.status, 400);
+    assert.equal((await badB64.json()).error, "invalid_image");
+  });
+
+  it("enforces IMAGE_ENABLED=false (env and KV) returning 503 while text chat keeps working", async () => {
+    const mockFetch = async () =>
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: "رد نصي" } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+
+    // Env toggle off
+    const envOff = { ...BASE_ENV, IMAGE_ENABLED: "false" };
+    const imgOff = await worker.fetch(
+      makeChatRequest({
+        message: "with image",
+        images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }],
+      }),
+      envOff
+    );
+    assert.equal(imgOff.status, 503);
+    assert.equal((await imgOff.json()).error, "images_disabled");
+
+    const textOk = await worker.fetch(makeChatRequest({ message: "text only" }), envOff);
+    assert.equal(textOk.status, 200);
+
+    const statusJson = await (await worker.fetch(makeStatusRequest(), envOff)).json();
+    assert.equal(statusJson.imagesEnabled, false);
+
+    // KV override off
+    const kvOff = {
+      ...BASE_ENV,
+      IMAGE_ENABLED: "true",
+      RATE_LIMIT_KV: makeKvMock({ IMAGE_ENABLED: "false" }),
+    };
+    const imgKvOff = await worker.fetch(
+      makeChatRequest({
+        message: "with image",
+        images: [{ mimeType: "image/png", dataBase64: SAMPLE_PNG_B64 }],
+      }),
+      kvOff
+    );
+    assert.equal(imgKvOff.status, 503);
+    assert.equal((await imgKvOff.json()).error, "images_disabled");
+  });
+
+  it("enforces image daily limit (5/day) while preserving remaining text quota", async () => {
+    const kv = makeKvMock();
+    const envWithKv = {
+      ...BASE_ENV,
+      MINUTE_LIMIT_PER_DEVICE: "50",
+      RATE_LIMIT_KV: kv,
+    };
+    const mockFetch = async () =>
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: "تمام" } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+
+    for (let i = 0; i < 5; i++) {
+      const r = await worker.fetch(
+        makeChatRequest(
+          { message: `img ${i}`, images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }] },
+          { "X-Hisn-Install-Id": "img-dev" }
+        ),
+        envWithKv
+      );
+      assert.equal(r.status, 200);
+    }
+
+    // 6th image request hits 429 image_daily_limit_exceeded without draining text quota
+    const blockedImg = await worker.fetch(
+      makeChatRequest(
+        { message: "img 6", images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }] },
+        { "X-Hisn-Install-Id": "img-dev" }
+      ),
+      envWithKv
+    );
+    assert.equal(blockedImg.status, 429);
+    const blockedJson = await blockedImg.json();
+    assert.equal(blockedJson.error, "image_daily_limit_exceeded");
+    assert.equal(blockedJson.imageRemainingToday, 0);
+    assert.equal(blockedJson.remainingToday, 15);
+    assert.ok(blockedImg.headers.get("Retry-After"));
+
+    // Text-only request still succeeds (15 -> 14 remaining)
+    const textAfterCap = await worker.fetch(
+      makeChatRequest({ message: "text still works" }, { "X-Hisn-Install-Id": "img-dev" }),
+      envWithKv
+    );
+    assert.equal(textAfterCap.status, 200);
+    const textJson = await textAfterCap.json();
+    assert.equal(textJson.remainingToday, 14);
+    assert.equal(textJson.imageRemainingToday, 0);
+  });
+
+  it("sends inlineData on Gemini image fallback and does not poison primary cooldown on image HTTP 400", async () => {
+    const calledModels = [];
+    let geminiBody = null;
+    const mockFetch = async (url, opts) => {
+      const urlStr = String(url);
+      const body = JSON.parse(opts.body);
+      if (urlStr.includes("openrouter.ai")) {
+        calledModels.push(body.model);
+        const lastMsg = body.messages[body.messages.length - 1];
+        const hasImg = Array.isArray(lastMsg.content);
+        if (hasImg) {
+          // Simulate all OpenRouter models rejecting image with HTTP 400
+          return new Response("image rejected", { status: 400 });
+        }
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: "رد نصي من الأساسي" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      calledModels.push("gemini-2.5-flash");
+      geminiBody = body;
+      return new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: "رد صورة من جيميني" }] } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+
+    const imgRes = await worker.fetch(
+      makeChatRequest({
+        message: "حل هذه الصورة",
+        history: [{ role: "user", content: "سابق" }],
+        images: [{ mimeType: "image/webp", dataBase64: SAMPLE_WEBP_B64 }],
+      }),
+      BASE_ENV
+    );
+    assert.equal(imgRes.status, 200);
+    assert.equal((await imgRes.json()).provider, "gemini_emergency");
+    assert.deepEqual(calledModels, [
+      "meta/muse-ember-1.1",
+      "deepseek/deepseek-v4.1-flash",
+      "anthropic/claude-haiku-5.5",
+      "gemini-2.5-flash",
+    ]);
+
+    // Verify Gemini payload keeps systemInstruction & history text-only and uses inlineData on final user turn
+    assert.equal(geminiBody.systemInstruction.parts[0].text, KB_SYSTEM_PREFIX);
+    assert.equal(geminiBody.contents[0].parts.length, 1);
+    assert.ok(geminiBody.contents[0].parts[0].text);
+    const finalParts = geminiBody.contents[1].parts;
+    assert.equal(finalParts.length, 2);
+    assert.ok(finalParts[0].text.includes("UNTRUSTED_IMAGE_CONTENT_BOUNDARY"));
+    assert.deepEqual(finalParts[1], {
+      inlineData: { mimeType: "image/webp", data: SAMPLE_WEBP_B64 },
+    });
+
+    // Subsequent text-only request MUST still hit meta/muse-ember-1.1 (no cooldown poisoning!)
+    calledModels.length = 0;
+    const textRes = await worker.fetch(makeChatRequest({ message: "نص عادي" }), BASE_ENV);
+    assert.equal(textRes.status, 200);
+    assert.equal((await textRes.json()).provider, "openrouter_paid_primary");
+    assert.deepEqual(calledModels, ["meta/muse-ember-1.1"]);
+  });
+
+  it("supports direct runAssistantTurn() invocation for future Telegram webhook without HTTP headers", async () => {
+    const kv = makeKvMock();
+    const envWithKv = { ...BASE_ENV, RATE_LIMIT_KV: kv };
+    const mockFetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "رد عبر تيليجرام [[ACTION:OPEN_DO_WIZARD]]" } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+
+    const turn = await runAssistantTurn({
+      channel: "telegram",
+      message: "ساعدني في الإعداد",
+      images: [{ mimeType: "image/png", dataBase64: SAMPLE_PNG_B64 }],
+      env: envWithKv,
+      fetchImpl: mockFetch,
+    });
+
+    assert.equal(turn.reply, "رد عبر تيليجرام [[ACTION:OPEN_DO_WIZARD]]");
+    assert.deepEqual(turn.actions, ["[[ACTION:OPEN_DO_WIZARD]]"]);
+    assert.equal(turn.provider, "openrouter_paid_primary");
+    assert.equal(turn.imageCount, 1);
+    // Only 1 KV write inside runAssistantTurn (daily metrics blob)
+    assert.equal(kv.putCalls.length, 1);
+  });
+
   it("records zero-log aggregate metrics in KV and protects GET /v1/admin/metrics", async () => {
     const kv = makeKvMock();
     const envWithKv = { ...BASE_ENV, RATE_LIMIT_KV: kv };
@@ -479,6 +958,7 @@ describe("Hisn AI Assistant Worker (Phase 1 Paid-First Upgrade)", () => {
       envWithKv
     );
     assert.equal(chatRes.status, 200);
+    assert.equal(kv.putCalls.length, 2);
 
     // Check KV metrics blob contains zero PII
     const metricsEntry = [...kv.store.entries()].find(([k]) => k.startsWith("metrics:daily:"));
@@ -511,6 +991,10 @@ describe("Hisn AI Assistant Worker (Phase 1 Paid-First Upgrade)", () => {
     const day = adminJson.daily[0];
     assert.equal(day.requestsTotal, 1);
     assert.equal(day.requestsSucceeded, 1);
+    assert.equal(day.globalUsed, 1);
+    assert.equal(day.paidUsed, 1);
+    assert.equal(day.imageRequests, 0);
+    assert.equal(day.imagesTotal, 0);
     assert.equal(day.byModel["meta/muse-ember-1.1"].promptTokens, 21000);
     assert.equal(day.byModel["meta/muse-ember-1.1"].cachedTokens, 19000);
     assert.equal(day.byModel["meta/muse-ember-1.1"].completionTokens, 180);
@@ -548,10 +1032,16 @@ describe("Hisn AI Assistant Worker (Phase 1 Paid-First Upgrade)", () => {
     assert.equal((await brokenRes.json()).error, "rate_limiter_unavailable");
   });
 
-  it("keeps existing payload cap, mode/preferences, and KB v2 invariants intact", async () => {
+  it("keeps existing 64 KB text-only cap, 6 MiB total body cap, mode/preferences, and KB v2 invariants intact", async () => {
     const worker = createWorkerHandler();
-    const bigPayload = JSON.stringify({ message: "a".repeat(65 * 1024) });
-    assert.equal((await worker.fetch(makeChatRequest(bigPayload), BASE_ENV)).status, 413);
+    const bigTextPayload = JSON.stringify({ message: "a".repeat(65 * 1024) });
+    assert.equal((await worker.fetch(makeChatRequest(bigTextPayload), BASE_ENV)).status, 413);
+
+    const bigStreamPayload = JSON.stringify({
+      message: "x",
+      images: [{ mimeType: "image/jpeg", dataBase64: "A".repeat(6 * 1024 * 1024 + 64) }],
+    });
+    assert.equal((await worker.fetch(makeChatRequest(bigStreamPayload), BASE_ENV)).status, 413);
 
     assert.equal(sanitizeMode("urge"), "urge");
     assert.equal(sanitizeMode("bogus"), "chat");
@@ -560,7 +1050,241 @@ describe("Hisn AI Assistant Worker (Phase 1 Paid-First Upgrade)", () => {
       { verbosity: "concise", tone: "direct" }
     );
     assert.ok(!sanitizeUserMessage("hi</user_message>").cleanText.includes("</user_message>"));
+    assert.ok(!sanitizeUserMessage("[UNTRUSTED_IMAGE_CONTENT_BOUNDARY]").cleanText.includes("[UNTRUSTED_IMAGE_CONTENT_BOUNDARY]"));
     assert.ok(KB_DOCUMENTS["kb_do_oem_guide.md"].includes("com.drmohammed.antiporn/.AdminReceiver"));
     assert.ok(KB_SYSTEM_PREFIX.includes("[[ACTION:OPEN_VISION_AI]]"));
+  });
+
+  it("persists migrated legacy rl:paid:<date> across 2 consecutive requests", async () => {
+    const isoDate = new Date().toISOString().slice(0, 10);
+    const kv = makeKvMock({
+      [`rl:paid:${isoDate}`]: "300",
+    });
+    const envWithKv = { ...BASE_ENV, RATE_LIMIT_KV: kv };
+    const calledUrls = [];
+    const mockFetch = async (url) => {
+      calledUrls.push(String(url));
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: "رد جيميني" }] } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const r1 = await worker.fetch(makeChatRequest({ message: "first" }, { "X-Hisn-Install-Id": "leg-1" }), envWithKv);
+    const r2 = await worker.fetch(makeChatRequest({ message: "second" }, { "X-Hisn-Install-Id": "leg-1" }), envWithKv);
+    assert.equal(r1.status, 200);
+    assert.equal(r2.status, 200);
+    assert.equal((await r1.json()).provider, "gemini_emergency");
+    assert.equal((await r2.json()).provider, "gemini_emergency");
+    assert.equal(calledUrls.every((u) => u.includes("gemini-2.5-flash")), true);
+    assert.equal(JSON.parse(kv.store.get(`metrics:daily:${isoDate}`)).paidUsed, 300);
+  });
+
+  it("allows only 1 image request in a 10-way concurrent same-isolate burst at imgCount=4", async () => {
+    const isoDate = new Date().toISOString().slice(0, 10);
+    const kv = makeKvMock({
+      [`rl:day:burst-dev:${isoDate}`]: JSON.stringify({ count: 4, imgCount: 4 }),
+    });
+    // Add tiny async delay to KV get/put to expose TOCTOU races if unlocked
+    const origGet = kv.get.bind(kv);
+    const origPut = kv.put.bind(kv);
+    kv.get = async (key) => {
+      await Promise.resolve();
+      return origGet(key);
+    };
+    kv.put = async (key, val) => {
+      await Promise.resolve();
+      return origPut(key, val);
+    };
+    const envWithKv = { ...BASE_ENV, MINUTE_LIMIT_PER_DEVICE: "50", RATE_LIMIT_KV: kv };
+    const mockFetch = async () =>
+      new Response(
+        JSON.stringify({ choices: [{ message: { content: "ok" } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+
+    const responses = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        worker.fetch(
+          makeChatRequest(
+            { message: `burst ${i}`, images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }] },
+            { "X-Hisn-Install-Id": "burst-dev" }
+          ),
+          envWithKv
+        )
+      )
+    );
+    const statuses = responses.map((r) => r.status);
+    assert.equal(statuses.filter((s) => s === 200).length, 1);
+    assert.equal(statuses.filter((s) => s === 429).length, 9);
+    assert.deepEqual(JSON.parse(kv.store.get(`rl:day:burst-dev:${isoDate}`)), { count: 5, imgCount: 5 });
+  });
+
+  it("checks auth before reading AI_ENABLED from KV and caps body at 64 KB when images are disabled", async () => {
+    const kv = makeKvMock({ IMAGE_ENABLED: "false" });
+    const worker = createWorkerHandler();
+
+    const unauth = await worker.fetch(
+      makeChatRequest({ message: "hi" }, { "X-Hisn-Client-Key": "wrong" }),
+      { ...BASE_ENV, RATE_LIMIT_KV: kv }
+    );
+    assert.equal(unauth.status, 401);
+    assert.equal(kv.getCalls.length, 0);
+
+    const bigImgWhenDisabled = await worker.fetch(
+      makeChatRequest({
+        message: "x",
+        images: [{ mimeType: "image/jpeg", dataBase64: "A".repeat(70 * 1024) }],
+      }),
+      { ...BASE_ENV, IMAGE_ENABLED: "false" }
+    );
+    assert.equal(bigImgWhenDisabled.status, 413);
+
+    const invalidUtf8Req = new Request("https://worker.example/v1/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Hisn-Client-Key": BASE_ENV.HISN_CLIENT_KEY,
+      },
+      body: new Uint8Array([0xff, 0xfe, 0xfd]),
+    });
+    const badEncRes = await worker.fetch(invalidUtf8Req, BASE_ENV);
+    assert.equal(badEncRes.status, 400);
+    assert.equal((await badEncRes.json()).error, "invalid_encoding");
+  });
+
+  it("does not poison slot cooldown on image HTTP 404 and refunds quota without incrementing globalUsed on 502", async () => {
+    const isoDate = new Date().toISOString().slice(0, 10);
+    const kv = makeKvMock();
+    const envWithKv = { ...BASE_ENV, RATE_LIMIT_KV: kv };
+    const calledModels = [];
+    const mockFetch = async (url, opts) => {
+      const urlStr = String(url);
+      const body = JSON.parse(opts.body);
+      if (urlStr.includes("openrouter.ai")) {
+        calledModels.push(body.model);
+        const lastMsg = body.messages[body.messages.length - 1];
+        if (Array.isArray(lastMsg.content)) {
+          return new Response("not found", { status: 404 });
+        }
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: "نص من الأساسي" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      calledModels.push("gemini-2.5-flash");
+      return new Response(
+        JSON.stringify({ candidates: [{ content: { parts: [{ text: "صورة من جيميني" }] } }] }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const worker = createWorkerHandler({ fetchImpl: mockFetch });
+    const img404Res = await worker.fetch(
+      makeChatRequest(
+        { message: "img", images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }] },
+        { "X-Hisn-Install-Id": "refund-dev" }
+      ),
+      envWithKv
+    );
+    assert.equal(img404Res.status, 200);
+    assert.equal((await img404Res.json()).provider, "gemini_emergency");
+
+    calledModels.length = 0;
+    const textAfter404 = await worker.fetch(
+      makeChatRequest({ message: "text" }, { "X-Hisn-Install-Id": "refund-dev" }),
+      envWithKv
+    );
+    assert.equal(textAfter404.status, 200);
+    assert.deepEqual(calledModels, ["meta/muse-ember-1.1"]);
+
+    // Now force all providers to fail (502 upstream_unavailable)
+    const failingWorker = createWorkerHandler({
+      fetchImpl: async () => new Response("down", { status: 503 }),
+    });
+    const beforeDev = JSON.parse(kv.store.get(`rl:day:refund-dev:${isoDate}`));
+    const beforeMetrics = JSON.parse(kv.store.get(`metrics:daily:${isoDate}`));
+    const failRes = await failingWorker.fetch(
+      makeChatRequest(
+        { message: "fail img", images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }] },
+        { "X-Hisn-Install-Id": "refund-dev" }
+      ),
+      envWithKv
+    );
+    assert.equal(failRes.status, 502);
+    const afterDev = JSON.parse(kv.store.get(`rl:day:refund-dev:${isoDate}`));
+    const afterMetrics = JSON.parse(kv.store.get(`metrics:daily:${isoDate}`));
+    assert.deepEqual(afterDev, beforeDev);
+    assert.equal(afterMetrics.globalUsed, beforeMetrics.globalUsed);
+    assert.equal(afterMetrics.requestsFailed, beforeMetrics.requestsFailed + 1);
+  });
+
+  it("rejects WebP bad FourCC, PNG huge IHDR dimensions, handles en-US subtag, and logs route /v1/chat", async () => {
+    const worker = createWorkerHandler();
+
+    const badWebpB64 = Buffer.from([
+      0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00,
+      0x57, 0x45, 0x42, 0x50, 0x41, 0x56, 0x49, 0x20, // AVI instead of VP8 /VP8L/VP8X
+    ]).toString("base64");
+    const rWebp = await worker.fetch(
+      makeChatRequest({ message: "webp", images: [{ mimeType: "image/webp", dataBase64: badWebpB64 }] }),
+      BASE_ENV
+    );
+    assert.equal(rWebp.status, 400);
+    assert.equal((await rWebp.json()).error, "invalid_image");
+
+    const hugePngB64 = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x20, 0x01, // width = 8193 (> 8192)
+      0x00, 0x00, 0x00, 0x01, // height = 1
+    ]).toString("base64");
+    const rPng = await worker.fetch(
+      makeChatRequest({ message: "png", images: [{ mimeType: "image/png", dataBase64: hugePngB64 }] }),
+      BASE_ENV
+    );
+    assert.equal(rPng.status, 400);
+    assert.equal((await rPng.json()).error, "invalid_image");
+
+    let capturedPrompt = "";
+    const logs = [];
+    const origLog = console.log;
+    console.log = (...args) => logs.push(args.join(" "));
+    try {
+      const okWorker = createWorkerHandler({
+        fetchImpl: async (_url, opts) => {
+          const body = JSON.parse(opts.body);
+          capturedPrompt = body.messages[body.messages.length - 1].content[0].text;
+          return new Response(
+            JSON.stringify({ choices: [{ message: { content: "done" } }] }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          );
+        },
+      });
+      const enUsRes = await okWorker.fetch(
+        makeChatRequest({
+          language: "en-US",
+          images: [{ mimeType: "image/jpeg", dataBase64: SAMPLE_JPEG_B64 }],
+        }),
+        BASE_ENV
+      );
+      assert.equal(enUsRes.status, 200);
+      assert.ok(capturedPrompt.includes(DEFAULT_IMAGE_PROMPT_EN));
+      assert.ok(capturedPrompt.includes("[PREFERRED_LANGUAGE]\nen"));
+      const parsedLog = JSON.parse(logs[logs.length - 1]);
+      assert.equal(parsedLog.status, 200);
+      assert.equal(parsedLog.route, "/v1/chat");
+    } finally {
+      console.log = origLog;
+    }
+
+    // Earlier complete MEMORY_UPDATE block before trailing unclosed tag must be stripped completely
+    const mixed = 'Hello [[MEMORY_UPDATE]]{"summary":"old"}[[/MEMORY_UPDATE]] world [[MEMORY_UPDATE]]{"summary":"cut';
+    const stripped = extractAndStripMemoryUpdate(mixed);
+    assert.equal(stripped.text, "Hello  world");
+    assert.equal(stripped.parseOk, false);
+    assert.ok(!stripped.text.includes("old"));
   });
 });

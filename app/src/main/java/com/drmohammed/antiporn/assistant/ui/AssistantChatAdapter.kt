@@ -3,23 +3,38 @@ package com.drmohammed.antiporn.assistant.ui
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.net.Uri
+import android.util.LruCache
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.assistant.data.local.AssistantMessageEntity
+import com.drmohammed.antiporn.assistant.data.remote.THUMBNAIL_MAX_DIMENSION_PX
 import com.drmohammed.antiporn.assistant.domain.AiActionRegistry
 import com.drmohammed.antiporn.assistant.domain.SafeAiAction
+import com.drmohammed.antiporn.assistant.domain.decodeSampledBitmap
 import com.drmohammed.antiporn.databinding.ItemChatAssistantBinding
 import com.drmohammed.antiporn.databinding.ItemChatSystemCardBinding
 import com.drmohammed.antiporn.databinding.ItemChatThinkingBinding
 import com.drmohammed.antiporn.databinding.ItemChatUserBinding
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 interface AssistantMessageCallbacks {
     fun onActionClick(action: SafeAiAction)
@@ -33,10 +48,19 @@ class AssistantChatAdapter(
 ) : ListAdapter<AssistantChatItem, RecyclerView.ViewHolder>(DIFF_CALLBACK) {
 
     companion object {
+        private const val TAG = "Hisn_AssistantAdapter"
         private const val VIEW_TYPE_USER = 1
         private const val VIEW_TYPE_ASSISTANT = 2
         private const val VIEW_TYPE_SYSTEM_CARD = 3
         private const val VIEW_TYPE_THINKING = 4
+        private const val THUMBNAIL_CACHE_MAX_KB = 4 * 1024
+        private const val THUMBNAIL_SIZE_DP = 104
+        private const val THUMBNAIL_GAP_DP = 8
+        private const val THUMBNAIL_CORNER_DP = 12
+        private const val MESSAGE_TOP_PADDING_WITH_THUMB_DP = 2
+        private const val MESSAGE_TOP_PADDING_DEFAULT_DP = 10
+        private const val MESSAGE_HORIZONTAL_PADDING_DP = 14
+        private const val MESSAGE_BOTTOM_PADDING_DP = 10
 
         private val DIFF_CALLBACK = object : DiffUtil.ItemCallback<AssistantChatItem>() {
             override fun areItemsTheSame(
@@ -48,6 +72,59 @@ class AssistantChatAdapter(
                 oldItem: AssistantChatItem,
                 newItem: AssistantChatItem
             ): Boolean = oldItem == newItem
+        }
+    }
+
+    private val thumbnailCache = object : LruCache<String, Bitmap>(THUMBNAIL_CACHE_MAX_KB) {
+        override fun sizeOf(key: String, value: Bitmap): Int =
+            (value.allocationByteCount / 1024).coerceAtLeast(1)
+    }
+    private var decodeScope: CoroutineScope? = null
+
+    fun clearThumbnailCache() {
+        thumbnailCache.evictAll()
+    }
+
+    private fun ensureDecodeScope(): CoroutineScope {
+        val current = decodeScope
+        if (current != null && current.isActive) return current
+        return CoroutineScope(SupervisorJob() + Dispatchers.Default).also {
+            decodeScope = it
+        }
+    }
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        ensureDecodeScope()
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        super.onDetachedFromRecyclerView(recyclerView)
+        decodeScope?.cancel()
+        decodeScope = null
+        thumbnailCache.evictAll()
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        super.onViewRecycled(holder)
+        if (holder is UserMessageViewHolder) {
+            holder.cancelPendingDecodes()
+        }
+    }
+
+    private fun getCachedThumbnail(cacheKey: String): Bitmap? = thumbnailCache.get(cacheKey)
+
+    private fun scheduleThumbnailDecode(
+        cacheKey: String,
+        bytes: ByteArray,
+        onDecoded: (Bitmap?) -> Unit
+    ): Job = ensureDecodeScope().launch {
+        val bitmap = decodeSampledBitmap(bytes, THUMBNAIL_MAX_DIMENSION_PX, TAG)
+        if (bitmap != null) {
+            thumbnailCache.put(cacheKey, bitmap)
+        }
+        withContext(Dispatchers.Main.immediate) {
+            onDecoded(bitmap)
         }
     }
 
@@ -70,7 +147,11 @@ class AssistantChatAdapter(
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val item = getItem(position)) {
-            is AssistantChatItem.UserMessage -> (holder as UserMessageViewHolder).bind(item.entity)
+            is AssistantChatItem.UserMessage -> (holder as UserMessageViewHolder).bind(
+                item = item,
+                getCachedThumbnail = ::getCachedThumbnail,
+                scheduleDecode = ::scheduleThumbnailDecode
+            )
             is AssistantChatItem.AssistantMessage -> (holder as AssistantMessageViewHolder).bind(item, callbacks)
             is AssistantChatItem.SystemCard -> (holder as SystemCardViewHolder).bind(item.entity, callbacks)
             is AssistantChatItem.ThinkingIndicator -> (holder as ThinkingViewHolder).bind(item.statusText)
@@ -80,10 +161,91 @@ class AssistantChatAdapter(
     private class UserMessageViewHolder(
         private val binding: ItemChatUserBinding
     ) : RecyclerView.ViewHolder(binding.root) {
-        fun bind(item: AssistantMessageEntity) {
-            binding.tvUserMessage.autoLinkMask = 0
-            binding.tvUserMessage.linksClickable = false
-            binding.tvUserMessage.text = item.content
+        private val activeDecodeJobs = mutableListOf<Job>()
+
+        fun cancelPendingDecodes() {
+            activeDecodeJobs.forEach { it.cancel() }
+            activeDecodeJobs.clear()
+            for (i in 0 until binding.layoutUserThumbnails.childCount) {
+                val card = binding.layoutUserThumbnails.getChildAt(i) as? ViewGroup ?: continue
+                for (j in 0 until card.childCount) {
+                    card.getChildAt(j)?.tag = null
+                }
+            }
+        }
+
+        fun bind(
+            item: AssistantChatItem.UserMessage,
+            getCachedThumbnail: (cacheKey: String) -> Bitmap?,
+            scheduleDecode: (cacheKey: String, bytes: ByteArray, onDecoded: (Bitmap?) -> Unit) -> Job
+        ) {
+            cancelPendingDecodes()
+            val context = binding.root.context
+            val density = context.resources.displayMetrics.density
+            val validThumbnails = item.thumbnails.mapIndexedNotNull { index, bytes ->
+                if (bytes.isEmpty()) null else index to bytes
+            }
+
+            binding.layoutUserThumbnails.removeAllViews()
+            val hasVisibleThumbnails = validThumbnails.isNotEmpty()
+            if (hasVisibleThumbnails) {
+                binding.layoutUserThumbnails.visibility = View.VISIBLE
+                val sizePx = (THUMBNAIL_SIZE_DP * density).toInt()
+                val gapPx = (THUMBNAIL_GAP_DP * density).toInt()
+                val radiusPx = THUMBNAIL_CORNER_DP * density
+                val placeholderBg = MaterialColors.getColor(
+                    context,
+                    com.google.android.material.R.attr.colorSurfaceContainerHighest,
+                    0
+                )
+                validThumbnails.forEachIndexed { displayIndex, (index, bytes) ->
+                    val cacheKey = "${item.entity.sessionId}:${item.entity.id}:$index"
+                    val card = MaterialCardView(context).apply {
+                        layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
+                            if (displayIndex > 0) marginStart = gapPx
+                        }
+                        radius = radiusPx
+                        strokeWidth = 0
+                        cardElevation = 0f
+                        setCardBackgroundColor(placeholderBg)
+                    }
+                    val imageView = ImageView(context).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        contentDescription = context.getString(R.string.assistant_attached_image_desc)
+                        tag = cacheKey
+                    }
+                    val cached = getCachedThumbnail(cacheKey)
+                    if (cached != null) {
+                        imageView.setImageBitmap(cached)
+                    } else {
+                        activeDecodeJobs += scheduleDecode(cacheKey, bytes) { bitmap ->
+                            if (imageView.tag == cacheKey && bitmap != null) {
+                                imageView.setImageBitmap(bitmap)
+                            }
+                        }
+                    }
+                    card.addView(imageView)
+                    binding.layoutUserThumbnails.addView(card)
+                }
+            } else {
+                binding.layoutUserThumbnails.visibility = View.GONE
+            }
+
+            val hidePlaceholderText = hasVisibleThumbnails && isImageOnlyPlaceholder(item.entity.content)
+            binding.tvUserMessage.visibility = if (hidePlaceholderText) View.GONE else View.VISIBLE
+            if (!hidePlaceholderText) {
+                val hPad = (MESSAGE_HORIZONTAL_PADDING_DP * density).toInt()
+                val topPad = ((if (hasVisibleThumbnails) MESSAGE_TOP_PADDING_WITH_THUMB_DP else MESSAGE_TOP_PADDING_DEFAULT_DP) * density).toInt()
+                val bottomPad = (MESSAGE_BOTTOM_PADDING_DP * density).toInt()
+                binding.tvUserMessage.setPaddingRelative(hPad, topPad, hPad, bottomPad)
+                binding.tvUserMessage.autoLinkMask = 0
+                binding.tvUserMessage.linksClickable = false
+                binding.tvUserMessage.text = item.entity.content
+            }
         }
     }
 
@@ -146,6 +308,14 @@ class AssistantChatAdapter(
         }
     }
 }
+
+// Match both clean placeholders and legacy paperclip-prefixed Room rows (\uD83D\uDCCE).
+private val IMAGE_ONLY_PLACEHOLDER_REGEX = Regex(
+    """^(?:\uD83D\uDCCE\s+)?(?:صورة مرفقة|\d+\s+صور\s+مرفقة|Attached image|\d+\s+attached images)$"""
+)
+
+internal fun isImageOnlyPlaceholder(content: String): Boolean =
+    IMAGE_ONLY_PLACEHOLDER_REGEX.matches(content.trim())
 
 private fun resolveCodeBgColor(context: Context): Int = MaterialColors.getColor(
     context,

@@ -1,39 +1,28 @@
-import { KB_SYSTEM_PREFIX, KB_VERSION } from "./kb_bundle.js";
+import { KB_VERSION } from "./kb_bundle.js";
 import {
   isAuthorizedClient,
   hasAdminKeyConfigured,
   isAuthorizedAdmin,
-  hashSessionId,
   isAiEnabled,
-  getRateLimitConfig,
-  getRemainingToday,
+  isImageEnabled,
+  getDeviceQuotaStatus,
   getPaidUsageStatus,
   checkAndIncrementRateLimits,
-  recordDailyMetrics,
+  refundDeviceDailyQuota,
   getMetricsSummary,
 } from "./security.js";
-import {
-  sanitizeUserMessage,
-  sanitizeHistory,
-  sanitizeMemoryNotes,
-  sanitizeRollingSummary,
-  sanitizeDeviceContext,
-  sanitizeMode,
-  sanitizePreferences,
-  extractAndStripMemoryUpdate,
-  scrubModelOutput,
-} from "./guardrails.js";
-import { routeChatCompletion, getConfiguredProvidersSummary } from "./providers/router.js";
+import { getImageConfig, validateAndNormalizeImages } from "./images.js";
+import { getConfiguredProvidersSummary } from "./providers/router.js";
+import { runAssistantTurn } from "./assistant_core.js";
 
-const MAX_BODY_BYTES = 64 * 1024; // 64 KB
-const MEMORY_UPDATE_MIN_HISTORY = 6;
+export { runAssistantTurn };
 
-const MEMORY_UPDATE_INSTRUCTION = [
-  "[MEMORY_UPDATE_INSTRUCTION]",
-  "After finishing your normal reply (and any [[ACTION:...]] tags), append one compact single-line JSON block inside [[MEMORY_UPDATE]]...[[/MEMORY_UPDATE]]:",
-  '[[MEMORY_UPDATE]]{"summary":"cumulative concise summary preserving earlier facts (max 1200 chars, user language)","notes":[{"category":"TRIGGER|HABIT|PREFERENCE|DEVICE_NOTE","content":"genuinely NEW durable fact only (max 240 chars)"}]}[[/MEMORY_UPDATE]]',
-  "Rules: Keep summary cumulative (merge with [ROLLING_SUMMARY], never drop key facts). Set \"notes\":[] unless the user shared a genuinely new durable fact not already in [MEMORY_NOTES]. Never mention this block or its tags in the visible reply.",
-].join("\n");
+const MAX_TEXT_BODY_BYTES = 64 * 1024; // 64 KB
+const MAX_IMAGE_REQUEST_BYTES = 6 * 1024 * 1024; // 6 MiB
+const MAX_PAYLOAD_HISTORY_ITEMS = 50;
+const MAX_PAYLOAD_MESSAGE_CHARS = 8000;
+const MAX_PAYLOAD_SUMMARY_CHARS = 8000;
+const MAX_PAYLOAD_MEMORY_NOTES_ITEMS = 100;
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(body), {
@@ -46,105 +35,133 @@ function jsonResponse(body, status = 200, extraHeaders = {}) {
   });
 }
 
-function logAnonymousMetric({ route, status, latencyMs, provider = null, errorCode = null }) {
-  // ZERO-LOG POLICY: Never log user messages, history, memoryNotes, deviceContext, or AI replies.
-  console.log(
-    JSON.stringify({
-      route,
-      status,
-      latencyMs,
-      provider,
-      errorCode,
-    })
-  );
-}
-
-function scheduleBackground(ctx, promise) {
-  if (ctx && typeof ctx.waitUntil === "function") {
-    ctx.waitUntil(promise);
-    return Promise.resolve();
-  }
-  return promise;
-}
-
-function deduplicateTrailingUserMessage(history, cleanUserMessage) {
-  if (!Array.isArray(history) || history.length === 0) return history;
-  const last = history[history.length - 1];
-  if (
-    last?.role === "user" &&
-    String(last.content || "").trim() === String(cleanUserMessage || "").trim()
-  ) {
-    return history.slice(0, -1);
-  }
-  return history;
-}
-
-function buildUserTurnPrompt({
-  rollingSummary,
-  memoryNotes,
-  deviceContext,
-  language,
-  mode,
-  preferences,
-  includeMemoryUpdate,
-  wrappedMessage,
+function logAnonymousMetric({
+  route,
+  status,
+  latencyMs,
+  provider = null,
+  hasImages = false,
+  imageCount = 0,
+  errorCode = null,
+  errorName = null,
 }) {
-  const sections = [];
+  // ZERO-LOG POLICY: Never log user messages, images, base64, history, memoryNotes, deviceContext, or AI replies.
+  const entry = {
+    route,
+    status,
+    latencyMs,
+    provider,
+    hasImages,
+    imageCount,
+    errorCode,
+  };
+  if (errorName) {
+    entry.errorName = errorName;
+  }
+  console.log(JSON.stringify(entry));
+}
 
-  if (language === "en" || language === "ar") {
-    sections.push(`[PREFERRED_LANGUAGE]\n${language}`);
+async function readBoundedBody(request, maxBytes) {
+  const contentLength = Number(request.headers.get("Content-Length") || "0");
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    return { ok: false, error: "payload_too_large" };
   }
 
-  if (mode && mode !== "chat") {
-    sections.push(`[ASSISTANT_MODE]\n${mode}`);
+  if (!request.body || typeof request.body.getReader !== "function") {
+    return { ok: false, error: "empty_body" };
   }
 
-  if (preferences) {
-    sections.push(`[RESPONSE_PREFERENCES]\n${JSON.stringify(preferences)}`);
+  const reader = request.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { ok: false, error: "payload_too_large" };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock?.();
   }
 
-  if (rollingSummary) {
-    sections.push(`[ROLLING_SUMMARY]\n${rollingSummary}`);
+  if (totalBytes === 0) {
+    return { ok: false, error: "empty_body" };
   }
 
-  if (memoryNotes.length > 0) {
-    sections.push(`[MEMORY_NOTES]\n${memoryNotes.map((n) => `- ${n}`).join("\n")}`);
+  let merged;
+  if (chunks.length === 1) {
+    merged = chunks[0];
+  } else {
+    merged = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
   }
 
-  if (deviceContext) {
-    sections.push(`[DEVICE_CONTEXT_JSON]\n${JSON.stringify(deviceContext)}`);
+  let text;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true }).decode(merged);
+  } catch (err) {
+    if (err instanceof TypeError) {
+      return { ok: false, error: "invalid_encoding" };
+    }
+    throw err;
   }
-
-  if (includeMemoryUpdate) {
-    sections.push(MEMORY_UPDATE_INSTRUCTION);
-  }
-
-  sections.push(wrappedMessage);
-  return sections.join("\n\n");
+  return { ok: true, text, byteSize: totalBytes };
 }
 
 function validateChatPayload(parsed) {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return { ok: false, error: "invalid_json_body" };
   }
-  if (typeof parsed.message !== "string" || !parsed.message.trim()) {
+  if (parsed.images !== undefined && parsed.images !== null && !Array.isArray(parsed.images)) {
+    return { ok: false, error: "invalid_images" };
+  }
+  const hasNonEmptyImages = Array.isArray(parsed.images) && parsed.images.length > 0;
+
+  if (hasNonEmptyImages) {
+    if (parsed.message !== undefined && parsed.message !== null && typeof parsed.message !== "string") {
+      return { ok: false, error: "invalid_message" };
+    }
+  } else if (typeof parsed.message !== "string" || !parsed.message.trim()) {
     return { ok: false, error: "missing_message" };
   }
+  if (typeof parsed.message === "string" && parsed.message.length > MAX_PAYLOAD_MESSAGE_CHARS) {
+    return { ok: false, error: "invalid_message" };
+  }
+
   if (parsed.sessionId !== undefined && typeof parsed.sessionId !== "string") {
     return { ok: false, error: "invalid_session_id" };
   }
-  if (parsed.history !== undefined && !Array.isArray(parsed.history)) {
-    return { ok: false, error: "invalid_history" };
+  if (parsed.history !== undefined) {
+    if (!Array.isArray(parsed.history) || parsed.history.length > MAX_PAYLOAD_HISTORY_ITEMS) {
+      return { ok: false, error: "invalid_history" };
+    }
   }
-  if (
-    parsed.memoryNotes !== undefined &&
-    typeof parsed.memoryNotes !== "string" &&
-    !Array.isArray(parsed.memoryNotes)
-  ) {
-    return { ok: false, error: "invalid_memory_notes" };
+  if (parsed.memoryNotes !== undefined) {
+    if (typeof parsed.memoryNotes !== "string" && !Array.isArray(parsed.memoryNotes)) {
+      return { ok: false, error: "invalid_memory_notes" };
+    }
+    if (Array.isArray(parsed.memoryNotes) && parsed.memoryNotes.length > MAX_PAYLOAD_MEMORY_NOTES_ITEMS) {
+      return { ok: false, error: "invalid_memory_notes" };
+    }
   }
-  if (parsed.rollingSummary !== undefined && typeof parsed.rollingSummary !== "string") {
-    return { ok: false, error: "invalid_rolling_summary" };
+  if (parsed.rollingSummary !== undefined) {
+    if (
+      typeof parsed.rollingSummary !== "string" ||
+      parsed.rollingSummary.length > MAX_PAYLOAD_SUMMARY_CHARS
+    ) {
+      return { ok: false, error: "invalid_rolling_summary" };
+    }
   }
   if (
     parsed.deviceContext !== undefined &&
@@ -166,259 +183,332 @@ function validateChatPayload(parsed) {
   ) {
     return { ok: false, error: "invalid_preferences" };
   }
-  return { ok: true };
+  if (hasNonEmptyImages) {
+    const { images: _ignoredImages, ...nonImageFields } = parsed;
+    const nonImageBytes = new TextEncoder().encode(JSON.stringify(nonImageFields)).byteLength;
+    if (nonImageBytes > MAX_TEXT_BODY_BYTES) {
+      return { ok: false, error: "payload_too_large" };
+    }
+  }
+  return { ok: true, hasNonEmptyImages };
 }
 
 export function createWorkerHandler({ fetchImpl = globalThis.fetch } = {}) {
   return {
     async fetch(request, env, ctx) {
       const startMs = Date.now();
-      const url = new URL(request.url);
+      let safePath = "/";
+      try {
+        const url = new URL(request.url);
+        safePath = url.pathname;
 
-      if (request.method === "GET" && url.pathname === "/v1/admin/metrics") {
-        if (!hasAdminKeyConfigured(env)) {
-          logAnonymousMetric({ route: "/v1/admin/metrics", status: 404, latencyMs: Date.now() - startMs, errorCode: "not_configured" });
-          return jsonResponse({ ok: false, error: "not_found" }, 404);
-        }
-        if (!isAuthorizedAdmin(request, env)) {
-          logAnonymousMetric({ route: "/v1/admin/metrics", status: 401, latencyMs: Date.now() - startMs, errorCode: "unauthorized" });
-          return jsonResponse({ ok: false, error: "unauthorized" }, 401);
-        }
-        const daysParam = url.searchParams.get("days") || "7";
-        const [summary, paidFallback] = await Promise.all([
-          getMetricsSummary(env, daysParam),
-          getPaidUsageStatus(env),
-        ]);
-        logAnonymousMetric({ route: "/v1/admin/metrics", status: 200, latencyMs: Date.now() - startMs });
-        return jsonResponse({
-          ok: true,
-          paidFallback,
-          ...summary,
-        });
-      }
-
-      if (request.method === "GET" && url.pathname === "/v1/status") {
-        if (!isAuthorizedClient(request, env)) {
-          logAnonymousMetric({ route: "/v1/status", status: 401, latencyMs: Date.now() - startMs, errorCode: "unauthorized" });
-          return jsonResponse({ ok: false, error: "unauthorized" }, 401);
-        }
-
-        const enabled = await isAiEnabled(env);
-        const { dailyLimit } = getRateLimitConfig(env);
-        const installId = request.headers.get("X-Hisn-Install-Id") || "anon";
-        const remainingToday = await getRemainingToday(env, installId);
-        const paidFallback = await getPaidUsageStatus(env);
-        const providers = getConfiguredProvidersSummary(env);
-
-        logAnonymousMetric({ route: "/v1/status", status: 200, latencyMs: Date.now() - startMs });
-        return jsonResponse({
-          ok: true,
-          enabled,
-          kbVersion: KB_VERSION,
-          dailyLimit,
-          remainingToday,
-          paidFallback,
-          providers,
-        });
-      }
-
-      if (request.method === "POST" && url.pathname === "/v1/chat") {
-        // 1. Kill-switch check
-        const enabled = await isAiEnabled(env);
-        if (!enabled) {
-          logAnonymousMetric({ route: "/v1/chat", status: 503, latencyMs: Date.now() - startMs, errorCode: "service_paused" });
-          return jsonResponse(
-            {
-              ok: false,
-              error: "service_paused",
-              messageAr: "خدمة المساعد الذكي متوقفة مؤقتاً للصيانة. يمكنك استخدام دليل التطبيق أو الإعدادات المحلية.",
-              messageEn: "The AI Assistant is temporarily paused for maintenance. You can still use the in-app guide and local settings.",
-            },
-            503
-          );
-        }
-
-        // 2. Client key auth (constant-time)
-        if (!isAuthorizedClient(request, env)) {
-          logAnonymousMetric({ route: "/v1/chat", status: 401, latencyMs: Date.now() - startMs, errorCode: "unauthorized" });
-          return jsonResponse({ ok: false, error: "unauthorized" }, 401);
-        }
-
-        // 3. Payload size cap (max 64 KB) + JSON schema validation
-        const contentLength = Number(request.headers.get("Content-Length") || "0");
-        if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
-          logAnonymousMetric({ route: "/v1/chat", status: 413, latencyMs: Date.now() - startMs, errorCode: "payload_too_large" });
-          return jsonResponse({ ok: false, error: "payload_too_large" }, 413);
-        }
-
-        const bodyText = await request.text();
-        const byteSize = new TextEncoder().encode(bodyText).length;
-        if (byteSize === 0) {
-          logAnonymousMetric({ route: "/v1/chat", status: 400, latencyMs: Date.now() - startMs, errorCode: "empty_body" });
-          return jsonResponse({ ok: false, error: "empty_body" }, 400);
-        }
-        if (byteSize > MAX_BODY_BYTES) {
-          logAnonymousMetric({ route: "/v1/chat", status: 413, latencyMs: Date.now() - startMs, errorCode: "payload_too_large" });
-          return jsonResponse({ ok: false, error: "payload_too_large" }, 413);
-        }
-
-        let parsed;
-        try {
-          parsed = JSON.parse(bodyText);
-        } catch {
-          logAnonymousMetric({ route: "/v1/chat", status: 400, latencyMs: Date.now() - startMs, errorCode: "invalid_json" });
-          return jsonResponse({ ok: false, error: "invalid_json" }, 400);
-        }
-
-        const schemaCheck = validateChatPayload(parsed);
-        if (!schemaCheck.ok) {
-          logAnonymousMetric({ route: "/v1/chat", status: 400, latencyMs: Date.now() - startMs, errorCode: schemaCheck.error });
-          return jsonResponse({ ok: false, error: schemaCheck.error }, 400);
-        }
-
-        // 4. Rate limits
-        const installId = request.headers.get("X-Hisn-Install-Id") || "anon";
-        const clientIp = request.headers.get("CF-Connecting-IP") || null;
-        let rateResult;
-        try {
-          rateResult = await checkAndIncrementRateLimits(env, installId, Date.now(), clientIp);
-        } catch {
-          logAnonymousMetric({ route: "/v1/chat", status: 503, latencyMs: Date.now() - startMs, errorCode: "rate_limiter_unavailable" });
-          return jsonResponse(
-            {
-              ok: false,
-              error: "rate_limiter_unavailable",
-              messageAr: "خدمة المساعد الذكي مشغولة مؤقتاً. يرجى المحاولة بعد قليل.",
-              messageEn: "The AI Assistant is temporarily busy. Please try again shortly.",
-            },
-            503
-          );
-        }
-        if (!rateResult.allowed) {
-          logAnonymousMetric({ route: "/v1/chat", status: 429, latencyMs: Date.now() - startMs, errorCode: rateResult.reason });
-          return jsonResponse(
-            {
-              ok: false,
-              error: rateResult.reason,
-              remainingToday: rateResult.remainingToday,
-              messageAr: "تم تجاوز الحد المسموح من الرسائل مؤقتاً. يرجى المحاولة بعد قليل.",
-              messageEn: "Rate limit exceeded. Please wait a moment before sending another message.",
-            },
-            429,
-            { "Retry-After": String(rateResult.retryAfterSeconds) }
-          );
-        }
-
-        // 5. Input sanitization
-        const { cleanText: cleanUserMessage, wrapped: wrappedMessage } = sanitizeUserMessage(parsed.message);
-        const history = deduplicateTrailingUserMessage(sanitizeHistory(parsed.history), cleanUserMessage);
-        const memoryNotes = sanitizeMemoryNotes(parsed.memoryNotes);
-        const rollingSummary = sanitizeRollingSummary(parsed.rollingSummary);
-        const deviceContext = sanitizeDeviceContext(parsed.deviceContext);
-        const language = typeof parsed.language === "string" ? parsed.language.trim().toLowerCase().slice(0, 5) : "ar";
-        const mode = sanitizeMode(parsed.mode);
-        const preferences = sanitizePreferences(parsed.preferences);
-        const includeMemoryUpdate = history.length >= MEMORY_UPDATE_MIN_HISTORY;
-        const hashedSessionId = await hashSessionId(parsed.sessionId);
-
-        // 6. Assemble prompt (static KB_SYSTEM_PREFIX untouched for 100% prompt caching)
-        const userPrompt = buildUserTurnPrompt({
-          rollingSummary,
-          memoryNotes,
-          deviceContext,
-          language,
-          mode,
-          preferences,
-          includeMemoryUpdate,
-          wrappedMessage,
-        });
-
-        // 7. Route through paid-first multi-provider router + emergency free Gemini
-        let completion;
-        try {
-          completion = await routeChatCompletion({
-            env,
-            systemPrefix: KB_SYSTEM_PREFIX,
-            history,
-            userPrompt,
-            includeMemoryUpdate,
-            hashedSessionId,
-            fetchImpl,
-          });
-        } catch (err) {
-          const errCode = err?.code || "provider_unavailable";
-          await scheduleBackground(
-            ctx,
-            recordDailyMetrics(env, {
-              ok: false,
-              failover: Array.isArray(err?.attempts) && err.attempts.length > 1,
-              attempts: err?.attempts || [],
-            })
-          );
-          logAnonymousMetric({
-            route: "/v1/chat",
-            status: 502,
-            latencyMs: Date.now() - startMs,
-            provider: err?.provider || null,
-            errorCode: errCode,
-          });
-          return jsonResponse(
-            {
-              ok: false,
-              error: "upstream_unavailable",
-              messageAr: "تعذر الاتصال بخدمة الذكاء الاصطناعي حالياً. حاول مرة أخرى بعد قليل.",
-              messageEn: "AI service is temporarily unavailable. Please try again shortly.",
-            },
-            502
-          );
-        }
-
-        // 8. Extract & strip trailing [[MEMORY_UPDATE]] first, then scrub reply & [[ACTION:...]] tags
-        const memoryResult = extractAndStripMemoryUpdate(completion.text);
-        const scrubbed = scrubModelOutput(memoryResult.text);
-        const memoryExtracted = Boolean(
-          memoryResult.updatedSummary || memoryResult.suggestedMemoryNotes.length > 0
-        );
-        const memoryInvalid = includeMemoryUpdate && memoryResult.hadMemoryTag && !memoryResult.parseOk;
-
-        // 9. Zero-log aggregate metrics (background via ctx.waitUntil when available)
-        await scheduleBackground(
-          ctx,
-          recordDailyMetrics(env, {
+        if (request.method === "GET" && url.pathname === "/v1/admin/metrics") {
+          if (!hasAdminKeyConfigured(env)) {
+            logAnonymousMetric({ route: "/v1/admin/metrics", status: 404, latencyMs: Date.now() - startMs, errorCode: "not_configured" });
+            return jsonResponse({ ok: false, error: "not_found" }, 404);
+          }
+          if (!(await isAuthorizedAdmin(request, env))) {
+            logAnonymousMetric({ route: "/v1/admin/metrics", status: 401, latencyMs: Date.now() - startMs, errorCode: "unauthorized" });
+            return jsonResponse({ ok: false, error: "unauthorized" }, 401);
+          }
+          const daysParam = url.searchParams.get("days") || "7";
+          const [summary, paidFallback] = await Promise.all([
+            getMetricsSummary(env, daysParam),
+            getPaidUsageStatus(env),
+          ]);
+          logAnonymousMetric({ route: "/v1/admin/metrics", status: 200, latencyMs: Date.now() - startMs });
+          return jsonResponse({
             ok: true,
-            failover: Boolean(completion.failoverFrom),
-            memoryExtracted,
-            memoryInvalid,
-            attempts: completion.attempts || [],
+            paidFallback,
+            ...summary,
+          });
+        }
+
+        if (request.method === "GET" && url.pathname === "/v1/status") {
+          if (!(await isAuthorizedClient(request, env))) {
+            logAnonymousMetric({ route: "/v1/status", status: 401, latencyMs: Date.now() - startMs, errorCode: "unauthorized" });
+            return jsonResponse({ ok: false, error: "unauthorized" }, 401);
+          }
+
+          const installId = request.headers.get("X-Hisn-Install-Id") || "anon";
+          const [enabled, imagesEnabled, quotaStatus, paidFallback] = await Promise.all([
+            isAiEnabled(env),
+            isImageEnabled(env),
+            getDeviceQuotaStatus(env, installId),
+            getPaidUsageStatus(env),
+          ]);
+          const { maxImages } = getImageConfig(env);
+          const providers = getConfiguredProvidersSummary(env);
+
+          logAnonymousMetric({ route: "/v1/status", status: 200, latencyMs: Date.now() - startMs });
+          return jsonResponse({
+            ok: true,
+            enabled,
+            imagesEnabled,
+            kbVersion: KB_VERSION,
+            dailyLimit: quotaStatus.dailyLimit,
+            remainingToday: quotaStatus.remainingToday,
+            imageDailyLimit: quotaStatus.imageDailyLimit,
+            imageRemainingToday: quotaStatus.imageRemainingToday,
+            maxImagesPerRequest: maxImages,
+            paidFallback,
+            providers,
+          });
+        }
+
+        if (request.method === "POST" && url.pathname === "/v1/chat") {
+          // 1. Client key auth FIRST (zero KV reads for unauthorized callers)
+          if (!(await isAuthorizedClient(request, env))) {
+            logAnonymousMetric({ route: "/v1/chat", status: 401, latencyMs: Date.now() - startMs, errorCode: "unauthorized" });
+            return jsonResponse({ ok: false, error: "unauthorized" }, 401);
+          }
+
+          // 2. Kill-switch & image toggle checks (BEFORE reading body)
+          const [enabled, imagesEnabled] = await Promise.all([
+            isAiEnabled(env),
+            isImageEnabled(env),
+          ]);
+          if (!enabled) {
+            logAnonymousMetric({ route: "/v1/chat", status: 503, latencyMs: Date.now() - startMs, errorCode: "service_paused" });
+            return jsonResponse(
+              {
+                ok: false,
+                error: "service_paused",
+                messageAr: "خدمة المساعد الذكي متوقفة مؤقتاً للصيانة. يمكنك استخدام دليل التطبيق أو الإعدادات المحلية.",
+                messageEn: "The AI Assistant is temporarily paused for maintenance. You can still use the in-app guide and local settings.",
+              },
+              503
+            );
+          }
+
+          // 3. Streaming bounded body read (64 KB when images disabled, 6 MiB when enabled) + JSON schema validation
+          const maxBodyBytes = imagesEnabled ? MAX_IMAGE_REQUEST_BYTES : MAX_TEXT_BODY_BYTES;
+          const bodyResult = await readBoundedBody(request, maxBodyBytes);
+          if (!bodyResult.ok) {
+            const status = bodyResult.error === "payload_too_large" ? 413 : 400;
+            logAnonymousMetric({ route: "/v1/chat", status, latencyMs: Date.now() - startMs, errorCode: bodyResult.error });
+            return jsonResponse({ ok: false, error: bodyResult.error }, status);
+          }
+
+          let parsed;
+          try {
+            parsed = JSON.parse(bodyResult.text);
+          } catch {
+            bodyResult.text = "";
+            logAnonymousMetric({ route: "/v1/chat", status: 400, latencyMs: Date.now() - startMs, errorCode: "invalid_json" });
+            return jsonResponse({ ok: false, error: "invalid_json" }, 400);
+          }
+          bodyResult.text = "";
+
+          const hasRawImages = Array.isArray(parsed?.images) && parsed.images.length > 0;
+          // Preserve strict 64 KB cap for text-only payloads before per-field validation.
+          if (!hasRawImages && bodyResult.byteSize > MAX_TEXT_BODY_BYTES) {
+            logAnonymousMetric({ route: "/v1/chat", status: 413, latencyMs: Date.now() - startMs, errorCode: "payload_too_large" });
+            return jsonResponse({ ok: false, error: "payload_too_large" }, 413);
+          }
+
+          const schemaCheck = validateChatPayload(parsed);
+          if (!schemaCheck.ok) {
+            const status = schemaCheck.error === "payload_too_large" ? 413 : 400;
+            logAnonymousMetric({ route: "/v1/chat", status, latencyMs: Date.now() - startMs, errorCode: schemaCheck.error });
+            const errorBody = { ok: false, error: schemaCheck.error };
+            if (schemaCheck.error === "invalid_images") {
+              errorBody.messageAr = "صيغة الصور المرفقة غير صالحة.";
+              errorBody.messageEn = "The attached images payload is invalid.";
+            } else if (schemaCheck.error === "invalid_message") {
+              errorBody.messageAr = "صيغة الرسالة غير صالحة أو تتجاوز الحد المسموح.";
+              errorBody.messageEn = "The message format is invalid or exceeds the allowed length.";
+            }
+            return jsonResponse(errorBody, status);
+          }
+
+          const hasImages = schemaCheck.hasNonEmptyImages;
+
+          // 4. Image feature toggle + validation (before consuming rate-limit quota)
+          let normalizedImages = [];
+          if (hasImages) {
+            if (!imagesEnabled) {
+              const rawImageCount = parsed.images.length;
+              parsed.images = null;
+              logAnonymousMetric({
+                route: "/v1/chat",
+                status: 503,
+                latencyMs: Date.now() - startMs,
+                hasImages: true,
+                imageCount: rawImageCount,
+                errorCode: "images_disabled",
+              });
+              return jsonResponse(
+                {
+                  ok: false,
+                  error: "images_disabled",
+                  messageAr: "ميزة إرفاق الصور متوقفة مؤقتاً حالياً. يمكنك الاستمرار في المحادثة بالنص.",
+                  messageEn: "Image attachments are temporarily paused. You can continue chatting with text.",
+                },
+                503
+              );
+            }
+
+            const imgCheck = validateAndNormalizeImages(parsed.images, getImageConfig(env));
+            if (!imgCheck.ok) {
+              const rawImageCount = parsed.images.length;
+              parsed.images = null;
+              logAnonymousMetric({
+                route: "/v1/chat",
+                status: imgCheck.status,
+                latencyMs: Date.now() - startMs,
+                hasImages: true,
+                imageCount: rawImageCount,
+                errorCode: imgCheck.error,
+              });
+              return jsonResponse(
+                {
+                  ok: false,
+                  error: imgCheck.error,
+                  messageAr: imgCheck.messageAr,
+                  messageEn: imgCheck.messageEn,
+                },
+                imgCheck.status
+              );
+            }
+            normalizedImages = imgCheck.images;
+            parsed.images = null;
+          }
+
+          // 5. Rate limits (1 KV write for device daily JSON + 0 KV writes for minute/IP buckets)
+          const installId = request.headers.get("X-Hisn-Install-Id") || "anon";
+          const clientIp = request.headers.get("CF-Connecting-IP") || null;
+          const rateLimitNowMs = Date.now();
+          let rateResult;
+          try {
+            rateResult = await checkAndIncrementRateLimits(env, installId, rateLimitNowMs, clientIp, {
+              hasImages,
+            });
+          } catch (err) {
+            logAnonymousMetric({
+              route: "/v1/chat",
+              status: 503,
+              latencyMs: Date.now() - startMs,
+              hasImages,
+              imageCount: normalizedImages.length,
+              errorCode: "rate_limiter_unavailable",
+              errorName: err?.name || "Error",
+            });
+            return jsonResponse(
+              {
+                ok: false,
+                error: "rate_limiter_unavailable",
+                messageAr: "خدمة المساعد الذكي مشغولة مؤقتاً. يرجى المحاولة بعد قليل.",
+                messageEn: "The AI Assistant is temporarily busy. Please try again shortly.",
+              },
+              503
+            );
+          }
+          if (!rateResult.allowed) {
+            const isImageCap = rateResult.reason === "image_daily_limit_exceeded";
+            logAnonymousMetric({
+              route: "/v1/chat",
+              status: 429,
+              latencyMs: Date.now() - startMs,
+              hasImages,
+              imageCount: normalizedImages.length,
+              errorCode: rateResult.reason,
+            });
+            return jsonResponse(
+              {
+                ok: false,
+                error: rateResult.reason,
+                remainingToday: rateResult.remainingToday,
+                imageRemainingToday: isImageCap ? 0 : rateResult.imageRemainingToday,
+                messageAr: isImageCap
+                  ? "لقد وصلت إلى الحد اليومي لإرفاق الصور. يمكنك الاستمرار في إرسال الرسائل النصية كالمعتاد."
+                  : "تم تجاوز الحد المسموح من الرسائل مؤقتاً. يرجى المحاولة بعد قليل.",
+                messageEn: isImageCap
+                  ? "You have reached your daily image limit. You can continue sending text messages as usual."
+                  : "Rate limit exceeded. Please wait a moment before sending another message.",
+              },
+              429,
+              { "Retry-After": String(rateResult.retryAfterSeconds) }
+            );
+          }
+
+          // 6. Execute decoupled assistant turn pipeline (1 KV write for daily metrics/globalUsed/paidUsed)
+          let turn;
+          try {
+            turn = await runAssistantTurn({
+              channel: "app",
+              route: "/v1/chat",
+              message: typeof parsed.message === "string" ? parsed.message : "",
+              images: normalizedImages,
+              imagesAlreadyValidated: true,
+              history: parsed.history,
+              memoryNotes: parsed.memoryNotes,
+              rollingSummary: parsed.rollingSummary,
+              deviceContext: parsed.deviceContext,
+              language: parsed.language,
+              mode: parsed.mode,
+              preferences: parsed.preferences,
+              sessionId: parsed.sessionId,
+              preloadedMetrics: rateResult.metrics,
+              metricsLoaded: Boolean(rateResult.metricsLoaded),
+              metricsCorrupt: Boolean(rateResult.metricsCorrupt),
+              env,
+              ctx,
+              fetchImpl,
+            });
+          } catch (err) {
+            await refundDeviceDailyQuota(env, installId, rateLimitNowMs, { hasImages });
+            console.warn(
+              JSON.stringify({
+                event: "upstream_turn_failed",
+                route: "/v1/chat",
+                errorCode: err?.code || "upstream_unavailable",
+                errorName: err?.name || "Error",
+              })
+            );
+            return jsonResponse(
+              {
+                ok: false,
+                error: "upstream_unavailable",
+                messageAr: "تعذر الاتصال بخدمة الذكاء الاصطناعي حالياً. حاول مرة أخرى بعد قليل.",
+                messageEn: "AI service is temporarily unavailable. Please try again shortly.",
+              },
+              502
+            );
+          }
+
+          const responsePayload = {
+            ok: true,
+            reply: turn.reply,
+            actions: turn.actions,
+            provider: turn.provider,
+            remainingToday: rateResult.remainingToday,
+            imageRemainingToday: rateResult.imageRemainingToday,
+            dailyLimit: rateResult.dailyLimit,
+            imageDailyLimit: rateResult.imageDailyLimit,
+          };
+          if (turn.updatedSummary) {
+            responsePayload.updatedSummary = turn.updatedSummary;
+          }
+          if (turn.suggestedMemoryNotes.length > 0) {
+            responsePayload.suggestedMemoryNotes = turn.suggestedMemoryNotes;
+          }
+
+          return jsonResponse(responsePayload);
+        }
+
+        return jsonResponse({ ok: false, error: "not_found" }, 404);
+      } catch (err) {
+        console.error(
+          JSON.stringify({
+            route: safePath,
+            status: 500,
+            errorCode: "internal_error",
+            errorName: err?.name || "Error",
           })
         );
-
-        // 10. Anonymous metric log only
-        logAnonymousMetric({
-          route: "/v1/chat",
-          status: 200,
-          latencyMs: Date.now() - startMs,
-          provider: completion.provider,
-        });
-
-        const responsePayload = {
-          ok: true,
-          reply: scrubbed.text,
-          actions: scrubbed.actions,
-          provider: completion.provider,
-          remainingToday: rateResult.remainingToday,
-        };
-        if (memoryResult.updatedSummary) {
-          responsePayload.updatedSummary = memoryResult.updatedSummary;
-        }
-        if (memoryResult.suggestedMemoryNotes.length > 0) {
-          responsePayload.suggestedMemoryNotes = memoryResult.suggestedMemoryNotes;
-        }
-
-        return jsonResponse(responsePayload);
+        return jsonResponse({ ok: false, error: "internal_error" }, 500);
       }
-
-      return jsonResponse({ ok: false, error: "not_found" }, 404);
     },
   };
 }

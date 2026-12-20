@@ -1,11 +1,15 @@
 package com.drmohammed.antiporn.assistant.ui
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.assistant.data.local.AssistantMessageEntity
 import com.drmohammed.antiporn.assistant.data.local.AssistantPreferencesStore
+import com.drmohammed.antiporn.assistant.data.remote.ImageProcessingResult
+import com.drmohammed.antiporn.assistant.data.remote.MAX_IMAGES_PER_MESSAGE
+import com.drmohammed.antiporn.assistant.domain.AssistantImageProcessor
 import com.drmohammed.antiporn.assistant.domain.AssistantMode
 import com.drmohammed.antiporn.assistant.domain.AssistantRepository
 import com.drmohammed.antiporn.assistant.domain.AssistantResponsePreferences
@@ -67,13 +71,16 @@ class AssistantViewModel(
     private val _feedbackEvents = MutableSharedFlow<AssistantFeedbackEvent>(extraBufferCapacity = 8)
     val feedbackEvents: SharedFlow<AssistantFeedbackEvent> = _feedbackEvents.asSharedFlow()
 
+    private val imageProcessor = AssistantImageProcessor(application)
     private var messageObserverJob: Job? = null
     private var sendJob: Job? = null
+    private var attachImagesJob: Job? = null
     private var sessionInitJob: Job? = null
     private var sessionTransitionJob: Job? = null
     private var loadPreferencesJob: Job? = null
     private var reportUploadJob: Job? = null
     private val sendSequence = AtomicLong(0L)
+    private val attachSequence = AtomicLong(0L)
     private val prefsWriteMutex = Mutex()
 
     init {
@@ -108,6 +115,12 @@ class AssistantViewModel(
                     _uiState.update { it.copy(memoryNotes = notes) }
                 }
         }
+        viewModelScope.launch(safeContext) {
+            repository.thumbnailVersion
+                .collect { version ->
+                    _uiState.update { it.copy(thumbnailVersion = version) }
+                }
+        }
     }
 
     private fun initializeSession(): Job = viewModelScope.launch(safeContext) {
@@ -140,13 +153,136 @@ class AssistantViewModel(
         }
     }
 
-    fun sendMessage(rawText: String, mode: String = _uiState.value.activeMode.wireName) {
-        val trimmed = rawText.trim()
-        if (trimmed.isEmpty() || _uiState.value.isLoading) return
+    fun attachImages(uris: List<Uri>) {
+        if (uris.isEmpty() || _uiState.value.isLoading) return
+        val app = getApplication<Application>()
+        val remainingSlots = (MAX_IMAGES_PER_MESSAGE - _uiState.value.pendingImages.size).coerceAtLeast(0)
+        if (remainingSlots == 0) {
+            _feedbackEvents.tryEmit(
+                AssistantFeedbackEvent(
+                    message = app.getString(R.string.assistant_image_limit_reached),
+                    severity = HisnFeedback.Severity.INFO
+                )
+            )
+            return
+        }
+        if (uris.size > remainingSlots) {
+            _feedbackEvents.tryEmit(
+                AssistantFeedbackEvent(
+                    message = app.getString(R.string.assistant_image_limit_reached),
+                    severity = HisnFeedback.Severity.INFO
+                )
+            )
+        }
+        val urisToProcess = uris.take(remainingSlots)
+        attachImagesJob?.cancel()
+        val token = attachSequence.incrementAndGet()
+        _uiState.update { it.copy(isProcessingImages = true) }
 
+        attachImagesJob = viewModelScope.launch(safeContext) {
+            try {
+                for (uri in urisToProcess) {
+                    if (attachSequence.get() != token) break
+                    when (val result = imageProcessor.processUri(uri)) {
+                        is ImageProcessingResult.Success -> {
+                            if (attachSequence.get() == token) {
+                                _uiState.update { state ->
+                                    if (state.pendingImages.size >= MAX_IMAGES_PER_MESSAGE ||
+                                        state.pendingImages.any { it.id == result.attachment.id }
+                                    ) {
+                                        state
+                                    } else {
+                                        state.copy(pendingImages = state.pendingImages + result.attachment)
+                                    }
+                                }
+                            }
+                        }
+
+                        is ImageProcessingResult.TooLarge -> {
+                            if (attachSequence.get() == token) {
+                                _feedbackEvents.tryEmit(
+                                    AssistantFeedbackEvent(
+                                        message = app.getString(result.messageResId),
+                                        severity = HisnFeedback.Severity.WARNING
+                                    )
+                                )
+                            }
+                        }
+
+                        is ImageProcessingResult.UnsupportedOrInvalid -> {
+                            if (attachSequence.get() == token) {
+                                _feedbackEvents.tryEmit(
+                                    AssistantFeedbackEvent(
+                                        message = app.getString(result.messageResId),
+                                        severity = HisnFeedback.Severity.WARNING
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } finally {
+                if (attachSequence.get() == token) {
+                    _uiState.update { it.copy(isProcessingImages = false) }
+                }
+            }
+        }
+    }
+
+    fun removePendingImage(id: String) {
+        _uiState.update { state ->
+            state.copy(pendingImages = state.pendingImages.filterNot { it.id == id })
+        }
+    }
+
+    fun clearPendingImages() {
+        cancelAndClearAttachments()
+        _uiState.update { it.copy(pendingImages = emptyList(), isProcessingImages = false) }
+    }
+
+    fun consumeRestoredImages() {
+        _uiState.update { state ->
+            if (state.restoredImages.isEmpty()) return@update state
+            val merged = (state.pendingImages + state.restoredImages)
+                .distinctBy { it.id }
+                .take(MAX_IMAGES_PER_MESSAGE)
+            state.copy(pendingImages = merged, restoredImages = emptyList())
+        }
+    }
+
+    fun getMessageThumbnails(sessionId: String, messageId: Long): List<ByteArray> =
+        repository.getMessageThumbnails(sessionId, messageId)
+
+    private fun cancelAndClearAttachments() {
+        attachSequence.incrementAndGet()
+        attachImagesJob?.cancel()
+        attachImagesJob = null
+    }
+
+    fun sendMessage(
+        rawText: String,
+        mode: String = _uiState.value.activeMode.wireName,
+        includePendingImages: Boolean = true
+    ) {
+        val trimmed = rawText.trim()
+        val currentState = _uiState.value
+        val imagesSnapshot = if (includePendingImages) currentState.pendingImages else emptyList()
+        if ((trimmed.isEmpty() && imagesSnapshot.isEmpty()) || currentState.isLoading) return
+
+        cancelAndClearAttachments()
         val arabic = isLocaleArabic(getApplication())
         _uiState.update {
-            it.copy(isLoading = true, errorBanner = null, restoredDraftText = null, isArabic = arabic)
+            it.copy(
+                isLoading = true,
+                errorBanner = null,
+                restoredDraftText = null,
+                restoredImages = emptyList(),
+                isProcessingImages = false,
+                pendingImages = if (includePendingImages) emptyList() else it.pendingImages,
+                isArabic = arabic
+            )
         }
 
         val token = sendSequence.incrementAndGet()
@@ -161,7 +297,8 @@ class AssistantViewModel(
                     isArabic = arabic,
                     isIncognito = stateSnapshot.isIncognito,
                     mode = mode,
-                    preferences = stateSnapshot.preferences
+                    preferences = stateSnapshot.preferences,
+                    images = imagesSnapshot
                 )
                 if (sendSequence.get() == token) {
                     _uiState.update { state ->
@@ -177,9 +314,18 @@ class AssistantViewModel(
                 Timber.tag(TAG).e(e, "sendMessage failed")
                 if (sendSequence.get() == token) {
                     _uiState.update {
+                        val mergedImages = if (imagesSnapshot.isEmpty()) {
+                            it.pendingImages
+                        } else {
+                            (it.pendingImages + imagesSnapshot)
+                                .distinctBy { img -> img.id }
+                                .take(MAX_IMAGES_PER_MESSAGE)
+                        }
                         it.copy(
                             isLoading = false,
-                            restoredDraftText = trimmed,
+                            restoredDraftText = trimmed.ifBlank { null },
+                            pendingImages = mergedImages,
+                            restoredImages = emptyList(),
                             errorBanner = getApplication<Application>().getString(R.string.assistant_error_generic)
                         )
                     }
@@ -221,8 +367,30 @@ class AssistantViewModel(
         val targetPrefs = state.preferences
         val arabic = isLocaleArabic(getApplication())
 
+        val cachedAttachments = repository.getMessageAttachments(targetSessionId, lastUserMsg.id)
+        val existingThumbnails = repository.getMessageThumbnails(targetSessionId, lastUserMsg.id)
+        val isPlaceholder = isImageOnlyPlaceholder(lastUserMsg.content)
+        if ((isPlaceholder || existingThumbnails.isNotEmpty()) && cachedAttachments.isEmpty()) {
+            _feedbackEvents.tryEmit(
+                AssistantFeedbackEvent(
+                    message = getApplication<Application>().getString(R.string.assistant_regenerate_image_unavailable),
+                    severity = HisnFeedback.Severity.WARNING
+                )
+            )
+            return
+        }
+        val promptText = if (isPlaceholder) "" else lastUserMsg.content
+
+        cancelAndClearAttachments()
         _uiState.update {
-            it.copy(isLoading = true, errorBanner = null, restoredDraftText = null, isArabic = arabic)
+            it.copy(
+                isLoading = true,
+                errorBanner = null,
+                restoredDraftText = null,
+                restoredImages = emptyList(),
+                isProcessingImages = false,
+                isArabic = arabic
+            )
         }
 
         val token = sendSequence.incrementAndGet()
@@ -234,11 +402,12 @@ class AssistantViewModel(
                 repository.deleteMessageById(lastUserMsg.id, targetSessionId, targetIncognito)
                 val outcome = repository.sendMessage(
                     sessionId = targetSessionId,
-                    userText = lastUserMsg.content,
+                    userText = promptText,
                     isArabic = arabic,
                     isIncognito = targetIncognito,
                     mode = targetMode,
-                    preferences = targetPrefs
+                    preferences = targetPrefs,
+                    images = cachedAttachments
                 )
                 if (sendSequence.get() == token) {
                     _uiState.update { current ->
@@ -254,9 +423,18 @@ class AssistantViewModel(
                 Timber.tag(TAG).e(e, "regenerateLastResponse failed")
                 if (sendSequence.get() == token) {
                     _uiState.update {
+                        val mergedImages = if (cachedAttachments.isEmpty()) {
+                            it.pendingImages
+                        } else {
+                            (it.pendingImages + cachedAttachments)
+                                .distinctBy { img -> img.id }
+                                .take(MAX_IMAGES_PER_MESSAGE)
+                        }
                         it.copy(
                             isLoading = false,
-                            restoredDraftText = lastUserMsg.content,
+                            restoredDraftText = if (isPlaceholder) null else lastUserMsg.content,
+                            pendingImages = mergedImages,
+                            restoredImages = emptyList(),
                             errorBanner = getApplication<Application>().getString(R.string.assistant_error_generic)
                         )
                     }
@@ -271,6 +449,7 @@ class AssistantViewModel(
         val newSessionId = UUID.randomUUID().toString()
         sessionInitJob?.cancel()
         sessionTransitionJob?.cancel()
+        cancelAndClearAttachments()
         sendSequence.incrementAndGet()
         sendJob?.cancel()
 
@@ -281,6 +460,9 @@ class AssistantViewModel(
                 isIncognito = nextIncognito,
                 isLoading = false,
                 messages = emptyList(),
+                pendingImages = emptyList(),
+                isProcessingImages = false,
+                restoredImages = emptyList(),
                 errorBanner = null
             )
         }
@@ -298,6 +480,7 @@ class AssistantViewModel(
         val newId = UUID.randomUUID().toString()
         sessionInitJob?.cancel()
         sessionTransitionJob?.cancel()
+        cancelAndClearAttachments()
         sendSequence.incrementAndGet()
         sendJob?.cancel()
 
@@ -307,6 +490,9 @@ class AssistantViewModel(
                 sessionTitle = "",
                 isLoading = false,
                 messages = emptyList(),
+                pendingImages = emptyList(),
+                isProcessingImages = false,
+                restoredImages = emptyList(),
                 errorBanner = null
             )
         }
@@ -324,6 +510,7 @@ class AssistantViewModel(
         val title = prevState.sessions.firstOrNull { it.id == sessionId }?.title.orEmpty()
         sessionInitJob?.cancel()
         sessionTransitionJob?.cancel()
+        cancelAndClearAttachments()
         sendSequence.incrementAndGet()
         sendJob?.cancel()
 
@@ -334,6 +521,9 @@ class AssistantViewModel(
                 isIncognito = false,
                 isLoading = false,
                 messages = emptyList(),
+                pendingImages = emptyList(),
+                isProcessingImages = false,
+                restoredImages = emptyList(),
                 errorBanner = null
             )
         }
@@ -353,11 +543,14 @@ class AssistantViewModel(
 
     fun deleteSession(sessionId: String) {
         val isActive = _uiState.value.sessionId == sessionId && !_uiState.value.isIncognito
-        if (isActive) {
+        val previousSend = if (isActive) {
             sendSequence.incrementAndGet()
-            sendJob?.cancel()
+            sendJob.also { it?.cancel() }
+        } else {
+            null
         }
         launchGuarded("deleteSession") {
+            previousSend?.join()
             withContext(Dispatchers.IO) { repository.deleteSession(sessionId, isIncognito = false) }
             if (isActive) startNewSession()
             _feedbackEvents.tryEmit(
@@ -413,19 +606,43 @@ class AssistantViewModel(
 
     fun clearCurrentChat() {
         val state = _uiState.value
+        cancelAndClearAttachments()
         sendSequence.incrementAndGet()
-        sendJob?.cancel()
+        val previousSend = sendJob
+        previousSend?.cancel()
+        _uiState.update {
+            it.copy(
+                pendingImages = emptyList(),
+                isProcessingImages = false,
+                restoredImages = emptyList()
+            )
+        }
         launchGuarded("clearCurrentChat") {
+            previousSend?.join()
             repository.clearSessionMessages(state.sessionId, state.isIncognito)
-            _uiState.update { it.copy(isLoading = false, errorBanner = null) }
+            _uiState.update {
+                if (it.sessionId == state.sessionId) {
+                    it.copy(isLoading = false, errorBanner = null)
+                } else {
+                    it
+                }
+            }
         }
     }
 
     fun deleteAllMemoryAndChats() {
         sessionInitJob?.cancel()
         sessionTransitionJob?.cancel()
+        cancelAndClearAttachments()
         sendSequence.incrementAndGet()
         sendJob?.cancel()
+        _uiState.update {
+            it.copy(
+                pendingImages = emptyList(),
+                isProcessingImages = false,
+                restoredImages = emptyList()
+            )
+        }
         sessionTransitionJob = launchGuarded("deleteAllMemoryAndChats") {
             repository.deleteAllAssistantData()
             val newSessionId = UUID.randomUUID().toString()
@@ -436,6 +653,9 @@ class AssistantViewModel(
                     messages = emptyList(),
                     isIncognito = false,
                     isLoading = false,
+                    pendingImages = emptyList(),
+                    isProcessingImages = false,
+                    restoredImages = emptyList(),
                     errorBanner = null
                 )
             }

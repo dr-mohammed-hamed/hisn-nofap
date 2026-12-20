@@ -16,17 +16,31 @@
         app:shapeAppearanceOverlay="@style/ShapeAppearance.Hisn.Medium"
         app:strokeWidth="0dp">
 
-        <TextView
-            android:id="@+id/tvUserMessage"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:autoLink="none"
-            android:linksClickable="false"
-            android:paddingHorizontal="14dp"
-            android:paddingVertical="10dp"
-            android:textAppearance="@style/TextAppearance.Hisn.BodyLarge"
-            android:textColor="?attr/colorOnPrimaryContainer"
-            android:textIsSelectable="true" />
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/layoutUserThumbnails"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:padding="8dp"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/tvUserMessage"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:autoLink="none"
+                android:linksClickable="false"
+                android:paddingHorizontal="14dp"
+                android:paddingVertical="10dp"
+                android:textAppearance="@style/TextAppearance.Hisn.BodyLarge"
+                android:textColor="?attr/colorOnPrimaryContainer"
+                android:textIsSelectable="true" />
+        </LinearLayout>
 
     </com.google.android.material.card.MaterialCardView>
 

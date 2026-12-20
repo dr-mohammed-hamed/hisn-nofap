@@ -1,5 +1,6 @@
 name = "hisn-ai-assistant-worker"
 main = "src/index.js"
+# Periodically review and bump compatibility_date after verifying runtime compatibility in staging.
 compatibility_date = "2026-01-01"
 
 [vars]
@@ -9,6 +10,8 @@ OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OPENROUTER_PAID_PRIMARY_MODEL = "meta/muse-ember-1.1"
 OPENROUTER_PAID_SECONDARY_MODEL = "deepseek/deepseek-v4.1-flash"
 OPENROUTER_PAID_TERTIARY_MODEL = "anthropic/claude-haiku-5.5"
+# Verify ZDR endpoints exist for all three paid models before setting OPENROUTER_ZDR_ENABLED = "true"
+# (enabling ZDR without verified endpoints causes 404 failover to Gemini emergency).
 OPENROUTER_ZDR_ENABLED = "false"
 # Emergency Free Fallback (Google Gemini)
 GEMINI_EMERGENCY_MODEL = "gemini-2.5-flash"
@@ -17,7 +20,23 @@ PAID_FALLBACK_ENABLED = "true"
 PAID_DAILY_CAP = "300"
 DAILY_LIMIT_PER_DEVICE = "20"
 MINUTE_LIMIT_PER_DEVICE = "6"
+# Note: Cloudflare Workers Free plan allows ~1,000 KV writes/day (~500 requests/day at <= 2 writes/req).
+# GLOBAL_DAILY_REQUEST_CAP is set higher for Workers Paid headroom; on Free plan, KV quota triggers first.
 GLOBAL_DAILY_REQUEST_CAP = "10000"
+# Multimodal Image Support
+IMAGE_ENABLED = "true"
+IMAGE_DAILY_LIMIT_PER_DEVICE = "5"
+MAX_IMAGES_PER_REQUEST = "2"
+MAX_IMAGE_BYTES = "2097152"
+
+[observability]
+enabled = true
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.05
 
 # Persistent rate limiting, live feature toggles, and zero-log aggregate daily metrics.
 [[kv_namespaces]]

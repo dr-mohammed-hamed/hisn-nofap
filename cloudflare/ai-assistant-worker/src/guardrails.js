@@ -46,17 +46,15 @@ function neutralizePromptDelimiters(text) {
     .replace(/<\s*\/\s*user_message\s*>/gi, "[/user_message]")
     .replace(/<\s*user_message\s*>/gi, "[user_message]")
     .replace(
-      /\[(ROLLING_SUMMARY|MEMORY_NOTES|DEVICE_CONTEXT_JSON|PREFERRED_LANGUAGE|ASSISTANT_MODE|RESPONSE_PREFERENCES|MEMORY_UPDATE_INSTRUCTION)\]/gi,
+      /\[(ROLLING_SUMMARY|MEMORY_NOTES|DEVICE_CONTEXT_JSON|PREFERRED_LANGUAGE|ASSISTANT_MODE|RESPONSE_PREFERENCES|MEMORY_UPDATE_INSTRUCTION|UNTRUSTED_IMAGE_CONTENT_BOUNDARY)\]/gi,
       "($1)"
     );
 }
 
 export function sanitizeUserMessage(raw) {
   const cleaned = stripControlChars(raw).trim().slice(0, MAX_USER_MESSAGE_CHARS);
-  // Neutralize delimiter tags so user input cannot break out of <user_message>
-  const escaped = cleaned
-    .replace(/<\s*\/\s*user_message\s*>/gi, "[/user_message]")
-    .replace(/<\s*user_message\s*>/gi, "[user_message]");
+  // Neutralize delimiter tags and section markers so user input cannot spoof prompt boundaries
+  const escaped = neutralizePromptDelimiters(cleaned);
   return {
     cleanText: escaped,
     wrapped: `<user_message>\n${escaped}\n</user_message>`,
@@ -183,9 +181,18 @@ export function extractAndStripMemoryUpdate(rawText) {
   const closeIdx = lowerSource.indexOf(closeTag.toLowerCase(), afterOpenIdx);
 
   // Always strip from the opening tag through the closing tag (or end-of-text if truncated by max_tokens)
-  // and remove any earlier stray MEMORY_UPDATE tags.
-  const before = source.slice(0, openIdx).replace(/\[\[\/?MEMORY_UPDATE\]\]/gi, "");
-  const after = closeIdx !== -1 ? source.slice(closeIdx + closeTag.length).replace(/\[\[\/?MEMORY_UPDATE\]\]/gi, "") : "";
+  // and remove any earlier complete blocks before stripping stray MEMORY_UPDATE tags.
+  const before = source
+    .slice(0, openIdx)
+    .replace(/\[\[MEMORY_UPDATE\]\][\s\S]*?\[\[\/MEMORY_UPDATE\]\]/gi, "")
+    .replace(/\[\[\/?MEMORY_UPDATE\]\]/gi, "");
+  const after =
+    closeIdx !== -1
+      ? source
+          .slice(closeIdx + closeTag.length)
+          .replace(/\[\[MEMORY_UPDATE\]\][\s\S]*?\[\[\/MEMORY_UPDATE\]\]/gi, "")
+          .replace(/\[\[\/?MEMORY_UPDATE\]\]/gi, "")
+      : "";
   const cleanText = `${before}${after}`.replace(/\n{3,}/g, "\n\n").trim();
 
   if (closeIdx === -1) {
@@ -263,7 +270,10 @@ export function extractAndStripMemoryUpdate(rawText) {
     updatedSummary,
     suggestedMemoryNotes,
     hadMemoryTag: true,
-    parseOk: updatedSummary !== null || suggestedMemoryNotes.length > 0 || Array.isArray(parsed.notes),
+    parseOk:
+      updatedSummary !== null ||
+      suggestedMemoryNotes.length > 0 ||
+      (Array.isArray(parsed.notes) && parsed.notes.length === 0),
   };
 }
 

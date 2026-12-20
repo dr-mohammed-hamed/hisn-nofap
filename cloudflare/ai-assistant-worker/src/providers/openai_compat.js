@@ -1,6 +1,6 @@
 // OpenRouter / OpenAI-compatible Chat Completions provider
 // with prompt caching, reasoning suppression/control, privacy routing, and usage extraction.
-import { ProviderError } from "./gemini.js";
+import { ProviderError, readBoundedJson } from "./http_utils.js";
 
 export function isOpenRouterConfigured(env) {
   const apiKey = typeof env?.OPENROUTER_API_KEY === "string" ? env.OPENROUTER_API_KEY.trim() : "";
@@ -56,6 +56,7 @@ export async function callOpenAiCompat({
   systemPrefix,
   history,
   userPrompt,
+  images = [],
   fetchImpl = globalThis.fetch,
   timeoutMs = 10_000,
 }) {
@@ -74,6 +75,27 @@ export async function callOpenAiCompat({
   }
 
   const endpoint = `${resolvedBaseUrl}/chat/completions`;
+  let parsedEndpointUrl;
+  try {
+    parsedEndpointUrl = new URL(endpoint);
+  } catch {
+    throw new ProviderError("OpenRouter base URL is invalid", {
+      status: 500,
+      retryable: false,
+      provider: providerId,
+      model,
+      code: "invalid_base_url",
+    });
+  }
+  if (parsedEndpointUrl.protocol !== "https:") {
+    throw new ProviderError("OpenRouter base URL must use HTTPS", {
+      status: 500,
+      retryable: false,
+      provider: providerId,
+      model,
+      code: "invalid_base_url",
+    });
+  }
 
   const systemMessage = promptCache
     ? {
@@ -95,7 +117,19 @@ export async function callOpenAiCompat({
       content: item.content,
     });
   }
-  messages.push({ role: "user", content: userPrompt });
+  const hasImages = Array.isArray(images) && images.length > 0;
+  const userContent = hasImages
+    ? [
+        { type: "text", text: userPrompt },
+        ...images.map((img) => ({
+          type: "image_url",
+          image_url: {
+            url: `data:${img.mimeType};base64,${img.dataBase64}`,
+          },
+        })),
+      ]
+    : userPrompt;
+  messages.push({ role: "user", content: userContent });
 
   const body = {
     model,
@@ -111,7 +145,10 @@ export async function callOpenAiCompat({
     body.reasoning = reasoning;
   }
 
-  const openRouterMode = isOpenRouter || resolvedBaseUrl.includes("openrouter.ai");
+  const openRouterMode =
+    isOpenRouter ||
+    parsedEndpointUrl.hostname === "openrouter.ai" ||
+    parsedEndpointUrl.hostname.endsWith(".openrouter.ai");
   const headers = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${resolvedApiKey}`,
@@ -156,9 +193,15 @@ export async function callOpenAiCompat({
     // Account-level failures on OpenRouter (out of credits or invalid/forbidden key)
     // should cool down the whole OpenRouter account group and jump straight to Gemini.
     const accountWide = openRouterMode && (status === 402 || status === 401 || status === 403);
-    // Allow failover on 400 (model-specific parameter rejection), 401/402/403, 404 (no ZDR/slug), 429, 5xx.
+    // Allow failover on 400 (model-specific parameter rejection), 401/402/403, 404 (no ZDR/slug), 413/422 (payload/schema rejection), 429, 5xx.
     const retryable =
-      accountWide || status === 400 || status === 404 || status === 429 || status >= 500;
+      accountWide ||
+      status === 400 ||
+      status === 404 ||
+      status === 413 ||
+      status === 422 ||
+      status === 429 ||
+      status >= 500;
     throw new ProviderError(`OpenRouter HTTP ${status}`, {
       status,
       retryable,
@@ -169,18 +212,11 @@ export async function callOpenAiCompat({
     });
   }
 
-  let data;
-  try {
-    data = await response.json();
-  } catch {
-    throw new ProviderError("OpenRouter returned invalid JSON", {
-      status: 502,
-      retryable: true,
-      provider: providerId,
-      model,
-      code: "invalid_json",
-    });
-  }
+  const data = await readBoundedJson(response, {
+    provider: providerId,
+    model,
+    label: "OpenRouter",
+  });
 
   const content = data?.choices?.[0]?.message?.content;
   const text = typeof content === "string" ? content.trim() : "";

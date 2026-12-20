@@ -1,10 +1,10 @@
 // Paid-first multi-provider router with automatic failover to emergency free Gemini,
 // per-model capability profiles, account-wide OpenRouter cooldown on 402/401/403,
 // total 40s deadline budget (leaving 5s margin inside Android's 45s read timeout),
-// and KV-backed PAID_DAILY_CAP enforcement.
+// and KV-backed PAID_DAILY_CAP enforcement (recorded in daily metrics blob to keep KV writes <= 2/req).
 import { callGemini, ProviderError } from "./gemini.js";
 import { callOpenAiCompat, isOpenRouterConfigured } from "./openai_compat.js";
-import { canUsePaidQuota, tryConsumePaidQuota } from "../security.js";
+import { canUsePaidQuota } from "../security.js";
 
 export const TOTAL_DEADLINE_MS = 40_000;
 export const MIN_ATTEMPT_BUDGET_MS = 4_000;
@@ -16,9 +16,11 @@ const COOLDOWN_ACCOUNT_MS = 300_000; // 5 min for OpenRouter 402/401/403
 const OPENROUTER_ACCOUNT_KEY = "__openrouter_account__";
 
 const inMemoryCooldowns = new Map();
+let inFlightPaidRequests = 0;
 
 export function resetProviderCooldowns() {
   inMemoryCooldowns.clear();
+  inFlightPaidRequests = 0;
 }
 
 function trimOrEmpty(val) {
@@ -35,6 +37,36 @@ function parseBooleanFlag(val, fallback = false) {
 
 function isGeminiConfigured(env) {
   return Boolean(trimOrEmpty(env?.GEMINI_API_KEY));
+}
+
+const TEXT_ONLY_MODEL_PATTERNS = [
+  /deepseek-r1\b/,
+  /deepseek-chat\b/,
+  /deepseek-v3\b/,
+  /llama-3\.[0-9]+-8b/,
+  /llama-3\.1-/,
+  /qwen.*-coder/,
+];
+
+function modelSupportsVision(modelName) {
+  const normalized = trimOrEmpty(modelName).toLowerCase();
+  if (!normalized) return false;
+  if (
+    normalized === "meta/muse-ember-1.1" ||
+    normalized === "deepseek/deepseek-v4.1-flash" ||
+    normalized === "anthropic/claude-haiku-5.5" ||
+    normalized.startsWith("gemini-2.5") ||
+    normalized.startsWith("gemini-3") ||
+    normalized.startsWith("anthropic/claude-") ||
+    normalized.startsWith("openai/gpt-4o") ||
+    normalized.startsWith("openai/gpt-5")
+  ) {
+    return true;
+  }
+  if (TEXT_ONLY_MODEL_PATTERNS.some((re) => re.test(normalized))) {
+    return false;
+  }
+  return true;
 }
 
 function buildModelProfile(modelName, { includeMemoryUpdate = false } = {}) {
@@ -96,6 +128,7 @@ export function resolveProviderChain(env, { includeMemoryUpdate = false } = {}) 
         baseUrl: openRouterBaseUrl,
         model: candidate.model,
         tier: "paid",
+        supportsVision: modelSupportsVision(candidate.model),
         timeoutMs: SLOT_TIMEOUT_MS,
         omitTemperature: profile.omitTemperature,
         reasoning: profile.reasoning,
@@ -112,6 +145,7 @@ export function resolveProviderChain(env, { includeMemoryUpdate = false } = {}) 
       accountGroup: null,
       model: emergencyModel,
       tier: "free",
+      supportsVision: modelSupportsVision(emergencyModel),
       timeoutMs: SLOT_TIMEOUT_MS,
       maxTokens: includeMemoryUpdate ? 1400 : 950,
     });
@@ -125,6 +159,7 @@ export function getConfiguredProvidersSummary(env) {
     id: slot.id,
     tier: slot.tier,
     model: slot.model,
+    supportsVision: Boolean(slot.supportsVision),
   }));
 }
 
@@ -137,6 +172,7 @@ async function invokeSlot(slot, args, timeoutMs) {
       systemPrefix: args.systemPrefix,
       history: args.history,
       userPrompt: args.userPrompt,
+      images: args.images || [],
       maxOutputTokens: slot.maxTokens,
       temperature: 0.35,
       fetchImpl: args.fetchImpl,
@@ -161,6 +197,7 @@ async function invokeSlot(slot, args, timeoutMs) {
       systemPrefix: args.systemPrefix,
       history: args.history,
       userPrompt: args.userPrompt,
+      images: args.images || [],
       fetchImpl: args.fetchImpl,
       timeoutMs,
     });
@@ -182,7 +219,14 @@ function getSlotCooldownMs(err) {
 }
 
 export async function routeChatCompletion(args) {
-  const { env, includeMemoryUpdate = false } = args;
+  const {
+    env,
+    includeMemoryUpdate = false,
+    images = [],
+    preloadedMetrics = undefined,
+    metricsLoaded = false,
+  } = args;
+  const hasImages = Array.isArray(images) && images.length > 0;
   const chain = resolveProviderChain(env, { includeMemoryUpdate });
   if (chain.length === 0) {
     throw new ProviderError("No AI providers configured", {
@@ -198,6 +242,8 @@ export async function routeChatCompletion(args) {
   let lastError = null;
   let paidQuotaChecked = false;
   let paidQuotaAllowed = false;
+  let paidQuotaUsed = 0;
+  let paidQuotaCap = 0;
   let paidSkipReason = null;
   const attempts = [];
 
@@ -217,22 +263,50 @@ export async function routeChatCompletion(args) {
   };
 
   const checkPaidQuotaOnce = async (now) => {
-    if (paidQuotaChecked) return paidQuotaAllowed;
+    if (paidQuotaChecked) {
+      if (!paidQuotaAllowed) return false;
+      if (paidQuotaUsed + inFlightPaidRequests >= paidQuotaCap) {
+        paidSkipReason = "paid_daily_cap_exceeded";
+        return false;
+      }
+      return true;
+    }
     paidQuotaChecked = true;
     try {
-      const quota = await canUsePaidQuota(env, now);
+      const quota = await canUsePaidQuota(env, now, {
+        preloadedMetrics,
+        metricsLoaded,
+        inFlightPaid: inFlightPaidRequests,
+      });
       paidQuotaAllowed = Boolean(quota.allowed);
+      paidQuotaUsed = Number(quota.usedToday) || 0;
+      paidQuotaCap = Number(quota.dailyCap) || 0;
       paidSkipReason = quota.reason || null;
-    } catch {
+    } catch (err) {
+      console.warn(
+        JSON.stringify({ event: "paid_quota_check_failed", errorName: err?.name || "Error" })
+      );
       paidQuotaAllowed = false;
       paidSkipReason = "paid_quota_check_failed";
     }
     return paidQuotaAllowed;
   };
 
+  const hasPaidCapacityNow = () =>
+    paidQuotaAllowed && paidQuotaUsed + inFlightPaidRequests < paidQuotaCap;
+
   const trySlot = async (slot, remainingBudgetMs) => {
     if (!firstTriedId) {
       firstTriedId = slot.id;
+    }
+
+    const isPaidSlot = slot.tier === "paid";
+    if (isPaidSlot) {
+      if (!hasPaidCapacityNow()) {
+        paidSkipReason = paidSkipReason || "paid_daily_cap_exceeded";
+        return { skip: true };
+      }
+      inFlightPaidRequests += 1;
     }
 
     const attemptTimeoutMs = Math.min(slot.timeoutMs, remainingBudgetMs);
@@ -241,15 +315,6 @@ export async function routeChatCompletion(args) {
       inMemoryCooldowns.delete(slot.id);
       if (slot.accountGroup) {
         inMemoryCooldowns.delete(slot.accountGroup);
-      }
-
-      if (slot.tier === "paid") {
-        // KV is eventually consistent; use a Durable Object if strict atomic enforcement is needed.
-        try {
-          await tryConsumePaidQuota(env, Date.now());
-        } catch (err) {
-          console.warn("Paid quota record failed:", err?.message || err);
-        }
       }
 
       attempts.push({
@@ -264,6 +329,7 @@ export async function routeChatCompletion(args) {
       return {
         response: {
           ...result,
+          usedPaid: isPaidSlot,
           failoverFrom: firstTriedId && firstTriedId !== slot.id ? firstTriedId : null,
           attempts,
         },
@@ -287,8 +353,18 @@ export async function routeChatCompletion(args) {
       if (!isRetryable) {
         return { stop: true };
       }
-      inMemoryCooldowns.set(slot.id, Date.now() + getSlotCooldownMs(err));
+      // Do not poison a slot's global cooldown when a multimodal request triggers image/client 4xx errors.
+      const isImageClientRejection =
+        hasImages &&
+        (err?.status === 400 || err?.status === 404 || err?.status === 413 || err?.status === 422);
+      if (!isImageClientRejection) {
+        inMemoryCooldowns.set(slot.id, Date.now() + getSlotCooldownMs(err));
+      }
       return { skip: true };
+    } finally {
+      if (isPaidSlot) {
+        inFlightPaidRequests = Math.max(0, inFlightPaidRequests - 1);
+      }
     }
   };
 
@@ -297,6 +373,10 @@ export async function routeChatCompletion(args) {
     const remainingBudgetMs = deadlineAt - now;
     if (remainingBudgetMs < MIN_ATTEMPT_BUDGET_MS) {
       break;
+    }
+
+    if (hasImages && !slot.supportsVision) {
+      continue;
     }
 
     if (slot.tier === "paid") {
@@ -328,7 +408,7 @@ export async function routeChatCompletion(args) {
   // probe the earliest-expiring slot (never probing paid slots if paid quota is blocked).
   if (attempts.length === 0 && earliestCooldownSlot) {
     const remainingBudgetMs = deadlineAt - Date.now();
-    const paidOk = earliestCooldownSlot.tier !== "paid" || paidQuotaAllowed;
+    const paidOk = earliestCooldownSlot.tier !== "paid" || hasPaidCapacityNow();
     if (paidOk && remainingBudgetMs >= MIN_ATTEMPT_BUDGET_MS) {
       const probeOutcome = await trySlot(earliestCooldownSlot, remainingBudgetMs);
       if (probeOutcome.response) {

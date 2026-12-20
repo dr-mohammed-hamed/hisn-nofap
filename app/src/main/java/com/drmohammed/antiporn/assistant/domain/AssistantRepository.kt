@@ -1,12 +1,15 @@
 package com.drmohammed.antiporn.assistant.domain
 
 import android.content.Context
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.assistant.data.local.AssistantDao
 import com.drmohammed.antiporn.assistant.data.local.AssistantMemoryNoteEntity
 import com.drmohammed.antiporn.assistant.data.local.AssistantMessageEntity
 import com.drmohammed.antiporn.assistant.data.local.AssistantSessionEntity
 import com.drmohammed.antiporn.assistant.data.remote.AssistantApiClient
 import com.drmohammed.antiporn.assistant.data.remote.AssistantApiResult
+import com.drmohammed.antiporn.assistant.data.remote.AssistantImageAttachment
+import com.drmohammed.antiporn.assistant.data.remote.MAX_IMAGES_PER_MESSAGE
 import com.drmohammed.antiporn.assistant.data.remote.SuggestedMemoryNote
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +17,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
@@ -24,7 +28,8 @@ sealed class SendMessageOutcome {
     data class Success(
         val assistantMessage: AssistantMessageEntity,
         val actions: List<ParsedAction>,
-        val remainingToday: Int? = null
+        val remainingToday: Int? = null,
+        val imageRemainingToday: Int? = null
     ) : SendMessageOutcome()
 
     data class CrisisOverride(
@@ -36,9 +41,38 @@ sealed class SendMessageOutcome {
         val actions: List<ParsedAction>
     ) : SendMessageOutcome()
 
-    data class ServicePaused(val message: String, val failedUserText: String = "") : SendMessageOutcome()
-    data class RateLimited(val retryAfterSeconds: Int?, val message: String, val failedUserText: String = "") : SendMessageOutcome()
-    data class Error(val statusCode: Int, val message: String, val failedUserText: String = "") : SendMessageOutcome()
+    data class ServicePaused(
+        val message: String,
+        val failedUserText: String = "",
+        val failedImages: List<AssistantImageAttachment> = emptyList(),
+        val errorCode: String = ""
+    ) : SendMessageOutcome()
+
+    data class RateLimited(
+        val retryAfterSeconds: Int?,
+        val message: String,
+        val failedUserText: String = "",
+        val failedImages: List<AssistantImageAttachment> = emptyList(),
+        val errorCode: String = "",
+        val remainingToday: Int? = null,
+        val imageRemainingToday: Int? = null
+    ) : SendMessageOutcome()
+
+    data class Error(
+        val statusCode: Int,
+        val message: String,
+        val failedUserText: String = "",
+        val failedImages: List<AssistantImageAttachment> = emptyList(),
+        val errorCode: String = ""
+    ) : SendMessageOutcome()
+}
+
+internal fun buildImageOnlyPlaceholder(imageCount: Int, isArabic: Boolean): String {
+    return if (isArabic) {
+        if (imageCount <= 1) "صورة مرفقة" else "$imageCount صور مرفقة"
+    } else {
+        if (imageCount <= 1) "Attached image" else "$imageCount attached images"
+    }
 }
 
 /**
@@ -56,6 +90,8 @@ class AssistantRepository(
     private val appContext: Context = context.applicationContext
 
     companion object {
+        private const val MAX_CACHED_THUMBNAIL_ENTRIES = 40
+        private const val MAX_CACHED_ATTACHMENT_ENTRIES = 10
         private val ALLOWED_MEMORY_CATEGORIES = setOf(
             AssistantMemoryNoteEntity.CATEGORY_TRIGGER,
             AssistantMemoryNoteEntity.CATEGORY_HABIT,
@@ -65,7 +101,37 @@ class AssistantRepository(
     }
     private val incognitoMessages = ConcurrentHashMap<String, MutableStateFlow<List<AssistantMessageEntity>>>()
     private val incognitoSessions = ConcurrentHashMap<String, AssistantSessionEntity>()
+    private val thumbnailLock = Any()
+    private val sessionThumbnails = object : LinkedHashMap<String, List<ByteArray>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<ByteArray>>?): Boolean {
+            return size > MAX_CACHED_THUMBNAIL_ENTRIES
+        }
+    }
+    private val recentMessageAttachments =
+        object : LinkedHashMap<String, List<AssistantImageAttachment>>(16, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<String, List<AssistantImageAttachment>>?
+            ): Boolean {
+                return size > MAX_CACHED_ATTACHMENT_ENTRIES
+            }
+        }
+    private val _thumbnailVersion = MutableStateFlow(0L)
+    val thumbnailVersion: StateFlow<Long> = _thumbnailVersion.asStateFlow()
     private var incognitoSeqId = 1L
+
+    fun getMessageThumbnails(sessionId: String, messageId: Long): List<ByteArray> {
+        if (messageId <= 0L) return emptyList()
+        return synchronized(thumbnailLock) {
+            sessionThumbnails[thumbnailKey(sessionId, messageId)]?.toList().orEmpty()
+        }
+    }
+
+    fun getMessageAttachments(sessionId: String, messageId: Long): List<AssistantImageAttachment> {
+        if (messageId <= 0L) return emptyList()
+        return synchronized(thumbnailLock) {
+            recentMessageAttachments[thumbnailKey(sessionId, messageId)]?.toList().orEmpty()
+        }
+    }
 
     fun observeAllSessions(): Flow<List<AssistantSessionEntity>> = dao.observeAllSessions()
 
@@ -122,6 +188,7 @@ class AssistantRepository(
     }
 
     suspend fun clearSessionMessages(sessionId: String, isIncognito: Boolean) {
+        clearSessionThumbnails(sessionId)
         if (isIncognito) {
             incognitoMessages[sessionId]?.value = emptyList()
         } else {
@@ -130,6 +197,7 @@ class AssistantRepository(
     }
 
     suspend fun deleteSession(sessionId: String, isIncognito: Boolean) {
+        clearSessionThumbnails(sessionId)
         if (isIncognito) {
             incognitoMessages.remove(sessionId)
             incognitoSessions.remove(sessionId)
@@ -139,6 +207,7 @@ class AssistantRepository(
     }
 
     suspend fun deleteAllAssistantData() {
+        clearAllThumbnails()
         incognitoMessages.clear()
         incognitoSessions.clear()
         dao.deleteAllAssistantData()
@@ -150,44 +219,61 @@ class AssistantRepository(
         isArabic: Boolean,
         isIncognito: Boolean = false,
         mode: String = "chat",
-        preferences: AssistantResponsePreferences = AssistantResponsePreferences()
+        preferences: AssistantResponsePreferences = AssistantResponsePreferences(),
+        images: List<AssistantImageAttachment> = emptyList()
     ): SendMessageOutcome = withContext(Dispatchers.IO) {
         val trimmedInput = userText.trim()
-        if (trimmedInput.isEmpty()) {
+        if (trimmedInput.isEmpty() && images.isEmpty()) {
             return@withContext SendMessageOutcome.Error(400, "Empty message")
         }
+        if (images.size > MAX_IMAGES_PER_MESSAGE) {
+            val msg = appContext.getString(R.string.assistant_image_limit_reached)
+            return@withContext SendMessageOutcome.Error(400, msg, trimmedInput, images)
+        }
         val now = System.currentTimeMillis()
+        val displayContent = if (trimmedInput.isNotEmpty()) {
+            trimmedInput
+        } else {
+            if (images.size <= 1) {
+                appContext.getString(R.string.assistant_image_only_singular)
+            } else {
+                appContext.getString(R.string.assistant_image_only_plural, images.size)
+            }
+        }
 
-        val createdNewSession = ensureSessionExists(sessionId, trimmedInput, isIncognito, now)
+        val createdNewSession = ensureSessionExists(sessionId, displayContent, isIncognito, now)
         val userMsg = appendMessage(
             sessionId = sessionId,
             isIncognito = isIncognito,
             message = AssistantMessageEntity(
                 sessionId = sessionId,
                 role = AssistantMessageEntity.ROLE_USER,
-                content = trimmedInput,
+                content = displayContent,
                 createdAtMs = now
-            )
+            ),
+            attachments = images
         )
 
         try {
-            // 1. Deterministic on-device safety guard BEFORE any network call.
-            when (val guardResult = LocalSafetyGuard.evaluate(trimmedInput, isArabic)) {
-                is LocalSafetyGuard.SafetyPrecheckResult.CrisisOverride -> {
-                    val crisisMsg = appendMessage(
-                        sessionId = sessionId,
-                        isIncognito = isIncognito,
-                        message = AssistantMessageEntity(
+            // 1. Deterministic on-device safety guard BEFORE any network call (when text is present).
+            if (trimmedInput.isNotEmpty()) {
+                when (val guardResult = LocalSafetyGuard.evaluate(trimmedInput, isArabic)) {
+                    is LocalSafetyGuard.SafetyPrecheckResult.CrisisOverride -> {
+                        val crisisMsg = appendMessage(
                             sessionId = sessionId,
-                            role = AssistantMessageEntity.ROLE_ASSISTANT,
-                            content = guardResult.displayMessage,
-                            actionTagsJson = "[]",
-                            createdAtMs = System.currentTimeMillis()
+                            isIncognito = isIncognito,
+                            message = AssistantMessageEntity(
+                                sessionId = sessionId,
+                                role = AssistantMessageEntity.ROLE_ASSISTANT,
+                                content = guardResult.displayMessage,
+                                actionTagsJson = "[]",
+                                createdAtMs = System.currentTimeMillis()
+                            )
                         )
-                    )
-                    return@withContext SendMessageOutcome.CrisisOverride(crisisMsg)
+                        return@withContext SendMessageOutcome.CrisisOverride(crisisMsg)
+                    }
+                    LocalSafetyGuard.SafetyPrecheckResult.Allow -> Unit
                 }
-                LocalSafetyGuard.SafetyPrecheckResult.Allow -> Unit
             }
 
             // 2. Collect strict allowlist-only device diagnostics & bounded context window.
@@ -221,7 +307,9 @@ class AssistantRepository(
                 mode = mode,
                 contextWindow = window,
                 deviceContext = deviceContext,
-                preferences = preferences
+                preferences = preferences,
+                images = images,
+                isArabic = isArabic
             )
             currentCoroutineContext().ensureActive()
 
@@ -246,12 +334,18 @@ class AssistantRepository(
                         }
                         persistSuggestedNotes(apiResult.suggestedMemoryNotes)
                     }
-                    SendMessageOutcome.Success(savedMsg, parsedActions, apiResult.remainingToday)
+                    SendMessageOutcome.Success(
+                        assistantMessage = savedMsg,
+                        actions = parsedActions,
+                        remainingToday = apiResult.remainingToday,
+                        imageRemainingToday = apiResult.imageRemainingToday
+                    )
                 }
 
                 is AssistantApiResult.Offline,
                 AssistantApiResult.NotConfigured -> {
-                    val isUrge = LocalSafetyGuard.isUrgeMessage(trimmedInput) || mode == "urge"
+                    val isUrge = (trimmedInput.isNotEmpty() && LocalSafetyGuard.isUrgeMessage(trimmedInput)) ||
+                        mode == "urge"
                     val fallbackText = LocalSafetyGuard.buildOfflineFallbackResponse(isArabic, isUrge)
                     val actions = if (isUrge) {
                         listOf(ParsedAction(SafeAiAction.OPEN_FORTRESS, "[[ACTION:OPEN_FORTRESS]]"))
@@ -274,19 +368,38 @@ class AssistantRepository(
 
                 is AssistantApiResult.ServicePaused -> {
                     rollbackUserMessage(userMsg.id, sessionId, isIncognito, createdNewSession)
-                    SendMessageOutcome.ServicePaused(apiResult.message, trimmedInput)
+                    SendMessageOutcome.ServicePaused(
+                        message = apiResult.message,
+                        failedUserText = trimmedInput,
+                        failedImages = images,
+                        errorCode = apiResult.errorCode
+                    )
                 }
                 is AssistantApiResult.RateLimited -> {
                     rollbackUserMessage(userMsg.id, sessionId, isIncognito, createdNewSession)
-                    SendMessageOutcome.RateLimited(apiResult.retryAfterSeconds, apiResult.message, trimmedInput)
+                    SendMessageOutcome.RateLimited(
+                        retryAfterSeconds = apiResult.retryAfterSeconds,
+                        message = apiResult.message,
+                        failedUserText = trimmedInput,
+                        failedImages = images,
+                        errorCode = apiResult.errorCode,
+                        remainingToday = apiResult.remainingToday,
+                        imageRemainingToday = apiResult.imageRemainingToday
+                    )
                 }
                 is AssistantApiResult.Unauthorized -> {
                     rollbackUserMessage(userMsg.id, sessionId, isIncognito, createdNewSession)
-                    SendMessageOutcome.Error(401, apiResult.message, trimmedInput)
+                    SendMessageOutcome.Error(401, apiResult.message, trimmedInput, images)
                 }
                 is AssistantApiResult.Error -> {
                     rollbackUserMessage(userMsg.id, sessionId, isIncognito, createdNewSession)
-                    SendMessageOutcome.Error(apiResult.statusCode, apiResult.message, trimmedInput)
+                    SendMessageOutcome.Error(
+                        statusCode = apiResult.statusCode,
+                        message = apiResult.message,
+                        failedUserText = trimmedInput,
+                        failedImages = images,
+                        errorCode = apiResult.errorCode
+                    )
                 }
             }
         } catch (e: CancellationException) {
@@ -308,6 +421,7 @@ class AssistantRepository(
     }
 
     private suspend fun deleteMessage(messageId: Long, sessionId: String, isIncognito: Boolean) {
+        removeMessageThumbnails(sessionId, messageId)
         if (isIncognito) {
             incognitoMessages[sessionId]?.update { list -> list.filterNot { it.id == messageId } }
         } else if (messageId > 0L) {
@@ -370,17 +484,91 @@ class AssistantRepository(
     private suspend fun appendMessage(
         sessionId: String,
         isIncognito: Boolean,
-        message: AssistantMessageEntity
+        message: AssistantMessageEntity,
+        attachments: List<AssistantImageAttachment> = emptyList()
     ): AssistantMessageEntity {
         return if (isIncognito) {
             val assigned = message.copy(id = synchronized(this) { incognitoSeqId++ })
+            if (attachments.isNotEmpty()) {
+                putMessageMedia(sessionId, assigned.id, attachments)
+            }
             val flow = incognitoMessages.getOrPut(sessionId) { MutableStateFlow(emptyList()) }
             flow.update { it + assigned }
             assigned
         } else {
             val rowId = dao.insertMessage(message)
+            if (attachments.isNotEmpty()) {
+                putMessageMedia(sessionId, rowId, attachments)
+            }
             dao.updateSessionTimestamp(sessionId, message.createdAtMs)
             message.copy(id = rowId)
+        }
+    }
+
+    private fun thumbnailKey(sessionId: String, messageId: Long): String = "$sessionId:$messageId"
+
+    private fun putMessageMedia(
+        sessionId: String,
+        messageId: Long,
+        attachments: List<AssistantImageAttachment>
+    ) {
+        if (messageId <= 0L || attachments.isEmpty()) return
+        val key = thumbnailKey(sessionId, messageId)
+        val thumbnails = attachments.map { it.previewBytes }
+        synchronized(thumbnailLock) {
+            sessionThumbnails[key] = thumbnails
+            recentMessageAttachments[key] = attachments.toList()
+        }
+        _thumbnailVersion.update { it + 1L }
+    }
+
+    private fun removeMessageThumbnails(sessionId: String, messageId: Long) {
+        if (messageId <= 0L) return
+        val key = thumbnailKey(sessionId, messageId)
+        val changed = synchronized(thumbnailLock) {
+            val removedThumb = sessionThumbnails.remove(key) != null
+            val removedAttachment = recentMessageAttachments.remove(key) != null
+            removedThumb || removedAttachment
+        }
+        if (changed) {
+            _thumbnailVersion.update { it + 1L }
+        }
+    }
+
+    private fun clearSessionThumbnails(sessionId: String) {
+        val prefix = "$sessionId:"
+        val changed = synchronized(thumbnailLock) {
+            var removed = false
+            val thumbIterator = sessionThumbnails.keys.iterator()
+            while (thumbIterator.hasNext()) {
+                if (thumbIterator.next().startsWith(prefix)) {
+                    thumbIterator.remove()
+                    removed = true
+                }
+            }
+            val attachmentIterator = recentMessageAttachments.keys.iterator()
+            while (attachmentIterator.hasNext()) {
+                if (attachmentIterator.next().startsWith(prefix)) {
+                    attachmentIterator.remove()
+                    removed = true
+                }
+            }
+            removed
+        }
+        if (changed) {
+            _thumbnailVersion.update { it + 1L }
+        }
+    }
+
+    private fun clearAllThumbnails() {
+        val changed = synchronized(thumbnailLock) {
+            val hadEntries = sessionThumbnails.isNotEmpty() || recentMessageAttachments.isNotEmpty()
+            sessionThumbnails.clear()
+            recentMessageAttachments.clear()
+            hadEntries
+        }
+        if (changed) {
+            _thumbnailVersion.update { it + 1L }
         }
     }
 

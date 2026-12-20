@@ -1,8 +1,10 @@
 package com.drmohammed.antiporn.assistant.ui
 
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.assistant.data.local.AssistantMemoryNoteEntity
 import com.drmohammed.antiporn.assistant.data.local.AssistantMessageEntity
 import com.drmohammed.antiporn.assistant.data.local.AssistantSessionEntity
+import com.drmohammed.antiporn.assistant.data.remote.AssistantImageAttachment
 import com.drmohammed.antiporn.assistant.domain.AssistantMode
 import com.drmohammed.antiporn.assistant.domain.AssistantResponsePreferences
 import com.drmohammed.antiporn.ui.common.HisnFeedback
@@ -23,7 +25,19 @@ data class AssistantUiState(
     val isLoading: Boolean = false,
     val isIncognito: Boolean = false,
     val remainingToday: Int? = null,
+    val imageRemainingToday: Int? = null,
+    val pendingImages: List<AssistantImageAttachment> = emptyList(),
+    val isProcessingImages: Boolean = false,
+    val restoredImages: List<AssistantImageAttachment> = emptyList(),
     val errorBanner: String? = null,
     val restoredDraftText: String? = null,
-    val isArabic: Boolean = true
+    val isArabic: Boolean = true,
+    val thumbnailVersion: Long = 0L
 )
+
+internal fun lowQuotaMessageResId(remainingToday: Int?): Int? = when (remainingToday) {
+    3 -> R.string.assistant_quota_low_3
+    2 -> R.string.assistant_quota_low_2
+    1 -> R.string.assistant_quota_low_1
+    else -> null
+}
