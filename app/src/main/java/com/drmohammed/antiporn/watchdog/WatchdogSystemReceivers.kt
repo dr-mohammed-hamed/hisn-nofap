@@ -13,6 +13,7 @@ import com.drmohammed.antiporn.cloud.CloudSyncManager
 import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
+import com.drmohammed.antiporn.curfew.CurfewEnforcer
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
@@ -21,6 +22,7 @@ import com.drmohammed.antiporn.services.NetworkWatchdog
 import com.drmohammed.antiporn.waqfa.engine.WaqfaForegroundWatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
@@ -70,7 +72,7 @@ internal class WatchdogSystemReceivers(
     ) {
         registerNetworkWatchdog(appContext, scope)
         registerPackageReceiver(appContext)
-        registerScreenReceiver(appContext, gen)
+        registerScreenReceiver(appContext, scope, gen)
         startHeartbeat(appContext, scope, heartbeatHandler, gen)
     }
 
@@ -191,13 +193,29 @@ internal class WatchdogSystemReceivers(
         isPackageReceiverRegistered = false
     }
 
-    private fun registerScreenReceiver(appContext: Context, gen: Long) {
+    private fun registerScreenReceiver(appContext: Context, scope: CoroutineScope, gen: Long) {
         if (isScreenReceiverRegistered) return
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
                 val action = intent?.action ?: return
                 if (action == Intent.ACTION_USER_PRESENT || action == Intent.ACTION_SCREEN_ON) {
                     if (!isActiveGeneration(gen)) return
+                    scope.launch(Dispatchers.IO) {
+                        if (!isActive || !isActiveGeneration(gen)) return@launch
+                        val overdueRelease = try {
+                            CurfewConfig.isLastBlockEnforced(appContext) &&
+                                !CurfewEnforcer.isEffectiveBlockActive(appContext)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).w(e, "Error checking overdue block release on screen wake")
+                            false
+                        }
+                        if (overdueRelease && isActiveGeneration(gen)) {
+                            Timber.tag(TAG).i("Layer 2 - Overdue block release detected on $action; triggering immediate audit")
+                            enqueueImmediateCheck()
+                        }
+                    }
                     Timber.tag(TAG).d("Layer 2 - Screen event observed ($action). Debouncing scan...")
                     postDebouncedLocked(SCREEN_DEBOUNCE_DELAY_MS) {
                         if (isActiveGeneration(gen)) {

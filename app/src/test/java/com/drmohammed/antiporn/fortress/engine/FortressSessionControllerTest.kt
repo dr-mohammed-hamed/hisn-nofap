@@ -315,4 +315,37 @@ class FortressSessionControllerTest {
         assertFalse(FortressSessionController.isFortressActive(context))
         assertNull(FortressSessionController.activeSessionFlow.value)
     }
+
+    @Test
+    fun getActiveSession_hydratesFlowAfterColdStartAndTracksNaturalExpiryOnly() {
+        val study = FortressProfile(id = "study", name = "Study", durationMinutes = 30)
+        FortressSessionController.startFortress(context, study)
+        val started = FortressSessionController.activeSessionFlow.value
+        assertNotNull(started)
+        val expectedEndWall = started!!.endWallMs
+
+        // Simulate process restart: in-memory flow resets to null while prefs remain persisted
+        val flowField = FortressSessionController::class.java.getDeclaredField("_activeSessionFlow")
+        flowField.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val mutableFlow = flowField.get(FortressSessionController) as kotlinx.coroutines.flow.MutableStateFlow<*>
+        (mutableFlow as kotlinx.coroutines.flow.MutableStateFlow<Any?>).value = null
+        assertNull(FortressSessionController.activeSessionFlow.value)
+
+        // First read after restart must hydrate activeSessionFlow
+        val hydrated = FortressSessionController.getActiveSession(context)
+        assertNotNull(hydrated)
+        assertEquals(expectedEndWall, FortressSessionController.activeSessionFlow.value?.endWallMs)
+
+        // Advance past expiry -> natural expiry must stamp lastExpiredEndWallMs
+        fakeElapsedMs += 31 * 60_000L
+        fakeWallMs += 31 * 60_000L
+        assertNull(FortressSessionController.getActiveSession(context))
+        assertEquals(expectedEndWall, FortressSessionController.lastExpiredEndWallMs)
+
+        // Manual unlock on a new session must NOT overwrite lastExpiredEndWallMs
+        FortressSessionController.startFortress(context, study)
+        assertTrue(FortressSessionController.unlockActiveFortressDirectWhenAllowed(context))
+        assertEquals(expectedEndWall, FortressSessionController.lastExpiredEndWallMs)
+    }
 }

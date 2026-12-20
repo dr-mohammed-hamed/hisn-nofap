@@ -546,7 +546,7 @@ class CurfewTest {
             isLockdownLingering = true
         )
         assertTrue(optOutLingeringVpn.needsEnforcement)
-        assertEquals(com.drmohammed.antiporn.R.string.card_curfew_pending, optOutLingeringVpn.messageResId)
+        assertEquals(com.drmohammed.antiporn.R.string.card_curfew_release_pending, optOutLingeringVpn.messageResId)
 
         val daytimeCurfewScheduled = com.drmohammed.antiporn.shields.CurfewShield.resolveInactiveOutcome(
             isCurfewEnabled = true,
@@ -554,6 +554,13 @@ class CurfewTest {
         )
         assertFalse(daytimeCurfewScheduled.needsEnforcement)
         assertEquals(com.drmohammed.antiporn.R.string.card_curfew_scheduled_desc, daytimeCurfewScheduled.messageResId)
+
+        val enabledLingeringVpn = com.drmohammed.antiporn.shields.CurfewShield.resolveInactiveOutcome(
+            isCurfewEnabled = true,
+            isLockdownLingering = true
+        )
+        assertTrue(enabledLingeringVpn.needsEnforcement)
+        assertEquals(com.drmohammed.antiporn.R.string.card_curfew_release_pending, enabledLingeringVpn.messageResId)
     }
 
     @Test

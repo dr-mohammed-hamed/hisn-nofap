@@ -233,6 +233,28 @@ class ProtectionNotificationCoordinatorTest {
         assertTrue(id in 6100 until 6600)
     }
 
+    @Test
+    fun testComputeAutoTimeoutMs_guardsZeroDisabledAndOverflow() {
+        assertEquals(null, ProtectionNotificationCoordinator.computeAutoTimeoutMs(5_000L, autoTimeoutWhenExpired = false))
+        assertEquals(null, ProtectionNotificationCoordinator.computeAutoTimeoutMs(0L, autoTimeoutWhenExpired = true))
+        assertEquals(null, ProtectionNotificationCoordinator.computeAutoTimeoutMs(-100L, autoTimeoutWhenExpired = true))
+        assertEquals(2_500L, ProtectionNotificationCoordinator.computeAutoTimeoutMs(500L, autoTimeoutWhenExpired = true))
+        assertEquals(6_500L, ProtectionNotificationCoordinator.computeAutoTimeoutMs(5_000L, autoTimeoutWhenExpired = true))
+        assertEquals(Long.MAX_VALUE, ProtectionNotificationCoordinator.computeAutoTimeoutMs(Long.MAX_VALUE, autoTimeoutWhenExpired = true))
+    }
+
+    @Test
+    fun testBuildFortressEndedDedupKey_stableAcrossMinuteBoundaryForSameSession() {
+        val sessionEnd = 1_790_000_059_900L
+        val keyBeforeMinute = ProtectionNotificationCoordinator.buildFortressEndedDedupKey(sessionEnd, sessionEnd + 50L)
+        val keyAfterMinute = ProtectionNotificationCoordinator.buildFortressEndedDedupKey(sessionEnd, sessionEnd + 500L)
+        assertEquals(keyBeforeMinute, keyAfterMinute)
+        assertEquals("fortress_ended_session_$sessionEnd", keyBeforeMinute)
+
+        val fallback = ProtectionNotificationCoordinator.buildFortressEndedDedupKey(null, 120_000L)
+        assertEquals("fortress_ended_2", fallback)
+    }
+
     @After
     fun tearDownBoundState() {
         setDeviceAdminBound(false)

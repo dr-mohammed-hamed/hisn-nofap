@@ -223,6 +223,7 @@
     <string name="card_curfew_inactive_desc">غير مفعل (يتطلب صلاحية Device Owner)</string>
 
     <string name="card_curfew_pending">الحظر الليلي بحاجة لتأكيد إيقاف التطبيقات وعزل الإنترنت.</string>
+    <string name="card_curfew_release_pending">العزل لا يزال نشطاً؛ جارٍ إنهاء التقييد واستعادة التطبيقات والإنترنت.</string>
 
     <string name="card_curfew_subtext">تعليق تلقائي لتطبيقات التشتيت (يوتيوب، المتجر، الألعاب) واستثناء تطبيقات العمل والقرآن والأدوات الأساسية</string>
 

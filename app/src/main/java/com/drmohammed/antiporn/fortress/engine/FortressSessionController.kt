@@ -51,6 +51,9 @@ object FortressSessionController {
     @Volatile
     private var lastRemainingPersistElapsedMs: Long = 0L
 
+    @Volatile
+    internal var lastExpiredEndWallMs: Long = 0L
+
     private val _activeSessionFlow = MutableStateFlow<ActiveFortressSession?>(null)
     val activeSessionFlow: StateFlow<ActiveFortressSession?> = _activeSessionFlow.asStateFlow()
 
@@ -443,7 +446,7 @@ object FortressSessionController {
             val endWall = prefs.getLong(FortressSessionPrefsStore.KEY_END_WALL_MS, 0L)
             val endElapsed = getSanitizedEndElapsed(prefs, appContext, elapsedNow, wallNow, endWall)
             if (endElapsed <= 0L || !computeActive(elapsedNow, endElapsed, wallNow, endWall, true)) {
-                clearSessionLocked(appContext)
+                clearSessionLocked(appContext, naturalExpiry = true)
                 return null
             }
 
@@ -470,7 +473,7 @@ object FortressSessionController {
                 FortressSessionPrefsStore.updateRemainingMs(appContext, remaining, synchronous = false)
             }
 
-            ActiveFortressSession(
+            val activeSession = ActiveFortressSession(
                 fortressId = fortressId,
                 fortressName = fortressName,
                 isEmergency = isEmergency,
@@ -480,6 +483,15 @@ object FortressSessionController {
                 endWallMs = endWall,
                 remainingMs = remaining
             )
+            val currentFlowValue = _activeSessionFlow.value
+            if (currentFlowValue == null ||
+                currentFlowValue.fortressId != activeSession.fortressId ||
+                currentFlowValue.endElapsedMs != activeSession.endElapsedMs ||
+                currentFlowValue.endWallMs != activeSession.endWallMs
+            ) {
+                _activeSessionFlow.value = activeSession
+            }
+            activeSession
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "getActiveSessionLocked failed")
             null
@@ -520,7 +532,7 @@ object FortressSessionController {
         if (bootCountChanged || (startElapsed > 0L && elapsedNow < startElapsed) || canUseTrustedWallFallback) {
             if (wallTrusted) {
                 if (wallNow >= endWall) {
-                    clearSessionLocked(context)
+                    clearSessionLocked(context, naturalExpiry = true)
                     return 0L
                 }
                 val remaining = endWall - wallNow
@@ -538,7 +550,7 @@ object FortressSessionController {
                 val savedRemaining = prefs.getLong(FortressSessionPrefsStore.KEY_REMAINING_MS, totalDurationMs)
                     .coerceIn(0L, totalDurationMs)
                 if (savedRemaining <= 0L) {
-                    clearSessionLocked(context)
+                    clearSessionLocked(context, naturalExpiry = true)
                     return 0L
                 }
                 endElapsed = elapsedNow + savedRemaining
@@ -575,7 +587,14 @@ object FortressSessionController {
         return endElapsed
     }
 
-    private fun clearSessionLocked(appContext: Context) {
+    private fun clearSessionLocked(appContext: Context, naturalExpiry: Boolean = false) {
+        if (naturalExpiry) {
+            val endWall = FortressSessionPrefsStore.prefs(appContext)
+                .getLong(FortressSessionPrefsStore.KEY_END_WALL_MS, 0L)
+            if (endWall > 0L) {
+                lastExpiredEndWallMs = endWall
+            }
+        }
         FortressSessionPrefsStore.clearSession(appContext)
         lastRemainingPersistElapsedMs = 0L
         _activeSessionFlow.value = null
@@ -591,6 +610,7 @@ object FortressSessionController {
         isWallTrustedProvider = null
         legacyMigrationChecked = false
         lastRemainingPersistElapsedMs = 0L
+        lastExpiredEndWallMs = 0L
         _activeSessionFlow.value = null
     }
 }

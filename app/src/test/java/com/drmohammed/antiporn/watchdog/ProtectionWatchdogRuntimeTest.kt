@@ -92,6 +92,14 @@ class ProtectionWatchdogRuntimeTest {
     }
 
     @Test
+    fun testSaturatingAddMs_preventsOverflow() {
+        assertEquals(350L, ProtectionWatchdogRuntime.saturatingAddMs(0L, 350L))
+        assertEquals(1_350L, ProtectionWatchdogRuntime.saturatingAddMs(1_000L, 350L))
+        assertEquals(Long.MAX_VALUE, ProtectionWatchdogRuntime.saturatingAddMs(Long.MAX_VALUE, 350L))
+        assertEquals(Long.MAX_VALUE, ProtectionWatchdogRuntime.saturatingAddMs(Long.MAX_VALUE - 100L, 350L))
+    }
+
+    @Test
     fun testExternalDnsDriftTracker_sliding60sWindowEvictsOldEvents() {
         var now = 100_000L
         val tracker = ProtectionWatchdogRuntime.ExternalDnsDriftTracker(

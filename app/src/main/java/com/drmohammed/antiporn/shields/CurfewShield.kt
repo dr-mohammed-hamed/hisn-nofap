@@ -146,7 +146,7 @@ object CurfewShield : ProtectionShield {
         }
         return InactiveCurfewOutcome(
             needsEnforcement = needsEnforcement,
-            messageResId = if (needsEnforcement) R.string.card_curfew_pending else activeDescResId
+            messageResId = if (needsEnforcement) R.string.card_curfew_release_pending else activeDescResId
         )
     }
 }

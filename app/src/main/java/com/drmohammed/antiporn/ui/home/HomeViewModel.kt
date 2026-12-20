@@ -2,10 +2,12 @@ package com.drmohammed.antiporn.ui.home
 
 import android.app.Application
 import android.content.Context
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
+import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.engine.SecondaryProfileDetector
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
@@ -60,6 +62,7 @@ class HomeViewModel(
     private var isEnforcementOperationActive = false
     private val pendingToggleCallbacks = mutableListOf<(Boolean, String?) -> Unit>()
     private val refreshGeneration = AtomicLong(0L)
+    private val lastAutoReconcileElapsedMs = AtomicLong(NO_AUTO_RECONCILE)
 
     init {
         observePolicy()
@@ -102,6 +105,7 @@ class HomeViewModel(
                     first = false
                 } else {
                     tickNap()
+                    refreshProtectionStateInternal(isEnforcing = false, force = false)
                 }
             }
         }
@@ -220,6 +224,38 @@ class HomeViewModel(
             refreshJob = viewModelScope.launch(Dispatchers.IO) {
                 try {
                     val isDo = ProtectionEngine.isDeviceOwner(app)
+                    if (isDo && !effectiveEnforcing && !ProtectionTransitionGuard.isWithinSettleWindow()) {
+                        val wasEnforced = com.drmohammed.antiporn.curfew.CurfewConfig.isLastBlockEnforced(app)
+                        val shouldBeActive = CurfewEnforcer.isEffectiveBlockActive(app)
+                        if (wasEnforced != shouldBeActive) {
+                            val nowReconcileMs = SystemClock.elapsedRealtime()
+                            val prevMs = lastAutoReconcileElapsedMs.get()
+                            if (shouldAttemptAutoReconcile(
+                                    wasEnforced = wasEnforced,
+                                    shouldBeActive = shouldBeActive,
+                                    isEnforcementActive = effectiveEnforcing,
+                                    isWithinSettleWindow = ProtectionTransitionGuard.isWithinSettleWindow(),
+                                    nowElapsedMs = nowReconcileMs,
+                                    lastAttemptElapsedMs = prevMs
+                                ) && lastAutoReconcileElapsedMs.compareAndSet(prevMs, nowReconcileMs)
+                            ) {
+                                try {
+                                    Timber.tag(TAG).i(
+                                        "Overdue block transition detected (wasEnforced=%b, shouldBeActive=%b); reconciling",
+                                        wasEnforced,
+                                        shouldBeActive
+                                    )
+                                    CurfewEnforcer.syncBlockState(app)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Timber.tag(TAG).w(e, "Failed auto-reconciling overdue block state")
+                                }
+                            }
+                        } else if (refreshGeneration.get() == requestGen) {
+                            lastAutoReconcileElapsedMs.set(NO_AUTO_RECONCILE)
+                        }
+                    }
                     val shields = ProtectionEngine.evaluateSystemStatus(app)
 
                     val currentDnsHost = if (isDo) com.drmohammed.antiporn.telemetry.SafeDpmGateway.getGlobalPrivateDnsHost(app).getOrNull() else null
@@ -414,6 +450,23 @@ class HomeViewModel(
     companion object {
         private const val TAG = "AntiPorn_HomeVM"
         internal const val REFRESH_COALESCE_WINDOW_MS = 1_000L
+        internal const val AUTO_RECONCILE_COOLDOWN_MS = 10_000L
+        internal const val NO_AUTO_RECONCILE = Long.MIN_VALUE
+
+        internal fun shouldAttemptAutoReconcile(
+            wasEnforced: Boolean,
+            shouldBeActive: Boolean,
+            isEnforcementActive: Boolean,
+            isWithinSettleWindow: Boolean,
+            nowElapsedMs: Long,
+            lastAttemptElapsedMs: Long,
+            cooldownMs: Long = AUTO_RECONCILE_COOLDOWN_MS
+        ): Boolean {
+            if (wasEnforced == shouldBeActive) return false
+            if (isEnforcementActive || isWithinSettleWindow) return false
+            if (lastAttemptElapsedMs == NO_AUTO_RECONCILE) return true
+            return (nowElapsedMs - lastAttemptElapsedMs) >= cooldownMs
+        }
 
         internal fun shouldSkipCoalescedRefresh(
             isEnforcing: Boolean,

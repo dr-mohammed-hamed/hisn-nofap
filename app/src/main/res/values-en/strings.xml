@@ -782,6 +782,7 @@
     <string name="card_curfew_off_optional_desc">Off by choice — applies only when enabled</string>
     <string name="card_curfew_inactive_desc">Curfew is currently inactive.</string>
     <string name="card_curfew_pending">Night Curfew needs confirmation to pause apps and block internet.</string>
+    <string name="card_curfew_release_pending">Isolation lockdown is still active; releasing restriction and restoring apps and internet.</string>
     <string name="card_curfew_subtext">Focus and bedtime restriction.</string>
     <string name="shield_curfew_active_applied">Curfew active: restrictions applied.</string>
     <string name="shield_curfew_scheduled_applied">Curfew schedule registered.</string>

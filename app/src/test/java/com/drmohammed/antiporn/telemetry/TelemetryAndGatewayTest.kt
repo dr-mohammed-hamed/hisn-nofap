@@ -426,6 +426,70 @@ class TelemetryAndGatewayTest {
     }
 
     @Test
+    fun testHomeViewModel_autoReconcileGuardRules() {
+        assertFalse(
+            HomeViewModel.shouldAttemptAutoReconcile(
+                wasEnforced = true,
+                shouldBeActive = true,
+                isEnforcementActive = false,
+                isWithinSettleWindow = false,
+                nowElapsedMs = 1_000L,
+                lastAttemptElapsedMs = HomeViewModel.NO_AUTO_RECONCILE
+            )
+        )
+        assertFalse(
+            HomeViewModel.shouldAttemptAutoReconcile(
+                wasEnforced = true,
+                shouldBeActive = false,
+                isEnforcementActive = true,
+                isWithinSettleWindow = false,
+                nowElapsedMs = 1_000L,
+                lastAttemptElapsedMs = HomeViewModel.NO_AUTO_RECONCILE
+            )
+        )
+        assertFalse(
+            HomeViewModel.shouldAttemptAutoReconcile(
+                wasEnforced = true,
+                shouldBeActive = false,
+                isEnforcementActive = false,
+                isWithinSettleWindow = true,
+                nowElapsedMs = 1_000L,
+                lastAttemptElapsedMs = HomeViewModel.NO_AUTO_RECONCILE
+            )
+        )
+        assertTrue(
+            HomeViewModel.shouldAttemptAutoReconcile(
+                wasEnforced = true,
+                shouldBeActive = false,
+                isEnforcementActive = false,
+                isWithinSettleWindow = false,
+                nowElapsedMs = 5_000L,
+                lastAttemptElapsedMs = HomeViewModel.NO_AUTO_RECONCILE
+            )
+        )
+        assertFalse(
+            HomeViewModel.shouldAttemptAutoReconcile(
+                wasEnforced = true,
+                shouldBeActive = false,
+                isEnforcementActive = false,
+                isWithinSettleWindow = false,
+                nowElapsedMs = 10_000L,
+                lastAttemptElapsedMs = 5_000L
+            )
+        )
+        assertTrue(
+            HomeViewModel.shouldAttemptAutoReconcile(
+                wasEnforced = true,
+                shouldBeActive = false,
+                isEnforcementActive = false,
+                isWithinSettleWindow = false,
+                nowElapsedMs = 15_000L,
+                lastAttemptElapsedMs = 5_000L
+            )
+        )
+    }
+
+    @Test
     fun testPerfTagConstantMatchesExpectedWireName() {
         assertEquals("PERF", BlackBoxRecorder.TAG_PERF)
     }

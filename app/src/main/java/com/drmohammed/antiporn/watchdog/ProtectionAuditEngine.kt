@@ -22,10 +22,13 @@ import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewBlackholeVpnService
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
+import com.drmohammed.antiporn.curfew.CurfewScheduler
 import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
+import com.drmohammed.antiporn.curfew.notification.ProtectionNotificationCoordinator
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
+import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
@@ -63,6 +66,7 @@ internal object ProtectionAuditEngine {
             return
         }
 
+        val preResolveExpiredEndWall = FortressSessionController.lastExpiredEndWallMs
         val effectiveProfile = EffectiveRestrictionResolver.resolve(appContext)
         val wasBlockEnforced = CurfewConfig.isLastBlockEnforced(appContext)
         val signatureMismatch = effectiveProfile.isBlockActive &&
@@ -76,6 +80,16 @@ internal object ProtectionAuditEngine {
             )
             val stateTransitioned = effectiveProfile.isBlockActive != wasBlockEnforced
             val synced = CurfewEnforcer.syncBlockState(appContext)
+            if (wasBlockEnforced && !effectiveProfile.isBlockActive && !FortressSessionController.isFortressActive(appContext)) {
+                CurfewScheduler.cancelFortressEndAlarm(appContext)
+                val expiredEndWall = FortressSessionController.lastExpiredEndWallMs
+                if (expiredEndWall > 0L && expiredEndWall != preResolveExpiredEndWall) {
+                    ProtectionNotificationCoordinator.postFortressEndedNotification(
+                        appContext,
+                        sessionEndWallMs = expiredEndWall
+                    )
+                }
+            }
             if (stateTransitioned && synced && ProtectionTransitionGuard.isWithinSettleWindow()) {
                 Timber.tag(TAG).d("Curfew reconciliation triggered internal transition. Postponing watchdog audit...")
                 scheduleCheck(3500L)

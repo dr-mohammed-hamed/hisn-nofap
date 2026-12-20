@@ -6,19 +6,29 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard
 import com.drmohammed.antiporn.core.network.dns.DnsResilienceManager
+import com.drmohammed.antiporn.curfew.CurfewConfig
+import com.drmohammed.antiporn.curfew.CurfewEnforcer
+import com.drmohammed.antiporn.curfew.CurfewScheduler
 import com.drmohammed.antiporn.curfew.DnsFastHealResult
 import com.drmohammed.antiporn.curfew.ZeroTrustForegroundWatcher
+import com.drmohammed.antiporn.curfew.notification.ProtectionNotificationCoordinator
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
+import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.waqfa.engine.WaqfaForegroundWatcher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -29,6 +39,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 object ProtectionWatchdogRuntime {
 
     private const val TAG = "AntiPorn_WatchdogRuntime"
+    private const val EXPIRY_GUARD_BUFFER_MS = 350L
+
+    internal fun saturatingAddMs(baseMs: Long, addMs: Long): Long {
+        if (baseMs <= 0L) return addMs.coerceAtLeast(0L)
+        if (addMs <= 0L) return baseMs
+        return if (baseMs > Long.MAX_VALUE - addMs) Long.MAX_VALUE else baseMs + addMs
+    }
 
     enum class WatchdogHost {
         NONE,
@@ -88,6 +105,9 @@ object ProtectionWatchdogRuntime {
     @Volatile
     private var generationId: Long = 0L
     private var runtimeScope: CoroutineScope? = null
+    private var fortressExpiryJob: Job? = null
+    @Volatile
+    private var armedExpiryEndWallMs: Long = 0L
     private var protectionCheckChannel: Channel<Unit>? = null
     private var appContextRef: Context? = null
     private var debounceHandler: Handler? = null
@@ -230,6 +250,79 @@ object ProtectionWatchdogRuntime {
             }
         }
 
+        scope.launch {
+            // Hydrate activeSessionFlow on cold start/reboot so persisted sessions arm the expiry guard.
+            FortressSessionController.getActiveSession(appContext)
+            FortressSessionController.activeSessionFlow.collect { session ->
+                if (!isActive || currentGen != generationId) return@collect
+                val initialRemainingMs = if (session != null) {
+                    FortressSessionController.remainingMs(appContext)
+                } else {
+                    0L
+                }
+                synchronized(lock) {
+                    if (session == null &&
+                        armedExpiryEndWallMs > 0L &&
+                        FortressSessionController.lastExpiredEndWallMs == armedExpiryEndWallMs &&
+                        fortressExpiryJob?.isActive == true
+                    ) {
+                        // Let the in-flight natural-expiry reconciliation complete without self-cancellation.
+                        return@synchronized
+                    }
+                    fortressExpiryJob?.cancel()
+                    fortressExpiryJob = null
+                    armedExpiryEndWallMs = 0L
+                    if (session == null || !isRunning || currentGen != generationId || initialRemainingMs <= 0L) {
+                        return@synchronized
+                    }
+                    val targetEndWallMs = session.endWallMs
+                    armedExpiryEndWallMs = targetEndWallMs
+                    fortressExpiryJob = scope.launch {
+                        var remainingMs = initialRemainingMs
+                        while (remainingMs > 0L && isActive && currentGen == generationId) {
+                            // In-process fast-path guard; AlarmManager.ELAPSED_REALTIME_WAKEUP remains authoritative in Doze.
+                            delay(saturatingAddMs(remainingMs, EXPIRY_GUARD_BUFFER_MS))
+                            if (!isActive || currentGen != generationId) return@launch
+                            remainingMs = withContext(NonCancellable) {
+                                FortressSessionController.remainingMs(appContext)
+                            }
+                            if (remainingMs <= 0L) break
+                        }
+                        if (currentGen != generationId || ProtectionTransitionGuard.isTeardownInProgress) {
+                            return@launch
+                        }
+                        val naturallyExpired = FortressSessionController.lastExpiredEndWallMs == targetEndWallMs
+                        if (!isActive && !naturallyExpired) return@launch
+                        withContext(NonCancellable) {
+                            try {
+                                val wasBlockEnforced = CurfewConfig.isLastBlockEnforced(appContext)
+                                CurfewEnforcer.syncBlockState(appContext)
+                                if (wasBlockEnforced && !FortressSessionController.isFortressActive(appContext)) {
+                                    CurfewScheduler.cancelFortressEndAlarm(appContext)
+                                    if (naturallyExpired) {
+                                        ProtectionNotificationCoordinator.postFortressEndedNotification(
+                                            appContext,
+                                            sessionEndWallMs = targetEndWallMs
+                                        )
+                                    }
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Timber.tag(TAG).w(e, "Error reconciling fortress expiry in ProtectionWatchdogRuntime")
+                            } finally {
+                                synchronized(lock) {
+                                    if (armedExpiryEndWallMs == targetEndWallMs) {
+                                        armedExpiryEndWallMs = 0L
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         isRunning = true
         driftWatcher.register(appContext, currentGen)
         a11yDriftWatcher.register(appContext, currentGen)
@@ -289,6 +382,9 @@ object ProtectionWatchdogRuntime {
         } catch (e: Exception) {
             Timber.tag(TAG).d(e, "Error closing protection check channel")
         }
+        fortressExpiryJob?.cancel()
+        fortressExpiryJob = null
+        armedExpiryEndWallMs = 0L
         protectionCheckChannel = null
         runtimeScope?.cancel()
         runtimeScope = null

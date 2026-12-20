@@ -161,7 +161,14 @@ object ProtectionNotificationCoordinator {
                     .setSmallIcon(R.drawable.ic_fortress)
                     .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
                 val remainingMs = FortressSessionController.remainingMs(context).takeIf { it > 0L } ?: state.remainingMs
-                attachFortressCountdownAndExtend(localizedCtx, builder, remainingMs, R.drawable.ic_fortress, piFlags)
+                attachFortressCountdownAndExtend(
+                    localizedCtx,
+                    builder,
+                    remainingMs,
+                    R.drawable.ic_fortress,
+                    piFlags,
+                    autoTimeoutWhenExpired = false
+                )
             }
             is ProtectionState.CurfewActive -> {
                 val formattedEnd = formatTimeOfDay(localizedCtx, state.endHour, state.endMinute)
@@ -186,7 +193,18 @@ object ProtectionNotificationCoordinator {
                     .setCategory(NotificationCompat.CATEGORY_STATUS)
                 if (state.activeFortressName != null && state.endWallMs > 0L) {
                     val remainingMs = FortressSessionController.remainingMs(context)
-                    attachFortressCountdownAndExtend(localizedCtx, builder, remainingMs, R.drawable.ic_shield_freeze, piFlags)
+                    if (remainingMs > 0L) {
+                        val canAutoTimeout = !CurfewBlackholeVpnService.isServiceOrTunnelActive() &&
+                            !CurfewEnforcer.isEffectiveCurfewActive(context)
+                        attachFortressCountdownAndExtend(
+                            localizedCtx,
+                            builder,
+                            remainingMs,
+                            R.drawable.ic_shield_freeze,
+                            piFlags,
+                            autoTimeoutWhenExpired = canAutoTimeout
+                        )
+                    }
                 }
             }
             is ProtectionState.DnsFilteringActive, is ProtectionState.Inactive -> {
@@ -206,14 +224,18 @@ object ProtectionNotificationCoordinator {
         builder: NotificationCompat.Builder,
         remainingMs: Long,
         iconRes: Int,
-        piFlags: Int
+        piFlags: Int,
+        autoTimeoutWhenExpired: Boolean = false
     ) {
         builder.setUsesChronometer(true)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             builder.setChronometerCountDown(true)
         }
-        builder.setWhen(System.currentTimeMillis() + remainingMs.coerceAtLeast(0L))
+        builder.setWhen(System.currentTimeMillis() + remainingMs.coerceIn(0L, Long.MAX_VALUE - System.currentTimeMillis()))
         builder.setShowWhen(true)
+        computeAutoTimeoutMs(remainingMs, autoTimeoutWhenExpired)?.let { timeoutMs ->
+            builder.setTimeoutAfter(timeoutMs)
+        }
 
         val extendIntent = Intent(context, FortressNotificationReceiver::class.java).apply {
             action = FortressNotificationReceiver.ACTION_EXTEND_FORTRESS
@@ -271,7 +293,26 @@ object ProtectionNotificationCoordinator {
         onPost(NOTIFICATION_ID_PROTECTION, state)
     }
 
-    fun postFortressEndedNotification(context: Context, @Suppress("UNUSED_PARAMETER") lastFortressName: String? = null) {
+    internal fun computeAutoTimeoutMs(remainingMs: Long, autoTimeoutWhenExpired: Boolean): Long? {
+        if (!autoTimeoutWhenExpired || remainingMs <= 0L) return null
+        val clamped = remainingMs.coerceIn(1_000L, Long.MAX_VALUE - 1_500L)
+        return clamped + 1_500L
+    }
+
+    internal fun buildFortressEndedDedupKey(
+        sessionEndWallMs: Long?,
+        fallbackWallNowMs: Long
+    ): String = if (sessionEndWallMs != null && sessionEndWallMs > 0L) {
+        "fortress_ended_session_$sessionEndWallMs"
+    } else {
+        "fortress_ended_${fallbackWallNowMs / 60000}"
+    }
+
+    fun postFortressEndedNotification(
+        context: Context,
+        @Suppress("UNUSED_PARAMETER") lastFortressName: String? = null,
+        sessionEndWallMs: Long? = FortressSessionController.lastExpiredEndWallMs.takeIf { it > 0L }
+    ) {
         try {
             val descRes = if (CurfewEnforcer.isEffectiveBlockActive(context)) {
                 R.string.notif_fortress_ended_desc_curfew_still_active
@@ -282,7 +323,10 @@ object ProtectionNotificationCoordinator {
                 category = NotificationCategory.CURFEW,
                 title = context.getString(R.string.notif_fortress_ended_title),
                 message = context.getString(descRes),
-                dedupKey = "fortress_ended_${TrustedTimeProvider.currentTimeMillis(context) / 60000}",
+                dedupKey = buildFortressEndedDedupKey(
+                    sessionEndWallMs = sessionEndWallMs,
+                    fallbackWallNowMs = TrustedTimeProvider.currentTimeMillis(context)
+                ),
                 cooldownMs = 60_000L,
                 actionType = NotificationActionType.NONE,
                 postSystemNotification = false
