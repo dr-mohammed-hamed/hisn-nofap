@@ -135,6 +135,7 @@ val appModule = module {
     single { com.drmohammed.antiporn.assistant.domain.AssistantRepository(androidContext(), get(), get()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore(androidContext()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaDailyOpenStatsStore(androidContext()) }
+    single { com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStatsStore(androidContext()) }
     single { com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs(androidContext()) }
     single { com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore(androidContext(), get()) }
     single<com.drmohammed.antiporn.ui.control.gate.engine.ChargerStatusProvider> {
@@ -161,7 +162,7 @@ val appModule = module {
 
     // ViewModels
     viewModel { MainViewModel() }
-    viewModel { HomeViewModel(androidApplication(), get(), get()) }
+    viewModel { HomeViewModel(androidApplication(), get(), get(), get()) }
     viewModel { SelfControlViewModel(androidApplication(), get(), get(), get(), get()) }
     viewModel { com.drmohammed.antiporn.ui.control.gate.ui.SelfControlLockSettingsViewModel(get(), get()) }
     single { com.drmohammed.antiporn.ui.control.web.WebsiteGroupMetadataStore(androidContext()) }
@@ -179,8 +180,8 @@ val appModule = module {
     viewModel { NotificationSettingsViewModel(androidApplication(), get(), get()) }
     viewModel { WaqfSupportViewModel(androidApplication(), get()) }
     viewModel { NotificationCenterViewModel(get()) }
-    viewModel { WaqfaGateViewModel(androidApplication(), get(), get(), get(), get(), get()) }
-    viewModel { WaqfaSettingsViewModel(androidApplication(), get(), get(), get()) }
+    viewModel { WaqfaGateViewModel(androidApplication(), get(), get(), get(), get(), get(), get()) }
+    viewModel { WaqfaSettingsViewModel(androidApplication(), get(), get(), get(), get()) }
     viewModel { com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserShieldSettingsViewModel(androidApplication(), get(), get()) }

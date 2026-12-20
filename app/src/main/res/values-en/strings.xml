@@ -2355,6 +2355,38 @@
     <string name="waqfa_start_session_minutes_button">Open app for %1$d min</string>
     <string name="waqfa_start_session_open_button">Open app (open session)</string>
 
+    <!-- Waqfa Dhikr Counter Gate -->
+    <string name="waqfa_dhikr_tap_hint">Tap anywhere to count</string>
+    <string name="waqfa_dhikr_slow_down_warning">Slow down — don\'t miss the reward</string>
+    <string name="waqfa_dhikr_target_label_format">/ %1$d</string>
+    <string name="waqfa_dhikr_circle_cd">Dhikr counter: %1$d of %2$d. Tap to count</string>
+    <string name="waqfa_dhikr_preset_subhanallah">SubhanAllah</string>
+    <string name="waqfa_dhikr_preset_alhamdulillah">Alhamdulillah</string>
+    <string name="waqfa_dhikr_preset_la_ilaha_illallah">La ilaha illallah</string>
+    <string name="waqfa_dhikr_preset_allahu_akbar">Allahu Akbar</string>
+    <string name="waqfa_dhikr_preset_salawat">Allahumma salli ala an-Nabi</string>
+    <string name="waqfa_pause_mode_label">Pause style</string>
+    <string name="waqfa_pause_mode_timed">Timed</string>
+    <string name="waqfa_pause_mode_dhikr">Dhikr</string>
+    <string name="waqfa_dhikr_target_title">Tasbih count</string>
+    <string name="waqfa_dhikr_target_desc">Choose how many times before entering (10 – 100)</string>
+    <string name="waqfa_dhikr_decrement_cd">Decrease tasbih count</string>
+    <string name="waqfa_dhikr_increment_cd">Increase tasbih count</string>
+    <string name="waqfa_stepper_minus">−</string>
+    <string name="waqfa_stepper_plus">+</string>
+    <string name="waqfa_value_cd_format">%1$s, %2$s</string>
+    <string name="waqfa_dialog_edit_dhikr_count_title">Set tasbih count</string>
+    <string name="waqfa_dialog_edit_dhikr_count_hint">Count (10 - 100)</string>
+    <string name="waqfa_dhikr_phrase_title">Dhikr phrase</string>
+    <string name="waqfa_dhikr_option_random">Random</string>
+    <string name="waqfa_dhikr_option_custom">Custom</string>
+    <string name="waqfa_dhikr_custom_hint">Write a custom dhikr phrase</string>
+    <string name="waqfa_dhikr_stats_badge">Today: %1$d • Total: %2$d</string>
+    <string name="home_dhikr_card_title">Waqfa Dhikr</string>
+    <string name="home_dhikr_stat_today_label">Today</string>
+    <string name="home_dhikr_stat_total_label">Total</string>
+    <string name="home_dhikr_card_cd">Waqfa Dhikr. Today: %1$d, Total: %2$d</string>
+
     <!-- Page Shield Instagram & TikTok -->
     <string name="page_shield_app_instagram">Instagram</string>
     <string name="page_shield_ig_reels_title">Instagram Reels</string>

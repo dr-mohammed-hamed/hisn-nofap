@@ -2651,6 +2651,38 @@
     <string name="waqfa_start_session_minutes_button">فتح التطبيق لمدة %1$d دقيقة</string>
     <string name="waqfa_start_session_open_button">فتح التطبيق (وقت مفتوح)</string>
 
+    <!-- Waqfa Dhikr Counter Gate -->
+    <string name="waqfa_dhikr_tap_hint">انقر في أي مكان للذكر</string>
+    <string name="waqfa_dhikr_slow_down_warning">تمهل، ألا تريد حسنات؟</string>
+    <string name="waqfa_dhikr_target_label_format">/ %1$d</string>
+    <string name="waqfa_dhikr_circle_cd">عداد الذكر: %1$d من %2$d. انقر للتسبيح</string>
+    <string name="waqfa_dhikr_preset_subhanallah">سبحان الله</string>
+    <string name="waqfa_dhikr_preset_alhamdulillah">الحمد لله</string>
+    <string name="waqfa_dhikr_preset_la_ilaha_illallah">لا إله إلا الله</string>
+    <string name="waqfa_dhikr_preset_allahu_akbar">الله أكبر</string>
+    <string name="waqfa_dhikr_preset_salawat">اللهم صل على النبي</string>
+    <string name="waqfa_pause_mode_label">أسلوب التمهّل</string>
+    <string name="waqfa_pause_mode_timed">العداد الزمني</string>
+    <string name="waqfa_pause_mode_dhikr">وقفة ذِكر</string>
+    <string name="waqfa_dhikr_target_title">عدد التسبيحات</string>
+    <string name="waqfa_dhikr_target_desc">اختر عدد الذكر قبل الدخول (10 – 100)</string>
+    <string name="waqfa_dhikr_decrement_cd">تقليل عدد التسبيحات</string>
+    <string name="waqfa_dhikr_increment_cd">زيادة عدد التسبيحات</string>
+    <string name="waqfa_stepper_minus">−</string>
+    <string name="waqfa_stepper_plus">+</string>
+    <string name="waqfa_value_cd_format">%1$s، %2$s</string>
+    <string name="waqfa_dialog_edit_dhikr_count_title">تحديد عدد التسبيحات</string>
+    <string name="waqfa_dialog_edit_dhikr_count_hint">العدد (10 - 100)</string>
+    <string name="waqfa_dhikr_phrase_title">الذكر المعروض</string>
+    <string name="waqfa_dhikr_option_random">عشوائي</string>
+    <string name="waqfa_dhikr_option_custom">مخصص</string>
+    <string name="waqfa_dhikr_custom_hint">اكتب الذكر المخصص</string>
+    <string name="waqfa_dhikr_stats_badge">أذكار اليوم: %1$d • الإجمالي: %2$d</string>
+    <string name="home_dhikr_card_title">وقفة ذِكر</string>
+    <string name="home_dhikr_stat_today_label">اليوم</string>
+    <string name="home_dhikr_stat_total_label">الإجمالي</string>
+    <string name="home_dhikr_card_cd">وقفة ذِكر. اليوم: %1$d، الإجمالي: %2$d</string>
+
     <!-- Page Shield Instagram & TikTok -->
     <string name="page_shield_app_instagram">إنستغرام</string>
     <string name="page_shield_ig_reels_title">ريلز إنستغرام (Reels)</string>

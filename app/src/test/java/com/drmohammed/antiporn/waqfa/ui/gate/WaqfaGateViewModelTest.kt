@@ -1,14 +1,18 @@
 package com.drmohammed.antiporn.waqfa.ui.gate
 
 import android.app.Application
+import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStats
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
+import com.drmohammed.antiporn.waqfa.model.WaqfaDhikrOption
 import com.drmohammed.antiporn.waqfa.model.WaqfaIntentType
+import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,7 +32,8 @@ class WaqfaGateViewModelTest {
             policyRepository = null,
             appTimerRemainingProvider = null,
             retreatStatsStore = null,
-            dailyOpenStatsStore = null
+            dailyOpenStatsStore = null,
+            dhikrStatsStore = null
         ).apply {
             coroutineScopeOverride = scope
             breathingTickMs = tickMs
@@ -520,6 +525,445 @@ class WaqfaGateViewModelTest {
 
             assertEquals(2, openCalls)
             assertEquals(2, vm.uiState.value.dailyOpenCount)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `dhikr mode initializes phrase and target and skips timed breathing countdown`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var openCalls = 0
+            val vm = createViewModel(scope, tickMs = 0L)
+            vm.configLoaderOverride = {
+                WaqfaConfig(
+                    pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                    dhikrTargetCount = 15,
+                    dhikrOptionId = WaqfaDhikrOption.ALHAMDULILLAH.id
+                )
+            }
+            vm.recordDailyOpenOverride = {
+                openCalls++
+                2
+            }
+            vm.dhikrPhraseResolver = { option -> "LOC:${option.id}" }
+
+            vm.init("com.example.app", "Example")
+            delay(30L)
+
+            val state = vm.uiState.value
+            assertEquals(WaqfaPauseMode.DHIKR_COUNTER, state.pauseMode)
+            assertEquals("LOC:alhamdulillah", state.dhikrPhrase)
+            assertEquals(0, state.dhikrCurrentCount)
+            assertEquals(15, state.dhikrTargetCount)
+            assertTrue(state.isBreathingReady)
+            assertFalse(state.isBreathingComplete)
+            assertEquals(1, openCalls)
+            assertEquals(2, state.dailyOpenCount)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `dhikr random mode picks one phrase per gate opening and keeps it fixed across taps`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var nextIndex = 2 // LA_ILAHA_ILLALLAH
+            var nowMs = 1000L
+            val vm = createViewModel(scope, tickMs = 0L)
+            vm.configLoaderOverride = {
+                WaqfaConfig(
+                    pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                    dhikrTargetCount = 10,
+                    dhikrOptionId = WaqfaDhikrOption.RANDOM.id
+                )
+            }
+            vm.dhikrRandomIndexProvider = { nextIndex++ }
+            vm.dhikrPhraseResolver = { it.id }
+            vm.elapsedRealtimeProvider = { nowMs }
+
+            vm.init("com.example.app", "Example")
+            val initialPhrase = vm.uiState.value.dhikrPhrase
+            assertEquals(WaqfaDhikrOption.LA_ILAHA_ILLALLAH.id, initialPhrase)
+
+            repeat(5) {
+                nowMs += 600L
+                vm.onDhikrTap()
+                assertEquals(initialPhrase, vm.uiState.value.dhikrPhrase)
+            }
+
+            // Re-opening gate picks next phrase
+            vm.init("com.example.app", "Example", forceReset = true)
+            assertEquals(WaqfaDhikrOption.ALLAHU_AKBAR.id, vm.uiState.value.dhikrPhrase)
+            assertEquals(0, vm.uiState.value.dhikrCurrentCount)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `dhikr custom phrase trims whitespace and falls back to subhanallah when blank`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope, tickMs = 0L)
+            vm.dhikrPhraseResolver = { it.defaultPhrase }
+            vm.configLoaderOverride = {
+                WaqfaConfig(
+                    pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                    dhikrTargetCount = 10,
+                    dhikrOptionId = WaqfaDhikrOption.CUSTOM.id,
+                    dhikrCustomPhrase = "   أستغفر الله العظيم   "
+                )
+            }
+
+            vm.init("com.example.app", "Example")
+            assertEquals("أستغفر الله العظيم", vm.uiState.value.dhikrPhrase)
+
+            vm.configLoaderOverride = {
+                WaqfaConfig(
+                    pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                    dhikrTargetCount = 10,
+                    dhikrOptionId = WaqfaDhikrOption.CUSTOM.id,
+                    dhikrCustomPhrase = "    "
+                )
+            }
+            vm.init("com.example.app", "Example", forceReset = true)
+            assertEquals(WaqfaDhikrOption.SUBHANALLAH.defaultPhrase, vm.uiState.value.dhikrPhrase)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `onDhikrTap increments count completes gate at target and ignores extra taps`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var nowMs = 0L
+            val recordedDeltas = mutableListOf<Int>()
+            val vm = createViewModel(scope, tickMs = 0L)
+            vm.configLoaderOverride = {
+                WaqfaConfig(
+                    pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                    dhikrTargetCount = 10,
+                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id
+                )
+            }
+            vm.elapsedRealtimeProvider = { nowMs }
+            vm.addDhikrCountOverride = { delta ->
+                recordedDeltas += delta
+                WaqfaDhikrStats(todayCount = delta, totalCount = delta)
+            }
+
+            vm.init("com.example.app", "Example")
+            repeat(9) {
+                nowMs += 600L
+                vm.onDhikrTap()
+                assertFalse(vm.uiState.value.isBreathingComplete)
+            }
+            assertEquals(9, vm.uiState.value.dhikrCurrentCount)
+            assertTrue(recordedDeltas.isEmpty())
+
+            nowMs += 600L
+            vm.onDhikrTap()
+            assertEquals(10, vm.uiState.value.dhikrCurrentCount)
+            assertTrue(vm.uiState.value.isBreathingComplete)
+            assertEquals(listOf(10), recordedDeltas)
+
+            // Extra taps after completion are ignored
+            nowMs += 600L
+            vm.onDhikrTap()
+            assertEquals(10, vm.uiState.value.dhikrCurrentCount)
+            assertEquals(listOf(10), recordedDeltas)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `rapid dhikr tapping shows gentle warning still counts and auto hides`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var nowMs = 1000L
+            val vm = createViewModel(scope, tickMs = 0L)
+            vm.configLoaderOverride = {
+                WaqfaConfig(
+                    pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                    dhikrTargetCount = 10,
+                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id
+                )
+            }
+            vm.elapsedRealtimeProvider = { nowMs }
+            vm.dhikrSlowDownHideDelayMs = 40L
+
+            vm.init("com.example.app", "Example")
+
+            // First tap establishes baseline
+            vm.onDhikrTap()
+            assertFalse(vm.uiState.value.showDhikrSlowDownHint)
+            assertEquals(0, vm.uiState.value.dhikrWarningToken)
+
+            // Second rapid tap (streak = 1)
+            nowMs += 100L
+            vm.onDhikrTap()
+            assertFalse(vm.uiState.value.showDhikrSlowDownHint)
+
+            // Third rapid tap (streak = 2 -> triggers warning, STILL increments count!)
+            nowMs += 100L
+            vm.onDhikrTap()
+            assertEquals(3, vm.uiState.value.dhikrCurrentCount)
+            assertTrue(vm.uiState.value.showDhikrSlowDownHint)
+            assertEquals(1, vm.uiState.value.dhikrWarningToken)
+
+            // Auto-hides after delay
+            delay(80L)
+            assertFalse(vm.uiState.value.showDhikrSlowDownHint)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `preview mode dhikr never writes stats on completion or retreat`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var nowMs = 0L
+            var dhikrWrites = 0
+            var retreatWrites = 0
+            val previewConfig = WaqfaConfig(
+                pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                dhikrTargetCount = 10,
+                dhikrOptionId = WaqfaDhikrOption.SALAWAT.id
+            )
+            val vm = createViewModel(scope, tickMs = 0L) {
+                retreatWrites++
+            }
+            vm.elapsedRealtimeProvider = { nowMs }
+            vm.addDhikrCountOverride = { delta ->
+                dhikrWrites += delta
+                WaqfaDhikrStats(delta, delta)
+            }
+
+            vm.init("preview", "Sample App", previewMode = true, previewConfig = previewConfig)
+            repeat(10) {
+                nowMs += 500L
+                vm.onDhikrTap()
+            }
+            assertTrue(vm.uiState.value.isBreathingComplete)
+            assertEquals(0, dhikrWrites)
+
+            vm.recordRetreatAndFinish {}
+            assertEquals(0, dhikrWrites)
+            assertEquals(0, retreatWrites)
+
+            // Also verify partial preview retreat never writes
+            vm.init("preview", "Sample App", forceReset = true, previewMode = true, previewConfig = previewConfig)
+            repeat(4) {
+                nowMs += 500L
+                vm.onDhikrTap()
+            }
+            vm.recordRetreatAndFinish {}
+            assertEquals(0, dhikrWrites)
+            assertEquals(0, retreatWrites)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `real mode dhikr completion followed by retreat does not double count`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var nowMs = 0L
+            val recordedDeltas = mutableListOf<Int>()
+            var retreatCalls = 0
+            val vm = createViewModel(scope, tickMs = 0L) {
+                retreatCalls++
+            }
+            vm.configLoaderOverride = {
+                WaqfaConfig(
+                    pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                    dhikrTargetCount = 10,
+                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id
+                )
+            }
+            vm.elapsedRealtimeProvider = { nowMs }
+            vm.addDhikrCountOverride = { delta ->
+                recordedDeltas += delta
+                WaqfaDhikrStats(delta, delta)
+            }
+
+            vm.init("com.example.app", "Example")
+            repeat(10) {
+                nowMs += 500L
+                vm.onDhikrTap()
+            }
+            assertEquals(listOf(10), recordedDeltas)
+
+            var done = false
+            vm.recordRetreatAndFinish { done = true }
+            assertTrue(done)
+            assertEquals(1, retreatCalls)
+            assertEquals(listOf(10), recordedDeltas)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `real mode partial dhikr flushes exact partial count on retreat`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var nowMs = 0L
+            val recordedDeltas = mutableListOf<Int>()
+            var retreatCalls = 0
+            val vm = createViewModel(scope, tickMs = 0L) {
+                retreatCalls++
+            }
+            vm.configLoaderOverride = {
+                WaqfaConfig(
+                    pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                    dhikrTargetCount = 33,
+                    dhikrOptionId = WaqfaDhikrOption.ALLAHU_AKBAR.id
+                )
+            }
+            vm.elapsedRealtimeProvider = { nowMs }
+            vm.addDhikrCountOverride = { delta ->
+                recordedDeltas += delta
+                WaqfaDhikrStats(delta, delta)
+            }
+
+            vm.init("com.example.app", "Example")
+            repeat(12) {
+                nowMs += 500L
+                vm.onDhikrTap()
+            }
+            assertTrue(recordedDeltas.isEmpty())
+
+            var done = false
+            vm.recordRetreatAndFinish { done = true }
+            assertTrue(done)
+            assertEquals(1, retreatCalls)
+            assertEquals(listOf(12), recordedDeltas)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `forceReset init flushes partial dhikr count from previous session`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var nowMs = 0L
+            val recordedDeltas = mutableListOf<Int>()
+            val vm = createViewModel(scope, tickMs = 0L)
+            vm.configLoaderOverride = {
+                WaqfaConfig(
+                    pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                    dhikrTargetCount = 33,
+                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id
+                )
+            }
+            vm.elapsedRealtimeProvider = { nowMs }
+            vm.addDhikrCountOverride = { delta ->
+                recordedDeltas += delta
+                WaqfaDhikrStats(delta, delta)
+            }
+
+            vm.init("com.example.one", "One")
+            repeat(7) {
+                nowMs += 500L
+                vm.onDhikrTap()
+            }
+            assertTrue(recordedDeltas.isEmpty())
+
+            vm.init("com.example.two", "Two", forceReset = true)
+            assertEquals(listOf(7), recordedDeltas)
+            assertEquals(0, vm.uiState.value.dhikrCurrentCount)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `failed dhikr flush rolls back so retreat retries pending delta`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var nowMs = 0L
+            var shouldFail = true
+            val persisted = mutableListOf<Int>()
+            var retreatCalls = 0
+            val vm = createViewModel(scope, tickMs = 0L) {
+                retreatCalls++
+            }
+            vm.configLoaderOverride = {
+                WaqfaConfig(
+                    pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                    dhikrTargetCount = 10,
+                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id
+                )
+            }
+            vm.elapsedRealtimeProvider = { nowMs }
+            vm.addDhikrCountOverride = { delta ->
+                if (shouldFail) throw RuntimeException("disk error")
+                persisted += delta
+                WaqfaDhikrStats(delta, delta)
+            }
+
+            vm.init("com.example.app", "Example")
+            repeat(10) {
+                nowMs += 500L
+                vm.onDhikrTap()
+            }
+            assertTrue(persisted.isEmpty())
+
+            shouldFail = false
+            var done = false
+            vm.recordRetreatAndFinish { done = true }
+            assertTrue(done)
+            assertEquals(1, retreatCalls)
+            assertEquals(listOf(10), persisted)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `slow dhikr flush on retreat does not starve recordRetreat`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var nowMs = 0L
+            var retreatCalls = 0
+            val vm = createViewModel(scope, tickMs = 0L) {
+                retreatCalls++
+            }
+            vm.configLoaderOverride = {
+                WaqfaConfig(
+                    pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+                    dhikrTargetCount = 33,
+                    dhikrOptionId = WaqfaDhikrOption.SUBHANALLAH.id
+                )
+            }
+            vm.elapsedRealtimeProvider = { nowMs }
+            vm.addDhikrCountOverride = { delta ->
+                delay(400L)
+                WaqfaDhikrStats(delta, delta)
+            }
+
+            vm.init("com.example.app", "Example")
+            repeat(5) {
+                nowMs += 500L
+                vm.onDhikrTap()
+            }
+
+            var done = false
+            vm.recordRetreatAndFinish { done = true }
+            withTimeoutOrNull(2_000L) {
+                while (!done) delay(10L)
+            }
+            assertTrue(done)
+            assertEquals(1, retreatCalls)
         } finally {
             scope.cancel()
         }

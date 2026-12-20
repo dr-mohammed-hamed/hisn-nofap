@@ -6,11 +6,7 @@ import android.content.res.ColorStateList
 import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
-import android.view.Gravity
 import android.view.View
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -27,7 +23,6 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResul
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
 import com.drmohammed.antiporn.databinding.ActivityWaqfaSettingsBinding
-import com.drmohammed.antiporn.ui.accountability.AppIconResolver
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
@@ -39,16 +34,15 @@ import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
 import com.drmohammed.antiporn.ui.guide.FeatureGuideId
 import com.drmohammed.antiporn.ui.guide.FeatureGuideMode
+import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
 import com.drmohammed.antiporn.waqfa.ui.gate.WaqfaGateActivity
-import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.launch
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
-import java.util.Locale
 
 /**
  * شاشة إعدادات وإدارة نظام «وَقْفَة».
@@ -59,13 +53,14 @@ class WaqfaSettingsActivity : AppCompatActivity() {
     private lateinit var binding: ActivityWaqfaSettingsBinding
     private val viewModel: WaqfaSettingsViewModel by viewModel()
     private var isBindingUi = false
+    private var skipNextResumeStatsRefresh = false
     private var lastRenderedDurationsSignature: String = ""
-    private var lastRenderedAppsSignature: String = ""
     private var lastRenderedMasterEnabled: Boolean? = null
     private var awaitingA11yReturn = false
     private var awaitingUsageReturn = false
-    private val renderedIconViews = mutableListOf<ImageView>()
     private val cooldownPresetChips = linkedMapOf<Int, Chip>()
+    private lateinit var dhikrSettingsBinder: WaqfaDhikrSettingsViewBinder
+    private lateinit var targetAppsBinder: WaqfaTargetAppsPreviewViewBinder
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -108,6 +103,16 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         setupBackHandling()
         setupToolbar(isRemote)
         setupCooldownPresets()
+        targetAppsBinder = WaqfaTargetAppsPreviewViewBinder(binding)
+        dhikrSettingsBinder = WaqfaDhikrSettingsViewBinder(
+            binding = binding,
+            chipColorsProvider = ::buildSelectableChipColors,
+            isBindingUi = { isBindingUi },
+            setBindingUi = { isBindingUi = it },
+            viewModel = viewModel,
+            onRequestEditCount = ::showEditDhikrCountDialog
+        )
+        dhikrSettingsBinder.setup()
         setupListeners()
         observeUiState()
 
@@ -128,6 +133,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             }
         )
 
+        skipNextResumeStatsRefresh = true
         viewModel.initialize(isRemote, wardId, policyJson)
     }
 
@@ -158,6 +164,15 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             }
         }
 
+        supportFragmentManager.setFragmentResultListener(REQ_EDIT_DHIKR_COUNT, this) { _, bundle ->
+            if (bundle.getBoolean(TextInputDialogFragment.RESULT_CONFIRMED, false)) {
+                val count = bundle.getString(TextInputDialogFragment.RESULT_TEXT)?.toIntOrNull()
+                if (count != null && count in WaqfaConfig.MIN_DHIKR_TARGET_COUNT..WaqfaConfig.MAX_DHIKR_TARGET_COUNT) {
+                    viewModel.setDhikrTargetCount(count)
+                }
+            }
+        }
+
         supportFragmentManager.setFragmentResultListener(REQ_USAGE_ACCESS_PROMPT, this) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                 openUsageAccessSettings()
@@ -184,6 +199,11 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         }
 
         viewModel.refreshEngineStatus()
+        if (skipNextResumeStatsRefresh) {
+            skipNextResumeStatsRefresh = false
+        } else {
+            viewModel.refreshLocalStats()
+        }
         val state = viewModel.uiState.value
 
         if (awaitingA11yReturn && state.isAccessibilityActive) {
@@ -199,7 +219,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        cancelTargetAppIconLoads()
+        targetAppsBinder.cancelIconLoads()
         binding.layoutWaqfaConfigSections.animate().cancel()
         super.onDestroy()
     }
@@ -240,10 +260,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupCooldownPresets() {
-        binding.cgCooldownPresets.removeAllViews()
-        cooldownPresetChips.clear()
-
+    private fun buildSelectableChipColors(): WaqfaSelectableChipColors {
         val primaryContainer = MaterialColors.getColor(
             binding.root,
             com.google.android.material.R.attr.colorPrimaryContainer
@@ -268,14 +285,22 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             binding.root,
             com.google.android.material.R.attr.colorOutlineVariant
         )
-
         val states = arrayOf(
             intArrayOf(android.R.attr.state_checked),
             intArrayOf()
         )
-        val bgColors = ColorStateList(states, intArrayOf(primaryContainer, surfaceHigh))
-        val textColors = ColorStateList(states, intArrayOf(onPrimaryContainer, onSurface))
-        val strokeColors = ColorStateList(states, intArrayOf(primary, outlineVariant))
+        return WaqfaSelectableChipColors(
+            background = ColorStateList(states, intArrayOf(primaryContainer, surfaceHigh)),
+            text = ColorStateList(states, intArrayOf(onPrimaryContainer, onSurface)),
+            stroke = ColorStateList(states, intArrayOf(primary, outlineVariant))
+        )
+    }
+
+    private fun setupCooldownPresets() {
+        binding.cgCooldownPresets.removeAllViews()
+        cooldownPresetChips.clear()
+
+        val chipColors = buildSelectableChipColors()
 
         for (preset in COOLDOWN_PRESETS) {
             val chip = Chip(this).apply {
@@ -285,9 +310,9 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 isCheckable = true
                 isCheckedIconVisible = false
                 setEnsureMinTouchTargetSize(true)
-                chipBackgroundColor = bgColors
-                setTextColor(textColors)
-                chipStrokeColor = strokeColors
+                chipBackgroundColor = chipColors.background
+                setTextColor(chipColors.text)
+                chipStrokeColor = chipColors.stroke
                 chipStrokeWidth = dpToPx(1f)
                 setOnClickListener {
                     if (isBindingUi) return@setOnClickListener
@@ -583,7 +608,8 @@ class WaqfaSettingsActivity : AppCompatActivity() {
 
             renderStatusBanner(state)
             renderSectionsDimming(config.isEnabled)
-            renderTargetAppsCard(state)
+            targetAppsBinder.render(state)
+            dhikrSettingsBinder.render(state)
 
             if (binding.swProgressiveDelay.isChecked != config.isProgressiveDelayEnabled) {
                 binding.swProgressiveDelay.isChecked = config.isProgressiveDelayEnabled
@@ -619,8 +645,11 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             val cooldown = config.cooldownMinutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
             val cooldownText = resources.getQuantityString(R.plurals.waqfa_minutes_plural, cooldown, cooldown)
             binding.tvCooldownValue.text = cooldownText
-            binding.cardCooldownValue.contentDescription =
-                "${getString(R.string.waqfa_dialog_edit_cooldown_title)}, $cooldownText"
+            binding.cardCooldownValue.contentDescription = getString(
+                R.string.waqfa_value_cd_format,
+                getString(R.string.waqfa_dialog_edit_cooldown_title),
+                cooldownText
+            )
             binding.btnCooldownMinus.isEnabled = cooldown > MIN_MINUTES
             binding.btnCooldownPlus.isEnabled = cooldown < MAX_MINUTES
             renderCooldownPresetSelection(cooldown)
@@ -672,159 +701,6 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 .setDuration(DIM_ANIMATION_DURATION_MS)
                 .start()
         }
-    }
-
-    private fun renderTargetAppsCard(state: WaqfaSettingsUiState) {
-        val count = state.config.targetPackages.size
-        val previewByPkg = state.selectedAppPreviews.associateBy { it.packageName }
-        val previews = if (count == 0) {
-            emptyList()
-        } else {
-            state.config.targetPackages.map { pkg ->
-                previewByPkg[pkg] ?: WaqfaSelectedAppPreview(
-                    packageName = pkg,
-                    appName = pkg.substringAfterLast('.')
-                )
-            }.sortedBy { it.appName.lowercase(Locale.ROOT) }
-        }
-
-        binding.tvTargetAppsTitle.text = if (count == 0) {
-            getString(R.string.waqfa_target_apps_empty_title)
-        } else {
-            resources.getQuantityString(R.plurals.waqfa_target_apps_count, count, count)
-        }
-
-        val locales = resources.configuration.locales
-        val activeLang = if (!locales.isEmpty) locales[0].language else Locale.getDefault().language
-        val separator = if (activeLang == "ar") "، " else ", "
-        binding.tvTargetAppsSummary.text = when {
-            count == 0 -> getString(R.string.waqfa_target_apps_empty_desc)
-            count <= 2 -> previews.joinToString(separator) { it.appName }
-            else -> {
-                val head = previews.take(2).joinToString(separator) { it.appName }
-                val remaining = count - 2
-                resources.getQuantityString(
-                    R.plurals.waqfa_target_apps_summary_more,
-                    remaining,
-                    head,
-                    remaining
-                )
-            }
-        }
-
-        val signature = buildString {
-            append(state.isRemote)
-            append('|')
-            append(count)
-            append('|')
-            previews.take(MAX_PREVIEW_ICONS).forEach {
-                append(it.packageName)
-                append(':')
-                append(it.appName)
-                append(',')
-            }
-        }
-
-        if (signature == lastRenderedAppsSignature) return
-        lastRenderedAppsSignature = signature
-
-        cancelTargetAppIconLoads()
-        binding.layoutTargetAppIcons.removeAllViews()
-
-        if (count == 0) {
-            val circleSize = dpToPx(40f).toInt()
-            val iconSize = dpToPx(22f).toInt()
-            val container = android.widget.FrameLayout(this).apply {
-                layoutParams = LinearLayout.LayoutParams(circleSize, circleSize)
-                setBackgroundResource(R.drawable.bg_shield_icon_circle)
-            }
-            val iconView = ImageView(this).apply {
-                layoutParams = android.widget.FrameLayout.LayoutParams(iconSize, iconSize, Gravity.CENTER)
-                setImageResource(R.drawable.ic_apps)
-                imageTintList = ColorStateList.valueOf(
-                    MaterialColors.getColor(binding.root, androidx.appcompat.R.attr.colorPrimary)
-                )
-                contentDescription = null
-            }
-            container.addView(iconView)
-            binding.layoutTargetAppIcons.addView(container)
-            return
-        }
-
-        val tileSize = dpToPx(32f).toInt()
-        val overlapMargin = -dpToPx(8f).toInt()
-        val ringColor = MaterialColors.getColor(
-            binding.root,
-            com.google.android.material.R.attr.colorSurfaceContainer
-        )
-        val tileBgColor = MaterialColors.getColor(
-            binding.root,
-            com.google.android.material.R.attr.colorSurfaceContainerHigh
-        )
-
-        val visibleItems = previews.take(MAX_PREVIEW_ICONS)
-        visibleItems.forEachIndexed { index, item ->
-            val lp = LinearLayout.LayoutParams(tileSize, tileSize).apply {
-                if (index > 0) marginStart = overlapMargin
-            }
-            val tile = MaterialCardView(this).apply {
-                layoutParams = lp
-                radius = dpToPx(10f)
-                cardElevation = 0f
-                setCardBackgroundColor(tileBgColor)
-                strokeColor = ringColor
-                strokeWidth = dpToPx(1.5f).toInt()
-            }
-            val iv = ImageView(this).apply {
-                layoutParams = android.widget.FrameLayout.LayoutParams(
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
-                    android.widget.FrameLayout.LayoutParams.MATCH_PARENT
-                )
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                contentDescription = item.appName
-            }
-            tile.addView(iv)
-            renderedIconViews.add(iv)
-            binding.layoutTargetAppIcons.addView(tile)
-            AppIconResolver.loadIcon(
-                imageView = iv,
-                packageName = item.packageName,
-                appName = item.appName,
-                isLocalMode = !state.isRemote
-            )
-        }
-
-        val overflow = count - MAX_PREVIEW_ICONS
-        if (overflow > 0) {
-            val lp = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                tileSize
-            ).apply {
-                marginStart = overlapMargin
-            }
-            val badge = TextView(this).apply {
-                layoutParams = lp
-                minWidth = tileSize
-                setPadding(dpToPx(6f).toInt(), 0, dpToPx(6f).toInt(), 0)
-                setBackgroundResource(R.drawable.bg_waqfa_app_icon_ring)
-                gravity = Gravity.CENTER
-                text = getString(R.string.waqfa_target_apps_overflow_badge, overflow)
-                setTextAppearance(R.style.TextAppearance_Hisn_LabelSmall)
-                setTextColor(
-                    MaterialColors.getColor(
-                        binding.root,
-                        com.google.android.material.R.attr.colorOnSurfaceVariant
-                    )
-                )
-                maxLines = 1
-            }
-            binding.layoutTargetAppIcons.addView(badge)
-        }
-    }
-
-    private fun cancelTargetAppIconLoads() {
-        renderedIconViews.forEach { AppIconResolver.cancelLoad(it) }
-        renderedIconViews.clear()
     }
 
     private fun renderCooldownPresetSelection(cooldownMinutes: Int) {
@@ -920,6 +796,26 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun showEditDhikrCountDialog() {
+        val current = viewModel.uiState.value.config.dhikrTargetCount.coerceIn(
+            WaqfaConfig.MIN_DHIKR_TARGET_COUNT,
+            WaqfaConfig.MAX_DHIKR_TARGET_COUNT
+        )
+        supportFragmentManager.showSafely(TAG_EDIT_DHIKR_COUNT) {
+            TextInputDialogFragment.newInstance(
+                requestKey = REQ_EDIT_DHIKR_COUNT,
+                titleRes = R.string.waqfa_dialog_edit_dhikr_count_title,
+                hintRes = R.string.waqfa_dialog_edit_dhikr_count_hint,
+                initialText = current.toString(),
+                positiveRes = R.string.waqfa_btn_set,
+                negativeRes = R.string.waqfa_btn_cancel,
+                inputType = InputType.TYPE_CLASS_NUMBER,
+                singleLine = true,
+                validationMode = TextInputDialogFragment.VALIDATION_INT_RANGE_10_100
+            )
+        }
+    }
+
     private fun showEditCooldownDialog() {
         val current = viewModel.uiState.value.config.cooldownMinutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
         supportFragmentManager.showSafely(TAG_EDIT_COOLDOWN) {
@@ -982,7 +878,6 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         const val EXTRA_POLICY_JSON = "extra_policy_json"
         private const val MIN_MINUTES = 1
         private const val MAX_MINUTES = 180
-        private const val MAX_PREVIEW_ICONS = 4
         private const val DISABLED_SECTION_ALPHA = 0.72f
         private const val DIM_ANIMATION_DURATION_MS = 180L
         private val COOLDOWN_PRESETS = listOf(1, 3, 5, 10, 15)
@@ -992,6 +887,8 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         private const val TAG_ADD_DURATION = "tag_waqfa_add_duration"
         private const val REQ_EDIT_COOLDOWN = "req_waqfa_edit_cooldown"
         private const val TAG_EDIT_COOLDOWN = "tag_waqfa_edit_cooldown"
+        private const val REQ_EDIT_DHIKR_COUNT = "req_waqfa_edit_dhikr_count"
+        private const val TAG_EDIT_DHIKR_COUNT = "tag_waqfa_edit_dhikr_count"
         private const val REQ_USAGE_ACCESS_PROMPT = "req_waqfa_usage_access"
         private const val TAG_USAGE_ACCESS_PROMPT = "tag_waqfa_usage_access"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_waqfa_inactive_save_guard"

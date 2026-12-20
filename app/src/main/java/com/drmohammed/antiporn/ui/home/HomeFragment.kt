@@ -41,11 +41,13 @@ import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
+import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.SecondaryProfileResolutionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.guide.AppGuideActivity
 import com.drmohammed.antiporn.ui.notification.NotificationCenterActivity
 import com.drmohammed.antiporn.ui.shields.ActiveShieldsBottomSheet
+import com.drmohammed.antiporn.waqfa.ui.settings.WaqfaSettingsActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +90,7 @@ class HomeFragment : Fragment() {
     private var lastGuideClickTime = 0L
     private var lastProvisioningClickTime = 0L
     private var lastBatteryFixClickTime = 0L
+    private var lastDhikrCardClickTime = 0L
     private var wasStopped = false
     private var a11yBannerJob: Job? = null
     private var a11yClickJob: Job? = null
@@ -319,6 +322,7 @@ class HomeFragment : Fragment() {
         wasStopped = false
         homeViewModel.refreshProtectionState(isEnforcing = false, force = forceRefresh)
         homeViewModel.refreshScreenTimeSummary()
+        homeViewModel.refreshDhikrSummary()
         homeViewModel.tickNap()
         context?.applicationContext?.let { appCtx ->
             viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
@@ -382,6 +386,17 @@ class HomeFragment : Fragment() {
         if (_binding == null) return
         protectionRenderer?.render(state.protectionState, state.isApplying)
         fortressesViewBinder?.render(state)
+        val dhikr = state.dhikrSummary
+        binding.cardHomeWaqfaDhikr.isVisible = dhikr.isVisible
+        if (dhikr.isVisible) {
+            binding.tvHomeDhikrTodayValue.text = dhikr.todayCount.toString()
+            binding.tvHomeDhikrTotalValue.text = dhikr.totalCount.toString()
+            binding.cardHomeWaqfaDhikr.contentDescription = getString(
+                R.string.home_dhikr_card_cd,
+                dhikr.todayCount,
+                dhikr.totalCount
+            )
+        }
         if (lastBannerProtectionState != state.protectionState) {
             lastBannerProtectionState = state.protectionState
             updateSmartBanners()
@@ -437,6 +452,20 @@ class HomeFragment : Fragment() {
                 startActivity(Intent(ctx, NotificationCenterActivity::class.java))
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Unable to launch NotificationCenterActivity")
+            }
+        }
+
+        binding.cardHomeWaqfaDhikr.setOnClickListener {
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastDhikrCardClickTime < 500L) return@setOnClickListener
+            lastDhikrCardClickTime = now
+            val ctx = context ?: return@setOnClickListener
+            if (!isAdded || activity?.isFinishing == true || activity?.isDestroyed == true) return@setOnClickListener
+            HisnHaptics.toggle(it)
+            try {
+                startActivity(Intent(ctx, WaqfaSettingsActivity::class.java))
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Unable to launch WaqfaSettingsActivity")
             }
         }
 

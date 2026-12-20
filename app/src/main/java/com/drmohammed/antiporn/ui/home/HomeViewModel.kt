@@ -22,6 +22,9 @@ import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.ui.ProtectionUiState
 import com.drmohammed.antiporn.ui.shields.ActiveShieldsEvaluator
+import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStats
+import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStatsStore
+import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +46,8 @@ import timber.log.Timber
 class HomeViewModel(
     application: Application,
     private val policyRepository: PolicyRepository = PolicyRepository.getInstance(application),
-    private val usageAnalyticsRepository: com.drmohammed.antiporn.analytics.data.UsageAnalyticsRepository? = null
+    private val usageAnalyticsRepository: com.drmohammed.antiporn.analytics.data.UsageAnalyticsRepository? = null,
+    private val waqfaDhikrStatsStore: WaqfaDhikrStatsStore? = null
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -53,6 +57,8 @@ class HomeViewModel(
     val homeScreenTimeState: StateFlow<HomeScreenTimeUiState> = _homeScreenTimeState.asStateFlow()
     private var napTickerJob: Job? = null
     private var screenTimeJob: Job? = null
+    private var dhikrSummaryJob: Job? = null
+    private var dhikrSummaryGeneration: Long = 0L
 
     private val refreshLock = Any()
     private var refreshJob: Job? = null
@@ -66,10 +72,20 @@ class HomeViewModel(
 
     init {
         observePolicy()
+        observeDhikrStatsUpdates()
         observeActiveFortressSession()
         observeCurfewStateSignal()
         tickNap()
         refreshProtectionState(isEnforcing = false)
+    }
+
+    private fun observeDhikrStatsUpdates() {
+        val store = waqfaDhikrStatsStore ?: return
+        viewModelScope.launch {
+            store.statsUpdated.collect {
+                refreshDhikrSummary()
+            }
+        }
     }
 
     private fun observePolicy() {
@@ -79,6 +95,7 @@ class HomeViewModel(
                 val isPolicyChanged = lastObservedPolicy != null && lastObservedPolicy != policy
                 lastObservedPolicy = policy
                 _uiState.update { it.copy(fortressesConfig = policy.fortressesConfig) }
+                refreshDhikrSummary()
                 tickNap()
                 if (isPolicyChanged) {
                     refreshProtectionStateInternal(isEnforcing = false, force = true)
@@ -416,6 +433,36 @@ class HomeViewModel(
                     stopNapTicker()
                 }
                 onComplete?.invoke(success)
+            }
+        }
+    }
+
+    fun refreshDhikrSummary() {
+        val gen = ++dhikrSummaryGeneration
+        dhikrSummaryJob?.cancel()
+        dhikrSummaryJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val config = policyRepository.getCurrentPolicy().waqfaConfig
+                val stats = waqfaDhikrStatsStore?.getStats() ?: WaqfaDhikrStats()
+                if (gen != dhikrSummaryGeneration || !isActive) return@launch
+                val visible = config.pauseMode == WaqfaPauseMode.DHIKR_COUNTER || stats.totalCount > 0
+                _uiState.update { current ->
+                    if (gen != dhikrSummaryGeneration) {
+                        current
+                    } else {
+                        current.copy(
+                            dhikrSummary = HomeDhikrSummaryUiState(
+                                todayCount = stats.todayCount,
+                                totalCount = stats.totalCount,
+                                isVisible = visible
+                            )
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed refreshing Home dhikr summary")
             }
         }
     }

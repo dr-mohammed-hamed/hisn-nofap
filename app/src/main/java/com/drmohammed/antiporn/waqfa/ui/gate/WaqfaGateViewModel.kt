@@ -4,19 +4,25 @@ import android.app.Application
 import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.apptimer.data.AppTimerRepository
 import com.drmohammed.antiporn.apptimer.model.AppTimerRemainingProvider
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.waqfa.data.WaqfaDailyOpenStatsStore
+import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStats
+import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStatsStore
 import com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore
 import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
+import com.drmohammed.antiporn.waqfa.model.WaqfaDhikrOption
 import com.drmohammed.antiporn.waqfa.model.WaqfaIntentType
+import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -52,7 +58,13 @@ data class WaqfaGateUiState(
     val dailyOpenCount: Int = 0,
     val isDetailsRevealed: Boolean = false,
     val weeklyRetreatCount: Int = 0,
-    val isPreviewMode: Boolean = false
+    val isPreviewMode: Boolean = false,
+    val pauseMode: WaqfaPauseMode = WaqfaPauseMode.TIMED_BREATHING,
+    val dhikrPhrase: String = "",
+    val dhikrCurrentCount: Int = 0,
+    val dhikrTargetCount: Int = WaqfaConfig.DEFAULT_DHIKR_TARGET_COUNT,
+    val showDhikrSlowDownHint: Boolean = false,
+    val dhikrWarningToken: Int = 0
 )
 
 class WaqfaGateViewModel(
@@ -61,7 +73,8 @@ class WaqfaGateViewModel(
     private val policyRepository: PolicyRepository? = PolicyRepository.getInstance(application),
     private val appTimerRemainingProvider: AppTimerRemainingProvider? = AppTimerRepository.getInstance(application),
     private val retreatStatsStore: WaqfaRetreatStatsStore? = WaqfaRetreatStatsStore(application),
-    private val dailyOpenStatsStore: WaqfaDailyOpenStatsStore? = WaqfaDailyOpenStatsStore(application)
+    private val dailyOpenStatsStore: WaqfaDailyOpenStatsStore? = WaqfaDailyOpenStatsStore(application),
+    private val dhikrStatsStore: WaqfaDhikrStatsStore? = WaqfaDhikrStatsStore(application)
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(WaqfaGateUiState())
@@ -77,6 +90,12 @@ class WaqfaGateViewModel(
     private var isRetreating: Boolean = false
     private var inFlightOpenPackage: String? = null
     private var inFlightOpenGeneration: Long = -1L
+    private val dhikrPaceGuard = WaqfaDhikrPaceGuard()
+    private val dhikrStatsLock = Any()
+    private var recordedDhikrCount: Int = 0
+    private var dhikrFlushJob: Job? = null
+    private val dhikrFlushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var dhikrSlowDownHideJob: Job? = null
 
     @VisibleForTesting
     internal var breathingTickMs: Long = 1000L
@@ -96,6 +115,21 @@ class WaqfaGateViewModel(
     @VisibleForTesting
     internal var recordDailyOpenOverride: (suspend (String) -> Int)? = null
 
+    @VisibleForTesting
+    internal var elapsedRealtimeProvider: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+
+    @VisibleForTesting
+    internal var dhikrRandomIndexProvider: (() -> Int)? = null
+
+    @VisibleForTesting
+    internal var addDhikrCountOverride: (suspend (Int) -> WaqfaDhikrStats)? = null
+
+    @VisibleForTesting
+    internal var dhikrSlowDownHideDelayMs: Long = 2500L
+
+    @VisibleForTesting
+    internal var dhikrPhraseResolver: ((WaqfaDhikrOption) -> String)? = null
+
     private val activeScope: CoroutineScope
         get() = coroutineScopeOverride ?: viewModelScope
 
@@ -109,12 +143,22 @@ class WaqfaGateViewModel(
         if (!forceReset && initializedPackageName == packageName && _uiState.value.isPreviewMode == previewMode) {
             return
         }
+        val previous = _uiState.value
+        if (!previous.isPreviewMode && previous.pauseMode == WaqfaPauseMode.DHIKR_COUNTER) {
+            flushPendingDhikrStats(previous.dhikrCurrentCount)
+        }
         val generation = ++initGeneration
         initializedPackageName = packageName
         isRetreating = false
         statsJob?.cancel()
         timerJob?.cancel()
         submitJob?.cancel()
+        dhikrSlowDownHideJob?.cancel()
+        dhikrSlowDownHideJob = null
+        dhikrPaceGuard.reset()
+        synchronized(dhikrStatsLock) {
+            recordedDhikrCount = 0
+        }
 
         val config = (if (previewMode) previewConfig else null)
             ?: configLoaderOverride?.invoke()
@@ -132,6 +176,21 @@ class WaqfaGateViewModel(
         }
 
         val defaultDuration = durations.getOrNull(1) ?: durations.firstOrNull() ?: 15
+        val pauseMode = config.pauseMode
+        val dhikrTarget = config.dhikrTargetCount.coerceIn(
+            WaqfaConfig.MIN_DHIKR_TARGET_COUNT,
+            WaqfaConfig.MAX_DHIKR_TARGET_COUNT
+        )
+        val resolvedDhikrPhrase = if (pauseMode == WaqfaPauseMode.DHIKR_COUNTER) {
+            WaqfaDhikrOption.resolvePhrase(
+                optionId = config.dhikrOptionId,
+                customPhrase = config.dhikrCustomPhrase,
+                randomIndex = dhikrRandomIndexProvider?.invoke(),
+                resolver = dhikrPhraseResolver ?: ::resolveLocalizedDhikrPreset
+            )
+        } else {
+            ""
+        }
 
         _uiState.update {
             it.copy(
@@ -153,13 +212,19 @@ class WaqfaGateViewModel(
                 dailyLimitMinutes = null,
                 dailyRemainingMinutes = null,
                 isBreathingComplete = false,
-                isBreathingReady = false,
+                isBreathingReady = pauseMode == WaqfaPauseMode.DHIKR_COUNTER,
                 breathingTotalSeconds = BREATHING_DURATION_SECONDS,
                 breathingSecondsRemaining = BREATHING_DURATION_SECONDS,
                 dailyOpenCount = 0,
                 isDetailsRevealed = false,
                 weeklyRetreatCount = if (previewMode) 0 else it.weeklyRetreatCount,
-                isPreviewMode = previewMode
+                isPreviewMode = previewMode,
+                pauseMode = pauseMode,
+                dhikrPhrase = resolvedDhikrPhrase,
+                dhikrCurrentCount = 0,
+                dhikrTargetCount = dhikrTarget,
+                showDhikrSlowDownHint = false,
+                dhikrWarningToken = 0
             )
         }
 
@@ -210,6 +275,20 @@ class WaqfaGateViewModel(
                 }
             }
             if (initGeneration != generation) return@launch
+
+            if (pauseMode == WaqfaPauseMode.DHIKR_COUNTER) {
+                _uiState.update { current ->
+                    if (initGeneration != generation || current.packageName != packageName) {
+                        current
+                    } else {
+                        current.copy(
+                            dailyOpenCount = openCount,
+                            isBreathingReady = true
+                        )
+                    }
+                }
+                return@launch
+            }
 
             val delayCount = if (previewMode) 1 else openCount
             val totalSeconds = computeBreathingDurationSeconds(delayCount, config.isProgressiveDelayEnabled)
@@ -290,6 +369,168 @@ class WaqfaGateViewModel(
         }
     }
 
+    fun onDhikrTap() {
+        val snapshot = _uiState.value
+        if (isRetreating ||
+            snapshot.isRetreated ||
+            snapshot.isSessionStarted ||
+            snapshot.isBreathingComplete ||
+            snapshot.pauseMode != WaqfaPauseMode.DHIKR_COUNTER ||
+            snapshot.dhikrCurrentCount >= snapshot.dhikrTargetCount
+        ) {
+            return
+        }
+
+        val generation = initGeneration
+        val tapElapsedMs = elapsedRealtimeProvider()
+        var appliedCount = -1
+        var didComplete = false
+        var didWarn = false
+        var isPreview = snapshot.isPreviewMode
+
+        _uiState.update { current ->
+            if (initGeneration != generation ||
+                isRetreating ||
+                current.isRetreated ||
+                current.isSessionStarted ||
+                current.isBreathingComplete ||
+                current.pauseMode != WaqfaPauseMode.DHIKR_COUNTER ||
+                current.dhikrCurrentCount >= current.dhikrTargetCount
+            ) {
+                appliedCount = -1
+                didComplete = false
+                didWarn = false
+                current
+            } else {
+                val shouldWarn = dhikrPaceGuard.onTap(tapElapsedMs)
+                val nextCount = current.dhikrCurrentCount + 1
+                val completed = nextCount >= current.dhikrTargetCount
+                appliedCount = nextCount
+                didComplete = completed
+                didWarn = shouldWarn
+                isPreview = current.isPreviewMode
+                current.copy(
+                    dhikrCurrentCount = nextCount,
+                    isBreathingComplete = completed,
+                    showDhikrSlowDownHint = if (completed) {
+                        false
+                    } else if (shouldWarn) {
+                        true
+                    } else {
+                        current.showDhikrSlowDownHint
+                    },
+                    dhikrWarningToken = if (shouldWarn && !completed) {
+                        current.dhikrWarningToken + 1
+                    } else {
+                        current.dhikrWarningToken
+                    }
+                )
+            }
+        }
+
+        if (appliedCount < 0) return
+
+        if (didComplete) {
+            dhikrSlowDownHideJob?.cancel()
+            dhikrSlowDownHideJob = null
+            if (!isPreview) {
+                flushPendingDhikrStats(appliedCount)
+            }
+        } else if (didWarn) {
+            dhikrSlowDownHideJob?.cancel()
+            dhikrSlowDownHideJob = activeScope.launch {
+                delay(dhikrSlowDownHideDelayMs)
+                if (initGeneration == generation) {
+                    _uiState.update { current ->
+                        if (initGeneration == generation) {
+                            current.copy(showDhikrSlowDownHint = false)
+                        } else {
+                            current
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Flushes any unpersisted dhikr taps for the current non-preview DHIKR_COUNTER session.
+     * Safe to invoke from `onStop()` (when not changing configurations) and `onCleared()`.
+     */
+    fun flushPendingDhikrStatsIfNeeded() {
+        val snapshot = _uiState.value
+        if (snapshot.isPreviewMode || snapshot.pauseMode != WaqfaPauseMode.DHIKR_COUNTER) return
+        flushPendingDhikrStats(snapshot.dhikrCurrentCount)
+    }
+
+    private fun computePendingDhikrDelta(currentCount: Int): Int = synchronized(dhikrStatsLock) {
+        val delta = (currentCount - recordedDhikrCount).coerceAtLeast(0)
+        if (delta > 0) {
+            recordedDhikrCount = currentCount
+        }
+        delta
+    }
+
+    private fun rollbackDhikrDelta(generation: Long, delta: Int) {
+        if (delta <= 0) return
+        synchronized(dhikrStatsLock) {
+            if (initGeneration == generation) {
+                recordedDhikrCount = (recordedDhikrCount - delta).coerceAtLeast(0)
+            }
+        }
+    }
+
+    private fun flushPendingDhikrStats(currentCount: Int) {
+        val generation = initGeneration
+        val delta = computePendingDhikrDelta(currentCount)
+        if (delta <= 0) return
+        val override = addDhikrCountOverride
+        val store = dhikrStatsStore
+        if (override == null && store == null) return
+        val previousFlush = dhikrFlushJob
+        val flushScope = coroutineScopeOverride ?: dhikrFlushScope
+        dhikrFlushJob = flushScope.launch {
+            previousFlush?.join()
+            val succeeded = try {
+                withContext(NonCancellable) {
+                    val result = withTimeoutOrNull(250L) {
+                        override?.invoke(delta) ?: store?.addCount(delta)
+                    }
+                    if (result == null) {
+                        Timber.tag(TAG).w("Timed out recording Waqfa dhikr stats (delta=%d)", delta)
+                    }
+                    result != null
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed recording Waqfa dhikr stats")
+                false
+            }
+            if (!succeeded) {
+                rollbackDhikrDelta(generation, delta)
+            }
+        }
+    }
+
+    private fun resolveLocalizedDhikrPreset(option: WaqfaDhikrOption): String {
+        val resId = when (option) {
+            WaqfaDhikrOption.SUBHANALLAH -> R.string.waqfa_dhikr_preset_subhanallah
+            WaqfaDhikrOption.ALHAMDULILLAH -> R.string.waqfa_dhikr_preset_alhamdulillah
+            WaqfaDhikrOption.LA_ILAHA_ILLALLAH -> R.string.waqfa_dhikr_preset_la_ilaha_illallah
+            WaqfaDhikrOption.ALLAHU_AKBAR -> R.string.waqfa_dhikr_preset_allahu_akbar
+            WaqfaDhikrOption.SALAWAT -> R.string.waqfa_dhikr_preset_salawat
+            WaqfaDhikrOption.RANDOM,
+            WaqfaDhikrOption.CUSTOM -> R.string.waqfa_dhikr_preset_subhanallah
+        }
+        return try {
+            getApplication<Application>().getString(resId)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed resolving localized dhikr string for %s", option.id)
+            option.defaultPhrase.ifBlank { WaqfaDhikrOption.SUBHANALLAH.defaultPhrase }
+        }
+    }
+
     fun revealSessionOptions() {
         if (!_uiState.value.isBreathingComplete) return
         _uiState.update { it.copy(isDetailsRevealed = true) }
@@ -301,18 +542,54 @@ class WaqfaGateViewModel(
         val generation = initGeneration
         breathingJob?.cancel()
         submitJob?.cancel()
-        if (_uiState.value.isPreviewMode) {
+        dhikrSlowDownHideJob?.cancel()
+        dhikrSlowDownHideJob = null
+        val stateSnapshot = _uiState.value
+        if (stateSnapshot.isPreviewMode) {
             if (initGeneration == generation) {
                 _uiState.update { it.copy(isRetreated = true) }
                 onDone()
             }
             return
         }
+        val dhikrDelta = if (stateSnapshot.pauseMode == WaqfaPauseMode.DHIKR_COUNTER) {
+            computePendingDhikrDelta(stateSnapshot.dhikrCurrentCount)
+        } else {
+            0
+        }
+        val dhikrOverride = addDhikrCountOverride
+        val dhikrStore = dhikrStatsStore
+        val pendingFlush = dhikrFlushJob
         activeScope.launch {
             try {
                 withContext(NonCancellable) {
-                    withTimeoutOrNull(250L) {
+                    if (pendingFlush != null) {
+                        withTimeoutOrNull(250L) { pendingFlush.join() }
+                    }
+                    if (dhikrDelta > 0 && (dhikrOverride != null || dhikrStore != null)) {
+                        val dhikrSaved = try {
+                            val res = withTimeoutOrNull(250L) {
+                                dhikrOverride?.invoke(dhikrDelta) ?: dhikrStore?.addCount(dhikrDelta)
+                            }
+                            if (res == null) {
+                                Timber.tag(TAG).w("Timed out recording partial Waqfa dhikr stats on retreat")
+                            }
+                            res != null
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Timber.tag(TAG).w(e, "Failed recording partial Waqfa dhikr stats on retreat")
+                            false
+                        }
+                        if (!dhikrSaved) {
+                            rollbackDhikrDelta(generation, dhikrDelta)
+                        }
+                    }
+                    val retreatRes = withTimeoutOrNull(250L) {
                         recordRetreatOverride?.invoke() ?: retreatStatsStore?.recordRetreat()
+                    }
+                    if (retreatRes == null) {
+                        Timber.tag(TAG).w("Timed out recording Waqfa retreat stat")
                     }
                 }
             } catch (e: CancellationException) {
@@ -402,6 +679,9 @@ class WaqfaGateViewModel(
         submitJob = activeScope.launch {
             try {
                 val manager = sessionManager ?: throw IllegalStateException("WaqfaSessionManager unavailable")
+                dhikrFlushJob?.let { pendingFlush ->
+                    withTimeoutOrNull(250L) { pendingFlush.join() }
+                }
                 manager.startSession(
                     packageName = state.packageName,
                     appName = state.appName,
@@ -421,6 +701,11 @@ class WaqfaGateViewModel(
                 }
             }
         }
+    }
+
+    override fun onCleared() {
+        flushPendingDhikrStatsIfNeeded()
+        super.onCleared()
     }
 
     companion object {

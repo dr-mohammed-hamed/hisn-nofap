@@ -1,17 +1,22 @@
 package com.drmohammed.antiporn.waqfa.ui.gate
 
+import android.animation.ObjectAnimator
+import android.animation.PropertyValuesHolder
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
+import android.view.animation.DecelerateInterpolator
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.AccessibilityDelegateCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -26,6 +31,7 @@ import com.drmohammed.antiporn.waqfa.engine.WaqfaInterceptor
 import com.drmohammed.antiporn.waqfa.engine.WaqfaReactionExecutor
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaIntentType
+import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -50,6 +56,12 @@ class WaqfaGateActivity : AppCompatActivity() {
     private var previewCompletionHandled: Boolean = false
     private var lastRenderedBreathingComplete: Boolean? = null
     private var lastRenderedDetailsRevealed: Boolean? = null
+    private var lastRenderedPauseMode: WaqfaPauseMode? = null
+    private var lastRenderedWarningToken: Int = 0
+    private var lastRenderedDhikrProgress: Int = -1
+    private var dhikrPulseAnimator: ObjectAnimator? = null
+    private var dhikrProgressAnimator: ObjectAnimator? = null
+    private var dhikrWarningAlphaAnimator: ObjectAnimator? = null
     private var isSyncingReasonText = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -165,8 +177,12 @@ class WaqfaGateActivity : AppCompatActivity() {
             WaqfaInterceptor.onGateVisible(targetPackageName)
         }
         breathingHelper.cancel()
+        cancelDhikrAnimators()
         lastRenderedBreathingComplete = null
         lastRenderedDetailsRevealed = null
+        lastRenderedPauseMode = null
+        lastRenderedWarningToken = 0
+        lastRenderedDhikrProgress = -1
         lastRenderedDurationSignature = ""
         (supportFragmentManager.findFragmentByTag(TAG_CUSTOM_DURATION) as? androidx.fragment.app.DialogFragment)?.dismissAllowingStateLoss()
         isSyncingReasonText = true
@@ -194,6 +210,10 @@ class WaqfaGateActivity : AppCompatActivity() {
 
     override fun onStop() {
         breathingHelper.cancel()
+        cancelDhikrAnimators()
+        if (!isChangingConfigurations) {
+            viewModel.flushPendingDhikrStatsIfNeeded()
+        }
         if (!isPreviewMode && (!isChangingConfigurations || isFinishing) && targetPackageName.isNotBlank()) {
             WaqfaInterceptor.onGateHidden(targetPackageName)
         }
@@ -202,6 +222,7 @@ class WaqfaGateActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         breathingHelper.cancel()
+        cancelDhikrAnimators()
         if (!isPreviewMode && (!isChangingConfigurations || isFinishing) && targetPackageName.isNotBlank()) {
             WaqfaInterceptor.onGateHidden(targetPackageName)
         }
@@ -242,6 +263,7 @@ class WaqfaGateActivity : AppCompatActivity() {
 
     private fun retreatToHome() {
         breathingHelper.cancel()
+        cancelDhikrAnimators()
         HisnHaptics.confirm(binding.btnRetreatHome)
         viewModel.recordRetreatAndFinish {
             if (!isFinishing && !isDestroyed) {
@@ -253,8 +275,74 @@ class WaqfaGateActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleDhikrTap() {
+        val before = viewModel.uiState.value
+        if (before.pauseMode != WaqfaPauseMode.DHIKR_COUNTER || before.isBreathingComplete) return
+        val countBefore = before.dhikrCurrentCount
+        viewModel.onDhikrTap()
+        val after = viewModel.uiState.value
+        if (after.dhikrCurrentCount <= countBefore) return
+
+        if (after.isBreathingComplete) {
+            HisnHaptics.confirm(binding.frameDhikrCircle)
+        } else {
+            HisnHaptics.toggle(binding.frameDhikrCircle)
+            playDhikrTapPulse()
+        }
+    }
+
+    private fun playDhikrTapPulse() {
+        if (!WaqfaBreathingAnimatorHelper.areSystemAnimatorsEnabled(this)) {
+            binding.frameDhikrCircle.scaleX = 1f
+            binding.frameDhikrCircle.scaleY = 1f
+            return
+        }
+        dhikrPulseAnimator?.cancel()
+        dhikrPulseAnimator = ObjectAnimator.ofPropertyValuesHolder(
+            binding.frameDhikrCircle,
+            PropertyValuesHolder.ofFloat(View.SCALE_X, 0.94f, 1.0f),
+            PropertyValuesHolder.ofFloat(View.SCALE_Y, 0.94f, 1.0f)
+        ).apply {
+            duration = DHIKR_PULSE_DURATION_MS
+            interpolator = DecelerateInterpolator()
+            start()
+        }
+    }
+
+    private fun cancelDhikrAnimators() {
+        dhikrPulseAnimator?.cancel()
+        dhikrPulseAnimator = null
+        dhikrProgressAnimator?.cancel()
+        dhikrProgressAnimator = null
+        dhikrWarningAlphaAnimator?.cancel()
+        dhikrWarningAlphaAnimator = null
+        if (::binding.isInitialized) {
+            binding.frameDhikrCircle.scaleX = 1f
+            binding.frameDhikrCircle.scaleY = 1f
+        }
+    }
+
     private fun setupViews() {
         binding.tvTargetApp.text = getString(R.string.waqfa_attempting_open, appName)
+
+        val dhikrTapListener = View.OnClickListener {
+            handleDhikrTap()
+        }
+        binding.layoutDhikrTapSurface.setOnClickListener(dhikrTapListener)
+        binding.cardWaqfaGateMain.setOnClickListener(dhikrTapListener)
+        binding.frameDhikrCircle.setOnClickListener(dhikrTapListener)
+        ViewCompat.setAccessibilityDelegate(
+            binding.frameDhikrCircle,
+            object : AccessibilityDelegateCompat() {
+                override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfoCompat) {
+                    super.onInitializeAccessibilityNodeInfo(host, info)
+                    info.className = android.widget.Button::class.java.name
+                }
+            }
+        )
+        binding.layoutDhikrTapSurface.isClickable = false
+        binding.cardWaqfaGateMain.isClickable = false
+        binding.frameDhikrCircle.isClickable = false
 
         binding.btnRetreatHome.setOnClickListener {
             retreatToHome()
@@ -345,7 +433,8 @@ class WaqfaGateActivity : AppCompatActivity() {
         binding.tvTargetApp.text = getString(R.string.waqfa_attempting_open, state.appName.ifBlank { appName })
 
         if ((lastRenderedBreathingComplete != state.isBreathingComplete ||
-                lastRenderedDetailsRevealed != state.isDetailsRevealed) &&
+                lastRenderedDetailsRevealed != state.isDetailsRevealed ||
+                lastRenderedPauseMode != state.pauseMode) &&
             lastRenderedBreathingComplete != null &&
             WaqfaBreathingAnimatorHelper.areSystemAnimatorsEnabled(this)
         ) {
@@ -353,6 +442,7 @@ class WaqfaGateActivity : AppCompatActivity() {
         }
         lastRenderedBreathingComplete = state.isBreathingComplete
         lastRenderedDetailsRevealed = state.isDetailsRevealed
+        lastRenderedPauseMode = state.pauseMode
 
         if (state.dailyOpenCount > 0) {
             binding.tvDailyOpenCountBadge.visibility = View.VISIBLE
@@ -368,26 +458,51 @@ class WaqfaGateActivity : AppCompatActivity() {
             binding.tvWeeklyRetreatBadge.visibility = View.GONE
         }
 
+        val isDhikrTapActive = state.pauseMode == WaqfaPauseMode.DHIKR_COUNTER && !state.isBreathingComplete
+        binding.layoutDhikrTapSurface.isClickable = isDhikrTapActive
+        binding.layoutDhikrTapSurface.isFocusable = false
+        binding.cardWaqfaGateMain.isClickable = isDhikrTapActive
+        binding.cardWaqfaGateMain.isFocusable = false
+        binding.frameDhikrCircle.isClickable = isDhikrTapActive
+        binding.frameDhikrCircle.isFocusable = isDhikrTapActive
+
         if (!state.isBreathingComplete) {
-            binding.layoutBreathingPhase.visibility = View.VISIBLE
             binding.layoutDecisionPhase.visibility = View.GONE
             binding.btnRevealOptions.visibility = View.GONE
             binding.btnStartSession.visibility = View.GONE
-            if (state.isBreathingReady) {
-                binding.tvBreathingSeconds.text = state.breathingSecondsRemaining.toString()
-                breathingHelper.renderProgress(
-                    binding.progressBreathing,
-                    state.breathingSecondsRemaining,
-                    state.breathingTotalSeconds
-                )
-            } else {
+            if (state.pauseMode == WaqfaPauseMode.DHIKR_COUNTER) {
                 breathingHelper.cancel()
-                binding.tvBreathingSeconds.text = ""
-                binding.progressBreathing.progress = 0
+                binding.layoutBreathingPhase.visibility = View.GONE
+                binding.layoutDhikrPhase.visibility = View.VISIBLE
+                renderDhikrPhase(state)
+            } else {
+                cancelDhikrAnimators()
+                lastRenderedDhikrProgress = -1
+                lastRenderedWarningToken = state.dhikrWarningToken
+                binding.layoutDhikrPhase.visibility = View.GONE
+                binding.layoutBreathingPhase.visibility = View.VISIBLE
+                if (state.isBreathingReady) {
+                    binding.tvBreathingSeconds.text = state.breathingSecondsRemaining.toString()
+                    breathingHelper.renderProgress(
+                        binding.progressBreathing,
+                        state.breathingSecondsRemaining,
+                        state.breathingTotalSeconds
+                    )
+                } else {
+                    breathingHelper.cancel()
+                    binding.tvBreathingSeconds.text = ""
+                    binding.progressBreathing.progress = 0
+                }
             }
         } else {
             breathingHelper.cancel()
+            cancelDhikrAnimators()
+            lastRenderedDhikrProgress = -1
+            lastRenderedWarningToken = state.dhikrWarningToken
+            binding.tvDhikrSlowDownWarning.alpha = 0f
+            binding.tvDhikrSlowDownWarning.visibility = View.INVISIBLE
             binding.layoutBreathingPhase.visibility = View.GONE
+            binding.layoutDhikrPhase.visibility = View.GONE
             binding.layoutDecisionPhase.visibility = View.VISIBLE
             binding.layoutSessionDetailsGroup.visibility = if (state.isDetailsRevealed) View.VISIBLE else View.GONE
             binding.btnRevealOptions.visibility = if (state.isDetailsRevealed) View.GONE else View.VISIBLE
@@ -487,6 +602,76 @@ class WaqfaGateActivity : AppCompatActivity() {
         }
     }
 
+    private fun renderDhikrPhase(state: WaqfaGateUiState) {
+        val safeTarget = state.dhikrTargetCount.coerceAtLeast(1)
+        val clampedCount = state.dhikrCurrentCount.coerceIn(0, safeTarget)
+        binding.tvDhikrPhrase.text = state.dhikrPhrase
+        binding.tvDhikrCount.text = clampedCount.toString()
+        binding.tvDhikrTargetLabel.text = getString(R.string.waqfa_dhikr_target_label_format, safeTarget)
+        binding.frameDhikrCircle.contentDescription = getString(
+            R.string.waqfa_dhikr_circle_cd,
+            clampedCount,
+            safeTarget
+        )
+
+        val targetProgress = ((clampedCount.toFloat() / safeTarget.toFloat()) * DHIKR_PROGRESS_MAX).toInt()
+        if (binding.progressDhikr.max != DHIKR_PROGRESS_MAX) {
+            binding.progressDhikr.max = DHIKR_PROGRESS_MAX
+        }
+        if (targetProgress != lastRenderedDhikrProgress) {
+            val shouldAnimate = lastRenderedDhikrProgress >= 0 &&
+                targetProgress > lastRenderedDhikrProgress &&
+                WaqfaBreathingAnimatorHelper.areSystemAnimatorsEnabled(this)
+            lastRenderedDhikrProgress = targetProgress
+            dhikrProgressAnimator?.cancel()
+            if (shouldAnimate) {
+                dhikrProgressAnimator = ObjectAnimator.ofInt(
+                    binding.progressDhikr,
+                    "progress",
+                    binding.progressDhikr.progress,
+                    targetProgress
+                ).apply {
+                    duration = DHIKR_PROGRESS_ANIM_DURATION_MS
+                    interpolator = DecelerateInterpolator()
+                    start()
+                }
+            } else {
+                binding.progressDhikr.progress = targetProgress
+            }
+        }
+
+        val warningTokenChanged = state.dhikrWarningToken != lastRenderedWarningToken
+        lastRenderedWarningToken = state.dhikrWarningToken
+        if (state.showDhikrSlowDownHint) {
+            binding.tvDhikrSlowDownWarning.visibility = View.VISIBLE
+            if (WaqfaBreathingAnimatorHelper.areSystemAnimatorsEnabled(this)) {
+                if (warningTokenChanged || binding.tvDhikrSlowDownWarning.alpha < 1f) {
+                    dhikrWarningAlphaAnimator?.cancel()
+                    val startAlpha = if (warningTokenChanged && binding.tvDhikrSlowDownWarning.alpha > 0.8f) {
+                        0.45f
+                    } else {
+                        binding.tvDhikrSlowDownWarning.alpha
+                    }
+                    dhikrWarningAlphaAnimator = ObjectAnimator.ofFloat(
+                        binding.tvDhikrSlowDownWarning,
+                        View.ALPHA,
+                        startAlpha,
+                        1f
+                    ).apply {
+                        duration = DHIKR_WARNING_FADE_DURATION_MS
+                        start()
+                    }
+                }
+            } else {
+                binding.tvDhikrSlowDownWarning.alpha = 1f
+            }
+        } else {
+            dhikrWarningAlphaAnimator?.cancel()
+            binding.tvDhikrSlowDownWarning.alpha = 0f
+            binding.tvDhikrSlowDownWarning.visibility = View.INVISIBLE
+        }
+    }
+
     private fun showCustomDurationDialog() {
         val currentMins = viewModel.uiState.value.customDurationMinutes
         supportFragmentManager.showSafely(TAG_CUSTOM_DURATION) {
@@ -513,5 +698,9 @@ class WaqfaGateActivity : AppCompatActivity() {
         private const val PREVIEW_PACKAGE_FALLBACK = "preview"
         private const val REQ_CUSTOM_DURATION = "req_waqfa_custom_duration"
         private const val TAG_CUSTOM_DURATION = "tag_waqfa_custom_duration"
+        private const val DHIKR_PROGRESS_MAX = 1000
+        private const val DHIKR_PULSE_DURATION_MS = 140L
+        private const val DHIKR_PROGRESS_ANIM_DURATION_MS = 160L
+        private const val DHIKR_WARNING_FADE_DURATION_MS = 180L
     }
 }

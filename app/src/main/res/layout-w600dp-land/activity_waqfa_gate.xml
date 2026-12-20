@@ -18,17 +18,25 @@
         android:overScrollMode="never">
 
         <LinearLayout
+            android:id="@+id/layoutDhikrTapSurface"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clickable="false"
+            android:focusable="false"
             android:gravity="center"
             android:orientation="vertical"
             android:paddingHorizontal="@dimen/hisn_screen_horizontal_padding"
-            android:paddingVertical="@dimen/hisn_space_md">
+            android:paddingVertical="@dimen/hisn_space_md"
+            android:soundEffectsEnabled="false">
 
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardWaqfaGateMain"
                 style="@style/Widget.Hisn.Card.Elevated"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:clickable="false"
+                android:focusable="false"
+                android:soundEffectsEnabled="false"
                 app:cardCornerRadius="@dimen/hisn_hero_radius"
                 app:cardElevation="4dp">
 
@@ -207,6 +215,111 @@
                                 android:text="@string/waqfa_breathing_title"
                                 android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                                 android:textColor="?attr/colorOnSurface" />
+                        </LinearLayout>
+
+                        <!-- Phase 1 (Alternative): Serene Dhikr Counter Gate -->
+                        <LinearLayout
+                            android:id="@+id/layoutDhikrPhase"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:orientation="vertical"
+                            android:paddingVertical="8dp"
+                            android:visibility="gone"
+                            tools:visibility="gone">
+
+                            <TextView
+                                android:id="@+id/tvDhikrPhrase"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="3"
+                                android:paddingHorizontal="8dp"
+                                android:textAppearance="@style/TextAppearance.Hisn.HeadlineSmall"
+                                android:textColor="?attr/colorOnSurface"
+                                tools:text="سبحان الله" />
+
+                            <FrameLayout
+                                android:id="@+id/frameDhikrCircle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="10dp"
+                                android:accessibilityLiveRegion="polite"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:clickable="false"
+                                android:focusable="false"
+                                android:padding="8dp"
+                                android:soundEffectsEnabled="false">
+
+                                <com.google.android.material.progressindicator.CircularProgressIndicator
+                                    android:id="@+id/progressDhikr"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_gravity="center"
+                                    android:indeterminate="false"
+                                    android:max="1000"
+                                    app:indicatorColor="?attr/colorPrimary"
+                                    app:indicatorSize="168dp"
+                                    app:trackColor="?attr/colorSurfaceContainerHigh"
+                                    app:trackCornerRadius="4dp"
+                                    app:trackThickness="8dp" />
+
+                                <LinearLayout
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_gravity="center"
+                                    android:gravity="center"
+                                    android:orientation="vertical">
+
+                                    <TextView
+                                        android:id="@+id/tvDhikrCount"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:importantForAccessibility="no"
+                                        android:textAppearance="@style/TextAppearance.Hisn.DisplayMedium"
+                                        android:textColor="?attr/colorPrimary"
+                                        tools:text="7" />
+
+                                    <TextView
+                                        android:id="@+id/tvDhikrTargetLabel"
+                                        android:layout_width="wrap_content"
+                                        android:layout_height="wrap_content"
+                                        android:importantForAccessibility="no"
+                                        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                                        android:textColor="?attr/colorOnSurfaceVariant"
+                                        android:textDirection="ltr"
+                                        tools:text="/ 33" />
+                                </LinearLayout>
+                            </FrameLayout>
+
+                            <TextView
+                                android:id="@+id/tvDhikrTapHint"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:gravity="center"
+                                android:text="@string/waqfa_dhikr_tap_hint"
+                                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                android:textColor="?attr/colorOnSurfaceVariant" />
+
+                            <TextView
+                                android:id="@+id/tvDhikrSlowDownWarning"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="8dp"
+                                android:accessibilityLiveRegion="polite"
+                                android:alpha="0"
+                                android:background="@drawable/bg_app_badge_amber"
+                                android:gravity="center"
+                                android:paddingHorizontal="14dp"
+                                android:paddingVertical="5dp"
+                                android:text="@string/waqfa_dhikr_slow_down_warning"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                                android:textColor="@color/shield_amber_calm"
+                                android:visibility="invisible"
+                                tools:alpha="1"
+                                tools:visibility="visible" />
                         </LinearLayout>
 
                         <!-- Phase 2: Mindful Decision & Progressive Disclosure -->

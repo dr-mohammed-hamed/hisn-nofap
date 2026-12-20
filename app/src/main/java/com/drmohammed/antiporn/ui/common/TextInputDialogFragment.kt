@@ -165,6 +165,12 @@ class TextInputDialogFragment : DialogFragment() {
                     getString(R.string.app_timer_error_invalid_limit)
                 } else null
             }
+            VALIDATION_INT_RANGE_10_100 -> {
+                val parsed = trimmed.toIntOrNull()
+                if (parsed == null || parsed !in 10..100) {
+                    getString(R.string.waqfa_dialog_edit_dhikr_count_hint)
+                } else null
+            }
             VALIDATION_WEBSITE_BLOCK -> {
                 if (BrowserUrlSanitizer.sanitize(raw) == null) {
                     getString(R.string.browser_filter_error_invalid_url)
@@ -261,6 +267,7 @@ class TextInputDialogFragment : DialogFragment() {
         const val VALIDATION_WEBSITE_BLOCK = 4
         const val VALIDATION_WEBSITE_ALLOW = 5
         const val VALIDATION_INT_RANGE_1_720 = 6
+        const val VALIDATION_INT_RANGE_10_100 = 7
 
         private const val ARG_REQUEST_KEY = "arg_request_key"
         private const val ARG_TITLE_RES = "arg_title_res"

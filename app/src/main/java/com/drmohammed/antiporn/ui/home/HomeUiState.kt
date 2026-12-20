@@ -4,6 +4,12 @@ import com.drmohammed.antiporn.fortress.model.ActiveFortressSession
 import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.ui.ProtectionUiState
 
+data class HomeDhikrSummaryUiState(
+    val todayCount: Int = 0,
+    val totalCount: Int = 0,
+    val isVisible: Boolean = false
+)
+
 /**
  * Immutable UI State for HomeFragment dashboard.
  * Encapsulates hero shield state, Fortresses config/active session timers, and enforcement progress.
@@ -18,5 +24,6 @@ data class HomeUiState(
     val isCurfewWindowNow: Boolean = false,
     val curfewRemainingMs: Long = 0L,
     val isApplying: Boolean = false,
-    val hasUsageAccess: Boolean = true
+    val hasUsageAccess: Boolean = true,
+    val dhikrSummary: HomeDhikrSummaryUiState = HomeDhikrSummaryUiState()
 )

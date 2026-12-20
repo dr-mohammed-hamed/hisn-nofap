@@ -15,9 +15,13 @@ import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
+import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStats
+import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStatsStore
 import com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore
 import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
+import com.drmohammed.antiporn.waqfa.model.WaqfaDhikrOption
+import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
@@ -79,6 +83,7 @@ data class WaqfaSettingsUiState(
     val wardHasUsageStats: Boolean? = null,
     val pendingUsageAccessPrompt: Boolean = false,
     val weeklyRetreatCount: Int = 0,
+    val dhikrStats: WaqfaDhikrStats = WaqfaDhikrStats(),
     val selectedAppPreviews: List<WaqfaSelectedAppPreview> = emptyList(),
     val hasUnsavedChanges: Boolean = false,
     val needsLegacyInstantModeMigration: Boolean = false
@@ -88,7 +93,8 @@ class WaqfaSettingsViewModel(
     application: Application,
     private val policyRepository: PolicyRepository = PolicyRepository.getInstance(application),
     private val sessionManager: WaqfaSessionManager = WaqfaSessionManager.getInstance(application),
-    private val retreatStatsStore: WaqfaRetreatStatsStore? = WaqfaRetreatStatsStore(application)
+    private val retreatStatsStore: WaqfaRetreatStatsStore? = WaqfaRetreatStatsStore(application),
+    private val dhikrStatsStore: WaqfaDhikrStatsStore? = WaqfaDhikrStatsStore(application)
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(WaqfaSettingsUiState())
@@ -103,6 +109,9 @@ class WaqfaSettingsViewModel(
     private var appPreviewsJob: Job? = null
     private var appPreviewsGeneration: Long = 0L
     private var weeklyRetreatJob: Job? = null
+    private var dhikrStatsJob: Job? = null
+    private var dhikrStatsGeneration: Long = 0L
+    private var dhikrStatsObserverJob: Job? = null
 
     @VisibleForTesting
     internal var appLabelsLoaderOverride: ((Set<String>) -> List<WaqfaSelectedAppPreview>)? = null
@@ -169,8 +178,50 @@ class WaqfaSettingsViewModel(
 
         refreshEngineStatus()
         loadSelectedAppPreviews(policy.waqfaConfig.targetPackages, isRemote, wardId)
-        if (!isRemote && retreatStatsStore != null) {
+        if (!isRemote) {
+            refreshLocalStats()
+        }
+    }
+
+    /**
+     * Refreshes local-only retreat and dhikr stats when viewing local Waqfa settings.
+     */
+    fun refreshLocalStats() {
+        if (_uiState.value.isRemote) return
+        if (retreatStatsStore != null) {
             loadWeeklyRetreatCount()
+        }
+        if (dhikrStatsStore != null) {
+            loadDhikrStats()
+        }
+    }
+
+    private fun loadDhikrStats() {
+        val store = dhikrStatsStore ?: return
+        if (dhikrStatsObserverJob == null && !_uiState.value.isRemote) {
+            dhikrStatsObserverJob = activeScope.launch {
+                store.statsUpdated.collect {
+                    if (!_uiState.value.isRemote) {
+                        loadDhikrStats()
+                    }
+                }
+            }
+        }
+        val gen = ++dhikrStatsGeneration
+        dhikrStatsJob?.cancel()
+        dhikrStatsJob = activeScope.launch(Dispatchers.IO) {
+            val stats = try {
+                store.getStats()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed loading dhikr stats for settings")
+                return@launch
+            }
+            if (gen != dhikrStatsGeneration) return@launch
+            _uiState.update { state ->
+                if (state.isRemote || gen != dhikrStatsGeneration) state else state.copy(dhikrStats = stats)
+            }
         }
     }
 
@@ -389,6 +440,28 @@ class WaqfaSettingsViewModel(
         updateConfig { it.copy(isProgressiveDelayEnabled = enabled) }
     }
 
+    fun setPauseMode(mode: WaqfaPauseMode) {
+        updateConfig { it.copy(pauseMode = mode) }
+    }
+
+    fun setDhikrTargetCount(count: Int) {
+        val clamped = count.coerceIn(
+            WaqfaConfig.MIN_DHIKR_TARGET_COUNT,
+            WaqfaConfig.MAX_DHIKR_TARGET_COUNT
+        )
+        updateConfig { it.copy(dhikrTargetCount = clamped) }
+    }
+
+    fun setDhikrOptionId(optionId: String) {
+        val normalized = WaqfaDhikrOption.fromId(optionId).id
+        updateConfig { it.copy(dhikrOptionId = normalized) }
+    }
+
+    fun setDhikrCustomPhrase(phrase: String) {
+        val bounded = phrase.take(WaqfaConfig.MAX_DHIKR_CUSTOM_LENGTH)
+        updateConfig { it.copy(dhikrCustomPhrase = bounded) }
+    }
+
     fun setTimeoutReactionType(type: WaqfaTimeoutReactionType) {
         updateConfig { it.copy(timeoutReactionType = type) }
     }
@@ -456,7 +529,10 @@ class WaqfaSettingsViewModel(
             return
         }
         val state = _uiState.value
-        val configToSave = state.config.copy(useInstantAccessibilityMode = false)
+        val configToSave = state.config.copy(
+            useInstantAccessibilityMode = false,
+            dhikrCustomPhrase = WaqfaConfig.sanitizeCustomPhrase(state.config.dhikrCustomPhrase)
+        )
         _uiState.update {
             it.copy(
                 isLoading = true,

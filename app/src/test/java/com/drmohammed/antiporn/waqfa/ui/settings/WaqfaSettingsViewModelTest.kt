@@ -9,10 +9,14 @@ import com.drmohammed.antiporn.testing.FakeTestApplicationContext
 import com.drmohammed.antiporn.testing.FakeTestDevicePolicyDao
 import com.drmohammed.antiporn.testing.FakeTestPartnerDao
 import com.drmohammed.antiporn.waqfa.data.WaqfaDao
+import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStats
+import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStatsStore
 import com.drmohammed.antiporn.waqfa.data.WaqfaRepository
 import com.drmohammed.antiporn.waqfa.data.WaqfaSessionEntity
 import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
+import com.drmohammed.antiporn.waqfa.model.WaqfaDhikrOption
+import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,6 +40,7 @@ class WaqfaSettingsViewModelTest {
     private lateinit var app: FakeTestApplicationContext
     private lateinit var policyRepo: PolicyRepository
     private lateinit var sessionManager: WaqfaSessionManager
+    private lateinit var dhikrStatsStore: WaqfaDhikrStatsStore
     private lateinit var viewModel: WaqfaSettingsViewModel
     private lateinit var testScope: CoroutineScope
     private var engineStatus: Pair<Boolean, Boolean> = false to false
@@ -59,13 +64,15 @@ class WaqfaSettingsViewModelTest {
             }
         }
         sessionManager = WaqfaSessionManager(app, WaqfaRepository(EmptyWaqfaDao(), app))
+        dhikrStatsStore = WaqfaDhikrStatsStore(app)
         engineStatus = false to false
         testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         viewModel = WaqfaSettingsViewModel(
             application = app,
             policyRepository = policyRepo,
             sessionManager = sessionManager,
-            retreatStatsStore = null
+            retreatStatsStore = null,
+            dhikrStatsStore = dhikrStatsStore
         ).apply {
             engineStatusOverride = { engineStatus }
             coroutineScopeOverride = testScope
@@ -326,6 +333,114 @@ class WaqfaSettingsViewModelTest {
         val fromJson = WaqfaConfig.fromJson(rawJson)
         assertEquals(180, fromJson.cooldownMinutes)
         assertEquals(listOf(10, 30), fromJson.quickDurationsMinutes)
+    }
+
+    @Test
+    fun `dhikr mutators clamp target count normalize option truncate custom phrase and toggle dirty flag`() {
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(WaqfaConfig(targetPackages = emptySet()))
+        )
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.setPauseMode(WaqfaPauseMode.DHIKR_COUNTER)
+        assertEquals(WaqfaPauseMode.DHIKR_COUNTER, viewModel.uiState.value.config.pauseMode)
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.setDhikrTargetCount(5)
+        assertEquals(10, viewModel.uiState.value.config.dhikrTargetCount)
+
+        viewModel.setDhikrTargetCount(250)
+        assertEquals(100, viewModel.uiState.value.config.dhikrTargetCount)
+
+        viewModel.setDhikrOptionId("  RANDOM ")
+        assertEquals(WaqfaDhikrOption.RANDOM.id, viewModel.uiState.value.config.dhikrOptionId)
+
+        viewModel.setDhikrOptionId("unknown_option")
+        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, viewModel.uiState.value.config.dhikrOptionId)
+
+        viewModel.setDhikrOptionId("custom")
+        val overlong = "أ".repeat(80)
+        viewModel.setDhikrCustomPhrase(overlong)
+        assertEquals(60, viewModel.uiState.value.config.dhikrCustomPhrase.length)
+
+        // Revert all back to initial defaults -> hasUnsavedChanges becomes false
+        viewModel.setPauseMode(WaqfaPauseMode.TIMED_BREATHING)
+        viewModel.setDhikrTargetCount(WaqfaConfig.DEFAULT_DHIKR_TARGET_COUNT)
+        viewModel.setDhikrOptionId(WaqfaDhikrOption.SUBHANALLAH.id)
+        viewModel.setDhikrCustomPhrase("")
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `buildPreviewConfigJson includes unsaved dhikr configuration fields`() {
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(WaqfaConfig(targetPackages = setOf("com.example.app")))
+        )
+
+        viewModel.setPauseMode(WaqfaPauseMode.DHIKR_COUNTER)
+        viewModel.setDhikrTargetCount(50)
+        viewModel.setDhikrOptionId(WaqfaDhikrOption.CUSTOM.id)
+        viewModel.setDhikrCustomPhrase("أستغفر الله")
+
+        val preview = WaqfaConfig.fromJson(JSONObject(viewModel.buildPreviewConfigJson()))
+
+        assertEquals(WaqfaPauseMode.DHIKR_COUNTER, preview.pauseMode)
+        assertEquals(50, preview.dhikrTargetCount)
+        assertEquals(WaqfaDhikrOption.CUSTOM.id, preview.dhikrOptionId)
+        assertEquals("أستغفر الله", preview.dhikrCustomPhrase)
+        assertTrue(preview.targetPackages.isEmpty())
+    }
+
+    @Test
+    fun `local initialize loads dhikrStats while remote initialize skips local dhikrStats`() = runBlocking {
+        dhikrStatsStore.addCount(33)
+
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(WaqfaConfig(pauseMode = WaqfaPauseMode.DHIKR_COUNTER))
+        )
+        withTimeout(2_000L) {
+            while (viewModel.uiState.value.dhikrStats.totalCount != 33) delay(5L)
+        }
+        assertEquals(WaqfaDhikrStats(todayCount = 33, totalCount = 33), viewModel.uiState.value.dhikrStats)
+
+        val remoteViewModel = WaqfaSettingsViewModel(
+            application = app,
+            policyRepository = policyRepo,
+            sessionManager = sessionManager,
+            retreatStatsStore = null,
+            dhikrStatsStore = dhikrStatsStore
+        ).apply {
+            engineStatusOverride = { engineStatus }
+            coroutineScopeOverride = testScope
+        }
+        remoteViewModel.initialize(
+            isRemote = true,
+            wardId = "ward-123",
+            policyJson = policyJson(WaqfaConfig(pauseMode = WaqfaPauseMode.DHIKR_COUNTER))
+        )
+        delay(50L)
+        assertEquals(WaqfaDhikrStats(todayCount = 0, totalCount = 0), remoteViewModel.uiState.value.dhikrStats)
+    }
+
+    @Test
+    fun `refreshLocalStats picks up newly added dhikr counts`() = runBlocking {
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(WaqfaConfig(pauseMode = WaqfaPauseMode.DHIKR_COUNTER))
+        )
+        dhikrStatsStore.addCount(12)
+        viewModel.refreshLocalStats()
+        withTimeout(2_000L) {
+            while (viewModel.uiState.value.dhikrStats.totalCount != 12) delay(5L)
+        }
+        assertEquals(WaqfaDhikrStats(todayCount = 12, totalCount = 12), viewModel.uiState.value.dhikrStats)
     }
 
     private class EmptyWaqfaDao : WaqfaDao {

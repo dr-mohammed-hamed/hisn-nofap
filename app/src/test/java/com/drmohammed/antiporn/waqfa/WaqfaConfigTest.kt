@@ -2,6 +2,8 @@ package com.drmohammed.antiporn.waqfa
 
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
+import com.drmohammed.antiporn.waqfa.model.WaqfaDhikrOption
+import com.drmohammed.antiporn.waqfa.model.WaqfaPauseMode
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReaction
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
 import org.json.JSONObject
@@ -24,6 +26,10 @@ class WaqfaConfigTest {
         assertFalse(config.allowOpenSession)
         assertTrue(config.allowCustomDuration)
         assertTrue(config.isProgressiveDelayEnabled)
+        assertEquals(WaqfaPauseMode.TIMED_BREATHING, config.pauseMode)
+        assertEquals(WaqfaConfig.DEFAULT_DHIKR_TARGET_COUNT, config.dhikrTargetCount)
+        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, config.dhikrOptionId)
+        assertEquals("", config.dhikrCustomPhrase)
     }
 
     @Test
@@ -37,7 +43,11 @@ class WaqfaConfigTest {
             cooldownMinutes = 5,
             allowOpenSession = true,
             allowCustomDuration = false,
-            isProgressiveDelayEnabled = false
+            isProgressiveDelayEnabled = false,
+            pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+            dhikrTargetCount = 50,
+            dhikrOptionId = WaqfaDhikrOption.CUSTOM.id,
+            dhikrCustomPhrase = "أستغفر الله العظيم"
         )
 
         val map = original.toMap()
@@ -52,6 +62,10 @@ class WaqfaConfigTest {
         assertEquals(original.allowOpenSession, restored.allowOpenSession)
         assertEquals(original.allowCustomDuration, restored.allowCustomDuration)
         assertEquals(original.isProgressiveDelayEnabled, restored.isProgressiveDelayEnabled)
+        assertEquals(original.pauseMode, restored.pauseMode)
+        assertEquals(original.dhikrTargetCount, restored.dhikrTargetCount)
+        assertEquals(original.dhikrOptionId, restored.dhikrOptionId)
+        assertEquals(original.dhikrCustomPhrase, restored.dhikrCustomPhrase)
     }
 
     @Test
@@ -65,7 +79,11 @@ class WaqfaConfigTest {
             cooldownMinutes = 2,
             allowOpenSession = true,
             allowCustomDuration = true,
-            isProgressiveDelayEnabled = false
+            isProgressiveDelayEnabled = false,
+            pauseMode = WaqfaPauseMode.DHIKR_COUNTER,
+            dhikrTargetCount = 100,
+            dhikrOptionId = WaqfaDhikrOption.SALAWAT.id,
+            dhikrCustomPhrase = "سبحان الله وبحمده"
         )
 
         val json = original.toJson()
@@ -80,12 +98,20 @@ class WaqfaConfigTest {
         assertEquals(original.allowOpenSession, restored.allowOpenSession)
         assertEquals(original.allowCustomDuration, restored.allowCustomDuration)
         assertEquals(original.isProgressiveDelayEnabled, restored.isProgressiveDelayEnabled)
+        assertEquals(original.pauseMode, restored.pauseMode)
+        assertEquals(original.dhikrTargetCount, restored.dhikrTargetCount)
+        assertEquals(original.dhikrOptionId, restored.dhikrOptionId)
+        assertEquals(original.dhikrCustomPhrase, restored.dhikrCustomPhrase)
     }
 
     @Test
     fun `test WaqfaConfig backward compatibility with null or empty inputs`() {
         val fromNullMap = WaqfaConfig.fromMap(null)
         assertFalse(fromNullMap.isEnabled)
+        assertEquals(WaqfaPauseMode.TIMED_BREATHING, fromNullMap.pauseMode)
+        assertEquals(WaqfaConfig.DEFAULT_DHIKR_TARGET_COUNT, fromNullMap.dhikrTargetCount)
+        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, fromNullMap.dhikrOptionId)
+        assertEquals("", fromNullMap.dhikrCustomPhrase)
 
         val fromNullJson = WaqfaConfig.fromJson(null)
         assertFalse(fromNullJson.isEnabled)
@@ -94,6 +120,85 @@ class WaqfaConfigTest {
         assertFalse(fromEmptyJson.isEnabled)
         assertEquals(WaqfaTimeoutReactionType.EXIT_ONLY, fromEmptyJson.timeoutReactionType)
         assertTrue(fromEmptyJson.isProgressiveDelayEnabled)
+        assertEquals(WaqfaPauseMode.TIMED_BREATHING, fromEmptyJson.pauseMode)
+        assertEquals(WaqfaConfig.DEFAULT_DHIKR_TARGET_COUNT, fromEmptyJson.dhikrTargetCount)
+        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, fromEmptyJson.dhikrOptionId)
+        assertEquals("", fromEmptyJson.dhikrCustomPhrase)
+    }
+
+    @Test
+    fun `test WaqfaConfig clamps dhikr fields and handles invalid values`() {
+        val longCustom = "  " + "ذ".repeat(85) + "  "
+        val mapLow = mapOf(
+            "pauseMode" to "UNKNOWN_MODE",
+            "dhikrTargetCount" to 5,
+            "dhikrOptionId" to "invalid_id",
+            "dhikrCustomPhrase" to longCustom
+        )
+        val restoredLow = WaqfaConfig.fromMap(mapLow)
+        assertEquals(WaqfaPauseMode.TIMED_BREATHING, restoredLow.pauseMode)
+        assertEquals(WaqfaConfig.MIN_DHIKR_TARGET_COUNT, restoredLow.dhikrTargetCount)
+        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, restoredLow.dhikrOptionId)
+        assertEquals(WaqfaConfig.MAX_DHIKR_CUSTOM_LENGTH, restoredLow.dhikrCustomPhrase.length)
+
+        val jsonHigh = JSONObject().apply {
+            put("pauseMode", "BAD")
+            put("dhikrTargetCount", 500)
+            put("dhikrOptionId", "non_existent")
+            put("dhikrCustomPhrase", longCustom)
+        }
+        val restoredHigh = WaqfaConfig.fromJson(jsonHigh)
+        assertEquals(WaqfaPauseMode.TIMED_BREATHING, restoredHigh.pauseMode)
+        assertEquals(WaqfaConfig.MAX_DHIKR_TARGET_COUNT, restoredHigh.dhikrTargetCount)
+        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, restoredHigh.dhikrOptionId)
+        assertEquals(WaqfaConfig.MAX_DHIKR_CUSTOM_LENGTH, restoredHigh.dhikrCustomPhrase.length)
+
+        val jsonNullFields = JSONObject().apply {
+            put("pauseMode", JSONObject.NULL)
+            put("dhikrOptionId", JSONObject.NULL)
+            put("dhikrCustomPhrase", JSONObject.NULL)
+        }
+        val restoredNullFields = WaqfaConfig.fromJson(jsonNullFields)
+        assertEquals(WaqfaPauseMode.TIMED_BREATHING, restoredNullFields.pauseMode)
+        assertEquals(WaqfaDhikrOption.SUBHANALLAH.id, restoredNullFields.dhikrOptionId)
+        assertEquals("", restoredNullFields.dhikrCustomPhrase)
+    }
+
+    @Test
+    fun `test WaqfaDhikrOption resolvePhrase handles presets custom and random`() {
+        assertEquals(5, WaqfaDhikrOption.builtInPresets.size)
+        assertEquals(WaqfaDhikrOption.SUBHANALLAH, WaqfaDhikrOption.fromId("unknown"))
+        assertEquals(
+            "الحمد لله",
+            WaqfaDhikrOption.resolvePhrase(WaqfaDhikrOption.ALHAMDULILLAH.id, null)
+        )
+        assertEquals(
+            "لا حول ولا قوة إلا بالله",
+            WaqfaDhikrOption.resolvePhrase(WaqfaDhikrOption.CUSTOM.id, "  لا حول ولا قوة إلا بالله  ")
+        )
+        assertEquals(
+            WaqfaDhikrOption.SUBHANALLAH.defaultPhrase,
+            WaqfaDhikrOption.resolvePhrase(WaqfaDhikrOption.CUSTOM.id, "   ")
+        )
+        assertEquals(
+            WaqfaDhikrOption.builtInPresets[2].defaultPhrase,
+            WaqfaDhikrOption.resolvePhrase(WaqfaDhikrOption.RANDOM.id, null, randomIndex = 2)
+        )
+        assertEquals(
+            WaqfaDhikrOption.builtInPresets[4].defaultPhrase,
+            WaqfaDhikrOption.resolvePhrase(WaqfaDhikrOption.RANDOM.id, null, randomIndex = -1)
+        )
+        assertEquals(
+            "LOC:salawat",
+            WaqfaDhikrOption.resolvePhrase(WaqfaDhikrOption.SALAWAT.id, null) { "LOC:${it.id}" }
+        )
+        assertEquals(
+            "سبحان الله",
+            WaqfaConfig.sanitizeCustomPhrase("  \u202Eسبحان\n\tالله\u0007  ")
+        )
+        val longWithEmoji = "a".repeat(WaqfaConfig.MAX_DHIKR_CUSTOM_LENGTH - 1) + "\uD83D\uDE00"
+        val sanitized = WaqfaConfig.sanitizeCustomPhrase(longWithEmoji)
+        assertEquals(WaqfaConfig.MAX_DHIKR_CUSTOM_LENGTH - 1, sanitized.length)
     }
 
     @Test
