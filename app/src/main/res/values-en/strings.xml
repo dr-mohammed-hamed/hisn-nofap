@@ -1157,24 +1157,18 @@
     <string name="waqfa_settings_title">«Waqfa» Mindful System</string>
     <string name="waqfa_settings_desc">Intercept distracting apps, guide mindfulness, and enforce intentional use</string>
     <string name="waqfa_switch_master">Enable «Waqfa» System</string>
-    <string name="waqfa_switch_master_desc">Instantly intercept selected apps and enforce the mindful intention gate</string>
     <string name="guide_waqfa_how_it_works_title">How does «Waqfa» work?</string>
     <string name="guide_waqfa_how_it_works_msg">When you try to open a selected app on impulse, «Waqfa» intercepts you for a few calm breathing seconds to break autopilot, so you can decide mindfully: step back and reclaim your time, or enter with a clear intention and time limit.</string>
-    <string name="waqfa_target_apps_title">Apps subject to Waqfa</string>
-    <string name="waqfa_target_apps_desc">%1$d apps subject to Waqfa</string>
-    <string name="waqfa_btn_select_apps">Select Apps</string>
     <string name="waqfa_reason_required_title">Require Reason / Feeling</string>
     <string name="waqfa_reason_required_desc">Prevent opening the app until an explicit purpose or emotion is entered</string>
     <string name="waqfa_progressive_delay_title">Progressive Breathing Delay</string>
-    <string name="waqfa_progressive_delay_desc">Gradually increase breathing pause duration with repeated daily opens of the same app (4s -&gt; 7s -&gt; 10s -&gt; 15s)</string>
-    <string name="waqfa_timeout_reaction_title">Action upon timeout</string>
+    <string name="waqfa_progressive_delay_desc">Gradually increase breathing pause duration with repeated daily opens of the same app (4s → 7s → 10s → 12s → 15s)</string>
     <string name="waqfa_timeout_reaction_desc">Action triggered as soon as the session time expires</string>
     <string name="waqfa_reaction_exit_only">Return to Home Screen only</string>
     <string name="waqfa_reaction_exit_and_freeze">Exit and temporarily cooldown</string>
     <string name="waqfa_reaction_notify_only">Notification alert only</string>
     <string name="waqfa_cooldown_duration_title">Cooldown freeze duration</string>
     <string name="waqfa_cooldown_duration_desc">Duration to freeze the app when exit &amp; freeze is selected (minutes)</string>
-    <string name="waqfa_unit_minutes">minutes</string>
     <string name="waqfa_quick_durations_title">Quick duration options (minutes)</string>
     <string name="waqfa_quick_durations_desc">Default duration chips shown to user during interception</string>
     <string name="waqfa_btn_save_settings">Save and apply Waqfa settings</string>
@@ -1185,6 +1179,45 @@
     <string name="waqfa_btn_manage">Manage Waqfa</string>
     <string name="waqfa_guardian_card_title">«Waqfa» System (Remote Control)</string>
     <string name="waqfa_guardian_card_desc">Configure app interception and mindful gate rules for the ward</string>
+
+    <!-- Waqfa Settings Redesign & Preview -->
+    <string name="waqfa_switch_master_desc_short">Pause briefly before opening distracting apps</string>
+    <string name="waqfa_btn_preview_gate">Preview Gate</string>
+    <string name="waqfa_section_apps">Protected Apps</string>
+    <string name="waqfa_section_behavior">Pause Behavior</string>
+    <string name="waqfa_section_durations">Session Durations</string>
+    <string name="waqfa_section_timeout">When Time Ends</string>
+    <string name="waqfa_target_apps_empty_title">No apps selected yet</string>
+    <string name="waqfa_target_apps_empty_desc">Choose distracting apps to pause before opening</string>
+    <plurals name="waqfa_target_apps_count">
+        <item quantity="one">1 app protected</item>
+        <item quantity="other">%1$d apps protected</item>
+    </plurals>
+    <plurals name="waqfa_target_apps_summary_more">
+        <item quantity="one">%1$s and 1 more</item>
+        <item quantity="other">%1$s and %2$d more</item>
+    </plurals>
+    <string name="waqfa_target_apps_overflow_badge">+%1$d</string>
+    <string name="waqfa_local_warning_usage_access">Grant Usage Access permission so Waqfa can pause selected apps when opened.</string>
+    <string name="waqfa_btn_grant_usage_access">Grant Access</string>
+    <plurals name="waqfa_minutes_plural">
+        <item quantity="one">1 min</item>
+        <item quantity="other">%1$d min</item>
+    </plurals>
+    <string name="waqfa_cooldown_decrement_cd">Decrease cooldown duration</string>
+    <string name="waqfa_cooldown_increment_cd">Increase cooldown duration</string>
+    <string name="waqfa_dialog_edit_cooldown_title">Set Cooldown Duration</string>
+    <string name="waqfa_dialog_edit_cooldown_hint">Duration in minutes (1 - 180)</string>
+    <string name="waqfa_btn_save_changes">Save Changes</string>
+    <string name="waqfa_unsaved_changes_hint">You have unsaved changes</string>
+    <string name="waqfa_legacy_migration_hint">Tap Save to switch to bank-compatible mode</string>
+    <string name="waqfa_discard_dialog_title">Discard changes?</string>
+    <string name="waqfa_discard_dialog_msg">You have unsaved changes. Are you sure you want to leave without saving?</string>
+    <string name="waqfa_discard_dialog_positive">Discard</string>
+    <string name="waqfa_discard_dialog_negative">Keep Editing</string>
+    <string name="waqfa_preview_mode_badge">Preview</string>
+    <string name="waqfa_preview_sample_app_name">Sample App</string>
+    <string name="waqfa_preview_completed_toast">Preview complete — this is how the gate will appear before opening an app.</string>
 
     <!-- Waqfa App Picker Bottom Sheet -->
     <string name="waqfa_picker_title">Select Apps for Waqfa</string>
@@ -1349,9 +1382,7 @@
     <!-- Accessibility Service & Waqfa Engine Strings -->
     <string name="accessibility_service_name">Hisn — Accessibility Shield</string>
     <string name="accessibility_service_description">Used exclusively to detect restricted applications under the Waqfa focus protection system instantly without collecting or sharing any personal data.</string>
-    <string name="waqfa_engine_status_instant">Instant Mode active</string>
     <string name="waqfa_engine_status_fallback">Usage Stats Polling (Fallback)</string>
-    <string name="waqfa_engine_status_dormant">Engine Inactive</string>
     <string name="waqfa_permission_dialog_title">Enable Accessibility for Waqfa</string>
     <string name="waqfa_permission_dialog_desc">Waqfa uses Accessibility to pause apps the moment they open, or Usage Access as a fallback.</string>
     <string name="waqfa_permission_dialog_enable_btn">Enable Service</string>
@@ -1359,9 +1390,6 @@
     <string name="waqfa_permission_dialog_skip_btn">Later</string>
     <string name="waqfa_could_not_open_settings">Could not open settings</string>
     <string name="waqfa_engine_status_fallback_clickable">Bank-compatible mode active</string>
-    <string name="waqfa_engine_status_dormant_clickable">Engine Inactive • Tap to activate</string>
-    <string name="waqfa_engine_status_instant_toast">Instant Mode is active.</string>
-    <string name="waqfa_engine_status_remote_toast">Waqfa engine status depends on permissions of the supervised ward device</string>
 
     <!-- Audit Hardening & Resilience Additions -->
     <string name="qr_emergency_trusted_time_required">Trusted network time is required before requesting an emergency unlock delay. Connect to the internet and try again.</string>
@@ -1604,13 +1632,6 @@
     <string name="banking_shortcut_prompt_add_btn">Add Shortcut Now</string>
     <string name="banking_shortcut_prompt_later_btn">Later</string>
 
-    <string name="waqfa_instant_mode_title">Instant Mode</string>
-    <string name="waqfa_instant_mode_desc">Pauses apps the instant they open. Turn off for direct compatibility with banking apps.</string>
-    <string name="waqfa_instant_mode_desc_auto_upgraded">Instant Mode is active automatically because Page Shield or Vision Guard is on, and will return to bank-compatible mode once they turn off.</string>
-    <string name="waqfa_engine_status_auto_upgraded">Instant Mode active automatically</string>
-    <string name="waqfa_engine_status_bank_compatible">Bank-compatible mode active (Usage Access)</string>
-    <string name="waqfa_engine_status_bank_compatible_toast">Bank-compatible mode is active without needing Accessibility Service</string>
-    <string name="waqfa_remote_warning_a11y_qr">This device was set up via QR without automatic activation; Instant Mode requires the member to manually approve Accessibility in Settings.</string>
     <string name="waqfa_remote_warning_usage_access">Notice: Usage Access permission has not been granted on the ward device yet. A prompt will be sent and must be granted for Waqfa to operate.</string>
     <string name="waqfa_usage_access_dialog_title">Usage Access Permission Required</string>
     <string name="waqfa_usage_access_dialog_msg">Waqfa settings were saved in Bank-Compatible mode. Grant “Usage Access” to Hisn now so selected apps can be monitored.</string>

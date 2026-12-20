@@ -1,25 +1,32 @@
 package com.drmohammed.antiporn.waqfa.ui.settings
 
 import android.app.Application
-import android.os.Build
+import android.content.pm.PackageManager
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
-import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewForegroundWatcher
+import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
+import com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore
 import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
@@ -29,8 +36,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import timber.log.Timber
+import java.util.Locale
 
 sealed class WaqfaSettingsEvent {
     data class SaveSucceeded(
@@ -51,6 +60,11 @@ enum class WaqfaEngineType {
     DORMANT
 }
 
+data class WaqfaSelectedAppPreview(
+    val packageName: String,
+    val appName: String
+)
+
 data class WaqfaSettingsUiState(
     val config: WaqfaConfig = WaqfaConfig(),
     val isRemote: Boolean = false,
@@ -59,21 +73,22 @@ data class WaqfaSettingsUiState(
     val isSaved: Boolean = false,
     val errorMessage: String? = null,
     val engineType: WaqfaEngineType = WaqfaEngineType.DORMANT,
-    val showPermissionDialog: Boolean = false,
-    val isAutoUpgradedByOtherFeature: Boolean = false,
     val hasUsageStatsPermission: Boolean = false,
     val isAccessibilityActive: Boolean = false,
     val wardHasAccessibilityService: Boolean? = null,
     val wardHasUsageStats: Boolean? = null,
-    val wardCanWriteSecureSettings: Boolean? = null,
-    val pendingManualActivation: AccessibilityReconcileResult.NeedsManualActivation? = null,
-    val pendingUsageAccessPrompt: Boolean = false
+    val pendingUsageAccessPrompt: Boolean = false,
+    val weeklyRetreatCount: Int = 0,
+    val selectedAppPreviews: List<WaqfaSelectedAppPreview> = emptyList(),
+    val hasUnsavedChanges: Boolean = false,
+    val needsLegacyInstantModeMigration: Boolean = false
 )
 
 class WaqfaSettingsViewModel(
     application: Application,
     private val policyRepository: PolicyRepository = PolicyRepository.getInstance(application),
-    private val sessionManager: WaqfaSessionManager = WaqfaSessionManager.getInstance(application)
+    private val sessionManager: WaqfaSessionManager = WaqfaSessionManager.getInstance(application),
+    private val retreatStatsStore: WaqfaRetreatStatsStore? = WaqfaRetreatStatsStore(application)
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(WaqfaSettingsUiState())
@@ -85,6 +100,21 @@ class WaqfaSettingsViewModel(
     private var initialPolicy: DevicePolicyBundle? = null
     private var initialConfig: WaqfaConfig? = null
     private var isInitialized = false
+    private var appPreviewsJob: Job? = null
+    private var appPreviewsGeneration: Long = 0L
+    private var weeklyRetreatJob: Job? = null
+
+    @VisibleForTesting
+    internal var appLabelsLoaderOverride: ((Set<String>) -> List<WaqfaSelectedAppPreview>)? = null
+
+    @VisibleForTesting
+    internal var engineStatusOverride: (() -> Pair<Boolean, Boolean>)? = null
+
+    @VisibleForTesting
+    internal var coroutineScopeOverride: CoroutineScope? = null
+
+    private val activeScope: CoroutineScope
+        get() = coroutineScopeOverride ?: viewModelScope
 
     fun initialize(isRemote: Boolean, wardId: String?, policyJson: String?) {
         if (isInitialized) {
@@ -102,6 +132,13 @@ class WaqfaSettingsViewModel(
             null
         }
 
+        if (isRemote && wardId.isNullOrBlank()) {
+            Timber.tag(TAG).e("Missing wardId for remote Waqfa settings; refusing initialization")
+            _uiState.update { it.copy(isRemote = true, wardId = wardId) }
+            _events.trySend(WaqfaSettingsEvent.RemoteLoadFailed)
+            return
+        }
+
         val policy = parsedJsonPolicy ?: if (isRemote) {
             Timber.tag(TAG).e("Missing remote policy for Waqfa (wardId=%s); refusing local fallback", wardId)
             _uiState.update { it.copy(isRemote = true, wardId = wardId) }
@@ -113,22 +150,177 @@ class WaqfaSettingsViewModel(
 
         initialPolicy = policy
         initialConfig = policy.waqfaConfig
-        val autoUpgraded = computeAutoUpgradedByOtherFeature(policy)
+        val needsMigration = policy.waqfaConfig.useInstantAccessibilityMode
 
         _uiState.update {
             it.copy(
                 config = policy.waqfaConfig,
                 isRemote = isRemote,
                 wardId = wardId,
-                isAutoUpgradedByOtherFeature = autoUpgraded,
                 wardHasAccessibilityService = policy.wardHasAccessibilityService,
                 wardHasUsageStats = policy.wardHasUsageStats,
-                wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings
+                needsLegacyInstantModeMigration = needsMigration,
+                hasUnsavedChanges = computeHasUnsavedChanges(
+                    current = policy.waqfaConfig,
+                    initial = initialConfig
+                )
             )
         }
 
         refreshEngineStatus()
+        loadSelectedAppPreviews(policy.waqfaConfig.targetPackages, isRemote, wardId)
+        if (!isRemote && retreatStatsStore != null) {
+            loadWeeklyRetreatCount()
+        }
     }
+
+    private fun loadWeeklyRetreatCount() {
+        val store = retreatStatsStore ?: return
+        weeklyRetreatJob?.cancel()
+        weeklyRetreatJob = activeScope.launch(Dispatchers.IO) {
+            val count = try {
+                store.getWeeklyRetreatCount()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed loading weekly retreat count for settings")
+                0
+            }
+            _uiState.update { state ->
+                if (state.isRemote) state else state.copy(weeklyRetreatCount = count)
+            }
+        }
+    }
+
+    private fun loadSelectedAppPreviews(packages: Set<String>, isRemote: Boolean, wardId: String?) {
+        val gen = ++appPreviewsGeneration
+        appPreviewsJob?.cancel()
+        if (packages.isEmpty()) {
+            _uiState.update { it.copy(selectedAppPreviews = emptyList()) }
+            return
+        }
+        val override = appLabelsLoaderOverride
+        appPreviewsJob = activeScope.launch(Dispatchers.IO) {
+            val previews = try {
+                when {
+                    override != null -> override(packages)
+                    !isRemote -> resolveLocalAppPreviews(packages)
+                    else -> resolveRemoteAppPreviews(packages, wardId)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed loading selected app previews for Waqfa settings")
+                packages.map { WaqfaSelectedAppPreview(packageName = it, appName = it) }
+                    .sortedBy { it.appName.lowercase(Locale.ROOT) }
+            }
+            _uiState.update { state ->
+                if (appPreviewsGeneration == gen &&
+                    state.config.targetPackages == packages &&
+                    state.isRemote == isRemote &&
+                    state.wardId == wardId
+                ) {
+                    state.copy(selectedAppPreviews = previews)
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
+    private fun resolveLocalAppPreviews(packages: Set<String>): List<WaqfaSelectedAppPreview> {
+        val pm = getApplication<Application>().packageManager
+        return packages.map { pkg ->
+            val label = try {
+                val info = pm.getApplicationInfo(pkg, 0)
+                pm.getApplicationLabel(info).toString()
+            } catch (_: PackageManager.NameNotFoundException) {
+                ""
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed resolving app label for %s", pkg)
+                ""
+            }
+            WaqfaSelectedAppPreview(
+                packageName = pkg,
+                appName = label.ifBlank { pkg }
+            )
+        }.sortedBy { it.appName.lowercase(Locale.ROOT) }
+    }
+
+    private suspend fun resolveRemoteAppPreviews(
+        packages: Set<String>,
+        wardId: String?
+    ): List<WaqfaSelectedAppPreview> {
+        if (wardId.isNullOrBlank()) {
+            return packages.map { WaqfaSelectedAppPreview(packageName = it, appName = it) }
+                .sortedBy { it.appName.lowercase(Locale.ROOT) }
+        }
+        val firestore = FirebaseFirestore.getInstance()
+        var inventoryDoc: DocumentSnapshot? = null
+        try {
+            inventoryDoc = firestore.collection("inventories").document(wardId).get().await()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                Timber.tag(TAG).w(e, "Permission denied reading remote inventory for Waqfa previews")
+            } else {
+                Timber.tag(TAG).w(e, "Failed fetching remote inventory from server, falling back to cache")
+                try {
+                    inventoryDoc = firestore.collection("inventories").document(wardId).get(Source.CACHE).await()
+                } catch (cacheEx: Exception) {
+                    if (cacheEx is CancellationException) throw cacheEx
+                    Timber.tag(TAG).w(cacheEx, "Failed fetching inventory from cache")
+                }
+            }
+        }
+
+        val rawApps = (inventoryDoc?.get("apps") as? List<*>) ?: emptyList<Any?>()
+        val nameMap = mutableMapOf<String, String>()
+        for (raw in rawApps) {
+            val rawMap = raw as? Map<*, *> ?: continue
+            val stringKeyMap = rawMap.entries
+                .mapNotNull { (k, v) -> (k as? String)?.let { it to v } }
+                .toMap()
+            val dto = InstalledAppDto.fromMap(stringKeyMap)
+            if (dto.packageName.isNotBlank() && dto.appName.isNotBlank()) {
+                nameMap[dto.packageName] = dto.appName
+            }
+        }
+
+        return packages.map { pkg ->
+            WaqfaSelectedAppPreview(
+                packageName = pkg,
+                appName = nameMap[pkg].takeUnless { it.isNullOrBlank() } ?: pkg
+            )
+        }.sortedBy { it.appName.lowercase(Locale.ROOT) }
+    }
+
+    private fun computeHasUnsavedChanges(
+        current: WaqfaConfig,
+        initial: WaqfaConfig?
+    ): Boolean {
+        return initial != null &&
+            current.copy(useInstantAccessibilityMode = false) != initial.copy(useInstantAccessibilityMode = false)
+    }
+
+    private fun updateConfig(transform: (WaqfaConfig) -> WaqfaConfig) {
+        _uiState.update { state ->
+            val updated = transform(state.config)
+            state.copy(
+                config = updated,
+                hasUnsavedChanges = computeHasUnsavedChanges(
+                    current = updated,
+                    initial = initialConfig
+                )
+            )
+        }
+    }
+
+    fun buildPreviewConfigJson(): String =
+        _uiState.value.config.copy(
+            targetPackages = emptySet(),
+            useInstantAccessibilityMode = false
+        ).toJson().toString()
 
     fun refreshEngineStatus() {
         val currentState = _uiState.value
@@ -143,33 +335,21 @@ class WaqfaSettingsViewModel(
         }
 
         val app = getApplication<Application>()
-        val latestPolicy = try {
-            policyRepository.getCurrentPolicy()
-        } catch (_: Throwable) {
-            initialPolicy
-        }
-        val autoUpgraded = computeAutoUpgradedByOtherFeature(latestPolicy)
-
-        val a11yActive = AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(app) ||
-            ForegroundAppEventBus.getInstance(app).isAccessibilityActive.value
-
-        val hasUsage = CurfewForegroundWatcher.hasUsageStatsPermission(app)
-        val useInstant = currentState.config.useInstantAccessibilityMode
+        val (a11yActive, hasUsage) = engineStatusOverride?.invoke() ?: Pair(
+            AccessibilityPolicyCoordinator.isEffectivelyProtectedByAccessibility(app) ||
+                ForegroundAppEventBus.getInstance(app).isAccessibilityActive.value,
+            CurfewForegroundWatcher.hasUsageStatsPermission(app)
+        )
 
         val engine = when {
-            autoUpgraded && a11yActive -> WaqfaEngineType.INSTANT_0MS
-            useInstant -> if (a11yActive) WaqfaEngineType.INSTANT_0MS else WaqfaEngineType.DORMANT
-            else -> when {
-                a11yActive -> WaqfaEngineType.INSTANT_0MS
-                hasUsage -> WaqfaEngineType.USAGE_STATS_FALLBACK
-                else -> WaqfaEngineType.DORMANT
-            }
+            a11yActive -> WaqfaEngineType.INSTANT_0MS
+            hasUsage -> WaqfaEngineType.USAGE_STATS_FALLBACK
+            else -> WaqfaEngineType.DORMANT
         }
 
         _uiState.update {
             it.copy(
                 engineType = engine,
-                isAutoUpgradedByOtherFeature = autoUpgraded,
                 hasUsageStatsPermission = hasUsage,
                 isAccessibilityActive = a11yActive
             )
@@ -177,55 +357,61 @@ class WaqfaSettingsViewModel(
     }
 
     fun setWaqfaEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(config = it.config.copy(isEnabled = enabled)) }
+        updateConfig { it.copy(isEnabled = enabled) }
         refreshEngineStatus()
-    }
-
-    fun setUseInstantAccessibilityMode(enabled: Boolean) {
-        _uiState.update { it.copy(config = it.config.copy(useInstantAccessibilityMode = enabled)) }
-        refreshEngineStatus()
-    }
-
-    fun dismissPermissionDialog() {
-        _uiState.update { it.copy(showPermissionDialog = false) }
     }
 
     fun clearPendingPrompts() {
-        _uiState.update {
-            it.copy(
-                pendingManualActivation = null,
-                pendingUsageAccessPrompt = false
-            )
-        }
+        _uiState.update { it.copy(pendingUsageAccessPrompt = false) }
     }
 
     fun setTargetPackages(packages: Set<String>) {
-        _uiState.update { it.copy(config = it.config.copy(targetPackages = packages)) }
+        _uiState.update { state ->
+            val updatedConfig = state.config.copy(targetPackages = packages)
+            state.copy(
+                config = updatedConfig,
+                selectedAppPreviews = state.selectedAppPreviews.filter { it.packageName in packages },
+                hasUnsavedChanges = computeHasUnsavedChanges(
+                    current = updatedConfig,
+                    initial = initialConfig
+                )
+            )
+        }
+        val currentState = _uiState.value
+        loadSelectedAppPreviews(packages, currentState.isRemote, currentState.wardId)
     }
 
     fun setReasonRequired(required: Boolean) {
-        _uiState.update { it.copy(config = it.config.copy(isReasonRequired = required)) }
+        updateConfig { it.copy(isReasonRequired = required) }
     }
 
     fun setProgressiveDelayEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(config = it.config.copy(isProgressiveDelayEnabled = enabled)) }
+        updateConfig { it.copy(isProgressiveDelayEnabled = enabled) }
     }
 
     fun setTimeoutReactionType(type: WaqfaTimeoutReactionType) {
-        _uiState.update { it.copy(config = it.config.copy(timeoutReactionType = type)) }
+        updateConfig { it.copy(timeoutReactionType = type) }
     }
 
     fun setCooldownMinutes(minutes: Int) {
-        val valid = minutes.coerceAtLeast(1)
-        _uiState.update { it.copy(config = it.config.copy(cooldownMinutes = valid)) }
+        val valid = minutes.coerceIn(1, 180)
+        updateConfig { it.copy(cooldownMinutes = valid) }
+    }
+
+    fun incrementCooldownMinutes() {
+        setCooldownMinutes(_uiState.value.config.cooldownMinutes + 1)
+    }
+
+    fun decrementCooldownMinutes() {
+        setCooldownMinutes(_uiState.value.config.cooldownMinutes - 1)
     }
 
     fun setAllowOpenSession(allow: Boolean) {
-        _uiState.update { it.copy(config = it.config.copy(allowOpenSession = allow)) }
+        updateConfig { it.copy(allowOpenSession = allow) }
     }
 
     fun setAllowCustomDuration(allow: Boolean) {
-        _uiState.update { it.copy(config = it.config.copy(allowCustomDuration = allow)) }
+        updateConfig { it.copy(allowCustomDuration = allow) }
     }
 
     fun addQuickDuration(minutes: Int) {
@@ -234,7 +420,7 @@ class WaqfaSettingsViewModel(
         if (!currentList.contains(valid)) {
             currentList.add(valid)
             currentList.sort()
-            _uiState.update { it.copy(config = it.config.copy(quickDurationsMinutes = currentList)) }
+            updateConfig { it.copy(quickDurationsMinutes = currentList) }
         }
     }
 
@@ -245,7 +431,7 @@ class WaqfaSettingsViewModel(
         }
         val removed = currentList.remove(minutes)
         if (removed) {
-            _uiState.update { it.copy(config = it.config.copy(quickDurationsMinutes = currentList)) }
+            updateConfig { it.copy(quickDurationsMinutes = currentList) }
         }
         return removed
     }
@@ -253,7 +439,8 @@ class WaqfaSettingsViewModel(
     fun shouldPromptMasterActivation(): Boolean {
         val initial = initialConfig ?: return false
         val current = _uiState.value.config
-        val hasRuleChanges = current.copy(isEnabled = initial.isEnabled) != initial
+        val hasRuleChanges = current.copy(isEnabled = initial.isEnabled, useInstantAccessibilityMode = false) !=
+            initial.copy(useInstantAccessibilityMode = false)
         val hasEffectiveRules = current.targetPackages.isNotEmpty()
         return ShieldSaveActivationGuard.shouldPromptMasterActivation(
             wasEnabledInitially = initial.isEnabled,
@@ -263,38 +450,29 @@ class WaqfaSettingsViewModel(
         )
     }
 
-    /**
-     * واجهة متوافقة مع الإصدارات السابقة لحفظ الإعدادات.
-     */
-    fun saveSettings(onComplete: (Boolean, DevicePolicyBundle?) -> Unit) {
-        saveSettings { success, updatedPolicy, _ ->
-            onComplete(success, updatedPolicy)
-        }
-    }
-
     fun saveSettings(onComplete: ((Boolean, DevicePolicyBundle?, AccessibilityReconcileResult?) -> Unit)? = null) {
         if (_uiState.value.isLoading) {
             onComplete?.invoke(false, null, null)
             return
         }
         val state = _uiState.value
+        val configToSave = state.config.copy(useInstantAccessibilityMode = false)
         _uiState.update {
             it.copy(
                 isLoading = true,
                 errorMessage = null,
-                pendingManualActivation = null,
                 pendingUsageAccessPrompt = false
             )
         }
 
-        viewModelScope.launch {
+        activeScope.launch {
             try {
                 val app = getApplication<Application>()
                 if (state.isRemote) {
-                    val (pushed, fallbackUpdated) = withContext(Dispatchers.IO + NonCancellable) {
+                    val pushed = withContext(Dispatchers.IO + NonCancellable) {
                         val base = initialPolicy ?: policyRepository.getCurrentPolicy()
                         val ward = state.wardId
-                        val remoteResult = if (!ward.isNullOrBlank()) {
+                        if (!ward.isNullOrBlank()) {
                             val accRepo = AccountabilityRepository.getInstance(app)
                             policyRepository.mergeAndPushRemotePolicyPatch(
                                 wardUid = ward,
@@ -303,46 +481,57 @@ class WaqfaSettingsViewModel(
                                 guardianNameFallback = accRepo.getMyDisplayName()
                             ) { latest ->
                                 latest.copy(
-                                    waqfaConfig = state.config,
+                                    waqfaConfig = configToSave,
                                     version = latest.version + 1,
                                     updatedAt = TrustedTimeProvider.currentTimeMillis(app)
                                 )
                             }
                         } else {
-                            base.copy(waqfaConfig = state.config)
+                            Timber.tag(TAG).e("Cannot push remote Waqfa policy: blank wardId")
+                            null
                         }
-                        remoteResult to base.copy(waqfaConfig = state.config)
                     }
                     val success = pushed != null
-                    val effectiveUpdated = pushed ?: fallbackUpdated
-                    _uiState.update { it.copy(isLoading = false, isSaved = success) }
                     if (success) {
+                        initialPolicy = pushed
+                        initialConfig = pushed.waqfaConfig
+                        val savedConfig = pushed.waqfaConfig
+                        _uiState.update { current ->
+                            val editedInFlight = current.config.copy(useInstantAccessibilityMode = false) != configToSave
+                            val nextConfig = if (editedInFlight) current.config else savedConfig
+                            current.copy(
+                                config = nextConfig,
+                                isLoading = false,
+                                isSaved = true,
+                                needsLegacyInstantModeMigration = false,
+                                hasUnsavedChanges = computeHasUnsavedChanges(nextConfig, savedConfig)
+                            )
+                        }
                         _events.send(
                             WaqfaSettingsEvent.SaveSucceeded(
-                                updatedPolicy = effectiveUpdated,
+                                updatedPolicy = pushed,
                                 reconcileResult = null,
                                 pendingUsageAccessPrompt = false,
                                 isRemote = true,
-                                savedWhileDisabled = !state.config.isEnabled
+                                savedWhileDisabled = !configToSave.isEnabled
                             )
                         )
                     } else {
+                        _uiState.update { it.copy(isLoading = false, isSaved = false) }
                         _events.send(WaqfaSettingsEvent.SaveFailed)
                     }
-                    onComplete?.invoke(success, effectiveUpdated, null)
+                    onComplete?.invoke(success, if (success) pushed else null, null)
                 } else {
-                    val resultTriple = withContext(Dispatchers.IO + NonCancellable) {
+                    val resultPair = withContext(Dispatchers.IO + NonCancellable) {
                         val wasA11yActiveBeforeSave = AccessibilityPolicyCoordinator
                             .isEffectivelyProtectedByAccessibility(app)
 
-                        val savedPolicy = policyRepository.mergeAndSaveSelfPolicyPatch { latest ->
-                            latest.copy(waqfaConfig = state.config)
+                        val updatedPolicy = policyRepository.mergeAndSaveSelfPolicyPatch { latest ->
+                            latest.copy(waqfaConfig = configToSave)
                         }
-                        val success = savedPolicy != null
-                        val updatedPolicy = savedPolicy ?: policyRepository.getCurrentPolicy().copy(waqfaConfig = state.config)
                         var reconcileResult: AccessibilityReconcileResult? = null
-                        if (success) {
-                            sessionManager.updateConfig(state.config)
+                        if (updatedPolicy != null) {
+                            sessionManager.updateConfig(configToSave)
                             if (AccessibilityPolicyCoordinator.isAccessibilityRequired(updatedPolicy)) {
                                 com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
                                     .clearStandbyState(app)
@@ -354,17 +543,18 @@ class WaqfaSettingsViewModel(
                                 rawReconcile
                             }
                         }
-                        Triple(success, updatedPolicy, reconcileResult)
+                        updatedPolicy to reconcileResult
                     }
 
-                    val (success, updatedPolicy, reconcileResult) = resultTriple
-                    if (success) {
+                    val (updatedPolicy, reconcileResult) = resultPair
+                    val success = updatedPolicy != null
+                    if (updatedPolicy != null) {
                         initialPolicy = updatedPolicy
                         initialConfig = updatedPolicy.waqfaConfig
                         refreshEngineStatus()
 
                         val autoUpgraded = computeAutoUpgradedByOtherFeature(updatedPolicy)
-                        val hasUsage = CurfewForegroundWatcher.hasUsageStatsPermission(app)
+                        val hasUsage = _uiState.value.hasUsageStatsPermission
                         val isA11yNowActive = _uiState.value.isAccessibilityActive
                         val needsUsagePrompt = !updatedPolicy.waqfaConfig.useInstantAccessibilityMode &&
                             updatedPolicy.waqfaConfig.isEnabled &&
@@ -372,13 +562,17 @@ class WaqfaSettingsViewModel(
                             !autoUpgraded &&
                             !hasUsage &&
                             !isA11yNowActive
-                        val manualActivation = reconcileResult as? AccessibilityReconcileResult.NeedsManualActivation
+                        val savedConfig = updatedPolicy.waqfaConfig
 
-                        _uiState.update {
-                            it.copy(
+                        _uiState.update { current ->
+                            val editedInFlight = current.config.copy(useInstantAccessibilityMode = false) != configToSave
+                            val nextConfig = if (editedInFlight) current.config else savedConfig
+                            current.copy(
+                                config = nextConfig,
                                 isLoading = false,
                                 isSaved = true,
-                                pendingManualActivation = manualActivation,
+                                needsLegacyInstantModeMigration = false,
+                                hasUnsavedChanges = computeHasUnsavedChanges(nextConfig, savedConfig),
                                 pendingUsageAccessPrompt = needsUsagePrompt
                             )
                         }
@@ -388,7 +582,7 @@ class WaqfaSettingsViewModel(
                                 reconcileResult = reconcileResult,
                                 pendingUsageAccessPrompt = needsUsagePrompt,
                                 isRemote = false,
-                                savedWhileDisabled = !state.config.isEnabled
+                                savedWhileDisabled = !configToSave.isEnabled
                             )
                         )
                     } else {
@@ -396,7 +590,7 @@ class WaqfaSettingsViewModel(
                         _uiState.update { it.copy(isLoading = false, errorMessage = failedMsg) }
                         _events.send(WaqfaSettingsEvent.SaveFailed)
                     }
-                    onComplete?.invoke(success, updatedPolicy, reconcileResult)
+                    onComplete?.invoke(success, if (success) updatedPolicy else null, reconcileResult)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
