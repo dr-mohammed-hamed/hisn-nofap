@@ -180,7 +180,7 @@ val appModule = module {
     viewModel { WaqfSupportViewModel(androidApplication(), get()) }
     viewModel { NotificationCenterViewModel(get()) }
     viewModel { WaqfaGateViewModel(androidApplication(), get(), get(), get(), get(), get()) }
-    viewModel { WaqfaSettingsViewModel(androidApplication(), get(), get()) }
+    viewModel { WaqfaSettingsViewModel(androidApplication(), get(), get(), get()) }
     viewModel { com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsViewModel(androidApplication(), get()) }
     viewModel { com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserShieldSettingsViewModel(androidApplication(), get(), get()) }

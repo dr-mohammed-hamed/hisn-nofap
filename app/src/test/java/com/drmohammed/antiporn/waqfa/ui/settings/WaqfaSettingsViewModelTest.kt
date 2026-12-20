@@ -1,0 +1,362 @@
+package com.drmohammed.antiporn.waqfa.ui.settings
+
+import android.os.SystemClock
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.data.repository.AccountabilityRepository
+import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.testing.FakeTestApplicationContext
+import com.drmohammed.antiporn.testing.FakeTestDevicePolicyDao
+import com.drmohammed.antiporn.testing.FakeTestPartnerDao
+import com.drmohammed.antiporn.waqfa.data.WaqfaDao
+import com.drmohammed.antiporn.waqfa.data.WaqfaRepository
+import com.drmohammed.antiporn.waqfa.data.WaqfaSessionEntity
+import com.drmohammed.antiporn.waqfa.engine.WaqfaSessionManager
+import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+class WaqfaSettingsViewModelTest {
+
+    private lateinit var app: FakeTestApplicationContext
+    private lateinit var policyRepo: PolicyRepository
+    private lateinit var sessionManager: WaqfaSessionManager
+    private lateinit var viewModel: WaqfaSettingsViewModel
+    private lateinit var testScope: CoroutineScope
+    private var engineStatus: Pair<Boolean, Boolean> = false to false
+
+    @Before
+    fun setUp() {
+        TrustedTimeProvider.resetForTesting()
+        TrustedTimeProvider.elapsedRealtimeProvider = { 10_000L }
+        TrustedTimeProvider.wallTimeProvider = { 1_790_000_000_000L }
+        TrustedTimeProvider.setAnchorForTesting(1_790_000_000_000L, 10_000L)
+
+        app = FakeTestApplicationContext()
+        val policyDao = FakeTestDevicePolicyDao()
+        val partnerDao = FakeTestPartnerDao()
+        AccountabilityRepository.setInstance(AccountabilityRepository(app, partnerDao, policyDao))
+        policyRepo = PolicyRepository(context = app, policyDao = policyDao, partnerDao = partnerDao)
+        PolicyRepository.setInstance(policyRepo)
+        runBlocking {
+            withTimeout(5_000L) {
+                while (!policyRepo.isInitialPolicyLoaded) delay(5L)
+            }
+        }
+        sessionManager = WaqfaSessionManager(app, WaqfaRepository(EmptyWaqfaDao(), app))
+        engineStatus = false to false
+        testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        viewModel = WaqfaSettingsViewModel(
+            application = app,
+            policyRepository = policyRepo,
+            sessionManager = sessionManager,
+            retreatStatsStore = null
+        ).apply {
+            engineStatusOverride = { engineStatus }
+            coroutineScopeOverride = testScope
+        }
+    }
+
+    @After
+    fun tearDown() {
+        testScope.cancel()
+        PolicyRepository.setInstance(null)
+        AccountabilityRepository.setInstance(null)
+        TrustedTimeProvider.resetForTesting()
+        TrustedTimeProvider.elapsedRealtimeProvider = { SystemClock.elapsedRealtime() }
+        TrustedTimeProvider.wallTimeProvider = { System.currentTimeMillis() }
+    }
+
+    private fun policyJson(waqfaConfig: WaqfaConfig): String =
+        DevicePolicyBundle.defaultPolicy().copy(waqfaConfig = waqfaConfig).toJson()
+
+    @Test
+    fun `initialize with legacy instant mode sets migration flag without dirtying hasUnsavedChanges`() {
+        val legacyConfig = WaqfaConfig(
+            useInstantAccessibilityMode = true,
+            targetPackages = emptySet()
+        )
+
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(legacyConfig)
+        )
+
+        val state = viewModel.uiState.value
+        assertTrue(state.needsLegacyInstantModeMigration)
+        assertFalse(state.hasUnsavedChanges)
+        assertTrue(state.config.useInstantAccessibilityMode)
+    }
+
+    @Test
+    fun `hasUnsavedChanges turns true when config changes and returns false when reverted`() {
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(WaqfaConfig(isReasonRequired = false, targetPackages = emptySet()))
+        )
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.setReasonRequired(true)
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+
+        viewModel.setReasonRequired(false)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `cooldown stepper clamps strictly within 1 to 180`() {
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(WaqfaConfig(cooldownMinutes = 3, targetPackages = emptySet()))
+        )
+
+        viewModel.setCooldownMinutes(0)
+        assertEquals(1, viewModel.uiState.value.config.cooldownMinutes)
+
+        viewModel.decrementCooldownMinutes()
+        assertEquals(1, viewModel.uiState.value.config.cooldownMinutes)
+
+        viewModel.incrementCooldownMinutes()
+        assertEquals(2, viewModel.uiState.value.config.cooldownMinutes)
+
+        viewModel.setCooldownMinutes(500)
+        assertEquals(180, viewModel.uiState.value.config.cooldownMinutes)
+
+        viewModel.incrementCooldownMinutes()
+        assertEquals(180, viewModel.uiState.value.config.cooldownMinutes)
+
+        viewModel.decrementCooldownMinutes()
+        assertEquals(179, viewModel.uiState.value.config.cooldownMinutes)
+    }
+
+    @Test
+    fun `buildPreviewConfigJson reflects unsaved draft strips targetPackages and forces instant mode false`() {
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(
+                WaqfaConfig(
+                    useInstantAccessibilityMode = true,
+                    isReasonRequired = false,
+                    cooldownMinutes = 3,
+                    allowOpenSession = false,
+                    targetPackages = setOf("com.example.one", "com.example.two")
+                )
+            )
+        )
+
+        viewModel.setReasonRequired(true)
+        viewModel.setCooldownMinutes(12)
+        viewModel.setAllowOpenSession(true)
+
+        val preview = WaqfaConfig.fromJson(JSONObject(viewModel.buildPreviewConfigJson()))
+
+        assertTrue(preview.isReasonRequired)
+        assertEquals(12, preview.cooldownMinutes)
+        assertTrue(preview.allowOpenSession)
+        assertFalse(preview.useInstantAccessibilityMode)
+        assertTrue(preview.targetPackages.isEmpty())
+        assertTrue(viewModel.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `addQuickDuration and removeQuickDuration maintain sorted unique list and keep at least one`() {
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(
+                WaqfaConfig(
+                    quickDurationsMinutes = listOf(10, 30),
+                    targetPackages = emptySet()
+                )
+            )
+        )
+
+        viewModel.addQuickDuration(5)
+        viewModel.addQuickDuration(10)
+        viewModel.addQuickDuration(20)
+        viewModel.addQuickDuration(0)
+        viewModel.addQuickDuration(999)
+        assertEquals(
+            listOf(1, 5, 10, 20, 30, 180),
+            viewModel.uiState.value.config.quickDurationsMinutes
+        )
+
+        assertFalse(viewModel.removeQuickDuration(99))
+        for (minutes in listOf(1, 5, 10, 20, 30)) {
+            assertTrue(viewModel.removeQuickDuration(minutes))
+        }
+        assertEquals(listOf(180), viewModel.uiState.value.config.quickDurationsMinutes)
+        assertFalse(viewModel.removeQuickDuration(180))
+        assertEquals(listOf(180), viewModel.uiState.value.config.quickDurationsMinutes)
+    }
+
+    @Test
+    fun `refreshEngineStatus prioritizes accessibility then usage access then dormant`() {
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(WaqfaConfig(targetPackages = emptySet()))
+        )
+
+        val cases = listOf(
+            (true to true) to WaqfaEngineType.INSTANT_0MS,
+            (true to false) to WaqfaEngineType.INSTANT_0MS,
+            (false to true) to WaqfaEngineType.USAGE_STATS_FALLBACK,
+            (false to false) to WaqfaEngineType.DORMANT
+        )
+
+        for ((status, expectedEngine) in cases) {
+            engineStatus = status
+            viewModel.refreshEngineStatus()
+            val state = viewModel.uiState.value
+            assertEquals(expectedEngine, state.engineType)
+            assertEquals(status.first, state.isAccessibilityActive)
+            assertEquals(status.second, state.hasUsageStatsPermission)
+        }
+    }
+
+    @Test
+    fun `saveSettings clears legacy instant mode and migration flag`() = runBlocking {
+        val legacy = WaqfaConfig(useInstantAccessibilityMode = true, targetPackages = emptySet())
+        viewModel.initialize(isRemote = false, wardId = null, policyJson = policyJson(legacy))
+
+        var success: Boolean? = null
+        var saved: DevicePolicyBundle? = null
+        viewModel.saveSettings { ok, policy, _ ->
+            success = ok
+            saved = policy
+        }
+        withTimeout(5_000L) {
+            while (success == null) delay(5L)
+        }
+
+        assertEquals(true, success)
+        assertFalse(saved!!.waqfaConfig.useInstantAccessibilityMode)
+        assertFalse(viewModel.uiState.value.needsLegacyInstantModeMigration)
+        assertFalse(viewModel.uiState.value.hasUnsavedChanges)
+    }
+
+    @Test
+    fun `remote initialize with blank wardId emits RemoteLoadFailed`() = runBlocking {
+        viewModel.initialize(
+            isRemote = true,
+            wardId = "   ",
+            policyJson = policyJson(WaqfaConfig())
+        )
+
+        val event = withTimeout(2_000L) { viewModel.events.first() }
+        assertTrue(event is WaqfaSettingsEvent.RemoteLoadFailed)
+        assertTrue(viewModel.uiState.value.isRemote)
+    }
+
+    @Test
+    fun `shouldPromptMasterActivation returns true only when disabled with rule edits and targets`() {
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(WaqfaConfig(isEnabled = false, targetPackages = emptySet()))
+        )
+
+        assertFalse(viewModel.shouldPromptMasterActivation())
+
+        viewModel.setReasonRequired(true)
+        assertFalse(viewModel.shouldPromptMasterActivation())
+
+        viewModel.setTargetPackages(setOf("com.example.distract"))
+        assertTrue(viewModel.shouldPromptMasterActivation())
+
+        viewModel.setWaqfaEnabled(true)
+        assertFalse(viewModel.shouldPromptMasterActivation())
+    }
+
+    @Test
+    fun `setTargetPackages immediately prunes removed selectedAppPreviews`() = runBlocking {
+        viewModel.appLabelsLoaderOverride = { pkgs ->
+            pkgs.map { WaqfaSelectedAppPreview(it, "Label:$it") }.sortedBy { it.appName }
+        }
+        viewModel.initialize(
+            isRemote = false,
+            wardId = null,
+            policyJson = policyJson(WaqfaConfig(targetPackages = setOf("com.a", "com.b")))
+        )
+        withTimeout(2_000L) {
+            while (viewModel.uiState.value.selectedAppPreviews.size != 2) delay(5L)
+        }
+
+        viewModel.setTargetPackages(setOf("com.a"))
+
+        assertEquals(
+            listOf("com.a"),
+            viewModel.uiState.value.selectedAppPreviews.map { it.packageName }
+        )
+    }
+
+    @Test
+    fun `WaqfaConfig fromMap and fromJson clamp cooldown and normalize quickDurations`() {
+        val rawMap = mapOf(
+            "cooldownMinutes" to 999,
+            "quickDurationsMinutes" to listOf(30, 0, -5, 10, 30, 250, 10)
+        )
+        val fromMap = WaqfaConfig.fromMap(rawMap)
+        assertEquals(180, fromMap.cooldownMinutes)
+        assertEquals(listOf(10, 30), fromMap.quickDurationsMinutes)
+
+        val rawJson = JSONObject()
+            .put("cooldownMinutes", 999)
+            .put("quickDurationsMinutes", org.json.JSONArray(listOf(30, 0, -5, 10, 30, 250, 10)))
+        val fromJson = WaqfaConfig.fromJson(rawJson)
+        assertEquals(180, fromJson.cooldownMinutes)
+        assertEquals(listOf(10, 30), fromJson.quickDurationsMinutes)
+    }
+
+    private class EmptyWaqfaDao : WaqfaDao {
+        override suspend fun insertSession(session: WaqfaSessionEntity): Long = 1L
+        override fun insertSessionBlocking(session: WaqfaSessionEntity): Long = 1L
+        override suspend fun updateSession(session: WaqfaSessionEntity) {}
+        override fun updateSessionBlocking(session: WaqfaSessionEntity) {}
+        override suspend fun getActiveSession(packageName: String): WaqfaSessionEntity? = null
+        override fun getActiveSessionBlocking(packageName: String): WaqfaSessionEntity? = null
+        override suspend fun getAllActiveSessions(): List<WaqfaSessionEntity> = emptyList()
+        override fun getAllActiveSessionsBlocking(): List<WaqfaSessionEntity> = emptyList()
+        override suspend fun markSessionCompleted(id: Long, actualEndMs: Long, action: String) {}
+        override fun markSessionCompletedBlocking(id: Long, actualEndMs: Long, action: String) {}
+        override suspend fun markActiveSessionsCompletedForPackage(packageName: String, actualEndMs: Long, action: String) {}
+        override suspend fun markAllActiveSessionsCompleted(actualEndMs: Long, action: String) {}
+        override suspend fun updateExtensionState(
+            id: Long,
+            newPlannedEndMs: Long,
+            newDurationMinutes: Int,
+            newRemainingActiveMs: Long,
+            isExtended: Int
+        ) {}
+        override suspend fun updateActiveBudgetState(
+            id: Long,
+            remainingActiveMs: Long,
+            pausedAtTrustedMs: Long?,
+            plannedEndAtTrustedMs: Long
+        ) {}
+        override fun getRecentSessions(limit: Int): Flow<List<WaqfaSessionEntity>> = flowOf(emptyList())
+        override fun getAllSessionsFlow(): Flow<List<WaqfaSessionEntity>> = flowOf(emptyList())
+        override suspend fun getTotalSessionCount(): Int = 0
+        override suspend fun deleteSessionsOlderThan(cutoffTimeMs: Long): Int = 0
+    }
+}

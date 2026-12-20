@@ -1455,24 +1455,18 @@
     <string name="waqfa_settings_title">نظام «وَقْفَة» للوعي الذاتي</string>
     <string name="waqfa_settings_desc">اعتراض التطبيقات المشتتة وتوجيه الوعي وإلزامية النية المحددة</string>
     <string name="waqfa_switch_master">تفعيل نظام «وَقْفَة»</string>
-    <string name="waqfa_switch_master_desc">اعتراض التطبيقات المحددة لحظياً وفرض بوابة تحديد النية والوقت</string>
     <string name="guide_waqfa_how_it_works_title">كيف يعمل نظام «وَقْفَة»؟</string>
     <string name="guide_waqfa_how_it_works_msg">عند محاولة فتح أحد التطبيقات المختارة بدافع الاندفاع، يعترضك نظام «وَقْفَة» لثوانٍ معدودة من التنفس الهادئ ليكسر الطيّار الآلي، فتقرر بوعي كامل: هل تتراجع وتستعيد وقتك، أم تدخل بنية واضحة ومدة محددة.</string>
-    <string name="waqfa_target_apps_title">التطبيقات الخاضعة لوقفة</string>
-    <string name="waqfa_target_apps_desc">%1$d تطبيق خاضع لنظام وقفة</string>
-    <string name="waqfa_btn_select_apps">اختيار التطبيقات</string>
     <string name="waqfa_reason_required_title">إلزامية كتابة السبب / الشعور</string>
     <string name="waqfa_reason_required_desc">منع الدخول للتطبيق إلا بعد كتابة وظيفة الدخول أو الشعور النفسي</string>
     <string name="waqfa_progressive_delay_title">التصعيد التدريجي للتنفس</string>
-    <string name="waqfa_progressive_delay_desc">زيادة مدة التنفس تدريجياً مع تكرار محاولات فتح نفس التطبيق في اليوم (4 ث ← 7 ث ← 10 ث ← 15 ث)</string>
-    <string name="waqfa_timeout_reaction_title">إجراء النظام عند انتهاء الوقت</string>
+    <string name="waqfa_progressive_delay_desc">زيادة مدة التنفس تدريجياً مع تكرار محاولات فتح نفس التطبيق في اليوم (4 ← 7 ← 10 ← 12 ← 15 ث)</string>
     <string name="waqfa_timeout_reaction_desc">الإجراء المتخذ فور انتهاء الدقائق المحددة للجلسة</string>
     <string name="waqfa_reaction_exit_only">إخراج للشاشة الرئيسية فقط</string>
     <string name="waqfa_reaction_exit_and_freeze">إخراج وتجميد مؤقت للتهدئة</string>
     <string name="waqfa_reaction_notify_only">تنبيه فقط دون إخراج</string>
     <string name="waqfa_cooldown_duration_title">مدة التجميد المؤقت (التهدئة)</string>
     <string name="waqfa_cooldown_duration_desc">فترة تجميد التطبيق عند اختيار الطرد والتجميد (بالدقائق)</string>
-    <string name="waqfa_unit_minutes">دقائق</string>
     <string name="waqfa_quick_durations_title">خيارات المدد السريعة (بالدقائق)</string>
     <string name="waqfa_quick_durations_desc">أزرار المدد الافتراضية المعروضة للمستخدم أثناء الاعتراض</string>
     <string name="waqfa_switch_allow_open_session">السماح بالوقت المفتوح</string>
@@ -1502,6 +1496,54 @@
     <string name="waqfa_btn_manage">إدارة نظام وقفة</string>
     <string name="waqfa_guardian_card_title">نظام «وَقْفَة» (التحكم عن بُعد)</string>
     <string name="waqfa_guardian_card_desc">ضبط اعتراض التطبيقات وتحديد شروط الوعي للمكفول</string>
+
+    <!-- Waqfa Settings Redesign & Preview -->
+    <string name="waqfa_switch_master_desc_short">تمهّل لثوانٍ قبل فتح التطبيقات المشتتة</string>
+    <string name="waqfa_btn_preview_gate">جرّب الوقفة</string>
+    <string name="waqfa_section_apps">التطبيقات المشمولة</string>
+    <string name="waqfa_section_behavior">سلوك الوقفة</string>
+    <string name="waqfa_section_durations">مدد الجلسة</string>
+    <string name="waqfa_section_timeout">عند انتهاء الوقت</string>
+    <string name="waqfa_target_apps_empty_title">لم يتم اختيار تطبيقات بعد</string>
+    <string name="waqfa_target_apps_empty_desc">اختر التطبيقات المشتتة التي تريد التمهّل قبلها</string>
+    <plurals name="waqfa_target_apps_count">
+        <item quantity="one">تطبيق واحد مشمول</item>
+        <item quantity="two">تطبيقان مشمولان</item>
+        <item quantity="few">%1$d تطبيقات مشمولة</item>
+        <item quantity="many">%1$d تطبيقاً مشمولاً</item>
+        <item quantity="other">%1$d تطبيق مشمول</item>
+    </plurals>
+    <plurals name="waqfa_target_apps_summary_more">
+        <item quantity="one">%1$s وتطبيق آخر</item>
+        <item quantity="two">%1$s وتطبيقان آخران</item>
+        <item quantity="few">%1$s و%2$d أخرى</item>
+        <item quantity="many">%1$s و%2$d غيرها</item>
+        <item quantity="other">%1$s و%2$d غيرها</item>
+    </plurals>
+    <string name="waqfa_target_apps_overflow_badge">+%1$d</string>
+    <string name="waqfa_local_warning_usage_access">يلزم منح إذن «الوصول لبيانات الاستخدام» ليعمل نظام «وَقْفَة» عند فتح التطبيقات المختارة.</string>
+    <string name="waqfa_btn_grant_usage_access">منح الإذن</string>
+    <plurals name="waqfa_minutes_plural">
+        <item quantity="one">دقيقة واحدة</item>
+        <item quantity="two">دقيقتان</item>
+        <item quantity="few">%1$d دقائق</item>
+        <item quantity="many">%1$d دقيقة</item>
+        <item quantity="other">%1$d دقيقة</item>
+    </plurals>
+    <string name="waqfa_cooldown_decrement_cd">تقليل مدة التهدئة</string>
+    <string name="waqfa_cooldown_increment_cd">زيادة مدة التهدئة</string>
+    <string name="waqfa_dialog_edit_cooldown_title">تحديد مدة التهدئة</string>
+    <string name="waqfa_dialog_edit_cooldown_hint">المدة بالدقائق (1 - 180)</string>
+    <string name="waqfa_btn_save_changes">حفظ التعديلات</string>
+    <string name="waqfa_unsaved_changes_hint">توجد تعديلات غير محفوظة</string>
+    <string name="waqfa_legacy_migration_hint">اضغط حفظ للتحويل إلى الوضع المتوافق مع البنوك</string>
+    <string name="waqfa_discard_dialog_title">تجاهل التعديلات؟</string>
+    <string name="waqfa_discard_dialog_msg">لديك تغييرات لم يتم حفظها بعد. هل تريد الخروج دون حفظها؟</string>
+    <string name="waqfa_discard_dialog_positive">تجاهل</string>
+    <string name="waqfa_discard_dialog_negative">متابعة التعديل</string>
+    <string name="waqfa_preview_mode_badge">معاينة</string>
+    <string name="waqfa_preview_sample_app_name">تطبيق تجريبي</string>
+    <string name="waqfa_preview_completed_toast">اكتملت المعاينة — هكذا ستظهر شاشة الوقفة قبل فتح التطبيق.</string>
 
     <!-- Waqfa App Picker Bottom Sheet -->
     <string name="waqfa_picker_title">اختيار التطبيقات الخاضعة لوقفة</string>
@@ -1648,9 +1690,7 @@
     <!-- Accessibility Service & Waqfa Engine Strings -->
     <string name="accessibility_service_name">الحِصْن — درع حماية الوصول</string>
     <string name="accessibility_service_description">تُستخدم هذه الخدمة لرصد فتح التطبيقات المقيدة في منظومة «وَقْفَة» وحماية التركيز على الجهاز محلياً دون جمع أو مشاركة أي بيانات شخصية.</string>
-    <string name="waqfa_engine_status_instant">الوضع الفوري نشط</string>
     <string name="waqfa_engine_status_fallback">مراقب الاستخدام الدوري (احتياطي)</string>
-    <string name="waqfa_engine_status_dormant">المحرك غير نشط</string>
     <string name="waqfa_permission_dialog_title">تفعيل صلاحية الوصول لمنظومة «وَقْفَة»</string>
     <string name="waqfa_permission_dialog_desc">تحتاج «وَقْفَة» إلى إذن إمكانية الوصول لإظهار شاشة التمهل لحظة فتح التطبيق، أو إذن الوصول للاستخدام كبديل.</string>
     <string name="waqfa_permission_dialog_enable_btn">تفعيل الخدمة</string>
@@ -1658,9 +1698,6 @@
     <string name="waqfa_permission_dialog_skip_btn">لاحقاً</string>
     <string name="waqfa_could_not_open_settings">تعذر فتح شاشة الإعدادات</string>
     <string name="waqfa_engine_status_fallback_clickable">الوضع المتوافق مع البنوك نشط</string>
-    <string name="waqfa_engine_status_dormant_clickable">المحرك غير نشط • اضغط للتفعيل</string>
-    <string name="waqfa_engine_status_instant_toast">الوضع الفوري نشط الآن.</string>
-    <string name="waqfa_engine_status_remote_toast">حالة محرك وقفة تعتمد على صلاحيات جهاز الابن الخاضع للإشراف</string>
 
     <!-- Audit Hardening & Resilience Additions -->
     <string name="qr_emergency_trusted_time_required">يلزم التحقق من التوقيت المعتمد قبل بدء مهلة فتح الطوارئ. اتصل بالإنترنت وحاول مرة أخرى.</string>
@@ -1868,13 +1905,6 @@
     <string name="banking_shortcut_prompt_add_btn">إضافة الاختصار الآن</string>
     <string name="banking_shortcut_prompt_later_btn">لاحقاً</string>
 
-    <string name="waqfa_instant_mode_title">الوضع الفوري</string>
-    <string name="waqfa_instant_mode_desc">يُظهر شاشة التمهل فور فتح التطبيق. إيقافه يضمن عمل تطبيقات البنوك مباشرة دون تعارض.</string>
-    <string name="waqfa_instant_mode_desc_auto_upgraded">الوضع الفوري نشط تلقائياً لتشغيل درع الصفحات أو حارس غض البصر، وسيعود للوضع المتوافق مع البنوك فور إيقافهما.</string>
-    <string name="waqfa_engine_status_auto_upgraded">الوضع الفوري نشط تلقائياً</string>
-    <string name="waqfa_engine_status_bank_compatible">الوضع المتوافق مع البنوك نشط (إذن الاستخدام)</string>
-    <string name="waqfa_engine_status_bank_compatible_toast">الوضع المتوافق مع البنوك نشط ويعمل دون الحاجة لخدمة الوصول</string>
-    <string name="waqfa_remote_warning_a11y_qr">تم تفعيل جهاز المُتابَع عبر QR دون صلاحية التفعيل التلقائي؛ لذا يتطلب الوضع الفوري موافقته يدوياً على إذن إمكانية الوصول من الإعدادات.</string>
     <string name="waqfa_remote_warning_usage_access">تنبيه: لم يتم منح إذن الوصول لبيانات الاستخدام على جهاز المكفول بعد. سيصل تنبيه للجهاز ويلزم منحه ليعمل نظام «وَقْفَة».</string>
     <string name="waqfa_usage_access_dialog_title">يلزم إذن الوصول لبيانات الاستخدام</string>
     <string name="waqfa_usage_access_dialog_msg">تم حفظ إعدادات «وَقْفَة» بالوضع المتوافق مع البنوك. امنح إذن «الوصول لبيانات الاستخدام» لتطبيق الحصن الآن لتفعيل مراقبة التطبيقات المختارة.</string>

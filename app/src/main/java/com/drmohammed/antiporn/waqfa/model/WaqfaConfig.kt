@@ -48,6 +48,7 @@ data class WaqfaConfig(
     companion object {
         val DEFAULT_DURATIONS: List<Int> = listOf(10, 15, 30)
         const val DEFAULT_COOLDOWN_MINUTES: Int = 3
+        const val MAX_DURATION_MINUTES: Int = 180
 
         fun fromMap(map: Any?): WaqfaConfig {
             val typedMap = map as? Map<*, *> ?: return WaqfaConfig()
@@ -58,14 +59,17 @@ data class WaqfaConfig(
 
             val durations = (typedMap["quickDurationsMinutes"] as? List<*>)
                 ?.mapNotNull { (it as? Number)?.toInt() }
-                ?.filter { it > 0 }
+                ?.filter { it in 1..MAX_DURATION_MINUTES }
+                ?.distinct()
+                ?.sorted()
                 ?: DEFAULT_DURATIONS
 
             val reactionStr = typedMap["timeoutReactionType"] as? String ?: WaqfaTimeoutReactionType.EXIT_ONLY.name
             val reaction = runCatching { WaqfaTimeoutReactionType.valueOf(reactionStr) }
                 .getOrDefault(WaqfaTimeoutReactionType.EXIT_ONLY)
 
-            val cooldown = ((typedMap["cooldownMinutes"] as? Number)?.toInt() ?: DEFAULT_COOLDOWN_MINUTES).coerceAtLeast(1)
+            val cooldown = ((typedMap["cooldownMinutes"] as? Number)?.toInt() ?: DEFAULT_COOLDOWN_MINUTES)
+                .coerceIn(1, MAX_DURATION_MINUTES)
 
             return WaqfaConfig(
                 isEnabled = typedMap["isEnabled"] as? Boolean ?: false,
@@ -95,20 +99,21 @@ data class WaqfaConfig(
             json.optJSONArray("quickDurationsMinutes")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val d = arr.optInt(i)
-                    if (d > 0) durations.add(d)
+                    if (d in 1..MAX_DURATION_MINUTES) durations.add(d)
                 }
             }
+            val normalizedDurations = durations.distinct().sorted()
 
             val reactionStr = json.optString("timeoutReactionType", WaqfaTimeoutReactionType.EXIT_ONLY.name)
             val reaction = runCatching { WaqfaTimeoutReactionType.valueOf(reactionStr) }
                 .getOrDefault(WaqfaTimeoutReactionType.EXIT_ONLY)
 
-            val cooldown = json.optInt("cooldownMinutes", DEFAULT_COOLDOWN_MINUTES).coerceAtLeast(1)
+            val cooldown = json.optInt("cooldownMinutes", DEFAULT_COOLDOWN_MINUTES).coerceIn(1, MAX_DURATION_MINUTES)
 
             return WaqfaConfig(
                 isEnabled = json.optBoolean("isEnabled", false),
                 targetPackages = pkgs,
-                quickDurationsMinutes = if (durations.isEmpty()) DEFAULT_DURATIONS else durations,
+                quickDurationsMinutes = if (normalizedDurations.isEmpty()) DEFAULT_DURATIONS else normalizedDurations,
                 isReasonRequired = json.optBoolean("isReasonRequired", false),
                 timeoutReactionType = reaction,
                 cooldownMinutes = cooldown,

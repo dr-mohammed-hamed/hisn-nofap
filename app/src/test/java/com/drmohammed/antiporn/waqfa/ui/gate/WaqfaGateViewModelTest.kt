@@ -310,4 +310,218 @@ class WaqfaGateViewModelTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `preview mode uses previewConfig and skips stats and app timer`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var openCalls = 0
+            var retreatCountCalls = 0
+            var retreatRecordCalls = 0
+            val previewConfig = WaqfaConfig(
+                isReasonRequired = true,
+                quickDurationsMinutes = listOf(5, 20),
+                allowOpenSession = true,
+                allowCustomDuration = false,
+                isProgressiveDelayEnabled = true
+            )
+            val vm = createViewModel(scope, tickMs = 500L) {
+                retreatRecordCalls++
+            }
+            vm.recordDailyOpenOverride = {
+                openCalls++
+                5
+            }
+            vm.weeklyRetreatCountOverride = {
+                retreatCountCalls++
+                9
+            }
+
+            vm.init("preview", "Sample App", previewMode = true, previewConfig = previewConfig)
+
+            val state = vm.uiState.value
+            assertTrue(state.isPreviewMode)
+            assertEquals(listOf(5, 20), state.availableDurations)
+            assertTrue(state.isReasonRequired)
+            assertTrue(state.allowOpenSession)
+            assertFalse(state.allowCustomDuration)
+            assertEquals(0, state.dailyOpenCount)
+            assertEquals(0, state.weeklyRetreatCount)
+            assertEquals(WaqfaGateViewModel.BREATHING_DURATION_SECONDS, state.breathingTotalSeconds)
+            assertEquals(0, openCalls)
+            assertEquals(0, retreatCountCalls)
+            assertEquals(0, retreatRecordCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `preview mode retreat does not record retreat stats`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var retreatRecordCalls = 0
+            var doneCalls = 0
+            val vm = createViewModel(scope, tickMs = 500L) {
+                retreatRecordCalls++
+            }
+            vm.init("preview", "Sample App", previewMode = true, previewConfig = WaqfaConfig())
+
+            vm.recordRetreatAndFinish { doneCalls++ }
+
+            assertTrue(vm.uiState.value.isRetreated)
+            assertEquals(1, doneCalls)
+            assertEquals(0, retreatRecordCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `preview mode submitSession succeeds without starting real session and respects breathing guard`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val previewConfig = WaqfaConfig(
+                isReasonRequired = true,
+                quickDurationsMinutes = listOf(5, 20)
+            )
+            val vm = createViewModel(scope, tickMs = 500L)
+            vm.init("preview", "Sample App", previewMode = true, previewConfig = previewConfig)
+            vm.setReasonText("Previewing flow")
+
+            var successCalls = 0
+            vm.submitSession { successCalls++ }
+            assertEquals(0, successCalls)
+            assertFalse(vm.uiState.value.isSessionStarted)
+
+            vm.breathingTickMs = 0L
+            vm.init(
+                packageName = "preview",
+                appName = "Sample App",
+                forceReset = true,
+                previewMode = true,
+                previewConfig = previewConfig
+            )
+            delay(20L)
+            vm.setReasonText("Previewing flow")
+
+            vm.submitSession { successCalls++ }
+
+            assertTrue(vm.uiState.value.isSessionStarted)
+            assertEquals(1, successCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `transitioning from preview mode to real mode resets preview flag and enables stats`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            var openCalls = 0
+            var retreatCountCalls = 0
+            val vm = createViewModel(scope, tickMs = 0L, weeklyCount = 4)
+            vm.recordDailyOpenOverride = {
+                openCalls++
+                openCalls
+            }
+            vm.weeklyRetreatCountOverride = {
+                retreatCountCalls++
+                4
+            }
+
+            vm.init("preview", "Sample App", previewMode = true, previewConfig = WaqfaConfig())
+            delay(20L)
+            vm.recordRetreatAndFinish {}
+            assertTrue(vm.uiState.value.isPreviewMode)
+            assertTrue(vm.uiState.value.isRetreated)
+            assertEquals(0, openCalls)
+            assertEquals(0, retreatCountCalls)
+
+            vm.init("com.example.real", "Real App", forceReset = true, previewMode = false)
+            delay(20L)
+
+            val state = vm.uiState.value
+            assertFalse(state.isPreviewMode)
+            assertFalse(state.isRetreated)
+            assertFalse(state.isSessionStarted)
+            assertEquals(1, openCalls)
+            assertEquals(1, retreatCountCalls)
+            assertEquals(1, state.dailyOpenCount)
+            assertEquals(4, state.weeklyRetreatCount)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `submitSession is ignored after retreat starts`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope, tickMs = 0L)
+            vm.init("preview", "Sample App", previewMode = true, previewConfig = WaqfaConfig())
+            delay(20L)
+
+            vm.recordRetreatAndFinish {}
+            var successCalls = 0
+            vm.submitSession { successCalls++ }
+
+            assertTrue(vm.uiState.value.isRetreated)
+            assertFalse(vm.uiState.value.isSessionStarted)
+            assertEquals(0, successCalls)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `setReasonText clamps input to MAX_REASON_LENGTH`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope, tickMs = 500L)
+            vm.init("preview", "Sample App", previewMode = true, previewConfig = WaqfaConfig())
+
+            val oversized = "x".repeat(WaqfaGateViewModel.MAX_REASON_LENGTH + 250)
+            vm.setReasonText(oversized)
+
+            assertEquals(WaqfaGateViewModel.MAX_REASON_LENGTH, vm.uiState.value.reasonText.length)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `switching from real mode to preview mode clears inFlightOpenPackage on cancellation`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val firstStarted = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            var openCalls = 0
+            val vm = createViewModel(scope, tickMs = 0L)
+            vm.recordDailyOpenOverride = {
+                val callNum = ++openCalls
+                if (callNum == 1) {
+                    firstStarted.complete(Unit)
+                    gate.await()
+                }
+                callNum
+            }
+
+            vm.init("com.example.real", "Real App", forceReset = true, previewMode = false)
+            firstStarted.await()
+
+            // Cancel mid-flight by switching to preview mode
+            vm.init("preview", "Sample App", forceReset = true, previewMode = true, previewConfig = WaqfaConfig())
+            delay(20L)
+
+            // Re-enter real mode for the same package; must NOT skip incrementing daily open count
+            vm.init("com.example.real", "Real App", forceReset = true, previewMode = false)
+            delay(20L)
+
+            assertEquals(2, openCalls)
+            assertEquals(2, vm.uiState.value.dailyOpenCount)
+        } finally {
+            scope.cancel()
+        }
+    }
 }

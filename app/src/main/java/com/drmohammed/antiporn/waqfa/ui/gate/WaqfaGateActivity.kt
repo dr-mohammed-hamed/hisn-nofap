@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
@@ -23,10 +24,13 @@ import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.waqfa.engine.WaqfaInterceptor
 import com.drmohammed.antiporn.waqfa.engine.WaqfaReactionExecutor
+import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
 import com.drmohammed.antiporn.waqfa.model.WaqfaIntentType
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import timber.log.Timber
 
 /**
  * شاشة الاعتراض الإجبارية لنظام «وَقْفَة» (Waqfa Mindful Intervention Gate).
@@ -42,6 +46,8 @@ class WaqfaGateActivity : AppCompatActivity() {
 
     private var targetPackageName: String = ""
     private var appName: String = ""
+    private var isPreviewMode: Boolean = false
+    private var previewCompletionHandled: Boolean = false
     private var lastRenderedBreathingComplete: Boolean? = null
     private var lastRenderedDetailsRevealed: Boolean? = null
     private var isSyncingReasonText = false
@@ -53,10 +59,18 @@ class WaqfaGateActivity : AppCompatActivity() {
         setContentView(binding.root)
         applyRootInsets()
 
-        targetPackageName = intent.getStringExtra(EXTRA_PACKAGE_NAME) ?: ""
-        appName = intent.getStringExtra(EXTRA_APP_NAME) ?: targetPackageName
+        isPreviewMode = intent.getBooleanExtra(EXTRA_PREVIEW_MODE, false)
+        val previewConfig = if (isPreviewMode) parsePreviewConfig(intent) else null
+        val rawPkg = intent.getStringExtra(EXTRA_PACKAGE_NAME).orEmpty()
+        val rawApp = intent.getStringExtra(EXTRA_APP_NAME)
+        targetPackageName = if (isPreviewMode && rawPkg.isBlank()) PREVIEW_PACKAGE_FALLBACK else rawPkg
+        appName = when {
+            !rawApp.isNullOrBlank() -> rawApp
+            isPreviewMode -> getString(R.string.waqfa_preview_sample_app_name)
+            else -> targetPackageName
+        }
 
-        if (targetPackageName.isBlank() || isInMultiWindowMode) {
+        if (!isPreviewMode && (targetPackageName.isBlank() || isInMultiWindowMode)) {
             WaqfaReactionExecutor.kickToHomeScreen(this)
             finish()
             return
@@ -67,7 +81,31 @@ class WaqfaGateActivity : AppCompatActivity() {
         setupViews()
         observeUiState()
 
-        viewModel.init(targetPackageName, appName, forceReset = false)
+        viewModel.init(
+            packageName = targetPackageName,
+            appName = appName,
+            forceReset = false,
+            previewMode = isPreviewMode,
+            previewConfig = previewConfig
+        )
+    }
+
+    private fun parsePreviewConfig(intent: Intent): WaqfaConfig? {
+        val json = intent.getStringExtra(EXTRA_PREVIEW_CONFIG_JSON)
+        if (json.isNullOrBlank()) return null
+        return try {
+            WaqfaConfig.fromJson(JSONObject(json))
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed parsing preview config JSON")
+            null
+        }
+    }
+
+    private fun completePreviewSession() {
+        if (previewCompletionHandled || isFinishing || isDestroyed) return
+        previewCompletionHandled = true
+        Toast.makeText(this, R.string.waqfa_preview_completed_toast, Toast.LENGTH_SHORT).show()
+        finish()
     }
 
     private fun setupFragmentResultListeners() {
@@ -90,25 +128,42 @@ class WaqfaGateActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
 
-        val newPkg = intent.getStringExtra(EXTRA_PACKAGE_NAME).orEmpty()
-        val newApp = intent.getStringExtra(EXTRA_APP_NAME).takeUnless { it.isNullOrBlank() } ?: newPkg
+        val newIsPreview = intent.getBooleanExtra(EXTRA_PREVIEW_MODE, false)
+        val newPreviewConfig = if (newIsPreview) parsePreviewConfig(intent) else null
+        val rawNewPkg = intent.getStringExtra(EXTRA_PACKAGE_NAME).orEmpty()
+        val rawNewApp = intent.getStringExtra(EXTRA_APP_NAME)
+        val newPkg = if (newIsPreview && rawNewPkg.isBlank()) PREVIEW_PACKAGE_FALLBACK else rawNewPkg
+        val newApp = when {
+            !rawNewApp.isNullOrBlank() -> rawNewApp
+            newIsPreview -> getString(R.string.waqfa_preview_sample_app_name)
+            else -> newPkg
+        }
 
-        if (newPkg.isBlank()) {
+        if (!newIsPreview && (newPkg.isBlank() || isInMultiWindowMode)) {
             WaqfaReactionExecutor.kickToHomeScreen(this)
             finish()
             return
         }
 
-        if (newPkg == targetPackageName) {
+        if (newIsPreview && !isPreviewMode && !isFinishing && !isDestroyed) {
+            Timber.tag(TAG).w("Ignoring preview intent while real gate is active")
             return
         }
 
-        if (targetPackageName.isNotBlank()) {
+        if (!newIsPreview && !isPreviewMode && newPkg == targetPackageName) {
+            return
+        }
+
+        if (!isPreviewMode && targetPackageName.isNotBlank()) {
             WaqfaInterceptor.onGateHidden(targetPackageName)
         }
+        isPreviewMode = newIsPreview
         targetPackageName = newPkg
         appName = newApp
-        WaqfaInterceptor.onGateVisible(targetPackageName)
+        previewCompletionHandled = false
+        if (!isPreviewMode && targetPackageName.isNotBlank()) {
+            WaqfaInterceptor.onGateVisible(targetPackageName)
+        }
         breathingHelper.cancel()
         lastRenderedBreathingComplete = null
         lastRenderedDetailsRevealed = null
@@ -121,19 +176,25 @@ class WaqfaGateActivity : AppCompatActivity() {
             isSyncingReasonText = false
         }
         binding.tvTargetApp.text = getString(R.string.waqfa_attempting_open, appName)
-        viewModel.init(newPkg, newApp, forceReset = true)
+        viewModel.init(
+            packageName = newPkg,
+            appName = newApp,
+            forceReset = true,
+            previewMode = isPreviewMode,
+            previewConfig = newPreviewConfig
+        )
     }
 
     override fun onStart() {
         super.onStart()
-        if (targetPackageName.isNotBlank()) {
+        if (!isPreviewMode && targetPackageName.isNotBlank()) {
             WaqfaInterceptor.onGateVisible(targetPackageName)
         }
     }
 
     override fun onStop() {
         breathingHelper.cancel()
-        if ((!isChangingConfigurations || isFinishing) && targetPackageName.isNotBlank()) {
+        if (!isPreviewMode && (!isChangingConfigurations || isFinishing) && targetPackageName.isNotBlank()) {
             WaqfaInterceptor.onGateHidden(targetPackageName)
         }
         super.onStop()
@@ -141,7 +202,7 @@ class WaqfaGateActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         breathingHelper.cancel()
-        if ((!isChangingConfigurations || isFinishing) && targetPackageName.isNotBlank()) {
+        if (!isPreviewMode && (!isChangingConfigurations || isFinishing) && targetPackageName.isNotBlank()) {
             WaqfaInterceptor.onGateHidden(targetPackageName)
         }
         super.onDestroy()
@@ -149,7 +210,7 @@ class WaqfaGateActivity : AppCompatActivity() {
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: android.content.res.Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
-        if (isInMultiWindowMode && !isFinishing && !isDestroyed) {
+        if (!isPreviewMode && isInMultiWindowMode && !isFinishing && !isDestroyed) {
             WaqfaReactionExecutor.kickToHomeScreen(this)
             finish()
         }
@@ -184,7 +245,9 @@ class WaqfaGateActivity : AppCompatActivity() {
         HisnHaptics.confirm(binding.btnRetreatHome)
         viewModel.recordRetreatAndFinish {
             if (!isFinishing && !isDestroyed) {
-                WaqfaReactionExecutor.kickToHomeScreen(this@WaqfaGateActivity)
+                if (!isPreviewMode) {
+                    WaqfaReactionExecutor.kickToHomeScreen(this@WaqfaGateActivity)
+                }
                 finish()
             }
         }
@@ -234,7 +297,11 @@ class WaqfaGateActivity : AppCompatActivity() {
         binding.btnStartSession.setOnClickListener {
             viewModel.submitSession {
                 if (isFinishing || isDestroyed) return@submitSession
-                finish()
+                if (isPreviewMode) {
+                    completePreviewSession()
+                } else {
+                    finish()
+                }
             }
             if (viewModel.uiState.value.reasonError != null) {
                 HisnHaptics.reject(it)
@@ -258,15 +325,24 @@ class WaqfaGateActivity : AppCompatActivity() {
 
     private fun renderUi(state: WaqfaGateUiState) {
         if (state.isRetreated && !isFinishing && !isDestroyed) {
-            WaqfaReactionExecutor.kickToHomeScreen(this)
+            if (!state.isPreviewMode && !isPreviewMode) {
+                WaqfaReactionExecutor.kickToHomeScreen(this)
+            }
             finish()
             return
         }
 
         if (state.isSessionStarted && !isFinishing && !isDestroyed) {
-            finish()
+            if (state.isPreviewMode || isPreviewMode) {
+                completePreviewSession()
+            } else {
+                finish()
+            }
             return
         }
+
+        binding.tvPreviewModeBadge.visibility = if (state.isPreviewMode) View.VISIBLE else View.GONE
+        binding.tvTargetApp.text = getString(R.string.waqfa_attempting_open, state.appName.ifBlank { appName })
 
         if ((lastRenderedBreathingComplete != state.isBreathingComplete ||
                 lastRenderedDetailsRevealed != state.isDetailsRevealed) &&
@@ -429,8 +505,12 @@ class WaqfaGateActivity : AppCompatActivity() {
     }
 
     companion object {
+        private const val TAG = "AntiPorn_WaqfaGate"
         const val EXTRA_PACKAGE_NAME = "extra_package_name"
         const val EXTRA_APP_NAME = "extra_app_name"
+        const val EXTRA_PREVIEW_MODE = "extra_preview_mode"
+        const val EXTRA_PREVIEW_CONFIG_JSON = "extra_preview_config_json"
+        private const val PREVIEW_PACKAGE_FALLBACK = "preview"
         private const val REQ_CUSTOM_DURATION = "req_waqfa_custom_duration"
         private const val TAG_CUSTOM_DURATION = "tag_waqfa_custom_duration"
     }

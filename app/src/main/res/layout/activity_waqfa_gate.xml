@@ -57,6 +57,24 @@
                             android:textColor="?attr/colorPrimary" />
                     </LinearLayout>
 
+                    <!-- Safe Isolated Preview Mode Badge -->
+                    <TextView
+                        android:id="@+id/tvPreviewModeBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_gravity="center_horizontal"
+                        android:layout_marginTop="8dp"
+                        android:background="@drawable/bg_app_badge_amber"
+                        android:gravity="center"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="4dp"
+                        android:text="@string/waqfa_preview_mode_badge"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
+                        android:textColor="@color/shield_amber_calm"
+                        android:visibility="gone"
+                        tools:text="معاينة"
+                        tools:visibility="visible" />
+
                     <!-- Target App Subtitle -->
                     <TextView
                         android:id="@+id/tvTargetApp"
@@ -273,6 +291,7 @@
                                     android:hint="@string/waqfa_reason_hint"
                                     android:imeOptions="actionDone"
                                     android:inputType="textCapSentences|textMultiLine"
+                                    android:maxLength="500"
                                     android:maxLines="3"
                                     android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                                     android:textColor="?attr/colorOnSurface"
