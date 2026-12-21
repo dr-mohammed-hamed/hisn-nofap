@@ -1,7 +1,6 @@
 ﻿package com.drmohammed.antiporn.provisioning.ui
 
 import android.content.BroadcastReceiver
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -638,29 +637,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun launchWirelessDebuggingScreen() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            try {
-                val directIntent = Intent("android.service.quicksettings.action.QS_TILE_PREFERENCES").apply {
-                    putExtra(Intent.EXTRA_COMPONENT_NAME, ComponentName("com.android.settings", "com.android.settings.development.qstile.DevelopmentTiles\$WirelessDebugging"))
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-                startActivity(directIntent)
-                return
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Direct jump to Wireless Debugging failed: ${e.message}")
-            }
-        }
-        try {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Failed opening developer options for wireless debugging")
-            try {
-                startActivity(Intent(Settings.ACTION_SETTINGS).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
-            } catch (e2: Exception) {
-                Timber.tag(TAG).w(e2, "Failed opening fallback system settings")
-                Toast.makeText(this, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
-            }
-        }
+        OemDeveloperSettingNavigator.openWirelessDebuggingHighlighted(this)
     }
 
     private fun onWifiStateChanged(isValid: Boolean) {
@@ -855,32 +832,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun launchAdjacentDevSettings() {
-        val intent = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
-            flags = Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_NEW_TASK
-            val args = Bundle().apply {
-                putString(":settings:fragment_args_key", "toggle_adb_wireless")
-            }
-            putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
-            putExtra(":settings:show_fragment_args", args)
-        }
-        try {
-            startActivity(intent)
-        } catch (e: Exception) {
-            Timber.tag(TAG).w(e, "Adjacent launch with highlight extras failed, trying plain")
-            try {
-                startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).apply {
-                    flags = Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_NEW_TASK
-                })
-            } catch (_: Exception) {
-                try {
-                    startActivity(Intent(Settings.ACTION_SETTINGS).apply {
-                        flags = Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_NEW_TASK
-                    })
-                } catch (_: Exception) {
-                    Toast.makeText(this, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
+        OemDeveloperSettingNavigator.openWirelessDebuggingAdjacent(this)
     }
 
     override fun onStop() {

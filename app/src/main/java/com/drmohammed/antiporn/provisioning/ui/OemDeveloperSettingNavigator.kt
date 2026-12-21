@@ -63,6 +63,27 @@ object OemDeveloperSettingNavigator {
         )
     }
 
+    @VisibleForTesting
+    internal data class WirelessDebuggingTileSpec(
+        val action: String,
+        val targetPackage: String,
+        val componentPackage: String,
+        val componentClass: String,
+        val flags: Int
+    )
+
+    @VisibleForTesting
+    internal fun buildWirelessDebuggingTileSpec(inMultiWindow: Boolean): WirelessDebuggingTileSpec {
+        val adjacentFlag = if (inMultiWindow) Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT else 0
+        return WirelessDebuggingTileSpec(
+            action = ACTION_QS_TILE_PREFERENCES,
+            targetPackage = SETTINGS_PKG,
+            componentPackage = SETTINGS_PKG,
+            componentClass = WIRELESS_DEBUGGING_TILE_CLS,
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or adjacentFlag
+        )
+    }
+
     fun buildHighlightedDevOptionsIntent(preferenceKey: String, inMultiWindow: Boolean): Intent {
         val spec = buildHighlightedDevOptionsSpec(preferenceKey, inMultiWindow)
         val args = Bundle().apply { putString(EXTRA_FRAGMENT_ARGS_KEY, spec.preferenceKey) }
@@ -77,36 +98,31 @@ object OemDeveloperSettingNavigator {
         activity: AppCompatActivity,
         oemType: OemPermissionType? = null
     ) {
-        val inMultiWindow = activity.isInMultiWindowMode
+        if (!isActivityActive(activity)) return
+        val inMultiWindow = readMultiWindowMode(activity)
         val preferenceKey = resolvePermissionMonitorKey(oemType)
         val candidates = listOf(
             buildHighlightedDevOptionsIntent(preferenceKey, inMultiWindow),
             buildPlainDevOptionsIntent(inMultiWindow),
             buildSettingsFallbackIntent(inMultiWindow)
         )
-        launchWithFallback(
-            candidates = candidates,
-            describe = { it.action },
-            startAction = { intent -> activity.startActivity(intent) },
-            onAllFailed = {
-                Toast.makeText(activity, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
-            }
-        )
+        launchSettingsCandidates(activity, candidates)
     }
 
     fun openWirelessDebuggingHighlighted(activity: AppCompatActivity) {
-        val inMultiWindow = activity.isInMultiWindowMode
-        val adjacentFlag = if (inMultiWindow) Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT else 0
+        if (!isActivityActive(activity)) return
+        val inMultiWindow = readMultiWindowMode(activity)
         val candidates = mutableListOf<Intent>()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val tileSpec = buildWirelessDebuggingTileSpec(inMultiWindow)
             candidates.add(
-                Intent(ACTION_QS_TILE_PREFERENCES).apply {
-                    setPackage(SETTINGS_PKG)
+                Intent(tileSpec.action).apply {
+                    setPackage(tileSpec.targetPackage)
                     putExtra(
                         Intent.EXTRA_COMPONENT_NAME,
-                        ComponentName(SETTINGS_PKG, WIRELESS_DEBUGGING_TILE_CLS)
+                        ComponentName(tileSpec.componentPackage, tileSpec.componentClass)
                     )
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or adjacentFlag
+                    flags = tileSpec.flags
                 }
             )
         }
@@ -114,15 +130,43 @@ object OemDeveloperSettingNavigator {
         candidates.add(buildPlainDevOptionsIntent(inMultiWindow))
         candidates.add(buildSettingsFallbackIntent(inMultiWindow))
 
+        launchSettingsCandidates(activity, candidates)
+    }
+
+    fun openWirelessDebuggingAdjacent(activity: AppCompatActivity) {
+        if (!isActivityActive(activity)) return
+        val candidates = listOf(
+            buildHighlightedDevOptionsIntent(KEY_TOGGLE_ADB_WIRELESS, inMultiWindow = true),
+            buildPlainDevOptionsIntent(inMultiWindow = true),
+            buildSettingsFallbackIntent(inMultiWindow = true)
+        )
+        launchSettingsCandidates(activity, candidates)
+    }
+
+    private fun launchSettingsCandidates(activity: AppCompatActivity, candidates: List<Intent>) {
         launchWithFallback(
             candidates = candidates,
             describe = { it.action },
             startAction = { intent -> activity.startActivity(intent) },
             onAllFailed = {
-                Toast.makeText(activity, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
+                if (isActivityActive(activity)) {
+                    Toast.makeText(
+                        activity.applicationContext,
+                        R.string.toast_open_settings_failed,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         )
     }
+
+    private fun isActivityActive(activity: AppCompatActivity): Boolean =
+        !activity.isFinishing && !activity.isDestroyed
+
+    private fun readMultiWindowMode(activity: AppCompatActivity): Boolean =
+        runCatching { activity.isInMultiWindowMode }
+            .onFailure { Timber.tag(TAG).w(it, "Failed reading activity multi-window mode") }
+            .getOrDefault(false)
 
     @VisibleForTesting
     internal fun <T> launchWithFallback(
