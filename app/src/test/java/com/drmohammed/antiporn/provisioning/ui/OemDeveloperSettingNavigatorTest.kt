@@ -65,6 +65,37 @@ class OemDeveloperSettingNavigatorTest {
     }
 
     @Test
+    fun `buildWirelessDebuggingTileSpec pins settings package and sets multi-window flags`() {
+        val expectedAction = "android.service.quicksettings.action.QS_TILE_PREFERENCES"
+        val expectedPackage = "com.android.settings"
+        val expectedTileClass = "com.android.settings.development.qstile.DevelopmentTiles\$WirelessDebugging"
+
+        val singleWindow = OemDeveloperSettingNavigator.buildWirelessDebuggingTileSpec(
+            inMultiWindow = false
+        )
+        assertEquals(expectedAction, singleWindow.action)
+        assertEquals(expectedPackage, singleWindow.targetPackage)
+        assertEquals(expectedPackage, singleWindow.componentPackage)
+        assertEquals(expectedTileClass, singleWindow.componentClass)
+        assertEquals(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP,
+            singleWindow.flags
+        )
+
+        val multiWindow = OemDeveloperSettingNavigator.buildWirelessDebuggingTileSpec(
+            inMultiWindow = true
+        )
+        assertEquals(expectedAction, multiWindow.action)
+        assertEquals(expectedPackage, multiWindow.targetPackage)
+        assertEquals(expectedPackage, multiWindow.componentPackage)
+        assertEquals(expectedTileClass, multiWindow.componentClass)
+        assertEquals(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT,
+            multiWindow.flags
+        )
+    }
+
+    @Test
     fun `launchWithFallback stops on first successful candidate`() {
         var attempts = 0
         var failedCalled = false
