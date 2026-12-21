@@ -114,7 +114,8 @@ class AntiPornApplication : Application(), Configuration.Provider {
                     com.drmohammed.antiporn.ui.control.gate.engine.SelfControlSessionTracker(lockStore)
                 )
                 applicationScope.launch {
-                    lockStore.migrateFromLegacyIfNeeded()
+                    runCatching { lockStore.warmUpCache() }
+                        .onFailure { Timber.tag("Hisn_App").w(it, "Failed to warm up lock store cache") }
                 }
             }
         } finally {

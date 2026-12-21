@@ -277,6 +277,9 @@ class FortressEditorActivity : AppCompatActivity() {
     }
 
     private fun handleSave() {
+        if (!isRemote && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+            return
+        }
         if (isSaving) return
         val profile = viewBinder.validateAndBuildProfile() ?: return
         if (profile.id.isNotBlank() && isTargetFortressActive(profile.id)) {
@@ -309,6 +312,9 @@ class FortressEditorActivity : AppCompatActivity() {
     }
 
     private fun confirmDelete(profile: FortressProfile) {
+        if (!isRemote && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+            return
+        }
         if (isSaving || profile.isEmergency) return
         if (isTargetFortressActive(profile.id)) {
             Toast.makeText(this, R.string.fortress_active_edit_blocked_toast, Toast.LENGTH_LONG).show()

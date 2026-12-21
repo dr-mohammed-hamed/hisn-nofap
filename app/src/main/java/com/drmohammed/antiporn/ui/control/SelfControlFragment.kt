@@ -92,6 +92,14 @@ class SelfControlFragment : Fragment() {
         registerPersistentResultListeners(savedInstanceState)
         setupListeners()
         observeViewModel()
+        updatePreviewBanner()
+    }
+
+    private fun updatePreviewBanner() {
+        val b = _binding ?: return
+        val ctx = context ?: return
+        val isPreviewMode = !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(ctx)
+        b.cardSelfControlPreviewBanner.isVisible = isPreviewMode
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -111,6 +119,8 @@ class SelfControlFragment : Fragment() {
             selfControlGuard.revokeVerifiedAccess()
             selfControlViewModel.checkGateAndRefresh()
             syncLockCardUi()
+            sweepExpiredTimeLocksAsync()
+            updatePreviewBanner()
         }
     }
 
@@ -119,6 +129,20 @@ class SelfControlFragment : Fragment() {
         if (!hidden) {
             selfControlViewModel.checkGateAndRefresh()
             syncLockCardUi()
+            sweepExpiredTimeLocksAsync()
+            updatePreviewBanner()
+        }
+    }
+
+    private fun sweepExpiredTimeLocksAsync() {
+        val vLifecycle = viewLifecycleOwnerLiveData.value ?: return
+        vLifecycle.lifecycleScope.launch {
+            val expired = withContext(Dispatchers.IO) {
+                lockStore.clearExpiredTimeLockIfElapsed()
+            }
+            if (expired && isAdded && _binding != null) {
+                syncLockCardUi()
+            }
         }
     }
 
@@ -211,7 +235,7 @@ class SelfControlFragment : Fragment() {
         if (lastPageLockPermissionsKey != permissionsKey) {
             lastPageLockPermissionsKey = permissionsKey
             bindPageLockPills(isSupervised, policy)
-            syncLockCardUi()
+            syncLockCardUi(refreshPills = false)
         }
     }
 
@@ -282,9 +306,8 @@ class SelfControlFragment : Fragment() {
         }
     }
 
-    private fun syncLockCardUi() {
+    private fun syncLockCardUi(refreshPills: Boolean = true) {
         val b = _binding ?: return
-        lockStore.clearExpiredTimeLockIfElapsed()
         val allLockedIds = lockStore.getAllLockedTargetIds()
         val pagesCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.PAGE }
         val optionsCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.CONTROL }
@@ -294,7 +317,9 @@ class SelfControlFragment : Fragment() {
             pagesCount,
             optionsCount
         )
-        optionLockHelper?.refreshAllAttachedPills()
+        if (refreshPills) {
+            optionLockHelper?.refreshAllAttachedPills()
+        }
     }
 
     private fun updateLockState(isLocked: Boolean) {
@@ -335,7 +360,7 @@ class SelfControlFragment : Fragment() {
         val initialSupervised = initialPolicy.isSupervised || !initialPolicy.guardianUid.isNullOrBlank()
         lastPageLockPermissionsKey = pageLockPermissionsKey(initialSupervised, initialPolicy)
         bindPageLockPills(initialSupervised, initialPolicy)
-        syncLockCardUi()
+        syncLockCardUi(refreshPills = false)
         activeModesViewBinder = SelfControlActiveModesViewBinder(
             contextProvider = { context },
             activityProvider = { activity },
@@ -352,6 +377,11 @@ class SelfControlFragment : Fragment() {
     }
 
     private fun setupListeners() {
+        binding.btnSelfControlStartProvisioning.setOnClickListener {
+            context?.let { ctx ->
+                com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.launchProvisioningWizard(ctx)
+            }
+        }
         binding.cardQrBarrier.setOnClickListener { openKeyVault() }
 
         binding.tileScreenTimeProductivity.setOnClickListener {
@@ -415,6 +445,12 @@ class SelfControlFragment : Fragment() {
     )
 
     private fun launchQuickAddWordDialog() {
+        val hostActivity = activity ?: return
+        if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(
+                activity = hostActivity,
+                lifecycleOwner = viewLifecycleOwner
+            )
+        ) return
         val policy = selfControlViewModel.uiState.value.policy
         if (!SelfControlAccessGateRegistry.isSectionPermitted(policy, SelfControlSection.WORD_SHIELD)) {
             Toast.makeText(requireContext(), R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
@@ -439,6 +475,12 @@ class SelfControlFragment : Fragment() {
     }
 
     private fun performQuickAddWord(raw: String) {
+        val hostActivity = activity ?: return
+        if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(
+                activity = hostActivity,
+                lifecycleOwner = viewLifecycleOwner
+            )
+        ) return
         val appCtx = context?.applicationContext ?: return
         selfControlViewModel.quickAddWordShieldWords(raw) { result ->
             if (!isAdded || _binding == null) return@quickAddWordShieldWords

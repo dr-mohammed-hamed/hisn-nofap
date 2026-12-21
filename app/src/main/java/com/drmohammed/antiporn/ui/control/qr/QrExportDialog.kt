@@ -110,15 +110,33 @@ class QrExportDialog : BottomSheetDialogFragment() {
 
         binding.btnProceedTestScan.setOnClickListener {
             val ctx = context?.applicationContext ?: return@setOnClickListener
+            val host = activity
+            if (host != null && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(host)) {
+                return@setOnClickListener
+            }
             binding.btnProceedTestScan.isEnabled = false
             val lockStore = org.koin.core.context.GlobalContext.getOrNull()
                 ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
-            if (lockStore != null) {
+            val enabledOk = if (lockStore != null) {
                 if (!lockStore.isV3Authoritative()) {
-                    lockStore.setLockEnabled(com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE, true)
+                    lockStore.trySetLockEnabled(com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE, true)
+                } else {
+                    true
                 }
             } else {
-                SelfControlQrManager.getInstance(ctx).setQrLockEnabled(true)
+                if (com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(ctx)) {
+                    SelfControlQrManager.getInstance(ctx).setQrLockEnabled(true)
+                    true
+                } else {
+                    false
+                }
+            }
+            if (!enabledOk) {
+                binding.btnProceedTestScan.isEnabled = binding.cbAcknowledgePossession.isChecked
+                if (host != null) {
+                    com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(host)
+                }
+                return@setOnClickListener
             }
             setupCompleted = true
             Toast.makeText(ctx, R.string.qr_wizard_test_success_toast, Toast.LENGTH_LONG).show()

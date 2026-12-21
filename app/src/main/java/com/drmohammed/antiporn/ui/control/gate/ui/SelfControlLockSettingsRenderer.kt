@@ -50,9 +50,14 @@ internal object SelfControlLockSettingsRenderer {
                     val hPad = (6 * dp).toInt()
                     val vPad = (4 * dp).toInt()
                     setPadding(hPad, vPad, hPad, vPad)
-                    background = context.obtainStyledAttributes(
+                    val ta = context.obtainStyledAttributes(
                         intArrayOf(android.R.attr.selectableItemBackground)
-                    ).use { it.getDrawable(0) }
+                    )
+                    background = try {
+                        ta.getDrawable(0)
+                    } finally {
+                        ta.recycle()
+                    }
                     setOnClickListener { onActiveTargetClicked(targetId, title) }
                 }
 

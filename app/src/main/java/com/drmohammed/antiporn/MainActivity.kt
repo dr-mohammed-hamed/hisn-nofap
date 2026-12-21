@@ -542,7 +542,7 @@ class MainActivity : AppCompatActivity(),
                 val savedPolicy = if (isResumingAlreadyEnabledPolicy) {
                     currentPolicy
                 } else {
-                    policyRepo.mergeAndSaveSelfPolicyPatch { latest ->
+                    policyRepo.mergeAndSaveSelfPolicyPatch(requireDeviceOwner = false) { latest ->
                         latest.copy(
                             isScreenAiEnabledGlobally = true,
                             screenAiSchemaVersion = DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION
@@ -616,7 +616,7 @@ class MainActivity : AppCompatActivity(),
                 }
             } else {
                 stopService(Intent(this@MainActivity, ScreenAiProjectionService::class.java))
-                val savedPolicy = policyRepo.mergeAndSaveSelfPolicyPatch { latest ->
+                val savedPolicy = policyRepo.mergeAndSaveSelfPolicyPatch(requireDeviceOwner = false) { latest ->
                     latest.copy(
                         isScreenAiEnabledGlobally = false,
                         screenAiSchemaVersion = DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION
@@ -668,7 +668,7 @@ class MainActivity : AppCompatActivity(),
             repo to repo.getCurrentPolicy()
         }
         if (current.isScreenAiEnabledGlobally) {
-            val reverted = policyRepo.mergeAndSaveSelfPolicyPatch { latest ->
+            val reverted = policyRepo.mergeAndSaveSelfPolicyPatch(requireDeviceOwner = false) { latest ->
                 latest.copy(
                     isScreenAiEnabledGlobally = false,
                     screenAiSchemaVersion = DevicePolicyBundle.CURRENT_SCREEN_AI_SCHEMA_VERSION

@@ -170,12 +170,15 @@ class SelfControlLockSettingsViewModel(
         refresh()
     }
 
-    fun saveWillpowerWindow(config: WillpowerWindowConfig, enableGlobalLegacy: Boolean = true) {
-        lockStore.saveWillpowerWindowConfig(config)
-        if (enableGlobalLegacy && !lockStore.isV3Authoritative()) {
-            lockStore.setLockEnabled(SelfControlLockType.WILLPOWER_WINDOW, true)
+    fun saveWillpowerWindow(config: WillpowerWindowConfig, enableGlobalLegacy: Boolean = true): Boolean {
+        val saved = lockStore.saveWillpowerWindowConfig(config)
+        val ok = if (saved && enableGlobalLegacy && !lockStore.isV3Authoritative()) {
+            lockStore.trySetLockEnabled(SelfControlLockType.WILLPOWER_WINDOW, true)
+        } else {
+            saved
         }
         refresh()
+        return ok
     }
 
     fun activateOrExtendTimeLock(durationMs: Long): Boolean {

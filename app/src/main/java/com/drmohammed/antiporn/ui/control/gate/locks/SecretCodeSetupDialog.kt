@@ -173,12 +173,15 @@ class SecretCodeSetupDialog : DialogFragment() {
                         confirmInput.text?.clear()
                         lifecycleScope.launch {
                             val saved = try {
-                                lockStore.saveSecretCode(codeToSave)
+                                val codeSaved = lockStore.saveSecretCode(codeToSave)
                                 if (!isAdded || completed) return@launch
-                                if (!lockStore.isV3Authoritative()) {
-                                    lockStore.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
+                                if (!codeSaved) {
+                                    false
+                                } else if (!lockStore.isV3Authoritative()) {
+                                    lockStore.trySetLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
+                                } else {
+                                    true
                                 }
-                                true
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {

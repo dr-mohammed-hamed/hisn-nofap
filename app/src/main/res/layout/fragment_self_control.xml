@@ -103,6 +103,53 @@
             android:paddingTop="8dp"
             android:paddingBottom="24dp">
 
+            <!-- Preview Mode Banner (Visible only before Device Owner activation) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardSelfControlPreviewBanner"
+                style="@style/Widget.Hisn.Card.Surface"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/hisn_card_gap"
+                android:visibility="gone"
+                app:cardBackgroundColor="?attr/colorSecondaryContainer"
+                app:strokeColor="?attr/colorOutlineVariant"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="@dimen/hisn_card_padding">
+
+                    <TextView
+                        android:id="@+id/tvSelfControlPreviewTitle"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/do_preview_banner_title"
+                        android:textAlignment="viewStart"
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                        android:textColor="?attr/colorOnSecondaryContainer" />
+
+                    <TextView
+                        android:id="@+id/tvSelfControlPreviewDesc"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:text="@string/do_preview_banner_desc"
+                        android:textAlignment="viewStart"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                        android:textColor="?attr/colorOnSecondaryContainer" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnSelfControlStartProvisioning"
+                        style="@style/Widget.Hisn.Button.Tonal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="@string/do_preview_banner_cta" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
             <!-- 0. ACTIVE MODES UNLOCK CARD (Visible only when mode active & unlock allowed) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardActiveModesUnlock"

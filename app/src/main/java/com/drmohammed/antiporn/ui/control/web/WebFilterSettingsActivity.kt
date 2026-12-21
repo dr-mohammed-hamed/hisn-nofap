@@ -585,6 +585,9 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 viewModel.saveChanges()
                 return@setOnClickListener
             }
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this@WebFilterSettingsActivity)) {
+                return@setOnClickListener
+            }
             val weakened = computeUnverifiedWeakenedTargets(state)
             if (weakened.isEmpty()) {
                 viewModel.saveChanges()

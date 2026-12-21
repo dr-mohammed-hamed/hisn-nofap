@@ -144,6 +144,10 @@ class AppGroupsActivity : AppCompatActivity() {
                 )
             },
             onToggle = { id, enabled ->
+                if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                    adapter.notifyDataSetChanged()
+                    return@AppGroupsAdapter
+                }
                 if (enabled) {
                     viewModel.toggleGroupEnabled(id, true)
                 } else {
@@ -166,6 +170,9 @@ class AppGroupsActivity : AppCompatActivity() {
             },
             onEdit = { item ->
                 if (isFinishing || isDestroyed) return@AppGroupsAdapter
+                if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                    return@AppGroupsAdapter
+                }
                 val apps = viewModel.uiState.value.installedApps
                 if (apps.isEmpty()) {
                     Toast.makeText(this, R.string.analytics_excluded_apps_loading, Toast.LENGTH_SHORT).show()
@@ -194,6 +201,9 @@ class AppGroupsActivity : AppCompatActivity() {
             },
             onDelete = { item ->
                 if (isFinishing || isDestroyed) return@AppGroupsAdapter
+                if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                    return@AppGroupsAdapter
+                }
                 val targetId = LockTargetIds.appGroup(item.group.id)
                 if (lockStore.isTargetLocked(targetId)) {
                     pendingDeleteGroupId = item.group.id
@@ -214,6 +224,9 @@ class AppGroupsActivity : AppCompatActivity() {
         binding.rvAppGroups.adapter = adapter
 
         binding.btnSaveCustomMessage.setOnClickListener {
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setOnClickListener
+            }
             viewModel.saveCustomBlockMessage(binding.etCustomBlockMessage.text?.toString().orEmpty())
         }
 
@@ -227,6 +240,10 @@ class AppGroupsActivity : AppCompatActivity() {
                 else -> return@setOnCheckedStateChangeListener
             }
             val currentMins = viewModel.uiState.value.sessionCooldownMinutes
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                syncCooldownChipSelection(currentMins)
+                return@setOnCheckedStateChangeListener
+            }
             if (mins < currentMins && lockStore.isTargetLocked(LockTargetIds.APP_SESSION_COOLDOWN)) {
                 syncCooldownChipSelection(currentMins)
                 pendingCooldownMinutes = mins
@@ -245,6 +262,9 @@ class AppGroupsActivity : AppCompatActivity() {
 
         binding.fabNewAppGroup.setOnClickListener {
             if (isFinishing || isDestroyed) return@setOnClickListener
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setOnClickListener
+            }
             val apps = viewModel.uiState.value.installedApps
             if (apps.isEmpty()) {
                 Toast.makeText(this, R.string.analytics_excluded_apps_loading, Toast.LENGTH_SHORT).show()

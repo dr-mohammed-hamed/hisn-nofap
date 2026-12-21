@@ -26,7 +26,8 @@ data class A11yEventSnapshot(
     val isPassword: Boolean,
     val epoch: Long,
     val runWordShield: Boolean = true,
-    val runHiddenBrowser: Boolean = true
+    val runHiddenBrowser: Boolean = true,
+    val runUnmanagedBrowserGuard: Boolean = true
 )
 
 /**

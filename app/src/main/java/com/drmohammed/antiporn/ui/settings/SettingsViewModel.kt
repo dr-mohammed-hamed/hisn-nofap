@@ -86,7 +86,7 @@ class SettingsViewModel(
 
     @VisibleForTesting
     internal var selfPolicyPatcher: suspend ((DevicePolicyBundle) -> DevicePolicyBundle) -> DevicePolicyBundle? = { transform ->
-        policyRepository.mergeAndSaveSelfPolicyPatch(transform = transform)
+        policyRepository.mergeAndSaveSelfPolicyPatch(requireDeviceOwner = false, transform = transform)
     }
 
     @VisibleForTesting

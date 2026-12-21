@@ -493,7 +493,12 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         val rule = buildRuleFromDraft()
         if (!lockStore.setRuleFor(targetId, rule)) {
             isSubmitting = false
-            Toast.makeText(ctx, R.string.lock_sheet_save_failed_toast, Toast.LENGTH_SHORT).show()
+            val host = activity
+            if (host != null && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(host)) {
+                com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(host)
+            } else {
+                Toast.makeText(ctx, R.string.lock_sheet_save_failed_toast, Toast.LENGTH_SHORT).show()
+            }
             return
         }
 
@@ -535,7 +540,12 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             dismissAllowingStateLoss()
         } else {
             isSubmitting = false
-            Toast.makeText(ctx, R.string.lock_sheet_timelock_locked_note, Toast.LENGTH_SHORT).show()
+            val host = activity
+            if (host != null && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(host)) {
+                com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(host)
+            } else {
+                Toast.makeText(ctx, R.string.lock_sheet_timelock_locked_note, Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

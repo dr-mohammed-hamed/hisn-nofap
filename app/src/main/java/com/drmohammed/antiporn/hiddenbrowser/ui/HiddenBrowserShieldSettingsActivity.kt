@@ -415,6 +415,9 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnSaveHiddenBrowserSettings.setOnClickListener {
+            if (!isRemote && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setOnClickListener
+            }
             if (!validateInputs()) return@setOnClickListener
             if (viewModel.shouldPromptMasterActivation()) {
                 ShieldSaveActivationGuard.showInactiveShieldSaveDialog(

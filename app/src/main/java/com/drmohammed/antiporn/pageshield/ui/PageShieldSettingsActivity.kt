@@ -218,6 +218,11 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnSavePageShieldSettings.setOnClickListener {
+            if (!viewModel.uiState.value.isRemote &&
+                !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)
+            ) {
+                return@setOnClickListener
+            }
             if (viewModel.shouldPromptMasterActivation()) {
                 ShieldSaveActivationGuard.showInactiveShieldSaveDialog(
                     activity = this,

@@ -196,6 +196,23 @@ internal class HomeFortressesViewBinder(
         val act = ctx as? android.app.Activity
         if (act != null && (act.isFinishing || act.isDestroyed)) return
         val appCtx = ctx.applicationContext ?: ctx
+        if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(appCtx)) {
+            val fragmentAct = act as? androidx.fragment.app.FragmentActivity
+            if (fragmentAct != null) {
+                com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(
+                    activity = fragmentAct,
+                    messageRes = R.string.do_save_gate_fortress_msg
+                )
+            } else {
+                showFeedback(
+                    appCtx,
+                    appCtx.getString(R.string.status_no_device_owner_title),
+                    HisnFeedback.Severity.WARNING,
+                    HisnFeedback.HapticKind.REJECT
+                )
+            }
+            return
+        }
         val blockedMsgRes = resolveBlockedFeedbackMessageRes(
             isCurfewActive = currentState.isCurfewActive,
             isAnyFortressActive = FortressSessionController.isFortressActive(appCtx)

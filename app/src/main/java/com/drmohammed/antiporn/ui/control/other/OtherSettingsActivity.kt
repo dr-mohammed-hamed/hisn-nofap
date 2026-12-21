@@ -644,6 +644,9 @@ class OtherSettingsActivity : AppCompatActivity() {
     }
 
     private fun saveChanges() {
+        if (!isRemote && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+            return
+        }
         if (isSaving || isDangerZoneBusy || !hasUnsavedChanges()) return
         val draft = initialPolicy.copy(
             isDateTimeLocked = isDateTimeLocked,

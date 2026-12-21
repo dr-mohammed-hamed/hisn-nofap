@@ -41,7 +41,16 @@ class HisnLockPillView @JvmOverloads constructor(
     private val labelView: TextView
     private val timeLockEvaluator = TimeLockVaultEvaluator()
 
+    private data class RenderedPillSignature(
+        val state: LockBadgeState,
+        val activeLocks: Set<SelfControlLockType>,
+        val primaryLabel: String?,
+        val isCompactIconOnly: Boolean,
+        val showUnlockedLabel: Boolean
+    )
+
     private var lastBadgeState: LockBadgeState? = null
+    private var lastRenderedSignature: RenderedPillSignature? = null
     var currentBadgeState: LockBadgeState = LockBadgeState.UNLOCKED
         private set
     var boundTargetId: String? = null
@@ -66,6 +75,12 @@ class HisnLockPillView @JvmOverloads constructor(
         (capsule.layoutParams as? LayoutParams)?.gravity = Gravity.CENTER
         bindState(LockBadgeState.UNLOCKED, rule = null, animate = false)
         lastBadgeState = null
+        lastRenderedSignature = null
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration?) {
+        super.onConfigurationChanged(newConfig)
+        lastRenderedSignature = null
     }
 
     override fun onDetachedFromWindow() {
@@ -84,6 +99,7 @@ class HisnLockPillView @JvmOverloads constructor(
     ) {
         if (boundTargetId != targetId) {
             lastBadgeState = null
+            lastRenderedSignature = null
         }
         boundTargetId = targetId
         if (isGuardianLocked) {
@@ -139,8 +155,19 @@ class HisnLockPillView @JvmOverloads constructor(
         showUnlockedLabel: Boolean = false,
         animate: Boolean = true
     ) {
+        val newSignature = RenderedPillSignature(
+            state = state,
+            activeLocks = rule?.activeLocks?.toSet() ?: emptySet(),
+            primaryLabel = primaryLabel,
+            isCompactIconOnly = isCompactIconOnly,
+            showUnlockedLabel = showUnlockedLabel
+        )
+        if (lastRenderedSignature == newSignature && lastBadgeState == state) {
+            return
+        }
         val previous = lastBadgeState
         lastBadgeState = state
+        lastRenderedSignature = newSignature
         currentBadgeState = state
 
         when (state) {

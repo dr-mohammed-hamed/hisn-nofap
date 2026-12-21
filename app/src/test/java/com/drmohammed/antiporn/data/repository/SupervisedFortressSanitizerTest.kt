@@ -45,7 +45,7 @@ class SupervisedFortressSanitizerTest {
             context = context,
             policyDao = FakeTestDevicePolicyDao(),
             partnerDao = FakeTestPartnerDao()
-        )
+        ).apply { isDeviceOwnerProvider = { true } }
     }
 
     @After

@@ -78,6 +78,11 @@ class PolicyRepository(
     var isInitialPolicyLoaded: Boolean = false
         private set
 
+    @androidx.annotation.VisibleForTesting
+    internal var isDeviceOwnerProvider: (Context) -> Boolean = {
+        com.drmohammed.antiporn.core.engine.ProtectionEngine.isDeviceOwner(it)
+    }
+
     private val initialPolicyReady = CompletableDeferred<Unit>()
 
     val isInitialReconciliationComplete: Boolean
@@ -509,9 +514,14 @@ class PolicyRepository(
 
     suspend fun mergeAndSaveSelfPolicyPatch(
         awaitCloudSync: Boolean = false,
+        requireDeviceOwner: Boolean = true,
         transform: (DevicePolicyBundle) -> DevicePolicyBundle
     ): DevicePolicyBundle? = withContext(Dispatchers.IO) {
         try {
+            if (requireDeviceOwner && !isDeviceOwnerProvider(appContext)) {
+                Timber.tag(TAG).w("Rejected mergeAndSaveSelfPolicyPatch: Device Owner is not active")
+                return@withContext null
+            }
             initialPolicyReady.await()
             val acceptedPair = synchronized(policyStateLock) {
                 val repoSupervised = try {

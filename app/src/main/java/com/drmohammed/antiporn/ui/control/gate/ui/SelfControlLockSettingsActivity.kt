@@ -130,6 +130,12 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                 text = formatHoursLabel(hours)
                 isCheckable = true
                 setOnClickListener {
+                    if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this@SelfControlLockSettingsActivity)) {
+                        val currentHours = viewModel.uiState.value.emergencyDelayHours
+                        chipIdsByHours[currentHours]?.let { binding.chipGroupEmergencyPresets.check(it) }
+                            ?: binding.chipGroupEmergencyPresets.clearCheck()
+                        return@setOnClickListener
+                    }
                     HisnHaptics.toggle(this)
                     binding.tilCustomEmergencyHours.error = null
                     applyEmergencyDelayHours(hours)
@@ -146,6 +152,9 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             }
         }
         binding.btnConfigureQr.setOnClickListener {
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setOnClickListener
+            }
             if (qrManager.hasToken()) {
                 runWithKeyProtection(SelfControlLockType.QR_CODE, ACTION_REGEN_QR) {
                     showRegenerateQrConfirm()
@@ -156,6 +165,9 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnConfigureNfc.setOnClickListener {
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setOnClickListener
+            }
             if (viewModel.uiState.value.hasNfcTag) {
                 runWithKeyProtection(SelfControlLockType.NFC_TAG, ACTION_EDIT_NFC) { openNfcRegister() }
             } else {
@@ -164,6 +176,9 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnConfigureSecretCode.setOnClickListener {
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setOnClickListener
+            }
             if (viewModel.uiState.value.hasSecretCode) {
                 runWithKeyProtection(SelfControlLockType.RANDOM_SECRET_CODE, ACTION_EDIT_SECRET) { openSecretCodeSetup() }
             } else {
@@ -172,6 +187,9 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnConfigureWillpower.setOnClickListener {
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setOnClickListener
+            }
             runWithKeyProtection(SelfControlLockType.WILLPOWER_WINDOW, ACTION_EDIT_WILLPOWER) { openWillpowerDialog() }
         }
 
@@ -184,6 +202,9 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             }
         }
         binding.btnApplyCustomHours.setOnClickListener {
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setOnClickListener
+            }
             val raw = binding.etCustomEmergencyHours.text?.toString()?.trim()?.toIntOrNull()
             if (raw == null || raw !in EmergencyDelayBounds.MIN_HOURS..EmergencyDelayBounds.MAX_HOURS) {
                 binding.tilCustomEmergencyHours.error = getString(
@@ -360,6 +381,9 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
             this
         ) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                    return@setFragmentResultListener
+                }
                 // Regenerate token without stripping active v3 target locks!
                 lifecycleScope.launch {
                     withContext(Dispatchers.IO) {
@@ -432,6 +456,9 @@ class SelfControlLockSettingsActivity : AppCompatActivity() {
                 lockStore = lockStore,
                 chipIdsByHours = chipIdsByHours
             ) { targetId, title ->
+                if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                    return@render
+                }
                 supportFragmentManager.showSafely("${OptionLockConfigBottomSheet.TAG}_$targetId") {
                     OptionLockConfigBottomSheet.newInstance(
                         targetId = targetId,

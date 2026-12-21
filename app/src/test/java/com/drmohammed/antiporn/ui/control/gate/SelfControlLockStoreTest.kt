@@ -575,4 +575,69 @@ class SelfControlLockStoreTest {
         assertFalse(store.hasVerifiedAccessWindow(com.drmohammed.antiporn.ui.control.gate.SelfControlSection.WEB_FILTER))
         assertTrue(store.getPageSatisfiedLocks(com.drmohammed.antiporn.ui.control.gate.SelfControlSection.WEB_FILTER).isEmpty())
     }
+
+    @Test
+    fun lockMutations_rejectedWhenNotDeviceOwner() {
+        val store = SelfControlLockStore(
+            prefs = storePrefs,
+            qrManagerProvider = { qrManager },
+            legacyPrefs = legacyPrefs,
+            legacyRawPrefsProvider = { legacyRawPrefs },
+            trustedTimeProvider = { trustedTimeMs },
+            isTrustedTimeProvider = { isTrusted },
+            elapsedRealtimeProvider = { elapsedMs },
+            isDeviceOwnerProvider = { false }
+        )
+
+        val rule = TargetLockRule(activeLocks = setOf(SelfControlLockType.QR_CODE))
+        assertFalse(store.setRuleFor(LockTargetIds.PAGE_WEB_FILTER, rule))
+        assertFalse(store.activateOrExtendTimeLock(trustedTimeMs + 3_600_000L, 3_600_000L))
+        assertFalse(store.extendTimeLockForTarget(LockTargetIds.PAGE_WEB_FILTER, trustedTimeMs + 3_600_000L, 3_600_000L))
+        assertFalse(store.requestDelayedUnlock(LockTargetIds.PAGE_WEB_FILTER))
+        assertFalse(store.trySetCombinationMode(com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode.ALL_REQUIRED))
+        assertFalse(store.trySetEmergencyDelayHours(48))
+        assertFalse(store.trySetLockEnabled(SelfControlLockType.QR_CODE, true))
+        assertFalse(
+            store.saveWillpowerWindowConfig(
+                WillpowerWindowConfig(
+                    allowedDays = WillpowerWindowConfig.ALL_DAYS,
+                    startMinuteOfDay = 8 * 60,
+                    endMinuteOfDay = 9 * 60
+                )
+            )
+        )
+        runBlocking {
+            assertFalse(store.saveSecretCode("ABCD-1234"))
+            assertFalse(store.saveNfcTagUid("01020304050607", "Tag", enableLock = true))
+        }
+        store.setLockEnabled(SelfControlLockType.QR_CODE, true)
+        assertFalse(store.isLockEnabled(SelfControlLockType.QR_CODE))
+    }
+
+    @Test
+    fun lockDisabling_stillAllowedWhenNotDeviceOwner() {
+        var isDo = true
+        val store = SelfControlLockStore(
+            prefs = storePrefs,
+            qrManagerProvider = { qrManager },
+            legacyPrefs = legacyPrefs,
+            legacyRawPrefsProvider = { legacyRawPrefs },
+            trustedTimeProvider = { trustedTimeMs },
+            isTrustedTimeProvider = { isTrusted },
+            elapsedRealtimeProvider = { elapsedMs },
+            isDeviceOwnerProvider = { isDo }
+        )
+
+        assertTrue(store.setRuleFor(LockTargetIds.PAGE_WEB_FILTER, TargetLockRule(activeLocks = setOf(SelfControlLockType.QR_CODE))))
+        assertTrue(store.setRuleFor(LockTargetIds.PAGE_CURFEW, TargetLockRule(activeLocks = setOf(SelfControlLockType.RANDOM_SECRET_CODE))))
+        store.setLockEnabled(SelfControlLockType.QR_CODE, true)
+        assertTrue(store.isLockEnabled(SelfControlLockType.QR_CODE))
+
+        isDo = false
+        store.setLockEnabled(SelfControlLockType.QR_CODE, false)
+        assertFalse(store.isLockEnabled(SelfControlLockType.QR_CODE))
+        assertFalse(store.isTargetLocked(LockTargetIds.PAGE_WEB_FILTER))
+        assertTrue(store.removeRuleFor(LockTargetIds.PAGE_CURFEW))
+        assertFalse(store.isTargetLocked(LockTargetIds.PAGE_CURFEW))
+    }
 }

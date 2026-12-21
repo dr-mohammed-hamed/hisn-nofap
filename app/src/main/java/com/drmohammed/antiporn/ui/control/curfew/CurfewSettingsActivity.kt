@@ -445,6 +445,9 @@ class CurfewSettingsActivity : AppCompatActivity() {
     }
 
     private fun saveChanges() {
+        if (!isRemote && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+            return
+        }
         attemptSaveChanges(bypassInactiveGuard = false)
     }
 

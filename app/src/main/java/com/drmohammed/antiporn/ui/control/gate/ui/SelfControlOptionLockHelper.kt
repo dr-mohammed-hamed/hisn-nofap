@@ -202,6 +202,9 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             return
         }
         pill.setOnClickListener {
+            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(act, lifecycleOwner = owner)) {
+                return@setOnClickListener
+            }
             if (!SelfControlAccessGateRegistry.isSectionPermitted(act, SelfControlSection.LOCK_SETTINGS)) {
                 Toast.makeText(act, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener

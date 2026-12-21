@@ -280,7 +280,7 @@ internal object A11yWindowStateHandler {
                 blocked = true
             }
         }
-        if (!blocked && !shouldAbort()) {
+        if (!blocked && !shouldAbort() && snapshot.runUnmanagedBrowserGuard) {
             com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule.getInstance()
                 .evaluateFromBackground(
                     service = service,

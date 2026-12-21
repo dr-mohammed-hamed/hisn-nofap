@@ -56,7 +56,9 @@ class WaqfaSettingsViewModelTest {
         val policyDao = FakeTestDevicePolicyDao()
         val partnerDao = FakeTestPartnerDao()
         AccountabilityRepository.setInstance(AccountabilityRepository(app, partnerDao, policyDao))
-        policyRepo = PolicyRepository(context = app, policyDao = policyDao, partnerDao = partnerDao)
+        policyRepo = PolicyRepository(context = app, policyDao = policyDao, partnerDao = partnerDao).apply {
+            isDeviceOwnerProvider = { true }
+        }
         PolicyRepository.setInstance(policyRepo)
         runBlocking {
             withTimeout(5_000L) {

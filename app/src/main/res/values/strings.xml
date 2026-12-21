@@ -3418,4 +3418,11 @@
     <string name="installed_browser_reaction_exit_home">خروج فوري للرئيسية (افتراضي)</string>
     <string name="installed_browser_reaction_back_then_home">رجوع للخلف مع تنبيه</string>
     <string name="installed_browser_reaction_suspend">تجميد المتصفح</string>
+    <!-- Pre-Device Owner Preview Mode & Save Gate -->
+    <string name="do_preview_banner_title">وضع الاستعراض (قبل التفعيل الذاتي)</string>
+    <string name="do_preview_banner_desc">يمكنك تصفح الميزات بحرية الآن. لحفظ التعديلات أو تفعيل الأقفال والحماية، أتمّ التفعيل الذاتي أولاً.</string>
+    <string name="do_preview_banner_cta">بدء التفعيل الذاتي</string>
+    <string name="do_save_gate_dialog_title">يتطلب التفعيل الذاتي أولاً</string>
+    <string name="do_save_gate_dialog_msg">لحفظ الإعدادات وتطبيق الحماية أو الأقفال بشكل آمن دون أخطاء غير مقصودة، يجب تفعيل صلاحية Device Owner عبر التفعيل الذاتي أولاً.</string>
+    <string name="do_save_gate_fortress_msg">حصن الطوارئ والحصون المخصصة تتطلب تفعيل صلاحية Device Owner أولاً لعزل الإنترنت وتجميد التطبيقات.</string>
 </resources>

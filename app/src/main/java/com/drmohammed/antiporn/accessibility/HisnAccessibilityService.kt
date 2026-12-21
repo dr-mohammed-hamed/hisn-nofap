@@ -559,6 +559,7 @@ class HisnAccessibilityService : AccessibilityService() {
         var actionTaken = false
         var scheduleWordShieldBg = false
         var scheduleHiddenBrowserBg = false
+        var scheduleUnmanagedBrowserBg = false
 
         for (module in AccessibilityModuleRegistry.getModules()) {
             try {
@@ -584,6 +585,11 @@ class HisnAccessibilityService : AccessibilityService() {
                             scheduleHiddenBrowserBg = true
                         }
                     }
+                    is com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule -> {
+                        if (!actionTaken && module.isTargetedForBackgroundScan(packageName)) {
+                            scheduleUnmanagedBrowserBg = true
+                        }
+                    }
                     else -> {
                         val res = module.onForegroundChanged(
                             service = this,
@@ -602,7 +608,7 @@ class HisnAccessibilityService : AccessibilityService() {
             }
         }
 
-        if (!actionTaken && (scheduleWordShieldBg || scheduleHiddenBrowserBg)) {
+        if (!actionTaken && (scheduleWordShieldBg || scheduleHiddenBrowserBg || scheduleUnmanagedBrowserBg)) {
             backgroundDispatcher.enqueueForegroundInspection(
                 A11yEventSnapshot(
                     packageName = packageName,
@@ -612,7 +618,8 @@ class HisnAccessibilityService : AccessibilityService() {
                     isPassword = false,
                     epoch = epoch,
                     runWordShield = scheduleWordShieldBg,
-                    runHiddenBrowser = scheduleHiddenBrowserBg
+                    runHiddenBrowser = scheduleHiddenBrowserBg,
+                    runUnmanagedBrowserGuard = scheduleUnmanagedBrowserBg
                 )
             )
         }

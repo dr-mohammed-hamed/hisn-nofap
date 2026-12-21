@@ -33,7 +33,8 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     private val elapsedRealtimeProvider: () -> Long,
     private val onStateMutated: () -> Unit = {},
     payloadSigner: LockPayloadSigner = NoOpLockPayloadSigner,
-    onRegistryTamper: (String) -> Unit = {}
+    onRegistryTamper: (String) -> Unit = {},
+    private val isDeviceOwnerProvider: () -> Boolean = { true }
 ) {
     constructor(context: Context) : this(context, SelfControlLockPrefs(context))
 
@@ -65,6 +66,11 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                     error = details
                 )
             }
+        },
+        isDeviceOwnerProvider = {
+            com.drmohammed.antiporn.core.engine.ProtectionEngine.isDeviceOwner(
+                context.applicationContext ?: context
+            )
         }
     )
 
@@ -151,6 +157,17 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     private fun isV3AuthoritativeLocked(): Boolean =
         prefs.getBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, false) || optionLockRegistry.hasAnyRules()
 
+    /**
+     * Pre-loads and HMAC-verifies the v3 lock registry on a background thread so
+     * first UI reads on the main thread hit the in-memory cache without blocking on KeyStore.
+     */
+    fun warmUpCache() {
+        synchronized(lockSetGuard) {
+            ensureMigrated()
+            optionLockRegistry.hasAnyRules()
+        }
+    }
+
     internal fun isV3Authoritative(): Boolean = synchronized(lockSetGuard) {
         ensureMigrated()
         isV3AuthoritativeLocked()
@@ -198,6 +215,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     }
 
     fun setRuleFor(targetId: String, rule: TargetLockRule): Boolean {
+        if (!isDeviceOwnerProvider()) return false
         val saved = synchronized(lockSetGuard) {
             ensureMigrated()
             val ok = optionLockRegistry.setRule(targetId, rule)
@@ -303,6 +321,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     }
 
     fun requestDelayedUnlock(targetId: String): Boolean {
+        if (!isDeviceOwnerProvider()) return false
         ensureMigrated()
         return optionLockRegistry.requestDelayedUnlock(targetId).also { requested ->
             if (requested) notifyStateMutated()
@@ -332,6 +351,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         newUnlockAtTrustedMs: Long,
         durationMs: Long
     ): Boolean {
+        if (!isDeviceOwnerProvider()) return false
         val ok = synchronized(lockSetGuard) {
             ensureMigrated()
             val saved = optionLockRegistry.extendTimeLock(targetId, newUnlockAtTrustedMs, durationMs)
@@ -378,12 +398,17 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     fun revokeVerifiedAccessWindow() = accessGrantCoordinator.revokeAll()
 
     fun setLockEnabled(type: SelfControlLockType, enabled: Boolean) {
-        synchronized(lockSetGuard) {
+        trySetLockEnabled(type, enabled)
+    }
+
+    fun trySetLockEnabled(type: SelfControlLockType, enabled: Boolean): Boolean {
+        if (enabled && !isDeviceOwnerProvider()) return false
+        val changed = synchronized(lockSetGuard) {
             ensureMigrated()
             if (!enabled && type == SelfControlLockType.TIME_LOCK_VAULT &&
                 (isTimeLockCurrentlyLockedLocked() || optionLockRegistry.hasAnyActiveTimeLock())
             ) {
-                return
+                return@synchronized false
             }
             val updated = getV2ActiveLocksLocked().toMutableSet()
             if (enabled) updated.add(type) else updated.remove(type)
@@ -399,8 +424,10 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             if (type == SelfControlLockType.QR_CODE) {
                 qrManagerProvider()?.setQrLockEnabled(enabled)
             }
+            true
         }
-        notifyStateMutated()
+        if (changed) notifyStateMutated()
+        return changed
     }
 
     fun getCombinationMode(): LockCombinationMode {
@@ -413,6 +440,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     }
 
     fun trySetCombinationMode(mode: LockCombinationMode): Boolean {
+        if (!isDeviceOwnerProvider()) return false
         val updated = synchronized(lockSetGuard) {
             ensureMigrated()
             if (mode == LockCombinationMode.ANY_ONE && isHardeningGuardActiveLocked()) {
@@ -439,6 +467,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     }
 
     fun trySetEmergencyDelayHours(hours: Int): Boolean {
+        if (!isDeviceOwnerProvider()) return false
         val bounded = hours.coerceIn(EmergencyDelayBounds.MIN_HOURS, EmergencyDelayBounds.MAX_HOURS)
         val updated = synchronized(lockSetGuard) {
             ensureMigrated()
@@ -479,6 +508,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     }
 
     fun saveWillpowerWindowConfig(config: WillpowerWindowConfig): Boolean {
+        if (!isDeviceOwnerProvider()) return false
         val start = config.startMinuteOfDay.coerceIn(0, 23 * 60 + 59)
         val end = config.endMinuteOfDay.coerceIn(0, 23 * 60 + 59)
         if (start == end) return false
@@ -506,6 +536,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
 
     fun activateOrExtendTimeLock(newUnlockAtTrustedMs: Long, durationMs: Long): Boolean {
         if (durationMs <= 0L) return false
+        if (!isDeviceOwnerProvider()) return false
         synchronized(lockSetGuard) {
             val current = getTimeLockVaultConfig()
             val nowTrusted = trustedTimeProvider()
@@ -671,7 +702,11 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         return secretStore.hasConfigured()
     }
     fun isLegacyPinMode(): Boolean = secretStore.isLegacyPinMode()
-    suspend fun saveSecretCode(code: String) = secretStore.save(code)
+    suspend fun saveSecretCode(code: String): Boolean {
+        if (!isDeviceOwnerProvider()) return false
+        secretStore.save(code)
+        return true
+    }
     suspend fun verifySecretCode(input: String): Boolean = secretStore.verify(input)
     fun getSecretCodeCooldownSeconds(): Int = secretStore.getCooldownSeconds()
 
@@ -684,8 +719,11 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         return qrManagerProvider()?.hasToken() == true
     }
     fun getNfcTagLabel(): String? = nfcStore.getLabel()
-    suspend fun saveNfcTagUid(uidHex: String, label: String, enableLock: Boolean = false) =
+    suspend fun saveNfcTagUid(uidHex: String, label: String, enableLock: Boolean = false): Boolean {
+        if (!isDeviceOwnerProvider()) return false
         nfcStore.save(uidHex, label, enableLock)
+        return true
+    }
     suspend fun verifyNfcTagUid(uidHex: String): Boolean = nfcStore.verify(uidHex)
     fun getNfcTagCooldownSeconds(): Int = nfcStore.getCooldownSeconds()
 

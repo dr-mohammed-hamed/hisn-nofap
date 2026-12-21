@@ -181,6 +181,9 @@ class UnmanagedBrowserUrlGuardModule internal constructor(
         return inspectPackage(service, pkg, throttle = true)
     }
 
+    fun isTargetedForBackgroundScan(packageName: String?): Boolean =
+        isActivelyGuardingPackage(packageName)
+
     private fun isActivelyGuardingPackage(packageName: String?): Boolean {
         if (packageName.isNullOrBlank()) return false
         if (BankingAppRegistry.isAllowed(packageName)) return false

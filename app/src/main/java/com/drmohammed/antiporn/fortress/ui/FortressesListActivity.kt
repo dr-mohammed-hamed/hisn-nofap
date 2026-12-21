@@ -301,6 +301,9 @@ class FortressesListActivity : AppCompatActivity() {
     }
 
     private fun handleDeleteClicked(profile: FortressProfile) {
+        if (!isRemote && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+            return
+        }
         if (isMutating || profile.isEmergency) return
         if (isLocalProfileActiveLive(profile.id)) {
             Toast.makeText(this, R.string.fortress_active_edit_blocked_toast, Toast.LENGTH_LONG).show()

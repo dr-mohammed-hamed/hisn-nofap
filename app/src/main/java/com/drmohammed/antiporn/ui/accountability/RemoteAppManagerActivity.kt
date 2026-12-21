@@ -447,6 +447,9 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             viewModel.saveChanges()
             return
         }
+        if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+            return
+        }
         val state = viewModel.uiState.value
         if (!state.hasUnsavedChanges || state.isSaving || state.isLoading || state.isRepairing) return
         val weakened = computeUnverifiedWeakenedTargets(state)

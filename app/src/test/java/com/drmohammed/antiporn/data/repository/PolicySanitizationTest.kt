@@ -54,7 +54,7 @@ class PolicySanitizationTest {
             context = fakeContext,
             policyDao = policyDao,
             partnerDao = partnerDao
-        )
+        ).apply { isDeviceOwnerProvider = { true } }
         awaitInitialPolicyLoaded(repository)
     }
 

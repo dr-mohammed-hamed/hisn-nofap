@@ -411,6 +411,9 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         )
 
         binding.btnSaveWaqfaSettings.setOnClickListener {
+            if (!isRemote && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setOnClickListener
+            }
             HisnHaptics.confirm(binding.btnSaveWaqfaSettings)
             if (viewModel.shouldPromptMasterActivation()) {
                 ShieldSaveActivationGuard.showInactiveShieldSaveDialog(

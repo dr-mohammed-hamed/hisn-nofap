@@ -119,7 +119,7 @@ class ScreenTimeAnalyticsViewModel(
         activeScope.launch(ioDispatcher) {
             saveMutex.withLock {
                 try {
-                    policyRepository.mergeAndSaveSelfPolicyPatch { latest ->
+                    policyRepository.mergeAndSaveSelfPolicyPatch(requireDeviceOwner = false) { latest ->
                         val updatedTimer = latest.appTimerConfig.copy(
                             excludedAnalyticsPackages = packages
                         ).normalized()

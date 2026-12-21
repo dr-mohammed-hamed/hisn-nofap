@@ -404,6 +404,9 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnSaveWordShieldSettings.setOnClickListener {
+            if (!isRemote && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+                return@setOnClickListener
+            }
             if (!validateAndCommitInputs()) return@setOnClickListener
             if (viewModel.shouldPromptMasterActivation()) {
                 ShieldSaveActivationGuard.showInactiveShieldSaveDialog(

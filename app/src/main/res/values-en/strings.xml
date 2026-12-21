@@ -3118,4 +3118,11 @@
     <string name="installed_browser_reaction_exit_home">Exit to Home immediately (Default)</string>
     <string name="installed_browser_reaction_back_then_home">Press Back with alert</string>
     <string name="installed_browser_reaction_suspend">Suspend Browser</string>
+    <!-- Pre-Device Owner Preview Mode & Save Gate -->
+    <string name="do_preview_banner_title">Preview Mode (Before Self-Activation)</string>
+    <string name="do_preview_banner_desc">You can explore all features freely. To save settings or enable locks and protection, complete Self-Activation first.</string>
+    <string name="do_preview_banner_cta">Start Self-Activation</string>
+    <string name="do_save_gate_dialog_title">Self-Activation Required</string>
+    <string name="do_save_gate_dialog_msg">To save settings or enable protection and locks safely without unintended lockouts, activate Device Owner via Self-Activation first.</string>
+    <string name="do_save_gate_fortress_msg">Emergency Fortress and custom Fortresses require Device Owner activation first to isolate internet access and suspend apps.</string>
 </resources>
