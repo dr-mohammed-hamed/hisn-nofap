@@ -4,12 +4,12 @@ import android.os.Bundle
 import android.view.View
 import android.widget.RadioGroup
 import android.widget.TextView
-import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
@@ -45,9 +45,11 @@ internal class CurfewSettingsViewBinder(
     var isWeekendCurfewEnabled = false
     var isCurfewInternetKillEnabled = CurfewConfig.DEFAULT_VPN_BLACKHOLE_ENABLED
     private var isUpdatingModeUi = false
+    private var isProgrammaticUiUpdate = false
     private var controlsEnabled = true
 
-    private lateinit var toolbar: MaterialToolbar
+    internal lateinit var toolbar: MaterialToolbar
+        private set
     private lateinit var switchCurfewMaster: MaterialSwitch
     private lateinit var btnChangeStartTime: MaterialButton
     private lateinit var btnChangeEndTime: MaterialButton
@@ -110,8 +112,13 @@ internal class CurfewSettingsViewBinder(
         selectedAppMode = policy.curfewAppMode
         selectedCurfewBlacklist = policy.customCurfewBlacklistPackages
 
-        switchCurfewMaster.isChecked = isCurfewEnabled
-        switchWeekendCurfew.isChecked = isWeekendCurfewEnabled
+        isProgrammaticUiUpdate = true
+        try {
+            switchCurfewMaster.isChecked = isCurfewEnabled
+            switchWeekendCurfew.isChecked = isWeekendCurfewEnabled
+        } finally {
+            isProgrammaticUiUpdate = false
+        }
         layoutWeekendTimingContent.visibility = if (isWeekendCurfewEnabled) View.VISIBLE else View.GONE
         applyModeUiState()
     }
@@ -154,8 +161,13 @@ internal class CurfewSettingsViewBinder(
         savedInstanceState.getStringArrayList(KEY_BLACKLIST)?.let { selectedCurfewBlacklist = it.toSet() }
         savedInstanceState.getStringArrayList(KEY_VPN_BYPASS)?.let { selectedCurfewVpnBypass = it.toSet() }
 
-        switchCurfewMaster.isChecked = isCurfewEnabled
-        switchWeekendCurfew.isChecked = isWeekendCurfewEnabled
+        isProgrammaticUiUpdate = true
+        try {
+            switchCurfewMaster.isChecked = isCurfewEnabled
+            switchWeekendCurfew.isChecked = isWeekendCurfewEnabled
+        } finally {
+            isProgrammaticUiUpdate = false
+        }
         layoutWeekendTimingContent.visibility = if (isWeekendCurfewEnabled) View.VISIBLE else View.GONE
         applyModeUiState()
     }
@@ -165,16 +177,44 @@ internal class CurfewSettingsViewBinder(
         wardId: String,
         initialBlacklist: Set<String>,
         onDirtyStateChanged: () -> Unit,
-        onSaveClicked: () -> Unit
+        onSaveClicked: () -> Unit,
+        onWeakeningIntercept: (targetId: String, reqKey: String, onAllowed: () -> Unit) -> Unit = { _, _, onAllowed -> onAllowed() },
+        shouldInterceptWeakening: (targetId: String) -> Boolean = { false },
+        onStrengthened: (targetId: String) -> Unit = {},
+        isTimeWeakening: (isWeekend: Boolean, newStartH: Int, newStartM: Int, newEndH: Int, newEndM: Int) -> Boolean = { _, _, _, _, _ -> false },
+        onTimeWeakeningAuthorized: (isWeekend: Boolean, startH: Int, startM: Int, endH: Int, endM: Int) -> Unit = { _, _, _, _, _ -> }
     ) {
-        reattachTimePickerListeners(onDirtyStateChanged)
+        reattachTimePickerListeners(onDirtyStateChanged, onWeakeningIntercept, isTimeWeakening, onTimeWeakeningAuthorized)
 
         switchCurfewMaster.setOnCheckedChangeListener { _, isChecked ->
+            if (isProgrammaticUiUpdate) return@setOnCheckedChangeListener
+            if (!isChecked && isCurfewEnabled && shouldInterceptWeakening(LockTargetIds.CURFEW_MASTER)) {
+                setSwitchSilently(switchCurfewMaster, true)
+                onWeakeningIntercept(LockTargetIds.CURFEW_MASTER, REQ_UNLOCK_MASTER) {
+                    setSwitchSilently(switchCurfewMaster, false)
+                    isCurfewEnabled = false
+                    onDirtyStateChanged()
+                }
+                return@setOnCheckedChangeListener
+            }
+            if (isChecked) onStrengthened(LockTargetIds.CURFEW_MASTER)
             isCurfewEnabled = isChecked
             onDirtyStateChanged()
         }
 
         switchWeekendCurfew.setOnCheckedChangeListener { _, isChecked ->
+            if (isProgrammaticUiUpdate) return@setOnCheckedChangeListener
+            if (!isChecked && isWeekendCurfewEnabled && shouldInterceptWeakening(LockTargetIds.CURFEW_WEEKEND)) {
+                setSwitchSilently(switchWeekendCurfew, true)
+                onWeakeningIntercept(LockTargetIds.CURFEW_WEEKEND, REQ_UNLOCK_WEEKEND) {
+                    setSwitchSilently(switchWeekendCurfew, false)
+                    isWeekendCurfewEnabled = false
+                    layoutWeekendTimingContent.visibility = View.GONE
+                    onDirtyStateChanged()
+                }
+                return@setOnCheckedChangeListener
+            }
+            if (isChecked) onStrengthened(LockTargetIds.CURFEW_WEEKEND)
             isWeekendCurfewEnabled = isChecked
             layoutWeekendTimingContent.visibility = if (isChecked) View.VISIBLE else View.GONE
             onDirtyStateChanged()
@@ -182,38 +222,65 @@ internal class CurfewSettingsViewBinder(
 
         rgCurfewAppMode.setOnCheckedChangeListener { _, checkedId ->
             if (isUpdatingModeUi) return@setOnCheckedChangeListener
-            selectedAppMode = if (checkedId == R.id.rbCurfewModeBlockList) {
+            val targetMode = if (checkedId == R.id.rbCurfewModeBlockList) {
                 FortressAppMode.BLOCK_LIST
             } else {
                 FortressAppMode.ALLOW_LIST
             }
+            if (selectedAppMode == FortressAppMode.ALLOW_LIST &&
+                targetMode == FortressAppMode.BLOCK_LIST &&
+                shouldInterceptWeakening(LockTargetIds.CURFEW_APP_MODE)
+            ) {
+                isUpdatingModeUi = true
+                rgCurfewAppMode.check(R.id.rbCurfewModeAllowList)
+                isUpdatingModeUi = false
+                onWeakeningIntercept(LockTargetIds.CURFEW_APP_MODE, REQ_UNLOCK_APP_MODE) {
+                    selectedAppMode = FortressAppMode.BLOCK_LIST
+                    applyModeUiState()
+                    onDirtyStateChanged()
+                }
+                return@setOnCheckedChangeListener
+            }
+            if (targetMode == FortressAppMode.ALLOW_LIST) onStrengthened(LockTargetIds.CURFEW_APP_MODE)
+            selectedAppMode = targetMode
             applyModeUiState()
             onDirtyStateChanged()
         }
 
         switchCurfewInternetKill.setOnCheckedChangeListener { _, isChecked ->
+            if (isProgrammaticUiUpdate) return@setOnCheckedChangeListener
             if (selectedAppMode == FortressAppMode.BLOCK_LIST) {
-                switchCurfewInternetKill.isChecked = false
+                setSwitchSilently(switchCurfewInternetKill, false)
                 return@setOnCheckedChangeListener
             }
+            if (!isChecked && isCurfewInternetKillEnabled && shouldInterceptWeakening(LockTargetIds.CURFEW_INTERNET_KILL)) {
+                setSwitchSilently(switchCurfewInternetKill, true)
+                onWeakeningIntercept(LockTargetIds.CURFEW_INTERNET_KILL, REQ_UNLOCK_INTERNET_KILL) {
+                    setSwitchSilently(switchCurfewInternetKill, false)
+                    isCurfewInternetKillEnabled = false
+                    onDirtyStateChanged()
+                }
+                return@setOnCheckedChangeListener
+            }
+            if (isChecked) onStrengthened(LockTargetIds.CURFEW_INTERNET_KILL)
             isCurfewInternetKillEnabled = isChecked
             onDirtyStateChanged()
         }
 
         btnChangeStartTime.setOnClickListener {
-            showTimePicker(TAG_PICKER_START, selectedStartHour, selectedStartMinute, activity.getString(R.string.guardian_curfew_start_label), onDirtyStateChanged)
+            showTimePicker(TAG_PICKER_START, selectedStartHour, selectedStartMinute, activity.getString(R.string.guardian_curfew_start_label), onDirtyStateChanged, onWeakeningIntercept, isTimeWeakening, onTimeWeakeningAuthorized)
         }
 
         btnChangeEndTime.setOnClickListener {
-            showTimePicker(TAG_PICKER_END, selectedEndHour, selectedEndMinute, activity.getString(R.string.guardian_curfew_end_label), onDirtyStateChanged)
+            showTimePicker(TAG_PICKER_END, selectedEndHour, selectedEndMinute, activity.getString(R.string.guardian_curfew_end_label), onDirtyStateChanged, onWeakeningIntercept, isTimeWeakening, onTimeWeakeningAuthorized)
         }
 
         btnChangeWeekendStartTime.setOnClickListener {
-            showTimePicker(TAG_PICKER_WEEKEND_START, selectedWeekendStartHour, selectedWeekendStartMinute, activity.getString(R.string.guardian_weekend_curfew_start_label), onDirtyStateChanged)
+            showTimePicker(TAG_PICKER_WEEKEND_START, selectedWeekendStartHour, selectedWeekendStartMinute, activity.getString(R.string.guardian_weekend_curfew_start_label), onDirtyStateChanged, onWeakeningIntercept, isTimeWeakening, onTimeWeakeningAuthorized)
         }
 
         btnChangeWeekendEndTime.setOnClickListener {
-            showTimePicker(TAG_PICKER_WEEKEND_END, selectedWeekendEndHour, selectedWeekendEndMinute, activity.getString(R.string.guardian_weekend_curfew_end_label), onDirtyStateChanged)
+            showTimePicker(TAG_PICKER_WEEKEND_END, selectedWeekendEndHour, selectedWeekendEndMinute, activity.getString(R.string.guardian_weekend_curfew_end_label), onDirtyStateChanged, onWeakeningIntercept, isTimeWeakening, onTimeWeakeningAuthorized)
         }
 
         btnSelectCurfewApps.setOnClickListener {
@@ -239,8 +306,20 @@ internal class CurfewSettingsViewBinder(
         }
     }
 
+    private fun setSwitchSilently(sw: MaterialSwitch, checked: Boolean) {
+        val prev = isProgrammaticUiUpdate
+        isProgrammaticUiUpdate = true
+        try {
+            sw.isChecked = checked
+        } finally {
+            isProgrammaticUiUpdate = prev
+        }
+    }
+
     private fun applyModeUiState() {
         isUpdatingModeUi = true
+        val prevProg = isProgrammaticUiUpdate
+        isProgrammaticUiUpdate = true
         try {
             val isBlockMode = selectedAppMode == FortressAppMode.BLOCK_LIST
             rgCurfewAppMode.check(
@@ -256,6 +335,7 @@ internal class CurfewSettingsViewBinder(
                 if (isBlockMode) R.string.curfew_btn_edit_blocked_apps else R.string.curfew_btn_edit_allowed_apps
             )
         } finally {
+            isProgrammaticUiUpdate = prevProg
             isUpdatingModeUi = false
         }
         updateAllowedAppsLabel()
@@ -320,7 +400,7 @@ internal class CurfewSettingsViewBinder(
     fun applyCurfewEnabled(enabled: Boolean) {
         isCurfewEnabled = enabled
         if (switchCurfewMaster.isChecked != enabled) {
-            switchCurfewMaster.isChecked = enabled
+            setSwitchSilently(switchCurfewMaster, enabled)
         }
     }
 
@@ -343,7 +423,6 @@ internal class CurfewSettingsViewBinder(
         btnSelectCurfewApps.isEnabled = enabled
     }
 
-    @VisibleForTesting
     internal fun buildMergedPolicy(
         latest: DevicePolicyBundle,
         baseline: DevicePolicyBundle
@@ -425,42 +504,95 @@ internal class CurfewSettingsViewBinder(
         )
     )
 
-    private fun reattachTimePickerListeners(onDirtyStateChanged: () -> Unit) {
+    private fun reattachTimePickerListeners(
+        onDirtyStateChanged: () -> Unit,
+        onWeakeningIntercept: (targetId: String, reqKey: String, onAllowed: () -> Unit) -> Unit,
+        isTimeWeakening: (isWeekend: Boolean, newStartH: Int, newStartM: Int, newEndH: Int, newEndM: Int) -> Boolean,
+        onTimeWeakeningAuthorized: (isWeekend: Boolean, startH: Int, startM: Int, endH: Int, endM: Int) -> Unit
+    ) {
         val tags = listOf(TAG_PICKER_START, TAG_PICKER_END, TAG_PICKER_WEEKEND_START, TAG_PICKER_WEEKEND_END)
         for (tag in tags) {
             val existing = activity.supportFragmentManager.findFragmentByTag(tag) as? MaterialTimePicker ?: continue
             existing.clearOnPositiveButtonClickListeners()
             existing.addOnPositiveButtonClickListener {
-                applyPickedTime(tag, existing.hour, existing.minute, onDirtyStateChanged)
+                applyPickedTime(tag, existing.hour, existing.minute, onDirtyStateChanged, onWeakeningIntercept, isTimeWeakening, onTimeWeakeningAuthorized)
             }
         }
     }
 
-    private fun applyPickedTime(tag: String, hour: Int, minute: Int, onDirtyStateChanged: () -> Unit) {
-        when (tag) {
-            TAG_PICKER_START -> {
-                selectedStartHour = hour
-                selectedStartMinute = minute
-            }
-            TAG_PICKER_END -> {
-                selectedEndHour = hour
-                selectedEndMinute = minute
-            }
-            TAG_PICKER_WEEKEND_START -> {
-                selectedWeekendStartHour = hour
-                selectedWeekendStartMinute = minute
-            }
-            TAG_PICKER_WEEKEND_END -> {
-                selectedWeekendEndHour = hour
-                selectedWeekendEndMinute = minute
-            }
+    private fun applyPickedTime(
+        tag: String,
+        hour: Int,
+        minute: Int,
+        onDirtyStateChanged: () -> Unit,
+        onWeakeningIntercept: (targetId: String, reqKey: String, onAllowed: () -> Unit) -> Unit,
+        isTimeWeakening: (isWeekend: Boolean, newStartH: Int, newStartM: Int, newEndH: Int, newEndM: Int) -> Boolean,
+        onTimeWeakeningAuthorized: (isWeekend: Boolean, startH: Int, startM: Int, endH: Int, endM: Int) -> Unit
+    ) {
+        val isWeekend = tag == TAG_PICKER_WEEKEND_START || tag == TAG_PICKER_WEEKEND_END
+        val newStartH = when (tag) {
+            TAG_PICKER_START, TAG_PICKER_WEEKEND_START -> hour
+            TAG_PICKER_END -> selectedStartHour
+            TAG_PICKER_WEEKEND_END -> selectedWeekendStartHour
             else -> return
         }
-        updateTimingLabels()
-        onDirtyStateChanged()
+        val newStartM = when (tag) {
+            TAG_PICKER_START, TAG_PICKER_WEEKEND_START -> minute
+            TAG_PICKER_END -> selectedStartMinute
+            TAG_PICKER_WEEKEND_END -> selectedWeekendStartMinute
+            else -> return
+        }
+        val newEndH = when (tag) {
+            TAG_PICKER_END, TAG_PICKER_WEEKEND_END -> hour
+            TAG_PICKER_START -> selectedEndHour
+            TAG_PICKER_WEEKEND_START -> selectedWeekendEndHour
+            else -> return
+        }
+        val newEndM = when (tag) {
+            TAG_PICKER_END, TAG_PICKER_WEEKEND_END -> minute
+            TAG_PICKER_START -> selectedEndMinute
+            TAG_PICKER_WEEKEND_START -> selectedWeekendEndMinute
+            else -> return
+        }
+
+        val commitTime = {
+            if (isWeekend) {
+                selectedWeekendStartHour = newStartH
+                selectedWeekendStartMinute = newStartM
+                selectedWeekendEndHour = newEndH
+                selectedWeekendEndMinute = newEndM
+            } else {
+                selectedStartHour = newStartH
+                selectedStartMinute = newStartM
+                selectedEndHour = newEndH
+                selectedEndMinute = newEndM
+            }
+            updateTimingLabels()
+            onDirtyStateChanged()
+        }
+
+        if (isTimeWeakening(isWeekend, newStartH, newStartM, newEndH, newEndM)) {
+            val targetId = if (isWeekend) LockTargetIds.CURFEW_WEEKEND else LockTargetIds.CURFEW_SCHEDULE
+            val reqKey = if (isWeekend) REQ_UNLOCK_WEEKEND_TIME else REQ_UNLOCK_SCHEDULE
+            onWeakeningIntercept(targetId, reqKey) {
+                onTimeWeakeningAuthorized(isWeekend, newStartH, newStartM, newEndH, newEndM)
+                commitTime()
+            }
+        } else {
+            commitTime()
+        }
     }
 
-    private fun showTimePicker(tag: String, hour: Int, minute: Int, title: String, onDirtyStateChanged: () -> Unit) {
+    private fun showTimePicker(
+        tag: String,
+        hour: Int,
+        minute: Int,
+        title: String,
+        onDirtyStateChanged: () -> Unit,
+        onWeakeningIntercept: (targetId: String, reqKey: String, onAllowed: () -> Unit) -> Unit,
+        isTimeWeakening: (isWeekend: Boolean, newStartH: Int, newStartM: Int, newEndH: Int, newEndM: Int) -> Boolean,
+        onTimeWeakeningAuthorized: (isWeekend: Boolean, startH: Int, startM: Int, endH: Int, endM: Int) -> Unit
+    ) {
         if (activity.isFinishing || activity.isDestroyed || activity.supportFragmentManager.isStateSaved) return
         if (activity.supportFragmentManager.findFragmentByTag(tag) != null) return
         val is24Hour = android.text.format.DateFormat.is24HourFormat(activity)
@@ -472,7 +604,7 @@ internal class CurfewSettingsViewBinder(
             .build()
 
         picker.addOnPositiveButtonClickListener {
-            applyPickedTime(tag, picker.hour, picker.minute, onDirtyStateChanged)
+            applyPickedTime(tag, picker.hour, picker.minute, onDirtyStateChanged, onWeakeningIntercept, isTimeWeakening, onTimeWeakeningAuthorized)
         }
         picker.show(activity.supportFragmentManager, tag)
     }
@@ -482,6 +614,12 @@ internal class CurfewSettingsViewBinder(
         private const val TAG_PICKER_END = "picker_end"
         private const val TAG_PICKER_WEEKEND_START = "picker_weekend_start"
         private const val TAG_PICKER_WEEKEND_END = "picker_weekend_end"
+        internal const val REQ_UNLOCK_MASTER = "req_curfew_unlock_master"
+        private const val REQ_UNLOCK_SCHEDULE = "req_curfew_unlock_schedule"
+        internal const val REQ_UNLOCK_WEEKEND = "req_curfew_unlock_weekend"
+        private const val REQ_UNLOCK_WEEKEND_TIME = "req_curfew_unlock_weekend_time"
+        internal const val REQ_UNLOCK_APP_MODE = "req_curfew_unlock_app_mode"
+        internal const val REQ_UNLOCK_INTERNET_KILL = "req_curfew_unlock_internet_kill"
 
         private const val KEY_START_HOUR = "draft_start_hour"
         private const val KEY_START_MINUTE = "draft_start_minute"

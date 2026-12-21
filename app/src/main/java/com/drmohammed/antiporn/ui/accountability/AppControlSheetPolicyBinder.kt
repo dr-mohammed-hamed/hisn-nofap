@@ -12,6 +12,7 @@ import com.drmohammed.antiporn.databinding.BottomSheetAppControlBinding
 import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.waqfa.ui.settings.WaqfaSettingsActivity
 import com.google.android.material.color.MaterialColors
 
@@ -23,7 +24,23 @@ internal class AppControlSheetPolicyBinder(
     private val viewModel: RemoteAppManagerViewModel,
     private val onRequestQuickUnsuspendConfirm: (ManagedAppOverview) -> Unit,
     private val onLaunchSubScreen: (Intent) -> Unit,
-    private val onNavigateAway: () -> Unit
+    private val onNavigateAway: () -> Unit,
+    private val onQuickUnsuspendIntercept: (ManagedAppOverview, () -> Unit) -> Unit = { _, allow -> allow() },
+    private val onRuleWeakeningIntercept: (
+        targetId: String,
+        reqKey: String,
+        onRevert: () -> Unit,
+        onAllowed: () -> Unit
+    ) -> Unit = { _, _, _, allow -> allow() },
+    private val onCurfewWeakeningIntercept: (
+        packageName: String,
+        desiredWhitelist: Boolean,
+        desiredVpnBypass: Boolean,
+        reqKey: String,
+        onRevert: () -> Unit,
+        onAllowed: () -> Unit
+    ) -> Unit = { _, _, _, _, _, allow -> allow() },
+    private val onRuleStrengthened: (targetId: String) -> Unit = {}
 ) {
 
     fun bindLiveStatus(binding: BottomSheetAppControlBinding, overview: ManagedAppOverview) {
@@ -72,7 +89,9 @@ internal class AppControlSheetPolicyBinder(
         if (overview.canQuickUnsuspend) {
             binding.btnSheetQuickUnsuspend.visibility = View.VISIBLE
             binding.btnSheetQuickUnsuspend.setOnClickListener {
-                onRequestQuickUnsuspendConfirm(overview)
+                onQuickUnsuspendIntercept(overview) {
+                    onRequestQuickUnsuspendConfirm(overview)
+                }
             }
         } else {
             binding.btnSheetQuickUnsuspend.visibility = View.GONE
@@ -121,16 +140,60 @@ internal class AppControlSheetPolicyBinder(
         binding.tvSheetAiScanDisabledHint.visibility = if (!state.isScreenAiEnabledGlobally) View.VISIBLE else View.GONE
 
         binding.switchSheetFreeze247.setOnCheckedChangeListener { _, isChecked ->
-            viewModel.setFreeze247(pkg, isChecked)
+            val targetId = LockTargetIds.appFreeze247(pkg)
+            if (!isChecked && state.isLocalMode) {
+                onRuleWeakeningIntercept(
+                    targetId,
+                    "req_sheet_freeze_$pkg",
+                    { bindRuleSwitches(binding, overview, state) }
+                ) { viewModel.setFreeze247(pkg, false) }
+            } else {
+                if (isChecked) onRuleStrengthened(targetId)
+                viewModel.setFreeze247(pkg, isChecked)
+            }
         }
         binding.switchSheetAllowInCurfew.setOnCheckedChangeListener { _, isChecked ->
-            viewModel.setCurfewWhitelist(pkg, isChecked)
+            val targetId = LockTargetIds.appCurfewAllow(pkg)
+            if (isChecked && state.isLocalMode) {
+                onCurfewWeakeningIntercept(
+                    pkg,
+                    true,
+                    overview.isCurfewVpnBypassed,
+                    "req_sheet_curfew_allow_$pkg",
+                    { bindRuleSwitches(binding, overview, state) }
+                ) { viewModel.setCurfewWhitelist(pkg, true) }
+            } else {
+                if (!isChecked && !overview.isCurfewVpnBypassed) onRuleStrengthened(targetId)
+                viewModel.setCurfewWhitelist(pkg, isChecked)
+            }
         }
         binding.switchSheetAllowCurfewInternet.setOnCheckedChangeListener { _, isChecked ->
-            viewModel.setCurfewVpnBypass(pkg, isChecked)
+            val targetId = LockTargetIds.appCurfewAllow(pkg)
+            if (isChecked && state.isLocalMode) {
+                onCurfewWeakeningIntercept(
+                    pkg,
+                    overview.isCurfewWhitelisted,
+                    true,
+                    "req_sheet_curfew_net_$pkg",
+                    { bindRuleSwitches(binding, overview, state) }
+                ) { viewModel.setCurfewVpnBypass(pkg, true) }
+            } else {
+                if (!isChecked && !overview.isCurfewWhitelisted) onRuleStrengthened(targetId)
+                viewModel.setCurfewVpnBypass(pkg, isChecked)
+            }
         }
         binding.switchSheetProtect.setOnCheckedChangeListener { _, isChecked ->
-            viewModel.setProtectedApp(pkg, isChecked)
+            val targetId = LockTargetIds.appProtect(pkg)
+            if (!isChecked && state.isLocalMode) {
+                onRuleWeakeningIntercept(
+                    targetId,
+                    "req_sheet_protect_$pkg",
+                    { bindRuleSwitches(binding, overview, state) }
+                ) { viewModel.setProtectedApp(pkg, false) }
+            } else {
+                if (isChecked) onRuleStrengthened(targetId)
+                viewModel.setProtectedApp(pkg, isChecked)
+            }
         }
         binding.switchSheetAiScanTarget.setOnCheckedChangeListener { _, isChecked ->
             viewModel.setAiScanTarget(pkg, isChecked)

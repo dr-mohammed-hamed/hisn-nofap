@@ -10,6 +10,8 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -90,6 +92,11 @@ class GuardianSelfControlSettingsViewModel(
 
     private val pushMutex = Mutex()
     private val pendingPushCount = AtomicInteger(0)
+    private val listenerLock = Any()
+    @Volatile
+    private var policyListenerRegistration: ListenerRegistration? = null
+    @Volatile
+    private var isListenerDesired: Boolean = false
     private var isInitialized = false
     private var isRestoredFromSavedState = false
 
@@ -247,6 +254,63 @@ class GuardianSelfControlSettingsViewModel(
                 _uiState.update { it.copy(isPushing = remaining > 0) }
             }
         }
+    }
+
+    fun startPolicyListener() {
+        synchronized(listenerLock) {
+            isListenerDesired = true
+            val targetWardId = _uiState.value.wardId.trim()
+            if (targetWardId.isBlank()) return
+            policyListenerRegistration?.remove()
+            policyListenerRegistration = null
+            try {
+                policyListenerRegistration = FirebaseFirestore.getInstance()
+                    .collection("policies")
+                    .document(targetWardId)
+                    .addSnapshotListener { snapshot, error ->
+                        if (!isListenerDesired) return@addSnapshotListener
+                        if (error != null) {
+                            Timber.tag(TAG).w(error, "Live policy listener error on GuardianSelfControlSettings")
+                            return@addSnapshotListener
+                        }
+                        if (snapshot == null || !snapshot.exists()) return@addSnapshotListener
+                        val data = snapshot.data ?: return@addSnapshotListener
+                        applyLivePolicySnapshot(data)
+                    }
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed attaching live policy listener on GuardianSelfControlSettings")
+            }
+        }
+    }
+
+    @VisibleForTesting
+    internal fun applyLivePolicySnapshot(remoteData: Map<String, Any?>) {
+        val remote = DevicePolicyBundle.fromMap(remoteData)
+        _uiState.update { current ->
+            current.copy(
+                currentPolicy = current.currentPolicy.copy(
+                    wardActiveLockTypes = remote.wardActiveLockTypes,
+                    wardLockCombinationMode = remote.wardLockCombinationMode,
+                    wardTimeLockUnlockAtMs = remote.wardTimeLockUnlockAtMs,
+                    wardEmergencyRecoveryLocks = remote.wardEmergencyRecoveryLocks,
+                    wardLockedOptionIds = remote.wardLockedOptionIds,
+                    wardActiveModesUpdatedAt = remote.wardActiveModesUpdatedAt
+                )
+            )
+        }
+    }
+
+    fun stopPolicyListener() {
+        synchronized(listenerLock) {
+            isListenerDesired = false
+            policyListenerRegistration?.remove()
+            policyListenerRegistration = null
+        }
+    }
+
+    override fun onCleared() {
+        stopPolicyListener()
+        super.onCleared()
     }
 
     companion object {

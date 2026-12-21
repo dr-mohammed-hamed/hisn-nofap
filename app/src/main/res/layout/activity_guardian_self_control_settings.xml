@@ -790,10 +790,19 @@
                         android:id="@+id/tvWardLockStatusSummary"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginBottom="8dp"
+                        android:layout_marginBottom="6dp"
                         android:text="@string/guardian_ward_locks_none_active"
                         android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
                         android:textColor="?attr/colorOnSurface" />
+
+                    <TextView
+                        android:id="@+id/tvWardLockedOptionsSummary"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/tvWardLockEmergencyBanner"

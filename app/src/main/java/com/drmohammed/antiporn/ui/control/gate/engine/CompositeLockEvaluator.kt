@@ -3,8 +3,10 @@ package com.drmohammed.antiporn.ui.control.gate.engine
 import android.content.Context
 import android.os.SystemClock
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.ui.control.gate.model.DelayedUnlockBounds
 import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
 import java.util.TimeZone
 
 class CompositeLockEvaluator(
@@ -14,6 +16,7 @@ class CompositeLockEvaluator(
 ) {
     private var willpowerEvaluator: WillpowerWindowEvaluator = WillpowerWindowEvaluator()
     private var timeLockEvaluator: TimeLockVaultEvaluator = TimeLockVaultEvaluator()
+    private var delayedUnlockEvaluator: DelayedUnlockEvaluator = DelayedUnlockEvaluator()
     private var trustedTimeProvider: () -> Long = {
         TrustedTimeProvider.currentTimeMillis(context.applicationContext ?: context)
     }
@@ -32,7 +35,8 @@ class CompositeLockEvaluator(
         trustedTimeProvider: () -> Long,
         isTrustedTimeProvider: () -> Boolean,
         elapsedRealtimeProvider: () -> Long,
-        timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() }
+        timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() },
+        delayedUnlockEvaluator: DelayedUnlockEvaluator = DelayedUnlockEvaluator()
     ) : this(
         context = android.content.ContextWrapper(null),
         lockStore = lockStore,
@@ -40,6 +44,7 @@ class CompositeLockEvaluator(
     ) {
         this.willpowerEvaluator = willpowerEvaluator
         this.timeLockEvaluator = timeLockEvaluator
+        this.delayedUnlockEvaluator = delayedUnlockEvaluator
         this.trustedTimeProvider = trustedTimeProvider
         this.isTrustedTimeProvider = isTrustedTimeProvider
         this.elapsedRealtimeProvider = elapsedRealtimeProvider
@@ -51,6 +56,10 @@ class CompositeLockEvaluator(
         data class OutsideWillpowerWindow(val nextOpenInMs: Long) : ConditionFailure
         data object ChargerNotConnected : ConditionFailure
         data object TrustedTimeRequired : ConditionFailure
+        data class DelayedUnlockRequired(
+            val targetId: String,
+            val status: DelayedUnlockEvaluator.DelayedUnlockStatus
+        ) : ConditionFailure
     }
 
     sealed interface EvaluationPlan {
@@ -72,21 +81,145 @@ class CompositeLockEvaluator(
         if (activeLocks.isEmpty()) {
             return EvaluationPlan.GrantImmediately
         }
-
-        val failures = mutableListOf<ConditionFailure>()
-        var anyNonInteractiveSatisfied = false
-
-        if (SelfControlLockType.TIME_LOCK_VAULT in activeLocks) {
-            val status = timeLockEvaluator.evaluate(
-                config = lockStore.getTimeLockVaultConfig(),
+        if (lockStore.isV3Authoritative()) {
+            val v3Rules = lockStore.optionLockRegistry.getAllRules().values.filter { it.isLocked }
+            if (v3Rules.isEmpty()) return EvaluationPlan.GrantImmediately
+            val effectiveLocks = activeLocks
+                .filterNot { it == SelfControlLockType.TIME_LOCK_VAULT || it == SelfControlLockType.DELAYED_UNLOCK }
+                .toMutableSet()
+            val activeTimeLock = v3Rules
+                .filter { SelfControlLockType.TIME_LOCK_VAULT in it.activeLocks && it.timeLockConfig?.isConfigured == true }
+                .mapNotNull { it.timeLockConfig }
+                .firstOrNull { timeLockEvaluator.evaluate(it, nowTrustedMs, isTrusted, nowElapsedMs).isLocked }
+            if (activeTimeLock != null) {
+                effectiveLocks.add(SelfControlLockType.TIME_LOCK_VAULT)
+            }
+            val hasDelayedLock = v3Rules.any { SelfControlLockType.DELAYED_UNLOCK in it.activeLocks }
+            val delayedConfig = v3Rules
+                .filter { SelfControlLockType.DELAYED_UNLOCK in it.activeLocks }
+                .mapNotNull { it.delayedUnlockConfig }
+                .firstOrNull()
+            if (hasDelayedLock) {
+                effectiveLocks.add(SelfControlLockType.DELAYED_UNLOCK)
+            }
+            if (effectiveLocks.isEmpty()) return EvaluationPlan.GrantImmediately
+            val syntheticRule = TargetLockRule(
+                activeLocks = effectiveLocks,
+                combinationMode = if (v3Rules.any { it.combinationMode == LockCombinationMode.ALL_REQUIRED }) {
+                    LockCombinationMode.ALL_REQUIRED
+                } else {
+                    LockCombinationMode.ANY_ONE
+                },
+                timeLockConfig = activeTimeLock,
+                delayedUnlockConfig = delayedConfig
+            )
+            return evaluateRule(
+                rule = syntheticRule,
+                targetId = "",
+                alreadySatisfiedLocks = emptySet(),
                 nowTrustedMs = nowTrustedMs,
                 isTrusted = isTrusted,
                 nowElapsedMs = nowElapsedMs
             )
-            if (status.isLocked) {
-                failures.add(ConditionFailure.TimeLockActive(status.remainingMs))
+        }
+        val legacyRule = TargetLockRule(
+            activeLocks = activeLocks,
+            combinationMode = lockStore.getCombinationMode(),
+            timeLockConfig = if (SelfControlLockType.TIME_LOCK_VAULT in activeLocks) {
+                lockStore.getTimeLockVaultConfig()
             } else {
-                anyNonInteractiveSatisfied = true
+                null
+            }
+        )
+        return evaluateRule(
+            rule = legacyRule,
+            targetId = "",
+            alreadySatisfiedLocks = emptySet(),
+            nowTrustedMs = nowTrustedMs,
+            isTrusted = isTrusted,
+            nowElapsedMs = nowElapsedMs
+        )
+    }
+
+    fun evaluateForTarget(
+        targetId: String,
+        alreadySatisfiedLocks: Set<SelfControlLockType> = emptySet(),
+        nowTrustedMs: Long = trustedTimeProvider(),
+        isTrusted: Boolean = isTrustedTimeProvider(),
+        nowElapsedMs: Long = elapsedRealtimeProvider()
+    ): EvaluationPlan {
+        val rule = lockStore.getRuleFor(targetId)
+        return evaluateRule(
+            rule = rule,
+            targetId = targetId,
+            alreadySatisfiedLocks = alreadySatisfiedLocks,
+            nowTrustedMs = nowTrustedMs,
+            isTrusted = isTrusted,
+            nowElapsedMs = nowElapsedMs
+        )
+    }
+
+    fun evaluateRule(
+        rule: TargetLockRule,
+        alreadySatisfiedLocks: Set<SelfControlLockType> = emptySet(),
+        nowTrustedMs: Long = trustedTimeProvider(),
+        isTrusted: Boolean = isTrustedTimeProvider(),
+        nowElapsedMs: Long = elapsedRealtimeProvider(),
+        targetId: String = ""
+    ): EvaluationPlan {
+        val activeLocks = rule.activeLocks
+        if (activeLocks.isEmpty()) {
+            return EvaluationPlan.GrantImmediately
+        }
+
+        val failures = mutableListOf<ConditionFailure>()
+        var anyNonInteractiveSatisfied = false
+        var timeLockBlockedFailure: ConditionFailure.TimeLockActive? = null
+
+        if (SelfControlLockType.TIME_LOCK_VAULT in activeLocks) {
+            val tlConfig = rule.timeLockConfig ?: if (!lockStore.isV3Authoritative()) {
+                lockStore.getTimeLockVaultConfig()
+            } else {
+                null
+            }
+            if (tlConfig != null) {
+                val status = timeLockEvaluator.evaluate(
+                    config = tlConfig,
+                    nowTrustedMs = nowTrustedMs,
+                    isTrusted = isTrusted,
+                    nowElapsedMs = nowElapsedMs
+                )
+                if (status.isLocked) {
+                    val failure = ConditionFailure.TimeLockActive(status.remainingMs)
+                    timeLockBlockedFailure = failure
+                    failures.add(failure)
+                }
+            }
+        }
+
+        if (SelfControlLockType.DELAYED_UNLOCK in activeLocks) {
+            val status = delayedUnlockEvaluator.evaluate(
+                config = rule.delayedUnlockConfig,
+                nowTrustedMs = nowTrustedMs,
+                isTrusted = isTrusted,
+                nowElapsedMs = nowElapsedMs
+            )
+            when (status) {
+                is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> {
+                    anyNonInteractiveSatisfied = true
+                }
+                is DelayedUnlockEvaluator.DelayedUnlockStatus.Idle,
+                is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
+                    failures.add(ConditionFailure.DelayedUnlockRequired(targetId = targetId, status = status))
+                }
+                DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled -> {
+                    failures.add(
+                        ConditionFailure.DelayedUnlockRequired(
+                            targetId = targetId,
+                            status = DelayedUnlockEvaluator.DelayedUnlockStatus.Idle(DelayedUnlockBounds.DEFAULT_HOURS)
+                        )
+                    )
+                }
             }
         }
 
@@ -94,8 +227,9 @@ class CompositeLockEvaluator(
             if (!isTrusted || nowTrustedMs <= 0L) {
                 failures.add(ConditionFailure.TrustedTimeRequired)
             } else {
+                val wpConfig = rule.customWillpowerConfig ?: lockStore.getWillpowerWindowConfig()
                 val status = willpowerEvaluator.evaluate(
-                    config = lockStore.getWillpowerWindowConfig(),
+                    config = wpConfig,
                     nowMs = nowTrustedMs,
                     timeZone = timeZoneProvider()
                 )
@@ -115,26 +249,36 @@ class CompositeLockEvaluator(
             }
         }
 
-        val orderedInteractive = INTERACTIVE_ORDER.filter { it in activeLocks }
-        return when (lockStore.getCombinationMode()) {
+        val allInteractive = INTERACTIVE_ORDER.filter { it in activeLocks }
+        val remainingInteractive = allInteractive.filterNot { it in alreadySatisfiedLocks }
+        val anyInteractiveAlreadySatisfied = allInteractive.any { it in alreadySatisfiedLocks }
+
+        // Hard Override invariant: an active Time-Lock Vault blocks access even in ANY_ONE (OR) mode!
+        if (timeLockBlockedFailure != null) {
+            return EvaluationPlan.BlockedByConditions(failures)
+        }
+
+        return when (rule.combinationMode) {
             LockCombinationMode.ALL_REQUIRED -> {
                 if (failures.isNotEmpty()) {
                     EvaluationPlan.BlockedByConditions(failures)
-                } else if (orderedInteractive.isNotEmpty()) {
-                    EvaluationPlan.RequireAllInteractive(orderedInteractive)
+                } else if (remainingInteractive.isNotEmpty()) {
+                    EvaluationPlan.RequireAllInteractive(remainingInteractive)
                 } else {
                     EvaluationPlan.GrantImmediately
                 }
             }
             LockCombinationMode.ANY_ONE -> {
-                if (anyNonInteractiveSatisfied) {
+                if (anyNonInteractiveSatisfied || anyInteractiveAlreadySatisfied) {
                     EvaluationPlan.GrantImmediately
-                } else if (orderedInteractive.size == 1 && failures.isEmpty()) {
-                    EvaluationPlan.RequireAllInteractive(orderedInteractive)
-                } else if (orderedInteractive.isNotEmpty()) {
-                    EvaluationPlan.ChooseOneInteractive(orderedInteractive, failures)
-                } else {
+                } else if (remainingInteractive.size == 1 && failures.isEmpty()) {
+                    EvaluationPlan.RequireAllInteractive(remainingInteractive)
+                } else if (remainingInteractive.isNotEmpty()) {
+                    EvaluationPlan.ChooseOneInteractive(remainingInteractive, failures)
+                } else if (failures.isNotEmpty()) {
                     EvaluationPlan.BlockedByConditions(failures)
+                } else {
+                    EvaluationPlan.GrantImmediately
                 }
             }
         }

@@ -220,7 +220,7 @@ class NfcTagScanBottomSheet : BottomSheetDialogFragment() {
                     }
                     val label = binding.etNfcLabel.text?.toString()?.trim().orEmpty()
                         .ifEmpty { getString(R.string.gate_nfc_default_label) }
-                    lockStore.saveNfcTagUid(uidHex, label, enableLock = true)
+                    lockStore.saveNfcTagUid(uidHex, label, enableLock = !lockStore.isV3Authoritative())
                     if (!isAdded || _binding == null || completed || scanGeneration.get() != gen) return@launch
                     binding.root.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                     completed = true

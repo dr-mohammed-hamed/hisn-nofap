@@ -25,10 +25,6 @@ import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
-import com.drmohammed.antiporn.shields.GalaxyStoreLaunchOutcome
-import com.drmohammed.antiporn.shields.GalaxyStoreLauncher
-import com.drmohammed.antiporn.shields.GalaxyStorePinOutcome
-import com.drmohammed.antiporn.shields.GalaxyStoreShortcutHelper
 import com.drmohammed.antiporn.ui.accountability.GuardianRemoteTeardownUiHelper
 import com.drmohammed.antiporn.ui.accountability.RemoteTeardownDialogFragment
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
@@ -36,18 +32,19 @@ import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
 import com.drmohammed.antiporn.ui.guide.FeatureGuideId
 import com.drmohammed.antiporn.ui.guide.FeatureGuideMode
-import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
-import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputLayout
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.android.ext.android.inject
 import timber.log.Timber
 
 /**
@@ -55,6 +52,10 @@ import timber.log.Timber
  * and Guardian-only Immediate Device Owner Removal Danger Zone).
  */
 class OtherSettingsActivity : AppCompatActivity() {
+
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private lateinit var lockDelegate: OtherSettingsOptionLockDelegate
 
     private var isRemote = false
     private var wardId: String = ""
@@ -124,7 +125,13 @@ class OtherSettingsActivity : AppCompatActivity() {
             .ifBlank { getString(R.string.status_ward_badge) }
         val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
 
-        if (!ensureLocalAccessPermitted()) return
+        lockDelegate = OtherSettingsOptionLockDelegate(
+            activity = this,
+            lockStore = lockStore,
+            selfControlGuard = selfControlGuard,
+            isRemote = isRemote
+        )
+        if (!lockDelegate.ensureLocalAccessPermitted()) return
 
         if (isRemote) {
             if (wardId.isBlank() || policyJson.isNullOrBlank()) {
@@ -158,9 +165,11 @@ class OtherSettingsActivity : AppCompatActivity() {
 
         setupFragmentResultListeners()
         initViews()
+        lockDelegate.bindOptionLocks(toolbar)
         bindInitialPolicy()
         savedInstanceState?.let { restoreDraftState(it) }
         setupListeners()
+        lockDelegate.startObservingAndReattach(savedInstanceState) { executeSaveChanges() }
         if (isRemote) {
             dangerZoneBinding = teardownUiHelper.bindOtherSettingsDangerZone(
                 activity = this,
@@ -219,6 +228,9 @@ class OtherSettingsActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (::lockDelegate.isInitialized) {
+            lockDelegate.exportPendingUnlocks(outState)
+        }
         outState.putString(STATE_INITIAL_POLICY_JSON, initialPolicy.toJson())
         outState.putBoolean(STATE_HAS_PENDING_RESULT_OK, hasPendingResultOk)
         pendingResultPolicyJson?.let { outState.putString(STATE_PENDING_RESULT_POLICY_JSON, it) }
@@ -245,12 +257,15 @@ class OtherSettingsActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (!isRemote) {
-            if (ensureLocalAccessPermitted() && !isSaving && !hasUnsavedChanges()) {
-                val latestLocal = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
-                if (latestLocal != initialPolicy) {
-                    initialPolicy = latestLocal
-                    bindInitialPolicy()
-                    updateSaveButtonState()
+            if (lockDelegate.ensureLocalAccessPermitted()) {
+                lockDelegate.refreshAllAttachedPills()
+                if (!isSaving && !hasUnsavedChanges()) {
+                    val latestLocal = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
+                    if (latestLocal != initialPolicy) {
+                        initialPolicy = latestLocal
+                        bindInitialPolicy()
+                        updateSaveButtonState()
+                    }
                 }
             }
         } else {
@@ -258,17 +273,6 @@ class OtherSettingsActivity : AppCompatActivity() {
                 handleRemoteTeardownCompleted()
             }
         }
-    }
-
-    private fun ensureLocalAccessPermitted(): Boolean {
-        if (isRemote) return true
-        val result = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.OTHER_SETTINGS)
-        if (result != com.drmohammed.antiporn.ui.control.gate.LocalAccessResult.ALLOWED) {
-            SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, result)
-            finish()
-            return false
-        }
-        return true
     }
 
     private fun handleRemoteTeardownCompleted() {
@@ -307,24 +311,13 @@ class OtherSettingsActivity : AppCompatActivity() {
         cardShowGalaxyStore = findViewById(R.id.cardShowGalaxyStore)
         btnOpenGalaxyStore = findViewById(R.id.btnOpenGalaxyStore)
         btnPinGalaxyStoreShortcut = findViewById(R.id.btnPinGalaxyStoreShortcut)
-        cardShowGalaxyStore.visibility = View.GONE
-        if (!isRemote) {
-            val app = applicationContext
-            lifecycleScope.launch(Dispatchers.IO) {
-                val showCard = try {
-                    GalaxyStoreLauncher.shouldShowGalaxyStoreCard(app)
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    Timber.tag(TAG).w(e, "Failed checking Galaxy Store card visibility")
-                    false
-                }
-                withContext(Dispatchers.Main) {
-                    if (!isFinishing && !isDestroyed) {
-                        cardShowGalaxyStore.visibility = if (showCard) View.VISIBLE else View.GONE
-                    }
-                }
-            }
-        }
+        OtherSettingsGalaxyStoreHelper.bindCard(
+            activity = this,
+            isRemote = isRemote,
+            cardShowGalaxyStore = cardShowGalaxyStore,
+            btnOpenGalaxyStore = btnOpenGalaxyStore,
+            btnPinGalaxyStoreShortcut = btnPinGalaxyStoreShortcut
+        )
         switchBackgroundKeepAlive = findViewById<MaterialSwitch>(R.id.switchBackgroundKeepAlive).apply { isSaveEnabled = false }
         switchRecentsLockGuard = findViewById<MaterialSwitch>(R.id.switchRecentsLockGuard).apply { isSaveEnabled = false }
         btnRecentsLockGuardHowItWorks = findViewById(R.id.btnRecentsLockGuardHowItWorks)
@@ -372,40 +365,104 @@ class OtherSettingsActivity : AppCompatActivity() {
         isProgrammaticUpdate = false
     }
 
+    private fun setSwitchSilently(sw: MaterialSwitch, checked: Boolean) {
+        isProgrammaticUpdate = true
+        sw.isChecked = checked
+        isProgrammaticUpdate = false
+    }
+
+    private fun requestTimezoneChange(newZoneId: String, onAfterAllowed: (() -> Unit)? = null) {
+        if (newZoneId == selectedTimeZoneId) return
+        lockDelegate.interceptTimezoneChange(
+            initialTimeZoneId = initialPolicy.timeZoneId,
+            newZoneId = newZoneId,
+            onKeepCurrentUi = ::updateTimezoneViews
+        ) {
+            selectedTimeZoneId = newZoneId
+            updateTimezoneViews()
+            updateSaveButtonState()
+            onAfterAllowed?.invoke()
+        }
+    }
+
     private fun setupListeners() {
         switchLockDateTime.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
-            isDateTimeLocked = isChecked
+            if (!isChecked) {
+                lockDelegate.interceptSwitchWeakening(
+                    switchLockDateTime, true, LockTargetIds.OTHER_DATETIME,
+                    OtherSettingsOptionLockDelegate.REQ_UNLOCK_OTHER_DATETIME, ::setSwitchSilently
+                ) { isDateTimeLocked = false; updateSaveButtonState() }
+                return@setOnCheckedChangeListener
+            }
+            lockDelegate.markStrengthened(LockTargetIds.OTHER_DATETIME)
+            isDateTimeLocked = true
             updateSaveButtonState()
         }
 
+        // Inverted polarity: allowing data clearing (false -> true) is weakening!
         switchAllowAppsDataClearing.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
-            isClearAppDataAllowed = isChecked
+            if (isChecked) {
+                lockDelegate.interceptSwitchWeakening(
+                    switchAllowAppsDataClearing, false, LockTargetIds.OTHER_CLEAR_DATA,
+                    OtherSettingsOptionLockDelegate.REQ_UNLOCK_OTHER_CLEAR_DATA, ::setSwitchSilently
+                ) { isClearAppDataAllowed = true; updateSaveButtonState() }
+                return@setOnCheckedChangeListener
+            }
+            lockDelegate.markStrengthened(LockTargetIds.OTHER_CLEAR_DATA)
+            isClearAppDataAllowed = false
             updateSaveButtonState()
         }
 
         switchBlockTethering.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
             if (isChecked && !isTetheringBlocked) {
+                lockDelegate.markStrengthened(LockTargetIds.OTHER_TETHERING)
                 showBlockTetheringConfirmDialog()
+            } else if (!isChecked) {
+                lockDelegate.interceptSwitchWeakening(
+                    switchBlockTethering, true, LockTargetIds.OTHER_TETHERING,
+                    OtherSettingsOptionLockDelegate.REQ_UNLOCK_OTHER_TETHERING, ::setSwitchSilently
+                ) { isTetheringBlocked = false; updateSaveButtonState() }
             } else {
                 isTetheringBlocked = isChecked
                 updateSaveButtonState()
             }
         }
 
+        // Inverted polarity: allowing dual apps (false -> true) is weakening!
         switchAllowDualApps.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
-            isDualAppsAllowed = isChecked
+            if (isChecked) {
+                lockDelegate.interceptSwitchWeakening(
+                    switchAllowDualApps, false, LockTargetIds.OTHER_DUAL_APPS,
+                    OtherSettingsOptionLockDelegate.REQ_UNLOCK_OTHER_DUAL_APPS, ::setSwitchSilently
+                ) { isDualAppsAllowed = true; updateSaveButtonState() }
+                return@setOnCheckedChangeListener
+            }
+            lockDelegate.markStrengthened(LockTargetIds.OTHER_DUAL_APPS)
+            isDualAppsAllowed = false
             updateSaveButtonState()
         }
 
         switchBackgroundKeepAlive.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
-            isBackgroundKeepAliveEnabled = isChecked
-            if (isChecked && !isRemote) {
-                val now = android.os.SystemClock.elapsedRealtime()
+            if (!isChecked) {
+                lockDelegate.interceptSwitchWeakening(
+                    switchBackgroundKeepAlive, true, LockTargetIds.OTHER_KEEP_ALIVE,
+                    OtherSettingsOptionLockDelegate.REQ_UNLOCK_OTHER_KEEP_ALIVE, ::setSwitchSilently
+                ) {
+                    isBackgroundKeepAliveEnabled = false
+                    updateBackgroundKeepAliveOemHint()
+                    updateSaveButtonState()
+                }
+                return@setOnCheckedChangeListener
+            }
+            lockDelegate.markStrengthened(LockTargetIds.OTHER_KEEP_ALIVE)
+            isBackgroundKeepAliveEnabled = true
+            if (!isRemote) {
+                val now = SystemClock.elapsedRealtime()
                 if (now - lastBatteryExemptionPromptTime > 800L) {
                     lastBatteryExemptionPromptTime = now
                     com.drmohammed.antiporn.core.util.BatteryExemptionHelper.requestExemptionIfNeeded(this)
@@ -418,7 +475,17 @@ class OtherSettingsActivity : AppCompatActivity() {
         switchRecentsLockGuard.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticUpdate) return@setOnCheckedChangeListener
             if (isChecked && !isRecentsLockGuardEnabled) {
+                lockDelegate.markStrengthened(LockTargetIds.OTHER_RECENTS_GUARD)
                 showRecentsLockGuardConfirmDialog()
+            } else if (!isChecked) {
+                lockDelegate.interceptSwitchWeakening(
+                    switchRecentsLockGuard, true, LockTargetIds.OTHER_RECENTS_GUARD,
+                    OtherSettingsOptionLockDelegate.REQ_UNLOCK_OTHER_RECENTS_GUARD, ::setSwitchSilently
+                ) {
+                    isRecentsLockGuardEnabled = false
+                    updateBackgroundKeepAliveOemHint()
+                    updateSaveButtonState()
+                }
             } else {
                 isRecentsLockGuardEnabled = isChecked
                 updateBackgroundKeepAliveOemHint()
@@ -433,82 +500,10 @@ class OtherSettingsActivity : AppCompatActivity() {
             showRecentsLockGuardGuide(FeatureGuideMode.PREVIEW)
         }
 
-        btnOpenGalaxyStore.setOnClickListener {
-            btnOpenGalaxyStore.isEnabled = false
-            val app = applicationContext
-            lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    val result = GalaxyStoreLauncher.launchNow(app)
-                    withContext(Dispatchers.Main) {
-                        if (isFinishing || isDestroyed) return@withContext
-                        when (result.outcome) {
-                            GalaxyStoreLaunchOutcome.LAUNCHED -> Unit
-                            GalaxyStoreLaunchOutcome.BLOCKED_BY_CURFEW ->
-                                Toast.makeText(app, R.string.toast_galaxy_store_blocked_by_curfew, Toast.LENGTH_SHORT).show()
-                            GalaxyStoreLaunchOutcome.NOT_INSTALLED ->
-                                Toast.makeText(app, R.string.toast_galaxy_store_not_installed, Toast.LENGTH_SHORT).show()
-                            GalaxyStoreLaunchOutcome.FAILED ->
-                                Toast.makeText(app, R.string.toast_galaxy_store_launch_failed, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    Timber.tag(TAG).e(e, "Error launching Galaxy Store")
-                    withContext(NonCancellable + Dispatchers.Main) {
-                        if (!isFinishing && !isDestroyed) {
-                            Toast.makeText(app, R.string.toast_galaxy_store_launch_failed, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                } finally {
-                    withContext(NonCancellable + Dispatchers.Main) {
-                        if (!isFinishing && !isDestroyed) {
-                            btnOpenGalaxyStore.isEnabled = true
-                        }
-                    }
-                }
-            }
-        }
-
-        btnPinGalaxyStoreShortcut.setOnClickListener {
-            btnPinGalaxyStoreShortcut.isEnabled = false
-            val app = applicationContext
-            lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    val outcome = GalaxyStoreShortcutHelper.pinShortcut(app)
-                    withContext(Dispatchers.Main) {
-                        if (isFinishing || isDestroyed) return@withContext
-                        val msgRes = when (outcome) {
-                            GalaxyStorePinOutcome.REQUESTED -> R.string.shortcut_pin_success
-                            GalaxyStorePinOutcome.NOT_INSTALLED -> R.string.toast_galaxy_store_not_installed
-                            GalaxyStorePinOutcome.NOT_SUPPORTED -> R.string.shortcut_not_supported
-                            GalaxyStorePinOutcome.FAILED -> R.string.toast_galaxy_store_launch_failed
-                        }
-                        Toast.makeText(app, msgRes, Toast.LENGTH_SHORT).show()
-                    }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    Timber.tag(TAG).e(e, "Error pinning Galaxy Store shortcut")
-                    withContext(NonCancellable + Dispatchers.Main) {
-                        if (!isFinishing && !isDestroyed) {
-                            Toast.makeText(app, R.string.toast_galaxy_store_launch_failed, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                } finally {
-                    withContext(NonCancellable + Dispatchers.Main) {
-                        if (!isFinishing && !isDestroyed) {
-                            btnPinGalaxyStoreShortcut.isEnabled = true
-                        }
-                    }
-                }
-            }
-        }
-
         actvTimezonePicker.setOnItemClickListener { parent, _, position, _ ->
             val option = parent.getItemAtPosition(position) as? IslamicTimeZoneRegistry.TimeZoneOption
             if (option != null && option.id != selectedTimeZoneId) {
-                selectedTimeZoneId = option.id
-                updateTimezoneViews()
-                updateSaveButtonState()
+                requestTimezoneChange(option.id)
             }
         }
 
@@ -517,23 +512,26 @@ class OtherSettingsActivity : AppCompatActivity() {
             if (now - lastAutoDetectClickTime < 800L) return@setOnClickListener
             lastAutoDetectClickTime = now
             val detected = IslamicTimeZoneRegistry.detectCurrentDeviceOption()
-            Toast.makeText(
-                this,
-                getString(R.string.timezone_detected_toast, detected.displayText(isEnglishUiActive())),
-                Toast.LENGTH_SHORT
-            ).show()
             if (selectedTimeZoneId != detected.id) {
-                selectedTimeZoneId = detected.id
-                updateTimezoneViews()
-                updateSaveButtonState()
+                requestTimezoneChange(detected.id) {
+                    Toast.makeText(
+                        this,
+                        getString(R.string.timezone_detected_toast, detected.displayText(isEnglishUiActive())),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            } else {
+                Toast.makeText(
+                    this,
+                    getString(R.string.timezone_detected_toast, detected.displayText(isEnglishUiActive())),
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
 
         btnResetToMakkah.setOnClickListener {
             if (selectedTimeZoneId != CurfewConfig.DEFAULT_TIMEZONE_ID) {
-                selectedTimeZoneId = CurfewConfig.DEFAULT_TIMEZONE_ID
-                updateTimezoneViews()
-                updateSaveButtonState()
+                requestTimezoneChange(CurfewConfig.DEFAULT_TIMEZONE_ID)
             }
         }
 
@@ -647,6 +645,26 @@ class OtherSettingsActivity : AppCompatActivity() {
 
     private fun saveChanges() {
         if (isSaving || isDangerZoneBusy || !hasUnsavedChanges()) return
+        val draft = initialPolicy.copy(
+            isDateTimeLocked = isDateTimeLocked,
+            isClearAppDataAllowed = isClearAppDataAllowed,
+            isDualAppsAllowed = isDualAppsAllowed,
+            isBackgroundKeepAliveEnabled = isBackgroundKeepAliveEnabled,
+            isRecentsLockGuardEnabled = isRecentsLockGuardEnabled,
+            isTetheringBlocked = isTetheringBlocked,
+            timeZoneId = selectedTimeZoneId
+        )
+        lockDelegate.interceptSaveIfWeakened(
+            initialPolicy = initialPolicy,
+            draftPolicy = draft,
+            selectedTimeZoneId = selectedTimeZoneId
+        ) {
+            executeSaveChanges()
+        }
+    }
+
+    private fun executeSaveChanges() {
+        if (isSaving || isDangerZoneBusy || !hasUnsavedChanges()) return
         isSaving = true
         updateSaveButtonState()
         dangerZoneBinding?.refresh?.invoke()
@@ -736,6 +754,7 @@ class OtherSettingsActivity : AppCompatActivity() {
                     isSaving = false
                     dangerZoneBinding?.refresh?.invoke()
                     if (finalSavedPolicy != null) {
+                        lockDelegate.clearAllDraftAuthorizations()
                         val successRes = if (isRemote) R.string.toast_guardian_policy_saved else R.string.toast_self_policy_saved
                         Toast.makeText(applicationContext, successRes, Toast.LENGTH_SHORT).show()
                         val updatedJson = finalSavedPolicy.toJson()

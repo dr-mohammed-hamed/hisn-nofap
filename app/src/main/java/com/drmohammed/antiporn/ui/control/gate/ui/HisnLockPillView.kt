@@ -1,0 +1,395 @@
+package com.drmohammed.antiporn.ui.control.gate.ui
+
+import android.content.Context
+import android.content.res.ColorStateList
+import android.os.SystemClock
+import android.util.AttributeSet
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.animation.OvershootInterpolator
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
+import androidx.core.widget.ImageViewCompat
+import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.ui.common.HisnHaptics
+import com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockEvaluator
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.engine.TimeLockVaultEvaluator
+import com.drmohammed.antiporn.ui.control.gate.model.LockBadgeState
+import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
+import com.google.android.material.color.MaterialColors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Reusable Material 3 capsule lock indicator with a 48dp accessible touch target.
+ * Renders all [LockBadgeState] states using semantic theme attributes and vector icons.
+ */
+class HisnLockPillView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = 0
+) : FrameLayout(context, attrs, defStyleAttr) {
+
+    private val capsule: LinearLayout
+    private val iconView: ImageView
+    private val labelView: TextView
+    private val timeLockEvaluator = TimeLockVaultEvaluator()
+
+    private var lastBadgeState: LockBadgeState? = null
+    var currentBadgeState: LockBadgeState = LockBadgeState.UNLOCKED
+        private set
+    var boundTargetId: String? = null
+        private set
+
+    init {
+        val minTouch = resources.getDimensionPixelSize(R.dimen.hisn_touch_min)
+        minimumWidth = minTouch
+        minimumHeight = minTouch
+        isClickable = true
+        isFocusable = true
+        clipChildren = false
+        clipToPadding = false
+        foreground = ContextCompat.getDrawable(
+            context,
+            resolveSelectableBorderlessRes(context)
+        )
+        LayoutInflater.from(context).inflate(R.layout.view_hisn_lock_pill, this, true)
+        capsule = findViewById(R.id.lockPillCapsule)
+        iconView = findViewById(R.id.ivLockPillIcon)
+        labelView = findViewById(R.id.tvLockPillLabel)
+        (capsule.layoutParams as? LayoutParams)?.gravity = Gravity.CENTER
+        bindState(LockBadgeState.UNLOCKED, rule = null, animate = false)
+        lastBadgeState = null
+    }
+
+    override fun onDetachedFromWindow() {
+        capsule.animate().cancel()
+        capsule.scaleX = 1f
+        capsule.scaleY = 1f
+        super.onDetachedFromWindow()
+    }
+
+    fun bindForTarget(
+        targetId: String,
+        lockStore: SelfControlLockStore,
+        isGuardianLocked: Boolean = false,
+        showUnlockedLabel: Boolean = false,
+        isCompactIconOnly: Boolean = false
+    ) {
+        if (boundTargetId != targetId) {
+            lastBadgeState = null
+        }
+        boundTargetId = targetId
+        if (isGuardianLocked) {
+            bindState(
+                state = LockBadgeState.GUARDIAN_LOCKED,
+                rule = null,
+                primaryLabel = null,
+                isCompactIconOnly = isCompactIconOnly,
+                showUnlockedLabel = false
+            )
+            return
+        }
+
+        val rule = lockStore.getRuleFor(targetId)
+        if (!rule.isLocked) {
+            bindState(
+                state = LockBadgeState.UNLOCKED,
+                rule = null,
+                primaryLabel = null,
+                isCompactIconOnly = isCompactIconOnly,
+                showUnlockedLabel = showUnlockedLabel
+            )
+            return
+        }
+
+        val nowTrusted = TrustedTimeProvider.currentTimeMillis(context.applicationContext ?: context)
+        val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
+        val nowElapsed = SystemClock.elapsedRealtime()
+
+        val resolved = resolveStateAndLabel(
+            context = context,
+            targetId = targetId,
+            rule = rule,
+            lockStore = lockStore,
+            nowTrusted = nowTrusted,
+            isTrusted = isTrusted,
+            nowElapsed = nowElapsed
+        )
+        bindState(
+            state = resolved.first,
+            rule = rule,
+            primaryLabel = resolved.second,
+            isCompactIconOnly = isCompactIconOnly,
+            showUnlockedLabel = showUnlockedLabel
+        )
+    }
+
+    fun bindState(
+        state: LockBadgeState,
+        rule: TargetLockRule?,
+        primaryLabel: String? = null,
+        isCompactIconOnly: Boolean = false,
+        showUnlockedLabel: Boolean = false,
+        animate: Boolean = true
+    ) {
+        val previous = lastBadgeState
+        lastBadgeState = state
+        currentBadgeState = state
+
+        when (state) {
+            LockBadgeState.UNLOCKED -> {
+                capsule.setBackgroundResource(R.drawable.bg_lock_pill_unlocked)
+                iconView.setImageResource(R.drawable.ic_lock_open_rounded)
+                val tint = MaterialColors.getColor(
+                    this,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant
+                )
+                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(tint))
+                iconView.alpha = 0.65f
+                val showText = showUnlockedLabel && !isCompactIconOnly
+                labelView.isVisible = showText
+                if (showText) {
+                    labelView.text = primaryLabel ?: context.getString(R.string.lock_pill_unlocked_label)
+                    labelView.setTextColor(tint)
+                    labelView.alpha = 0.78f
+                }
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(R.string.lock_pill_cd_unlocked)
+            }
+
+            LockBadgeState.LOCKED_STANDARD -> {
+                capsule.setBackgroundResource(R.drawable.bg_app_badge_primary)
+                val singleType = rule?.activeLocks?.singleOrNull()
+                val iconRes = singleType?.let { LockTargetLabelResolver.resolveLockTypeIconRes(it) }
+                    ?: R.drawable.ic_lock_closed_rounded
+                iconView.setImageResource(iconRes)
+                val tint = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary)
+                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(tint))
+                iconView.alpha = 1f
+                val resolvedLabel = primaryLabel ?: when {
+                    rule == null || rule.activeLocks.isEmpty() -> ""
+                    rule.activeLocks.size == 1 -> LockTargetLabelResolver.resolveLockTypeShortLabel(context, rule.activeLocks.first())
+                    else -> context.getString(R.string.lock_pill_multi_count, rule.activeLocks.size)
+                }
+                labelView.isVisible = !isCompactIconOnly && resolvedLabel.isNotBlank()
+                labelView.text = resolvedLabel
+                labelView.setTextColor(tint)
+                labelView.alpha = 1f
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(R.string.lock_pill_cd_locked, resolvedLabel)
+            }
+
+            LockBadgeState.LOCKED_TIMELOCK -> {
+                capsule.setBackgroundResource(R.drawable.bg_app_badge_amber)
+                iconView.setImageResource(R.drawable.ic_lock_hourglass)
+                val amber = ContextCompat.getColor(context, R.color.shield_amber_calm)
+                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(amber))
+                iconView.alpha = 1f
+                val resolvedLabel = primaryLabel
+                    ?: context.getString(R.string.lock_pill_short_timelock)
+                labelView.isVisible = !isCompactIconOnly && resolvedLabel.isNotBlank()
+                labelView.text = resolvedLabel
+                labelView.setTextColor(amber)
+                labelView.alpha = 1f
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(R.string.lock_pill_cd_locked, resolvedLabel)
+            }
+
+            LockBadgeState.DELAY_IDLE -> {
+                capsule.setBackgroundResource(R.drawable.bg_app_badge_primary)
+                iconView.setImageResource(R.drawable.ic_lock_delay)
+                val tint = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary)
+                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(tint))
+                iconView.alpha = 1f
+                val resolvedLabel = primaryLabel
+                    ?: context.getString(R.string.lock_pill_short_delay)
+                labelView.isVisible = !isCompactIconOnly && resolvedLabel.isNotBlank()
+                labelView.text = resolvedLabel
+                labelView.setTextColor(tint)
+                labelView.alpha = 1f
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(R.string.lock_pill_cd_locked, resolvedLabel)
+            }
+
+            LockBadgeState.DELAY_PENDING -> {
+                capsule.setBackgroundResource(R.drawable.bg_app_badge_amber)
+                iconView.setImageResource(R.drawable.ic_lock_delay)
+                val amber = ContextCompat.getColor(context, R.color.shield_amber_calm)
+                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(amber))
+                iconView.alpha = 1f
+                val resolvedLabel = primaryLabel
+                    ?: context.getString(R.string.lock_pill_short_delay)
+                labelView.isVisible = !isCompactIconOnly && resolvedLabel.isNotBlank()
+                labelView.text = resolvedLabel
+                labelView.setTextColor(amber)
+                labelView.alpha = 1f
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(R.string.lock_pill_cd_locked, resolvedLabel)
+            }
+
+            LockBadgeState.DELAY_READY -> {
+                capsule.setBackgroundResource(R.drawable.bg_app_badge_green)
+                iconView.setImageResource(R.drawable.ic_lock_open_rounded)
+                val green = ContextCompat.getColor(context, R.color.status_green)
+                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(green))
+                iconView.alpha = 1f
+                val resolvedLabel = primaryLabel
+                    ?: context.getString(R.string.lock_pill_delay_ready)
+                labelView.isVisible = !isCompactIconOnly && resolvedLabel.isNotBlank()
+                labelView.text = resolvedLabel
+                labelView.setTextColor(green)
+                labelView.alpha = 1f
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(R.string.lock_pill_cd_locked, resolvedLabel)
+            }
+
+            LockBadgeState.EMERGENCY_PENDING -> {
+                capsule.setBackgroundResource(R.drawable.bg_badge_high_risk)
+                iconView.setImageResource(R.drawable.ic_lock_delay)
+                val red = ContextCompat.getColor(context, R.color.status_red)
+                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(red))
+                iconView.alpha = 1f
+                val resolvedLabel = primaryLabel
+                    ?: context.getString(R.string.lock_pill_emergency_pending, "")
+                labelView.isVisible = !isCompactIconOnly && resolvedLabel.isNotBlank()
+                labelView.text = resolvedLabel
+                labelView.setTextColor(red)
+                labelView.alpha = 1f
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(R.string.lock_pill_cd_locked, resolvedLabel)
+            }
+
+            LockBadgeState.GUARDIAN_LOCKED -> {
+                capsule.setBackgroundResource(R.drawable.bg_lock_pill_guardian)
+                iconView.setImageResource(R.drawable.ic_shield_device_owner)
+                val onSecondaryContainer = MaterialColors.getColor(
+                    this,
+                    com.google.android.material.R.attr.colorOnSecondaryContainer
+                )
+                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(onSecondaryContainer))
+                iconView.alpha = 1f
+                val resolvedLabel = primaryLabel
+                    ?: context.getString(R.string.lock_pill_guardian_locked)
+                labelView.isVisible = !isCompactIconOnly && resolvedLabel.isNotBlank()
+                labelView.text = resolvedLabel
+                labelView.setTextColor(onSecondaryContainer)
+                labelView.alpha = 1f
+                isClickable = false
+                isFocusable = false
+                contentDescription = context.getString(R.string.lock_pill_cd_guardian)
+            }
+        }
+
+        if (animate && previous != null && previous != state) {
+            animateLockStateChange()
+        }
+    }
+
+    /**
+     * Subtle Shackle Snap spring scale animation (0.92f -> 1.04f -> 1.0f) with confirmation haptic.
+     */
+    fun animateLockStateChange() {
+        HisnHaptics.confirm(this)
+        capsule.animate().cancel()
+        capsule.scaleX = 0.92f
+        capsule.scaleY = 0.92f
+        capsule.animate()
+            .scaleX(1.04f)
+            .scaleY(1.04f)
+            .setDuration(140L)
+            .setInterpolator(OvershootInterpolator(1.6f))
+            .withEndAction {
+                capsule.animate()
+                    .scaleX(1.0f)
+                    .scaleY(1.0f)
+                    .setDuration(100L)
+                    .start()
+            }
+            .start()
+    }
+
+    private fun resolveStateAndLabel(
+        context: Context,
+        targetId: String,
+        rule: TargetLockRule,
+        lockStore: SelfControlLockStore,
+        nowTrusted: Long,
+        isTrusted: Boolean,
+        nowElapsed: Long
+    ): Pair<LockBadgeState, String> {
+        // 1. Emergency recovery pending on any interactive lock used by this target takes highest visibility
+        val emergencyType = rule.activeLocks.firstOrNull {
+            it.supportsEmergencyDelay && lockStore.isEmergencyRecoveryRequested(it)
+        }
+        if (emergencyType != null) {
+            val rem = lockStore.getEmergencyRecoveryRemainingMs(emergencyType)
+            val compact = LockTargetLabelResolver.formatCompactCountdown(context, rem)
+            return LockBadgeState.EMERGENCY_PENDING to context.getString(R.string.lock_pill_emergency_pending, compact)
+        }
+
+        // 2. Active Time-Lock Vault always takes priority over standard labels
+        if (SelfControlLockType.TIME_LOCK_VAULT in rule.activeLocks) {
+            val cfg = rule.timeLockConfig
+            if (cfg != null && cfg.isConfigured) {
+                val status = timeLockEvaluator.evaluate(cfg, nowTrusted, isTrusted, nowElapsed)
+                if (status.isLocked) {
+                    val compact = LockTargetLabelResolver.formatCompactCountdown(context, status.remainingMs)
+                    return LockBadgeState.LOCKED_TIMELOCK to compact
+                }
+            }
+        }
+
+        // 3. Delayed Unlock states
+        if (SelfControlLockType.DELAYED_UNLOCK in rule.activeLocks) {
+            when (val status = lockStore.getDelayedUnlockStatus(targetId)) {
+                is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
+                    val compact = LockTargetLabelResolver.formatCompactCountdown(context, status.remainingMs)
+                    return LockBadgeState.DELAY_PENDING to context.getString(R.string.lock_pill_delay_pending, compact)
+                }
+                is DelayedUnlockEvaluator.DelayedUnlockStatus.Ready -> {
+                    return LockBadgeState.DELAY_READY to context.getString(R.string.lock_pill_delay_ready)
+                }
+                is DelayedUnlockEvaluator.DelayedUnlockStatus.Idle -> {
+                    val compact = LockTargetLabelResolver.formatCompactCountdown(
+                        context,
+                        TimeUnit.HOURS.toMillis(status.delayHours.toLong())
+                    )
+                    return LockBadgeState.DELAY_IDLE to context.getString(R.string.lock_pill_delay_idle, compact)
+                }
+                DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled -> Unit
+            }
+        }
+
+        // 4. Standard single or combined lock
+        val label = if (rule.activeLocks.size == 1) {
+            LockTargetLabelResolver.resolveLockTypeShortLabel(context, rule.activeLocks.first())
+        } else {
+            context.getString(R.string.lock_pill_multi_count, rule.activeLocks.size)
+        }
+        return LockBadgeState.LOCKED_STANDARD to label
+    }
+
+    private fun resolveSelectableBorderlessRes(context: Context): Int {
+        val outValue = android.util.TypedValue()
+        context.theme.resolveAttribute(
+            android.R.attr.selectableItemBackgroundBorderless,
+            outValue,
+            true
+        )
+        return outValue.resourceId
+    }
+}

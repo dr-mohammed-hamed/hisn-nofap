@@ -71,6 +71,15 @@ service cloud.firestore {
       );
     }
 
+    // Shared type and size guard for ward-reported self-control lock telemetry fields
+    function hasValidWardLockTelemetry(data) {
+      return (!('wardActiveLockTypes' in data) || (data.wardActiveLockTypes is list && data.wardActiveLockTypes.size() <= 10)) &&
+        (!('wardLockCombinationMode' in data) || data.wardLockCombinationMode in ['and', 'or']) &&
+        (!('wardTimeLockUnlockAtMs' in data) || (data.wardTimeLockUnlockAtMs is int && data.wardTimeLockUnlockAtMs >= 0)) &&
+        (!('wardEmergencyRecoveryLocks' in data) || (data.wardEmergencyRecoveryLocks is list && data.wardEmergencyRecoveryLocks.size() <= 10)) &&
+        (!('wardLockedOptionIds' in data) || (data.wardLockedOptionIds is list && data.wardLockedOptionIds.size() <= 25));
+    }
+
     // 1. Pairings: Exchange and resolve 6-character alphanumeric pairing codes (with 15-min expiration & one-time use)
     match /pairings/{code} {
       allow get: if request.auth != null;
@@ -352,7 +361,15 @@ service cloud.firestore {
           request.resource.data.get('deactivationHasQr', false) == resource.data.get('deactivationHasQr', false) &&
           request.resource.data.get('remoteSelfControlResetRequestedAt', null) == resource.data.get('remoteSelfControlResetRequestedAt', null) &&
           request.resource.data.get('remoteSelfControlResetTarget', null) == resource.data.get('remoteSelfControlResetTarget', null) &&
-          request.resource.data.get('remoteTeardownRequestedAt', null) == resource.data.get('remoteTeardownRequestedAt', null)) ||
+          request.resource.data.get('remoteTeardownRequestedAt', null) == resource.data.get('remoteTeardownRequestedAt', null) &&
+          (
+            !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              'wardActiveLockTypes', 'wardLockCombinationMode',
+              'wardTimeLockUnlockAtMs', 'wardEmergencyRecoveryLocks',
+              'wardLockedOptionIds'
+            ]) ||
+            hasValidWardLockTelemetry(request.resource.data)
+          )) ||
         // Case 4: Ward updates heartbeat, sync acknowledgment, and device capabilities while supervised
         (resource.data.get('guardianUid', null) != null && isOwner(wardUid) &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -365,12 +382,10 @@ service cloud.firestore {
             'wardActiveFortressIsEmergency', 'wardActiveFortressEndsAtWall',
             'wardIsCurfewActiveNow', 'wardActiveModesUpdatedAt',
             'wardActiveLockTypes', 'wardLockCombinationMode',
-            'wardTimeLockUnlockAtMs', 'wardEmergencyRecoveryLocks'
+            'wardTimeLockUnlockAtMs', 'wardEmergencyRecoveryLocks',
+            'wardLockedOptionIds'
           ]) &&
-          (!('wardActiveLockTypes' in request.resource.data) || (request.resource.data.wardActiveLockTypes is list && request.resource.data.wardActiveLockTypes.size() <= 10)) &&
-          (!('wardLockCombinationMode' in request.resource.data) || request.resource.data.wardLockCombinationMode in ['and', 'or']) &&
-          (!('wardTimeLockUnlockAtMs' in request.resource.data) || (request.resource.data.wardTimeLockUnlockAtMs is int && request.resource.data.wardTimeLockUnlockAtMs >= 0)) &&
-          (!('wardEmergencyRecoveryLocks' in request.resource.data) || (request.resource.data.wardEmergencyRecoveryLocks is list && request.resource.data.wardEmergencyRecoveryLocks.size() <= 10))) ||
+          hasValidWardLockTelemetry(request.resource.data)) ||
         // Case 5: Ward initiates or cancels 24h emergency breakout while supervised (protection stays intact)
         (resource.data.get('guardianUid', null) != null && isOwner(wardUid) &&
           request.resource.data.get('guardianUid', null) == resource.data.get('guardianUid', null) &&

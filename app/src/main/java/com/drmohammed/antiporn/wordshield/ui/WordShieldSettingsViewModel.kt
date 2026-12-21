@@ -79,6 +79,8 @@ class WordShieldSettingsViewModel(
 
     private var initialPolicy: DevicePolicyBundle? = null
     private var initialConfig: WordShieldConfig? = null
+
+    fun getInitialConfig(): WordShieldConfig? = initialConfig
     private var isInitialized = false
 
     fun initialize(

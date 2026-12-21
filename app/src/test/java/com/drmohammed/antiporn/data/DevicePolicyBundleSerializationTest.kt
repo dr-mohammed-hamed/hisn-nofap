@@ -487,4 +487,25 @@ class DevicePolicyBundleSerializationTest {
         assertEquals(1_750_100_000_000L, fromJson.wardTimeLockUnlockAtMs)
         assertEquals(listOf("qr_code"), fromJson.wardEmergencyRecoveryLocks)
     }
+
+    @Test
+    fun wardLockedOptionIds_excludedFromToMap_roundTripsAndCapsAt25() {
+        val rawIds = (1..30).map { "opt:target_$it" } + listOf("", "   ", "opt:target_1")
+        val bundle = DevicePolicyBundle(
+            wardLockedOptionIds = rawIds.take(25)
+        )
+
+        val map = bundle.toMap()
+        assertFalse("toMap must NOT include wardLockedOptionIds", map.containsKey("wardLockedOptionIds"))
+
+        val mapWithTelemetry = map.toMutableMap().apply {
+            put("wardLockedOptionIds", rawIds)
+        }
+        val fromMap = DevicePolicyBundle.fromMap(mapWithTelemetry)
+        assertEquals(25, fromMap.wardLockedOptionIds.size)
+        assertEquals((1..25).map { "opt:target_$it" }, fromMap.wardLockedOptionIds)
+
+        val fromJson = DevicePolicyBundle.fromJsonOrNull(bundle.toJson())!!
+        assertEquals(bundle.wardLockedOptionIds, fromJson.wardLockedOptionIds)
+    }
 }

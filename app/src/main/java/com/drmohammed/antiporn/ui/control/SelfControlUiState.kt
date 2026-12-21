@@ -21,6 +21,8 @@ data class SelfControlUiState(
     val isSaving: Boolean = false,
     val hasUnsavedChanges: Boolean = false,
     val isQrLoading: Boolean = false,
+    val isModeUnlockInFlight: Boolean = false,
+    val inFlightApprovalPackages: Set<String> = emptySet(),
     val pendingApprovalsCount: Int = 0,
     val errorMessage: String? = null
 )

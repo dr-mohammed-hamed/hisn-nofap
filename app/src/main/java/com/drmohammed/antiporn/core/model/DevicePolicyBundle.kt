@@ -117,6 +117,7 @@ data class DevicePolicyBundle(
     val wardLockCombinationMode: String = "and",
     val wardTimeLockUnlockAtMs: Long = 0L,
     val wardEmergencyRecoveryLocks: List<String> = emptyList(),
+    val wardLockedOptionIds: List<String> = emptyList(),
     val curfewAppMode: FortressAppMode = FortressAppMode.ALLOW_LIST,
     val customCurfewBlacklistPackages: Set<String> = emptySet()
 ) {
@@ -358,6 +359,7 @@ data class DevicePolicyBundle(
         json.put("wardLockCombinationMode", wardLockCombinationMode)
         json.put("wardTimeLockUnlockAtMs", wardTimeLockUnlockAtMs)
         json.put("wardEmergencyRecoveryLocks", JSONArray(wardEmergencyRecoveryLocks))
+        json.put("wardLockedOptionIds", JSONArray(wardLockedOptionIds))
         json.put("curfewAppMode", curfewAppMode.wireValue)
         val curfewBlacklistArr = JSONArray().apply { customCurfewBlacklistPackages.forEach { put(it) } }
         json.put("customCurfewBlacklistPackages", curfewBlacklistArr)
@@ -404,6 +406,7 @@ data class DevicePolicyBundle(
         const val REMOTE_MODE_UNLOCK_FORTRESS = "FORTRESS"
         const val REMOTE_MODE_UNLOCK_ALL = "ALL"
         const val REMOTE_LOCK_RESET_ALL = "ALL"
+        const val MAX_WARD_LOCKED_OPTION_IDS = 25
 
         fun defaultPolicy(): DevicePolicyBundle = DevicePolicyBundle(
             browserFilterMode = BROWSER_FILTER_OFF,
@@ -582,6 +585,12 @@ data class DevicePolicyBundle(
                 ?.filter { it.isNotBlank() }
                 ?.distinct()
                 ?: emptyList()
+            val wardLockedOptionIds = (map["wardLockedOptionIds"] as? List<*>)
+                ?.mapNotNull { it as? String }
+                ?.filter { it.isNotBlank() }
+                ?.distinct()
+                ?.take(MAX_WARD_LOCKED_OPTION_IDS)
+                ?: emptyList()
             val curfewAppMode = FortressAppMode.fromWire(map["curfewAppMode"] as? String)
             val customCurfewBlacklistPackages = (map["customCurfewBlacklistPackages"] as? List<*>)
                 ?.filterIsInstance<String>()
@@ -679,6 +688,7 @@ data class DevicePolicyBundle(
                 wardLockCombinationMode = wardLockCombinationMode,
                 wardTimeLockUnlockAtMs = wardTimeLockUnlockAtMs,
                 wardEmergencyRecoveryLocks = wardEmergencyRecoveryLocks,
+                wardLockedOptionIds = wardLockedOptionIds,
                 curfewAppMode = curfewAppMode,
                 customCurfewBlacklistPackages = customCurfewBlacklistPackages
             )
@@ -836,6 +846,9 @@ data class DevicePolicyBundle(
                     ?: "and"
                 val wardTimeLockUnlockAtMs = json.optLong("wardTimeLockUnlockAtMs", 0L).coerceAtLeast(0L)
                 val wardEmergencyRecoveryLocks = json.optJSONArray("wardEmergencyRecoveryLocks").toStringList()
+                val wardLockedOptionIds = json.optJSONArray("wardLockedOptionIds")
+                    .toStringList()
+                    .take(MAX_WARD_LOCKED_OPTION_IDS)
                 val curfewAppMode = FortressAppMode.fromWire(json.optNonBlankStringOrNull("curfewAppMode"))
                 val customCurfewBlacklistPackages = json.optJSONArray("customCurfewBlacklistPackages").toStringSet()
 
@@ -935,6 +948,7 @@ data class DevicePolicyBundle(
                     wardLockCombinationMode = wardLockCombinationMode,
                     wardTimeLockUnlockAtMs = wardTimeLockUnlockAtMs,
                     wardEmergencyRecoveryLocks = wardEmergencyRecoveryLocks,
+                    wardLockedOptionIds = wardLockedOptionIds,
                     curfewAppMode = curfewAppMode,
                     customCurfewBlacklistPackages = customCurfewBlacklistPackages
                 )

@@ -96,12 +96,26 @@
                         android:orientation="vertical"
                         android:padding="14dp">
 
-                        <TextView
+                        <LinearLayout
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:text="@string/app_groups_cooldown_title"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            android:textColor="?attr/colorPrimary" />
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="@string/app_groups_cooldown_title"
+                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                                android:textColor="?attr/colorPrimary" />
+
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockAppSessionCooldown"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:visibility="gone" />
+                        </LinearLayout>
 
                         <com.google.android.material.chip.ChipGroup
                             android:id="@+id/chipGroupSessionCooldown"

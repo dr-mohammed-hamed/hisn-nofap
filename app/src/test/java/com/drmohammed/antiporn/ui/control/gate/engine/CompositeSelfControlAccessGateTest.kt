@@ -3,7 +3,9 @@ package com.drmohammed.antiporn.ui.control.gate.engine
 import android.content.ContextWrapper
 import com.drmohammed.antiporn.ui.control.gate.GateTestSharedPreferences
 import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -34,9 +36,9 @@ class CompositeSelfControlAccessGateTest {
         val context = ContextWrapper(null)
 
         assertTrue(gate.canAccess(context))
-        store.setLockEnabled(SelfControlLockType.CHARGER, true)
+        store.setRuleFor(LockTargetIds.PAGE_WEB_FILTER, TargetLockRule(activeLocks = setOf(SelfControlLockType.CHARGER)))
         assertFalse(gate.canAccess(context))
-        store.setLockEnabled(SelfControlLockType.CHARGER, false)
+        store.removeRuleFor(LockTargetIds.PAGE_WEB_FILTER)
         assertTrue(gate.canAccess(context))
     }
 
@@ -64,7 +66,7 @@ class CompositeSelfControlAccessGateTest {
         val gate = CompositeSelfControlAccessGate(store)
         val context = ContextWrapper(null)
 
-        store.setLockEnabled(SelfControlLockType.CHARGER, true)
+        store.setRuleFor(LockTargetIds.PAGE_WEB_FILTER, TargetLockRule(activeLocks = setOf(SelfControlLockType.CHARGER)))
         assertFalse(gate.canAccess(context))
 
         store.grantVerifiedAccessWindow(durationMs = 60_000L)
@@ -102,12 +104,18 @@ class CompositeSelfControlAccessGateTest {
         val gate = CompositeSelfControlAccessGate(store)
         val context = ContextWrapper(null)
 
-        store.setLockEnabled(SelfControlLockType.CHARGER, true)
+        val chargerRule = TargetLockRule(activeLocks = setOf(SelfControlLockType.CHARGER))
+        store.setRuleFor(LockTargetIds.PAGE_FORTRESSES, chargerRule)
+        store.setRuleFor(LockTargetIds.PAGE_PAGE_SHIELD, chargerRule)
+        store.setRuleFor(LockTargetIds.PAGE_HIDDEN_BROWSER, chargerRule)
+        store.setRuleFor(LockTargetIds.PAGE_CURFEW, chargerRule)
+        store.setRuleFor(LockTargetIds.PAGE_APP_MANAGER, chargerRule)
         assertFalse(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.FORTRESSES))
 
         store.grantVerifiedAccessWindow(com.drmohammed.antiporn.ui.control.gate.SelfControlSection.PAGE_SHIELD)
         assertTrue(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.PAGE_SHIELD))
-        assertTrue(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.HIDDEN_BROWSER_SHIELD))
+        // Under v3 authoritative rules, PAGE_SHIELD must NOT bridge to HIDDEN_BROWSER_SHIELD
+        assertFalse(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.HIDDEN_BROWSER_SHIELD))
         assertFalse(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.CURFEW))
         assertFalse(gate.canAccessSection(context, com.drmohammed.antiporn.ui.control.gate.SelfControlSection.APP_MANAGER))
     }

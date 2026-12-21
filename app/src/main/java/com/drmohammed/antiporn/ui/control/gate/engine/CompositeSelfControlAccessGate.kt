@@ -7,6 +7,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGate
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 
 class CompositeSelfControlAccessGate(
     private val lockStore: SelfControlLockStore
@@ -23,8 +24,16 @@ class CompositeSelfControlAccessGate(
 
     fun canAccessSection(context: Context, section: SelfControlSection): Boolean {
         lockStore.clearExpiredTimeLockIfElapsed()
-        return SelfControlAccessGateRegistry.isSelfControlPermitted(context) &&
-            (!lockStore.hasAnyActiveLock() || lockStore.hasVerifiedAccessWindow(section))
+        if (!SelfControlAccessGateRegistry.isSectionPermitted(context, section)) {
+            return false
+        }
+        val pageTarget = LockTargetIds.pageTargetForSection(section)
+        val isLocked = if (pageTarget != null && lockStore.isV3Authoritative()) {
+            lockStore.isTargetLocked(pageTarget)
+        } else {
+            lockStore.hasAnyActiveLock()
+        }
+        return !isLocked || lockStore.hasVerifiedAccessWindow(section)
     }
 
     override fun requestAccess(activity: Activity, onGranted: () -> Unit) {

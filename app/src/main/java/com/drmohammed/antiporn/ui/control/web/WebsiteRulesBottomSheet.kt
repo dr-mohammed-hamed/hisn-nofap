@@ -18,6 +18,11 @@ import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.isCompactViewportForIme
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.chip.Chip
 import kotlinx.coroutines.NonCancellable
@@ -36,6 +41,9 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         get() = _binding ?: throw IllegalStateException("Binding accessed outside view lifecycle")
 
     private val groupStore: WebsiteGroupMetadataStore by inject()
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private lateinit var optionLockHelper: SelfControlOptionLockHelper
 
     private val blockedUrls = linkedSetOf<String>()
     private val allowedUrls = linkedSetOf<String>()
@@ -46,6 +54,7 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
     private var isViewingExceptions: Boolean = false
     private var isFullSystemFiltering: Boolean = false
     private var isRemote: Boolean = false
+    private var sessionWeakeningAuthorized: Boolean = false
     private var searchQuery: String = ""
     private var isProgrammaticChipUpdate: Boolean = false
 
@@ -69,6 +78,17 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         }
 
         restoreState(savedInstanceState)
+
+        optionLockHelper = SelfControlOptionLockHelper(
+            activity = requireActivity(),
+            fragmentManager = childFragmentManager,
+            lifecycleOwner = viewLifecycleOwner,
+            lockStore = lockStore,
+            selfControlGuard = selfControlGuard
+        )
+        if (!isRemote) {
+            optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+        }
 
         adapter = WebsiteRulesAdapter(::handleToggleGroup, ::handleDeleteGroup, ::handleDeleteDomain)
         binding.rvWebsites.layoutManager = LinearLayoutManager(requireContext())
@@ -120,11 +140,15 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
             (savedInstanceState?.getBoolean(KEY_IS_VIEWING_EXCEPTIONS, false) ?: initialAllowed)
         isFullSystemFiltering = src?.getBoolean(KEY_IS_FULL_SYSTEM, false) ?: false
         isRemote = src?.getBoolean(KEY_IS_REMOTE, false) ?: false
+        sessionWeakeningAuthorized = savedInstanceState?.getBoolean(KEY_SESSION_WEAKENING_AUTHORIZED, false) ?: false
         searchQuery = savedInstanceState?.getString(KEY_SEARCH_QUERY).orEmpty()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (::optionLockHelper.isInitialized && !isRemote) {
+            optionLockHelper.exportPendingUnlocks(outState)
+        }
         outState.putStringArrayList(KEY_BLOCKED_URLS, ArrayList(blockedUrls))
         outState.putStringArrayList(KEY_ALLOWED_URLS, ArrayList(allowedUrls))
         outState.putStringArrayList(KEY_EXPANDED_GROUPS, ArrayList(expandedGroupIds))
@@ -132,6 +156,7 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         outState.putBoolean(KEY_IS_VIEWING_EXCEPTIONS, isViewingExceptions)
         outState.putBoolean(KEY_IS_FULL_SYSTEM, isFullSystemFiltering)
         outState.putBoolean(KEY_IS_REMOTE, isRemote)
+        outState.putBoolean(KEY_SESSION_WEAKENING_AUTHORIZED, sessionWeakeningAuthorized)
         outState.putString(KEY_SEARCH_QUERY, searchQuery)
     }
 
@@ -175,6 +200,7 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
             val result = Bundle().apply {
                 putStringArrayList(RESULT_BLOCKED_URLS, ArrayList(blockedUrls))
                 putStringArrayList(RESULT_ALLOWED_URLS, ArrayList(allowedUrls))
+                putBoolean(RESULT_WEAKENING_AUTHORIZED, sessionWeakeningAuthorized)
             }
             parentFragmentManager.setFragmentResult(REQUEST_KEY, result)
             dismiss()
@@ -201,31 +227,48 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
             val isAllowed = bundle.getBoolean(CreateWebsiteGroupDialogFragment.RESULT_IS_ALLOWED, false)
             if (name.isBlank() || domains.isEmpty()) return@setFragmentResultListener
 
-            val targetSet = if (isAllowed) allowedUrls else blockedUrls
-            val oppositeSet = if (isAllowed) blockedUrls else allowedUrls
-            targetSet.addAll(domains)
-            oppositeSet.removeAll(domains.toSet())
+            val applyCreateGroup = {
+                val targetSet = if (isAllowed) allowedUrls else blockedUrls
+                val oppositeSet = if (isAllowed) blockedUrls else allowedUrls
+                targetSet.addAll(domains)
+                oppositeSet.removeAll(domains.toSet())
 
-            val newGroup = CustomWebsiteGroup(UUID.randomUUID().toString(), name, domains.toSet(), isAllowed)
-            customGroups.add(newGroup)
-            expandedGroupIds.add(newGroup.id)
-            refreshUi()
-            val addedMsg = getString(R.string.website_rules_group_added, name, domains.size)
-            HisnFeedback.show(binding.root, addedMsg, Severity.SUCCESS, anchorView = binding.btnDoneWebsites)
+                val newGroup = CustomWebsiteGroup(UUID.randomUUID().toString(), name, domains.toSet(), isAllowed)
+                customGroups.add(newGroup)
+                expandedGroupIds.add(newGroup.id)
+                refreshUi()
+                val addedMsg = getString(R.string.website_rules_group_added, name, domains.size)
+                HisnFeedback.show(binding.root, addedMsg, Severity.SUCCESS, anchorView = binding.btnDoneWebsites)
+                Unit
+            }
+            if (isAllowed) {
+                runSiteRulesWeakeningAction(REQ_UNLOCK_ADD_ALLOWED_GROUP, applyCreateGroup)
+            } else {
+                applyCreateGroup()
+            }
         }
     }
 
     private fun bindPresetChip(chip: Chip, preset: WebsitePresetRegistry.WebsitePreset) {
         chip.setOnCheckedChangeListener { _, isChecked ->
             if (isProgrammaticChipUpdate) return@setOnCheckedChangeListener
-            HisnHaptics.toggle(chip)
             if (isChecked) {
+                HisnHaptics.toggle(chip)
                 blockedUrls.addAll(preset.domains)
                 allowedUrls.removeAll(preset.domains)
+                refreshUi()
             } else {
-                blockedUrls.removeAll(preset.allRecognizedDomains)
+                if (!isRemote && !sessionWeakeningAuthorized && lockStore.isTargetLocked(LockTargetIds.WEB_SITE_RULES)) {
+                    isProgrammaticChipUpdate = true
+                    chip.isChecked = true
+                    isProgrammaticChipUpdate = false
+                }
+                runSiteRulesWeakeningAction(REQ_UNLOCK_REMOVE_PRESET) {
+                    HisnHaptics.toggle(chip)
+                    blockedUrls.removeAll(preset.allRecognizedDomains)
+                    if (_binding != null) refreshUi()
+                }
             }
-            refreshUi()
         }
     }
 
@@ -250,26 +293,34 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
             return
         }
 
-        targetSet.addAll(newlyAdded)
-        oppositeSet.removeAll(newlyAdded.toSet())
-        if (invalid.isNotEmpty()) {
-            val remainingInvalid = invalid.joinToString(" ")
-            binding.etWebsiteOmnibar.setText(remainingInvalid)
-            binding.etWebsiteOmnibar.setSelection(remainingInvalid.length)
-            searchQuery = remainingInvalid
-            binding.tilWebsiteOmnibar.error = getString(R.string.browser_filter_error_invalid_url)
-        } else {
-            binding.etWebsiteOmnibar.setText("")
-            searchQuery = ""
-        }
-        refreshUi()
+        val applyAdd = {
+            targetSet.addAll(newlyAdded)
+            oppositeSet.removeAll(newlyAdded.toSet())
+            if (invalid.isNotEmpty()) {
+                val remainingInvalid = invalid.joinToString(" ")
+                binding.etWebsiteOmnibar.setText(remainingInvalid)
+                binding.etWebsiteOmnibar.setSelection(remainingInvalid.length)
+                searchQuery = remainingInvalid
+                binding.tilWebsiteOmnibar.error = getString(R.string.browser_filter_error_invalid_url)
+            } else {
+                binding.etWebsiteOmnibar.setText("")
+                searchQuery = ""
+            }
+            refreshUi()
 
-        val msg = if (newlyAdded.size == 1) {
-            getString(R.string.website_rules_added_single, newlyAdded.first())
-        } else {
-            getString(R.string.website_rules_multi_added, newlyAdded.size)
+            val msg = if (newlyAdded.size == 1) {
+                getString(R.string.website_rules_added_single, newlyAdded.first())
+            } else {
+                getString(R.string.website_rules_multi_added, newlyAdded.size)
+            }
+            HisnFeedback.show(binding.root, msg, Severity.SUCCESS, anchorView = binding.btnDoneWebsites)
+            Unit
         }
-        HisnFeedback.show(binding.root, msg, Severity.SUCCESS, anchorView = binding.btnDoneWebsites)
+        if (isEditingAllowed) {
+            runSiteRulesWeakeningAction(REQ_UNLOCK_ADD_ALLOWED, applyAdd)
+        } else {
+            applyAdd()
+        }
     }
 
     private fun handleToggleGroup(groupId: String) {
@@ -286,46 +337,79 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         }
     }
 
+    private fun runSiteRulesWeakeningAction(requestKey: String, action: () -> Unit) {
+        if (isRemote || sessionWeakeningAuthorized || !lockStore.isTargetLocked(LockTargetIds.WEB_SITE_RULES)) {
+            action()
+            return
+        }
+        optionLockHelper.interceptWeakeningAction(
+            targetId = LockTargetIds.WEB_SITE_RULES,
+            section = SelfControlSection.WEB_FILTER,
+            requestKey = requestKey
+        ) {
+            sessionWeakeningAuthorized = true
+            if (_binding != null && isAdded) {
+                action()
+            }
+        }
+    }
+
     private fun handleDeleteGroup(header: WebsiteListRow.GroupHeader) {
         val targetSet = if (header.isAllowed) allowedUrls else blockedUrls
         val removedDomains = header.memberDomains.toList()
         if (!header.isBuiltIn && customGroups.none { it.id == header.groupId }) return
         if (header.isBuiltIn && removedDomains.none { targetSet.contains(it) }) return
 
-        targetSet.removeAll(removedDomains.toSet())
-        val removedGroup = if (!header.isBuiltIn) {
-            customGroups.indexOfFirst { it.id == header.groupId }.takeIf { it >= 0 }?.let { customGroups.removeAt(it) }
-        } else null
-        refreshUi()
+        val performDelete = {
+            targetSet.removeAll(removedDomains.toSet())
+            val removedGroup = if (!header.isBuiltIn) {
+                customGroups.indexOfFirst { it.id == header.groupId }.takeIf { it >= 0 }?.let { customGroups.removeAt(it) }
+            } else null
+            refreshUi()
 
-        val title = header.customTitle ?: header.builtInTitleRes?.let { getString(it) } ?: header.groupId
-        showUndoFeedback(getString(R.string.website_rules_group_deleted, title)) {
-            targetSet.addAll(removedDomains)
-            if (removedGroup != null) {
-                customGroups.add(removedGroup)
+            val title = header.customTitle ?: header.builtInTitleRes?.let { getString(it) } ?: header.groupId
+            showUndoFeedback(getString(R.string.website_rules_group_deleted, title)) {
+                targetSet.addAll(removedDomains)
+                if (removedGroup != null) {
+                    customGroups.add(removedGroup)
+                }
             }
+        }
+        if (!header.isAllowed) {
+            runSiteRulesWeakeningAction(REQ_UNLOCK_DELETE_GROUP, performDelete)
+        } else {
+            performDelete()
         }
     }
 
     private fun handleDeleteDomain(domain: String, isAllowed: Boolean, groupId: String?) {
         val targetSet = if (isAllowed) allowedUrls else blockedUrls
-        if (!targetSet.remove(domain)) return
-        val previousGroup = groupId?.let { id ->
-            customGroups.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { idx ->
-                val orig = customGroups[idx]
-                val remaining = orig.domains - domain
-                if (remaining.isEmpty()) customGroups.removeAt(idx) else customGroups[idx] = orig.copy(domains = remaining)
-                orig
+        if (!targetSet.contains(domain)) return
+        val performDelete = {
+            if (targetSet.remove(domain)) {
+                val previousGroup = groupId?.let { id ->
+                    customGroups.indexOfFirst { it.id == id }.takeIf { it >= 0 }?.let { idx ->
+                        val orig = customGroups[idx]
+                        val remaining = orig.domains - domain
+                        if (remaining.isEmpty()) customGroups.removeAt(idx) else customGroups[idx] = orig.copy(domains = remaining)
+                        orig
+                    }
+                }
+                refreshUi()
+
+                showUndoFeedback(getString(R.string.website_rules_deleted_with_undo, domain)) {
+                    targetSet.add(domain)
+                    if (previousGroup != null) {
+                        val idx = customGroups.indexOfFirst { it.id == previousGroup.id }
+                        if (idx >= 0) customGroups[idx] = previousGroup else customGroups.add(previousGroup)
+                    }
+                }
             }
         }
-        refreshUi()
-
-        showUndoFeedback(getString(R.string.website_rules_deleted_with_undo, domain)) {
-            targetSet.add(domain)
-            if (previousGroup != null) {
-                val idx = customGroups.indexOfFirst { it.id == previousGroup.id }
-                if (idx >= 0) customGroups[idx] = previousGroup else customGroups.add(previousGroup)
-            }
+        if (!isAllowed) {
+            runSiteRulesWeakeningAction(REQ_UNLOCK_DELETE_DOMAIN, performDelete)
+        } else {
+            performDelete()
         }
     }
 
@@ -379,6 +463,13 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         const val REQUEST_KEY = "website_rules_request"
         const val RESULT_BLOCKED_URLS = "result_blocked_urls"
         const val RESULT_ALLOWED_URLS = "result_allowed_urls"
+        const val RESULT_WEAKENING_AUTHORIZED = "result_weakening_authorized"
+
+        private const val REQ_UNLOCK_DELETE_DOMAIN = "req_wf_rules_unlock_del_domain"
+        private const val REQ_UNLOCK_DELETE_GROUP = "req_wf_rules_unlock_del_group"
+        private const val REQ_UNLOCK_REMOVE_PRESET = "req_wf_rules_unlock_rm_preset"
+        private const val REQ_UNLOCK_ADD_ALLOWED = "req_wf_rules_unlock_add_allowed"
+        private const val REQ_UNLOCK_ADD_ALLOWED_GROUP = "req_wf_rules_unlock_add_allowed_grp"
 
         private const val KEY_BLOCKED_URLS = "key_blocked_urls"
         private const val KEY_ALLOWED_URLS = "key_allowed_urls"
@@ -386,6 +477,7 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
         private const val KEY_IS_WHITELIST_MODE = "key_is_whitelist_mode"
         private const val KEY_IS_FULL_SYSTEM = "key_is_full_system"
         private const val KEY_IS_REMOTE = "key_is_remote"
+        private const val KEY_SESSION_WEAKENING_AUTHORIZED = "key_session_weakening_authorized"
         private const val KEY_EXPANDED_GROUPS = "key_expanded_groups"
         private const val KEY_IS_VIEWING_EXCEPTIONS = "key_is_viewing_exceptions"
         private const val KEY_SEARCH_QUERY = "key_search_query"

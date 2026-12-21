@@ -3,11 +3,13 @@ package com.drmohammed.antiporn.fortress.ui
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.view.Gravity
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.Toolbar
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
@@ -24,12 +26,19 @@ import com.drmohammed.antiporn.fortress.model.FortressesConfig
 import com.drmohammed.antiporn.ui.control.curfew.CurfewAppPickerBottomSheet
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.android.ext.android.inject
 import timber.log.Timber
 
 /**
@@ -38,6 +47,9 @@ import timber.log.Timber
  */
 class FortressEditorActivity : AppCompatActivity() {
 
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private lateinit var optionLockHelper: SelfControlOptionLockHelper
     private lateinit var binding: ActivityFortressEditorBinding
     private lateinit var viewBinder: FortressEditorViewBinder
 
@@ -46,6 +58,7 @@ class FortressEditorActivity : AppCompatActivity() {
     private var wardActiveFortressId: String? = null
     private var wardActiveFortressEndsAtWall: Long = 0L
     private var targetFortressId: String? = null
+    private var existingProfile: FortressProfile? = null
     private lateinit var initialPolicy: DevicePolicyBundle
     private var isSaving = false
     private var deleteDialog: AlertDialog? = null
@@ -87,12 +100,21 @@ class FortressEditorActivity : AppCompatActivity() {
             initialPolicy = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
         }
 
-        val existingProfile = targetFortressId?.let { initialPolicy.fortressesConfig.findById(it) }
-        if (existingProfile != null && isTargetFortressActive(existingProfile.id)) {
+        val profile = targetFortressId?.let { initialPolicy.fortressesConfig.findById(it) }
+        existingProfile = profile
+        if (profile != null && isTargetFortressActive(profile.id)) {
             Toast.makeText(this, R.string.fortress_active_edit_blocked_toast, Toast.LENGTH_LONG).show()
             finish()
             return
         }
+
+        optionLockHelper = SelfControlOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            lockStore = lockStore,
+            selfControlGuard = selfControlGuard
+        )
 
         supportFragmentManager.setFragmentResultListener(
             CurfewAppPickerBottomSheet.REQUEST_KEY,
@@ -127,6 +149,7 @@ class FortressEditorActivity : AppCompatActivity() {
         })
         viewBinder = FortressEditorViewBinder(this, binding)
         viewBinder.bindInitialProfile(existingProfile, initialPolicy.fortressesConfig, savedInstanceState)
+        setupToolbarLockPill(existingProfile)
         viewBinder.setupListeners(
             isRemote = isRemote,
             wardId = wardId,
@@ -135,10 +158,66 @@ class FortressEditorActivity : AppCompatActivity() {
             onSaveClicked = ::handleSave,
             onDeleteClicked = { existingProfile?.let(::confirmDelete) }
         )
+        if (!isRemote) {
+            optionLockHelper.observeLockStoreUpdates()
+            optionLockHelper.registerSaveChainHandler(
+                REQ_UNLOCK_FORTRESS_SAVE,
+                SelfControlSection.FORTRESSES
+            ) {
+                val rebuilt = viewBinder.validateAndBuildProfile() ?: return@registerSaveChainHandler
+                persistConfigMutation(
+                    transform = { config -> config.upsert(rebuilt) },
+                    successToastRes = R.string.fortress_toast_saved
+                )
+            }
+            existingProfile?.let { existing ->
+                optionLockHelper.registerSingleUnlockHandler(
+                    REQ_UNLOCK_FORTRESS_DELETE,
+                    fortressTargetId(existing)
+                ) {
+                    showDeleteConfirmDialog(existing)
+                }
+            }
+            optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+        }
     }
+
+    private fun setupToolbarLockPill(profile: FortressProfile?) {
+        if (isRemote || profile == null) return
+        val targetId = fortressTargetId(profile)
+        val toolbar = binding.toolbarFortressEditor
+        val pill = toolbar.findViewWithTag<HisnLockPillView>(TAG_EDITOR_LOCK_PILL) ?: HisnLockPillView(this).apply {
+            tag = TAG_EDITOR_LOCK_PILL
+            val lp = Toolbar.LayoutParams(
+                Toolbar.LayoutParams.WRAP_CONTENT,
+                Toolbar.LayoutParams.WRAP_CONTENT,
+                Gravity.END or Gravity.CENTER_VERTICAL
+            ).apply {
+                marginEnd = resources.getDimensionPixelSize(R.dimen.hisn_space_xs)
+            }
+            toolbar.addView(this, lp)
+        }
+        optionLockHelper.attachTargetLockPill(
+            pill = pill,
+            targetId = targetId,
+            title = profile.resolveDisplayName(this),
+            section = SelfControlSection.FORTRESSES,
+            isCompactIconOnly = true
+        )
+    }
+
+    private fun fortressTargetId(profile: FortressProfile): String =
+        if (profile.isEmergency || profile.id == FortressProfile.EMERGENCY_FORTRESS_ID) {
+            LockTargetIds.FORTRESS_EMERGENCY
+        } else {
+            LockTargetIds.fortress(profile.id)
+        }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (::optionLockHelper.isInitialized && !isRemote) {
+            optionLockHelper.exportPendingUnlocks(outState)
+        }
         if (::viewBinder.isInitialized) {
             viewBinder.saveInstanceState(outState)
         }
@@ -148,6 +227,10 @@ class FortressEditorActivity : AppCompatActivity() {
         super.onResume()
         if (!isRemote && !ensureLocalFortressPermission()) {
             finish()
+            return
+        }
+        if (!isRemote && ::optionLockHelper.isInitialized) {
+            optionLockHelper.refreshAllAttachedPills()
         }
     }
 
@@ -200,6 +283,25 @@ class FortressEditorActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.fortress_active_edit_blocked_toast, Toast.LENGTH_LONG).show()
             return
         }
+        val existing = existingProfile
+        if (!isRemote && existing != null) {
+            val targetId = fortressTargetId(existing)
+            val draftConfig = initialPolicy.fortressesConfig.upsert(profile)
+            val weakened = PolicyWeakeningDiffEvaluator.evaluateFortresses(initialPolicy.fortressesConfig, draftConfig)
+            if (targetId in weakened && lockStore.isTargetLocked(targetId)) {
+                optionLockHelper.interceptSaveWithWeakeningDiff(
+                    weakenedTargetIds = setOf(targetId),
+                    section = SelfControlSection.FORTRESSES,
+                    requestKey = REQ_UNLOCK_FORTRESS_SAVE
+                ) {
+                    persistConfigMutation(
+                        transform = { config -> config.upsert(profile) },
+                        successToastRes = R.string.fortress_toast_saved
+                    )
+                }
+                return
+            }
+        }
         persistConfigMutation(
             transform = { config -> config.upsert(profile) },
             successToastRes = R.string.fortress_toast_saved
@@ -212,6 +314,20 @@ class FortressEditorActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.fortress_active_edit_blocked_toast, Toast.LENGTH_LONG).show()
             return
         }
+        if (isFinishing || isDestroyed || deleteDialog?.isShowing == true) return
+        val targetId = fortressTargetId(profile)
+        if (!isRemote && lockStore.isTargetLocked(targetId)) {
+            optionLockHelper.interceptWeakeningAction(
+                targetId = targetId,
+                section = SelfControlSection.FORTRESSES,
+                requestKey = REQ_UNLOCK_FORTRESS_DELETE
+            ) { showDeleteConfirmDialog(profile) }
+        } else {
+            showDeleteConfirmDialog(profile)
+        }
+    }
+
+    private fun showDeleteConfirmDialog(profile: FortressProfile) {
         if (isFinishing || isDestroyed || deleteDialog?.isShowing == true) return
         deleteDialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.fortress_delete_confirm_title)
@@ -290,6 +406,9 @@ class FortressEditorActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "FortressEditor"
+        private const val TAG_EDITOR_LOCK_PILL = "hisn_fortress_editor_lock_pill"
+        private const val REQ_UNLOCK_FORTRESS_SAVE = "req_fortress_editor_unlock_save"
+        private const val REQ_UNLOCK_FORTRESS_DELETE = "req_fortress_editor_unlock_delete"
         const val EXTRA_FORTRESS_ID = "extra_fortress_id"
     }
 }

@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
@@ -25,10 +26,19 @@ import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
+import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.android.ext.android.inject
 import timber.log.Timber
 
 /**
@@ -36,6 +46,10 @@ import timber.log.Timber
  * Supports both Local (Self-Control) and Remote (Guardian) modes.
  */
 class CurfewSettingsActivity : AppCompatActivity() {
+
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private lateinit var optionLockHelper: SelfControlOptionLockHelper
 
     private var isRemote = false
     private var wardId: String = ""
@@ -46,6 +60,12 @@ class CurfewSettingsActivity : AppCompatActivity() {
     private var isLoadingInitialPolicy = false
     private var isStateCapturedAfterLoad = false
     private var pendingRevertCurfewDisable = false
+
+    private val authorizedInDraft = mutableSetOf<String>()
+    private var authorizedScheduleWindow: List<Int>? = null
+    private var authorizedWeekendWindow: List<Int>? = null
+    private var authorizedWeekendDisable = false
+    private var authorizedCurfewAppsSnapshot: Triple<Set<String>, Set<String>, Set<String>>? = null
 
     private val backPressedCallback = object : OnBackPressedCallback(false) {
         override fun handleOnBackPressed() {
@@ -110,6 +130,13 @@ class CurfewSettingsActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
 
         viewBinder = CurfewSettingsViewBinder(this)
+        optionLockHelper = SelfControlOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            lockStore = lockStore,
+            selfControlGuard = selfControlGuard
+        )
 
         supportFragmentManager.setFragmentResultListener(
             CurfewAppPickerBottomSheet.REQUEST_KEY,
@@ -118,17 +145,53 @@ class CurfewSettingsActivity : AppCompatActivity() {
             val resultMode = FortressAppMode.fromWire(
                 bundle.getString(CurfewAppPickerBottomSheet.RESULT_PICKER_MODE)
             )
-            if (resultMode == FortressAppMode.BLOCK_LIST) {
-                val blocklist = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_BLOCKLIST)?.toSet() ?: emptySet()
-                viewBinder.selectedCurfewBlacklist = blocklist
+            val newBlacklist = if (resultMode == FortressAppMode.BLOCK_LIST) {
+                bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_BLOCKLIST)?.toSet() ?: emptySet()
             } else {
-                val whitelist = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_WHITELIST)?.toSet() ?: emptySet()
-                val vpnBypass = bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_VPN_BYPASS)?.toSet() ?: emptySet()
-                viewBinder.selectedCurfewWhitelist = whitelist
-                viewBinder.selectedCurfewVpnBypass = vpnBypass
+                viewBinder.selectedCurfewBlacklist
             }
-            viewBinder.updateAllowedAppsLabel()
-            updateSaveButtonState()
+            val newWhitelist = if (resultMode == FortressAppMode.BLOCK_LIST) {
+                viewBinder.selectedCurfewWhitelist
+            } else {
+                bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_WHITELIST)?.toSet() ?: emptySet()
+            }
+            val newVpnBypass = if (resultMode == FortressAppMode.BLOCK_LIST) {
+                viewBinder.selectedCurfewVpnBypass
+            } else {
+                bundle.getStringArrayList(CurfewAppPickerBottomSheet.RESULT_VPN_BYPASS)?.toSet() ?: emptySet()
+            }
+
+            val applySelection = {
+                if (resultMode == FortressAppMode.BLOCK_LIST) {
+                    viewBinder.selectedCurfewBlacklist = newBlacklist
+                } else {
+                    viewBinder.selectedCurfewWhitelist = newWhitelist
+                    viewBinder.selectedCurfewVpnBypass = newVpnBypass
+                }
+                viewBinder.updateAllowedAppsLabel()
+                updateSaveButtonState()
+            }
+
+            val candidate = initialPolicy.copy(
+                customCurfewBlacklistPackages = newBlacklist,
+                customCurfewWhitelistPackages = newWhitelist,
+                curfewVpnBypassPackages = newVpnBypass
+            )
+            val appsWeakened = !isRemote &&
+                LockTargetIds.CURFEW_APPS in PolicyWeakeningDiffEvaluator.evaluateCurfew(initialPolicy, candidate)
+            val snapshot = Triple(newWhitelist, newBlacklist, newVpnBypass)
+            if (appsWeakened && snapshot != authorizedCurfewAppsSnapshot && lockStore.isTargetLocked(LockTargetIds.CURFEW_APPS)) {
+                optionLockHelper.interceptWeakeningAction(
+                    targetId = LockTargetIds.CURFEW_APPS,
+                    section = SelfControlSection.CURFEW,
+                    requestKey = REQ_UNLOCK_CURFEW_APPS
+                ) {
+                    authorizedCurfewAppsSnapshot = snapshot
+                    applySelection()
+                }
+            } else {
+                applySelection()
+            }
         }
 
         supportFragmentManager.setFragmentResultListener(REQ_IMMEDIATE_CURFEW_CONFIRM, this) { _, bundle ->
@@ -164,20 +227,25 @@ class CurfewSettingsActivity : AppCompatActivity() {
         pendingRevertCurfewDisable = savedInstanceState?.getBoolean(KEY_PENDING_REVERT_CURFEW_DISABLE, false) == true
         val wasStateCapturedAfterLoad = savedInstanceState?.getBoolean(KEY_STATE_CAPTURED_AFTER_LOAD, false) == true
         viewBinder.bindViews(canGoBack = { !isSaving })
+        setupSelfControlOptionLocks()
         viewBinder.applyInitialPolicy(initialPolicy)
         if (savedInstanceState != null && wasStateCapturedAfterLoad) {
             viewBinder.restoreInstanceState(savedInstanceState)
         }
-        viewBinder.setupListeners(
-            isRemote = isRemote,
-            wardId = wardId,
-            initialBlacklist = initialPolicy.customBlacklistPackages,
-            onDirtyStateChanged = ::updateSaveButtonState,
-            onSaveClicked = ::saveChanges
-        )
+        attachViewBinderListeners(initialPolicy.customBlacklistPackages)
         viewBinder.updateTimingLabels()
         viewBinder.updateAllowedAppsLabel()
         updateSaveButtonState()
+        if (!isRemote) {
+            optionLockHelper.observeLockStoreUpdates()
+            optionLockHelper.registerSaveChainHandler(
+                REQ_UNLOCK_CURFEW_SAVE,
+                SelfControlSection.CURFEW
+            ) {
+                executePerformSaveChanges()
+            }
+            optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+        }
 
         if (isLoadingInitialPolicy) {
             val repo = PolicyRepository.getInstance(applicationContext)
@@ -190,13 +258,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
                     if (!wasStateCapturedAfterLoad) {
                         viewBinder.applyInitialPolicy(loaded)
                     }
-                    viewBinder.setupListeners(
-                        isRemote = isRemote,
-                        wardId = wardId,
-                        initialBlacklist = loaded.customBlacklistPackages,
-                        onDirtyStateChanged = ::updateSaveButtonState,
-                        onSaveClicked = ::saveChanges
-                    )
+                    attachViewBinderListeners(loaded.customBlacklistPackages)
                     viewBinder.updateTimingLabels()
                     viewBinder.updateAllowedAppsLabel()
                 } finally {
@@ -209,8 +271,129 @@ class CurfewSettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun attachViewBinderListeners(initialBlacklist: Set<String>) {
+        viewBinder.setupListeners(
+            isRemote = isRemote,
+            wardId = wardId,
+            initialBlacklist = initialBlacklist,
+            onDirtyStateChanged = ::updateSaveButtonState,
+            onSaveClicked = ::saveChanges,
+            onWeakeningIntercept = { targetId, reqKey, onAllowed ->
+                val alreadyAuthorized = when {
+                    targetId == LockTargetIds.CURFEW_WEEKEND &&
+                        reqKey == CurfewSettingsViewBinder.REQ_UNLOCK_WEEKEND -> authorizedWeekendDisable
+                    else -> targetId in authorizedInDraft
+                }
+                if (isRemote || alreadyAuthorized || !lockStore.isTargetLocked(targetId)) {
+                    onAllowed()
+                } else {
+                    optionLockHelper.interceptWeakeningAction(
+                        targetId = targetId,
+                        section = SelfControlSection.CURFEW,
+                        requestKey = reqKey
+                    ) {
+                        if (targetId == LockTargetIds.CURFEW_WEEKEND &&
+                            reqKey == CurfewSettingsViewBinder.REQ_UNLOCK_WEEKEND
+                        ) {
+                            authorizedWeekendDisable = true
+                        } else if (targetId != LockTargetIds.CURFEW_SCHEDULE &&
+                            targetId != LockTargetIds.CURFEW_WEEKEND
+                        ) {
+                            authorizedInDraft += targetId
+                        }
+                        onAllowed()
+                    }
+                }
+            },
+            shouldInterceptWeakening = { targetId ->
+                val alreadyAuthorized = if (targetId == LockTargetIds.CURFEW_WEEKEND) {
+                    authorizedWeekendDisable
+                } else {
+                    targetId in authorizedInDraft
+                }
+                !isRemote && !alreadyAuthorized && lockStore.isTargetLocked(targetId)
+            },
+            onStrengthened = { targetId ->
+                authorizedInDraft.remove(targetId)
+                if (targetId == LockTargetIds.CURFEW_WEEKEND) {
+                    authorizedWeekendDisable = false
+                    authorizedWeekendWindow = null
+                } else if (targetId == LockTargetIds.CURFEW_SCHEDULE) {
+                    authorizedScheduleWindow = null
+                }
+            },
+            isTimeWeakening = { isWeekend, newStartH, newStartM, newEndH, newEndM ->
+                if (isRemote) {
+                    false
+                } else {
+                    val targetId = if (isWeekend) LockTargetIds.CURFEW_WEEKEND else LockTargetIds.CURFEW_SCHEDULE
+                    if (!lockStore.isTargetLocked(targetId)) {
+                        false
+                    } else if (isWeekend) {
+                        initialPolicy.isWeekendCurfewEnabled &&
+                            authorizedWeekendWindow != listOf(newStartH, newStartM, newEndH, newEndM) &&
+                            !PolicyWeakeningDiffEvaluator.coversDailyWindow(
+                                initialPolicy.weekendCurfewStartHour, initialPolicy.weekendCurfewStartMinute,
+                                initialPolicy.weekendCurfewEndHour, initialPolicy.weekendCurfewEndMinute,
+                                newStartH, newStartM, newEndH, newEndM
+                            )
+                    } else {
+                        initialPolicy.isCurfewEnabled &&
+                            authorizedScheduleWindow != listOf(newStartH, newStartM, newEndH, newEndM) &&
+                            !PolicyWeakeningDiffEvaluator.coversDailyWindow(
+                                initialPolicy.curfewStartHour, initialPolicy.curfewStartMinute,
+                                initialPolicy.curfewEndHour, initialPolicy.curfewEndMinute,
+                                newStartH, newStartM, newEndH, newEndM
+                            )
+                    }
+                }
+            },
+            onTimeWeakeningAuthorized = { isWeekend, startH, startM, endH, endM ->
+                if (isWeekend) {
+                    authorizedWeekendWindow = listOf(startH, startM, endH, endM)
+                } else {
+                    authorizedScheduleWindow = listOf(startH, startM, endH, endM)
+                }
+            }
+        )
+    }
+
+    private fun setupSelfControlOptionLocks() {
+        val controlPills: List<Pair<HisnLockPillView, String>> = listOf(
+            findViewById<HisnLockPillView>(R.id.pillLockCurfewMaster) to LockTargetIds.CURFEW_MASTER,
+            findViewById<HisnLockPillView>(R.id.pillLockCurfewSchedule) to LockTargetIds.CURFEW_SCHEDULE,
+            findViewById<HisnLockPillView>(R.id.pillLockCurfewWeekend) to LockTargetIds.CURFEW_WEEKEND,
+            findViewById<HisnLockPillView>(R.id.pillLockCurfewAppMode) to LockTargetIds.CURFEW_APP_MODE,
+            findViewById<HisnLockPillView>(R.id.pillLockCurfewInternetKill) to LockTargetIds.CURFEW_INTERNET_KILL,
+            findViewById<HisnLockPillView>(R.id.pillLockCurfewApps) to LockTargetIds.CURFEW_APPS
+        )
+        if (isRemote) {
+            controlPills.forEach { (pill, _) -> pill.isVisible = false }
+            return
+        }
+        optionLockHelper.bindToolbarPageLock(
+            toolbar = viewBinder.toolbar,
+            pageTargetId = LockTargetIds.PAGE_CURFEW,
+            pageTitle = getString(R.string.lock_target_page_curfew),
+            section = SelfControlSection.CURFEW
+        )
+        controlPills.forEach { (pill, targetId) ->
+            pill.isVisible = true
+            optionLockHelper.attachTargetLockPill(
+                pill = pill,
+                targetId = targetId,
+                title = LockTargetLabelResolver.resolveTargetLabel(this, targetId),
+                section = SelfControlSection.CURFEW,
+                isCompactIconOnly = true
+            )
+        }
+    }
+
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (::optionLockHelper.isInitialized && !isRemote) {
+            optionLockHelper.exportPendingUnlocks(outState)
+        }
         outState.putBoolean(KEY_STATE_CAPTURED_AFTER_LOAD, isStateCapturedAfterLoad && !isLoadingInitialPolicy)
         outState.putBoolean(KEY_PENDING_REVERT_CURFEW_DISABLE, pendingRevertCurfewDisable)
         if (::viewBinder.isInitialized) {
@@ -229,6 +412,9 @@ class CurfewSettingsActivity : AppCompatActivity() {
                 SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, accessResult)
                 finish()
                 return
+            }
+            if (::optionLockHelper.isInitialized) {
+                optionLockHelper.refreshAllAttachedPills()
             }
         }
     }
@@ -380,6 +566,61 @@ class CurfewSettingsActivity : AppCompatActivity() {
             Toast.makeText(applicationContext, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
             return
         }
+        if (!isRemote) {
+            val weakened = computeUnverifiedWeakenedTargets()
+            if (weakened.isNotEmpty()) {
+                optionLockHelper.interceptSaveWithWeakeningDiff(
+                    weakenedTargetIds = weakened,
+                    section = SelfControlSection.CURFEW,
+                    requestKey = REQ_UNLOCK_CURFEW_SAVE
+                ) {
+                    executePerformSaveChanges()
+                }
+                return
+            }
+        }
+        executePerformSaveChanges()
+    }
+
+    private fun computeUnverifiedWeakenedTargets(): Set<String> {
+        val draft = viewBinder.buildMergedPolicy(initialPolicy, initialPolicy)
+        val weakened = PolicyWeakeningDiffEvaluator.evaluateCurfew(initialPolicy, draft).toMutableSet()
+        weakened.removeAll(authorizedInDraft)
+        if (LockTargetIds.CURFEW_SCHEDULE in weakened &&
+            authorizedScheduleWindow == listOf(
+                viewBinder.selectedStartHour,
+                viewBinder.selectedStartMinute,
+                viewBinder.selectedEndHour,
+                viewBinder.selectedEndMinute
+            )
+        ) {
+            weakened.remove(LockTargetIds.CURFEW_SCHEDULE)
+        }
+        if (LockTargetIds.CURFEW_WEEKEND in weakened &&
+            ((!viewBinder.isWeekendCurfewEnabled && authorizedWeekendDisable) ||
+                (viewBinder.isWeekendCurfewEnabled &&
+                    authorizedWeekendWindow == listOf(
+                        viewBinder.selectedWeekendStartHour,
+                        viewBinder.selectedWeekendStartMinute,
+                        viewBinder.selectedWeekendEndHour,
+                        viewBinder.selectedWeekendEndMinute
+                    )))
+        ) {
+            weakened.remove(LockTargetIds.CURFEW_WEEKEND)
+        }
+        val appsSnapshot = Triple(
+            viewBinder.selectedCurfewWhitelist,
+            viewBinder.selectedCurfewBlacklist,
+            viewBinder.selectedCurfewVpnBypass
+        )
+        if (LockTargetIds.CURFEW_APPS in weakened && authorizedCurfewAppsSnapshot == appsSnapshot) {
+            weakened.remove(LockTargetIds.CURFEW_APPS)
+        }
+        return weakened
+    }
+
+    private fun executePerformSaveChanges() {
+        if (isLoadingInitialPolicy || isSaving || !hasUnsavedChanges()) return
 
         isSaving = true
         updateSaveButtonState()
@@ -413,6 +654,11 @@ class CurfewSettingsActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return@launch
                 isSaving = false
                 if (savedPolicy != null) {
+                    authorizedInDraft.clear()
+                    authorizedScheduleWindow = null
+                    authorizedWeekendWindow = null
+                    authorizedWeekendDisable = false
+                    authorizedCurfewAppsSnapshot = null
                     if (!savedPolicy.isCurfewEnabled) {
                         ShieldSaveActivationGuard.showSavedWhileDisabledToast(
                             context = applicationContext,
@@ -467,6 +713,8 @@ class CurfewSettingsActivity : AppCompatActivity() {
         private const val TAG_DISCARD_CHANGES = "tag_curfew_discard_changes"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_curfew_inactive_save_guard"
         private const val TAG_INACTIVE_SAVE_GUARD = "tag_curfew_inactive_save_guard"
+        private const val REQ_UNLOCK_CURFEW_APPS = "req_curfew_unlock_apps"
+        private const val REQ_UNLOCK_CURFEW_SAVE = "req_curfew_unlock_save"
         private const val KEY_STATE_CAPTURED_AFTER_LOAD = "key_state_captured_after_load"
         private const val KEY_PENDING_REVERT_CURFEW_DISABLE = "key_pending_revert_curfew_disable"
         const val EXTRA_IS_REMOTE = "extra_is_remote"

@@ -105,6 +105,8 @@ class WaqfaSettingsViewModel(
 
     private var initialPolicy: DevicePolicyBundle? = null
     private var initialConfig: WaqfaConfig? = null
+
+    fun getInitialConfig(): WaqfaConfig? = initialConfig
     private var isInitialized = false
     private var appPreviewsJob: Job? = null
     private var appPreviewsGeneration: Long = 0L

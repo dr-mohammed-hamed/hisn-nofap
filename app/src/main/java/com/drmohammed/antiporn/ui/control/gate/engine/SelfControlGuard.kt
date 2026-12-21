@@ -14,6 +14,9 @@ import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.locks.MotivationalParagraphDialog
 import com.drmohammed.antiporn.ui.control.gate.locks.NfcTagScanBottomSheet
 import com.drmohammed.antiporn.ui.control.gate.locks.SecretCodeUnlockDialog
+import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
+import com.drmohammed.antiporn.ui.control.gate.model.LockScope
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.drmohammed.antiporn.ui.control.qr.QrScannerBottomSheet
 import java.util.concurrent.ConcurrentHashMap
@@ -40,7 +43,9 @@ class SelfControlGuard(
         val accumulatedEmergency: Boolean = false,
         val accumulatedQrEmergency: Boolean = false,
         val deferredEmergencyTypes: Set<SelfControlLockType> = emptySet(),
-        val payload: String? = null
+        val payload: String? = null,
+        val targetId: String? = null,
+        val satisfiedLocks: Set<SelfControlLockType> = emptySet()
     ) {
         fun toBundle(): Bundle = Bundle().apply {
             putString(KEY_REQUEST_KEY, requestKey)
@@ -55,6 +60,11 @@ class SelfControlGuard(
                 ArrayList(deferredEmergencyTypes.map { it.storageKey })
             )
             putString(KEY_PAYLOAD, payload)
+            putString(KEY_TARGET_ID, targetId)
+            putStringArrayList(
+                KEY_SATISFIED_LOCKS,
+                ArrayList(satisfiedLocks.map { it.storageKey })
+            )
         }
 
         companion object {
@@ -67,6 +77,8 @@ class SelfControlGuard(
             private const val KEY_QR_EMERGENCY = "qr_emergency"
             private const val KEY_DEFERRED_EMERGENCY_TYPES = "deferred_emergency_types"
             private const val KEY_PAYLOAD = "payload"
+            private const val KEY_TARGET_ID = "target_id"
+            private const val KEY_SATISFIED_LOCKS = "satisfied_locks"
 
             fun fromBundle(bundle: Bundle?): PendingFlow? {
                 if (bundle == null) return null
@@ -80,6 +92,10 @@ class SelfControlGuard(
                     ?.mapNotNull { SelfControlLockType.fromKey(it) }
                     ?.toSet()
                     .orEmpty()
+                val satisfiedTypes = bundle.getStringArrayList(KEY_SATISFIED_LOCKS)
+                    ?.mapNotNull { SelfControlLockType.fromKey(it) }
+                    ?.toSet()
+                    .orEmpty()
                 return PendingFlow(
                     requestKey = reqKey,
                     section = section,
@@ -89,7 +105,9 @@ class SelfControlGuard(
                     accumulatedEmergency = bundle.getBoolean(KEY_EMERGENCY, false),
                     accumulatedQrEmergency = bundle.getBoolean(KEY_QR_EMERGENCY, false),
                     deferredEmergencyTypes = deferredTypes,
-                    payload = bundle.getString(KEY_PAYLOAD)
+                    payload = bundle.getString(KEY_PAYLOAD),
+                    targetId = bundle.getString(KEY_TARGET_ID),
+                    satisfiedLocks = satisfiedTypes
                 )
             }
         }
@@ -111,6 +129,9 @@ class SelfControlGuard(
     internal fun dialogTagFor(flow: PendingFlow): String? {
         if (flow.index == INDEX_CHOOSING) {
             return "${GateChooseLockDialogFragment.TAG}_${flow.requestKey}"
+        }
+        if (flow.index == INDEX_DELAYED) {
+            return "${DelayedUnlockDialogFragment.TAG}_${flow.requestKey}"
         }
         val currentLock = flow.locks.getOrNull(flow.index) ?: return null
         return when (currentLock) {
@@ -148,19 +169,110 @@ class SelfControlGuard(
         payload: String? = null,
         onResult: (UnlockResult) -> Unit
     ) {
+        val pageTarget = LockTargetIds.pageTargetForSection(section)
+        if (pageTarget != null && lockStore.isV3Authoritative()) {
+            requireUnlockForTarget(
+                activity = activity,
+                fragmentManager = fragmentManager,
+                lifecycleOwner = lifecycleOwner,
+                requestKey = requestKey,
+                targetId = pageTarget,
+                section = section,
+                payload = payload,
+                onResult = onResult
+            )
+            return
+        }
+        runUnlockEvaluation(
+            activity = activity,
+            fragmentManager = fragmentManager,
+            lifecycleOwner = lifecycleOwner,
+            requestKey = requestKey,
+            section = section,
+            targetId = pageTarget,
+            payload = payload,
+            planProvider = { evaluator.evaluate() },
+            onResult = onResult
+        )
+    }
+
+    fun requireUnlockForTarget(
+        activity: FragmentActivity,
+        fragmentManager: FragmentManager,
+        lifecycleOwner: LifecycleOwner,
+        requestKey: String,
+        targetId: String,
+        section: SelfControlSection = SelfControlSection.GENERAL,
+        payload: String? = null,
+        onResult: (UnlockResult) -> Unit
+    ) {
+        runUnlockEvaluation(
+            activity = activity,
+            fragmentManager = fragmentManager,
+            lifecycleOwner = lifecycleOwner,
+            requestKey = requestKey,
+            section = section,
+            targetId = targetId,
+            payload = payload,
+            planProvider = {
+                val satisfiedInSession = lockStore.getPageSatisfiedLocks(section)
+                evaluator.evaluateForTarget(
+                    targetId = targetId,
+                    alreadySatisfiedLocks = satisfiedInSession
+                )
+            },
+            onResult = onResult
+        )
+    }
+
+    private fun runUnlockEvaluation(
+        activity: FragmentActivity,
+        fragmentManager: FragmentManager,
+        lifecycleOwner: LifecycleOwner,
+        requestKey: String,
+        section: SelfControlSection,
+        targetId: String?,
+        payload: String?,
+        planProvider: () -> CompositeLockEvaluator.EvaluationPlan,
+        onResult: (UnlockResult) -> Unit
+    ) {
         if (activity.isFinishing || activity.isDestroyed || fragmentManager.isStateSaved) return
         pruneStaleFlowIfDetached(requestKey) { tag -> fragmentManager.hasActiveOrPendingDialog(tag) }
         if (pendingFlows.containsKey(requestKey)) return
         if (!SelfControlAccessGateRegistry.isSectionPermitted(activity, section)) {
             Toast.makeText(activity, R.string.gate_access_denied_by_guardian, Toast.LENGTH_SHORT).show()
+            onResult(UnlockResult(granted = false, payload = payload))
             return
         }
 
         lockStore.clearExpiredTimeLockIfElapsed()
+        val wasTargetLocked = if (targetId != null && lockStore.isV3Authoritative()) {
+            lockStore.isTargetLocked(targetId)
+        } else {
+            lockStore.hasAnyActiveLock()
+        }
 
-        when (val plan = evaluator.evaluate()) {
+        when (val plan = planProvider()) {
             CompositeLockEvaluator.EvaluationPlan.GrantImmediately -> {
-                if (lockStore.hasAnyActiveLock()) {
+                val isControlTarget = targetId != null && LockTargetIds.scopeOf(targetId) == LockScope.CONTROL
+                if (targetId != null) {
+                    val rule = lockStore.getRuleFor(targetId)
+                    if (SelfControlLockType.DELAYED_UNLOCK in rule.activeLocks &&
+                        rule.combinationMode == LockCombinationMode.ALL_REQUIRED
+                    ) {
+                        if (!lockStore.consumeDelayedUnlockIfReady(targetId)) {
+                            pendingFlows.remove(requestKey)
+                            onResult(UnlockResult(granted = false, payload = payload))
+                            return
+                        }
+                    } else if (SelfControlLockType.DELAYED_UNLOCK in rule.activeLocks) {
+                        lockStore.consumeDelayedUnlockIfReady(targetId)
+                    }
+                    if (wasTargetLocked) {
+                        lockStore.grantVerifiedTargetAccess(targetId, lockStore.getPageSatisfiedLocks(section))
+                    }
+                }
+                if (wasTargetLocked && !isControlTarget) {
                     lockStore.grantVerifiedAccessWindow(section)
                 }
                 pendingFlows.remove(requestKey)
@@ -168,7 +280,17 @@ class SelfControlGuard(
             }
             is CompositeLockEvaluator.EvaluationPlan.BlockedByConditions -> {
                 pendingFlows.remove(requestKey)
-                showBlockedDialog(fragmentManager, activity, requestKey, plan.failures)
+                handleBlockedConditions(
+                    activity = activity,
+                    fragmentManager = fragmentManager,
+                    lifecycleOwner = lifecycleOwner,
+                    requestKey = requestKey,
+                    section = section,
+                    targetId = targetId,
+                    payload = payload,
+                    failures = plan.failures,
+                    onResult = onResult
+                )
             }
             is CompositeLockEvaluator.EvaluationPlan.RequireAllInteractive -> {
                 val flow = PendingFlow(
@@ -176,7 +298,8 @@ class SelfControlGuard(
                     section = section,
                     locks = plan.orderedLocks,
                     index = 0,
-                    payload = payload
+                    payload = payload,
+                    targetId = targetId
                 )
                 pendingFlows[requestKey] = flow
                 runInteractiveStep(activity, fragmentManager, lifecycleOwner, flow, onResult, showDialog = true)
@@ -187,10 +310,111 @@ class SelfControlGuard(
                     section = section,
                     locks = plan.interactiveLocks,
                     index = INDEX_CHOOSING,
-                    payload = payload
+                    payload = payload,
+                    targetId = targetId
                 )
                 pendingFlows[requestKey] = flow
                 showChooseOneDialog(activity, fragmentManager, lifecycleOwner, flow, plan.unsatisfiedConditions, onResult, showDialog = true)
+            }
+        }
+    }
+
+    private fun handleBlockedConditions(
+        activity: FragmentActivity,
+        fragmentManager: FragmentManager,
+        lifecycleOwner: LifecycleOwner,
+        requestKey: String,
+        section: SelfControlSection,
+        targetId: String?,
+        payload: String?,
+        failures: List<CompositeLockEvaluator.ConditionFailure>,
+        onResult: (UnlockResult) -> Unit
+    ) {
+        val delayedFailure = failures.filterIsInstance<CompositeLockEvaluator.ConditionFailure.DelayedUnlockRequired>().firstOrNull()
+        val hasTimeLockFailure = failures.any { it is CompositeLockEvaluator.ConditionFailure.TimeLockActive }
+        val resolvedDelayedTarget = delayedFailure?.targetId?.ifBlank { targetId.orEmpty() } ?: ""
+
+        if (delayedFailure != null && failures.size == 1 && resolvedDelayedTarget.isNotBlank()) {
+            val flow = PendingFlow(
+                requestKey = requestKey,
+                section = section,
+                locks = emptyList(),
+                index = INDEX_DELAYED,
+                payload = payload,
+                targetId = resolvedDelayedTarget
+            )
+            pendingFlows[requestKey] = flow
+            showDelayedUnlockDialog(activity, fragmentManager, lifecycleOwner, flow, onResult, showDialog = true)
+            return
+        }
+
+        val offerDelayedActionTarget = if (delayedFailure != null && !hasTimeLockFailure && resolvedDelayedTarget.isNotBlank()) {
+            resolvedDelayedTarget
+        } else {
+            null
+        }
+        showBlockedDialog(
+            fragmentManager = fragmentManager,
+            activity = activity,
+            lifecycleOwner = lifecycleOwner,
+            requestKey = requestKey,
+            section = section,
+            payload = payload,
+            failures = failures,
+            delayedActionTargetId = offerDelayedActionTarget,
+            onResult = onResult
+        )
+    }
+
+    private fun showDelayedUnlockDialog(
+        activity: FragmentActivity,
+        fragmentManager: FragmentManager,
+        lifecycleOwner: LifecycleOwner,
+        flow: PendingFlow,
+        onResult: (UnlockResult) -> Unit,
+        showDialog: Boolean
+    ) {
+        val resolvedTarget = flow.targetId.orEmpty()
+        if (resolvedTarget.isBlank()) {
+            pendingFlows.remove(flow.requestKey, flow)
+            onResult(UnlockResult(granted = false, payload = flow.payload))
+            return
+        }
+        if (showDialog && (activity.isFinishing || activity.isDestroyed || fragmentManager.isStateSaved)) {
+            pendingFlows.remove(flow.requestKey, flow)
+            onResult(UnlockResult(granted = false, payload = flow.payload))
+            return
+        }
+        val delayKey = "${flow.requestKey}_delayed"
+        fragmentManager.clearFragmentResultListener(delayKey)
+        fragmentManager.setFragmentResultListener(delayKey, lifecycleOwner) { _, bundle ->
+            fragmentManager.clearFragmentResultListener(delayKey)
+            pendingFlows.remove(flow.requestKey, flow)
+            val ready = bundle.getBoolean(DelayedUnlockDialogFragment.RESULT_KEY_READY, false)
+            if (ready) {
+                requireUnlockForTarget(
+                    activity = activity,
+                    fragmentManager = fragmentManager,
+                    lifecycleOwner = lifecycleOwner,
+                    requestKey = flow.requestKey,
+                    targetId = resolvedTarget,
+                    section = flow.section,
+                    payload = flow.payload,
+                    onResult = onResult
+                )
+            } else {
+                onResult(UnlockResult(granted = false, payload = flow.payload))
+            }
+        }
+        if (showDialog) {
+            val tag = dialogTagFor(flow) ?: "${DelayedUnlockDialogFragment.TAG}_${flow.requestKey}"
+            val shown = fragmentManager.showSafely(tag) {
+                DelayedUnlockDialogFragment.newInstance(delayKey, resolvedTarget)
+            }
+            if (!shown) {
+                fragmentManager.clearFragmentResultListener(delayKey)
+                pendingFlows.remove(flow.requestKey, flow)
+                onResult(UnlockResult(granted = false, payload = flow.payload))
             }
         }
     }
@@ -214,10 +438,10 @@ class SelfControlGuard(
             return
         }
         pendingFlows[requestKey] = flow
-        if (flow.index == INDEX_CHOOSING) {
-            showChooseOneDialog(activity, fragmentManager, lifecycleOwner, flow, emptyList(), onResult, showDialog = false)
-        } else {
-            runInteractiveStep(activity, fragmentManager, lifecycleOwner, flow, onResult, showDialog = false)
+        when (flow.index) {
+            INDEX_CHOOSING -> showChooseOneDialog(activity, fragmentManager, lifecycleOwner, flow, emptyList(), onResult, showDialog = false)
+            INDEX_DELAYED -> showDelayedUnlockDialog(activity, fragmentManager, lifecycleOwner, flow, onResult, showDialog = false)
+            else -> runInteractiveStep(activity, fragmentManager, lifecycleOwner, flow, onResult, showDialog = false)
         }
     }
 
@@ -231,9 +455,45 @@ class SelfControlGuard(
     ) {
         if (flow.index >= flow.locks.size) {
             pendingFlows.remove(flow.requestKey)
-            flow.deferredEmergencyTypes.forEach { lockStore.completeEmergencyRecovery(it) }
-            if (lockStore.hasAnyActiveLock()) {
-                lockStore.grantVerifiedAccessWindow(flow.section)
+            lockStore.clearExpiredTimeLockIfElapsed()
+
+            if (flow.targetId != null) {
+                val effectiveSatisfied = flow.satisfiedLocks + flow.deferredEmergencyTypes
+                val reeval = evaluator.evaluateForTarget(
+                    targetId = flow.targetId,
+                    alreadySatisfiedLocks = effectiveSatisfied
+                )
+                if (reeval !is CompositeLockEvaluator.EvaluationPlan.GrantImmediately) {
+                    onResult(UnlockResult(granted = false, payload = flow.payload))
+                    return
+                }
+                val rule = lockStore.getRuleFor(flow.targetId)
+                if (SelfControlLockType.DELAYED_UNLOCK in rule.activeLocks) {
+                    val mustConsumeDelayed = rule.combinationMode == LockCombinationMode.ALL_REQUIRED ||
+                        effectiveSatisfied.none { it in rule.activeLocks && it != SelfControlLockType.DELAYED_UNLOCK }
+                    if (mustConsumeDelayed && !lockStore.consumeDelayedUnlockIfReady(flow.targetId)) {
+                        onResult(UnlockResult(granted = false, payload = flow.payload))
+                        return
+                    }
+                }
+            }
+
+            for (emergencyType in flow.deferredEmergencyTypes) {
+                if (!lockStore.completeEmergencyRecovery(emergencyType)) {
+                    onResult(UnlockResult(granted = false, payload = flow.payload))
+                    return
+                }
+            }
+
+            flow.targetId?.let { tid ->
+                lockStore.grantVerifiedTargetAccess(tid, flow.satisfiedLocks)
+            }
+            val isPageOrLegacyFlow = flow.targetId == null || LockTargetIds.scopeOf(flow.targetId) == LockScope.PAGE
+            if (isPageOrLegacyFlow && lockStore.hasAnyActiveLock()) {
+                lockStore.grantVerifiedAccessWindow(
+                    section = flow.section,
+                    satisfiedLockTypes = flow.satisfiedLocks
+                )
             }
             onResult(
                 UnlockResult(
@@ -249,6 +509,7 @@ class SelfControlGuard(
 
         if (showDialog && (activity.isFinishing || activity.isDestroyed || fragmentManager.isStateSaved)) {
             pendingFlows.remove(flow.requestKey, flow)
+            onResult(UnlockResult(granted = false, payload = flow.payload))
             return
         }
 
@@ -260,12 +521,18 @@ class SelfControlGuard(
                 } else {
                     flow.deferredEmergencyTypes
                 }
+                val nextSatisfied = if (emergency) {
+                    flow.satisfiedLocks
+                } else {
+                    flow.satisfiedLocks + currentLock
+                }
                 val next = flow.copy(
                     index = flow.index + 1,
                     accumulatedQrToken = qrToken ?: flow.accumulatedQrToken,
                     accumulatedEmergency = flow.accumulatedEmergency || emergency,
                     accumulatedQrEmergency = flow.accumulatedQrEmergency || qrEmergency,
-                    deferredEmergencyTypes = nextDeferred
+                    deferredEmergencyTypes = nextDeferred,
+                    satisfiedLocks = nextSatisfied
                 )
                 pendingFlows[flow.requestKey] = next
                 runInteractiveStep(activity, fragmentManager, lifecycleOwner, next, onResult, showDialog = true)
@@ -281,6 +548,7 @@ class SelfControlGuard(
                         advance(null, false, false)
                     } else {
                         pendingFlows.remove(flow.requestKey, flow)
+                        onResult(UnlockResult(granted = false, payload = flow.payload))
                     }
                 }
                 if (showDialog) {
@@ -291,6 +559,7 @@ class SelfControlGuard(
                     if (!shown) {
                         fragmentManager.clearFragmentResultListener(paraKey)
                         pendingFlows.remove(flow.requestKey, flow)
+                        onResult(UnlockResult(granted = false, payload = flow.payload))
                     }
                 }
             }
@@ -305,6 +574,7 @@ class SelfControlGuard(
                         advance(null, emergency, false)
                     } else {
                         pendingFlows.remove(flow.requestKey, flow)
+                        onResult(UnlockResult(granted = false, payload = flow.payload))
                     }
                 }
                 if (showDialog) {
@@ -318,6 +588,7 @@ class SelfControlGuard(
                     if (!shown) {
                         fragmentManager.clearFragmentResultListener(secretKey)
                         pendingFlows.remove(flow.requestKey, flow)
+                        onResult(UnlockResult(granted = false, payload = flow.payload))
                     }
                 }
             }
@@ -332,6 +603,7 @@ class SelfControlGuard(
                         advance(null, emergency, false)
                     } else {
                         pendingFlows.remove(flow.requestKey, flow)
+                        onResult(UnlockResult(granted = false, payload = flow.payload))
                     }
                 }
                 if (showDialog) {
@@ -346,6 +618,7 @@ class SelfControlGuard(
                     if (!shown) {
                         fragmentManager.clearFragmentResultListener(nfcKey)
                         pendingFlows.remove(flow.requestKey, flow)
+                        onResult(UnlockResult(granted = false, payload = flow.payload))
                     }
                 }
             }
@@ -361,6 +634,7 @@ class SelfControlGuard(
                         advance(token, emergency, emergency)
                     } else {
                         pendingFlows.remove(flow.requestKey, flow)
+                        onResult(UnlockResult(granted = false, payload = flow.payload))
                     }
                 }
                 if (showDialog) {
@@ -374,6 +648,7 @@ class SelfControlGuard(
                     if (!shown) {
                         fragmentManager.clearFragmentResultListener(qrKey)
                         pendingFlows.remove(flow.requestKey, flow)
+                        onResult(UnlockResult(granted = false, payload = flow.payload))
                     }
                 }
             }
@@ -392,6 +667,7 @@ class SelfControlGuard(
     ) {
         if (showDialog && (activity.isFinishing || activity.isDestroyed || fragmentManager.isStateSaved)) {
             pendingFlows.remove(flow.requestKey, flow)
+            onResult(UnlockResult(granted = false, payload = flow.payload))
             return
         }
         val chooseKey = "${flow.requestKey}_choose"
@@ -400,19 +676,56 @@ class SelfControlGuard(
             fragmentManager.clearFragmentResultListener(chooseKey)
             if (bundle.getBoolean(GateChooseLockDialogFragment.RESULT_KEY_CANCELLED, false)) {
                 pendingFlows.remove(flow.requestKey, flow)
+                onResult(UnlockResult(granted = false, payload = flow.payload))
+                return@setFragmentResultListener
+            }
+            if (bundle.getBoolean(GateChooseLockDialogFragment.RESULT_KEY_OPEN_DELAYED, false)) {
+                val targetForDelayed = flow.targetId.orEmpty()
+                if (targetForDelayed.isNotBlank()) {
+                    val delayedFlow = flow.copy(locks = emptyList(), index = INDEX_DELAYED)
+                    pendingFlows[flow.requestKey] = delayedFlow
+                    showDelayedUnlockDialog(activity, fragmentManager, lifecycleOwner, delayedFlow, onResult, showDialog = true)
+                } else {
+                    pendingFlows.remove(flow.requestKey, flow)
+                    onResult(UnlockResult(granted = false, payload = flow.payload))
+                }
                 return@setFragmentResultListener
             }
             if (bundle.getBoolean(GateChooseLockDialogFragment.RESULT_KEY_CONDITION_SATISFIED, false)) {
                 pendingFlows.remove(flow.requestKey)
-                when (val plan = evaluator.evaluate()) {
+                lockStore.clearExpiredTimeLockIfElapsed()
+                val plan = if (flow.targetId != null) {
+                    evaluator.evaluateForTarget(
+                        targetId = flow.targetId,
+                        alreadySatisfiedLocks = lockStore.getPageSatisfiedLocks(flow.section)
+                    )
+                } else {
+                    evaluator.evaluate()
+                }
+                when (plan) {
                     CompositeLockEvaluator.EvaluationPlan.GrantImmediately -> {
-                        if (lockStore.hasAnyActiveLock()) {
-                            lockStore.grantVerifiedAccessWindow(flow.section)
+                        val isControlTarget = flow.targetId != null && LockTargetIds.scopeOf(flow.targetId) == LockScope.CONTROL
+                        flow.targetId?.let { tid ->
+                            lockStore.consumeDelayedUnlockIfReady(tid)
+                            lockStore.grantVerifiedTargetAccess(tid, flow.satisfiedLocks)
+                        }
+                        if (!isControlTarget && lockStore.hasAnyActiveLock()) {
+                            lockStore.grantVerifiedAccessWindow(flow.section, satisfiedLockTypes = flow.satisfiedLocks)
                         }
                         onResult(UnlockResult(granted = true, payload = flow.payload))
                     }
                     is CompositeLockEvaluator.EvaluationPlan.BlockedByConditions -> {
-                        showBlockedDialog(fragmentManager, activity, flow.requestKey, plan.failures)
+                        handleBlockedConditions(
+                            activity = activity,
+                            fragmentManager = fragmentManager,
+                            lifecycleOwner = lifecycleOwner,
+                            requestKey = flow.requestKey,
+                            section = flow.section,
+                            targetId = flow.targetId,
+                            payload = flow.payload,
+                            failures = plan.failures,
+                            onResult = onResult
+                        )
                     }
                     is CompositeLockEvaluator.EvaluationPlan.RequireAllInteractive -> {
                         val next = flow.copy(locks = plan.orderedLocks, index = 0)
@@ -431,6 +744,7 @@ class SelfControlGuard(
             val chosen = flow.locks.getOrNull(which)
             if (chosen == null) {
                 pendingFlows.remove(flow.requestKey, flow)
+                onResult(UnlockResult(granted = false, payload = flow.payload))
                 return@setFragmentResultListener
             }
             val next = flow.copy(locks = listOf(chosen), index = 0)
@@ -442,14 +756,28 @@ class SelfControlGuard(
             val footer = unsatisfiedConditions
                 .takeIf { it.isNotEmpty() }
                 ?.joinToString("\n") { formatFailure(activity, it) }
-            val watchCharger = SelfControlLockType.CHARGER in lockStore.getActiveLocks()
+            val activeRuleLocks = flow.targetId?.let { lockStore.getRuleFor(it).activeLocks } ?: lockStore.getActiveLocks()
+            val watchCharger = SelfControlLockType.CHARGER in activeRuleLocks
+            val delayedTarget = unsatisfiedConditions
+                .filterIsInstance<CompositeLockEvaluator.ConditionFailure.DelayedUnlockRequired>()
+                .firstOrNull()
+                ?.targetId
+                ?.ifBlank { flow.targetId.orEmpty() }
+                ?.takeIf { it.isNotBlank() }
             val dialogTag = dialogTagFor(flow)
             val shown = dialogTag != null && fragmentManager.showSafely(dialogTag) {
-                GateChooseLockDialogFragment.newInstance(chooseKey, labels, footer, watchCharger)
+                GateChooseLockDialogFragment.newInstance(
+                    requestKey = chooseKey,
+                    labels = labels,
+                    footer = footer,
+                    watchCharger = watchCharger,
+                    delayedTargetId = delayedTarget
+                )
             }
             if (!shown) {
                 fragmentManager.clearFragmentResultListener(chooseKey)
                 pendingFlows.remove(flow.requestKey, flow)
+                onResult(UnlockResult(granted = false, payload = flow.payload))
             }
         }
     }
@@ -457,15 +785,56 @@ class SelfControlGuard(
     private fun showBlockedDialog(
         fragmentManager: FragmentManager,
         activity: FragmentActivity,
+        lifecycleOwner: LifecycleOwner,
         requestKey: String,
-        failures: List<CompositeLockEvaluator.ConditionFailure>
+        section: SelfControlSection,
+        payload: String?,
+        failures: List<CompositeLockEvaluator.ConditionFailure>,
+        delayedActionTargetId: String?,
+        onResult: (UnlockResult) -> Unit
     ) {
-        if (activity.isFinishing || activity.isDestroyed || fragmentManager.isStateSaved) return
+        if (activity.isFinishing || activity.isDestroyed || fragmentManager.isStateSaved) {
+            onResult(UnlockResult(granted = false, payload = payload))
+            return
+        }
         pruneStaleFlowIfDetached(requestKey) { tag -> fragmentManager.hasActiveOrPendingDialog(tag) }
-        if (pendingFlows.containsKey(requestKey)) return
+        if (pendingFlows.containsKey(requestKey)) {
+            onResult(UnlockResult(granted = false, payload = payload))
+            return
+        }
         val body = failures.joinToString("\n\n") { formatFailure(activity, it) }
-        fragmentManager.showSafely("${GateBlockedConditionsDialogFragment.TAG}_$requestKey") {
-            GateBlockedConditionsDialogFragment.newInstance(body)
+        val showSyncTime = failures.any { it is CompositeLockEvaluator.ConditionFailure.TrustedTimeRequired }
+        val blockedKey = "${requestKey}_blocked"
+        fragmentManager.clearFragmentResultListener(blockedKey)
+        fragmentManager.setFragmentResultListener(blockedKey, lifecycleOwner) { _, bundle ->
+            fragmentManager.clearFragmentResultListener(blockedKey)
+            val openDelayed = bundle.getBoolean(GateBlockedConditionsDialogFragment.RESULT_KEY_OPEN_DELAYED, false)
+            if (openDelayed && !delayedActionTargetId.isNullOrBlank()) {
+                val flow = PendingFlow(
+                    requestKey = requestKey,
+                    section = section,
+                    locks = emptyList(),
+                    index = INDEX_DELAYED,
+                    payload = payload,
+                    targetId = delayedActionTargetId
+                )
+                pendingFlows[requestKey] = flow
+                showDelayedUnlockDialog(activity, fragmentManager, lifecycleOwner, flow, onResult, showDialog = true)
+            } else {
+                onResult(UnlockResult(granted = false, payload = payload))
+            }
+        }
+        val shown = fragmentManager.showSafely("${GateBlockedConditionsDialogFragment.TAG}_$requestKey") {
+            GateBlockedConditionsDialogFragment.newInstance(
+                message = body,
+                showSyncTimeButton = showSyncTime,
+                delayedTargetId = delayedActionTargetId,
+                requestKey = blockedKey
+            )
+        }
+        if (!shown) {
+            fragmentManager.clearFragmentResultListener(blockedKey)
+            onResult(UnlockResult(granted = false, payload = payload))
         }
     }
 
@@ -485,6 +854,23 @@ class SelfControlGuard(
         CompositeLockEvaluator.ConditionFailure.TrustedTimeRequired -> {
             context.getString(R.string.gate_condition_trusted_time_required)
         }
+        is CompositeLockEvaluator.ConditionFailure.DelayedUnlockRequired -> {
+            when (val status = failure.status) {
+                is DelayedUnlockEvaluator.DelayedUnlockStatus.Idle -> {
+                    context.getString(
+                        R.string.gate_condition_delayed_idle,
+                        formatDuration(context, TimeUnit.HOURS.toMillis(status.delayHours.toLong()))
+                    )
+                }
+                is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending -> {
+                    context.getString(
+                        R.string.gate_condition_delayed_pending,
+                        formatDuration(context, status.remainingMs)
+                    )
+                }
+                else -> context.getString(R.string.gate_delayed_unlock_title)
+            }
+        }
     }
 
     private fun formatDuration(context: Context, ms: Long): String {
@@ -501,6 +887,7 @@ class SelfControlGuard(
 
     private fun lockDisplayName(context: Context, type: SelfControlLockType): String = when (type) {
         SelfControlLockType.TIME_LOCK_VAULT -> context.getString(R.string.lock_name_timelock)
+        SelfControlLockType.DELAYED_UNLOCK -> context.getString(R.string.lock_name_delayed_unlock)
         SelfControlLockType.WILLPOWER_WINDOW -> context.getString(R.string.lock_name_willpower)
         SelfControlLockType.CHARGER -> context.getString(R.string.lock_name_charger)
         SelfControlLockType.MOTIVATIONAL_PARAGRAPH -> context.getString(R.string.lock_name_paragraph)
@@ -511,5 +898,6 @@ class SelfControlGuard(
 
     companion object {
         private const val INDEX_CHOOSING = -1
+        private const val INDEX_DELAYED = -2
     }
 }

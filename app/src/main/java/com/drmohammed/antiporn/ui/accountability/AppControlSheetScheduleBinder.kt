@@ -27,7 +27,12 @@ import java.util.Locale
  */
 internal class AppControlSheetScheduleBinder(
     private val viewModel: RemoteAppManagerViewModel,
-    private val fragmentManager: FragmentManager
+    private val fragmentManager: FragmentManager,
+    private val onApplyScheduleWindows: (
+        packageName: String,
+        updatedWindows: List<AppScheduleWindow>,
+        onRevert: () -> Unit
+    ) -> Unit = { pkg, windows, _ -> viewModel.setAppScheduleWindows(pkg, windows) }
 ) {
     private var selectedWindowIndex: Int = 0
 
@@ -97,12 +102,20 @@ internal class AppControlSheetScheduleBinder(
         ).forEach { it.isEnabled = canModifySelected || (windows.isEmpty() && canEditSchedule) }
 
         val pkg = overview.packageName
-        binding.chipScheduleOff.setOnClickListener { viewModel.setAppScheduleWindows(pkg, emptyList()) }
+        val resyncSchedule = {
+            val latest = viewModel.uiState.value
+            if (binding.root.isAttachedToWindow) {
+                latest.allOverviews.firstOrNull { it.packageName == pkg }?.let { bindSchedule(binding, it, latest) }
+            }
+        }
+        binding.chipScheduleOff.setOnClickListener {
+            onApplyScheduleWindows(pkg, emptyList(), resyncSchedule)
+        }
         binding.chipScheduleNight.setOnClickListener {
-            applyPresetToSelected(pkg, windows, AppScheduleWindow.DEFAULT_NIGHT_START_MIN, AppScheduleWindow.DEFAULT_NIGHT_END_MIN)
+            applyPresetToSelected(pkg, windows, AppScheduleWindow.DEFAULT_NIGHT_START_MIN, AppScheduleWindow.DEFAULT_NIGHT_END_MIN, resyncSchedule)
         }
         binding.chipScheduleWork.setOnClickListener {
-            applyPresetToSelected(pkg, windows, AppScheduleWindow.DEFAULT_WORK_START_MIN, AppScheduleWindow.DEFAULT_WORK_END_MIN)
+            applyPresetToSelected(pkg, windows, AppScheduleWindow.DEFAULT_WORK_START_MIN, AppScheduleWindow.DEFAULT_WORK_END_MIN, resyncSchedule)
         }
         binding.chipScheduleCustom.setOnClickListener {
             val seed = activeWindow ?: AppScheduleWindow(AppScheduleWindow.DEFAULT_NIGHT_START_MIN, AppScheduleWindow.DEFAULT_NIGHT_END_MIN)
@@ -136,7 +149,8 @@ internal class AppControlSheetScheduleBinder(
         packageName: String,
         windows: List<AppScheduleWindow>,
         startMin: Int,
-        endMin: Int
+        endMin: Int,
+        onRevert: () -> Unit
     ) {
         val currentMask = windows.getOrNull(selectedWindowIndex)?.daysOfWeekMask ?: AppScheduleWindow.ALL_DAYS_MASK
         val replacement = AppScheduleWindow(startMin, endMin, daysOfWeekMask = currentMask)
@@ -145,7 +159,7 @@ internal class AppControlSheetScheduleBinder(
         } else {
             windows.toMutableList().apply { set(selectedWindowIndex.coerceIn(0, lastIndex), replacement) }
         }
-        viewModel.setAppScheduleWindows(packageName, updated)
+        onApplyScheduleWindows(packageName, updated, onRevert)
     }
 
     private fun bindDayChips(
@@ -179,7 +193,13 @@ internal class AppControlSheetScheduleBinder(
                 } else {
                     windows.toMutableList().apply { set(selectedWindowIndex.coerceIn(0, lastIndex), updatedWindow) }
                 }
-                viewModel.setAppScheduleWindows(packageName, updatedList)
+                onApplyScheduleWindows(packageName, updatedList) {
+                    val latest = viewModel.uiState.value
+                    if (binding.root.isAttachedToWindow) {
+                        latest.allOverviews.firstOrNull { it.packageName == packageName }
+                            ?.let { bindSchedule(binding, it, latest) }
+                    }
+                }
             }
         }
     }
@@ -246,8 +266,16 @@ internal class AppControlSheetScheduleBinder(
                     contentDescription = ctx.getString(R.string.app_schedule_remove_window_desc)
                     setOnClickListener {
                         val remaining = windows.filterIndexed { i, _ -> i != index }
+                        val prevIndex = selectedWindowIndex
+                        onApplyScheduleWindows(overview.packageName, remaining, {
+                            selectedWindowIndex = prevIndex
+                            val latest = viewModel.uiState.value
+                            if (binding.root.isAttachedToWindow) {
+                                latest.allOverviews.firstOrNull { it.packageName == overview.packageName }
+                                    ?.let { bindSchedule(binding, it, latest) }
+                            }
+                        })
                         if (selectedWindowIndex >= remaining.size) selectedWindowIndex = (remaining.size - 1).coerceAtLeast(0)
-                        viewModel.setAppScheduleWindows(overview.packageName, remaining)
                     }
                 }
                 row.addView(removeBtn)
@@ -288,6 +316,12 @@ internal class AppControlSheetScheduleBinder(
                 viewModel.uiState.value.allOverviews.firstOrNull { it.packageName == packageName }
                     ?.let { bindSchedule(binding, it, viewModel.uiState.value) }
             } else {
+                val resyncNow = {
+                    val latest = viewModel.uiState.value
+                    if (binding.root.isAttachedToWindow) {
+                        latest.allOverviews.firstOrNull { it.packageName == packageName }?.let { bindSchedule(binding, it, latest) }
+                    }
+                }
                 val updatedList = when {
                     appendNew -> {
                         selectedWindowIndex = windows.size.coerceAtMost(AppScheduleConfig.MAX_WINDOWS_PER_APP - 1)
@@ -296,7 +330,7 @@ internal class AppControlSheetScheduleBinder(
                     windows.isEmpty() -> listOf(updated)
                     else -> windows.toMutableList().apply { set(selectedWindowIndex.coerceIn(0, lastIndex), updated) }
                 }
-                viewModel.setAppScheduleWindows(packageName, updatedList)
+                onApplyScheduleWindows(packageName, updatedList, resyncNow)
             }
         }
         val resyncUi = {

@@ -14,6 +14,7 @@ import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import timber.log.Timber
+import java.util.Locale
 
 /**
  * Coordinates remote Guardian immediate teardown execution, remote self-control QR reset,
@@ -53,7 +54,7 @@ internal class RemoteTeardownHandler(
             Timber.tag(TAG).w("[GuardianTeardown] Detected guardian immediate teardown request (requestedAt=%d). Executing...", requestedAt)
             val result = executeTeardown(requestedAt)
             if (result.isSuccess) {
-                prefs.edit { putLong(PolicyRepository.KEY_LAST_PROCESSED_REMOTE_TEARDOWN_AT, requestedAt) }
+                prefs.edit(commit = true) { putLong(PolicyRepository.KEY_LAST_PROCESSED_REMOTE_TEARDOWN_AT, requestedAt) }
                 try {
                     onTeardownCompletedNotify(requestedAt)
                 } catch (e: Exception) {
@@ -92,7 +93,7 @@ internal class RemoteTeardownHandler(
             val isResetAll =
                 rawTarget.isNullOrBlank() ||
                 rawTarget.equals(DevicePolicyBundle.REMOTE_LOCK_RESET_ALL, ignoreCase = true)
-            val targetType = if (isResetAll) null else SelfControlLockType.fromKey(rawTarget)
+            val targetType = if (isResetAll) null else SelfControlLockType.fromKey(rawTarget.trim().lowercase(Locale.ROOT))
             if (!isResetAll && targetType == null) {
                 Timber.tag(TAG).w("Ignoring remote Self-Control reset with unrecognized target: %s", rawTarget)
                 prefs.edit(commit = true) { putLong(PolicyRepository.KEY_LAST_PROCESSED_REMOTE_RESET_AT, remoteResetAt) }
@@ -115,7 +116,6 @@ internal class RemoteTeardownHandler(
                 lockStore.clearAllLocks()
             }
             prefs.edit(commit = true) { putLong(PolicyRepository.KEY_LAST_PROCESSED_REMOTE_RESET_AT, remoteResetAt) }
-            WardActiveModesTelemetrySyncer.syncAsync(appContext)
             val notificationMsg = if (targetType != null) {
                 appContext.getString(
                     R.string.notif_self_control_single_lock_reset_by_guardian_msg,
@@ -146,6 +146,7 @@ internal class RemoteTeardownHandler(
 
     private fun resolveLockDisplayName(context: Context, type: SelfControlLockType): String = when (type) {
         SelfControlLockType.TIME_LOCK_VAULT -> context.getString(R.string.lock_name_timelock)
+        SelfControlLockType.DELAYED_UNLOCK -> context.getString(R.string.lock_name_delayed_unlock)
         SelfControlLockType.WILLPOWER_WINDOW -> context.getString(R.string.lock_name_willpower)
         SelfControlLockType.CHARGER -> context.getString(R.string.lock_name_charger)
         SelfControlLockType.MOTIVATIONAL_PARAGRAPH -> context.getString(R.string.lock_name_paragraph)

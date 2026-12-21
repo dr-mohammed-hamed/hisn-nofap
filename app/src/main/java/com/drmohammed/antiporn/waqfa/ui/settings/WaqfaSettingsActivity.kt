@@ -28,19 +28,18 @@ import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
-import com.drmohammed.antiporn.ui.control.gate.LocalAccessResult
-import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
-import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
 import com.drmohammed.antiporn.ui.guide.FeatureGuideId
 import com.drmohammed.antiporn.ui.guide.FeatureGuideMode
 import com.drmohammed.antiporn.waqfa.model.WaqfaConfig
-import com.drmohammed.antiporn.waqfa.model.WaqfaTimeoutReactionType
 import com.drmohammed.antiporn.waqfa.ui.gate.WaqfaGateActivity
-import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
 
@@ -52,15 +51,18 @@ class WaqfaSettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityWaqfaSettingsBinding
     private val viewModel: WaqfaSettingsViewModel by viewModel()
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private lateinit var lockDelegate: WaqfaOptionLockDelegate
+    private var isRemote = false
     private var isBindingUi = false
     private var skipNextResumeStatsRefresh = false
-    private var lastRenderedDurationsSignature: String = ""
     private var lastRenderedMasterEnabled: Boolean? = null
     private var awaitingA11yReturn = false
     private var awaitingUsageReturn = false
-    private val cooldownPresetChips = linkedMapOf<Int, Chip>()
     private lateinit var dhikrSettingsBinder: WaqfaDhikrSettingsViewBinder
     private lateinit var targetAppsBinder: WaqfaTargetAppsPreviewViewBinder
+    private lateinit var durationsReactionBinder: WaqfaDurationsAndReactionViewBinder
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -87,22 +89,21 @@ class WaqfaSettingsActivity : AppCompatActivity() {
 
         registerFragmentResultListeners()
 
-        val isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
+        isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
         val wardId = intent.getStringExtra(EXTRA_WARD_ID)
         val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
 
-        if (!isRemote) {
-            val accessResult = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.WAQFA)
-            if (accessResult != LocalAccessResult.ALLOWED) {
-                SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, accessResult)
-                finish()
-                return
-            }
-        }
+        lockDelegate = WaqfaOptionLockDelegate(
+            activity = this,
+            lockStore = lockStore,
+            selfControlGuard = selfControlGuard,
+            isRemote = isRemote
+        )
+        if (!lockDelegate.ensureLocalAccessPermitted()) return
 
         setupBackHandling()
         setupToolbar(isRemote)
-        setupCooldownPresets()
+        lockDelegate.bindOptionLocks(binding)
         targetAppsBinder = WaqfaTargetAppsPreviewViewBinder(binding)
         dhikrSettingsBinder = WaqfaDhikrSettingsViewBinder(
             binding = binding,
@@ -113,20 +114,34 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             onRequestEditCount = ::showEditDhikrCountDialog
         )
         dhikrSettingsBinder.setup()
+        durationsReactionBinder = WaqfaDurationsAndReactionViewBinder(
+            durationsBinding = binding.sectionWaqfaDurations,
+            timeoutBinding = binding.sectionWaqfaTimeoutReaction,
+            chipColorsProvider = ::buildSelectableChipColors,
+            isBindingUi = { isBindingUi },
+            setBindingUi = { isBindingUi = it },
+            viewModel = viewModel,
+            onRequestAddDuration = ::showAddDurationDialog,
+            onRequestEditCooldown = ::showEditCooldownDialog
+        )
+        durationsReactionBinder.setup()
         setupListeners()
         observeUiState()
+        lockDelegate.startObservingAndReattach(savedInstanceState) {
+            binding.btnSaveWaqfaSettings.isEnabled = false
+            viewModel.saveSettings()
+        }
 
         ShieldSaveActivationGuard.attachResultListener(
             activity = this,
             requestKey = REQ_INACTIVE_SAVE_GUARD,
             onEnableAndSave = {
+                lockDelegate.markStrengthened(LockTargetIds.WAQFA_MASTER)
                 viewModel.setWaqfaEnabled(true)
-                binding.btnSaveWaqfaSettings.isEnabled = false
-                viewModel.saveSettings()
+                saveSettingsWithLockCheck()
             },
             onSaveWithoutEnabling = {
-                binding.btnSaveWaqfaSettings.isEnabled = false
-                viewModel.saveSettings()
+                saveSettingsWithLockCheck()
             },
             onCancelled = {
                 binding.btnSaveWaqfaSettings.isEnabled = !viewModel.uiState.value.isLoading
@@ -137,13 +152,34 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         viewModel.initialize(isRemote, wardId, policyJson)
     }
 
+    private fun setSwitchSilently(toggle: MaterialSwitch, checked: Boolean) {
+        isBindingUi = true
+        try {
+            toggle.isChecked = checked
+        } finally {
+            isBindingUi = false
+        }
+    }
+
+    private fun saveSettingsWithLockCheck() {
+        lockDelegate.interceptSaveIfWeakened(
+            initialConfig = viewModel.getInitialConfig(),
+            currentConfig = viewModel.uiState.value.config
+        ) {
+            binding.btnSaveWaqfaSettings.isEnabled = false
+            viewModel.saveSettings()
+        }
+    }
+
     private fun registerFragmentResultListeners() {
         supportFragmentManager.setFragmentResultListener(
             WaqfaAppPickerBottomSheet.REQUEST_KEY,
             this
         ) { _, bundle ->
             val targets = bundle.getStringArrayList(WaqfaAppPickerBottomSheet.RESULT_TARGETS)?.toSet() ?: emptySet()
-            viewModel.setTargetPackages(targets)
+            lockDelegate.interceptAppSelection(viewModel.getInitialConfig(), targets) {
+                viewModel.setTargetPackages(targets)
+            }
         }
 
         supportFragmentManager.setFragmentResultListener(REQ_ADD_DURATION, this) { _, bundle ->
@@ -188,14 +224,9 @@ class WaqfaSettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        val isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
-        if (!isRemote) {
-            val accessResult = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.WAQFA)
-            if (accessResult != LocalAccessResult.ALLOWED) {
-                SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, accessResult)
-                finish()
-                return
-            }
+        if (::lockDelegate.isInitialized) {
+            if (!lockDelegate.ensureLocalAccessPermitted()) return
+            lockDelegate.refreshAllAttachedPills()
         }
 
         viewModel.refreshEngineStatus()
@@ -296,52 +327,17 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         )
     }
 
-    private fun setupCooldownPresets() {
-        binding.cgCooldownPresets.removeAllViews()
-        cooldownPresetChips.clear()
-
-        val chipColors = buildSelectableChipColors()
-
-        for (preset in COOLDOWN_PRESETS) {
-            val chip = Chip(this).apply {
-                id = View.generateViewId()
-                tag = preset
-                text = resources.getQuantityString(R.plurals.waqfa_minutes_plural, preset, preset)
-                isCheckable = true
-                isCheckedIconVisible = false
-                setEnsureMinTouchTargetSize(true)
-                chipBackgroundColor = chipColors.background
-                setTextColor(chipColors.text)
-                chipStrokeColor = chipColors.stroke
-                chipStrokeWidth = dpToPx(1f)
-                setOnClickListener {
-                    if (isBindingUi) return@setOnClickListener
-                    HisnHaptics.toggle(this)
-                    viewModel.setCooldownMinutes(preset)
-                    isBindingUi = true
-                    try {
-                        renderCooldownPresetSelection(viewModel.uiState.value.config.cooldownMinutes)
-                    } finally {
-                        isBindingUi = false
-                    }
-                }
-            }
-            cooldownPresetChips[preset] = chip
-            binding.cgCooldownPresets.addView(chip)
-        }
-    }
-
     private fun setupListeners() {
-        binding.rowWaqfaMaster.setOnClickListener {
-            HisnHaptics.toggle(it)
-            binding.swWaqfaMaster.toggle()
-        }
-        applySwitchRowAccessibility(binding.rowWaqfaMaster, binding.swWaqfaMaster)
+        val durationsBinding = binding.sectionWaqfaDurations
 
-        binding.swWaqfaMaster.setOnCheckedChangeListener { _, isChecked ->
-            if (isBindingUi) return@setOnCheckedChangeListener
-            viewModel.setWaqfaEnabled(isChecked)
-        }
+        bindGuardedToggleRow(
+            row = binding.rowWaqfaMaster,
+            toggle = binding.swWaqfaMaster,
+            weakeningWhenChecked = false,
+            targetId = LockTargetIds.WAQFA_MASTER,
+            reqKey = WaqfaOptionLockDelegate.REQ_UNLOCK_WAQFA_MASTER,
+            onApply = viewModel::setWaqfaEnabled
+        )
 
         binding.btnWaqfaHowItWorks.setOnClickListener {
             HisnHaptics.toggle(it)
@@ -381,56 +377,38 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             }
         }
 
-        bindToggleRow(binding.rowProgressiveDelay, binding.swProgressiveDelay) { isChecked ->
-            viewModel.setProgressiveDelayEnabled(isChecked)
-        }
-        bindToggleRow(binding.rowReasonRequired, binding.swReasonRequired) { isChecked ->
-            viewModel.setReasonRequired(isChecked)
-        }
-        bindToggleRow(binding.rowAllowCustomDuration, binding.swAllowCustomDuration) { isChecked ->
-            viewModel.setAllowCustomDuration(isChecked)
-        }
-        bindToggleRow(binding.rowAllowOpenSession, binding.swAllowOpenSession) { isChecked ->
-            viewModel.setAllowOpenSession(isChecked)
-        }
-
-        binding.rgTimeoutReaction.setOnCheckedChangeListener { _, checkedId ->
-            if (isBindingUi) return@setOnCheckedChangeListener
-            when (checkedId) {
-                R.id.rbExitOnly -> {
-                    viewModel.setTimeoutReactionType(WaqfaTimeoutReactionType.EXIT_ONLY)
-                    binding.cardCooldownDuration.visibility = View.GONE
-                }
-                R.id.rbExitAndFreeze -> {
-                    viewModel.setTimeoutReactionType(WaqfaTimeoutReactionType.EXIT_AND_FREEZE)
-                    binding.cardCooldownDuration.visibility = View.VISIBLE
-                }
-                R.id.rbNotifyOnly -> {
-                    viewModel.setTimeoutReactionType(WaqfaTimeoutReactionType.NOTIFY_ONLY)
-                    binding.cardCooldownDuration.visibility = View.GONE
-                }
-            }
-        }
-
-        binding.btnCooldownMinus.setOnClickListener {
-            HisnHaptics.toggle(it)
-            viewModel.decrementCooldownMinutes()
-        }
-
-        binding.btnCooldownPlus.setOnClickListener {
-            HisnHaptics.toggle(it)
-            viewModel.incrementCooldownMinutes()
-        }
-
-        binding.cardCooldownValue.setOnClickListener {
-            HisnHaptics.toggle(it)
-            showEditCooldownDialog()
-        }
-
-        binding.btnAddDuration.setOnClickListener {
-            HisnHaptics.toggle(it)
-            showAddDurationDialog()
-        }
+        bindGuardedToggleRow(
+            row = binding.rowProgressiveDelay,
+            toggle = binding.swProgressiveDelay,
+            weakeningWhenChecked = false,
+            targetId = LockTargetIds.WAQFA_PROGRESSIVE_DELAY,
+            reqKey = WaqfaOptionLockDelegate.REQ_UNLOCK_WAQFA_PROGRESSIVE,
+            onApply = viewModel::setProgressiveDelayEnabled
+        )
+        bindGuardedToggleRow(
+            row = binding.rowReasonRequired,
+            toggle = binding.swReasonRequired,
+            weakeningWhenChecked = false,
+            targetId = LockTargetIds.WAQFA_REASON_REQUIRED,
+            reqKey = WaqfaOptionLockDelegate.REQ_UNLOCK_WAQFA_REASON,
+            onApply = viewModel::setReasonRequired
+        )
+        bindGuardedToggleRow(
+            row = durationsBinding.rowAllowCustomDuration,
+            toggle = durationsBinding.swAllowCustomDuration,
+            weakeningWhenChecked = true,
+            targetId = LockTargetIds.WAQFA_CUSTOM_DURATION,
+            reqKey = WaqfaOptionLockDelegate.REQ_UNLOCK_WAQFA_CUSTOM_DUR,
+            onApply = viewModel::setAllowCustomDuration
+        )
+        bindGuardedToggleRow(
+            row = durationsBinding.rowAllowOpenSession,
+            toggle = durationsBinding.swAllowOpenSession,
+            weakeningWhenChecked = true,
+            targetId = LockTargetIds.WAQFA_OPEN_SESSION,
+            reqKey = WaqfaOptionLockDelegate.REQ_UNLOCK_WAQFA_OPEN_SESSION,
+            onApply = viewModel::setAllowOpenSession
+        )
 
         binding.btnSaveWaqfaSettings.setOnClickListener {
             HisnHaptics.confirm(binding.btnSaveWaqfaSettings)
@@ -444,15 +422,17 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 )
                 return@setOnClickListener
             }
-            binding.btnSaveWaqfaSettings.isEnabled = false
-            viewModel.saveSettings()
+            saveSettingsWithLockCheck()
         }
     }
 
-    private fun bindToggleRow(
+    private fun bindGuardedToggleRow(
         row: View,
         toggle: MaterialSwitch,
-        onChanged: (Boolean) -> Unit
+        weakeningWhenChecked: Boolean,
+        targetId: String,
+        reqKey: String,
+        onApply: (Boolean) -> Unit
     ) {
         row.setOnClickListener {
             HisnHaptics.toggle(it)
@@ -461,7 +441,18 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         applySwitchRowAccessibility(row, toggle)
         toggle.setOnCheckedChangeListener { _, isChecked ->
             if (isBindingUi) return@setOnCheckedChangeListener
-            onChanged(isChecked)
+            if (isChecked == weakeningWhenChecked) {
+                lockDelegate.interceptSwitchWeakening(
+                    toggle = toggle,
+                    revertTo = !weakeningWhenChecked,
+                    targetId = targetId,
+                    reqKey = reqKey,
+                    setSwitchSilently = ::setSwitchSilently
+                ) { onApply(isChecked) }
+            } else {
+                lockDelegate.markStrengthened(targetId)
+                onApply(isChecked)
+            }
         }
     }
 
@@ -487,6 +478,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
 
     private fun handleSaveSucceeded(event: WaqfaSettingsEvent.SaveSucceeded) {
         if (isFinishing || isDestroyed) return
+        lockDelegate.clearAllDraftAuthorizations()
         if (event.updatedPolicy != null) {
             setResult(
                 Activity.RESULT_OK,
@@ -619,47 +611,7 @@ class WaqfaSettingsActivity : AppCompatActivity() {
                 binding.swReasonRequired.isChecked = config.isReasonRequired
             }
 
-            if (binding.swAllowCustomDuration.isChecked != config.allowCustomDuration) {
-                binding.swAllowCustomDuration.isChecked = config.allowCustomDuration
-            }
-
-            if (binding.swAllowOpenSession.isChecked != config.allowOpenSession) {
-                binding.swAllowOpenSession.isChecked = config.allowOpenSession
-            }
-
-            when (config.timeoutReactionType) {
-                WaqfaTimeoutReactionType.EXIT_ONLY -> {
-                    binding.rbExitOnly.isChecked = true
-                    binding.cardCooldownDuration.visibility = View.GONE
-                }
-                WaqfaTimeoutReactionType.EXIT_AND_FREEZE -> {
-                    binding.rbExitAndFreeze.isChecked = true
-                    binding.cardCooldownDuration.visibility = View.VISIBLE
-                }
-                WaqfaTimeoutReactionType.NOTIFY_ONLY -> {
-                    binding.rbNotifyOnly.isChecked = true
-                    binding.cardCooldownDuration.visibility = View.GONE
-                }
-            }
-
-            val cooldown = config.cooldownMinutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
-            val cooldownText = resources.getQuantityString(R.plurals.waqfa_minutes_plural, cooldown, cooldown)
-            binding.tvCooldownValue.text = cooldownText
-            binding.cardCooldownValue.contentDescription = getString(
-                R.string.waqfa_value_cd_format,
-                getString(R.string.waqfa_dialog_edit_cooldown_title),
-                cooldownText
-            )
-            binding.btnCooldownMinus.isEnabled = cooldown > MIN_MINUTES
-            binding.btnCooldownPlus.isEnabled = cooldown < MAX_MINUTES
-            renderCooldownPresetSelection(cooldown)
-
-            val durationsSig = config.quickDurationsMinutes.joinToString(",")
-            if (durationsSig != lastRenderedDurationsSignature) {
-                lastRenderedDurationsSignature = durationsSig
-                renderQuickDurationChips(config.quickDurationsMinutes)
-            }
-
+            durationsReactionBinder.render(config)
             renderSaveBar(state)
         } finally {
             isBindingUi = false
@@ -703,17 +655,6 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun renderCooldownPresetSelection(cooldownMinutes: Int) {
-        val matchingChip = cooldownPresetChips[cooldownMinutes]
-        if (matchingChip != null) {
-            if (!matchingChip.isChecked) {
-                binding.cgCooldownPresets.check(matchingChip.id)
-            }
-        } else {
-            binding.cgCooldownPresets.clearCheck()
-        }
-    }
-
     private fun renderSaveBar(state: WaqfaSettingsUiState) {
         when {
             state.hasUnsavedChanges -> {
@@ -734,103 +675,66 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         binding.btnSaveWaqfaSettings.isEnabled = !state.isLoading
     }
 
-    private fun renderQuickDurationChips(durations: List<Int>) {
-        binding.cgQuickDurations.removeAllViews()
-        val surfaceContainer = MaterialColors.getColor(
-            binding.root,
-            com.google.android.material.R.attr.colorSurfaceContainerHigh
-        )
-        val defaultBorder = MaterialColors.getColor(
-            binding.root,
-            com.google.android.material.R.attr.colorOutlineVariant
-        )
-        val onSurfaceColor = MaterialColors.getColor(
-            binding.root,
-            com.google.android.material.R.attr.colorOnSurface
-        )
-        val onSurfaceVariant = MaterialColors.getColor(
-            binding.root,
-            com.google.android.material.R.attr.colorOnSurfaceVariant
-        )
-
-        for (duration in durations) {
-            val chip = Chip(this).apply {
-                id = View.generateViewId()
-                text = resources.getQuantityString(R.plurals.waqfa_minutes_plural, duration, duration)
-                isCloseIconVisible = true
-                isCheckable = false
-                setEnsureMinTouchTargetSize(true)
-                setTextColor(onSurfaceColor)
-                closeIconTint = ColorStateList.valueOf(onSurfaceVariant)
-                chipBackgroundColor = ColorStateList.valueOf(surfaceContainer)
-                chipStrokeColor = ColorStateList.valueOf(defaultBorder)
-                chipStrokeWidth = dpToPx(1f)
-                setOnCloseIconClickListener {
-                    HisnHaptics.toggle(this)
-                    val success = viewModel.removeQuickDuration(duration)
-                    if (!success) {
-                        Toast.makeText(
-                            this@WaqfaSettingsActivity,
-                            getString(R.string.waqfa_error_min_one_duration),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-            }
-            binding.cgQuickDurations.addView(chip)
-        }
-    }
-
-    private fun showAddDurationDialog() {
-        supportFragmentManager.showSafely(TAG_ADD_DURATION) {
+    private fun showNumberInputDialog(
+        tag: String,
+        requestKey: String,
+        titleRes: Int,
+        hintRes: Int,
+        positiveRes: Int,
+        validationMode: Int,
+        initialText: String = ""
+    ) {
+        supportFragmentManager.showSafely(tag) {
             TextInputDialogFragment.newInstance(
-                requestKey = REQ_ADD_DURATION,
-                titleRes = R.string.waqfa_dialog_add_duration_title,
-                hintRes = R.string.waqfa_dialog_add_duration_hint,
-                positiveRes = R.string.waqfa_btn_add,
+                requestKey = requestKey,
+                titleRes = titleRes,
+                hintRes = hintRes,
+                initialText = initialText,
+                positiveRes = positiveRes,
                 negativeRes = R.string.waqfa_btn_cancel,
                 inputType = InputType.TYPE_CLASS_NUMBER,
                 singleLine = true,
-                validationMode = TextInputDialogFragment.VALIDATION_INT_RANGE_1_180
+                validationMode = validationMode
             )
         }
     }
+
+    private fun showAddDurationDialog() = showNumberInputDialog(
+        tag = TAG_ADD_DURATION,
+        requestKey = REQ_ADD_DURATION,
+        titleRes = R.string.waqfa_dialog_add_duration_title,
+        hintRes = R.string.waqfa_dialog_add_duration_hint,
+        positiveRes = R.string.waqfa_btn_add,
+        validationMode = TextInputDialogFragment.VALIDATION_INT_RANGE_1_180
+    )
 
     private fun showEditDhikrCountDialog() {
         val current = viewModel.uiState.value.config.dhikrTargetCount.coerceIn(
             WaqfaConfig.MIN_DHIKR_TARGET_COUNT,
             WaqfaConfig.MAX_DHIKR_TARGET_COUNT
         )
-        supportFragmentManager.showSafely(TAG_EDIT_DHIKR_COUNT) {
-            TextInputDialogFragment.newInstance(
-                requestKey = REQ_EDIT_DHIKR_COUNT,
-                titleRes = R.string.waqfa_dialog_edit_dhikr_count_title,
-                hintRes = R.string.waqfa_dialog_edit_dhikr_count_hint,
-                initialText = current.toString(),
-                positiveRes = R.string.waqfa_btn_set,
-                negativeRes = R.string.waqfa_btn_cancel,
-                inputType = InputType.TYPE_CLASS_NUMBER,
-                singleLine = true,
-                validationMode = TextInputDialogFragment.VALIDATION_INT_RANGE_10_100
-            )
-        }
+        showNumberInputDialog(
+            tag = TAG_EDIT_DHIKR_COUNT,
+            requestKey = REQ_EDIT_DHIKR_COUNT,
+            titleRes = R.string.waqfa_dialog_edit_dhikr_count_title,
+            hintRes = R.string.waqfa_dialog_edit_dhikr_count_hint,
+            positiveRes = R.string.waqfa_btn_set,
+            validationMode = TextInputDialogFragment.VALIDATION_INT_RANGE_10_100,
+            initialText = current.toString()
+        )
     }
 
     private fun showEditCooldownDialog() {
         val current = viewModel.uiState.value.config.cooldownMinutes.coerceIn(MIN_MINUTES, MAX_MINUTES)
-        supportFragmentManager.showSafely(TAG_EDIT_COOLDOWN) {
-            TextInputDialogFragment.newInstance(
-                requestKey = REQ_EDIT_COOLDOWN,
-                titleRes = R.string.waqfa_dialog_edit_cooldown_title,
-                hintRes = R.string.waqfa_dialog_edit_cooldown_hint,
-                initialText = current.toString(),
-                positiveRes = R.string.waqfa_btn_set,
-                negativeRes = R.string.waqfa_btn_cancel,
-                inputType = InputType.TYPE_CLASS_NUMBER,
-                singleLine = true,
-                validationMode = TextInputDialogFragment.VALIDATION_INT_RANGE_1_180
-            )
-        }
+        showNumberInputDialog(
+            tag = TAG_EDIT_COOLDOWN,
+            requestKey = REQ_EDIT_COOLDOWN,
+            titleRes = R.string.waqfa_dialog_edit_cooldown_title,
+            hintRes = R.string.waqfa_dialog_edit_cooldown_hint,
+            positiveRes = R.string.waqfa_btn_set,
+            validationMode = TextInputDialogFragment.VALIDATION_INT_RANGE_1_180,
+            initialText = current.toString()
+        )
     }
 
     private fun showUsageAccessPromptDialog() {
@@ -855,8 +759,6 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun dpToPx(dp: Float): Float = dp * resources.displayMetrics.density
-
     override fun onRestoreInstanceState(savedInstanceState: Bundle) {
         isBindingUi = true
         try {
@@ -868,6 +770,9 @@ class WaqfaSettingsActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (::lockDelegate.isInitialized) {
+            lockDelegate.exportPendingUnlocks(outState)
+        }
         outState.putBoolean(KEY_AWAITING_A11Y_RETURN, awaitingA11yReturn)
         outState.putBoolean(KEY_AWAITING_USAGE_RETURN, awaitingUsageReturn)
     }
@@ -880,7 +785,6 @@ class WaqfaSettingsActivity : AppCompatActivity() {
         private const val MAX_MINUTES = 180
         private const val DISABLED_SECTION_ALPHA = 0.72f
         private const val DIM_ANIMATION_DURATION_MS = 180L
-        private val COOLDOWN_PRESETS = listOf(1, 3, 5, 10, 15)
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
         private const val KEY_AWAITING_USAGE_RETURN = "key_awaiting_usage_return"
         private const val REQ_ADD_DURATION = "req_waqfa_add_duration"

@@ -305,6 +305,87 @@ class GuardianSelfControlSettingsViewModelTest {
         }
     }
 
+    @Test
+    fun `live policy snapshot updates wardLockedOptionIds and wardActiveLockTypes while preserving guardian permission toggles`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val pushGate = CompletableDeferred<Unit>()
+            val vm = createViewModel(scope) { _, _ ->
+                pushGate.await()
+                true
+            }
+            val initial = DevicePolicyBundle.defaultPolicy().copy(
+                version = 8L,
+                isSupervised = true,
+                isSelfControlAllowed = true,
+                selfControlCurfewAllowed = false,
+                selfControlWebAllowed = true,
+                selfControlAppsAllowed = false,
+                selfControlFortressesAllowed = true,
+                selfControlLockSettingsAllowed = false,
+                wardActiveLockTypes = listOf("qr_code"),
+                wardLockedOptionIds = listOf("page:curfew")
+            )
+            vm.initialize("ward-1", initial)
+
+            // Remote snapshot carries fresh ward v3 telemetry AND conflicting permission toggles that must NOT overwrite guardian edits
+            val remoteSnapshot = mapOf(
+                "version" to 3L,
+                "isSelfControlAllowed" to false,
+                "selfControlCurfewAllowed" to true,
+                "selfControlWebAllowed" to false,
+                "selfControlAppsAllowed" to true,
+                "selfControlFortressesAllowed" to false,
+                "selfControlLockSettingsAllowed" to true,
+                "wardActiveLockTypes" to listOf("qr_code", "nfc_tag", "delayed_unlock"),
+                "wardLockCombinationMode" to "or",
+                "wardTimeLockUnlockAtMs" to 1_760_000_000_000L,
+                "wardEmergencyRecoveryLocks" to listOf("nfc_tag"),
+                "wardLockedOptionIds" to listOf("page:web_filter", "opt:web_dns", "opt:curfew_master"),
+                "wardActiveModesUpdatedAt" to 1_755_000_000_000L
+            )
+            vm.applyLivePolicySnapshot(remoteSnapshot)
+
+            val afterSnapshot = vm.uiState.value.currentPolicy
+            // Ward telemetry updated
+            assertEquals(listOf("qr_code", "nfc_tag", "delayed_unlock"), afterSnapshot.wardActiveLockTypes)
+            assertEquals("or", afterSnapshot.wardLockCombinationMode)
+            assertEquals(1_760_000_000_000L, afterSnapshot.wardTimeLockUnlockAtMs)
+            assertEquals(listOf("nfc_tag"), afterSnapshot.wardEmergencyRecoveryLocks)
+            assertEquals(listOf("page:web_filter", "opt:web_dns", "opt:curfew_master"), afterSnapshot.wardLockedOptionIds)
+            assertEquals(1_755_000_000_000L, afterSnapshot.wardActiveModesUpdatedAt)
+
+            // Guardian permission toggles strictly preserved
+            assertTrue(afterSnapshot.isSelfControlAllowed)
+            assertFalse(afterSnapshot.selfControlCurfewAllowed)
+            assertTrue(afterSnapshot.selfControlWebAllowed)
+            assertFalse(afterSnapshot.selfControlAppsAllowed)
+            assertTrue(afterSnapshot.selfControlFortressesAllowed)
+            assertFalse(afterSnapshot.selfControlLockSettingsAllowed)
+            assertEquals(8L, afterSnapshot.version)
+
+            // Verify isPushing transitions cleanly across pushPolicyChange and preserves live ward telemetry
+            assertFalse(vm.uiState.value.isPushing)
+            vm.pushPolicyChange { it.copy(selfControlWebAllowed = false) }
+            assertTrue(vm.uiState.value.isPushing)
+
+            pushGate.complete(Unit)
+            assertFalse(vm.uiState.value.isPushing)
+            assertEquals(9L, vm.uiState.value.currentPolicy.version)
+            assertFalse(vm.uiState.value.currentPolicy.selfControlWebAllowed)
+            assertEquals(
+                listOf("page:web_filter", "opt:web_dns", "opt:curfew_master"),
+                vm.uiState.value.currentPolicy.wardLockedOptionIds
+            )
+            assertEquals(
+                listOf("qr_code", "nfc_tag", "delayed_unlock"),
+                vm.uiState.value.currentPolicy.wardActiveLockTypes
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private class FakeDevicePolicyDao : DevicePolicyDao {
         private var entity: DevicePolicyEntity? = null
         private val flow = MutableStateFlow<DevicePolicyEntity?>(null)

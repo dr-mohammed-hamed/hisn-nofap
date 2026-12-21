@@ -9,6 +9,12 @@ import com.drmohammed.antiporn.testing.FakeTestApplicationContext
 import com.drmohammed.antiporn.testing.FakeTestDevicePolicyDao
 import com.drmohammed.antiporn.testing.FakeTestPartnerDao
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
+import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
+import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
 import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -18,25 +24,52 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 
 class FortressSessionControllerTest {
 
     private lateinit var context: FakeTestApplicationContext
+    private lateinit var lockStore: SelfControlLockStore
     private var fakeElapsedMs = 10_000L
     private var fakeWallMs = 1_790_000_000_000L
     private var fakeBootCount = 3
 
     @Before
     fun setUp() {
+        stopKoin()
         FortressSessionController.resetForTesting()
         context = FakeTestApplicationContext()
         FortressSessionController.elapsedProvider = { fakeElapsedMs }
         FortressSessionController.wallProvider = { fakeWallMs }
         FortressSessionController.bootCountProvider = { fakeBootCount }
+
+        val legacyRawPrefs = context.getSharedPreferences(SelfControlLockPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+        val legacyPrefs = SelfControlLockPrefs(
+            prefs = legacyRawPrefs,
+            qrLockEnabledProvider = { SelfControlQrManager.getInstance(context).isQrLockEnabled() },
+            elapsedRealtimeProvider = { fakeElapsedMs },
+            defaultPhraseProvider = { "default phrase long enough for tests" },
+            trustedTimeProvider = { fakeWallMs }
+        )
+        lockStore = SelfControlLockStore(
+            prefs = context.getSharedPreferences(SelfControlLockStore.PREFS_NAME, Context.MODE_PRIVATE),
+            qrManagerProvider = { SelfControlQrManager.getInstance(context) },
+            legacyPrefs = legacyPrefs,
+            legacyRawPrefsProvider = { legacyRawPrefs },
+            trustedTimeProvider = { fakeWallMs },
+            isTrustedTimeProvider = { true },
+            elapsedRealtimeProvider = { fakeElapsedMs }
+        )
+        startKoin {
+            modules(module { single { lockStore } })
+        }
     }
 
     @After
     fun tearDown() {
+        stopKoin()
         PolicyRepository.setInstance(null)
         SelfControlAccessGateRegistry.isSelfControlAllowedWhenSupervised = true
         val qrInstanceField = SelfControlQrManager::class.java.getDeclaredField("instance")
@@ -214,6 +247,12 @@ class FortressSessionControllerTest {
             .putBoolean(SelfControlQrManager.KEY_QR_LOCK_ENABLED, true)
             .putString(SelfControlQrManager.KEY_SAVED_TOKEN_HASH, sha256)
             .commit()
+        assertTrue(
+            lockStore.setRuleFor(
+                LockTargetIds.FORTRESS_EARLY_UNLOCK,
+                TargetLockRule(setOf(SelfControlLockType.QR_CODE))
+            )
+        )
 
         FortressSessionController.startFortress(context, custom)
         assertFalse(FortressSessionController.unlockActiveFortressDirectWhenAllowed(context))
@@ -222,9 +261,14 @@ class FortressSessionControllerTest {
         assertTrue(FortressSessionController.unlockActiveFortressWithQrToken(context, "VALID_QR_TOKEN"))
         assertFalse(FortressSessionController.isFortressActive(context))
 
-        // Emergency bypass succeeds once QR lock is disabled
+        // Emergency bypass requires a verified gate grant ([C-06]) AND QR lock cleared
         qrManager.setQrLockEnabled(false)
+        lockStore.removeRuleFor(LockTargetIds.FORTRESS_EARLY_UNLOCK)
         FortressSessionController.startFortress(context, FortressProfile.defaultEmergency())
+        assertFalse(FortressSessionController.unlockActiveFortressViaEmergencyBypass(context))
+        assertTrue(FortressSessionController.isFortressActive(context))
+
+        lockStore.grantVerifiedTargetAccess(LockTargetIds.FORTRESS_EARLY_UNLOCK)
         assertTrue(FortressSessionController.unlockActiveFortressViaEmergencyBypass(context))
         assertFalse(FortressSessionController.isFortressActive(context))
     }

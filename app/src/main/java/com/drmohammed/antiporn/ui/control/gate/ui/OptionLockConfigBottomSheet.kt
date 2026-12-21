@@ -1,0 +1,678 @@
+package com.drmohammed.antiporn.ui.control.gate.ui
+
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Toast
+import androidx.core.os.bundleOf
+import androidx.core.view.isVisible
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.databinding.BottomSheetOptionLockConfigBinding
+import com.drmohammed.antiporn.ui.common.HisnHaptics
+import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
+import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
+import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
+import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.engine.TimeLockVaultEvaluator
+import com.drmohammed.antiporn.ui.control.gate.locks.NfcTagScanBottomSheet
+import com.drmohammed.antiporn.ui.control.gate.locks.SecretCodeSetupDialog
+import com.drmohammed.antiporn.ui.control.gate.model.DelayedUnlockBounds
+import com.drmohammed.antiporn.ui.control.gate.model.DelayedUnlockConfig
+import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
+import com.drmohammed.antiporn.ui.control.gate.model.TimeLockVaultConfig
+import com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig
+import com.drmohammed.antiporn.ui.control.qr.QrExportDialog
+import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
+import java.util.concurrent.TimeUnit
+
+/**
+ * Polished Material 3 BottomSheet for inspecting, configuring, extending, or removing
+ * a v3 per-target lock rule (`page:*` or `opt:*`).
+ */
+class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
+
+    private var _binding: BottomSheetOptionLockConfigBinding? = null
+    private val binding get() = _binding ?: throw IllegalStateException("Binding accessed outside view lifecycle")
+
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private val timeLockEvaluator = TimeLockVaultEvaluator()
+    private val inspectBinder by lazy { OptionLockInspectViewBinder(lockStore, timeLockEvaluator) }
+    private val configureBinder by lazy { OptionLockConfigureViewBinder(lockStore) }
+
+    private val targetId: String by lazy { arguments?.getString(EXTRA_TARGET_ID).orEmpty() }
+    private val requestKey: String by lazy { arguments?.getString(EXTRA_REQUEST_KEY) ?: DEFAULT_REQUEST_KEY }
+    private val displayTitle: String by lazy {
+        val provided = arguments?.getString(EXTRA_TITLE).orEmpty()
+        if (provided.isNotBlank()) provided else LockTargetLabelResolver.resolveTargetLabel(requireContext(), targetId)
+    }
+
+    private val selectedLocks = mutableSetOf<SelfControlLockType>()
+    private var combinationMode: LockCombinationMode = LockCombinationMode.ALL_REQUIRED
+    private var selectedTimeLockHours: Int = 24
+    private var selectedDelayHours: Int = DelayedUnlockBounds.DEFAULT_HOURS
+    private var customWillpowerConfig: WillpowerWindowConfig? = null
+    private var isEditUnlocked: Boolean = false
+    private var isSyncingToggle: Boolean = false
+    private var isSubmitting: Boolean = false
+    private var wasLockedInInspect: Boolean = false
+    private var lastDelayActionElapsedMs: Long = 0L
+
+    private val configureCallbacks = object : OptionLockConfigureViewBinder.Callbacks {
+        override fun onToggleLockType(type: SelfControlLockType, isCredentialReady: Boolean) {
+            toggleLockType(type, isCredentialReady)
+        }
+
+        override fun onTimeLockHoursSelected(hours: Int) {
+            selectedTimeLockHours = hours
+        }
+
+        override fun onDelayHoursSelected(hours: Int) {
+            selectedDelayHours = hours
+        }
+
+        override fun onCustomizeWillpowerClicked() {
+            val initial = customWillpowerConfig ?: lockStore.getWillpowerWindowConfig()
+            childFragmentManager.showSafely(WillpowerWindowConfigDialog.TAG) {
+                WillpowerWindowConfigDialog.newInstance(
+                    requestKey = REQ_CUSTOM_WILLPOWER,
+                    initialConfig = initial
+                )
+            }
+        }
+
+        override fun onOpenCredentialSetup(type: SelfControlLockType) {
+            openCredentialSetup(type)
+        }
+    }
+
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = BottomSheetOptionLockConfigBinding.inflate(inflater, container, false)
+        return binding.root
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        configureLandscapeFriendlySheet(enableImeResize = false)
+        applyBottomSheetInsets(view, includeIme = false)
+
+        if (!SelfControlAccessGateRegistry.isSectionPermitted(requireContext(), SelfControlSection.LOCK_SETTINGS)) {
+            Toast.makeText(requireContext(), R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            dismissAllowingStateLoss()
+            return
+        }
+
+        lockStore.clearExpiredTimeLockIfElapsed()
+        restoreOrInitDraft(savedInstanceState)
+
+        binding.tvSheetTargetTitle.text = displayTitle
+        registerChildResultListeners(savedInstanceState)
+        setupStaticListeners()
+        observeLockStoreUpdates()
+        renderCurrentMode()
+    }
+
+    private fun observeLockStoreUpdates() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                lockStore.stateVersion.drop(1).collect {
+                    if (isSubmitting || !isAdded || _binding == null) return@collect
+                    val latestRule = lockStore.getRuleFor(targetId)
+                    if (!isEditUnlocked && wasLockedInInspect && !latestRule.isLocked) {
+                        emitChanged()
+                        dismissAllowingStateLoss()
+                        return@collect
+                    }
+                    renderCurrentMode()
+                }
+            }
+        }
+    }
+
+    private fun restoreOrInitDraft(savedInstanceState: Bundle?) {
+        val existingRule = lockStore.getRuleFor(targetId)
+        if (savedInstanceState != null) {
+            isEditUnlocked = savedInstanceState.getBoolean(STATE_EDIT_UNLOCKED, false)
+            savedInstanceState.getStringArrayList(STATE_SELECTED_LOCKS)?.forEach { key ->
+                SelfControlLockType.fromKey(key)?.let { selectedLocks.add(it) }
+            }
+            combinationMode = LockCombinationMode.fromKey(savedInstanceState.getString(STATE_COMBINATION_MODE))
+            selectedTimeLockHours = savedInstanceState.getInt(STATE_TIMELOCK_HOURS, 24)
+            selectedDelayHours = savedInstanceState.getInt(STATE_DELAY_HOURS, DelayedUnlockBounds.DEFAULT_HOURS)
+            if (savedInstanceState.getBoolean(STATE_HAS_CUSTOM_WP, false)) {
+                val days = savedInstanceState.getIntArray(STATE_WP_DAYS)?.toSet() ?: WillpowerWindowConfig.ALL_DAYS
+                val startMin = savedInstanceState.getInt(STATE_WP_START, 8 * 60)
+                val endMin = savedInstanceState.getInt(STATE_WP_END, 9 * 60)
+                customWillpowerConfig = WillpowerWindowConfig(days, startMin, endMin)
+            }
+        } else {
+            isEditUnlocked = !existingRule.isLocked
+            selectedLocks.clear()
+            selectedLocks.addAll(existingRule.activeLocks)
+            combinationMode = existingRule.combinationMode
+            existingRule.delayedUnlockConfig?.let {
+                selectedDelayHours = it.delayHours.coerceIn(
+                    DelayedUnlockBounds.MIN_HOURS,
+                    DelayedUnlockBounds.MAX_HOURS
+                )
+            }
+            existingRule.timeLockConfig?.let {
+                val hours = TimeUnit.MILLISECONDS.toHours(it.durationMs).toInt()
+                if (hours > 0) selectedTimeLockHours = hours
+            }
+            customWillpowerConfig = existingRule.customWillpowerConfig
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_EDIT_UNLOCKED, isEditUnlocked)
+        outState.putStringArrayList(STATE_SELECTED_LOCKS, ArrayList(selectedLocks.map { it.storageKey }))
+        outState.putString(STATE_COMBINATION_MODE, combinationMode.storageKey)
+        outState.putInt(STATE_TIMELOCK_HOURS, selectedTimeLockHours)
+        outState.putInt(STATE_DELAY_HOURS, selectedDelayHours)
+        val wp = customWillpowerConfig
+        outState.putBoolean(STATE_HAS_CUSTOM_WP, wp != null)
+        if (wp != null) {
+            outState.putIntArray(STATE_WP_DAYS, wp.allowedDays.toIntArray())
+            outState.putInt(STATE_WP_START, wp.startMinuteOfDay)
+            outState.putInt(STATE_WP_END, wp.endMinuteOfDay)
+        }
+        selfControlGuard.exportPendingFlow(reqUnlockToManageKey())?.let {
+            outState.putBundle(STATE_PENDING_UNLOCK_FLOW, it)
+        }
+    }
+
+    private fun passDelayActionDebounce(): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastDelayActionElapsedMs < DELAY_ACTION_DEBOUNCE_MS) return false
+        lastDelayActionElapsedMs = now
+        return true
+    }
+
+    private fun setupStaticListeners() {
+        binding.toggleSheetCombination.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (isSyncingToggle || !isChecked) return@addOnButtonCheckedListener
+            HisnHaptics.toggle(binding.toggleSheetCombination)
+            combinationMode = if (checkedId == R.id.btnSheetModeOr) {
+                LockCombinationMode.ANY_ONE
+            } else {
+                LockCombinationMode.ALL_REQUIRED
+            }
+            updateCombinationUi()
+        }
+
+        binding.btnSheetSave.setOnClickListener { handleSaveClicked(applyToAdvisoryToo = false) }
+        binding.btnSheetRemove.setOnClickListener { handleRemoveClicked() }
+        binding.btnSmartAdvisoryApply.setOnClickListener {
+            HisnHaptics.confirm(it)
+            handleSaveClicked(applyToAdvisoryToo = true)
+        }
+        binding.btnInspectCancelDelay.setOnClickListener {
+            if (!passDelayActionDebounce()) return@setOnClickListener
+            val ctx = context ?: return@setOnClickListener
+            HisnHaptics.confirm(it)
+            lockStore.cancelDelayedUnlock(targetId)
+            Toast.makeText(ctx, R.string.lock_sheet_delay_cancelled_toast, Toast.LENGTH_SHORT).show()
+            emitChanged()
+            renderCurrentMode()
+        }
+        binding.btnInspectStartDelay.setOnClickListener {
+            if (!passDelayActionDebounce()) return@setOnClickListener
+            val ctx = context ?: return@setOnClickListener
+            HisnHaptics.confirm(it)
+            if (lockStore.requestDelayedUnlock(targetId)) {
+                Toast.makeText(ctx, R.string.lock_sheet_delay_started_toast, Toast.LENGTH_SHORT).show()
+                emitChanged()
+                renderCurrentMode()
+            }
+        }
+        binding.btnInspectExtendTimeLock.setOnClickListener {
+            val remaining = currentActiveTimeLockRemainingMs()
+            childFragmentManager.showSafely(TimeLockVaultConfigDialog.TAG) {
+                TimeLockVaultConfigDialog.newInstance(
+                    requestKey = REQ_EXTEND_TIMELOCK,
+                    isExtending = true,
+                    currentRemainingMs = remaining
+                )
+            }
+        }
+        binding.btnInspectManageOrRemove.setOnClickListener {
+            val act = activity ?: return@setOnClickListener
+            if (!SelfControlAccessGateRegistry.isSectionPermitted(act, SelfControlSection.LOCK_SETTINGS)) {
+                Toast.makeText(act, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            selfControlGuard.requireUnlockForTarget(
+                activity = act,
+                fragmentManager = childFragmentManager,
+                lifecycleOwner = viewLifecycleOwner,
+                requestKey = reqUnlockToManageKey(),
+                targetId = targetId,
+                section = SelfControlSection.LOCK_SETTINGS
+            ) { result ->
+                if (result.granted && isAdded && _binding != null) {
+                    lockStore.consumeVerifiedTargetAccess(targetId)
+                    enterEditModeFromCurrentRule()
+                }
+            }
+        }
+    }
+
+    private fun registerChildResultListeners(savedInstanceState: Bundle?) {
+        val act = activity
+        if (act != null) {
+            selfControlGuard.reattachPendingUnlock(
+                activity = act,
+                fragmentManager = childFragmentManager,
+                lifecycleOwner = viewLifecycleOwner,
+                requestKey = reqUnlockToManageKey(),
+                savedPendingBundle = savedInstanceState?.getBundle(STATE_PENDING_UNLOCK_FLOW)
+            ) { result ->
+                if (result.granted && isAdded && _binding != null) {
+                    lockStore.consumeVerifiedTargetAccess(targetId)
+                    enterEditModeFromCurrentRule()
+                }
+            }
+        }
+
+        childFragmentManager.setFragmentResultListener(REQ_CUSTOM_WILLPOWER, viewLifecycleOwner) { _, bundle ->
+            if (!isAdded || _binding == null) return@setFragmentResultListener
+            if (bundle.getBoolean(WillpowerWindowConfigDialog.RESULT_KEY_CANCELLED, false)) return@setFragmentResultListener
+            val days = bundle.getIntArray(WillpowerWindowConfigDialog.RESULT_KEY_DAYS)?.toSet()
+                ?: WillpowerWindowConfig.ALL_DAYS
+            val startMin = bundle.getInt(WillpowerWindowConfigDialog.RESULT_KEY_START_MIN, 8 * 60)
+            val endMin = bundle.getInt(WillpowerWindowConfigDialog.RESULT_KEY_END_MIN, 9 * 60)
+            customWillpowerConfig = WillpowerWindowConfig(days, startMin, endMin)
+            selectedLocks.add(SelfControlLockType.WILLPOWER_WINDOW)
+            renderConfigureMode()
+        }
+
+        childFragmentManager.setFragmentResultListener(REQ_SECRET_SETUP, viewLifecycleOwner) { _, bundle ->
+            if (!isAdded || _binding == null) return@setFragmentResultListener
+            if (bundle.getBoolean(SecretCodeSetupDialog.RESULT_KEY_CONFIGURED, false)) {
+                selectedLocks.add(SelfControlLockType.RANDOM_SECRET_CODE)
+                renderConfigureMode()
+            }
+        }
+
+        childFragmentManager.setFragmentResultListener(REQ_NFC_REGISTER, viewLifecycleOwner) { _, bundle ->
+            if (!isAdded || _binding == null) return@setFragmentResultListener
+            if (!bundle.getBoolean(NfcTagScanBottomSheet.RESULT_KEY_CANCELLED, false) && lockStore.hasNfcTagConfigured()) {
+                selectedLocks.add(SelfControlLockType.NFC_TAG)
+                renderConfigureMode()
+            }
+        }
+
+        childFragmentManager.setFragmentResultListener(QrExportDialog.REQUEST_KEY_SETUP_COMPLETED, viewLifecycleOwner) { _, bundle ->
+            if (!isAdded || _binding == null) return@setFragmentResultListener
+            if (bundle.getBoolean(QrExportDialog.RESULT_KEY_ENABLED, false) && lockStore.hasQrTokenConfigured()) {
+                selectedLocks.add(SelfControlLockType.QR_CODE)
+                renderConfigureMode()
+            }
+        }
+
+        childFragmentManager.setFragmentResultListener(REQ_EXTEND_TIMELOCK, viewLifecycleOwner) { _, bundle ->
+            if (!isAdded || _binding == null) return@setFragmentResultListener
+            val ctx = context ?: return@setFragmentResultListener
+            if (bundle.getBoolean(TimeLockVaultConfigDialog.RESULT_KEY_CANCELLED, false)) return@setFragmentResultListener
+            val durationMs = bundle.getLong(TimeLockVaultConfigDialog.RESULT_KEY_DURATION_MS, 0L)
+            if (durationMs <= 0L) return@setFragmentResultListener
+            val nowTrusted = TrustedTimeProvider.currentTimeMillis(ctx)
+            val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
+            val targetUnlock = if (isTrusted) nowTrusted + durationMs else 0L
+            if (lockStore.extendTimeLockForTarget(targetId, targetUnlock, durationMs)) {
+                Toast.makeText(ctx, R.string.lock_sheet_timelock_extended_toast, Toast.LENGTH_SHORT).show()
+                emitChanged()
+                renderCurrentMode()
+            } else {
+                Toast.makeText(ctx, R.string.lock_timelock_extend_rejected, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun enterEditModeFromCurrentRule() {
+        val rule = lockStore.getRuleFor(targetId)
+        isEditUnlocked = true
+        selectedLocks.clear()
+        selectedLocks.addAll(rule.activeLocks)
+        combinationMode = rule.combinationMode
+        rule.delayedUnlockConfig?.let { selectedDelayHours = it.delayHours }
+        rule.timeLockConfig?.let {
+            val h = TimeUnit.MILLISECONDS.toHours(it.durationMs).toInt()
+            if (h > 0) selectedTimeLockHours = h
+        }
+        customWillpowerConfig = rule.customWillpowerConfig
+        renderCurrentMode()
+    }
+
+    private fun renderCurrentMode() {
+        val ctx = context ?: return
+        if (_binding == null) return
+        val existingRule = lockStore.getRuleFor(targetId)
+        val hasActiveTimeLock = isTimeLockCurrentlyActive(existingRule)
+        if (!isEditUnlocked && existingRule.isLocked) {
+            wasLockedInInspect = true
+            binding.ivSheetHeaderIcon.setImageResource(
+                if (hasActiveTimeLock) R.drawable.ic_lock_hourglass else R.drawable.ic_lock_closed_rounded
+            )
+            binding.layoutInspectMode.isVisible = true
+            binding.layoutConfigureMode.isVisible = false
+            binding.barConfigureActions.isVisible = false
+            inspectBinder.render(ctx, binding, targetId, existingRule, hasActiveTimeLock)
+        } else {
+            wasLockedInInspect = false
+            binding.ivSheetHeaderIcon.setImageResource(R.drawable.ic_lock_open_rounded)
+            binding.layoutInspectMode.isVisible = false
+            binding.layoutConfigureMode.isVisible = true
+            binding.barConfigureActions.isVisible = true
+            renderConfigureMode()
+        }
+    }
+
+    private fun renderConfigureMode() {
+        val ctx = context ?: return
+        if (_binding == null) return
+        val existingRule = lockStore.getRuleFor(targetId)
+        val draft = OptionLockConfigureViewBinder.DraftState(
+            targetId = targetId,
+            selectedLocks = selectedLocks.toSet(),
+            selectedTimeLockHours = selectedTimeLockHours,
+            selectedDelayHours = selectedDelayHours,
+            customWillpowerConfig = customWillpowerConfig,
+            hasExistingLock = existingRule.isLocked,
+            hasActiveTimeLock = isTimeLockCurrentlyActive(existingRule)
+        )
+        configureBinder.render(ctx, binding, draft, configureCallbacks)
+        updateCombinationUi()
+    }
+
+    private fun toggleLockType(type: SelfControlLockType, isCredentialReady: Boolean) {
+        if (_binding == null) return
+        HisnHaptics.toggle(binding.root)
+        if (type in selectedLocks) {
+            selectedLocks.remove(type)
+            renderConfigureMode()
+        } else if (!isCredentialReady) {
+            openCredentialSetup(type)
+        } else {
+            selectedLocks.add(type)
+            renderConfigureMode()
+        }
+    }
+
+    private fun openCredentialSetup(type: SelfControlLockType) {
+        when (type) {
+            SelfControlLockType.RANDOM_SECRET_CODE -> {
+                childFragmentManager.showSafely(SecretCodeSetupDialog.TAG) {
+                    SecretCodeSetupDialog.newInstance(REQ_SECRET_SETUP)
+                }
+            }
+            SelfControlLockType.NFC_TAG -> {
+                childFragmentManager.showSafely(NfcTagScanBottomSheet.TAG) {
+                    NfcTagScanBottomSheet.newInstance(NfcTagScanBottomSheet.MODE_REGISTER, REQ_NFC_REGISTER)
+                }
+            }
+            SelfControlLockType.QR_CODE -> {
+                childFragmentManager.showSafely(QrExportDialog.TAG) { QrExportDialog.newInstance() }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun updateCombinationUi() {
+        val showCombo = selectedLocks.size >= 2
+        binding.cardSheetCombination.isVisible = showCombo
+        if (!showCombo) return
+
+        isSyncingToggle = true
+        val targetBtn = if (combinationMode == LockCombinationMode.ANY_ONE) {
+            R.id.btnSheetModeOr
+        } else {
+            R.id.btnSheetModeAnd
+        }
+        if (binding.toggleSheetCombination.checkedButtonId != targetBtn) {
+            binding.toggleSheetCombination.check(targetBtn)
+        }
+        isSyncingToggle = false
+
+        binding.tvSheetCombinationDesc.setText(
+            if (combinationMode == LockCombinationMode.ANY_ONE) {
+                R.string.lock_combination_or_desc
+            } else {
+                R.string.lock_combination_and_desc
+            }
+        )
+        binding.tvSheetTimeLockHardOverride.isVisible =
+            combinationMode == LockCombinationMode.ANY_ONE &&
+                SelfControlLockType.TIME_LOCK_VAULT in selectedLocks
+    }
+
+    private fun handleSaveClicked(applyToAdvisoryToo: Boolean = false) {
+        if (isSubmitting) return
+        val ctx = context ?: return
+        if (!SelfControlAccessGateRegistry.isSectionPermitted(ctx, SelfControlSection.LOCK_SETTINGS)) {
+            Toast.makeText(ctx, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (selectedLocks.isEmpty()) {
+            handleRemoveClicked()
+            return
+        }
+
+        isSubmitting = true
+
+        val missingCred = selectedLocks.firstOrNull { !configureBinder.isCredentialReady(it) }
+        if (missingCred != null) {
+            isSubmitting = false
+            Toast.makeText(ctx, R.string.lock_sheet_credential_missing_toast, Toast.LENGTH_SHORT).show()
+            openCredentialSetup(missingCred)
+            return
+        }
+
+        val rule = buildRuleFromDraft()
+        if (!lockStore.setRuleFor(targetId, rule)) {
+            isSubmitting = false
+            Toast.makeText(ctx, R.string.lock_sheet_save_failed_toast, Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (applyToAdvisoryToo) {
+            val companions = LockTargetIds.advisoryLoopholeTargetsFor(targetId)
+                .filter { !lockStore.isTargetLocked(it) }
+            companions.forEach { companionId ->
+                lockStore.setRuleFor(companionId, rule)
+            }
+            if (companions.isNotEmpty()) {
+                Toast.makeText(
+                    ctx,
+                    getString(R.string.lock_sheet_advisory_applied, companions.size),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        } else {
+            Toast.makeText(ctx, R.string.lock_sheet_saved_toast, Toast.LENGTH_SHORT).show()
+        }
+
+        HisnHaptics.confirm(binding.root)
+        emitChanged()
+        dismissAllowingStateLoss()
+    }
+
+    private fun handleRemoveClicked() {
+        if (isSubmitting) return
+        val ctx = context ?: return
+        if (!SelfControlAccessGateRegistry.isSectionPermitted(ctx, SelfControlSection.LOCK_SETTINGS)) {
+            Toast.makeText(ctx, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            return
+        }
+        isSubmitting = true
+        val removed = lockStore.removeRuleFor(targetId)
+        if (removed) {
+            HisnHaptics.confirm(binding.root)
+            Toast.makeText(ctx, R.string.lock_sheet_removed_toast, Toast.LENGTH_SHORT).show()
+            emitChanged()
+            dismissAllowingStateLoss()
+        } else {
+            isSubmitting = false
+            Toast.makeText(ctx, R.string.lock_sheet_timelock_locked_note, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun buildRuleFromDraft(): TargetLockRule {
+        val ctx = requireContext()
+        val nowTrusted = TrustedTimeProvider.currentTimeMillis(ctx.applicationContext ?: ctx)
+        val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val existingRule = lockStore.getRuleFor(targetId)
+
+        val timeLockCfg = if (SelfControlLockType.TIME_LOCK_VAULT in selectedLocks) {
+            val durationMs = TimeUnit.HOURS.toMillis(selectedTimeLockHours.toLong().coerceAtLeast(1L))
+            val existingCfg = existingRule.timeLockConfig
+            if (existingCfg != null && isTimeLockCurrentlyActive(existingRule)) {
+                val status = timeLockEvaluator.evaluate(existingCfg, nowTrusted, isTrusted, nowElapsed)
+                if (durationMs > status.remainingMs) {
+                    TimeLockVaultConfig(
+                        unlockAtTrustedMs = if (isTrusted) nowTrusted + durationMs else 0L,
+                        startedAtElapsedMs = nowElapsed,
+                        durationMs = durationMs,
+                        isOfflineMonotonic = !isTrusted,
+                        accumulatedElapsedMs = 0L
+                    )
+                } else {
+                    existingCfg
+                }
+            } else {
+                TimeLockVaultConfig(
+                    unlockAtTrustedMs = if (isTrusted) nowTrusted + durationMs else 0L,
+                    startedAtElapsedMs = nowElapsed,
+                    durationMs = durationMs,
+                    isOfflineMonotonic = !isTrusted,
+                    accumulatedElapsedMs = 0L
+                )
+            }
+        } else {
+            null
+        }
+
+        val delayCfg = if (SelfControlLockType.DELAYED_UNLOCK in selectedLocks) {
+            DelayedUnlockConfig(
+                delayHours = selectedDelayHours.coerceIn(
+                    DelayedUnlockBounds.MIN_HOURS,
+                    DelayedUnlockBounds.MAX_HOURS
+                )
+            )
+        } else {
+            null
+        }
+
+        val wpCfg = if (SelfControlLockType.WILLPOWER_WINDOW in selectedLocks) {
+            customWillpowerConfig
+        } else {
+            null
+        }
+
+        return TargetLockRule(
+            activeLocks = selectedLocks.toSet(),
+            combinationMode = if (selectedLocks.size >= 2) combinationMode else LockCombinationMode.ALL_REQUIRED,
+            timeLockConfig = timeLockCfg,
+            delayedUnlockConfig = delayCfg,
+            customWillpowerConfig = wpCfg
+        )
+    }
+
+    private fun isTimeLockCurrentlyActive(rule: TargetLockRule): Boolean {
+        val cfg = rule.timeLockConfig ?: return false
+        if (SelfControlLockType.TIME_LOCK_VAULT !in rule.activeLocks || !cfg.isConfigured) return false
+        val ctx = context ?: return false
+        val nowTrusted = TrustedTimeProvider.currentTimeMillis(ctx.applicationContext ?: ctx)
+        val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
+        return timeLockEvaluator.evaluate(cfg, nowTrusted, isTrusted, SystemClock.elapsedRealtime()).isLocked
+    }
+
+    private fun currentActiveTimeLockRemainingMs(): Long {
+        val cfg = lockStore.getRuleFor(targetId).timeLockConfig ?: return 0L
+        val ctx = context ?: return 0L
+        val nowTrusted = TrustedTimeProvider.currentTimeMillis(ctx.applicationContext ?: ctx)
+        val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
+        return timeLockEvaluator.evaluate(cfg, nowTrusted, isTrusted, SystemClock.elapsedRealtime()).remainingMs
+    }
+
+    private fun emitChanged() {
+        if (!isAdded) return
+        parentFragmentManager.setFragmentResult(
+            requestKey,
+            bundleOf(
+                RESULT_KEY_TARGET_ID to targetId,
+                RESULT_KEY_CHANGED to true
+            )
+        )
+    }
+
+    private fun reqUnlockToManageKey(): String = "req_unlock_manage_$targetId"
+
+    override fun onDestroyView() {
+        _binding = null
+        super.onDestroyView()
+    }
+
+    companion object {
+        const val TAG = "OptionLockConfigBottomSheet"
+        const val EXTRA_TARGET_ID = "extra_target_id"
+        const val EXTRA_TITLE = "extra_title"
+        const val EXTRA_REQUEST_KEY = "extra_request_key"
+        const val DEFAULT_REQUEST_KEY = "option_lock_config_changed"
+        const val RESULT_KEY_TARGET_ID = "result_target_id"
+        const val RESULT_KEY_CHANGED = "result_changed"
+
+        private const val DELAY_ACTION_DEBOUNCE_MS = 500L
+
+        private const val REQ_CUSTOM_WILLPOWER = "req_sheet_custom_willpower"
+        private const val REQ_SECRET_SETUP = "req_sheet_secret_setup"
+        private const val REQ_NFC_REGISTER = "req_sheet_nfc_register"
+        private const val REQ_EXTEND_TIMELOCK = "req_sheet_extend_timelock"
+
+        private const val STATE_EDIT_UNLOCKED = "state_edit_unlocked"
+        private const val STATE_SELECTED_LOCKS = "state_selected_locks"
+        private const val STATE_COMBINATION_MODE = "state_combination_mode"
+        private const val STATE_TIMELOCK_HOURS = "state_timelock_hours"
+        private const val STATE_DELAY_HOURS = "state_delay_hours"
+        private const val STATE_HAS_CUSTOM_WP = "state_has_custom_wp"
+        private const val STATE_WP_DAYS = "state_wp_days"
+        private const val STATE_WP_START = "state_wp_start"
+        private const val STATE_WP_END = "state_wp_end"
+        private const val STATE_PENDING_UNLOCK_FLOW = "state_pending_unlock_flow"
+
+        fun newInstance(
+            targetId: String,
+            title: String? = null,
+            requestKey: String = DEFAULT_REQUEST_KEY
+        ): OptionLockConfigBottomSheet = OptionLockConfigBottomSheet().apply {
+            arguments = bundleOf(
+                EXTRA_TARGET_ID to targetId,
+                EXTRA_TITLE to title,
+                EXTRA_REQUEST_KEY to requestKey
+            )
+        }
+    }
+}

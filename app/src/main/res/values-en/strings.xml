@@ -2894,6 +2894,8 @@
     <string name="guardian_ward_lock_emergency_row_subtitle">Emergency recovery countdown active</string>
     <string name="guardian_ward_lock_unlock_single_btn">Unlock</string>
     <string name="guardian_ward_lock_timelock_until">Locked until %1$s</string>
+    <string name="guardian_ward_locked_options_header">Protected targets: %1$s</string>
+    <string name="guardian_ward_locked_options_overflow">%1$s (+%2$d)</string>
     <string name="dialog_reset_ward_single_lock_title">Unlock Ward\'s %1$s?</string>
     <string name="dialog_reset_ward_single_lock_msg">This will remotely remove \"%1$s\" on the ward\'s device while keeping all other active locks intact.</string>
     <string name="toast_guardian_lock_reset_sent">Remote lock unlock command sent to ward</string>
@@ -2911,4 +2913,187 @@
     <string name="do_reassurance_desc">Seeing this notice on the lock screen or in Settings is standard Android behavior for maximum Device Owner protection. No external company controls your phone. If you need help, ask the Assistant inside the app or join our community.</string>
     <string name="btn_join_telegram_community">Hisn Telegram Community</string>
     <string name="toast_telegram_link_copied">Hisn community link copied (t.me/hisn_org) — open it in Telegram</string>
+
+    <!-- Self-Control Lock v3: Delayed Unlock & Trusted Time Sync -->
+    <string name="lock_name_delayed_unlock">Delayed Unlock</string>
+    <string name="gate_sync_time_now">Sync Time Now</string>
+    <string name="gate_sync_time_success">Trusted time synced successfully</string>
+    <string name="gate_sync_time_failed">Could not sync time — check your internet connection</string>
+    <string name="gate_delayed_unlock_title">Delayed Unlock Active</string>
+    <string name="gate_delayed_unlock_idle_body">Editing this setting requires starting a %1$s waiting period. The setting will not change until the timer finishes.</string>
+    <string name="gate_delayed_unlock_pending_body">Your unlock request is counting down.\nRemaining: %1$s</string>
+    <string name="gate_delayed_unlock_ready_body">The waiting period is complete! You can edit now.\nWindow expires in: %1$s</string>
+    <string name="gate_delayed_unlock_start_action">Start Countdown</string>
+    <string name="gate_delayed_unlock_cancel_action">Cancel Request</string>
+    <string name="gate_delayed_unlock_continue_action">Continue Editing</string>
+    <string name="gate_condition_delayed_idle">Start the delayed unlock timer (%1$s) before editing</string>
+    <string name="gate_condition_delayed_pending">Delayed unlock pending — remaining: %1$s</string>
+    <string name="gate_duration_secs">%1$ds</string>
+
+    <!-- Wave 2: Modern Lock Pill, Key Vault & Per-Option Lock Config -->
+    <string name="lock_pill_short_qr">QR</string>
+    <string name="lock_pill_short_nfc">NFC</string>
+    <string name="lock_pill_short_key">Key</string>
+    <string name="lock_pill_short_window">Window</string>
+    <string name="lock_pill_short_charger">Charger</string>
+    <string name="lock_pill_short_paragraph">Text</string>
+    <string name="lock_pill_short_delay">Delay</string>
+    <string name="lock_pill_short_timelock">Vault</string>
+    <string name="lock_pill_multi_count">%1$d locks</string>
+    <string name="lock_pill_delay_idle">Delay %1$s</string>
+    <string name="lock_pill_delay_pending">Wait %1$s</string>
+    <string name="lock_pill_delay_ready">Ready</string>
+    <string name="lock_pill_emergency_pending">SOS %1$s</string>
+    <string name="lock_pill_guardian_locked">Guardian</string>
+    <string name="lock_pill_unlocked_label">Lock</string>
+    <string name="lock_pill_cd_unlocked">Unlocked — tap to configure a lock</string>
+    <string name="lock_pill_cd_locked">Locked (%1$s) — tap to manage lock</string>
+    <string name="lock_pill_cd_guardian">Locked by guardian</string>
+    <string name="lock_compact_days">%1$dd</string>
+    <string name="lock_compact_hours">%1$dh</string>
+    <string name="lock_compact_mins">%1$dm</string>
+    <string name="lock_compact_under_min">&lt;1m</string>
+
+    <!-- Key Vault & Active Locks -->
+    <string name="lock_vault_title">Key Vault &amp; Active Locks</string>
+    <string name="lock_vault_subtitle_empty">Unlocked — tap to manage keys</string>
+    <string name="lock_vault_subtitle_counts">%1$s • %2$s</string>
+    <string name="lock_vault_pages_count">%1$d pages</string>
+    <string name="lock_vault_page_single">1 page</string>
+    <string name="lock_vault_options_count">%1$d locked options</string>
+    <string name="lock_vault_option_single">1 locked option</string>
+    <string name="lock_vault_active_locks_title">Active Locks</string>
+    <string name="lock_vault_active_locks_empty">No pages or options are locked right now. Tap the lock pill next to any page or option to lock it.</string>
+    <string name="lock_vault_reusable_keys_header">Reusable Keys</string>
+    <string name="lock_vault_builtin_rules_header">Built-in Conditions</string>
+    <string name="lock_vault_used_by_count">Used by %1$d lock(s)</string>
+    <string name="lock_vault_unused">Not used currently</string>
+    <string name="lock_vault_qr_ready">QR code ready to use</string>
+    <string name="lock_vault_qr_not_configured">No QR code created yet</string>
+    <string name="lock_vault_timelock_vault_desc">Pick the lock duration directly when locking any page or option.</string>
+    <string name="lock_vault_delay_vault_desc">Pick the waiting period directly when locking any page or option.</string>
+    <string name="lock_vault_paragraph_vault_desc">Requires typing a mindful paragraph before unlocking.</string>
+    <string name="lock_vault_action_setup">Set up</string>
+    <string name="lock_vault_action_change">Change</string>
+    <string name="lock_vault_action_view_qr">View QR</string>
+    <string name="lock_vault_action_regenerate">Regenerate</string>
+    <string name="lock_vault_key_change_auth_required">This key protects active locks — verify it first to make changes.</string>
+    <string name="lock_vault_delay_lower_auth_required">Cannot lower emergency delay while a timer or delay is active.</string>
+    <string name="lock_vault_session_expired">Verification session expired — please unlock again.</string>
+    <string name="lock_vault_emergency_delay_desc">Fallback waiting period for QR, NFC, and secret code if a key is lost.</string>
+    <string name="lock_vault_summary_hint">Set up your keys here to reuse them across individual pages and options.</string>
+    <string name="lock_vault_willpower_summary_fmt">%1$s • %2$s – %3$s</string>
+    <string name="lock_vault_charger_summary_with_usage_fmt">%1$s • %2$s</string>
+
+    <!-- Option Lock Config Bottom Sheet -->
+    <string name="lock_sheet_subtitle">Strengthening protection stays open; locks only guard changes or weakening.</string>
+    <string name="lock_sheet_desc_timelock">Strict countdown vault that cannot be removed early.</string>
+    <string name="lock_sheet_desc_delayed">Cooling-off delay before unlocking with cancel option.</string>
+    <string name="lock_sheet_desc_willpower_default">Uses Key Vault default window (%1$s).</string>
+    <string name="lock_sheet_desc_willpower_custom">Custom window: %1$s</string>
+    <string name="lock_sheet_customize_window">Customize window for this item</string>
+    <string name="lock_sheet_desc_charger">Requires plugging in the charger to make changes.</string>
+    <string name="lock_sheet_desc_paragraph">Requires typing a mindful paragraph before weakening.</string>
+    <string name="lock_sheet_status_ready">Ready</string>
+    <string name="lock_sheet_action_setup_now">Set up now</string>
+    <string name="lock_sheet_action_register_now">Register now</string>
+    <string name="lock_sheet_combination_timelock_note">Note: Time-Lock Vault always stays mandatory even in “Any one” mode.</string>
+    <string name="lock_sheet_advisory_title">Possible Bypass Tip</string>
+    <string name="lock_sheet_advisory_body">These companion options are still unlocked and could bypass this lock: %1$s</string>
+    <string name="lock_sheet_advisory_lock_same">Lock them with same rule</string>
+    <string name="lock_sheet_advisory_applied">Locked %1$d companion option(s) with the same rule.</string>
+    <string name="lock_sheet_btn_save">Save Lock</string>
+    <string name="lock_sheet_btn_save_no_changes">Remove Lock</string>
+    <string name="lock_sheet_btn_remove">Remove Lock Permanently</string>
+    <string name="lock_sheet_btn_manage_or_remove">Manage or Remove Lock</string>
+    <string name="lock_sheet_btn_cancel_delay">Changed my mind — Cancel request</string>
+    <string name="lock_sheet_btn_start_delay">Start Unlock Countdown</string>
+    <string name="lock_sheet_btn_extend_timelock">Extend Vault Duration Only</string>
+    <string name="lock_sheet_timelock_locked_note">Time-Lock Vault is active — this lock cannot be removed or shortened until time expires.</string>
+    <string name="lock_sheet_inspect_title">Active Lock Details</string>
+    <string name="lock_sheet_inspect_mode_and">Mode: All locks required together</string>
+    <string name="lock_sheet_inspect_mode_or">Mode: Passing any one lock is enough</string>
+    <string name="lock_sheet_inspect_timelock_remaining">Time-Lock remaining: %1$s</string>
+    <string name="lock_sheet_inspect_delay_idle">Delayed Unlock: ready to start (%1$s)</string>
+    <string name="lock_sheet_inspect_delay_pending">Delayed Unlock: counting down — %1$s left</string>
+    <string name="lock_sheet_inspect_delay_ready">Delayed Unlock: ready now (%1$s)</string>
+    <string name="lock_sheet_inspect_emergency_pending">Emergency recovery pending (%1$s) — %2$s left</string>
+    <string name="lock_sheet_delay_cancelled_toast">Unlock request cancelled.</string>
+    <string name="lock_sheet_delay_started_toast">Unlock countdown started.</string>
+    <string name="lock_sheet_saved_toast">Lock settings saved.</string>
+    <string name="lock_sheet_removed_toast">Lock removed.</string>
+    <string name="lock_sheet_save_failed_toast">Could not save lock — please check settings.</string>
+    <string name="lock_sheet_credential_missing_toast">Finish setting up the required key before saving.</string>
+    <string name="lock_sheet_timelock_extended_toast">Time-Lock Vault extended.</string>
+
+    <!-- LockTargetLabelResolver Display Names -->
+    <string name="lock_target_page_web_filter">Sites &amp; Network Page</string>
+    <string name="lock_target_page_hidden_browser">Hidden Browser Shield Page</string>
+    <string name="lock_target_page_curfew">Night Curfew Page</string>
+    <string name="lock_target_page_fortresses">Fortresses Page</string>
+    <string name="lock_target_page_app_manager">App Management Page</string>
+    <string name="lock_target_page_app_groups">App Groups Page</string>
+    <string name="lock_target_page_waqfa">Waqfa System Page</string>
+    <string name="lock_target_page_word_shield">Word Shield Page</string>
+    <string name="lock_target_page_page_shield">Page Shield Page</string>
+    <string name="lock_target_page_other_settings">Other Settings Page</string>
+
+    <string name="lock_target_web_dns">DNS Protection</string>
+    <string name="lock_target_web_site_mode">Website List Mode</string>
+    <string name="lock_target_web_site_rules">Blocked Website Rules</string>
+    <string name="lock_target_web_external_vpn">Block External VPN Apps</string>
+    <string name="lock_target_web_incognito">Block Incognito Mode</string>
+    <string name="lock_target_web_youtube_restricted">YouTube Restricted Mode</string>
+    <string name="lock_target_web_force_google">Google SafeSearch</string>
+    <string name="lock_target_web_full_system">Full System Network Guard</string>
+    <string name="lock_target_web_block_ads">Block Ads</string>
+    <string name="lock_target_web_local_vpn_fallback">Local VPN Fallback</string>
+
+    <string name="lock_target_curfew_master">Night Curfew Switch</string>
+    <string name="lock_target_curfew_schedule">Curfew Schedule</string>
+    <string name="lock_target_curfew_weekend">Weekend Schedule</string>
+    <string name="lock_target_curfew_app_mode">App Exception Mode</string>
+    <string name="lock_target_curfew_internet_kill">Internet Cutoff During Curfew</string>
+    <string name="lock_target_curfew_apps">Curfew Apps List</string>
+    <string name="lock_target_curfew_early_unlock">Early Curfew Unlock</string>
+
+    <string name="lock_target_fortress_emergency">Emergency Fortress</string>
+    <string name="lock_target_fortress_early_unlock">Early Fortress Unlock</string>
+    <string name="lock_target_fortress_generic">Fortress</string>
+
+    <string name="lock_target_app_new_installs">New App Approvals</string>
+    <string name="lock_target_app_session_cooldown">Session Cooldown</string>
+    <string name="lock_target_app_group_generic">App Group</string>
+    <string name="lock_target_app_freeze_247">App Freeze</string>
+    <string name="lock_target_app_daily_timer">App Daily Limit</string>
+    <string name="lock_target_app_session_limit">App Session Limit</string>
+    <string name="lock_target_app_schedule">App Schedule</string>
+    <string name="lock_target_app_curfew_allow">Allow in Curfew</string>
+    <string name="lock_target_app_protect">Protect App</string>
+
+    <string name="lock_target_waqfa_master">Waqfa System Switch</string>
+    <string name="lock_target_waqfa_apps">Waqfa Apps</string>
+    <string name="lock_target_waqfa_pause_mode">Pause Mode</string>
+    <string name="lock_target_waqfa_progressive_delay">Progressive Delay</string>
+    <string name="lock_target_waqfa_reason_required">Require Reason</string>
+    <string name="lock_target_waqfa_custom_duration">Custom Duration</string>
+    <string name="lock_target_waqfa_open_session">Open Session Duration</string>
+    <string name="lock_target_waqfa_reaction_cooldown">Reaction Cooldown</string>
+
+    <string name="lock_target_hb_master">Hidden Browser Shield Switch</string>
+    <string name="lock_target_hb_apps">Hidden Browser Apps</string>
+    <string name="lock_target_hb_reaction">Hidden Browser Reaction</string>
+
+    <string name="lock_target_ws_master">Word Shield Switch</string>
+    <string name="lock_target_ws_words">Blocked Words List</string>
+    <string name="lock_target_ws_reaction">Word Shield Reaction</string>
+    <string name="lock_target_ws_scope">Word Shield Scope</string>
+
+    <string name="lock_target_other_datetime">Block Date &amp; Time Changes</string>
+    <string name="lock_target_other_timezone">Block Time Zone Changes</string>
+    <string name="lock_target_other_clear_data">Block Clear App Data</string>
+    <string name="lock_target_other_dual_apps">Block Dual Apps</string>
+    <string name="lock_target_other_tethering">Block Hotspot &amp; Tethering</string>
+    <string name="lock_target_other_keep_alive">Keep Protection Alive</string>
+    <string name="lock_target_other_recents_guard">Recents Screen Guard</string>
 </resources>

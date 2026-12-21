@@ -13,6 +13,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -30,12 +31,21 @@ import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
 import com.drmohammed.antiporn.wordshield.model.WordShieldReaction
 import com.drmohammed.antiporn.wordshield.model.WordShieldScopeMode
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import java.util.Locale
 
 /**
  * Minimalist 3-card settings Activity for Word Shield.
@@ -45,8 +55,14 @@ class WordShieldSettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityWordShieldSettingsBinding
     private val viewModel: WordShieldSettingsViewModel by viewModel()
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private lateinit var optionLockHelper: SelfControlOptionLockHelper
     private lateinit var wordAdapter: WordChipAdapter
 
+    private var isRemote = false
+    private val authorizedInDraft = mutableSetOf<String>()
+    private var authorizedWordsSnapshot: Set<String>? = null
     private var isBindingUi = false
     private var awaitingA11yReturn = false
     private var lastFortressIds: List<String> = emptyList()
@@ -61,7 +77,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
 
         applyWindowInsets()
 
-        val isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
+        isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
         val wardId = intent.getStringExtra(EXTRA_WARD_ID)
         val handoffToken = intent.getStringExtra(RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN)
         val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
@@ -71,7 +87,34 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             return
         }
 
+        optionLockHelper = SelfControlOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            lockStore = lockStore,
+            selfControlGuard = selfControlGuard
+        )
+        if (!isRemote) {
+            optionLockHelper.observeLockStoreUpdates()
+            optionLockHelper.registerSaveChainHandler(
+                REQ_UNLOCK_WS_SAVE,
+                SelfControlSection.WORD_SHIELD
+            ) {
+                binding.btnSaveWordShieldSettings.isEnabled = false
+                viewModel.saveSettings()
+            }
+            optionLockHelper.registerSingleUnlockHandler(
+                REQ_UNLOCK_WS_MASTER,
+                LockTargetIds.WS_MASTER
+            ) {
+                authorizedInDraft += LockTargetIds.WS_MASTER
+                viewModel.setMasterEnabled(false)
+            }
+            optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+        }
+
         setupToolbar(isRemote)
+        setupSelfControlOptionLocks()
         setupRecyclerView()
         setupListeners()
         observeUiState()
@@ -80,13 +123,12 @@ class WordShieldSettingsActivity : AppCompatActivity() {
             activity = this,
             requestKey = REQ_INACTIVE_SAVE_GUARD,
             onEnableAndSave = {
+                authorizedInDraft.remove(LockTargetIds.WS_MASTER)
                 viewModel.setMasterEnabled(true)
-                binding.btnSaveWordShieldSettings.isEnabled = false
-                viewModel.saveSettings()
+                saveSettingsWithLockCheck()
             },
             onSaveWithoutEnabling = {
-                binding.btnSaveWordShieldSettings.isEnabled = false
-                viewModel.saveSettings()
+                saveSettingsWithLockCheck()
             },
             onCancelled = {
                 binding.btnSaveWordShieldSettings.isEnabled = !viewModel.uiState.value.isLoading
@@ -102,6 +144,9 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         if (!isRemote && !ensureLocalAccessPermitted()) {
             finish()
             return
+        }
+        if (!isRemote && ::optionLockHelper.isInitialized) {
+            optionLockHelper.refreshAllAttachedPills()
         }
         viewModel.refreshEngineStatus()
         val state = viewModel.uiState.value
@@ -145,9 +190,98 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         binding.toolbar.setNavigationOnClickListener { finish() }
     }
 
+    private fun setupSelfControlOptionLocks() {
+        val controlPills: List<Pair<HisnLockPillView, String>> = listOf(
+            binding.pillLockWsMaster to LockTargetIds.WS_MASTER,
+            binding.pillLockWsWords to LockTargetIds.WS_WORDS,
+            binding.pillLockWsReaction to LockTargetIds.WS_REACTION,
+            binding.pillLockWsScope to LockTargetIds.WS_SCOPE
+        )
+        if (isRemote) {
+            controlPills.forEach { (pill, _) -> pill.isVisible = false }
+            return
+        }
+        optionLockHelper.bindToolbarPageLock(
+            toolbar = binding.toolbar,
+            pageTargetId = LockTargetIds.PAGE_WORD_SHIELD,
+            pageTitle = getString(R.string.lock_target_page_word_shield),
+            section = SelfControlSection.WORD_SHIELD
+        )
+        controlPills.forEach { (pill, targetId) ->
+            pill.isVisible = true
+            optionLockHelper.attachTargetLockPill(
+                pill = pill,
+                targetId = targetId,
+                title = LockTargetLabelResolver.resolveTargetLabel(this, targetId),
+                section = SelfControlSection.WORD_SHIELD,
+                isCompactIconOnly = true
+            )
+        }
+    }
+
+    private fun saveSettingsWithLockCheck() {
+        if (isRemote) {
+            binding.btnSaveWordShieldSettings.isEnabled = false
+            viewModel.saveSettings()
+            return
+        }
+        val initial = viewModel.getInitialConfig()
+        val current = viewModel.uiState.value.config.normalized()
+        val weakened = if (initial != null) {
+            PolicyWeakeningDiffEvaluator.evaluateWordShield(initial, current).toMutableSet()
+        } else {
+            mutableSetOf()
+        }
+        weakened.removeAll(authorizedInDraft)
+        val currentNormalizedWords = normalizedWordSet(current.blockedWords)
+        if (LockTargetIds.WS_WORDS in weakened &&
+            authorizedWordsSnapshot != null &&
+            currentNormalizedWords.containsAll(authorizedWordsSnapshot!!)
+        ) {
+            weakened.remove(LockTargetIds.WS_WORDS)
+        }
+        if (weakened.isEmpty()) {
+            binding.btnSaveWordShieldSettings.isEnabled = false
+            viewModel.saveSettings()
+            return
+        }
+        optionLockHelper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = weakened,
+            section = SelfControlSection.WORD_SHIELD,
+            requestKey = REQ_UNLOCK_WS_SAVE
+        ) {
+            binding.btnSaveWordShieldSettings.isEnabled = false
+            viewModel.saveSettings()
+        }
+    }
+
+    private fun normalizedWordSet(words: List<String>): Set<String> =
+        words.mapNotNull { it.trim().lowercase(Locale.ROOT).takeIf { w -> w.isNotEmpty() } }.toSet()
+
     private fun setupRecyclerView() {
         wordAdapter = WordChipAdapter { word ->
-            viewModel.removeWord(word)
+            val initial = viewModel.getInitialConfig()
+            val normWord = word.trim().lowercase(Locale.ROOT)
+            val isInitialWord = initial?.blockedWords?.any { it.trim().lowercase(Locale.ROOT) == normWord } == true
+            val candidateWords = normalizedWordSet(viewModel.uiState.value.config.blockedWords) - normWord
+            val coveredBySnapshot = authorizedWordsSnapshot != null &&
+                candidateWords.containsAll(authorizedWordsSnapshot!!)
+            if (!isRemote &&
+                isInitialWord &&
+                !coveredBySnapshot &&
+                lockStore.isTargetLocked(LockTargetIds.WS_WORDS)
+            ) {
+                optionLockHelper.interceptWeakeningAction(
+                    targetId = LockTargetIds.WS_WORDS,
+                    section = SelfControlSection.WORD_SHIELD,
+                    requestKey = "req_ws_remove_word_${normWord.hashCode()}"
+                ) {
+                    viewModel.removeWord(word)
+                    authorizedWordsSnapshot = normalizedWordSet(viewModel.uiState.value.config.blockedWords)
+                }
+            } else {
+                viewModel.removeWord(word)
+            }
         }
         binding.rvBlockedWords.layoutManager = LinearLayoutManager(this)
         binding.rvBlockedWords.adapter = wordAdapter
@@ -155,7 +289,30 @@ class WordShieldSettingsActivity : AppCompatActivity() {
 
     private fun setupListeners() {
         binding.swWordShieldMaster.setOnCheckedChangeListener { _, isChecked ->
-            if (!isBindingUi) viewModel.setMasterEnabled(isChecked)
+            if (isBindingUi) return@setOnCheckedChangeListener
+            if (!isChecked &&
+                !isRemote &&
+                LockTargetIds.WS_MASTER !in authorizedInDraft &&
+                lockStore.isTargetLocked(LockTargetIds.WS_MASTER)
+            ) {
+                isBindingUi = true
+                try {
+                    binding.swWordShieldMaster.isChecked = true
+                } finally {
+                    isBindingUi = false
+                }
+                optionLockHelper.interceptWeakeningAction(
+                    targetId = LockTargetIds.WS_MASTER,
+                    section = SelfControlSection.WORD_SHIELD,
+                    requestKey = REQ_UNLOCK_WS_MASTER
+                ) {
+                    authorizedInDraft += LockTargetIds.WS_MASTER
+                    viewModel.setMasterEnabled(false)
+                }
+            } else {
+                if (isChecked) authorizedInDraft.remove(LockTargetIds.WS_MASTER)
+                viewModel.setMasterEnabled(isChecked)
+            }
         }
 
         binding.cardWordShieldEngineStatus.setOnClickListener {
@@ -258,8 +415,7 @@ class WordShieldSettingsActivity : AppCompatActivity() {
                 )
                 return@setOnClickListener
             }
-            binding.btnSaveWordShieldSettings.isEnabled = false
-            viewModel.saveSettings()
+            saveSettingsWithLockCheck()
         }
     }
 
@@ -267,6 +423,11 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         val raw = binding.etAddWord.text?.toString().orEmpty()
         if (raw.isBlank()) return
         viewModel.addWords(raw)
+        val initialWords = viewModel.getInitialConfig()?.blockedWords?.let(::normalizedWordSet).orEmpty()
+        val currentWords = normalizedWordSet(viewModel.uiState.value.config.blockedWords)
+        if (initialWords.isEmpty() || currentWords.containsAll(initialWords)) {
+            authorizedWordsSnapshot = null
+        }
         binding.etAddWord.setText("")
     }
 
@@ -316,6 +477,8 @@ class WordShieldSettingsActivity : AppCompatActivity() {
 
     private fun handleSaveSucceeded(event: WordShieldSettingsEvent.SaveSucceeded) {
         if (isFinishing || isDestroyed) return
+        authorizedInDraft.clear()
+        authorizedWordsSnapshot = null
         event.updatedPolicy?.let { updated ->
             val resultIntent = Intent().apply {
                 putExtra(RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN, RemotePolicyHandoffCache.put(updated))
@@ -506,6 +669,9 @@ class WordShieldSettingsActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (::optionLockHelper.isInitialized && !isRemote) {
+            optionLockHelper.exportPendingUnlocks(outState)
+        }
         outState.putBoolean(KEY_AWAITING_A11Y_RETURN, awaitingA11yReturn)
     }
 
@@ -516,6 +682,8 @@ class WordShieldSettingsActivity : AppCompatActivity() {
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_word_shield_inactive_save_guard"
         private const val TAG_INACTIVE_SAVE_GUARD = "tag_word_shield_inactive_save_guard"
+        private const val REQ_UNLOCK_WS_MASTER = "req_ws_unlock_master"
+        private const val REQ_UNLOCK_WS_SAVE = "req_ws_unlock_save"
         private const val MAX_BINDER_JSON_CHARS = 100_000
     }
 }

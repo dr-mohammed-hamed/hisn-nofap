@@ -12,6 +12,7 @@ import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +57,11 @@ object FortressSessionController {
 
     private val _activeSessionFlow = MutableStateFlow<ActiveFortressSession?>(null)
     val activeSessionFlow: StateFlow<ActiveFortressSession?> = _activeSessionFlow.asStateFlow()
+
+    private fun resolveLockStore(appContext: Context): SelfControlLockStore? =
+        org.koin.core.context.GlobalContext.getOrNull()
+            ?.getOrNull<SelfControlLockStore>()
+            ?: runCatching { SelfControlLockStore(appContext) }.getOrNull()
 
     private fun resolveWallNow(context: Context): Long =
         if (wallProvider === defaultWallProvider) {
@@ -259,22 +265,41 @@ object FortressSessionController {
         migrateLegacyNapSessionIfNeeded(appContext)
         val session = getActiveSessionLocked(appContext) ?: return false
 
-        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
-            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
-        val hasActiveV2Lock = lockStore?.let {
-            it.clearExpiredTimeLockIfElapsed()
-            it.hasAnyActiveLock()
-        } == true
+        val lockStore = resolveLockStore(appContext)
+        if (lockStore == null) {
+            return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_STORE_UNAVAILABLE", "SelfControlLockStore unavailable")
+        }
+        val targetId = com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.FORTRESS_EARLY_UNLOCK
+        lockStore.clearExpiredTimeLockIfElapsed()
+        val isV3 = lockStore.isV3Authoritative()
 
         if (session.isEmergency || session.fortressId == FortressProfile.EMERGENCY_FORTRESS_ID) {
-            lockStore?.revokeVerifiedAccessWindow()
+            lockStore.consumeVerifiedTargetAccess(targetId)
             return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_EMERGENCY", "Emergency fortress cannot be unlocked directly")
         }
-        val hasVerifiedGrant = lockStore?.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK) == true
-        if ((SelfControlQrManager.getInstance(appContext).isQrLockEnabled() || hasActiveV2Lock) && !hasVerifiedGrant) {
+
+        val hasActiveTimeLock = lockStore.isTimeLockActiveForTarget(targetId)
+        if (hasActiveTimeLock) {
+            return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_TIMELOCK", "Active Time-Lock Vault blocks fortress unlock")
+        }
+        val hasActiveFortressUnlockLock = if (isV3) {
+            lockStore.isTargetLocked(targetId)
+        } else {
+            lockStore.hasAnyActiveLock()
+        }
+        val hasVerifiedGrant = if (isV3) {
+            lockStore.consumeVerifiedTargetAccess(targetId)
+        } else {
+            lockStore.consumeVerifiedTargetAccess(targetId) ||
+                lockStore.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK)
+        }
+        val legacyQrRequired = !isV3 && SelfControlQrManager.getInstance(appContext).isQrLockEnabled()
+        if ((legacyQrRequired || hasActiveFortressUnlockLock) && !hasVerifiedGrant) {
             return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_QR_REQUIRED", "Self-control lock is enabled")
         }
-        if (!hasVerifiedGrant && !SelfControlAccessGateRegistry.getActiveGate().canAccess(appContext)) {
+        if (!hasVerifiedGrant && !hasActiveFortressUnlockLock && !isV3 &&
+            !SelfControlAccessGateRegistry.getActiveGate().canAccess(appContext)
+        ) {
             return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_GATE_LOCKED", "Active access gate is locked")
         }
         if (!SelfControlAccessGateRegistry.isSectionPermitted(appContext, SelfControlSection.FORTRESS_UNLOCK)) {
@@ -295,9 +320,30 @@ object FortressSessionController {
         val appContext = context.applicationContext ?: context
         migrateLegacyNapSessionIfNeeded(appContext)
         val session = getActiveSessionLocked(appContext) ?: return false
-        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
-            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
-        if (lockStore?.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK) != true) {
+        val lockStore = resolveLockStore(appContext)
+        if (lockStore == null) {
+            return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_STORE_UNAVAILABLE", "SelfControlLockStore unavailable")
+        }
+        val targetId = com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.FORTRESS_EARLY_UNLOCK
+        lockStore.clearExpiredTimeLockIfElapsed()
+        val isV3 = lockStore.isV3Authoritative()
+        if (lockStore.isTimeLockActiveForTarget(targetId)) {
+            return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_TIMELOCK", "Active Time-Lock Vault blocks fortress unlock")
+        }
+        if (session.isEmergency || session.fortressId == FortressProfile.EMERGENCY_FORTRESS_ID) {
+            val isLockEnforced = if (isV3) lockStore.isTargetLocked(targetId) else lockStore.hasAnyActiveLock()
+            if (!isLockEnforced) {
+                lockStore.consumeVerifiedTargetAccess(targetId)
+                return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_EMERGENCY_UNLOCKED", "Emergency fortress requires an active lock to unlock via gate")
+            }
+        }
+        val hasVerifiedGrant = if (isV3) {
+            lockStore.consumeVerifiedTargetAccess(targetId)
+        } else {
+            lockStore.consumeVerifiedTargetAccess(targetId) ||
+                lockStore.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK)
+        }
+        if (!hasVerifiedGrant) {
             return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_GATE_LOCKED", "No verified gate session")
         }
         if (!SelfControlAccessGateRegistry.isSectionPermitted(appContext, SelfControlSection.FORTRESS_UNLOCK)) {
@@ -326,23 +372,42 @@ object FortressSessionController {
             return rejectUnlock(appContext, "FORTRESS_QR_UNLOCK_DENIED_BY_GUARDIAN", "FORTRESS_UNLOCK not permitted by supervision policy")
         }
 
-        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
-            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
-        if (lockStore != null) {
-            lockStore.clearExpiredTimeLockIfElapsed()
-            val active = lockStore.getActiveLocks()
-            val hasOtherAllRequired = lockStore.getCombinationMode() ==
-                com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode.ALL_REQUIRED &&
-                active.any { it != com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE }
-            if (hasOtherAllRequired && !lockStore.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK)) {
-                return rejectUnlock(appContext, "FORTRESS_QR_UNLOCK_REJECTED_COMPANION_LOCK", "Companion ALL_REQUIRED lock not verified")
-            }
-            lockStore.revokeVerifiedAccessWindow()
+        val lockStore = resolveLockStore(appContext)
+        if (lockStore == null) {
+            return rejectUnlock(appContext, "FORTRESS_QR_UNLOCK_REJECTED_STORE_UNAVAILABLE", "SelfControlLockStore unavailable")
+        }
+        val targetId = com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.FORTRESS_EARLY_UNLOCK
+        lockStore.clearExpiredTimeLockIfElapsed()
+        val isV3 = lockStore.isV3Authoritative()
+        if (lockStore.isTimeLockActiveForTarget(targetId)) {
+            return rejectUnlock(appContext, "FORTRESS_QR_UNLOCK_REJECTED_TIMELOCK", "Active Time-Lock Vault blocks fortress unlock")
+        }
+        val rule = lockStore.getRuleFor(targetId)
+        val hasOtherAllRequired = rule.combinationMode ==
+            com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode.ALL_REQUIRED &&
+            rule.activeLocks.any { it != com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE }
+        val hasVerifiedGrant = if (isV3) {
+            lockStore.consumeVerifiedTargetAccess(targetId)
+        } else {
+            lockStore.consumeVerifiedTargetAccess(targetId) ||
+                lockStore.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK)
+        }
+        if (hasOtherAllRequired && !hasVerifiedGrant) {
+            return rejectUnlock(appContext, "FORTRESS_QR_UNLOCK_REJECTED_COMPANION_LOCK", "Companion ALL_REQUIRED lock not verified")
         }
 
         val qrManager = SelfControlQrManager.getInstance(appContext)
+        val qrEnabledForTarget = if (isV3) {
+            com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE in rule.activeLocks &&
+                qrManager.hasToken()
+        } else {
+            qrManager.isQrLockEnabled()
+        }
         if (isEmergencyBypassCompleted) {
-            if (qrManager.isQrLockEnabled()) {
+            if (!hasVerifiedGrant) {
+                return rejectUnlock(appContext, "FORTRESS_QR_UNLOCK_REJECTED_NO_GRANT", "Verified gate grant required for emergency bypass")
+            }
+            if (qrEnabledForTarget) {
                 Timber.tag(TAG).w("Rejected emergency bypass unlock: QR lock is still enabled")
                 return false
             }
@@ -356,7 +421,7 @@ object FortressSessionController {
             return true
         }
 
-        if (!qrManager.isQrLockEnabled() || !qrManager.verifyToken(rawScannedToken)) {
+        if (!qrEnabledForTarget || !qrManager.verifyToken(rawScannedToken)) {
             return rejectUnlock(appContext, "FORTRESS_QR_UNLOCK_INVALID_TOKEN", "QR token verification failed")
         }
 
@@ -494,7 +559,25 @@ object FortressSessionController {
             activeSession
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "getActiveSessionLocked failed")
-            null
+            val isStillMarkedActive = runCatching {
+                FortressSessionPrefsStore.prefs(appContext).getBoolean(FortressSessionPrefsStore.KEY_ACTIVE, false)
+            }.getOrDefault(false)
+            if (!isStillMarkedActive) return null
+            _activeSessionFlow.value ?: run {
+                val nowElapsed = runCatching { elapsedProvider() }.getOrDefault(0L)
+                val nowWall = runCatching { resolveWallNow(appContext) }.getOrDefault(0L)
+                val fallbackDurationMs = FortressProfile.DEFAULT_EMERGENCY_DURATION_MINUTES.toLong() * 60_000L
+                ActiveFortressSession(
+                    fortressId = FortressProfile.EMERGENCY_FORTRESS_ID,
+                    fortressName = "",
+                    isEmergency = true,
+                    durationMinutes = FortressProfile.DEFAULT_EMERGENCY_DURATION_MINUTES,
+                    startElapsedMs = nowElapsed,
+                    endElapsedMs = nowElapsed + fallbackDurationMs,
+                    endWallMs = nowWall + fallbackDurationMs,
+                    remainingMs = fallbackDurationMs
+                )
+            }
         }
     }
 

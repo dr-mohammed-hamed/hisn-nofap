@@ -10,28 +10,43 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.model.AppTimerGroup
 import com.drmohammed.antiporn.databinding.ActivityAppGroupsBinding
 import com.drmohammed.antiporn.databinding.ItemAppGroupBinding
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 class AppGroupsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityAppGroupsBinding
     private val viewModel: AppGroupsViewModel by viewModel()
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private lateinit var optionLockHelper: SelfControlOptionLockHelper
     private lateinit var adapter: AppGroupsAdapter
     private var lastSyncedBlockMessage: String? = null
     private var isSyncingCooldownChips = false
     private var activeDialog: AlertDialog? = null
+    private var pendingCooldownMinutes: Int? = null
+    private var pendingToggleGroupId: String? = null
+    private var pendingDeleteGroupId: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -58,9 +73,97 @@ class AppGroupsActivity : AppCompatActivity() {
             insets
         }
 
+        optionLockHelper = SelfControlOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            lockStore = lockStore,
+            selfControlGuard = selfControlGuard
+        )
+        optionLockHelper.observeLockStoreUpdates()
+        pendingCooldownMinutes = savedInstanceState?.getInt(KEY_PENDING_COOLDOWN_MINUTES, -1)?.takeIf { it > 0 }
+        pendingToggleGroupId = savedInstanceState?.getString(KEY_PENDING_TOGGLE_GROUP_ID)
+        pendingDeleteGroupId = savedInstanceState?.getString(KEY_PENDING_DELETE_GROUP_ID)
+        optionLockHelper.registerSingleUnlockHandler(
+            REQ_UNLOCK_SESSION_COOLDOWN,
+            LockTargetIds.APP_SESSION_COOLDOWN
+        ) {
+            pendingCooldownMinutes?.let { mins ->
+                pendingCooldownMinutes = null
+                viewModel.setSessionCooldownMinutes(mins)
+            }
+        }
+        pendingToggleGroupId?.let { groupId ->
+            optionLockHelper.registerSingleUnlockHandler(
+                "req_app_group_toggle_$groupId",
+                LockTargetIds.appGroup(groupId)
+            ) {
+                pendingToggleGroupId = null
+                viewModel.toggleGroupEnabled(groupId, false)
+            }
+        }
+        pendingDeleteGroupId?.let { groupId ->
+            optionLockHelper.registerSingleUnlockHandler(
+                "req_app_group_delete_$groupId",
+                LockTargetIds.appGroup(groupId)
+            ) {
+                pendingDeleteGroupId = null
+                viewModel.uiState.value.groups
+                    .firstOrNull { it.group.id == groupId }
+                    ?.let { showDeleteGroupConfirmDialog(it) }
+            }
+        }
+        optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+
         binding.toolbarAppGroups.setNavigationOnClickListener { finish() }
+        optionLockHelper.bindToolbarPageLock(
+            toolbar = binding.toolbarAppGroups,
+            pageTargetId = LockTargetIds.PAGE_APP_GROUPS,
+            pageTitle = getString(R.string.lock_target_page_app_groups),
+            section = SelfControlSection.APP_GROUPS
+        )
+        binding.pillLockAppSessionCooldown.isVisible = true
+        optionLockHelper.attachTargetLockPill(
+            pill = binding.pillLockAppSessionCooldown,
+            targetId = LockTargetIds.APP_SESSION_COOLDOWN,
+            title = LockTargetLabelResolver.resolveTargetLabel(this, LockTargetIds.APP_SESSION_COOLDOWN),
+            section = SelfControlSection.APP_GROUPS,
+            isCompactIconOnly = true
+        )
+
         adapter = AppGroupsAdapter(
-            onToggle = { id, enabled -> viewModel.toggleGroupEnabled(id, enabled) },
+            onBindLockPill = { pill, group ->
+                val targetId = LockTargetIds.appGroup(group.id)
+                pill.isVisible = true
+                optionLockHelper.attachTargetLockPill(
+                    pill = pill,
+                    targetId = targetId,
+                    title = group.name.ifBlank { LockTargetLabelResolver.resolveTargetLabel(this, targetId) },
+                    section = SelfControlSection.APP_GROUPS,
+                    isCompactIconOnly = true
+                )
+            },
+            onToggle = { id, enabled ->
+                if (enabled) {
+                    viewModel.toggleGroupEnabled(id, true)
+                } else {
+                    val targetId = LockTargetIds.appGroup(id)
+                    if (!lockStore.isTargetLocked(targetId)) {
+                        viewModel.toggleGroupEnabled(id, false)
+                    } else {
+                        adapter.notifyDataSetChanged()
+                        pendingToggleGroupId = id
+                        optionLockHelper.interceptWeakeningAction(
+                            targetId = targetId,
+                            section = SelfControlSection.APP_GROUPS,
+                            requestKey = "req_app_group_toggle_$id"
+                        ) {
+                            pendingToggleGroupId = null
+                            viewModel.toggleGroupEnabled(id, false)
+                        }
+                    }
+                }
+            },
             onEdit = { item ->
                 if (isFinishing || isDestroyed) return@AppGroupsAdapter
                 val apps = viewModel.uiState.value.installedApps
@@ -73,19 +176,38 @@ class AppGroupsActivity : AppCompatActivity() {
                     this,
                     apps,
                     item.group
-                ) { viewModel.upsertGroup(it) }
+                ) { updated ->
+                    val weakened = isAppGroupWeakened(item.group, updated)
+                    val targetId = LockTargetIds.appGroup(item.group.id)
+                    if (weakened && lockStore.isTargetLocked(targetId)) {
+                        optionLockHelper.interceptWeakeningAction(
+                            targetId = targetId,
+                            section = SelfControlSection.APP_GROUPS,
+                            requestKey = "req_app_group_edit_${item.group.id}"
+                        ) {
+                            viewModel.upsertGroup(updated)
+                        }
+                    } else {
+                        viewModel.upsertGroup(updated)
+                    }
+                }
             },
             onDelete = { item ->
                 if (isFinishing || isDestroyed) return@AppGroupsAdapter
-                activeDialog?.dismiss()
-                activeDialog = MaterialAlertDialogBuilder(this)
-                    .setTitle(R.string.app_groups_delete_confirm_title)
-                    .setMessage(getString(R.string.app_groups_delete_confirm_msg, item.group.name))
-                    .setNegativeButton(android.R.string.cancel, null)
-                    .setPositiveButton(R.string.app_groups_delete_desc) { _, _ ->
-                        viewModel.deleteGroup(item.group.id)
+                val targetId = LockTargetIds.appGroup(item.group.id)
+                if (lockStore.isTargetLocked(targetId)) {
+                    pendingDeleteGroupId = item.group.id
+                    optionLockHelper.interceptWeakeningAction(
+                        targetId = targetId,
+                        section = SelfControlSection.APP_GROUPS,
+                        requestKey = "req_app_group_delete_${item.group.id}"
+                    ) {
+                        pendingDeleteGroupId = null
+                        showDeleteGroupConfirmDialog(item)
                     }
-                    .show()
+                } else {
+                    showDeleteGroupConfirmDialog(item)
+                }
             }
         )
         binding.rvAppGroups.layoutManager = LinearLayoutManager(this)
@@ -104,7 +226,21 @@ class AppGroupsActivity : AppCompatActivity() {
                 R.id.chipCooldown30m -> 30
                 else -> return@setOnCheckedStateChangeListener
             }
-            viewModel.setSessionCooldownMinutes(mins)
+            val currentMins = viewModel.uiState.value.sessionCooldownMinutes
+            if (mins < currentMins && lockStore.isTargetLocked(LockTargetIds.APP_SESSION_COOLDOWN)) {
+                syncCooldownChipSelection(currentMins)
+                pendingCooldownMinutes = mins
+                optionLockHelper.interceptWeakeningAction(
+                    targetId = LockTargetIds.APP_SESSION_COOLDOWN,
+                    section = SelfControlSection.APP_GROUPS,
+                    requestKey = REQ_UNLOCK_SESSION_COOLDOWN
+                ) {
+                    pendingCooldownMinutes = null
+                    viewModel.setSessionCooldownMinutes(mins)
+                }
+            } else {
+                viewModel.setSessionCooldownMinutes(mins)
+            }
         }
 
         binding.fabNewAppGroup.setOnClickListener {
@@ -136,24 +272,7 @@ class AppGroupsActivity : AppCompatActivity() {
                         binding.chipCooldown15m.isEnabled = !state.isSaving
                         binding.chipCooldown30m.isEnabled = !state.isSaving
                         if (!state.isLoading && !state.isSaving) {
-                            val targetChipId = when (state.sessionCooldownMinutes) {
-                                5 -> R.id.chipCooldown5m
-                                10 -> R.id.chipCooldown10m
-                                15 -> R.id.chipCooldown15m
-                                30 -> R.id.chipCooldown30m
-                                else -> View.NO_ID
-                            }
-                            if (targetChipId == View.NO_ID) {
-                                if (binding.chipGroupSessionCooldown.checkedChipId != View.NO_ID) {
-                                    isSyncingCooldownChips = true
-                                    binding.chipGroupSessionCooldown.clearCheck()
-                                    isSyncingCooldownChips = false
-                                }
-                            } else if (binding.chipGroupSessionCooldown.checkedChipId != targetChipId) {
-                                isSyncingCooldownChips = true
-                                binding.chipGroupSessionCooldown.check(targetChipId)
-                                isSyncingCooldownChips = false
-                            }
+                            syncCooldownChipSelection(state.sessionCooldownMinutes)
                         }
                         binding.tvAppGroupsEmpty.visibility = if (!state.isLoading && state.groups.isEmpty()) View.VISIBLE else View.GONE
                         adapter.submitList(state.groups)
@@ -176,13 +295,74 @@ class AppGroupsActivity : AppCompatActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingCooldownMinutes?.let { outState.putInt(KEY_PENDING_COOLDOWN_MINUTES, it) }
+        pendingToggleGroupId?.let { outState.putString(KEY_PENDING_TOGGLE_GROUP_ID, it) }
+        pendingDeleteGroupId?.let { outState.putString(KEY_PENDING_DELETE_GROUP_ID, it) }
+        if (::optionLockHelper.isInitialized) {
+            optionLockHelper.exportPendingUnlocks(outState)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         if (!ensureLocalAccessPermitted()) {
             finish()
             return
         }
+        if (::optionLockHelper.isInitialized) {
+            optionLockHelper.refreshAllAttachedPills()
+        }
         viewModel.refresh()
+    }
+
+    private fun syncCooldownChipSelection(cooldownMinutes: Int) {
+        val targetChipId = when (cooldownMinutes) {
+            5 -> R.id.chipCooldown5m
+            10 -> R.id.chipCooldown10m
+            15 -> R.id.chipCooldown15m
+            30 -> R.id.chipCooldown30m
+            else -> View.NO_ID
+        }
+        if (targetChipId == View.NO_ID) {
+            if (binding.chipGroupSessionCooldown.checkedChipId != View.NO_ID) {
+                isSyncingCooldownChips = true
+                binding.chipGroupSessionCooldown.clearCheck()
+                isSyncingCooldownChips = false
+            }
+        } else if (binding.chipGroupSessionCooldown.checkedChipId != targetChipId) {
+            isSyncingCooldownChips = true
+            binding.chipGroupSessionCooldown.check(targetChipId)
+            isSyncingCooldownChips = false
+        }
+    }
+
+    private fun isAppGroupWeakened(initial: AppTimerGroup, draft: AppTimerGroup): Boolean {
+        if (initial.isEnabled && !draft.isEnabled) return true
+        if (draft.dailyLimitMinutes > initial.dailyLimitMinutes) return true
+        if (initial.packages.any { it !in draft.packages }) return true
+        return false
+    }
+
+    private fun showDeleteGroupConfirmDialog(item: AppGroupDisplayItem) {
+        if (isFinishing || isDestroyed) return
+        activeDialog?.dismiss()
+        activeDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.app_groups_delete_confirm_title)
+            .setMessage(getString(R.string.app_groups_delete_confirm_msg, item.group.name))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.app_groups_delete_desc) { _, _ ->
+                viewModel.deleteGroup(item.group.id)
+            }
+            .show()
+    }
+
+    companion object {
+        private const val REQ_UNLOCK_SESSION_COOLDOWN = "req_app_groups_unlock_cooldown"
+        private const val KEY_PENDING_COOLDOWN_MINUTES = "key_app_groups_pending_cooldown"
+        private const val KEY_PENDING_TOGGLE_GROUP_ID = "key_app_groups_pending_toggle_id"
+        private const val KEY_PENDING_DELETE_GROUP_ID = "key_app_groups_pending_delete_id"
     }
 
     override fun onDestroy() {
@@ -192,7 +372,7 @@ class AppGroupsActivity : AppCompatActivity() {
     }
 
     private fun ensureLocalAccessPermitted(): Boolean {
-        val result = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.APP_MANAGER)
+        val result = SelfControlAccessGateRegistry.checkLocalSectionAccess(this, SelfControlSection.APP_GROUPS)
         if (result != com.drmohammed.antiporn.ui.control.gate.LocalAccessResult.ALLOWED) {
             SelfControlAccessGateRegistry.showLocalAccessDeniedToast(this, result)
             return false
@@ -202,6 +382,7 @@ class AppGroupsActivity : AppCompatActivity() {
 }
 
 private class AppGroupsAdapter(
+    private val onBindLockPill: (HisnLockPillView, AppTimerGroup) -> Unit,
     private val onToggle: (String, Boolean) -> Unit,
     private val onEdit: (AppGroupDisplayItem) -> Unit,
     private val onDelete: (AppGroupDisplayItem) -> Unit
@@ -238,6 +419,7 @@ private class AppGroupsAdapter(
         b.switchGroupEnabled.setOnCheckedChangeListener(null)
         b.switchGroupEnabled.isChecked = g.isEnabled
         b.switchGroupEnabled.setOnCheckedChangeListener { _, checked -> onToggle(g.id, checked) }
+        onBindLockPill(b.pillLockAppGroup, g)
         b.btnEditGroup.setOnClickListener { onEdit(item) }
         b.btnDeleteGroup.setOnClickListener { onDelete(item) }
     }

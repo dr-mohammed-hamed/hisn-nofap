@@ -18,6 +18,7 @@ import com.drmohammed.antiporn.data.repository.ApprovalDecisionResult
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
@@ -39,10 +40,20 @@ class SelfControlApprovalsViewBinder(
     private val onReloadRequested: () -> Unit,
     private val lifecycleOwner: LifecycleOwner = activity,
     private val selfControlGuard: SelfControlGuard,
-    private val fragmentManager: FragmentManager = activity.supportFragmentManager
+    private val fragmentManager: FragmentManager = activity.supportFragmentManager,
+    private val viewModel: SelfControlViewModel? = null
 ) {
     private var lastApproveClickElapsedMs = 0L
     private var pendingApproveKey: String? = null
+    private val buttonsByPackage = mutableMapOf<String, Pair<MaterialButton, MaterialButton>>()
+
+    fun updateInFlightPackages(inFlightPackages: Set<String>) {
+        buttonsByPackage.forEach { (pkg, pair) ->
+            val enabled = pkg !in inFlightPackages
+            pair.first.isEnabled = enabled
+            pair.second.isEnabled = enabled
+        }
+    }
 
     fun exportPendingState(outState: Bundle) {
         val key = pendingApproveKey ?: return
@@ -72,11 +83,13 @@ class SelfControlApprovalsViewBinder(
     }
     fun renderPendingApprovals(items: List<Pair<String, String>>) {
         layoutPendingApps.removeAllViews()
+        buttonsByPackage.clear()
         if (items.isEmpty()) {
             tvNoPendingApps.visibility = View.VISIBLE
             cardPendingApps?.visibility = View.GONE
             return
         }
+        val inFlightPackages = viewModel?.uiState?.value?.inFlightApprovalPackages.orEmpty()
         cardPendingApps?.visibility = View.VISIBLE
         tvNoPendingApps.visibility = View.GONE
         for ((pkg, name) in items) {
@@ -172,6 +185,10 @@ class SelfControlApprovalsViewBinder(
                 }
             }
             btnRow.addView(rejectBtn)
+            val isPkgInFlight = pkg in inFlightPackages
+            approveBtn.isEnabled = !isPkgInFlight
+            rejectBtn.isEnabled = !isPkgInFlight
+            buttonsByPackage[pkg] = approveBtn to rejectBtn
             container.addView(btnRow)
             card.addView(container)
             layoutPendingApps.addView(card)
@@ -192,7 +209,7 @@ class SelfControlApprovalsViewBinder(
         }
 
         val isSupervised = policy?.isSupervised == true || !policy?.guardianUid.isNullOrBlank()
-        if (isSupervised && policy?.selfControlNewAppsAllowed != true) {
+        if (isSupervised && !policy.selfControlNewAppsAllowed) {
             Toast.makeText(activity, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
             return
         }
@@ -203,19 +220,22 @@ class SelfControlApprovalsViewBinder(
             lastApproveClickElapsedMs = now
             val reqKey = "${REQUEST_KEY_APPROVE_APP}_$pkg"
             pendingApproveKey = reqKey
-            selfControlGuard.requireUnlock(
+            selfControlGuard.requireUnlockForTarget(
                 activity = activity,
                 fragmentManager = fragmentManager,
                 lifecycleOwner = lifecycleOwner,
                 requestKey = reqKey,
+                targetId = LockTargetIds.APP_NEW_INSTALLS,
                 section = SelfControlSection.NEW_APPS,
                 payload = pkg
             ) { result ->
-                pendingApproveKey = null
-                if (result.granted) {
-                    selfControlGuard.revokeVerifiedAccess()
-                    executeApprovalResolution(pkg, isApproved = true, approveBtn = approveBtn, rejectBtn = rejectBtn)
+                if (!result.granted) {
+                    pendingApproveKey = null
+                    return@requireUnlockForTarget
                 }
+                pendingApproveKey = null
+                selfControlGuard.revokeVerifiedAccess()
+                executeApprovalResolution(pkg, isApproved = true, approveBtn = approveBtn, rejectBtn = rejectBtn)
             }
             return
         }
@@ -228,17 +248,23 @@ class SelfControlApprovalsViewBinder(
         approveBtn: MaterialButton?,
         rejectBtn: MaterialButton?
     ) {
+        if (viewModel?.uiState?.value?.inFlightApprovalPackages?.contains(pkg) == true) return
         approveBtn?.isEnabled = false
         rejectBtn?.isEnabled = false
+        viewModel?.setApprovalPackageInFlight(pkg, true)
         lifecycleOwner.lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO + NonCancellable) {
-                    val repo = ApprovalRepository.getInstance(activity.applicationContext)
-                    if (isApproved) {
-                        repo.unsuspendAndApprove(pkg, "SELF")
-                    } else {
-                        repo.recordRejection(pkg, "SELF")
-                        null
+                    try {
+                        val repo = ApprovalRepository.getInstance(activity.applicationContext)
+                        if (isApproved) {
+                            repo.unsuspendAndApprove(pkg, "SELF")
+                        } else {
+                            repo.recordRejection(pkg, "SELF")
+                            null
+                        }
+                    } finally {
+                        viewModel?.setApprovalPackageInFlight(pkg, false)
                     }
                 }
                 if (activity.isFinishing || activity.isDestroyed ||
@@ -279,7 +305,9 @@ class SelfControlApprovalsViewBinder(
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Timber.tag(TAG).e(e, "Failed resolving approval for package %s (isApproved=%s)", pkg, isApproved)
-                if (!activity.isFinishing && !activity.isDestroyed) {
+                if (!activity.isFinishing && !activity.isDestroyed &&
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.CREATED)
+                ) {
                     approveBtn?.isEnabled = true
                     rejectBtn?.isEnabled = true
                     Toast.makeText(activity, R.string.toast_self_policy_save_failed, Toast.LENGTH_SHORT).show()

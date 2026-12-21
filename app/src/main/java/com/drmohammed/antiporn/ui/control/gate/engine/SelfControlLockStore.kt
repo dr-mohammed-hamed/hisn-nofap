@@ -5,15 +5,22 @@ import android.content.SharedPreferences
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.model.EmergencyDelayBounds
 import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
 import com.drmohammed.antiporn.ui.control.gate.model.TimeLockVaultConfig
 import com.drmohammed.antiporn.ui.control.gate.model.UnlockSessionPolicy
 import com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig
 import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.atomic.AtomicLong
 
 class SelfControlLockStore @VisibleForTesting internal constructor(
@@ -24,8 +31,12 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     private val trustedTimeProvider: () -> Long,
     private val isTrustedTimeProvider: () -> Boolean,
     private val elapsedRealtimeProvider: () -> Long,
-    private val onStateMutated: () -> Unit = {}
+    private val onStateMutated: () -> Unit = {},
+    payloadSigner: LockPayloadSigner = NoOpLockPayloadSigner,
+    onRegistryTamper: (String) -> Unit = {}
 ) {
+    constructor(context: Context) : this(context, SelfControlLockPrefs(context))
+
     constructor(context: Context, legacyPrefs: SelfControlLockPrefs) : this(
         prefs = (context.applicationContext ?: context).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
         qrManagerProvider = { SelfControlQrManager.getInstance(context.applicationContext ?: context) },
@@ -43,25 +54,58 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             com.drmohammed.antiporn.data.repository.WardActiveModesTelemetrySyncer.syncAsync(
                 context.applicationContext ?: context
             )
+        },
+        payloadSigner = AndroidKeyStoreLockHmacSigner(),
+        onRegistryTamper = { details ->
+            runCatching {
+                BlackBoxRecorder.recordGate(
+                    context.applicationContext ?: context,
+                    "OPTION_LOCK_REGISTRY_TAMPER",
+                    isSuccess = false,
+                    error = details
+                )
+            }
         }
     )
 
-    private data class VerifiedGrant(
-        val section: SelfControlSection,
-        val expiresAtElapsedMs: Long,
-        val activeStartedCount: Int = 0,
-        val backgroundedAtElapsedMs: Long = 0L
+    data class TelemetrySnapshot(
+        val activeLockTypes: List<String>,
+        val combinationMode: String,
+        val timeLockUnlockAtMs: Long,
+        val emergencyRecoveryLocks: List<String>,
+        val lockedOptionIds: List<String>
     )
 
     private val lockSetGuard = Any()
     private val credentialsEpoch = AtomicLong(0L)
     private val timeLockEvaluator = TimeLockVaultEvaluator()
+    private val _stateVersion = MutableStateFlow(0L)
+    val stateVersion: StateFlow<Long> = _stateVersion.asStateFlow()
 
-    @Volatile
-    private var verifiedGrant: VerifiedGrant? = null
+    private fun notifyStateMutated() {
+        _stateVersion.update { it + 1L }
+        onStateMutated()
+    }
 
     @Volatile
     private var isMigrationEnsured = false
+
+    private val accessGrantCoordinator = VerifiedAccessGrantCoordinator(
+        lockSetGuard = lockSetGuard,
+        elapsedRealtimeProvider = elapsedRealtimeProvider,
+        ensureMigrated = { ensureMigrated() },
+        isV3AuthoritativeLocked = { isV3AuthoritativeLocked() }
+    )
+
+    internal val optionLockRegistry = OptionLockRegistry(
+        prefs = prefs,
+        trustedTimeProvider = trustedTimeProvider,
+        isTrustedTimeProvider = isTrustedTimeProvider,
+        elapsedRealtimeProvider = elapsedRealtimeProvider,
+        signer = payloadSigner,
+        onTamperDetected = onRegistryTamper,
+        guard = lockSetGuard
+    )
 
     private val emergencyHelper = LockEmergencyRecoveryHelper(
         prefs = prefs,
@@ -99,15 +143,34 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         }
     }
 
-    fun getActiveLocks(): Set<SelfControlLockType> = synchronized(lockSetGuard) {
-        ensureMigrated()
+    private fun getV2ActiveLocksLocked(): Set<SelfControlLockType> {
         val raw = prefs.getStringSet(KEY_ACTIVE_LOCKS, emptySet()).orEmpty()
-        raw.mapNotNull { SelfControlLockType.fromKey(it) }.toSet()
+        return raw.mapNotNull { SelfControlLockType.fromKey(it) }.toSet()
     }
 
-    fun hasAnyActiveLock(): Boolean {
+    private fun isV3AuthoritativeLocked(): Boolean =
+        prefs.getBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, false) || optionLockRegistry.hasAnyRules()
+
+    internal fun isV3Authoritative(): Boolean = synchronized(lockSetGuard) {
         ensureMigrated()
-        return getActiveLocks().isNotEmpty()
+        isV3AuthoritativeLocked()
+    }
+
+    fun getActiveLocks(): Set<SelfControlLockType> = synchronized(lockSetGuard) {
+        ensureMigrated()
+        val v3Types = optionLockRegistry.getAllUsedLockTypes()
+        if (prefs.getBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, false)) {
+            return@synchronized v3Types
+        }
+        getV2ActiveLocksLocked() + v3Types
+    }
+
+    fun hasAnyActiveLock(): Boolean = synchronized(lockSetGuard) {
+        ensureMigrated()
+        if (prefs.getBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, false)) {
+            return@synchronized optionLockRegistry.hasAnyRules()
+        }
+        getV2ActiveLocksLocked().isNotEmpty() || optionLockRegistry.hasAnyRules()
     }
 
     fun isLockEnabled(type: SelfControlLockType): Boolean {
@@ -115,125 +178,229 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         return type in getActiveLocks()
     }
 
-    private fun isSectionCompatible(
-        grantedSection: SelfControlSection,
-        requestedSection: SelfControlSection
-    ): Boolean {
-        if (grantedSection == SelfControlSection.GENERAL || grantedSection == requestedSection) return true
-        return when (grantedSection) {
-            SelfControlSection.FORTRESSES -> requestedSection == SelfControlSection.FORTRESS_UNLOCK
-            SelfControlSection.FORTRESS_UNLOCK -> requestedSection == SelfControlSection.FORTRESSES
-            SelfControlSection.PAGE_SHIELD -> requestedSection == SelfControlSection.HIDDEN_BROWSER_SHIELD
-            SelfControlSection.WEB_FILTER -> requestedSection == SelfControlSection.HIDDEN_BROWSER_SHIELD
-            else -> false
+    // ---- v3 Granular Target Lock APIs ----
+
+    fun getRuleFor(targetId: String): TargetLockRule = synchronized(lockSetGuard) {
+        ensureMigrated()
+        val v3Rule = optionLockRegistry.getRule(targetId)
+        if (v3Rule.isLocked) return@synchronized v3Rule
+        if (prefs.getBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, false)) {
+            return@synchronized v3Rule
+        }
+        // Pre-v3 fallback for legacy callers/tests that only mutate v2 global locks
+        val v2Active = getV2ActiveLocksLocked()
+        if (v2Active.isEmpty()) return@synchronized TargetLockRule()
+        TargetLockRule(
+            activeLocks = v2Active,
+            combinationMode = getCombinationMode(),
+            timeLockConfig = if (SelfControlLockType.TIME_LOCK_VAULT in v2Active) getTimeLockVaultConfig() else null
+        )
+    }
+
+    fun setRuleFor(targetId: String, rule: TargetLockRule): Boolean {
+        val saved = synchronized(lockSetGuard) {
+            ensureMigrated()
+            val ok = optionLockRegistry.setRule(targetId, rule)
+            if (ok) {
+                prefs.edit().putBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, true).commit()
+            }
+            ok
+        }
+        if (saved) notifyStateMutated()
+        return saved
+    }
+
+    fun removeRuleFor(targetId: String): Boolean {
+        val removed = synchronized(lockSetGuard) {
+            ensureMigrated()
+            val ok = optionLockRegistry.removeRule(targetId)
+            if (ok) {
+                prefs.edit().putBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, true).commit()
+            }
+            ok
+        }
+        if (removed) notifyStateMutated()
+        return removed
+    }
+
+    fun isTargetLocked(targetId: String): Boolean {
+        ensureMigrated()
+        return getRuleFor(targetId).isLocked
+    }
+
+    private fun isLockTypeUsedAnywhereLocked(type: SelfControlLockType): Boolean {
+        if (optionLockRegistry.isLockTypeUsed(type)) return true
+        if (prefs.getBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, false)) return false
+        return type in getV2ActiveLocksLocked()
+    }
+
+    fun isLockTypeUsedAnywhere(type: SelfControlLockType): Boolean = synchronized(lockSetGuard) {
+        ensureMigrated()
+        isLockTypeUsedAnywhereLocked(type)
+    }
+
+    fun getAllLockedTargetIds(): Set<String> {
+        ensureMigrated()
+        return optionLockRegistry.getAllLockedTargetIds()
+    }
+
+    fun getAllActiveLockTypesUnion(): Set<SelfControlLockType> = getActiveLocks()
+
+    fun readTelemetrySnapshot(): TelemetrySnapshot = synchronized(lockSetGuard) {
+        ensureMigrated()
+        val activeTypes = getActiveLocks().map { it.storageKey }.sorted()
+        val mode = LockCombinationMode.fromKey(prefs.getString(KEY_COMBINATION_MODE, null)).storageKey
+        val unlockAt = getEarliestOrLatestActiveTimeLockUnlockAtMs()
+        val emergencyLocks = SelfControlLockType.entries
+            .filter { it.supportsEmergencyDelay && emergencyHelper.isRequested(it) }
+            .map { it.storageKey }
+        val lockedIds = optionLockRegistry.getAllLockedTargetIds().sorted()
+        TelemetrySnapshot(activeTypes, mode, unlockAt, emergencyLocks, lockedIds)
+    }
+
+    fun getEarliestActiveTimeLockRemainingMs(): Long = synchronized(lockSetGuard) {
+        ensureMigrated()
+        val v3Min = optionLockRegistry.getEarliestActiveTimeLockRemainingMs()
+        val v2Min = if (!isV3AuthoritativeLocked()) {
+            val cfg = getTimeLockVaultConfig()
+            if (SelfControlLockType.TIME_LOCK_VAULT in getV2ActiveLocksLocked() && cfg.isConfigured) {
+                val nowTrusted = trustedTimeProvider()
+                val isTrusted = isTrustedTimeProvider() && nowTrusted > 0L
+                val status = timeLockEvaluator.evaluate(cfg, nowTrusted, isTrusted, elapsedRealtimeProvider())
+                if (status.isLocked) status.remainingMs else 0L
+            } else 0L
+        } else 0L
+        when {
+            v3Min > 0L && v2Min > 0L -> minOf(v3Min, v2Min)
+            v3Min > 0L -> v3Min
+            else -> v2Min
         }
     }
+
+    fun isTimeLockActiveForTarget(targetId: String): Boolean = synchronized(lockSetGuard) {
+        ensureMigrated()
+        if (isV3AuthoritativeLocked()) {
+            optionLockRegistry.isTimeLockActiveForTarget(targetId)
+        } else {
+            SelfControlLockType.TIME_LOCK_VAULT in getV2ActiveLocksLocked() && isTimeLockCurrentlyLockedLocked()
+        }
+    }
+
+    fun getEarliestOrLatestActiveTimeLockUnlockAtMs(): Long = synchronized(lockSetGuard) {
+        ensureMigrated()
+        val v3Max = optionLockRegistry.getLatestActiveTimeLockUnlockAtMs()
+        val v2Cfg = getTimeLockVaultConfig()
+        val v2UnlockAt = if (
+            SelfControlLockType.TIME_LOCK_VAULT in getV2ActiveLocksLocked() &&
+            v2Cfg.isConfigured &&
+            isTimeLockCurrentlyLockedLocked()
+        ) {
+            v2Cfg.unlockAtTrustedMs.coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        maxOf(v3Max, v2UnlockAt)
+    }
+
+    fun requestDelayedUnlock(targetId: String): Boolean {
+        ensureMigrated()
+        return optionLockRegistry.requestDelayedUnlock(targetId).also { requested ->
+            if (requested) notifyStateMutated()
+        }
+    }
+
+    fun cancelDelayedUnlock(targetId: String) {
+        ensureMigrated()
+        optionLockRegistry.cancelDelayedUnlock(targetId)
+        notifyStateMutated()
+    }
+
+    fun consumeDelayedUnlockIfReady(targetId: String): Boolean {
+        ensureMigrated()
+        return optionLockRegistry.consumeDelayedUnlockIfReady(targetId).also { consumed ->
+            if (consumed) notifyStateMutated()
+        }
+    }
+
+    fun getDelayedUnlockStatus(targetId: String): DelayedUnlockEvaluator.DelayedUnlockStatus {
+        ensureMigrated()
+        return optionLockRegistry.getDelayedUnlockStatus(targetId)
+    }
+
+    fun extendTimeLockForTarget(
+        targetId: String,
+        newUnlockAtTrustedMs: Long,
+        durationMs: Long
+    ): Boolean {
+        val ok = synchronized(lockSetGuard) {
+            ensureMigrated()
+            val saved = optionLockRegistry.extendTimeLock(targetId, newUnlockAtTrustedMs, durationMs)
+            if (saved) {
+                prefs.edit().putBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, true).commit()
+            }
+            saved
+        }
+        if (ok) notifyStateMutated()
+        return ok
+    }
+
+    // ---- Session & Scoped Target Grants ----
 
     fun grantVerifiedAccessWindow(
         section: SelfControlSection = SelfControlSection.GENERAL,
-        durationMs: Long = VERIFIED_ACCESS_WINDOW_MS
-    ) {
-        if (durationMs <= 0L) return
-        val boundedMs = durationMs.coerceAtMost(VERIFIED_ACCESS_WINDOW_MS)
-        synchronized(lockSetGuard) {
-            verifiedGrant = VerifiedGrant(
-                section = section,
-                expiresAtElapsedMs = elapsedRealtimeProvider() + boundedMs
-            )
-        }
-    }
+        durationMs: Long = VERIFIED_ACCESS_WINDOW_MS,
+        satisfiedLockTypes: Set<SelfControlLockType> = emptySet()
+    ) = accessGrantCoordinator.grantVerifiedAccessWindow(section, durationMs, satisfiedLockTypes)
 
-    fun beginVerifiedActivitySession(section: SelfControlSection): Boolean {
-        synchronized(lockSetGuard) {
-            val grant = verifiedGrant ?: return false
-            if (!isSectionCompatible(grant.section, section)) return false
-            val now = elapsedRealtimeProvider()
-            val isValid = grant.activeStartedCount > 0 ||
-                (now > 0L && now < grant.expiresAtElapsedMs && grant.expiresAtElapsedMs - now <= VERIFIED_ACCESS_WINDOW_MS)
-            if (!isValid) {
-                verifiedGrant = null
-                return false
-            }
-            verifiedGrant = grant.copy(
-                activeStartedCount = grant.activeStartedCount + 1,
-                backgroundedAtElapsedMs = 0L
-            )
-            return true
-        }
-    }
+    fun getPageSatisfiedLocks(section: SelfControlSection): Set<SelfControlLockType> =
+        accessGrantCoordinator.getPageSatisfiedLocks(section)
 
-    fun endVerifiedActivitySession(section: SelfControlSection) {
-        synchronized(lockSetGuard) {
-            val grant = verifiedGrant ?: return
-            if (!isSectionCompatible(grant.section, section)) return
-            val nextCount = (grant.activeStartedCount - 1).coerceAtLeast(0)
-            if (nextCount == 0) {
-                val bgAt = elapsedRealtimeProvider()
-                verifiedGrant = grant.copy(
-                    activeStartedCount = 0,
-                    backgroundedAtElapsedMs = bgAt,
-                    expiresAtElapsedMs = bgAt + VERIFIED_ACCESS_WINDOW_MS
-                )
-            } else {
-                verifiedGrant = grant.copy(activeStartedCount = nextCount)
-            }
-        }
-    }
+    fun grantVerifiedTargetAccess(
+        targetId: String,
+        satisfiedTypes: Set<SelfControlLockType> = emptySet()
+    ) = accessGrantCoordinator.grantVerifiedTargetAccess(targetId, satisfiedTypes)
 
-    fun hasVerifiedAccessWindow(section: SelfControlSection? = null): Boolean {
-        synchronized(lockSetGuard) {
-            val grant = verifiedGrant ?: return false
-            if (grant.activeStartedCount > 0) {
-                return section == null || isSectionCompatible(grant.section, section)
-            }
-            val now = elapsedRealtimeProvider()
-            if (now <= 0L || now >= grant.expiresAtElapsedMs || grant.expiresAtElapsedMs - now > VERIFIED_ACCESS_WINDOW_MS) {
-                verifiedGrant = null
-                return false
-            }
-            return section == null || isSectionCompatible(grant.section, section)
-        }
-    }
+    fun consumeVerifiedTargetAccess(targetId: String): Boolean =
+        accessGrantCoordinator.consumeVerifiedTargetAccess(targetId)
 
-    fun consumeVerifiedAccessWindow(section: SelfControlSection): Boolean {
-        synchronized(lockSetGuard) {
-            val grant = verifiedGrant ?: return false
-            if (grant.activeStartedCount == 0) {
-                val now = elapsedRealtimeProvider()
-                if (now <= 0L || now >= grant.expiresAtElapsedMs || grant.expiresAtElapsedMs - now > VERIFIED_ACCESS_WINDOW_MS) {
-                    verifiedGrant = null
-                    return false
-                }
-            }
-            if (!isSectionCompatible(grant.section, section)) {
-                return false
-            }
-            verifiedGrant = null
-            return true
-        }
-    }
+    fun beginVerifiedActivitySession(section: SelfControlSection): Boolean =
+        accessGrantCoordinator.beginVerifiedActivitySession(section)
 
-    fun revokeVerifiedAccessWindow() {
-        synchronized(lockSetGuard) {
-            verifiedGrant = null
-        }
-    }
+    fun endVerifiedActivitySession(section: SelfControlSection) =
+        accessGrantCoordinator.endVerifiedActivitySession(section)
+
+    fun hasVerifiedAccessWindow(section: SelfControlSection? = null): Boolean =
+        accessGrantCoordinator.hasVerifiedAccessWindow(section)
+
+    fun consumeVerifiedAccessWindow(section: SelfControlSection): Boolean =
+        accessGrantCoordinator.consumeVerifiedAccessWindow(section)
+
+    fun revokeVerifiedAccessWindow() = accessGrantCoordinator.revokeAll()
 
     fun setLockEnabled(type: SelfControlLockType, enabled: Boolean) {
         synchronized(lockSetGuard) {
-            if (!enabled && type == SelfControlLockType.TIME_LOCK_VAULT && isTimeLockCurrentlyLockedLocked()) {
+            ensureMigrated()
+            if (!enabled && type == SelfControlLockType.TIME_LOCK_VAULT &&
+                (isTimeLockCurrentlyLockedLocked() || optionLockRegistry.hasAnyActiveTimeLock())
+            ) {
                 return
             }
-            val updated = getActiveLocks().toMutableSet()
+            val updated = getV2ActiveLocksLocked().toMutableSet()
             if (enabled) updated.add(type) else updated.remove(type)
             prefs.edit()
                 .putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet())
                 .commit()
+            if (!enabled) {
+                optionLockRegistry.stripLockTypeFromAllTargets(
+                    type = type,
+                    preserveTimeLocked = isV3AuthoritativeLocked()
+                )
+            }
             if (type == SelfControlLockType.QR_CODE) {
                 qrManagerProvider()?.setQrLockEnabled(enabled)
             }
         }
-        onStateMutated()
+        notifyStateMutated()
     }
 
     fun getCombinationMode(): LockCombinationMode {
@@ -242,8 +409,20 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     }
 
     fun setCombinationMode(mode: LockCombinationMode) {
-        prefs.edit().putString(KEY_COMBINATION_MODE, mode.storageKey).apply()
-        onStateMutated()
+        trySetCombinationMode(mode)
+    }
+
+    fun trySetCombinationMode(mode: LockCombinationMode): Boolean {
+        val updated = synchronized(lockSetGuard) {
+            ensureMigrated()
+            if (mode == LockCombinationMode.ANY_ONE && isHardeningGuardActiveLocked()) {
+                return@synchronized false
+            }
+            prefs.edit().putString(KEY_COMBINATION_MODE, mode.storageKey).apply()
+            true
+        }
+        if (updated) notifyStateMutated()
+        return updated
     }
 
     fun getUnlockSessionPolicy(): UnlockSessionPolicy {
@@ -256,12 +435,33 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             .coerceIn(EmergencyDelayBounds.MIN_HOURS, EmergencyDelayBounds.MAX_HOURS)
 
     fun setEmergencyDelayHours(hours: Int) {
+        trySetEmergencyDelayHours(hours)
+    }
+
+    fun trySetEmergencyDelayHours(hours: Int): Boolean {
         val bounded = hours.coerceIn(EmergencyDelayBounds.MIN_HOURS, EmergencyDelayBounds.MAX_HOURS)
-        synchronized(lockSetGuard) {
+        val updated = synchronized(lockSetGuard) {
+            ensureMigrated()
+            val current = getEmergencyDelayHours()
+            if (bounded < current && isHardeningGuardActiveLocked()) {
+                return@synchronized false
+            }
             prefs.edit().putInt(KEY_EMERGENCY_DELAY_HOURS, bounded).apply()
             qrManagerProvider()?.let { qr ->
                 qr.setEmergencyDelayEnabled(qr.isEmergencyDelayEnabled(), bounded)
             }
+            true
+        }
+        if (updated) _stateVersion.update { it + 1L }
+        return updated
+    }
+
+    private fun isHardeningGuardActiveLocked(): Boolean {
+        if (isTimeLockCurrentlyLockedLocked()) return true
+        if (optionLockRegistry.hasAnyActiveTimeLock()) return true
+        if (optionLockRegistry.hasAnyPendingDelayedUnlock()) return true
+        return SelfControlLockType.entries.any {
+            it.supportsEmergencyDelay && (emergencyHelper.isRequested(it) || isLockTypeUsedAnywhereLocked(it))
         }
     }
 
@@ -311,7 +511,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             val nowTrusted = trustedTimeProvider()
             val isTrusted = isTrustedTimeProvider() && nowTrusted > 0L
             val nowElapsed = elapsedRealtimeProvider()
-            val isCurrentlyActive = isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT) && current.isConfigured
+            val isCurrentlyActive = (SelfControlLockType.TIME_LOCK_VAULT in getV2ActiveLocksLocked()) && current.isConfigured
 
             if (isCurrentlyActive) {
                 val status = timeLockEvaluator.evaluate(current, nowTrusted, isTrusted, nowElapsed)
@@ -337,7 +537,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             } else {
                 0L
             }
-            val updated = getActiveLocks().toMutableSet().apply { add(SelfControlLockType.TIME_LOCK_VAULT) }
+            val updated = getV2ActiveLocksLocked().toMutableSet().apply { add(SelfControlLockType.TIME_LOCK_VAULT) }
             prefs.edit()
                 .putLong(KEY_TIMELOCK_UNLOCK_AT_MS, computedUnlockAt)
                 .putLong(KEY_TIMELOCK_STARTED_ELAPSED_MS, nowElapsed)
@@ -347,51 +547,63 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                 .putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet())
                 .commit()
         }
-        onStateMutated()
+        notifyStateMutated()
         return true
     }
 
-    fun clearExpiredTimeLockIfElapsed(): Boolean = synchronized(lockSetGuard) {
-        if (!isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT)) return@synchronized false
-        val current = getTimeLockVaultConfig()
-        if (!current.isConfigured) {
-            val updated = getActiveLocks().toMutableSet().apply { remove(SelfControlLockType.TIME_LOCK_VAULT) }
-            prefs.edit().putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet()).commit()
-            return@synchronized true
-        }
-        val nowTrusted = trustedTimeProvider()
-        val isTrusted = isTrustedTimeProvider() && nowTrusted > 0L
-        val nowElapsed = elapsedRealtimeProvider()
-        val status = timeLockEvaluator.evaluate(current, nowTrusted, isTrusted, nowElapsed)
-        if (!status.isLocked) {
-            val updated = getActiveLocks().toMutableSet().apply { remove(SelfControlLockType.TIME_LOCK_VAULT) }
-            prefs.edit()
-                .putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet())
-                .remove(KEY_TIMELOCK_UNLOCK_AT_MS)
-                .remove(KEY_TIMELOCK_STARTED_ELAPSED_MS)
-                .remove(KEY_TIMELOCK_DURATION_MS)
-                .remove(KEY_TIMELOCK_ACCUMULATED_ELAPSED_MS)
-                .remove(KEY_TIMELOCK_OFFLINE_MONOTONIC)
-                .commit()
-            return@synchronized true
-        }
-        // Checkpoint offline progress on same boot so a reboot cannot reset the entire timer
-        if (current.isOfflineMonotonic && current.startedAtElapsedMs > 0L) {
-            if (nowElapsed > current.startedAtElapsedMs) {
-                val newAccumulated = (current.accumulatedElapsedMs + (nowElapsed - current.startedAtElapsedMs))
-                    .coerceAtMost(current.durationMs)
-                prefs.edit()
-                    .putLong(KEY_TIMELOCK_STARTED_ELAPSED_MS, nowElapsed)
-                    .putLong(KEY_TIMELOCK_ACCUMULATED_ELAPSED_MS, newAccumulated)
-                    .commit()
-            } else if (nowElapsed < current.startedAtElapsedMs) {
-                // Unclean reboot without shutdown broadcast: re-anchor startedAtElapsedMs so countdown resumes
-                prefs.edit()
-                    .putLong(KEY_TIMELOCK_STARTED_ELAPSED_MS, nowElapsed)
-                    .commit()
+    fun clearExpiredTimeLockIfElapsed(): Boolean {
+        val changed = synchronized(lockSetGuard) {
+            val v3Changed = optionLockRegistry.purgeExpiredTimeLocks()
+            val v2Locks = getV2ActiveLocksLocked()
+            if (SelfControlLockType.TIME_LOCK_VAULT !in v2Locks) return@synchronized v3Changed
+            val current = getTimeLockVaultConfig()
+            if (!current.isConfigured) {
+                val updated = v2Locks.toMutableSet().apply { remove(SelfControlLockType.TIME_LOCK_VAULT) }
+                prefs.edit().putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet()).commit()
+                return@synchronized true
             }
+            val nowTrusted = trustedTimeProvider()
+            val isTrusted = isTrustedTimeProvider() && nowTrusted > 0L
+            val nowElapsed = elapsedRealtimeProvider()
+            val status = timeLockEvaluator.evaluate(current, nowTrusted, isTrusted, nowElapsed)
+            if (!status.isLocked) {
+                val updated = v2Locks.toMutableSet().apply { remove(SelfControlLockType.TIME_LOCK_VAULT) }
+                prefs.edit()
+                    .putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet())
+                    .remove(KEY_TIMELOCK_UNLOCK_AT_MS)
+                    .remove(KEY_TIMELOCK_STARTED_ELAPSED_MS)
+                    .remove(KEY_TIMELOCK_DURATION_MS)
+                    .remove(KEY_TIMELOCK_ACCUMULATED_ELAPSED_MS)
+                    .remove(KEY_TIMELOCK_OFFLINE_MONOTONIC)
+                    .commit()
+                return@synchronized true
+            }
+            // Checkpoint offline progress on same boot (throttled to 60s) so reboot cannot reset timer
+            if (current.isOfflineMonotonic && current.startedAtElapsedMs > 0L && nowElapsed > 0L) {
+                if (nowElapsed > current.startedAtElapsedMs) {
+                    val delta = nowElapsed - current.startedAtElapsedMs
+                    if (delta >= OFFLINE_CHECKPOINT_INTERVAL_MS) {
+                        val newAccumulated = safeAdd(current.accumulatedElapsedMs.coerceAtLeast(0L), delta)
+                            .coerceAtMost(current.durationMs)
+                        prefs.edit()
+                            .putLong(KEY_TIMELOCK_STARTED_ELAPSED_MS, nowElapsed)
+                            .putLong(KEY_TIMELOCK_ACCUMULATED_ELAPSED_MS, newAccumulated)
+                            .commit()
+                    }
+                } else if (nowElapsed < current.startedAtElapsedMs) {
+                    prefs.edit()
+                        .putLong(KEY_TIMELOCK_STARTED_ELAPSED_MS, nowElapsed)
+                        .commit()
+                }
+            }
+            v3Changed
         }
-        false
+        if (changed) notifyStateMutated()
+        return changed
+    }
+
+    fun checkpointAllOfflineTimers() {
+        checkpointOfflineTimersOnShutdown()
     }
 
     fun checkpointOfflineTimersOnShutdown() {
@@ -399,19 +611,22 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             ensureMigrated()
             val current = getTimeLockVaultConfig()
             val nowElapsed = elapsedRealtimeProvider()
-            if (isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT) &&
+            if ((SelfControlLockType.TIME_LOCK_VAULT in getV2ActiveLocksLocked()) &&
                 current.isConfigured &&
                 current.isOfflineMonotonic &&
                 current.startedAtElapsedMs > 0L &&
                 nowElapsed > current.startedAtElapsedMs
             ) {
-                val newAccumulated = (current.accumulatedElapsedMs + (nowElapsed - current.startedAtElapsedMs))
-                    .coerceAtMost(current.durationMs)
+                val newAccumulated = safeAdd(
+                    current.accumulatedElapsedMs.coerceAtLeast(0L),
+                    nowElapsed - current.startedAtElapsedMs
+                ).coerceAtMost(current.durationMs)
                 prefs.edit()
                     .putLong(KEY_TIMELOCK_STARTED_ELAPSED_MS, nowElapsed)
                     .putLong(KEY_TIMELOCK_ACCUMULATED_ELAPSED_MS, newAccumulated)
                     .commit()
             }
+            optionLockRegistry.checkpointOfflineTimers()
             emergencyHelper.checkpointAllOnShutdown()
             qrManagerProvider()?.checkpointOfflineEmergency()
         }
@@ -421,15 +636,23 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         synchronized(lockSetGuard) {
             ensureMigrated()
             val current = getTimeLockVaultConfig()
-            if (isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT) &&
+            val nowElapsed = elapsedRealtimeProvider()
+            if (nowElapsed > 0L &&
+                (SelfControlLockType.TIME_LOCK_VAULT in getV2ActiveLocksLocked()) &&
                 current.isConfigured &&
                 current.isOfflineMonotonic
             ) {
-                val nowElapsed = elapsedRealtimeProvider()
-                prefs.edit()
-                    .putLong(KEY_TIMELOCK_STARTED_ELAPSED_MS, nowElapsed)
-                    .commit()
+                val editor = prefs.edit().putLong(KEY_TIMELOCK_STARTED_ELAPSED_MS, nowElapsed)
+                if (current.startedAtElapsedMs > 0L && nowElapsed > current.startedAtElapsedMs) {
+                    val newAccum = safeAdd(
+                        current.accumulatedElapsedMs.coerceAtLeast(0L),
+                        nowElapsed - current.startedAtElapsedMs
+                    ).coerceAtMost(current.durationMs)
+                    editor.putLong(KEY_TIMELOCK_ACCUMULATED_ELAPSED_MS, newAccum)
+                }
+                editor.commit()
             }
+            optionLockRegistry.reanchorOfflineTimersAfterBoot()
             emergencyHelper.reanchorAllAfterBoot()
             qrManagerProvider()?.reanchorOfflineEmergencyAfterBoot()
         }
@@ -468,12 +691,12 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
 
     fun requestEmergencyRecovery(type: SelfControlLockType): Boolean =
         emergencyHelper.request(type).also { requested ->
-            if (requested) onStateMutated()
+            if (requested) notifyStateMutated()
         }
 
     fun cancelEmergencyRecovery(type: SelfControlLockType) {
         emergencyHelper.cancel(type)
-        onStateMutated()
+        notifyStateMutated()
     }
     fun isEmergencyRecoveryRequested(type: SelfControlLockType): Boolean = emergencyHelper.isRequested(type)
     fun getEmergencyRecoveryRemainingMs(type: SelfControlLockType): Long = emergencyHelper.getRemainingMs(type)
@@ -484,13 +707,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         synchronized(lockSetGuard) {
             if (!emergencyHelper.isElapsed(type)) return false
             credentialsEpoch.incrementAndGet()
-            if (type == SelfControlLockType.QR_CODE) {
-                val updated = getActiveLocks().toMutableSet().apply { remove(SelfControlLockType.QR_CODE) }
-                prefs.edit().putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet()).commit()
-                qrManagerProvider()?.completeEmergencyUnlock()
-                return true
-            }
-            val updated = getActiveLocks().toMutableSet().apply { remove(type) }
+            val updated = getV2ActiveLocksLocked().toMutableSet().apply { remove(type) }
             val editor = prefs.edit().putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet())
             when (type) {
                 SelfControlLockType.RANDOM_SECRET_CODE -> secretStore.clearKeys(editor)
@@ -498,25 +715,30 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                 else -> Unit
             }
             editor.commit()
-            emergencyHelper.clearKeys(type)
+            optionLockRegistry.stripLockTypeFromAllTargets(type)
+            if (type == SelfControlLockType.QR_CODE) {
+                qrManagerProvider()?.completeEmergencyUnlock()
+            } else {
+                emergencyHelper.clearKeys(type)
+            }
         }
-        onStateMutated()
+        notifyStateMutated()
         return true
     }
 
     /**
      * Force-removes a single lock type (used by Guardian remote reset).
-     * Bypasses local Time-Lock Vault immutability guards and clears any stored
-     * credentials and pending emergency recovery timers for [type].
+     * Bypasses local Time-Lock Vault immutability guards across both v2 and v3 registries
+     * and clears any stored credentials and pending emergency recovery timers for [type].
      * Returns true if the lock was active or had stored state that was cleared.
      */
     fun forceClearLock(type: SelfControlLockType): Boolean {
         ensureMigrated()
         val wasActive = synchronized(lockSetGuard) {
-            val currentActive = getActiveLocks()
-            val wasActive = currentActive.contains(type)
+            val currentActive = getV2ActiveLocksLocked()
+            val v2WasActive = currentActive.contains(type)
             credentialsEpoch.incrementAndGet()
-            verifiedGrant = null
+            accessGrantCoordinator.revokeAllLocked()
             val updated = currentActive.toMutableSet().apply { remove(type) }
             val editor = prefs.edit()
                 .putStringSet(KEY_ACTIVE_LOCKS, updated.map { it.storageKey }.toSet())
@@ -531,28 +753,32 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                 }
                 SelfControlLockType.RANDOM_SECRET_CODE -> secretStore.clearKeys(editor)
                 SelfControlLockType.NFC_TAG -> nfcStore.clearKeys(editor)
+                SelfControlLockType.DELAYED_UNLOCK,
                 SelfControlLockType.QR_CODE,
                 SelfControlLockType.WILLPOWER_WINDOW,
                 SelfControlLockType.CHARGER,
                 SelfControlLockType.MOTIVATIONAL_PARAGRAPH -> Unit
             }
             editor.commit()
+            val v3WasActive = optionLockRegistry.stripLockTypeFromAllTargets(type)
             when (type) {
                 SelfControlLockType.RANDOM_SECRET_CODE -> emergencyHelper.clearKeys(SelfControlLockType.RANDOM_SECRET_CODE)
                 SelfControlLockType.NFC_TAG -> emergencyHelper.clearKeys(SelfControlLockType.NFC_TAG)
                 SelfControlLockType.QR_CODE -> qrManagerProvider()?.completeEmergencyUnlock()
                 else -> Unit
             }
-            wasActive
+            v2WasActive || v3WasActive
         }
-        onStateMutated()
+        notifyStateMutated()
         return wasActive
     }
 
     fun clearAllLocks() {
+        ensureMigrated()
         synchronized(lockSetGuard) {
             credentialsEpoch.incrementAndGet()
-            verifiedGrant = null
+            accessGrantCoordinator.revokeAllLocked()
+            optionLockRegistry.clearAll()
             val editor = prefs.edit()
                 .putStringSet(KEY_ACTIVE_LOCKS, emptySet())
                 .remove(KEY_TIMELOCK_UNLOCK_AT_MS)
@@ -567,7 +793,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             emergencyHelper.clearKeys(SelfControlLockType.NFC_TAG)
             qrManagerProvider()?.completeEmergencyUnlock()
         }
-        onStateMutated()
+        notifyStateMutated()
     }
 
     fun migrateFromLegacyIfNeeded() {
@@ -578,6 +804,15 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                 legacyPrefs = legacyPrefs,
                 rawPrefs = legacyRawPrefsProvider(),
                 elapsedRealtimeProvider = elapsedRealtimeProvider
+            )
+            LockV2ToV3Migrator.migrateIfNeeded(
+                prefs = prefs,
+                registry = optionLockRegistry,
+                v2ActiveLocksProvider = { getV2ActiveLocksLocked() },
+                v2CombinationModeProvider = {
+                    LockCombinationMode.fromKey(prefs.getString(KEY_COMBINATION_MODE, null))
+                },
+                v2TimeLockConfigProvider = { getTimeLockVaultConfig() }
             )
             isMigrationEnsured = true
         }
@@ -601,5 +836,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         private const val KEY_TIMELOCK_OFFLINE_MONOTONIC = "timelock_offline_monotonic"
 
         const val VERIFIED_ACCESS_WINDOW_MS = 60_000L
+        const val HARD_SESSION_CAP_MS = 10 * 60_000L
+        private const val OFFLINE_CHECKPOINT_INTERVAL_MS = 60_000L
     }
 }

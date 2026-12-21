@@ -3,10 +3,10 @@ package com.drmohammed.antiporn.data.repository
 import android.content.Context
 import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.cloud.CloudSyncManager
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.fortress.engine.EffectiveRestrictionResolver
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
-import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Syncs the supervised ward device's active Fortress and Night Curfew telemetry
@@ -30,6 +31,8 @@ object WardActiveModesTelemetrySyncer {
     internal const val COOLDOWN_MS = 5L * 60L * 1000L
     private val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val syncMutex = Mutex()
+    private val syncPending = AtomicBoolean(false)
+    private val syncWorkerRunning = AtomicBoolean(false)
 
     internal data class ActiveModesFingerprint(
         val uid: String,
@@ -41,7 +44,8 @@ object WardActiveModesTelemetrySyncer {
         val activeLockTypes: List<String> = emptyList(),
         val lockCombinationMode: String = "and",
         val timeLockUnlockAtMs: Long = 0L,
-        val emergencyRecoveryLocks: List<String> = emptyList()
+        val emergencyRecoveryLocks: List<String> = emptyList(),
+        val lockedOptionIds: List<String> = emptyList()
     )
 
     @Volatile
@@ -72,12 +76,33 @@ object WardActiveModesTelemetrySyncer {
     internal fun resetForTesting() {
         lastSyncedFingerprint = null
         lastSyncedElapsedMs = 0L
+        syncPending.set(false)
     }
 
     fun syncAsync(context: Context) {
         val appContext = context.applicationContext ?: context
-        syncScope.launch {
-            sync(appContext)
+        syncPending.set(true)
+        if (syncWorkerRunning.compareAndSet(false, true)) {
+            syncScope.launch {
+                try {
+                    while (true) {
+                        syncPending.set(false)
+                        sync(appContext)
+                        if (!syncPending.get()) {
+                            syncWorkerRunning.set(false)
+                            if (!syncPending.get() || !syncWorkerRunning.compareAndSet(false, true)) {
+                                break
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    syncWorkerRunning.set(false)
+                    throw e
+                } catch (t: Throwable) {
+                    syncWorkerRunning.set(false)
+                    Timber.tag(TAG).w(t, "Non-critical ward active modes telemetry worker error")
+                }
+            }
         }
     }
 
@@ -113,24 +138,29 @@ object WardActiveModesTelemetrySyncer {
             val activeFortressEndsAtWall = activeFortress?.endWallMs ?: 0L
 
             val lockStore = org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<SelfControlLockStore>()
-            lockStore?.clearExpiredTimeLockIfElapsed()
-            val activeLocks = lockStore?.getActiveLocks().orEmpty()
-            val activeLockKeys = activeLocks.map { it.storageKey }.sorted()
-            val comboMode = lockStore?.getCombinationMode()?.storageKey ?: "and"
-            val timeLockCfg = lockStore?.getTimeLockVaultConfig()
-            val timeLockUnlockAt = if (
-                activeLocks.contains(SelfControlLockType.TIME_LOCK_VAULT) &&
-                timeLockCfg != null &&
-                timeLockCfg.isConfigured
-            ) {
-                timeLockCfg.unlockAtTrustedMs.coerceAtLeast(0L)
+            val lockSnapshot = if (lockStore != null) {
+                lockStore.clearExpiredTimeLockIfElapsed()
+                lockStore.readTelemetrySnapshot()
             } else {
-                0L
+                null
             }
-            val emergencyLocks = SelfControlLockType.entries
-                .filter { it.supportsEmergencyDelay && lockStore?.isEmergencyRecoveryRequested(it) == true }
-                .map { it.storageKey }
-                .sorted()
+            val previousLockFp = lastSyncedFingerprint
+            val activeLockKeys = lockSnapshot?.activeLockTypes?.take(10)
+                ?: previousLockFp?.activeLockTypes
+                ?: emptyList()
+            val comboMode = lockSnapshot?.combinationMode
+                ?: previousLockFp?.lockCombinationMode
+                ?: "and"
+            val timeLockUnlockAt = lockSnapshot?.timeLockUnlockAtMs?.coerceAtLeast(0L)
+                ?: previousLockFp?.timeLockUnlockAtMs
+                ?: 0L
+            val emergencyLocks = lockSnapshot?.emergencyRecoveryLocks?.sorted()
+                ?: previousLockFp?.emergencyRecoveryLocks
+                ?: emptyList()
+            val lockedOptionIds = lockSnapshot?.lockedOptionIds
+                ?.take(DevicePolicyBundle.MAX_WARD_LOCKED_OPTION_IDS)
+                ?: previousLockFp?.lockedOptionIds
+                ?: emptyList()
 
             val fingerprint = ActiveModesFingerprint(
                 uid = uid,
@@ -142,7 +172,8 @@ object WardActiveModesTelemetrySyncer {
                 activeLockTypes = activeLockKeys,
                 lockCombinationMode = comboMode,
                 timeLockUnlockAtMs = timeLockUnlockAt,
-                emergencyRecoveryLocks = emergencyLocks
+                emergencyRecoveryLocks = emergencyLocks,
+                lockedOptionIds = lockedOptionIds
             )
             val nowElapsed = safeElapsedRealtimeMs()
             if (shouldSkipSync(fingerprint, nowElapsed)) {
@@ -152,18 +183,21 @@ object WardActiveModesTelemetrySyncer {
 
             val now = TrustedTimeProvider.currentTimeMillis(appContext)
 
-            val payload = mapOf<String, Any?>(
+            val payload = linkedMapOf<String, Any?>(
                 "wardActiveFortressId" to activeFortress?.fortressId,
                 "wardActiveFortressName" to activeFortressName,
                 "wardActiveFortressIsEmergency" to activeFortressIsEmergency,
                 "wardActiveFortressEndsAtWall" to activeFortressEndsAtWall,
                 "wardIsCurfewActiveNow" to snapshot.isNightCurfewActive,
-                "wardActiveModesUpdatedAt" to now,
-                "wardActiveLockTypes" to fingerprint.activeLockTypes,
-                "wardLockCombinationMode" to fingerprint.lockCombinationMode,
-                "wardTimeLockUnlockAtMs" to fingerprint.timeLockUnlockAtMs,
-                "wardEmergencyRecoveryLocks" to fingerprint.emergencyRecoveryLocks
+                "wardActiveModesUpdatedAt" to now
             )
+            if (lockSnapshot != null) {
+                payload["wardActiveLockTypes"] = fingerprint.activeLockTypes
+                payload["wardLockCombinationMode"] = fingerprint.lockCombinationMode
+                payload["wardTimeLockUnlockAtMs"] = fingerprint.timeLockUnlockAtMs
+                payload["wardEmergencyRecoveryLocks"] = fingerprint.emergencyRecoveryLocks
+                payload["wardLockedOptionIds"] = fingerprint.lockedOptionIds
+            }
 
             try {
                 FirebaseFirestore.getInstance()

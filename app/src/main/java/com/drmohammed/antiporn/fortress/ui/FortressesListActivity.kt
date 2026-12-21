@@ -25,12 +25,17 @@ import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.android.ext.android.inject
 import timber.log.Timber
 
 /**
@@ -39,6 +44,9 @@ import timber.log.Timber
  */
 class FortressesListActivity : AppCompatActivity() {
 
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private lateinit var optionLockHelper: SelfControlOptionLockHelper
     private lateinit var binding: ActivityFortressesListBinding
     private lateinit var adapter: FortressesListAdapter
 
@@ -50,6 +58,7 @@ class FortressesListActivity : AppCompatActivity() {
     private lateinit var currentPolicy: DevicePolicyBundle
     private var isMutating = false
     private var deleteDialog: AlertDialog? = null
+    private var pendingDeleteFortressId: String? = null
 
     private val editorLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -111,9 +120,38 @@ class FortressesListActivity : AppCompatActivity() {
             cachedLocalActiveFortressId = FortressSessionController.getActiveSession(this)?.fortressId
         }
 
+        optionLockHelper = SelfControlOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            lockStore = lockStore,
+            selfControlGuard = selfControlGuard
+        )
+        pendingDeleteFortressId = savedInstanceState?.getString(KEY_PENDING_DELETE_FORTRESS_ID)
+
         setupUi()
+        if (!isRemote) {
+            optionLockHelper.observeLockStoreUpdates()
+            optionLockHelper.registerSaveChainHandler(
+                REQ_UNLOCK_FORTRESS_DELETE,
+                SelfControlSection.FORTRESSES
+            ) {
+                val targetId = pendingDeleteFortressId ?: return@registerSaveChainHandler
+                pendingDeleteFortressId = null
+                currentPolicy.fortressesConfig.findById(targetId)?.let { showDeleteConfirmDialog(it) }
+            }
+            optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+        }
         observeLocalActiveSession()
         renderList()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingDeleteFortressId?.let { outState.putString(KEY_PENDING_DELETE_FORTRESS_ID, it) }
+        if (::optionLockHelper.isInitialized && !isRemote) {
+            optionLockHelper.exportPendingUnlocks(outState)
+        }
     }
 
     override fun onResume() {
@@ -125,6 +163,9 @@ class FortressesListActivity : AppCompatActivity() {
         if (!isRemote) {
             currentPolicy = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
             cachedLocalActiveFortressId = FortressSessionController.getActiveSession(this)?.fortressId
+            if (::optionLockHelper.isInitialized) {
+                optionLockHelper.refreshAllAttachedPills()
+            }
             renderList()
         } else {
             adapter.refreshActiveStates()
@@ -168,11 +209,37 @@ class FortressesListActivity : AppCompatActivity() {
         binding.toolbarFortressesList.setNavigationOnClickListener {
             if (!isMutating) finish()
         }
+        if (!isRemote) {
+            optionLockHelper.bindToolbarPageLock(
+                toolbar = binding.toolbarFortressesList,
+                pageTargetId = LockTargetIds.PAGE_FORTRESSES,
+                pageTitle = getString(R.string.lock_target_page_fortresses),
+                section = SelfControlSection.FORTRESSES
+            )
+        }
 
         adapter = FortressesListAdapter(
             isActiveChecker = { profile -> isProfileCurrentlyActive(profile.id) },
             onEditClicked = { profile -> handleEditClicked(profile) },
-            onDeleteClicked = { profile -> handleDeleteClicked(profile) }
+            onDeleteClicked = { profile -> handleDeleteClicked(profile) },
+            onBindLockPill = if (isRemote) {
+                null
+            } else {
+                { pill, profile ->
+                    val targetId = if (profile.isEmergency) {
+                        LockTargetIds.FORTRESS_EMERGENCY
+                    } else {
+                        LockTargetIds.fortress(profile.id)
+                    }
+                    optionLockHelper.attachTargetLockPill(
+                        pill = pill,
+                        targetId = targetId,
+                        title = profile.resolveDisplayName(this),
+                        section = SelfControlSection.FORTRESSES,
+                        isCompactIconOnly = true
+                    )
+                }
+            }
         )
         binding.rvFortresses.layoutManager = LinearLayoutManager(this)
         binding.rvFortresses.adapter = adapter
@@ -239,6 +306,24 @@ class FortressesListActivity : AppCompatActivity() {
             Toast.makeText(this, R.string.fortress_active_edit_blocked_toast, Toast.LENGTH_LONG).show()
             return
         }
+        if (isFinishing || isDestroyed || deleteDialog?.isShowing == true) return
+        val targetId = LockTargetIds.fortress(profile.id)
+        if (!isRemote && lockStore.isTargetLocked(targetId)) {
+            pendingDeleteFortressId = profile.id
+            optionLockHelper.interceptSaveWithWeakeningDiff(
+                weakenedTargetIds = setOf(targetId),
+                section = SelfControlSection.FORTRESSES,
+                requestKey = REQ_UNLOCK_FORTRESS_DELETE
+            ) {
+                pendingDeleteFortressId = null
+                showDeleteConfirmDialog(profile)
+            }
+        } else {
+            showDeleteConfirmDialog(profile)
+        }
+    }
+
+    private fun showDeleteConfirmDialog(profile: FortressProfile) {
         if (isFinishing || isDestroyed || deleteDialog?.isShowing == true) return
         deleteDialog = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.fortress_delete_confirm_title)
@@ -329,6 +414,8 @@ class FortressesListActivity : AppCompatActivity() {
 
     companion object {
         private const val TAG = "FortressesList"
+        private const val REQ_UNLOCK_FORTRESS_DELETE = "req_fortress_list_unlock_delete"
+        private const val KEY_PENDING_DELETE_FORTRESS_ID = "key_fortress_list_pending_delete_id"
         const val EXTRA_IS_REMOTE = "extra_is_remote"
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_POLICY_JSON = "extra_policy_json"

@@ -46,7 +46,7 @@ class CurfewBootReceiver : BroadcastReceiver() {
             runCatching {
                 org.koin.core.context.GlobalContext.getOrNull()
                     ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
-                    ?.checkpointOfflineTimersOnShutdown()
+                    ?.checkpointAllOfflineTimers()
             }.onFailure { e ->
                 Timber.tag(TAG).w(e, "Failed checkpointing offline lock timers on shutdown")
             }
@@ -121,11 +121,15 @@ class CurfewBootReceiver : BroadcastReceiver() {
                     com.drmohammed.antiporn.apptimer.engine.AppTimerCoordinator.getInstance(appContext).onBootOrTimeChanged()
                     com.drmohammed.antiporn.appschedule.engine.AppScheduleCoordinator.resolve(appContext).onBootOrTimeChanged()
                     runCatching {
-                        org.koin.core.context.GlobalContext.getOrNull()
+                        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
                             ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
-                            ?.reanchorOfflineTimersAfterBoot()
+                        if (action == Intent.ACTION_BOOT_COMPLETED) {
+                            lockStore?.reanchorOfflineTimersAfterBoot()
+                        } else if (action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+                            lockStore?.checkpointAllOfflineTimers()
+                        }
                     }.onFailure { e ->
-                        Timber.tag(TAG).w(e, "Failed re-anchoring offline lock timers after boot")
+                        Timber.tag(TAG).w(e, "Failed syncing offline lock timers on %s", action)
                     }
                     com.drmohammed.antiporn.watchdog.WatchdogOrchestrator.ensureActive(appContext)
                     runCatching {

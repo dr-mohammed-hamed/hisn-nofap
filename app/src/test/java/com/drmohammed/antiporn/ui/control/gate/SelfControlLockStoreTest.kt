@@ -2,7 +2,9 @@ package com.drmohammed.antiporn.ui.control.gate
 
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.EmergencyDelayBounds
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
 import com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig
 import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import kotlinx.coroutines.runBlocking
@@ -173,10 +175,15 @@ class SelfControlLockStoreTest {
         store.setEmergencyDelayHours(48)
 
         store.saveSecretCode("Ab3#Cd5%Ef7@Gh9")
-        store.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
         assertTrue(store.verifySecretCode("Ab3#Cd5%Ef7@Gh9"))
 
-        store.saveNfcTagUid("04a1b2c3d4e5f6", "Elevator Card", enableLock = true)
+        store.saveNfcTagUid("04a1b2c3d4e5f6", "Elevator Card", enableLock = false)
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.WEB_DNS,
+                TargetLockRule(activeLocks = setOf(SelfControlLockType.RANDOM_SECRET_CODE, SelfControlLockType.NFC_TAG))
+            )
+        )
         assertTrue(store.isLockEnabled(SelfControlLockType.NFC_TAG))
         assertTrue(store.verifyNfcTagUid("04A1B2C3D4E5F6"))
         assertFalse(store.verifyNfcTagUid("ffffffffffffff"))
@@ -323,10 +330,10 @@ class SelfControlLockStoreTest {
         store.grantVerifiedAccessWindow(SelfControlSection.PAGE_SHIELD, durationMs = 60_000L)
         store.beginVerifiedActivitySession(SelfControlSection.PAGE_SHIELD)
 
-        // Stays valid well past 60s while activeStartedCount > 0
+        // Stays valid well past 60s while activeStartedCount > 0 (no cross-section bridge under v3)
         elapsedMs += 300_000L
         assertTrue(store.hasVerifiedAccessWindow(SelfControlSection.PAGE_SHIELD))
-        assertTrue(store.hasVerifiedAccessWindow(SelfControlSection.HIDDEN_BROWSER_SHIELD))
+        assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.HIDDEN_BROWSER_SHIELD))
         assertFalse(store.hasVerifiedAccessWindow(SelfControlSection.CURFEW))
 
         // After ending session, expires 60s later
@@ -475,9 +482,13 @@ class SelfControlLockStoreTest {
         var mutationCount = 0
         val store = createStore(onStateMutated = { mutationCount++ })
         store.saveSecretCode("Ab3#Cd5%Ef7@Gh9")
-        store.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
-        store.setLockEnabled(SelfControlLockType.QR_CODE, true)
-        assertTrue(store.activateOrExtendTimeLock(trustedTimeMs + 3_600_000L, 3_600_000L))
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.WEB_DNS,
+                TargetLockRule(activeLocks = setOf(SelfControlLockType.RANDOM_SECRET_CODE, SelfControlLockType.QR_CODE))
+            )
+        )
+        assertTrue(store.extendTimeLockForTarget(LockTargetIds.WEB_DNS, trustedTimeMs + 3_600_000L, 3_600_000L))
         val mutationsBeforeForceClear = mutationCount
 
         // Force-clear QR_CODE only: secret code & time-lock must remain active
@@ -491,7 +502,77 @@ class SelfControlLockStoreTest {
         assertTrue(store.forceClearLock(SelfControlLockType.TIME_LOCK_VAULT))
         assertEquals(mutationsBeforeForceClear + 2, mutationCount)
         assertFalse(store.isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT))
-        assertFalse(store.getTimeLockVaultConfig().isConfigured)
+        assertTrue(store.getRuleFor(LockTargetIds.WEB_DNS).timeLockConfig == null)
         assertTrue(store.isLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE))
+    }
+
+    @Test
+    fun emergencyDelayCannotBeLoweredWhileEmergencyCapableLockIsActive() {
+        val store = createStore()
+        store.setEmergencyDelayHours(720)
+        assertEquals(720, store.getEmergencyDelayHours())
+
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.WEB_DNS,
+                TargetLockRule(activeLocks = setOf(SelfControlLockType.QR_CODE))
+            )
+        )
+        assertFalse(store.trySetEmergencyDelayHours(12))
+        assertEquals(720, store.getEmergencyDelayHours())
+    }
+
+    @Test
+    fun completeEmergencyRecoveryForQrAlwaysFiresOnStateMutated() {
+        var mutationCount = 0
+        val store = createStore(onStateMutated = { mutationCount++ })
+        qrManager.setQrLockEnabled(true)
+        qrManager.setEmergencyDelayEnabled(true, 12)
+        store.setLockEnabled(SelfControlLockType.QR_CODE, true)
+        assertTrue(store.requestEmergencyRecovery(SelfControlLockType.QR_CODE))
+        trustedTimeMs += 12L * 3_600_000L
+        assertTrue(store.isEmergencyRecoveryElapsed(SelfControlLockType.QR_CODE))
+
+        val beforeComplete = mutationCount
+        assertTrue(store.completeEmergencyRecovery(SelfControlLockType.QR_CODE))
+        assertEquals(beforeComplete + 1, mutationCount)
+    }
+
+    @Test
+    fun hardeningGuardRejectsWeakeningComboModeOrDelayWhileTimeLockActive() {
+        val store = createStore()
+        store.setEmergencyDelayHours(48)
+        assertTrue(store.activateOrExtendTimeLock(trustedTimeMs + 3_600_000L, 3_600_000L))
+
+        assertFalse(store.trySetCombinationMode(com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode.ANY_ONE))
+        assertFalse(store.trySetEmergencyDelayHours(12))
+        assertEquals(48, store.getEmergencyDelayHours())
+        assertTrue(store.trySetEmergencyDelayHours(72))
+        assertEquals(72, store.getEmergencyDelayHours())
+    }
+
+    @Test
+    fun verifiedSessionEnforcesHardCapAndTracksSatisfiedLockTypes() {
+        val store = createStore()
+        store.grantVerifiedAccessWindow(
+            section = com.drmohammed.antiporn.ui.control.gate.SelfControlSection.WEB_FILTER,
+            durationMs = 60_000L,
+            satisfiedLockTypes = setOf(SelfControlLockType.QR_CODE)
+        )
+        assertEquals(
+            setOf(SelfControlLockType.QR_CODE),
+            store.getPageSatisfiedLocks(com.drmohammed.antiporn.ui.control.gate.SelfControlSection.WEB_FILTER)
+        )
+        assertTrue(store.beginVerifiedActivitySession(com.drmohammed.antiporn.ui.control.gate.SelfControlSection.WEB_FILTER))
+
+        // Hard cap is 10 minutes; advancing 9m50s keeps it valid, ending caps expiry at 10m
+        elapsedMs += 9 * 60_000L + 50_000L
+        store.endVerifiedActivitySession(com.drmohammed.antiporn.ui.control.gate.SelfControlSection.WEB_FILTER)
+        assertTrue(store.hasVerifiedAccessWindow(com.drmohammed.antiporn.ui.control.gate.SelfControlSection.WEB_FILTER))
+
+        // Only 10s remain before hard ceiling — NOT a fresh 60s window
+        elapsedMs += 11_000L
+        assertFalse(store.hasVerifiedAccessWindow(com.drmohammed.antiporn.ui.control.gate.SelfControlSection.WEB_FILTER))
+        assertTrue(store.getPageSatisfiedLocks(com.drmohammed.antiporn.ui.control.gate.SelfControlSection.WEB_FILTER).isEmpty())
     }
 }

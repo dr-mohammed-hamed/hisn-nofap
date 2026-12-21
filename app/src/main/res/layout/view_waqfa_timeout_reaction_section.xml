@@ -1,0 +1,203 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <!-- Section 4: When Time Ends -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:layout_marginTop="20dp"
+        android:layout_marginBottom="8dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/waqfa_section_timeout"
+            android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+            android:textColor="?attr/colorPrimary" />
+
+        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+            android:id="@+id/pillLockWaqfaReactionCooldown"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <com.google.android.material.card.MaterialCardView
+        style="@style/Widget.Hisn.Card.Surface"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/waqfa_timeout_reaction_desc"
+                android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+
+            <RadioGroup
+                android:id="@+id/rgTimeoutReaction"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:saveEnabled="false">
+
+                <com.google.android.material.radiobutton.MaterialRadioButton
+                    android:id="@+id/rbExitOnly"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/waqfa_reaction_exit_only"
+                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                    android:textColor="?attr/colorOnSurface"
+                    app:buttonTint="?attr/colorPrimary" />
+
+                <com.google.android.material.radiobutton.MaterialRadioButton
+                    android:id="@+id/rbExitAndFreeze"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/waqfa_reaction_exit_and_freeze"
+                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                    android:textColor="?attr/colorOnSurface"
+                    app:buttonTint="?attr/colorPrimary" />
+
+                <com.google.android.material.radiobutton.MaterialRadioButton
+                    android:id="@+id/rbNotifyOnly"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:text="@string/waqfa_reaction_notify_only"
+                    android:textAppearance="@style/TextAppearance.Hisn.BodyMedium"
+                    android:textColor="?attr/colorOnSurface"
+                    app:buttonTint="?attr/colorPrimary" />
+            </RadioGroup>
+
+            <!-- Cooldown Duration Stepper & Presets (Conditional) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardCooldownDuration"
+                style="@style/Widget.Hisn.Card.Subtle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:visibility="gone"
+                app:cardCornerRadius="16dp"
+                app:strokeWidth="1dp"
+                tools:visibility="visible">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="14dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/waqfa_cooldown_duration_title"
+                        android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                        android:textColor="?attr/colorPrimary" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="@string/waqfa_cooldown_duration_desc"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <!-- Stepper Row -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnCooldownMinus"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="48dp"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/waqfa_cooldown_decrement_cd"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minHeight="48dp"
+                            android:padding="0dp"
+                            android:text="@string/waqfa_stepper_minus"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                            app:cornerRadius="12dp" />
+
+                        <com.google.android.material.card.MaterialCardView
+                            android:id="@+id/cardCooldownValue"
+                            style="@style/Widget.Hisn.Card.Surface"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginHorizontal="10dp"
+                            android:layout_weight="1"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:minHeight="48dp"
+                            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+                            app:cardCornerRadius="12dp">
+
+                            <TextView
+                                android:id="@+id/tvCooldownValue"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_gravity="center"
+                                android:gravity="center"
+                                android:importantForAccessibility="no"
+                                android:minHeight="48dp"
+                                android:minWidth="88dp"
+                                android:paddingHorizontal="12dp"
+                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                                android:textColor="?attr/colorOnSurface"
+                                tools:text="3 دقيقة" />
+                        </com.google.android.material.card.MaterialCardView>
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnCooldownPlus"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="48dp"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/waqfa_cooldown_increment_cd"
+                            android:insetTop="0dp"
+                            android:insetBottom="0dp"
+                            android:minHeight="48dp"
+                            android:padding="0dp"
+                            android:text="@string/waqfa_stepper_plus"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
+                            app:cornerRadius="12dp" />
+                    </LinearLayout>
+
+                    <!-- Preset Chips -->
+                    <com.google.android.material.chip.ChipGroup
+                        android:id="@+id/cgCooldownPresets"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        app:chipSpacingHorizontal="6dp"
+                        app:chipSpacingVertical="4dp"
+                        app:selectionRequired="false"
+                        app:singleSelection="true" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+        </LinearLayout>
+    </com.google.android.material.card.MaterialCardView>
+</LinearLayout>

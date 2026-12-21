@@ -13,6 +13,7 @@ import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,11 @@ object CurfewEnforcer {
     private fun notifyStateChanged() {
         _curfewStateSignal.update { it + 1L }
     }
+
+    private fun resolveLockStore(appContext: Context): SelfControlLockStore? =
+        org.koin.core.context.GlobalContext.getOrNull()
+            ?.getOrNull<SelfControlLockStore>()
+            ?: runCatching { SelfControlLockStore(appContext) }.getOrNull()
 
     fun isScheduleWindowActive(
         calendar: Calendar,
@@ -248,18 +254,38 @@ object CurfewEnforcer {
     @Synchronized
     fun unlockCurfewForCurrentWindowDirect(context: Context): Boolean {
         val appContext = context.applicationContext ?: context
-        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
-            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
-        val hasActiveV2Lock = lockStore?.let {
-            it.clearExpiredTimeLockIfElapsed()
-            it.hasAnyActiveLock()
-        } == true
-        val hasVerifiedGrant = lockStore?.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK) == true
-        if ((SelfControlQrManager.getInstance(appContext).isQrLockEnabled() || hasActiveV2Lock) && !hasVerifiedGrant) {
+        val lockStore = resolveLockStore(appContext)
+        if (lockStore == null) {
+            BlackBoxRecorder.recordGate(appContext, "CURFEW_UNLOCK_REJECTED_STORE_UNAVAILABLE", isSuccess = false, error = "SelfControlLockStore unavailable")
+            return false
+        }
+        lockStore.clearExpiredTimeLockIfElapsed()
+        val isV3 = lockStore.isV3Authoritative()
+        val targetId = com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.CURFEW_EARLY_UNLOCK
+        val hasActiveCurfewUnlockLock = if (isV3) {
+            lockStore.isTargetLocked(targetId)
+        } else {
+            lockStore.hasAnyActiveLock()
+        }
+        val hasVerifiedGrant = if (isV3) {
+            lockStore.consumeVerifiedTargetAccess(targetId)
+        } else {
+            lockStore.consumeVerifiedTargetAccess(targetId) ||
+                lockStore.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK)
+        }
+        val hasActiveTimeLock = lockStore.isTimeLockActiveForTarget(targetId)
+        if (hasActiveTimeLock) {
+            BlackBoxRecorder.recordGate(appContext, "CURFEW_UNLOCK_REJECTED_TIMELOCK", isSuccess = false, error = "Active Time-Lock Vault blocks curfew unlock")
+            return false
+        }
+        val legacyQrRequired = !isV3 && SelfControlQrManager.getInstance(appContext).isQrLockEnabled()
+        if ((legacyQrRequired || hasActiveCurfewUnlockLock) && !hasVerifiedGrant) {
             BlackBoxRecorder.recordGate(appContext, "CURFEW_UNLOCK_REJECTED_QR_REQUIRED", isSuccess = false, error = "Self-control lock is enabled")
             return false
         }
-        if (!hasVerifiedGrant && !SelfControlAccessGateRegistry.getActiveGate().canAccess(appContext)) {
+        if (!hasVerifiedGrant && !hasActiveCurfewUnlockLock && !isV3 &&
+            !SelfControlAccessGateRegistry.getActiveGate().canAccess(appContext)
+        ) {
             BlackBoxRecorder.recordGate(appContext, "CURFEW_UNLOCK_REJECTED_GATE_LOCKED", isSuccess = false, error = "Active access gate is locked")
             return false
         }
@@ -287,23 +313,47 @@ object CurfewEnforcer {
             BlackBoxRecorder.recordGate(appContext, "CURFEW_QR_UNLOCK_DENIED_BY_GUARDIAN", isSuccess = false, error = "FORTRESS_UNLOCK not permitted")
             return false
         }
-        val lockStore = org.koin.core.context.GlobalContext.getOrNull()
-            ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
-        if (lockStore != null) {
-            lockStore.clearExpiredTimeLockIfElapsed()
-            val active = lockStore.getActiveLocks()
-            val hasOtherAllRequired = lockStore.getCombinationMode() ==
-                com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode.ALL_REQUIRED &&
-                active.any { it != com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE }
-            if (hasOtherAllRequired && !lockStore.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK)) {
-                BlackBoxRecorder.recordGate(appContext, "CURFEW_QR_UNLOCK_REJECTED_COMPANION_LOCK", isSuccess = false, error = "Companion ALL_REQUIRED lock not verified")
-                return false
-            }
-            lockStore.revokeVerifiedAccessWindow()
+        val lockStore = resolveLockStore(appContext)
+        if (lockStore == null) {
+            BlackBoxRecorder.recordGate(appContext, "CURFEW_QR_UNLOCK_REJECTED_STORE_UNAVAILABLE", isSuccess = false, error = "SelfControlLockStore unavailable")
+            return false
+        }
+        lockStore.clearExpiredTimeLockIfElapsed()
+        val isV3 = lockStore.isV3Authoritative()
+        val targetId = com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.CURFEW_EARLY_UNLOCK
+        val rule = lockStore.getRuleFor(targetId)
+        val hasActiveTimeLock = lockStore.isTimeLockActiveForTarget(targetId)
+        if (hasActiveTimeLock) {
+            BlackBoxRecorder.recordGate(appContext, "CURFEW_QR_UNLOCK_REJECTED_TIMELOCK", isSuccess = false, error = "Active Time-Lock Vault blocks curfew unlock")
+            return false
+        }
+        val hasOtherAllRequired = rule.combinationMode ==
+            com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode.ALL_REQUIRED &&
+            rule.activeLocks.any { it != com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE }
+        val hasVerifiedGrant = if (isV3) {
+            lockStore.consumeVerifiedTargetAccess(targetId)
+        } else {
+            lockStore.consumeVerifiedTargetAccess(targetId) ||
+                lockStore.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK)
+        }
+        if (hasOtherAllRequired && !hasVerifiedGrant) {
+            BlackBoxRecorder.recordGate(appContext, "CURFEW_QR_UNLOCK_REJECTED_COMPANION_LOCK", isSuccess = false, error = "Companion ALL_REQUIRED lock not verified")
+            return false
         }
         val qrManager = SelfControlQrManager.getInstance(appContext)
+        val qrEnabledForTarget = if (isV3) {
+            com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE in rule.activeLocks &&
+                qrManager.hasToken()
+        } else {
+            qrManager.isQrLockEnabled()
+        }
         if (isEmergencyBypassCompleted) {
-            if (qrManager.isQrLockEnabled()) {
+            if (!hasVerifiedGrant) {
+                Timber.tag(TAG).w("Rejected curfew emergency bypass unlock: missing verified gate grant")
+                BlackBoxRecorder.recordGate(appContext, "CURFEW_QR_UNLOCK_REJECTED_NO_GRANT", isSuccess = false, error = "Missing verified gate grant for emergency bypass")
+                return false
+            }
+            if (qrEnabledForTarget) {
                 Timber.tag(TAG).w("Rejected curfew emergency bypass unlock: QR lock is still enabled")
                 return false
             }
@@ -311,7 +361,7 @@ object CurfewEnforcer {
             BlackBoxRecorder.recordGate(appContext, "CURFEW_WINDOW_UNLOCKED_QR_EMERGENCY_BYPASS", isSuccess = true)
             return true
         }
-        if (!qrManager.isQrLockEnabled() || !qrManager.verifyToken(rawScannedToken)) {
+        if (!qrEnabledForTarget || !qrManager.verifyToken(rawScannedToken)) {
             BlackBoxRecorder.recordGate(appContext, "CURFEW_QR_UNLOCK_INVALID_TOKEN", isSuccess = false, error = "QR token verification failed")
             return false
         }

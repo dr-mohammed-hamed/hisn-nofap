@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -19,15 +20,23 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppCounts
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppFilter
+import com.drmohammed.antiporn.core.model.AppScheduleWindow
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.databinding.ActivityRemoteAppManagerBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.drmohammed.antiporn.waqfa.ui.settings.WaqfaSettingsActivity
 import com.google.android.material.chip.Chip
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 /**
@@ -37,12 +46,132 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
 class RemoteAppManagerActivity : AppCompatActivity() {
 
     private val viewModel: RemoteAppManagerViewModel by viewModel()
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private lateinit var optionLockHelper: SelfControlOptionLockHelper
     private lateinit var binding: ActivityRemoteAppManagerBinding
     private lateinit var adapter: RemoteAppsAdapter
 
     private var isLocalMode = false
     private lateinit var wardId: String
     private lateinit var wardName: String
+    private val authorizedTargetsInDraft = mutableSetOf<String>()
+    private val authorizedDailyLimits = mutableMapOf<String, Int?>()
+    private val authorizedSessionLimits = mutableMapOf<String, Int?>()
+    private val authorizedSchedules = mutableMapOf<String, List<AppScheduleWindow>>()
+    private val authorizedCurfewStates = mutableMapOf<String, Pair<Boolean, Boolean>>()
+
+    fun isTargetAuthorizedInDraft(targetId: String): Boolean = targetId in authorizedTargetsInDraft
+
+    fun markTargetAuthorizedInDraft(targetId: String) {
+        authorizedTargetsInDraft += targetId
+    }
+
+    fun clearTargetAuthorizedInDraft(targetId: String) {
+        when {
+            targetId.startsWith(PREFIX_APP_TARGET) && targetId.endsWith(SUFFIX_DAILY_TIMER) -> {
+                authorizedDailyLimits.remove(extractAppPackage(targetId, SUFFIX_DAILY_TIMER))
+            }
+            targetId.startsWith(PREFIX_APP_TARGET) && targetId.endsWith(SUFFIX_SESSION_LIMIT) -> {
+                authorizedSessionLimits.remove(extractAppPackage(targetId, SUFFIX_SESSION_LIMIT))
+            }
+            targetId.startsWith(PREFIX_APP_TARGET) && targetId.endsWith(SUFFIX_SCHEDULE) -> {
+                authorizedSchedules.remove(extractAppPackage(targetId, SUFFIX_SCHEDULE))
+            }
+            targetId.startsWith(PREFIX_APP_TARGET) && targetId.endsWith(SUFFIX_CURFEW_ALLOW) -> {
+                authorizedCurfewStates.remove(extractAppPackage(targetId, SUFFIX_CURFEW_ALLOW))
+            }
+            else -> authorizedTargetsInDraft.remove(targetId)
+        }
+    }
+
+    fun isDailyLimitAuthorized(packageName: String, desiredMinutes: Int?): Boolean {
+        if (!authorizedDailyLimits.containsKey(packageName)) return false
+        val authorized = authorizedDailyLimits[packageName]
+        return authorized == null || (desiredMinutes != null && desiredMinutes <= authorized)
+    }
+
+    fun markDailyLimitAuthorized(packageName: String, minutes: Int?) {
+        authorizedDailyLimits[packageName] = minutes
+    }
+
+    fun clearDailyLimitAuthorized(packageName: String) {
+        authorizedDailyLimits.remove(packageName)
+    }
+
+    fun isSessionLimitAuthorized(packageName: String, desiredMinutes: Int?): Boolean {
+        if (!authorizedSessionLimits.containsKey(packageName)) return false
+        val authorized = authorizedSessionLimits[packageName]
+        return authorized == null || (desiredMinutes != null && desiredMinutes <= authorized)
+    }
+
+    fun markSessionLimitAuthorized(packageName: String, minutes: Int?) {
+        authorizedSessionLimits[packageName] = minutes
+    }
+
+    fun clearSessionLimitAuthorized(packageName: String) {
+        authorizedSessionLimits.remove(packageName)
+    }
+
+    fun isScheduleAuthorized(
+        packageName: String,
+        desiredWindows: List<AppScheduleWindow>,
+        basePolicy: DevicePolicyBundle
+    ): Boolean {
+        val authorizedWindows = authorizedSchedules[packageName] ?: return false
+        val authBundle = basePolicy.copy(
+            appScheduleConfig = basePolicy.appScheduleConfig.copy(
+                isEnabled = true,
+                appSchedules = mapOf(packageName to authorizedWindows)
+            )
+        )
+        val desiredBundle = basePolicy.copy(
+            appScheduleConfig = basePolicy.appScheduleConfig.copy(
+                isEnabled = true,
+                appSchedules = if (desiredWindows.isEmpty()) emptyMap() else mapOf(packageName to desiredWindows)
+            )
+        )
+        return LockTargetIds.appSchedule(packageName) !in
+            PolicyWeakeningDiffEvaluator.evaluateAppControls(authBundle, desiredBundle)
+    }
+
+    fun markScheduleAuthorized(packageName: String, windows: List<AppScheduleWindow>) {
+        authorizedSchedules[packageName] = windows.toList()
+    }
+
+    fun clearScheduleAuthorized(packageName: String) {
+        authorizedSchedules.remove(packageName)
+    }
+
+    fun isCurfewStateAuthorized(
+        packageName: String,
+        desiredWhitelist: Boolean,
+        desiredVpnBypass: Boolean
+    ): Boolean {
+        val authorized = authorizedCurfewStates[packageName] ?: return false
+        val whitelistCovered = !desiredWhitelist || authorized.first
+        val bypassCovered = !desiredVpnBypass || authorized.second
+        return whitelistCovered && bypassCovered
+    }
+
+    fun markCurfewStateAuthorized(
+        packageName: String,
+        isWhitelisted: Boolean,
+        isVpnBypassed: Boolean
+    ) {
+        authorizedCurfewStates[packageName] = isWhitelisted to isVpnBypassed
+    }
+
+    private fun clearAllDraftAuthorizations() {
+        authorizedTargetsInDraft.clear()
+        authorizedDailyLimits.clear()
+        authorizedSessionLimits.clear()
+        authorizedSchedules.clear()
+        authorizedCurfewStates.clear()
+    }
+
+    private fun extractAppPackage(targetId: String, suffix: String): String =
+        targetId.removePrefix(PREFIX_APP_TARGET).removeSuffix(suffix)
 
     private val subScreenPolicyLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -93,8 +222,31 @@ class RemoteAppManagerActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
 
+        optionLockHelper = SelfControlOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            lockStore = lockStore,
+            selfControlGuard = selfControlGuard
+        )
+        if (isLocalMode) {
+            optionLockHelper.observeLockStoreUpdates()
+            optionLockHelper.registerSaveChainHandler(REQ_UNLOCK_SAVE, SelfControlSection.APP_MANAGER) {
+                viewModel.saveChanges()
+            }
+            optionLockHelper.registerSingleUnlockHandler(
+                REQ_UNLOCK_NEW_INSTALLS,
+                LockTargetIds.APP_NEW_INSTALLS
+            ) {
+                markTargetAuthorizedInDraft(LockTargetIds.APP_NEW_INSTALLS)
+                viewModel.setLockNewInstalls(false)
+            }
+            optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+        }
+
         setupFragmentResultListeners()
         initViews()
+        setupSelfControlOptionLocks()
         setupListeners()
         observeViewModel()
 
@@ -105,11 +257,22 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         viewModel.initialize(isLocalMode, wardId, wardName)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::optionLockHelper.isInitialized && isLocalMode) {
+            optionLockHelper.exportPendingUnlocks(outState)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         if (isFinishing || isDestroyed) return
         if (!ensureLocalAccessPermitted(showToastOnDeny = true)) {
             finish()
+            return
+        }
+        if (isLocalMode && ::optionLockHelper.isInitialized) {
+            optionLockHelper.refreshAllAttachedPills()
         }
     }
 
@@ -165,9 +328,40 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupSelfControlOptionLocks() {
+        if (!isLocalMode) {
+            binding.pillLockAppNewInstalls.isVisible = false
+            return
+        }
+        optionLockHelper.bindToolbarPageLock(
+            toolbar = binding.toolbarAppManager,
+            pageTargetId = LockTargetIds.PAGE_APP_MANAGER,
+            pageTitle = getString(R.string.lock_target_page_app_manager),
+            section = SelfControlSection.APP_MANAGER
+        )
+        bindNewInstallsLockPill(isGuardianLocked = false)
+    }
+
+    private fun bindNewInstallsLockPill(isGuardianLocked: Boolean) {
+        if (!isLocalMode) {
+            binding.pillLockAppNewInstalls.isVisible = false
+            return
+        }
+        binding.pillLockAppNewInstalls.isVisible = true
+        optionLockHelper.attachTargetLockPill(
+            pill = binding.pillLockAppNewInstalls,
+            targetId = LockTargetIds.APP_NEW_INSTALLS,
+            title = LockTargetLabelResolver.resolveTargetLabel(this, LockTargetIds.APP_NEW_INSTALLS),
+            section = SelfControlSection.APP_MANAGER,
+            isGuardianLocked = isGuardianLocked,
+            isCompactIconOnly = true
+        )
+    }
+
     private fun setupFragmentResultListeners() {
         supportFragmentManager.setFragmentResultListener(REQ_FREEZE_NEW_INSTALLS, this) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                clearTargetAuthorizedInDraft(LockTargetIds.APP_NEW_INSTALLS)
                 viewModel.setLockNewInstalls(true)
             } else {
                 bindLockNewInstallsSwitch(false)
@@ -245,7 +439,89 @@ class RemoteAppManagerActivity : AppCompatActivity() {
                 viewModel.loadData()
             }
         }
-        binding.btnSaveAppManagerChanges.setOnClickListener { viewModel.saveChanges() }
+        binding.btnSaveAppManagerChanges.setOnClickListener { handleSaveClicked() }
+    }
+
+    private fun handleSaveClicked() {
+        if (!isLocalMode) {
+            viewModel.saveChanges()
+            return
+        }
+        val state = viewModel.uiState.value
+        if (!state.hasUnsavedChanges || state.isSaving || state.isLoading || state.isRepairing) return
+        val weakened = computeUnverifiedWeakenedTargets(state)
+        if (weakened.isEmpty()) {
+            viewModel.saveChanges()
+            return
+        }
+        optionLockHelper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = weakened,
+            section = SelfControlSection.APP_MANAGER,
+            requestKey = REQ_UNLOCK_SAVE
+        ) {
+            viewModel.saveChanges()
+        }
+    }
+
+    private fun computeUnverifiedWeakenedTargets(state: RemoteAppManagerUiState): Set<String> {
+        val base = state.currentPolicy
+        val initialBundle = base.copy(
+            lockNewInstallsUntilApproved = state.initialLockNewInstalls,
+            customBlacklistPackages = state.initialBlacklist,
+            protectedAppPackages = state.initialProtectedApps,
+            customCurfewWhitelistPackages = state.initialCurfewWhitelist,
+            curfewVpnBypassPackages = state.initialCurfewVpnBypass,
+            appTimerConfig = base.appTimerConfig.copy(
+                dailyLimitsMinutes = state.initialAppTimersMinutes,
+                maxSessionMinutes = state.initialMaxSessionMinutes
+            ),
+            appScheduleConfig = base.appScheduleConfig.copy(
+                appSchedules = state.initialAppSchedules
+            )
+        )
+        val draftBundle = base.copy(
+            lockNewInstallsUntilApproved = state.lockNewInstallsUntilApproved,
+            customBlacklistPackages = state.customBlacklist,
+            protectedAppPackages = state.protectedApps,
+            customCurfewWhitelistPackages = state.customCurfewWhitelist,
+            curfewVpnBypassPackages = state.curfewVpnBypass,
+            appTimerConfig = base.appTimerConfig.copy(
+                dailyLimitsMinutes = state.appTimersMinutes,
+                maxSessionMinutes = state.maxSessionMinutes
+            ),
+            appScheduleConfig = base.appScheduleConfig.copy(
+                appSchedules = state.appSchedules
+            )
+        )
+        val weakened = PolicyWeakeningDiffEvaluator.evaluateAppControls(initialBundle, draftBundle).toMutableSet()
+        val addedCurfewAllow = (state.customCurfewWhitelist - state.initialCurfewWhitelist) +
+            (state.curfewVpnBypass - state.initialCurfewVpnBypass)
+        addedCurfewAllow.forEach { pkg ->
+            if (pkg.isNotBlank()) weakened += LockTargetIds.appCurfewAllow(pkg)
+        }
+        weakened.removeAll { targetId ->
+            when {
+                targetId in authorizedTargetsInDraft -> true
+                targetId.startsWith(PREFIX_APP_TARGET) && targetId.endsWith(SUFFIX_DAILY_TIMER) -> {
+                    val pkg = extractAppPackage(targetId, SUFFIX_DAILY_TIMER)
+                    isDailyLimitAuthorized(pkg, state.appTimersMinutes[pkg])
+                }
+                targetId.startsWith(PREFIX_APP_TARGET) && targetId.endsWith(SUFFIX_SESSION_LIMIT) -> {
+                    val pkg = extractAppPackage(targetId, SUFFIX_SESSION_LIMIT)
+                    isSessionLimitAuthorized(pkg, state.maxSessionMinutes[pkg])
+                }
+                targetId.startsWith(PREFIX_APP_TARGET) && targetId.endsWith(SUFFIX_SCHEDULE) -> {
+                    val pkg = extractAppPackage(targetId, SUFFIX_SCHEDULE)
+                    isScheduleAuthorized(pkg, state.appSchedules[pkg].orEmpty(), base)
+                }
+                targetId.startsWith(PREFIX_APP_TARGET) && targetId.endsWith(SUFFIX_CURFEW_ALLOW) -> {
+                    val pkg = extractAppPackage(targetId, SUFFIX_CURFEW_ALLOW)
+                    isCurfewStateAuthorized(pkg, pkg in state.customCurfewWhitelist, pkg in state.curfewVpnBypass)
+                }
+                else -> false
+            }
+        }
+        return weakened
     }
 
     private fun observeViewModel() {
@@ -291,6 +567,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             state.currentPolicy.lockNewInstallsUntilApproved
         binding.switchLockNewInstalls.isEnabled = state.isLocalMode || !state.isPolicyLoadFailed
         bindLockNewInstallsSwitch(state.lockNewInstallsUntilApproved, isLockNewInstallsLockedByGuardian)
+        bindNewInstallsLockPill(isGuardianLocked = isLockNewInstallsLockedByGuardian)
 
         renderFilterChips(state.selectedFilter, state.filterCounts, state.isLocalMode)
         adapter.submitList(state.displayedOverviews)
@@ -340,6 +617,19 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             } else if (isLockedByGuardian) {
                 bindLockNewInstallsSwitch(true, isLockedByGuardian = true)
                 Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            } else if (isLocalMode &&
+                !isTargetAuthorizedInDraft(LockTargetIds.APP_NEW_INSTALLS) &&
+                lockStore.isTargetLocked(LockTargetIds.APP_NEW_INSTALLS)
+            ) {
+                bindLockNewInstallsSwitch(true, isLockedByGuardian = false)
+                optionLockHelper.interceptWeakeningAction(
+                    targetId = LockTargetIds.APP_NEW_INSTALLS,
+                    section = SelfControlSection.APP_MANAGER,
+                    requestKey = REQ_UNLOCK_NEW_INSTALLS
+                ) {
+                    markTargetAuthorizedInDraft(LockTargetIds.APP_NEW_INSTALLS)
+                    viewModel.setLockNewInstalls(false)
+                }
             } else {
                 viewModel.setLockNewInstalls(false)
             }
@@ -357,6 +647,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
                 Toast.makeText(this, event.message, len).show()
             }
             is RemoteAppManagerEvent.SaveSuccess -> {
+                clearAllDraftAuthorizations()
+                lockStore.revokeVerifiedAccessWindow()
                 backPressedCallback.isEnabled = false
                 setResult(RESULT_OK)
                 finish()
@@ -400,5 +692,12 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         private const val TAG_FREEZE_NEW_INSTALLS = "tag_ram_freeze_new_installs"
         private const val REQ_DISCARD_CHANGES = "req_ram_discard_changes"
         private const val TAG_DISCARD_CHANGES = "tag_ram_discard_changes"
+        private const val REQ_UNLOCK_NEW_INSTALLS = "req_ram_unlock_new_installs"
+        private const val REQ_UNLOCK_SAVE = "req_ram_unlock_save"
+        private const val PREFIX_APP_TARGET = "opt:app:"
+        private const val SUFFIX_DAILY_TIMER = ":daily_timer"
+        private const val SUFFIX_SESSION_LIMIT = ":session_limit"
+        private const val SUFFIX_SCHEDULE = ":schedule"
+        private const val SUFFIX_CURFEW_ALLOW = ":curfew_allow"
     }
 }

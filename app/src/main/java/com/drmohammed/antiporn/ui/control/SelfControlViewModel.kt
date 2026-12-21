@@ -165,10 +165,9 @@ class SelfControlViewModel(
                         draft = policyToSave
                     )
                 }
-                val success = savedPolicy != null
 
                 withContext(Dispatchers.Main) {
-                    if (success && savedPolicy != null) {
+                    if (savedPolicy != null) {
                         _uiState.update { current ->
                             current.copy(
                                 policy = savedPolicy,
@@ -247,29 +246,53 @@ class SelfControlViewModel(
         isFortress: Boolean,
         onResult: (Boolean) -> Unit,
         action: (Application) -> Boolean
-    ) = viewModelScope.launch(Dispatchers.IO) {
-        val app = getApplication<Application>()
-        val unlocked = try {
-            action(app).also { ok ->
-                if (ok) {
-                    if (isFortress) {
-                        CurfewScheduler.cancelFortressEndAlarm(app)
+    ) {
+        _uiState.update { it.copy(isModeUnlockInFlight = true) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val unlocked = try {
+                action(app).also { ok ->
+                    if (ok) {
+                        if (isFortress) {
+                            CurfewScheduler.cancelFortressEndAlarm(app)
+                        }
+                        CurfewEnforcer.syncBlockState(app)
+                        CurfewScheduler.scheduleNextAlarms(app)
                     }
-                    CurfewEnforcer.syncBlockState(app)
-                    CurfewScheduler.scheduleNextAlarms(app)
                 }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Failed unlocking active mode (isFortress=%b)", isFortress)
+                false
             }
-        } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "Failed unlocking active mode (isFortress=%b)", isFortress)
-            false
+            val snapshot = EffectiveRestrictionResolver.getActiveModesSnapshot(
+                context = app,
+                policy = policyRepository.getCurrentPolicy()
+            )
+            withContext(Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(
+                        activeModesSnapshot = snapshot,
+                        isModeUnlockInFlight = false
+                    )
+                }
+                onResult(unlocked)
+            }
         }
-        val snapshot = EffectiveRestrictionResolver.getActiveModesSnapshot(
-            context = app,
-            policy = policyRepository.getCurrentPolicy()
-        )
-        withContext(Dispatchers.Main) {
-            _uiState.update { it.copy(activeModesSnapshot = snapshot) }
-            onResult(unlocked)
+    }
+
+    fun setModeUnlockInFlight(inFlight: Boolean) {
+        _uiState.update { it.copy(isModeUnlockInFlight = inFlight) }
+    }
+
+    fun setApprovalPackageInFlight(packageName: String, inFlight: Boolean) {
+        _uiState.update { current ->
+            val updated = if (inFlight) {
+                current.inFlightApprovalPackages + packageName
+            } else {
+                current.inFlightApprovalPackages - packageName
+            }
+            current.copy(inFlightApprovalPackages = updated)
         }
     }
 
@@ -339,7 +362,7 @@ class SelfControlViewModel(
                 val ok = permitted && (changed || alreadyPresent)
 
                 val result = if (ok) {
-                    QuickAddWordResult.Success(isWordShieldEnabled = saved?.wordShieldConfig?.isEnabled == true)
+                    QuickAddWordResult.Success(isWordShieldEnabled = saved.wordShieldConfig.isEnabled)
                 } else {
                     QuickAddWordResult.Failed
                 }

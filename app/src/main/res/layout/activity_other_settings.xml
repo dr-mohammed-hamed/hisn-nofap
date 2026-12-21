@@ -55,6 +55,13 @@
                         android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                         android:textColor="?attr/colorOnSurface" />
 
+                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                        android:id="@+id/pillLockOtherDateTime"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="4dp"
+                        android:visibility="gone" />
+
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switchLockDateTime"
                         android:layout_width="wrap_content"
@@ -102,6 +109,13 @@
                             android:textAppearance="@style/TextAppearance.Hisn.Overline"
                             android:textColor="?attr/colorPrimary"
                             tools:text="GMT+3 مكة" />
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockOtherTimezone"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:visibility="gone" />
                     </LinearLayout>
 
                     <com.google.android.material.textfield.TextInputLayout
@@ -185,6 +199,13 @@
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
 
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockOtherClearData"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:visibility="gone" />
+
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchAllowAppsDataClearing"
                             android:layout_width="wrap_content"
@@ -232,6 +253,13 @@
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
 
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockOtherTethering"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:visibility="gone" />
+
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchBlockTethering"
                             android:layout_width="wrap_content"
@@ -277,6 +305,13 @@
                             android:text="@string/switch_allow_dual_apps"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockOtherDualApps"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:visibility="gone" />
 
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchAllowDualApps"
@@ -381,6 +416,13 @@
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
 
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockOtherKeepAlive"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:visibility="gone" />
+
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchBackgroundKeepAlive"
                             android:layout_width="wrap_content"
@@ -427,6 +469,13 @@
                             android:text="@string/switch_recents_lock_guard"
                             android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
                             android:textColor="?attr/colorOnSurface" />
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockOtherRecentsGuard"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:visibility="gone" />
 
                         <com.google.android.material.materialswitch.MaterialSwitch
                             android:id="@+id/switchRecentsLockGuard"

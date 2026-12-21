@@ -175,7 +175,9 @@ class SecretCodeSetupDialog : DialogFragment() {
                             val saved = try {
                                 lockStore.saveSecretCode(codeToSave)
                                 if (!isAdded || completed) return@launch
-                                lockStore.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
+                                if (!lockStore.isV3Authoritative()) {
+                                    lockStore.setLockEnabled(SelfControlLockType.RANDOM_SECRET_CODE, true)
+                                }
                                 true
                             } catch (e: CancellationException) {
                                 throw e

@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ItemFortressCardBinding
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
 import com.drmohammed.antiporn.fortress.model.FortressProfile
+import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
 
 /**
  * RecyclerView adapter rendering Emergency Fortress first followed by sorted custom Fortresses.
@@ -17,7 +18,8 @@ import com.drmohammed.antiporn.fortress.model.FortressProfile
 internal class FortressesListAdapter(
     private val isActiveChecker: (FortressProfile) -> Boolean,
     private val onEditClicked: (FortressProfile) -> Unit,
-    private val onDeleteClicked: (FortressProfile) -> Unit
+    private val onDeleteClicked: (FortressProfile) -> Unit,
+    private val onBindLockPill: ((HisnLockPillView, FortressProfile) -> Unit)? = null
 ) : RecyclerView.Adapter<FortressesListAdapter.ViewHolder>() {
 
     private val items = mutableListOf<FortressProfile>()
@@ -113,6 +115,14 @@ internal class FortressesListAdapter(
                     ctx.getString(R.string.fortress_allowed_apps_summary_with_net, allowedCount, netCount)
                 else -> ctx.getString(R.string.fortress_allowed_apps_summary_run_only, allowedCount)
             }
+        }
+
+        val lockBinder = onBindLockPill
+        if (lockBinder != null) {
+            b.pillLockFortress.isVisible = true
+            lockBinder(b.pillLockFortress, profile)
+        } else {
+            b.pillLockFortress.isVisible = false
         }
 
         b.btnDeleteFortress.visibility = if (profile.isEmergency) View.GONE else View.VISIBLE

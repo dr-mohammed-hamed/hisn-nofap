@@ -1,17 +1,24 @@
 package com.drmohammed.antiporn.ui.control.gate.ui
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.ui.control.gate.engine.ChargerStatusProvider
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.engine.TimeLockVaultEvaluator
 import com.drmohammed.antiporn.ui.control.gate.model.EmergencyDelayBounds
 import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
+import com.drmohammed.antiporn.ui.control.gate.model.LockScope
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 
 data class LockSettingsUiState(
     val activeLocks: Set<SelfControlLockType> = emptySet(),
@@ -25,7 +32,11 @@ data class LockSettingsUiState(
     val nfcTagLabel: String? = null,
     val hasQrToken: Boolean = false,
     val isChargingNow: Boolean = false,
-    val emergencyDelayHours: Int = EmergencyDelayBounds.DEFAULT_HOURS
+    val emergencyDelayHours: Int = EmergencyDelayBounds.DEFAULT_HOURS,
+    val lockedTargetIds: List<String> = emptyList(),
+    val lockedPagesCount: Int = 0,
+    val lockedOptionsCount: Int = 0,
+    val lockTypeUsageCounts: Map<SelfControlLockType, Int> = emptyMap()
 )
 
 class SelfControlLockSettingsViewModel(
@@ -65,20 +76,39 @@ class SelfControlLockSettingsViewModel(
         timeLockEvaluator: TimeLockVaultEvaluator = TimeLockVaultEvaluator(),
         trustedTimeProvider: () -> Long,
         isTrustedTimeProvider: () -> Boolean,
-        elapsedRealtimeProvider: () -> Long
+        elapsedRealtimeProvider: () -> Long,
+        observerScope: CoroutineScope? = null
     ) : this(lockStore, chargerProvider) {
+        stateVersionJob?.cancel()
+        stateVersionJob = null
         this.timeLockEvaluator = timeLockEvaluator
         this.trustedTimeProvider = trustedTimeProvider
         this.isTrustedTimeProvider = isTrustedTimeProvider
         this.elapsedRealtimeProvider = elapsedRealtimeProvider
         refresh()
+        if (observerScope != null) {
+            startObservingStateVersion(observerScope)
+        }
     }
 
     private val _uiState = MutableStateFlow(LockSettingsUiState())
     val uiState: StateFlow<LockSettingsUiState> = _uiState.asStateFlow()
+    private var stateVersionJob: Job? = null
 
     init {
         refresh()
+        startObservingStateVersion(viewModelScope)
+    }
+
+    private fun startObservingStateVersion(scope: CoroutineScope) {
+        stateVersionJob?.cancel()
+        stateVersionJob = runCatching {
+            scope.launch {
+                lockStore.stateVersion.drop(1).collect {
+                    refresh()
+                }
+            }
+        }.getOrNull()
     }
 
     fun refresh() {
@@ -94,6 +124,19 @@ class SelfControlLockSettingsViewModel(
         } else {
             TimeLockVaultEvaluator.VaultStatus(isLocked = false, remainingMs = 0L)
         }
+
+        val allLockedIds = lockStore.getAllLockedTargetIds()
+            .sortedWith(compareBy({ LockTargetIds.scopeOf(it) != LockScope.PAGE }, { it }))
+        val pagesCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.PAGE }
+        val optionsCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.CONTROL }
+
+        val usageCounts = mutableMapOf<SelfControlLockType, Int>()
+        allLockedIds.forEach { targetId ->
+            lockStore.getRuleFor(targetId).activeLocks.forEach { type ->
+                usageCounts[type] = (usageCounts[type] ?: 0) + 1
+            }
+        }
+
         _uiState.value = LockSettingsUiState(
             activeLocks = active,
             combinationMode = lockStore.getCombinationMode(),
@@ -106,7 +149,11 @@ class SelfControlLockSettingsViewModel(
             nfcTagLabel = lockStore.getNfcTagLabel(),
             hasQrToken = lockStore.hasQrTokenConfigured(),
             isChargingNow = chargerProvider.isCharging(),
-            emergencyDelayHours = lockStore.getEmergencyDelayHours()
+            emergencyDelayHours = lockStore.getEmergencyDelayHours(),
+            lockedTargetIds = allLockedIds,
+            lockedPagesCount = pagesCount,
+            lockedOptionsCount = optionsCount,
+            lockTypeUsageCounts = usageCounts
         )
     }
 
@@ -123,9 +170,11 @@ class SelfControlLockSettingsViewModel(
         refresh()
     }
 
-    fun saveWillpowerWindow(config: WillpowerWindowConfig) {
+    fun saveWillpowerWindow(config: WillpowerWindowConfig, enableGlobalLegacy: Boolean = true) {
         lockStore.saveWillpowerWindowConfig(config)
-        lockStore.setLockEnabled(SelfControlLockType.WILLPOWER_WINDOW, true)
+        if (enableGlobalLegacy && !lockStore.isV3Authoritative()) {
+            lockStore.setLockEnabled(SelfControlLockType.WILLPOWER_WINDOW, true)
+        }
         refresh()
     }
 
@@ -138,8 +187,12 @@ class SelfControlLockSettingsViewModel(
         return ok
     }
 
-    fun setEmergencyDelayHours(hours: Int) {
-        lockStore.setEmergencyDelayHours(hours)
+    fun setEmergencyDelayHours(hours: Int): Boolean {
+        val ok = lockStore.trySetEmergencyDelayHours(hours)
         refresh()
+        return ok
     }
+
+    fun isKeyUsedAnywhere(type: SelfControlLockType): Boolean =
+        lockStore.isLockTypeUsedAnywhere(type)
 }

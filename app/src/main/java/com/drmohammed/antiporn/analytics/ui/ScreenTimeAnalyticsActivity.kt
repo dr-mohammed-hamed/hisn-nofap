@@ -24,6 +24,7 @@ import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
@@ -119,16 +120,24 @@ class ScreenTimeAnalyticsActivity : AppCompatActivity() {
         if (now - lastUnlockClickElapsedMs < 500L) return
         lastUnlockClickElapsedMs = now
 
-        if (!SelfControlAccessGateRegistry.isSectionPermitted(this, SelfControlSection.APP_MANAGER)) {
+        val isGroups = qrTag == TAG_QR_OPEN_GROUPS
+        val section = if (isGroups) SelfControlSection.APP_GROUPS else SelfControlSection.APP_MANAGER
+        if (!SelfControlAccessGateRegistry.isSectionPermitted(this, section)) {
             Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
             return
         }
-        selfControlGuard.requireUnlock(
+        val targetId = if (isGroups) {
+            LockTargetIds.PAGE_APP_GROUPS
+        } else {
+            LockTargetIds.PAGE_APP_MANAGER
+        }
+        selfControlGuard.requireUnlockForTarget(
             activity = this,
             fragmentManager = supportFragmentManager,
             lifecycleOwner = this,
             requestKey = qrTag,
-            section = SelfControlSection.APP_MANAGER,
+            targetId = targetId,
+            section = section,
             payload = focusPkg
         ) { result ->
             dispatchAppManagerAction(qrTag, result)

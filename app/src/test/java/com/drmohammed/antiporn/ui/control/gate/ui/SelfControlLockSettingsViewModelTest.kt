@@ -6,8 +6,14 @@ import com.drmohammed.antiporn.ui.control.gate.engine.ChargerStatusProvider
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.EmergencyDelayBounds
 import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
 import com.drmohammed.antiporn.ui.control.gate.model.WillpowerWindowConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,6 +31,10 @@ class SelfControlLockSettingsViewModelTest {
     @Before
     fun setUp() {
         val prefs = GateTestSharedPreferences()
+        prefs.edit()
+            .putBoolean(com.drmohammed.antiporn.ui.control.gate.engine.LockV2ToV3Migrator.KEY_MIGRATED_V3, true)
+            .putBoolean(com.drmohammed.antiporn.ui.control.gate.engine.LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, false)
+            .commit()
         val legacyRaw = GateTestSharedPreferences()
         val legacy = SelfControlLockPrefs(
             prefs = legacyRaw,
@@ -102,5 +112,122 @@ class SelfControlLockSettingsViewModelTest {
         viewModel.refresh()
         assertFalse(viewModel.uiState.value.timeLockActive)
         assertFalse(SelfControlLockType.TIME_LOCK_VAULT in viewModel.uiState.value.activeLocks)
+    }
+
+    @Test
+    fun v3LockedTargetSortingCountsAndLockTypeUsageAggregation() {
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.WEB_SITE_RULES,
+                TargetLockRule(setOf(SelfControlLockType.QR_CODE))
+            )
+        )
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.PAGE_WEB_FILTER,
+                TargetLockRule(setOf(SelfControlLockType.QR_CODE, SelfControlLockType.CHARGER))
+            )
+        )
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.CURFEW_MASTER,
+                TargetLockRule(setOf(SelfControlLockType.CHARGER, SelfControlLockType.NFC_TAG))
+            )
+        )
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.PAGE_CURFEW,
+                TargetLockRule(setOf(SelfControlLockType.QR_CODE))
+            )
+        )
+        assertTrue(
+            store.setRuleFor(
+                LockTargetIds.WEB_DNS,
+                TargetLockRule(setOf(SelfControlLockType.RANDOM_SECRET_CODE))
+            )
+        )
+
+        viewModel.refresh()
+        val state = viewModel.uiState.value
+
+        // Pages (`page:*`) sorted lexicographically first, followed by options (`opt:*`) sorted lexicographically
+        assertEquals(
+            listOf(
+                LockTargetIds.PAGE_CURFEW,
+                LockTargetIds.PAGE_WEB_FILTER,
+                LockTargetIds.CURFEW_MASTER,
+                LockTargetIds.WEB_DNS,
+                LockTargetIds.WEB_SITE_RULES
+            ),
+            state.lockedTargetIds
+        )
+        assertEquals(2, state.lockedPagesCount)
+        assertEquals(3, state.lockedOptionsCount)
+        assertEquals(
+            mapOf(
+                SelfControlLockType.QR_CODE to 3,
+                SelfControlLockType.CHARGER to 2,
+                SelfControlLockType.NFC_TAG to 1,
+                SelfControlLockType.RANDOM_SECRET_CODE to 1
+            ),
+            state.lockTypeUsageCounts
+        )
+    }
+
+    @Test
+    fun reactiveLockStoreStateVersionTriggersAutomaticRefresh() {
+        val observerScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val reactiveVm = SelfControlLockSettingsViewModel(
+                lockStore = store,
+                chargerProvider = object : ChargerStatusProvider {
+                    override fun isCharging(): Boolean = false
+                },
+                trustedTimeProvider = { nowTrustedMs },
+                isTrustedTimeProvider = { true },
+                elapsedRealtimeProvider = { nowElapsedMs },
+                observerScope = observerScope
+            )
+            assertTrue(reactiveVm.uiState.value.lockedTargetIds.isEmpty())
+            assertEquals(0, reactiveVm.uiState.value.lockedPagesCount)
+            assertEquals(0, reactiveVm.uiState.value.lockedOptionsCount)
+
+            // Mutate store externally WITHOUT calling reactiveVm.refresh()
+            assertTrue(
+                store.setRuleFor(
+                    LockTargetIds.PAGE_WEB_FILTER,
+                    TargetLockRule(setOf(SelfControlLockType.QR_CODE))
+                )
+            )
+            assertEquals(listOf(LockTargetIds.PAGE_WEB_FILTER), reactiveVm.uiState.value.lockedTargetIds)
+            assertEquals(1, reactiveVm.uiState.value.lockedPagesCount)
+            assertEquals(0, reactiveVm.uiState.value.lockedOptionsCount)
+            assertEquals(mapOf(SelfControlLockType.QR_CODE to 1), reactiveVm.uiState.value.lockTypeUsageCounts)
+
+            assertTrue(
+                store.setRuleFor(
+                    LockTargetIds.WEB_DNS,
+                    TargetLockRule(setOf(SelfControlLockType.QR_CODE, SelfControlLockType.CHARGER))
+                )
+            )
+            assertEquals(
+                listOf(LockTargetIds.PAGE_WEB_FILTER, LockTargetIds.WEB_DNS),
+                reactiveVm.uiState.value.lockedTargetIds
+            )
+            assertEquals(1, reactiveVm.uiState.value.lockedPagesCount)
+            assertEquals(1, reactiveVm.uiState.value.lockedOptionsCount)
+            assertEquals(
+                mapOf(SelfControlLockType.QR_CODE to 2, SelfControlLockType.CHARGER to 1),
+                reactiveVm.uiState.value.lockTypeUsageCounts
+            )
+
+            // Removing rule reactively updates state as well
+            assertTrue(store.removeRuleFor(LockTargetIds.PAGE_WEB_FILTER))
+            assertEquals(listOf(LockTargetIds.WEB_DNS), reactiveVm.uiState.value.lockedTargetIds)
+            assertEquals(0, reactiveVm.uiState.value.lockedPagesCount)
+            assertEquals(1, reactiveVm.uiState.value.lockedOptionsCount)
+        } finally {
+            observerScope.cancel()
+        }
     }
 }

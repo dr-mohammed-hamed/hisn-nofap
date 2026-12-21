@@ -27,8 +27,13 @@ import com.drmohammed.antiporn.pageshield.ui.adapter.PageShieldAppsAdapter
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 /**
@@ -37,6 +42,10 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
  * أصبحت ديناميكية بالكامل وتعتمد على [PageShieldRegistry] لعرض كافة التطبيقات المسجلة.
  */
 class PageShieldSettingsActivity : AppCompatActivity() {
+
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private lateinit var optionLockHelper: SelfControlOptionLockHelper
 
     private lateinit var binding: ActivityPageShieldSettingsBinding
     private val viewModel: PageShieldSettingsViewModel by viewModel()
@@ -91,6 +100,17 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             }
         }
 
+        optionLockHelper = SelfControlOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            lockStore = lockStore,
+            selfControlGuard = selfControlGuard
+        )
+        if (!isRemote) {
+            optionLockHelper.observeLockStoreUpdates()
+            optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+        }
         setupToolbar(isRemote)
         setupRecyclerView(isLocalMode = !isRemote)
         setupListeners()
@@ -126,6 +146,9 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                 finish()
                 return
             }
+            if (::optionLockHelper.isInitialized) {
+                optionLockHelper.refreshAllAttachedPills()
+            }
         }
         viewModel.refreshEngineStatus()
         val state = viewModel.uiState.value
@@ -139,6 +162,13 @@ class PageShieldSettingsActivity : AppCompatActivity() {
     private fun setupToolbar(isRemote: Boolean) {
         if (isRemote) {
             binding.toolbar.title = getString(R.string.page_shield_guardian_card_title)
+        } else {
+            optionLockHelper.bindToolbarPageLock(
+                toolbar = binding.toolbar,
+                pageTargetId = LockTargetIds.PAGE_PAGE_SHIELD,
+                pageTitle = getString(R.string.lock_target_page_page_shield),
+                section = SelfControlSection.PAGE_SHIELD
+            )
         }
         binding.toolbar.setNavigationOnClickListener {
             finish()
@@ -409,6 +439,9 @@ class PageShieldSettingsActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (::optionLockHelper.isInitialized && !intent.getBooleanExtra(EXTRA_IS_REMOTE, false)) {
+            optionLockHelper.exportPendingUnlocks(outState)
+        }
         outState.putBoolean(KEY_AWAITING_A11Y_RETURN, awaitingA11yReturn)
     }
 

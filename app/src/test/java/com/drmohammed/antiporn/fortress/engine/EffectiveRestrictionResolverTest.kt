@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.fortress.engine
 
+import android.content.Context
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewAppResolver
@@ -14,7 +15,12 @@ import com.drmohammed.antiporn.testing.FakeTestApplicationContext
 import com.drmohammed.antiporn.testing.FakeTestDevicePolicyDao
 import com.drmohammed.antiporn.testing.FakeTestPartnerDao
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
+import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
 import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -28,6 +34,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import org.koin.dsl.module
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -35,6 +44,7 @@ class EffectiveRestrictionResolverTest {
 
     private lateinit var context: FakeTestApplicationContext
     private lateinit var repository: PolicyRepository
+    private lateinit var lockStore: SelfControlLockStore
     private var fakeElapsedMs = 100_000L
     private var fakeWallMs = 1_790_000_000_000L
 
@@ -51,6 +61,26 @@ class EffectiveRestrictionResolverTest {
         CurfewAppResolver.elapsedRealtimeProvider = { fakeElapsedMs }
 
         context = FakeTestApplicationContext()
+        val legacyRawPrefs = context.getSharedPreferences(SelfControlLockPrefs.PREFS_NAME, Context.MODE_PRIVATE)
+        val legacyPrefs = SelfControlLockPrefs(
+            prefs = legacyRawPrefs,
+            qrLockEnabledProvider = { SelfControlQrManager.getInstance(context).isQrLockEnabled() },
+            elapsedRealtimeProvider = { fakeElapsedMs },
+            defaultPhraseProvider = { "default phrase long enough for tests" },
+            trustedTimeProvider = { fakeWallMs }
+        )
+        lockStore = SelfControlLockStore(
+            prefs = context.getSharedPreferences(SelfControlLockStore.PREFS_NAME, Context.MODE_PRIVATE),
+            qrManagerProvider = { SelfControlQrManager.getInstance(context) },
+            legacyPrefs = legacyPrefs,
+            legacyRawPrefsProvider = { legacyRawPrefs },
+            trustedTimeProvider = { fakeWallMs },
+            isTrustedTimeProvider = { true },
+            elapsedRealtimeProvider = { fakeElapsedMs }
+        )
+        startKoin {
+            modules(module { single { lockStore } })
+        }
         repository = PolicyRepository(context, FakeTestDevicePolicyDao(), FakeTestPartnerDao())
         runBlocking {
             withTimeout(5_000L) {
@@ -68,6 +98,7 @@ class EffectiveRestrictionResolverTest {
     }
 
     private fun resetSingletons() {
+        stopKoin()
         PolicyRepository.setInstance(null)
         FortressSessionController.resetForTesting()
         TrustedTimeProvider.resetForTesting()
@@ -267,6 +298,12 @@ class EffectiveRestrictionResolverTest {
 
         // 2. QR ON: Custom rejects direct, allows valid QR; Emergency allows valid QR
         qrManager.setQrLockEnabled(true)
+        assertTrue(
+            lockStore.setRuleFor(
+                LockTargetIds.FORTRESS_EARLY_UNLOCK,
+                TargetLockRule(setOf(SelfControlLockType.QR_CODE))
+            )
+        )
         FortressSessionController.startFortress(context, custom)
         assertFalse(FortressSessionController.unlockActiveFortressDirectWhenAllowed(context))
         assertFalse(FortressSessionController.unlockActiveFortressWithQrToken(context, "bad_token"))
@@ -287,6 +324,7 @@ class EffectiveRestrictionResolverTest {
         FortressSessionController.startFortress(context, custom)
         assertFalse(FortressSessionController.unlockActiveFortressWithQrToken(context, qrToken))
         qrManager.setQrLockEnabled(false)
+        lockStore.removeRuleFor(LockTargetIds.FORTRESS_EARLY_UNLOCK)
         assertFalse(FortressSessionController.unlockActiveFortressDirectWhenAllowed(context))
         assertTrue(FortressSessionController.isFortressActive(context))
     }
@@ -384,6 +422,12 @@ class EffectiveRestrictionResolverTest {
             .putBoolean(SelfControlQrManager.KEY_QR_LOCK_ENABLED, true)
             .putString(SelfControlQrManager.KEY_SAVED_TOKEN_HASH, sha256)
             .commit()
+        assertTrue(
+            lockStore.setRuleFor(
+                LockTargetIds.CURFEW_EARLY_UNLOCK,
+                TargetLockRule(setOf(SelfControlLockType.QR_CODE))
+            )
+        )
 
         assertFalse(CurfewEnforcer.unlockCurfewForCurrentWindowWithQr(context, "BAD"))
         assertTrue(CurfewEnforcer.unlockCurfewForCurrentWindowWithQr(context, "CURFEW_QR_OK"))

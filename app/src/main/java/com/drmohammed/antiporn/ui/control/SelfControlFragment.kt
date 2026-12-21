@@ -19,13 +19,13 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.analytics.ui.ScreenTimeAnalyticsActivity
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.FragmentSelfControlBinding
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
 import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
-import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.curfew.CurfewSettingsActivity
@@ -33,17 +33,21 @@ import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
-import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
-import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.model.LockScope
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
 import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlLockSettingsActivity
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlLockSettingsRenderer
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.drmohammed.antiporn.ui.control.other.OtherSettingsActivity
-import com.drmohammed.antiporn.ui.control.qr.QrExportDialog
-import com.drmohammed.antiporn.ui.control.qr.SelfControlQrManager
 import com.drmohammed.antiporn.ui.control.web.WebFilterSettingsActivity
 import com.drmohammed.antiporn.waqfa.ui.settings.WaqfaSettingsActivity
 import com.drmohammed.antiporn.wordshield.ui.WordShieldSettingsActivity
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,8 +55,8 @@ import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 /**
- * Self-Control Hub Fragment providing multi-lock gated access
- * to protection sub-screens and active Fortress / Night Curfew unlock controls.
+ * Self-Control Hub Fragment providing granular per-page locks (`page:*`),
+ * Key Vault navigation, and active Fortress / Night Curfew unlock controls.
  */
 class SelfControlFragment : Fragment() {
 
@@ -64,11 +68,14 @@ class SelfControlFragment : Fragment() {
     private val lockStore: SelfControlLockStore by inject()
     private var approvalsViewBinder: SelfControlApprovalsViewBinder? = null
     private var activeModesViewBinder: SelfControlActiveModesViewBinder? = null
-    private var isLockUiSyncing = false
+    private var optionLockHelper: SelfControlOptionLockHelper? = null
     private var lastLockState: Boolean? = null
     private var lastRenderedApprovalsCount: Int? = null
+    private var lastPageLockPermissionsKey: String? = null
+    private var lastRenderedInFlightApprovals: Set<String> = emptySet()
     private var lastTileClickTime = 0L
     private var lastQuickAddClickTime = 0L
+    private var lastLockFlowClickElapsedMs = 0L
 
     private val subScreenLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -128,7 +135,16 @@ class SelfControlFragment : Fragment() {
                         }
                     }
                 }
-                launch { scheduleNextTimeLockExpiryCheck() }
+                var timeLockWatcherJob: Job = launch { scheduleNextTimeLockExpiryCheck() }
+                launch {
+                    lockStore.stateVersion.drop(1).collect {
+                        if (!isAdded || _binding == null) return@collect
+                        syncLockCardUi()
+                        activeModesViewBinder?.render(selfControlViewModel.uiState.value)
+                        timeLockWatcherJob.cancel()
+                        timeLockWatcherJob = launch { scheduleNextTimeLockExpiryCheck() }
+                    }
+                }
             }
         }
     }
@@ -138,25 +154,16 @@ class SelfControlFragment : Fragment() {
             val expired = withContext(Dispatchers.IO) {
                 lockStore.clearExpiredTimeLockIfElapsed()
             }
-            if (expired) {
+            if (expired && isAdded && _binding != null) {
                 syncLockCardUi()
+            }
+            val remainingMs = withContext(Dispatchers.IO) {
+                lockStore.getEarliestActiveTimeLockRemainingMs()
+            }
+            if (remainingMs <= 0L) {
                 return
             }
-            val cfg = withContext(Dispatchers.IO) {
-                if (lockStore.isLockEnabled(SelfControlLockType.TIME_LOCK_VAULT)) {
-                    lockStore.getTimeLockVaultConfig()
-                } else {
-                    null
-                }
-            } ?: return
-            val remainingMs = com.drmohammed.antiporn.ui.control.gate.engine.TimeLockVaultEvaluator().evaluate(
-                config = cfg,
-                nowTrustedMs = com.drmohammed.antiporn.core.time.TrustedTimeProvider.currentTimeMillis(requireContext()),
-                isTrusted = com.drmohammed.antiporn.core.time.TrustedTimeProvider.isTrusted(),
-                nowElapsedMs = SystemClock.elapsedRealtime()
-            ).remainingMs
-            if (remainingMs <= 0L) continue
-            delay(remainingMs.coerceAtMost(60_000L))
+            delay(remainingMs.coerceIn(1_000L, 60_000L))
         }
     }
 
@@ -181,6 +188,11 @@ class SelfControlFragment : Fragment() {
             }
         }
 
+        if (lastRenderedInFlightApprovals != state.inFlightApprovalPackages) {
+            lastRenderedInFlightApprovals = state.inFlightApprovalPackages
+            approvalsViewBinder?.updateInFlightPackages(state.inFlightApprovalPackages)
+        }
+
         binding.tileFortresses.alpha = if (isSupervised && !policy.selfControlFortressesAllowed) 0.45f else 1f
         binding.tileCurfew.alpha = if (isSupervised && !policy.selfControlCurfewAllowed) 0.45f else 1f
         binding.tileWebFilter.alpha = if (isSupervised && !policy.selfControlWebAllowed) 0.45f else 1f
@@ -195,37 +207,94 @@ class SelfControlFragment : Fragment() {
         binding.tileOtherSettings.alpha = if (isSupervised && !policy.selfControlOtherSettingsAllowed) 0.45f else 1f
         binding.cardQrBarrier.alpha = if (isSupervised && !policy.selfControlLockSettingsAllowed) 0.45f else 1f
 
-        syncLockCardUi()
+        val permissionsKey = pageLockPermissionsKey(isSupervised, policy)
+        if (lastPageLockPermissionsKey != permissionsKey) {
+            lastPageLockPermissionsKey = permissionsKey
+            bindPageLockPills(isSupervised, policy)
+            syncLockCardUi()
+        }
+    }
+
+    private fun pageLockPermissionsKey(isSupervised: Boolean, policy: DevicePolicyBundle): String =
+        "$isSupervised:${policy.selfControlLockSettingsAllowed}:${policy.selfControlFortressesAllowed}:" +
+            "${policy.selfControlCurfewAllowed}:${policy.selfControlWebAllowed}:${policy.selfControlAppsAllowed}:" +
+            "${policy.selfControlWaqfaAllowed}:${policy.selfControlPageShieldAllowed}:" +
+            "${policy.selfControlWordShieldAllowed}:${policy.selfControlOtherSettingsAllowed}"
+
+    private fun bindPageLockPills(
+        isSupervised: Boolean,
+        policy: DevicePolicyBundle
+    ) {
+        val ctx = context ?: return
+        val helper = optionLockHelper ?: return
+        val lockSettingsLockedByGuardian = isSupervised && !policy.selfControlLockSettingsAllowed
+        val entries: List<Triple<HisnLockPillView, String, Pair<SelfControlSection, Boolean>>> = listOf(
+            Triple(
+                binding.pillLockFortresses,
+                LockTargetIds.PAGE_FORTRESSES,
+                SelfControlSection.FORTRESSES to (lockSettingsLockedByGuardian || (isSupervised && !policy.selfControlFortressesAllowed))
+            ),
+            Triple(
+                binding.pillLockCurfew,
+                LockTargetIds.PAGE_CURFEW,
+                SelfControlSection.CURFEW to (lockSettingsLockedByGuardian || (isSupervised && !policy.selfControlCurfewAllowed))
+            ),
+            Triple(
+                binding.pillLockWebFilter,
+                LockTargetIds.PAGE_WEB_FILTER,
+                SelfControlSection.WEB_FILTER to (lockSettingsLockedByGuardian || (isSupervised && !policy.selfControlWebAllowed))
+            ),
+            Triple(
+                binding.pillLockAppManager,
+                LockTargetIds.PAGE_APP_MANAGER,
+                SelfControlSection.APP_MANAGER to (lockSettingsLockedByGuardian || (isSupervised && !policy.selfControlAppsAllowed))
+            ),
+            Triple(
+                binding.pillLockWaqfa,
+                LockTargetIds.PAGE_WAQFA,
+                SelfControlSection.WAQFA to (lockSettingsLockedByGuardian || (isSupervised && !policy.selfControlWaqfaAllowed))
+            ),
+            Triple(
+                binding.pillLockPageShield,
+                LockTargetIds.PAGE_PAGE_SHIELD,
+                SelfControlSection.PAGE_SHIELD to (lockSettingsLockedByGuardian || (isSupervised && !policy.selfControlPageShieldAllowed))
+            ),
+            Triple(
+                binding.pillLockWordShield,
+                LockTargetIds.PAGE_WORD_SHIELD,
+                SelfControlSection.WORD_SHIELD to (lockSettingsLockedByGuardian || (isSupervised && !policy.selfControlWordShieldAllowed))
+            ),
+            Triple(
+                binding.pillLockOtherSettings,
+                LockTargetIds.PAGE_OTHER_SETTINGS,
+                SelfControlSection.OTHER_SETTINGS to (lockSettingsLockedByGuardian || (isSupervised && !policy.selfControlOtherSettingsAllowed))
+            )
+        )
+        entries.forEach { (pill, targetId, sectionAndGuardian) ->
+            helper.attachTargetLockPill(
+                pill = pill,
+                targetId = targetId,
+                title = LockTargetLabelResolver.resolveTargetLabel(ctx, targetId),
+                section = sectionAndGuardian.first,
+                isGuardianLocked = sectionAndGuardian.second,
+                onRuleChanged = { syncLockCardUi() }
+            )
+        }
     }
 
     private fun syncLockCardUi() {
         val b = _binding ?: return
         lockStore.clearExpiredTimeLockIfElapsed()
-        val activeLocks = lockStore.getActiveLocks()
-        val qrActive = SelfControlLockType.QR_CODE in activeLocks
-        isLockUiSyncing = true
-        b.switchQrLockEnabled.isChecked = activeLocks.isNotEmpty()
-        b.layoutQrActionButtons.isVisible = qrActive
-        b.btnShowQrCode.isVisible = false
-        b.btnRegenerateQrCode.isVisible = qrActive
-        b.tvSelfControlLockTitle.setText(
-            if (activeLocks.isEmpty()) R.string.gate_mode_chooser_title else R.string.lock_settings_title
+        val allLockedIds = lockStore.getAllLockedTargetIds()
+        val pagesCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.PAGE }
+        val optionsCount = allLockedIds.count { LockTargetIds.scopeOf(it) == LockScope.CONTROL }
+        b.tvSelfControlLockTitle.setText(R.string.lock_vault_title)
+        b.tvSelfControlLockDesc.text = SelfControlLockSettingsRenderer.formatCountsSummary(
+            resources,
+            pagesCount,
+            optionsCount
         )
-        b.tvSelfControlLockDesc.text = when (activeLocks.size) {
-            0 -> getString(R.string.gate_mode_active_none)
-            1 -> getString(R.string.lock_summary_single)
-            else -> {
-                val modeStr = getString(
-                    if (lockStore.getCombinationMode() == LockCombinationMode.ALL_REQUIRED) {
-                        R.string.lock_combination_and
-                    } else {
-                        R.string.lock_combination_or
-                    }
-                )
-                getString(R.string.lock_summary_active_count, activeLocks.size, modeStr)
-            }
-        }
-        isLockUiSyncing = false
+        optionLockHelper?.refreshAllAttachedPills()
     }
 
     private fun updateLockState(isLocked: Boolean) {
@@ -243,6 +312,13 @@ class SelfControlFragment : Fragment() {
             (activity as? MainActivity)?.navigateToTab(R.id.nav_accountability)
         }
         (activity as? AppCompatActivity)?.let { act ->
+            optionLockHelper = SelfControlOptionLockHelper(
+                activity = act,
+                fragmentManager = childFragmentManager,
+                lifecycleOwner = viewLifecycleOwner,
+                lockStore = lockStore,
+                selfControlGuard = selfControlGuard
+            ).also { it.observeLockStoreUpdates() }
             approvalsViewBinder = SelfControlApprovalsViewBinder(
                 activity = act,
                 layoutPendingApps = binding.layoutPendingApps,
@@ -251,9 +327,15 @@ class SelfControlFragment : Fragment() {
                 onReloadRequested = { loadPendingApprovals() },
                 lifecycleOwner = viewLifecycleOwner,
                 selfControlGuard = selfControlGuard,
-                fragmentManager = childFragmentManager
+                fragmentManager = childFragmentManager,
+                viewModel = selfControlViewModel
             ).also { it.restorePendingListener(savedInstanceState) }
         }
+        val initialPolicy = selfControlViewModel.uiState.value.policy
+        val initialSupervised = initialPolicy.isSupervised || !initialPolicy.guardianUid.isNullOrBlank()
+        lastPageLockPermissionsKey = pageLockPermissionsKey(initialSupervised, initialPolicy)
+        bindPageLockPills(initialSupervised, initialPolicy)
+        syncLockCardUi()
         activeModesViewBinder = SelfControlActiveModesViewBinder(
             contextProvider = { context },
             activityProvider = { activity },
@@ -262,6 +344,7 @@ class SelfControlFragment : Fragment() {
             lifecycleOwner = viewLifecycleOwner,
             viewModel = selfControlViewModel,
             selfControlGuard = selfControlGuard,
+            lockStore = lockStore,
             onEmergencyQrBypassTriggered = {
                 syncLockCardUi()
             }
@@ -269,24 +352,7 @@ class SelfControlFragment : Fragment() {
     }
 
     private fun setupListeners() {
-        binding.cardQrBarrier.setOnClickListener { openLockModeFlow() }
-
-        binding.switchQrLockEnabled.setOnCheckedChangeListener { buttonView, isChecked ->
-            if (isLockUiSyncing || !buttonView.isPressed) return@setOnCheckedChangeListener
-            if (isChecked) {
-                syncLockCardUi()
-                openLockModeFlow()
-            } else if (lockStore.hasAnyActiveLock()) {
-                isLockUiSyncing = true
-                _binding?.switchQrLockEnabled?.isChecked = true
-                isLockUiSyncing = false
-                openLockModeFlow()
-            }
-        }
-
-        binding.btnRegenerateQrCode.setOnClickListener {
-            executeWithGateProtection(TAG_REGENERATE_QR_AUTH)
-        }
+        binding.cardQrBarrier.setOnClickListener { openKeyVault() }
 
         binding.tileScreenTimeProductivity.setOnClickListener {
             startActivity(Intent(requireContext(), ScreenTimeAnalyticsActivity::class.java))
@@ -302,31 +368,15 @@ class SelfControlFragment : Fragment() {
         binding.tileOtherSettings.setOnClickListener { executeWithGateProtection(TAG_NAV_OTHER) }
     }
 
-    private var lastLockFlowClickElapsedMs: Long = 0L
-
-    private fun openLockModeFlow() {
-        val now = android.os.SystemClock.elapsedRealtime()
+    private fun openKeyVault() {
+        val now = SystemClock.elapsedRealtime()
         if (now - lastLockFlowClickElapsedMs < 500L) return
         lastLockFlowClickElapsedMs = now
         if (!SelfControlAccessGateRegistry.isSectionPermitted(requireContext(), SelfControlSection.LOCK_SETTINGS)) {
             Toast.makeText(requireContext(), R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
             return
         }
-        if (!selfControlGuard.isLocked()) {
-            startActivity(Intent(requireContext(), SelfControlLockSettingsActivity::class.java))
-        } else {
-            selfControlGuard.requireUnlock(
-                activity = requireActivity(),
-                fragmentManager = childFragmentManager,
-                lifecycleOwner = viewLifecycleOwner,
-                requestKey = TAG_CHANGE_LOCK_MODE,
-                section = SelfControlSection.LOCK_SETTINGS
-            ) { result ->
-                if (result.granted) {
-                    startActivity(Intent(requireContext(), SelfControlLockSettingsActivity::class.java))
-                }
-            }
-        }
+        startActivity(Intent(requireContext(), SelfControlLockSettingsActivity::class.java))
     }
 
     private fun registerPersistentResultListeners(savedInstanceState: Bundle?) {
@@ -342,11 +392,7 @@ class SelfControlFragment : Fragment() {
                     if (result.isEmergencyBypass || result.isQrEmergencyBypass) {
                         syncLockCardUi()
                     }
-                    if (key == TAG_CHANGE_LOCK_MODE) {
-                        startActivity(Intent(requireContext(), SelfControlLockSettingsActivity::class.java))
-                    } else {
-                        performAuthorizedAction(key)
-                    }
+                    performAuthorizedAction(key)
                 }
             }
         }
@@ -355,31 +401,9 @@ class SelfControlFragment : Fragment() {
                 bundle.getString(TextInputDialogFragment.RESULT_TEXT).orEmpty().let(::performQuickAddWord)
             }
         }
-        childFragmentManager.setFragmentResultListener(REQ_REGENERATE_QR_CONFIRM, viewLifecycleOwner) { _, bundle ->
-            if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
-                val appCtx = context?.applicationContext ?: return@setFragmentResultListener
-                viewLifecycleOwner.lifecycleScope.launch {
-                    withContext(Dispatchers.Default) {
-                        // Disarm QR until user acknowledges possession of the regenerated code
-                        lockStore.setLockEnabled(SelfControlLockType.QR_CODE, false)
-                        SelfControlQrManager.getInstance(appCtx).generateAndSaveNewToken()
-                    }
-                    if (!isAdded || _binding == null) return@launch
-                    syncLockCardUi()
-                    childFragmentManager.showSafely(QrExportDialog.TAG) { QrExportDialog.newInstance() }
-                }
-            }
-        }
-        childFragmentManager.setFragmentResultListener(QrExportDialog.REQUEST_KEY_SETUP_COMPLETED, viewLifecycleOwner) { _, bundle ->
-            val enabled = bundle.getBoolean(QrExportDialog.RESULT_KEY_ENABLED, false)
-            lockStore.setLockEnabled(SelfControlLockType.QR_CODE, enabled)
-            syncLockCardUi()
-        }
     }
 
     private fun allGateRequestKeys(): List<String> = listOf(
-        TAG_CHANGE_LOCK_MODE,
-        TAG_REGENERATE_QR_AUTH,
         TAG_NAV_FORTRESSES,
         TAG_NAV_CURFEW,
         TAG_NAV_WEB,
@@ -446,48 +470,57 @@ class SelfControlFragment : Fragment() {
             TAG_NAV_PAGE_SHIELD -> SelfControlSection.PAGE_SHIELD
             TAG_NAV_WORD_SHIELD -> SelfControlSection.WORD_SHIELD
             TAG_NAV_OTHER -> SelfControlSection.OTHER_SETTINGS
-            TAG_REGENERATE_QR_AUTH -> SelfControlSection.LOCK_SETTINGS
             else -> SelfControlSection.GENERAL
         }
         if (!SelfControlAccessGateRegistry.isSectionPermitted(policy, section)) {
             Toast.makeText(requireContext(), R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
             return
         }
-        selfControlGuard.requireUnlock(
-            activity = requireActivity(),
-            fragmentManager = childFragmentManager,
-            lifecycleOwner = viewLifecycleOwner,
-            requestKey = tag,
-            section = section
-        ) { result ->
-            if (result.granted) {
-                if (result.isEmergencyBypass || result.isQrEmergencyBypass) {
-                    syncLockCardUi()
+
+        val pageTarget = LockTargetIds.pageTargetForSection(section)
+        if (pageTarget != null) {
+            selfControlGuard.requireUnlockForTarget(
+                activity = requireActivity(),
+                fragmentManager = childFragmentManager,
+                lifecycleOwner = viewLifecycleOwner,
+                requestKey = tag,
+                targetId = pageTarget,
+                section = section
+            ) { result ->
+                if (result.granted) {
+                    if (result.isEmergencyBypass || result.isQrEmergencyBypass) {
+                        syncLockCardUi()
+                    }
+                    performAuthorizedAction(tag)
                 }
-                performAuthorizedAction(tag)
+            }
+        } else {
+            selfControlGuard.requireUnlock(
+                activity = requireActivity(),
+                fragmentManager = childFragmentManager,
+                lifecycleOwner = viewLifecycleOwner,
+                requestKey = tag,
+                section = section
+            ) { result ->
+                if (result.granted) {
+                    if (result.isEmergencyBypass || result.isQrEmergencyBypass) {
+                        syncLockCardUi()
+                    }
+                    performAuthorizedAction(tag)
+                }
             }
         }
     }
 
     private fun performAuthorizedAction(tag: String) {
+        if (!isAdded || _binding == null) return
+        val ctx = context ?: return
         when (tag) {
-            TAG_REGENERATE_QR_AUTH -> {
-                selfControlGuard.revokeVerifiedAccess()
-                childFragmentManager.showSafely(TAG_REGENERATE_QR_CONFIRM) {
-                    ConfirmActionDialogFragment.newInstance(
-                        requestKey = REQ_REGENERATE_QR_CONFIRM,
-                        titleRes = R.string.self_control_qr_regenerate_confirm_title,
-                        messageRes = R.string.self_control_qr_regenerate_confirm_message,
-                        positiveRes = R.string.self_control_qr_btn_regenerate_confirm,
-                        negativeRes = android.R.string.cancel
-                    )
-                }
-            }
             TAG_NAV_FORTRESSES -> launchSubScreen(FortressesListActivity::class.java)
             TAG_NAV_CURFEW -> launchSubScreen(CurfewSettingsActivity::class.java)
             TAG_NAV_WEB -> launchSubScreen(WebFilterSettingsActivity::class.java)
             TAG_NAV_APPS -> subScreenLauncher.launch(
-                Intent(requireContext(), RemoteAppManagerActivity::class.java)
+                Intent(ctx, RemoteAppManagerActivity::class.java)
                     .putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)
             )
             TAG_NAV_WAQFA -> launchSubScreen(WaqfaSettingsActivity::class.java)
@@ -498,8 +531,10 @@ class SelfControlFragment : Fragment() {
     }
 
     private fun launchSubScreen(targetClass: Class<*>) {
+        if (!isAdded || _binding == null) return
+        val ctx = context ?: return
         val policy = selfControlViewModel.uiState.value.policy
-        val intent = Intent(requireContext(), targetClass).apply {
+        val intent = Intent(ctx, targetClass).apply {
             putExtra(CurfewSettingsActivity.EXTRA_IS_REMOTE, false)
             if (targetClass == WordShieldSettingsActivity::class.java) {
                 putExtra(RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN, RemotePolicyHandoffCache.put(policy))
@@ -535,6 +570,9 @@ class SelfControlFragment : Fragment() {
         super.onDestroyView()
         lastLockState = null
         lastRenderedApprovalsCount = null
+        lastPageLockPermissionsKey = null
+        lastRenderedInFlightApprovals = emptySet()
+        optionLockHelper = null
         activeModesViewBinder?.dismiss()
         activeModesViewBinder = null
         approvalsViewBinder = null
@@ -543,8 +581,6 @@ class SelfControlFragment : Fragment() {
 
     companion object {
         private const val KEY_PENDING_GUARD_PREFIX = "pending_guard_"
-        private const val TAG_CHANGE_LOCK_MODE = "qr_scanner_change_lock_mode"
-        private const val TAG_REGENERATE_QR_AUTH = "qr_scanner_regenerate_auth"
         private const val TAG_NAV_FORTRESSES = "qr_nav_fortresses"
         private const val TAG_NAV_CURFEW = "qr_nav_curfew"
         private const val TAG_NAV_WEB = "qr_nav_web"
@@ -553,8 +589,6 @@ class SelfControlFragment : Fragment() {
         private const val TAG_NAV_PAGE_SHIELD = "qr_nav_page_shield"
         private const val TAG_NAV_WORD_SHIELD = "qr_nav_word_shield"
         private const val TAG_NAV_OTHER = "qr_nav_other"
-        private const val REQ_REGENERATE_QR_CONFIRM = "req_regenerate_qr_confirm"
-        private const val TAG_REGENERATE_QR_CONFIRM = "tag_regenerate_qr_confirm"
         private const val REQ_QUICK_ADD_WORD = "req_quick_add_word"
         private const val TAG_QUICK_ADD_WORD = "tag_quick_add_word"
         private const val MAX_QUICK_ADD_LENGTH = 2000

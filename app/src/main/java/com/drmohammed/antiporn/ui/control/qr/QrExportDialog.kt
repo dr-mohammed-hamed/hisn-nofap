@@ -46,6 +46,7 @@ class QrExportDialog : BottomSheetDialogFragment() {
     private var _binding: DialogQrExportBinding? = null
     private val binding get() = _binding ?: throw IllegalStateException("QrExportDialog binding accessed outside view lifecycle")
     private var resolvedBitmap: Bitmap? = null
+    private var setupCompleted = false
 
     override fun onCreateView(
         inflater: LayoutInflater,
@@ -113,10 +114,13 @@ class QrExportDialog : BottomSheetDialogFragment() {
             val lockStore = org.koin.core.context.GlobalContext.getOrNull()
                 ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
             if (lockStore != null) {
-                lockStore.setLockEnabled(com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE, true)
+                if (!lockStore.isV3Authoritative()) {
+                    lockStore.setLockEnabled(com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE, true)
+                }
             } else {
                 SelfControlQrManager.getInstance(ctx).setQrLockEnabled(true)
             }
+            setupCompleted = true
             Toast.makeText(ctx, R.string.qr_wizard_test_success_toast, Toast.LENGTH_LONG).show()
             parentFragmentManager.setFragmentResult(
                 REQUEST_KEY_SETUP_COMPLETED,
@@ -286,7 +290,7 @@ class QrExportDialog : BottomSheetDialogFragment() {
         if (!isAdded) return
         if (activity?.isChangingConfigurations == true) return
         val ctx = context?.applicationContext
-        if (ctx != null) {
+        if (ctx != null && !setupCompleted) {
             val qrManager = SelfControlQrManager.getInstance(ctx)
             if (!qrManager.isQrLockEnabled()) {
                 parentFragmentManager.setFragmentResult(

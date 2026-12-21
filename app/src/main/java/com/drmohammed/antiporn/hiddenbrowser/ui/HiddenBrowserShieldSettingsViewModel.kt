@@ -81,6 +81,8 @@ class HiddenBrowserShieldSettingsViewModel(
 
     private var initialPolicy: DevicePolicyBundle? = null
     private var initialConfig: HiddenBrowserShieldConfig? = null
+
+    fun getInitialConfig(): HiddenBrowserShieldConfig? = initialConfig
     private var isInitialized = false
     private var engineStatusJob: Job? = null
 

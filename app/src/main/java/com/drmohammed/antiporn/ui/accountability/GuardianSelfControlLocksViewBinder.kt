@@ -13,6 +13,7 @@ import com.drmohammed.antiporn.databinding.ActivityGuardianSelfControlSettingsBi
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
 import com.google.android.material.button.MaterialButton
 import java.text.DateFormat
 import java.util.Date
@@ -48,6 +49,8 @@ internal class GuardianSelfControlLocksViewBinder(
             renderActiveLockRows(policy, activeTypes, controlsEnabled)
         }
 
+        renderLockedOptionIds(policy.wardLockedOptionIds)
+
         val emergencyCount = policy.wardEmergencyRecoveryLocks.size
         if (emergencyCount > 0) {
             binding.tvWardLockEmergencyBanner.isVisible = true
@@ -58,6 +61,29 @@ internal class GuardianSelfControlLocksViewBinder(
         }
 
         binding.btnResetWardQrLock.isEnabled = controlsEnabled
+    }
+
+    private fun renderLockedOptionIds(lockedOptionIds: List<String>) {
+        val labels = lockedOptionIds
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .map { LockTargetLabelResolver.resolveTargetLabel(activity, it) }
+        if (labels.isEmpty()) {
+            binding.tvWardLockedOptionsSummary.isVisible = false
+            return
+        }
+        val visible = labels.take(MAX_VISIBLE_TARGET_LABELS)
+        val joined = visible.joinToString(separator = activity.getString(R.string.list_separator))
+        val overflow = labels.size - visible.size
+        val summaryBody = if (overflow > 0) {
+            activity.getString(R.string.guardian_ward_locked_options_overflow, joined, overflow)
+        } else {
+            joined
+        }
+        binding.tvWardLockedOptionsSummary.text =
+            activity.getString(R.string.guardian_ward_locked_options_header, summaryBody)
+        binding.tvWardLockedOptionsSummary.isVisible = true
     }
 
     private fun renderActiveLockRows(
@@ -182,6 +208,7 @@ internal class GuardianSelfControlLocksViewBinder(
 
     private fun resolveLockDisplayName(type: SelfControlLockType): String = when (type) {
         SelfControlLockType.TIME_LOCK_VAULT -> activity.getString(R.string.lock_name_timelock)
+        SelfControlLockType.DELAYED_UNLOCK -> activity.getString(R.string.lock_name_delayed_unlock)
         SelfControlLockType.WILLPOWER_WINDOW -> activity.getString(R.string.lock_name_willpower)
         SelfControlLockType.CHARGER -> activity.getString(R.string.lock_name_charger)
         SelfControlLockType.MOTIVATIONAL_PARAGRAPH -> activity.getString(R.string.lock_name_paragraph)
@@ -192,5 +219,6 @@ internal class GuardianSelfControlLocksViewBinder(
 
     companion object {
         const val EXTRA_RESET_TARGET = "extra_reset_target"
+        private const val MAX_VISIBLE_TARGET_LABELS = 6
     }
 }

@@ -69,6 +69,13 @@
                             android:textColor="?attr/colorOnSurfaceVariant" />
                     </LinearLayout>
 
+                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                        android:id="@+id/pillLockWsMaster"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp"
+                        android:visibility="gone" />
+
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/swWordShieldMaster"
                         android:layout_width="wrap_content"
@@ -184,6 +191,13 @@
                             android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
                             android:textColor="?attr/colorOnSurface" />
 
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockWsWords"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginEnd="4dp"
+                            android:visibility="gone" />
+
                         <TextView
                             android:id="@+id/tvWordCount"
                             android:layout_width="wrap_content"
@@ -284,12 +298,26 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/word_shield_reaction_header"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                        android:textColor="?attr/colorOnSurface" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/word_shield_reaction_header"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockWsReaction"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                     <RadioGroup
                         android:id="@+id/rgWordShieldReaction"
@@ -395,12 +423,26 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
-                    <TextView
-                        android:layout_width="wrap_content"
+                    <LinearLayout
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/word_shield_scope_header"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                        android:textColor="?attr/colorOnSurface" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/word_shield_scope_header"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockWsScope"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                     <RadioGroup
                         android:id="@+id/rgWordShieldScope"

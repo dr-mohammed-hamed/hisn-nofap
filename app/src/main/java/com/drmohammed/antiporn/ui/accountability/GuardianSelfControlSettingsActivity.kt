@@ -75,6 +75,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
 
         setupToolbar()
         locksViewBinder = GuardianSelfControlLocksViewBinder(this, binding) { lockKey, lockLabel ->
+            if (viewModel.uiState.value.isPushing) return@GuardianSelfControlLocksViewBinder
             locksViewBinder.showResetConfirmationDialog(REQ_RESET_WARD_QR, TAG_RESET_WARD_QR, lockKey, lockLabel)
         }
         setupFragmentResultListeners()
@@ -88,9 +89,20 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
                 val target = bundle.getBundle(ConfirmActionDialogFragment.RESULT_PAYLOAD)
                     ?.getString(GuardianSelfControlLocksViewBinder.EXTRA_RESET_TARGET)
                     ?: DevicePolicyBundle.REMOTE_LOCK_RESET_ALL
+                setControlsEnabled(false)
                 viewModel.executeRemoteLockReset(target)
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.startPolicyListener()
+    }
+
+    override fun onStop() {
+        viewModel.stopPolicyListener()
+        super.onStop()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -128,11 +140,11 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
                     viewModel.uiState.collect { state ->
-                        if (state.currentPolicy != lastBoundPolicy) {
+                        if (!state.isPushing && state.currentPolicy != lastBoundPolicy) {
                             lastBoundPolicy = state.currentPolicy
                             bindPolicyToViews(state.currentPolicy)
                         }
-                        setControlsEnabled(!state.isPushing)
+                        setControlsEnabled(!state.isPushing, state.currentPolicy)
                     }
                 }
                 launch {
@@ -146,7 +158,12 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
                                 ).show()
                             }
                             is GuardianSelfControlEvent.RevertSwitchesToPolicy -> {
-                                bindPolicyToViews(viewModel.uiState.value.currentPolicy)
+                                val state = viewModel.uiState.value
+                                if (!state.isPushing) {
+                                    lastBoundPolicy = state.currentPolicy
+                                }
+                                bindPolicyToViews(state.currentPolicy)
+                                setControlsEnabled(!state.isPushing, state.currentPolicy)
                             }
                         }
                     }
@@ -204,7 +221,10 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         binding.cardPermLockSettings.isEnabled = isMasterAllowed
     }
 
-    private fun setControlsEnabled(enabled: Boolean) {
+    private fun setControlsEnabled(
+        enabled: Boolean,
+        policy: DevicePolicyBundle = viewModel.uiState.value.currentPolicy
+    ) {
         binding.switchMasterSelfControl.isEnabled = enabled
         binding.cardMasterSelfControl.isEnabled = enabled
         if (enabled && binding.switchMasterSelfControl.isChecked) {
@@ -236,7 +256,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
             binding.cardPermOtherSettings.isEnabled = false
             binding.cardPermLockSettings.isEnabled = false
         }
-        locksViewBinder.bind(viewModel.uiState.value.currentPolicy, enabled)
+        locksViewBinder.bind(policy, enabled)
     }
 
     private fun bindPermCard(card: android.view.View, toggle: android.view.View) {
@@ -265,47 +285,47 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         binding.switchMasterSelfControl.setOnCheckedChangeListener { _, isChecked ->
             if (isBinding) return@setOnCheckedChangeListener
             updateGranularContainerState(isChecked)
-            viewModel.pushPolicyChange { it.copy(isSelfControlAllowed = isChecked) }
+            pushUpdatedPolicy { it.copy(isSelfControlAllowed = isChecked) }
         }
 
         binding.switchPermCurfew.setOnCheckedChangeListener { _, isChecked ->
             if (isBinding) return@setOnCheckedChangeListener
-            viewModel.pushPolicyChange { it.copy(selfControlCurfewAllowed = isChecked) }
+            pushUpdatedPolicy { it.copy(selfControlCurfewAllowed = isChecked) }
         }
 
         binding.switchPermWeb.setOnCheckedChangeListener { _, isChecked ->
             if (isBinding) return@setOnCheckedChangeListener
-            viewModel.pushPolicyChange { it.copy(selfControlWebAllowed = isChecked) }
+            pushUpdatedPolicy { it.copy(selfControlWebAllowed = isChecked) }
         }
 
         binding.switchPermApps.setOnCheckedChangeListener { _, isChecked ->
             if (isBinding) return@setOnCheckedChangeListener
-            viewModel.pushPolicyChange { it.copy(selfControlAppsAllowed = isChecked) }
+            pushUpdatedPolicy { it.copy(selfControlAppsAllowed = isChecked) }
         }
 
         binding.switchPermWaqfa.setOnCheckedChangeListener { _, isChecked ->
             if (isBinding) return@setOnCheckedChangeListener
-            viewModel.pushPolicyChange { it.copy(selfControlWaqfaAllowed = isChecked) }
+            pushUpdatedPolicy { it.copy(selfControlWaqfaAllowed = isChecked) }
         }
 
         binding.switchPermPageShield.setOnCheckedChangeListener { _, isChecked ->
             if (isBinding) return@setOnCheckedChangeListener
-            viewModel.pushPolicyChange { it.copy(selfControlPageShieldAllowed = isChecked) }
+            pushUpdatedPolicy { it.copy(selfControlPageShieldAllowed = isChecked) }
         }
 
         binding.switchPermWordShield.setOnCheckedChangeListener { _, isChecked ->
             if (isBinding) return@setOnCheckedChangeListener
-            viewModel.pushPolicyChange { it.copy(selfControlWordShieldAllowed = isChecked) }
+            pushUpdatedPolicy { it.copy(selfControlWordShieldAllowed = isChecked) }
         }
 
         binding.switchPermHiddenBrowser.setOnCheckedChangeListener { _, isChecked ->
             if (isBinding) return@setOnCheckedChangeListener
-            viewModel.pushPolicyChange { it.copy(selfControlHiddenBrowserAllowed = isChecked) }
+            pushUpdatedPolicy { it.copy(selfControlHiddenBrowserAllowed = isChecked) }
         }
 
         binding.switchPermNewApps.setOnCheckedChangeListener { _, isChecked ->
             if (isBinding) return@setOnCheckedChangeListener
-            viewModel.pushPolicyChange { it.copy(selfControlNewAppsAllowed = isChecked) }
+            pushUpdatedPolicy { it.copy(selfControlNewAppsAllowed = isChecked) }
         }
 
         binding.switchPermFortresses.setOnCheckedChangeListener { _, isChecked ->
@@ -329,6 +349,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
         }
 
         binding.btnResetWardQrLock.setOnClickListener {
+            if (viewModel.uiState.value.isPushing) return@setOnClickListener
             locksViewBinder.showResetConfirmationDialog(
                 REQ_RESET_WARD_QR,
                 TAG_RESET_WARD_QR,
@@ -339,6 +360,7 @@ class GuardianSelfControlSettingsActivity : AppCompatActivity() {
 
     /** main's entry point, backed by dev's mutex/NonCancellable ViewModel implementation. */
     private fun pushUpdatedPolicy(updater: (DevicePolicyBundle) -> DevicePolicyBundle) {
+        setControlsEnabled(false)
         viewModel.pushPolicyChange(updater)
     }
 

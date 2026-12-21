@@ -15,6 +15,7 @@ enum class SelfControlSection {
     CURFEW,
     WEB_FILTER,
     APP_MANAGER,
+    APP_GROUPS,
     WAQFA,
     PAGE_SHIELD,
     WORD_SHIELD,
@@ -148,6 +149,7 @@ object SelfControlAccessGateRegistry {
             SelfControlSection.CURFEW -> policy.selfControlCurfewAllowed
             SelfControlSection.WEB_FILTER -> policy.selfControlWebAllowed
             SelfControlSection.APP_MANAGER -> policy.selfControlAppsAllowed
+            SelfControlSection.APP_GROUPS -> policy.selfControlAppsAllowed
             SelfControlSection.WAQFA -> policy.selfControlWaqfaAllowed
             SelfControlSection.PAGE_SHIELD -> policy.selfControlPageShieldAllowed
             SelfControlSection.WORD_SHIELD -> policy.selfControlWordShieldAllowed

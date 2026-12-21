@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -30,7 +31,15 @@ import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import java.util.Locale
 
@@ -42,8 +51,14 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityHiddenBrowserShieldSettingsBinding
     private val viewModel: HiddenBrowserShieldSettingsViewModel by viewModel()
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private lateinit var optionLockHelper: SelfControlOptionLockHelper
     private lateinit var appsAdapter: HiddenBrowserSelectedAppsAdapter
 
+    private var isRemote = false
+    private val authorizedInDraft = mutableSetOf<String>()
+    private var authorizedAppsSnapshot: Map<String, HiddenBrowserBlockMode>? = null
     private var isBindingUi = false
     private var awaitingA11yReturn = false
     private var lastFortressIds: List<String> = emptyList()
@@ -61,7 +76,7 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
 
         applyWindowInsets()
 
-        val isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
+        isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
         val wardId = intent.getStringExtra(EXTRA_WARD_ID)
         val handoffToken = intent.getStringExtra(RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN)
         val policyJson = intent.getStringExtra(EXTRA_POLICY_JSON)
@@ -71,7 +86,34 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
             return
         }
 
+        optionLockHelper = SelfControlOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            lockStore = lockStore,
+            selfControlGuard = selfControlGuard
+        )
+        if (!isRemote) {
+            optionLockHelper.observeLockStoreUpdates()
+            optionLockHelper.registerSaveChainHandler(
+                REQ_UNLOCK_HB_SAVE,
+                SelfControlSection.HIDDEN_BROWSER_SHIELD
+            ) {
+                binding.btnSaveHiddenBrowserSettings.isEnabled = false
+                viewModel.saveSettings()
+            }
+            optionLockHelper.registerSingleUnlockHandler(
+                REQ_UNLOCK_HB_MASTER,
+                LockTargetIds.HB_MASTER
+            ) {
+                authorizedInDraft += LockTargetIds.HB_MASTER
+                viewModel.setMasterEnabled(false)
+            }
+            optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+        }
+
         setupToolbar(isRemote)
+        setupSelfControlOptionLocks()
         setupRecyclerView()
         setupListeners()
         observeUiState()
@@ -80,13 +122,12 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
             activity = this,
             requestKey = REQ_INACTIVE_SAVE_GUARD,
             onEnableAndSave = {
+                authorizedInDraft.remove(LockTargetIds.HB_MASTER)
                 viewModel.setMasterEnabled(true)
-                binding.btnSaveHiddenBrowserSettings.isEnabled = false
-                viewModel.saveSettings()
+                saveSettingsWithLockCheck()
             },
             onSaveWithoutEnabling = {
-                binding.btnSaveHiddenBrowserSettings.isEnabled = false
-                viewModel.saveSettings()
+                saveSettingsWithLockCheck()
             },
             onCancelled = {
                 binding.btnSaveHiddenBrowserSettings.isEnabled = !viewModel.uiState.value.isLoading
@@ -102,6 +143,9 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         if (!isRemote && !ensureLocalAccessPermitted()) {
             finish()
             return
+        }
+        if (!isRemote && ::optionLockHelper.isInitialized) {
+            optionLockHelper.refreshAllAttachedPills()
         }
         viewModel.refreshEngineStatus()
         consumeAwaitingA11yReturnIfActive(viewModel.uiState.value.isAccessibilityActive)
@@ -151,10 +195,122 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         binding.toolbar.setNavigationOnClickListener { finish() }
     }
 
+    private fun setupSelfControlOptionLocks() {
+        val controlPills: List<Pair<HisnLockPillView, String>> = listOf(
+            binding.pillLockHbMaster to LockTargetIds.HB_MASTER,
+            binding.pillLockHbApps to LockTargetIds.HB_APPS,
+            binding.pillLockHbReaction to LockTargetIds.HB_REACTION
+        )
+        if (isRemote) {
+            controlPills.forEach { (pill, _) -> pill.isVisible = false }
+            return
+        }
+        optionLockHelper.bindToolbarPageLock(
+            toolbar = binding.toolbar,
+            pageTargetId = LockTargetIds.PAGE_HIDDEN_BROWSER,
+            pageTitle = getString(R.string.lock_target_page_hidden_browser),
+            section = SelfControlSection.HIDDEN_BROWSER_SHIELD
+        )
+        controlPills.forEach { (pill, targetId) ->
+            pill.isVisible = true
+            optionLockHelper.attachTargetLockPill(
+                pill = pill,
+                targetId = targetId,
+                title = LockTargetLabelResolver.resolveTargetLabel(this, targetId),
+                section = SelfControlSection.HIDDEN_BROWSER_SHIELD,
+                isCompactIconOnly = true
+            )
+        }
+    }
+
+    private fun saveSettingsWithLockCheck() {
+        if (isRemote) {
+            binding.btnSaveHiddenBrowserSettings.isEnabled = false
+            viewModel.saveSettings()
+            return
+        }
+        val initial = viewModel.getInitialConfig()
+        val current = viewModel.uiState.value.config.normalized()
+        val weakened = if (initial != null) {
+            PolicyWeakeningDiffEvaluator.evaluateHiddenBrowser(initial, current).toMutableSet()
+        } else {
+            mutableSetOf()
+        }
+        weakened.removeAll(authorizedInDraft)
+        if (LockTargetIds.HB_APPS in weakened &&
+            initial != null &&
+            authorizedAppsSnapshot != null &&
+            LockTargetIds.HB_APPS !in PolicyWeakeningDiffEvaluator.evaluateHiddenBrowser(
+                initial.copy(appRules = authorizedAppsSnapshot!!),
+                current
+            )
+        ) {
+            weakened.remove(LockTargetIds.HB_APPS)
+        }
+        if (weakened.isEmpty()) {
+            binding.btnSaveHiddenBrowserSettings.isEnabled = false
+            viewModel.saveSettings()
+            return
+        }
+        optionLockHelper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = weakened,
+            section = SelfControlSection.HIDDEN_BROWSER_SHIELD,
+            requestKey = REQ_UNLOCK_HB_SAVE
+        ) {
+            binding.btnSaveHiddenBrowserSettings.isEnabled = false
+            viewModel.saveSettings()
+        }
+    }
+
     private fun setupRecyclerView() {
         appsAdapter = HiddenBrowserSelectedAppsAdapter(
-            onModeChanged = { pkg, mode -> viewModel.setAppBlockMode(pkg, mode) },
-            onRemoveApp = { pkg -> viewModel.removeApp(pkg) }
+            onModeChanged = { pkg, mode ->
+                val initial = viewModel.getInitialConfig()
+                val currentRules = viewModel.uiState.value.config.appRules
+                val candidate = LinkedHashMap(currentRules).apply { put(pkg, mode) }
+                val candidateConfig = viewModel.uiState.value.config.copy(appRules = candidate)
+                val weakened = !isRemote && initial != null &&
+                    LockTargetIds.HB_APPS in PolicyWeakeningDiffEvaluator.evaluateHiddenBrowser(
+                        initial,
+                        candidateConfig
+                    )
+                val coveredBySnapshot = initial != null &&
+                    authorizedAppsSnapshot != null &&
+                    LockTargetIds.HB_APPS !in PolicyWeakeningDiffEvaluator.evaluateHiddenBrowser(
+                        initial.copy(appRules = authorizedAppsSnapshot!!),
+                        candidateConfig
+                    )
+                if (weakened && !coveredBySnapshot && lockStore.isTargetLocked(LockTargetIds.HB_APPS)) {
+                    lastRenderedAppRules = null
+                    renderAppsCard(viewModel.uiState.value)
+                    optionLockHelper.interceptWeakeningAction(
+                        targetId = LockTargetIds.HB_APPS,
+                        section = SelfControlSection.HIDDEN_BROWSER_SHIELD,
+                        requestKey = "req_hb_mode_$pkg"
+                    ) {
+                        authorizedAppsSnapshot = candidate
+                        viewModel.setAppBlockMode(pkg, mode)
+                    }
+                } else {
+                    viewModel.setAppBlockMode(pkg, mode)
+                }
+            },
+            onRemoveApp = { pkg ->
+                val initial = viewModel.getInitialConfig()
+                val isInitialApp = initial?.appRules?.containsKey(pkg) == true
+                if (!isRemote && isInitialApp && lockStore.isTargetLocked(LockTargetIds.HB_APPS)) {
+                    optionLockHelper.interceptWeakeningAction(
+                        targetId = LockTargetIds.HB_APPS,
+                        section = SelfControlSection.HIDDEN_BROWSER_SHIELD,
+                        requestKey = "req_hb_remove_$pkg"
+                    ) {
+                        viewModel.removeApp(pkg)
+                        authorizedAppsSnapshot = viewModel.uiState.value.config.appRules.toMap()
+                    }
+                } else {
+                    viewModel.removeApp(pkg)
+                }
+            }
         )
         binding.rvSelectedApps.layoutManager = LinearLayoutManager(this)
         binding.rvSelectedApps.adapter = appsAdapter
@@ -162,7 +318,30 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
 
     private fun setupListeners() {
         binding.swHiddenBrowserMaster.setOnCheckedChangeListener { _, isChecked ->
-            if (!isBindingUi) viewModel.setMasterEnabled(isChecked)
+            if (isBindingUi) return@setOnCheckedChangeListener
+            if (!isChecked &&
+                !isRemote &&
+                LockTargetIds.HB_MASTER !in authorizedInDraft &&
+                lockStore.isTargetLocked(LockTargetIds.HB_MASTER)
+            ) {
+                isBindingUi = true
+                try {
+                    binding.swHiddenBrowserMaster.isChecked = true
+                } finally {
+                    isBindingUi = false
+                }
+                optionLockHelper.interceptWeakeningAction(
+                    targetId = LockTargetIds.HB_MASTER,
+                    section = SelfControlSection.HIDDEN_BROWSER_SHIELD,
+                    requestKey = REQ_UNLOCK_HB_MASTER
+                ) {
+                    authorizedInDraft += LockTargetIds.HB_MASTER
+                    viewModel.setMasterEnabled(false)
+                }
+            } else {
+                if (isChecked) authorizedInDraft.remove(LockTargetIds.HB_MASTER)
+                viewModel.setMasterEnabled(isChecked)
+            }
         }
 
         binding.cardHiddenBrowserEngineStatus.setOnClickListener {
@@ -180,7 +359,22 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
 
         supportFragmentManager.setFragmentResultListener(HiddenBrowserAppPickerBottomSheet.REQUEST_KEY, this) { _, bundle ->
             val selected = bundle.getStringArrayList(HiddenBrowserAppPickerBottomSheet.RESULT_SELECTED_PACKAGES)?.toSet()
-            if (selected != null) viewModel.applyPickedPackages(selected)
+            if (selected != null) {
+                val initial = viewModel.getInitialConfig()
+                val removedInitial = !isRemote && initial != null && initial.appRules.keys.any { it !in selected }
+                if (removedInitial && lockStore.isTargetLocked(LockTargetIds.HB_APPS)) {
+                    optionLockHelper.interceptWeakeningAction(
+                        targetId = LockTargetIds.HB_APPS,
+                        section = SelfControlSection.HIDDEN_BROWSER_SHIELD,
+                        requestKey = REQ_UNLOCK_HB_APPS_PICKER
+                    ) {
+                        viewModel.applyPickedPackages(selected)
+                        authorizedAppsSnapshot = viewModel.uiState.value.config.appRules.toMap()
+                    }
+                } else {
+                    viewModel.applyPickedPackages(selected)
+                }
+            }
         }
 
         binding.btnSelectApps.setOnClickListener {
@@ -229,8 +423,7 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                 )
                 return@setOnClickListener
             }
-            binding.btnSaveHiddenBrowserSettings.isEnabled = false
-            viewModel.saveSettings()
+            saveSettingsWithLockCheck()
         }
     }
 
@@ -275,6 +468,8 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
 
     private fun handleSaveSucceeded(event: HiddenBrowserShieldSettingsEvent.SaveSucceeded) {
         if (isFinishing || isDestroyed) return
+        authorizedInDraft.clear()
+        authorizedAppsSnapshot = null
         event.updatedPolicy?.let { updated ->
             val resultIntent = Intent().apply {
                 putExtra(RemotePolicyHandoffCache.EXTRA_POLICY_HANDOFF_TOKEN, RemotePolicyHandoffCache.put(updated))
@@ -410,6 +605,9 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (::optionLockHelper.isInitialized && !isRemote) {
+            optionLockHelper.exportPendingUnlocks(outState)
+        }
         outState.putBoolean(KEY_AWAITING_A11Y_RETURN, awaitingA11yReturn)
     }
 
@@ -421,6 +619,9 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_hidden_browser_inactive_save_guard"
         private const val TAG_INACTIVE_SAVE_GUARD = "tag_hidden_browser_inactive_save_guard"
+        private const val REQ_UNLOCK_HB_MASTER = "req_hb_unlock_master"
+        private const val REQ_UNLOCK_HB_APPS_PICKER = "req_hb_unlock_apps_picker"
+        private const val REQ_UNLOCK_HB_SAVE = "req_hb_unlock_save"
         private const val MAX_BINDER_JSON_CHARS = 100_000
     }
 }

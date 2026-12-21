@@ -91,7 +91,7 @@
                     <LinearLayout
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="12dp"
+                        android:layout_marginEnd="4dp"
                         android:layout_weight="1"
                         android:orientation="vertical">
 
@@ -123,6 +123,13 @@
                             tools:text="family.cloudflare-dns.com" />
                     </LinearLayout>
 
+                    <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                        android:id="@+id/pillLockWebDns"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="4dp"
+                        android:visibility="gone" />
+
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/btnChangeDns"
                         style="@style/Widget.Material3.Button.TonalButton"
@@ -148,13 +155,27 @@
                     android:orientation="vertical"
                     android:padding="16dp">
 
-                    <TextView
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="10dp"
-                        android:text="@string/web_card_content_title"
-                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                        android:textColor="?attr/colorOnSurface" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/web_card_content_title"
+                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                            android:textColor="?attr/colorOnSurface" />
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockWebSiteMode"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                     <!-- Website Mode Selector -->
                     <com.google.android.material.button.MaterialButtonToggleGroup
@@ -222,18 +243,33 @@
                         </com.google.android.material.card.MaterialCardView>
                     </LinearLayout>
 
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/btnManageWebsites"
-                        style="@style/Widget.Material3.Button.TonalButton"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="10dp"
-                        android:minHeight="48dp"
-                        android:text="@string/web_sites_btn_manage"
-                        android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                        app:cornerRadius="12dp"
-                        app:icon="@drawable/ic_edit"
-                        app:iconSize="16dp" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/btnManageWebsites"
+                            style="@style/Widget.Material3.Button.TonalButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:minHeight="48dp"
+                            android:text="@string/web_sites_btn_manage"
+                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
+                            app:cornerRadius="12dp"
+                            app:icon="@drawable/ic_edit"
+                            app:iconSize="16dp" />
+
+                        <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                            android:id="@+id/pillLockWebSiteRules"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="4dp"
+                            android:visibility="gone" />
+                    </LinearLayout>
 
                     <!-- Clear Inline Notice: Block-All-Except Mode cuts off all other browser sites -->
                     <com.google.android.material.card.MaterialCardView
@@ -465,6 +501,13 @@
                                     android:textColor="?attr/colorOnSurfaceVariant" />
                             </LinearLayout>
 
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockWebForceGoogle"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:visibility="gone" />
+
                             <com.google.android.material.materialswitch.MaterialSwitch
                                 android:id="@+id/switchForceGoogleSearch"
                                 android:layout_width="wrap_content"
@@ -509,6 +552,13 @@
                                     android:textAppearance="@style/TextAppearance.Hisn.Caption"
                                     android:textColor="?attr/colorOnSurfaceVariant" />
                             </LinearLayout>
+
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockWebFullSystem"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:visibility="gone" />
 
                             <com.google.android.material.materialswitch.MaterialSwitch
                                 android:id="@+id/switchFullSystemFilter"
@@ -563,6 +613,13 @@
                                         android:textColor="?attr/colorOnSurfaceVariant" />
                                 </LinearLayout>
 
+                                <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                    android:id="@+id/pillLockWebBlockAds"
+                                    android:layout_width="wrap_content"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginEnd="4dp"
+                                    android:visibility="gone" />
+
                                 <com.google.android.material.materialswitch.MaterialSwitch
                                     android:id="@+id/switchBlockAds"
                                     android:layout_width="wrap_content"
@@ -609,6 +666,13 @@
                                     android:textColor="@color/status_orange" />
                             </LinearLayout>
 
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockWebYoutubeRestricted"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:visibility="gone" />
+
                             <com.google.android.material.materialswitch.MaterialSwitch
                                 android:id="@+id/switchYouTubeRestricted"
                                 android:layout_width="wrap_content"
@@ -653,6 +717,13 @@
                                     android:textAppearance="@style/TextAppearance.Hisn.Caption"
                                     android:textColor="?attr/colorOnSurfaceVariant" />
                             </LinearLayout>
+
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockWebExternalVpn"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:visibility="gone" />
 
                             <com.google.android.material.materialswitch.MaterialSwitch
                                 android:id="@+id/switchBlockExternalVpn"
@@ -699,6 +770,13 @@
                                     android:textColor="?attr/colorOnSurfaceVariant" />
                             </LinearLayout>
 
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockWebIncognito"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:visibility="gone" />
+
                             <com.google.android.material.materialswitch.MaterialSwitch
                                 android:id="@+id/switchBlockIncognito"
                                 android:layout_width="wrap_content"
@@ -743,6 +821,13 @@
                                     android:textAppearance="@style/TextAppearance.Hisn.Caption"
                                     android:textColor="?attr/colorOnSurfaceVariant" />
                             </LinearLayout>
+
+                            <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+                                android:id="@+id/pillLockWebLocalVpnFallback"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="4dp"
+                                android:visibility="gone" />
 
                             <com.google.android.material.materialswitch.MaterialSwitch
                                 android:id="@+id/switchLocalVpnFallback"

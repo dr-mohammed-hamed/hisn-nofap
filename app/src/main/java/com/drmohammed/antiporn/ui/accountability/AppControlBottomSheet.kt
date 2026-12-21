@@ -5,14 +5,16 @@ import android.text.InputType
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.os.bundleOf
-import androidx.fragment.app.FragmentManager
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.appmanager.domain.ManagedAppOverview
+import com.drmohammed.antiporn.core.model.AppScheduleWindow
 import com.drmohammed.antiporn.core.model.AppTimerConfig
 import com.drmohammed.antiporn.databinding.BottomSheetAppControlBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
@@ -20,10 +22,20 @@ import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
 import com.drmohammed.antiporn.ui.common.configureLandscapeFriendlySheet
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
+import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
+import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
+import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
+import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
 /**
@@ -33,6 +45,9 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
 class AppControlBottomSheet : BottomSheetDialogFragment() {
 
     private val viewModel: RemoteAppManagerViewModel by viewModel(ownerProducer = { requireActivity() })
+    private val lockStore: SelfControlLockStore by inject()
+    private val selfControlGuard: SelfControlGuard by inject()
+    private lateinit var optionLockHelper: SelfControlOptionLockHelper
 
     private var _binding: BottomSheetAppControlBinding? = null
     private val binding: BottomSheetAppControlBinding
@@ -41,6 +56,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
     private lateinit var targetPackageName: String
     private lateinit var policyBinder: AppControlSheetPolicyBinder
     private lateinit var scheduleBinder: AppControlSheetScheduleBinder
+    private var lastBoundPillSignature: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,6 +82,26 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         configureLandscapeFriendlySheet(enableImeResize = false)
         applyBottomSheetInsets(view, includeIme = false)
 
+        optionLockHelper = SelfControlOptionLockHelper(
+            activity = requireActivity(),
+            fragmentManager = childFragmentManager,
+            lifecycleOwner = viewLifecycleOwner,
+            lockStore = lockStore,
+            selfControlGuard = selfControlGuard
+        )
+        if (viewModel.uiState.value.isLocalMode) {
+            optionLockHelper.observeLockStoreUpdates()
+            optionLockHelper.registerSaveChainHandler(
+                "req_sheet_unsuspend_$targetPackageName",
+                SelfControlSection.APP_MANAGER
+            ) {
+                viewModel.uiState.value.allOverviews
+                    .firstOrNull { it.packageName == targetPackageName }
+                    ?.let { showQuickUnsuspendConfirmation(it) }
+            }
+            optionLockHelper.reattachPendingUnlocks(savedInstanceState)
+        }
+
         policyBinder = AppControlSheetPolicyBinder(
             viewModel = viewModel,
             onRequestQuickUnsuspendConfirm = { showQuickUnsuspendConfirmation(it) },
@@ -73,14 +109,240 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                 (activity as? RemoteAppManagerActivity)?.launchSubScreenForResult(intent)
                     ?: startActivity(intent)
             },
-            onNavigateAway = { dismiss() }
+            onNavigateAway = { dismiss() },
+            onQuickUnsuspendIntercept = { overview, allow ->
+                val state = viewModel.uiState.value
+                if (!state.isLocalMode) {
+                    allow()
+                } else {
+                    val requiredTargets = linkedSetOf(LockTargetIds.appFreeze247(overview.packageName))
+                    if (overview.isApprovalPending || overview.isApprovalRejected) {
+                        if (!SelfControlAccessGateRegistry.isSectionPermitted(
+                                requireContext(),
+                                SelfControlSection.NEW_APPS
+                            )
+                        ) {
+                            Toast.makeText(
+                                requireContext(),
+                                R.string.self_control_section_locked_by_guardian,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                            return@AppControlSheetPolicyBinder
+                        }
+                        requiredTargets += LockTargetIds.APP_NEW_INSTALLS
+                    }
+                    if (requiredTargets.none { lockStore.isTargetLocked(it) }) {
+                        allow()
+                    } else {
+                        optionLockHelper.interceptSaveWithWeakeningDiff(
+                            weakenedTargetIds = requiredTargets,
+                            section = SelfControlSection.APP_MANAGER,
+                            requestKey = "req_sheet_unsuspend_${overview.packageName}"
+                        ) {
+                            allow()
+                        }
+                    }
+                }
+            },
+            onRuleWeakeningIntercept = { targetId, reqKey, onRevert, onAllowed ->
+                interceptPerAppWeakening(targetId, reqKey, onRevert, onAllowed)
+            },
+            onCurfewWeakeningIntercept = { pkg, desiredWhitelist, desiredVpnBypass, reqKey, onRevert, onAllowed ->
+                interceptCurfewWeakening(pkg, desiredWhitelist, desiredVpnBypass, reqKey, onRevert, onAllowed)
+            },
+            onRuleStrengthened = { targetId ->
+                (activity as? RemoteAppManagerActivity)?.clearTargetAuthorizedInDraft(targetId)
+            }
         )
-        scheduleBinder = AppControlSheetScheduleBinder(viewModel, childFragmentManager)
+        scheduleBinder = AppControlSheetScheduleBinder(
+            viewModel = viewModel,
+            fragmentManager = childFragmentManager,
+            onApplyScheduleWindows = ::applyScheduleWindowsWithLockCheck
+        )
 
         setupStaticChipLabels()
         setupFragmentResultListeners()
         setupClickListeners()
         observeUiState()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::optionLockHelper.isInitialized && viewModel.uiState.value.isLocalMode) {
+            optionLockHelper.exportPendingUnlocks(outState)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::optionLockHelper.isInitialized && viewModel.uiState.value.isLocalMode) {
+            optionLockHelper.refreshAllAttachedPills()
+        }
+    }
+
+    private fun interceptPerAppWeakening(
+        targetId: String,
+        reqKey: String,
+        onRevert: () -> Unit,
+        onAllowed: () -> Unit
+    ) {
+        val state = viewModel.uiState.value
+        val host = activity as? RemoteAppManagerActivity
+        if (!state.isLocalMode ||
+            host?.isTargetAuthorizedInDraft(targetId) == true ||
+            !lockStore.isTargetLocked(targetId)
+        ) {
+            onAllowed()
+            return
+        }
+        onRevert()
+        optionLockHelper.interceptWeakeningAction(
+            targetId = targetId,
+            section = SelfControlSection.APP_MANAGER,
+            requestKey = reqKey
+        ) {
+            host?.markTargetAuthorizedInDraft(targetId)
+            onAllowed()
+        }
+    }
+
+    private fun interceptCurfewWeakening(
+        packageName: String,
+        desiredWhitelist: Boolean,
+        desiredVpnBypass: Boolean,
+        reqKey: String,
+        onRevert: () -> Unit,
+        onAllowed: () -> Unit
+    ) {
+        val state = viewModel.uiState.value
+        val host = activity as? RemoteAppManagerActivity
+        val targetId = LockTargetIds.appCurfewAllow(packageName)
+        if (!state.isLocalMode ||
+            host?.isCurfewStateAuthorized(packageName, desiredWhitelist, desiredVpnBypass) == true ||
+            !lockStore.isTargetLocked(targetId)
+        ) {
+            onAllowed()
+            return
+        }
+        onRevert()
+        optionLockHelper.interceptWeakeningAction(
+            targetId = targetId,
+            section = SelfControlSection.APP_MANAGER,
+            requestKey = reqKey
+        ) {
+            host?.markCurfewStateAuthorized(packageName, desiredWhitelist, desiredVpnBypass)
+            onAllowed()
+        }
+    }
+
+    private fun applyDailyLimitWithLockCheck(mins: Int?) {
+        val state = viewModel.uiState.value
+        val initialLimit = state.initialAppTimersMinutes[targetPackageName]
+        val isWeakening = state.isLocalMode && initialLimit != null && (mins == null || mins > initialLimit)
+        val targetId = LockTargetIds.appDailyTimer(targetPackageName)
+        val host = activity as? RemoteAppManagerActivity
+        if (isWeakening) {
+            if (host?.isDailyLimitAuthorized(targetPackageName, mins) == true ||
+                !lockStore.isTargetLocked(targetId)
+            ) {
+                viewModel.setDailyLimitMinutes(targetPackageName, mins)
+                return
+            }
+            resyncDailyTimerUi()
+            optionLockHelper.interceptWeakeningAction(
+                targetId = targetId,
+                section = SelfControlSection.APP_MANAGER,
+                requestKey = "req_sheet_daily_$targetPackageName"
+            ) {
+                host?.markDailyLimitAuthorized(targetPackageName, mins)
+                viewModel.setDailyLimitMinutes(targetPackageName, mins)
+            }
+        } else {
+            if (state.isLocalMode) {
+                host?.clearDailyLimitAuthorized(targetPackageName)
+            }
+            viewModel.setDailyLimitMinutes(targetPackageName, mins)
+        }
+    }
+
+    private fun applyMaxSessionWithLockCheck(mins: Int?) {
+        val state = viewModel.uiState.value
+        val initialSession = state.initialMaxSessionMinutes[targetPackageName]
+        val isWeakening = state.isLocalMode && initialSession != null && (mins == null || mins > initialSession)
+        val targetId = LockTargetIds.appSessionLimit(targetPackageName)
+        val host = activity as? RemoteAppManagerActivity
+        if (isWeakening) {
+            if (host?.isSessionLimitAuthorized(targetPackageName, mins) == true ||
+                !lockStore.isTargetLocked(targetId)
+            ) {
+                viewModel.setMaxSessionMinutes(targetPackageName, mins)
+                return
+            }
+            resyncDailyTimerUi()
+            optionLockHelper.interceptWeakeningAction(
+                targetId = targetId,
+                section = SelfControlSection.APP_MANAGER,
+                requestKey = "req_sheet_session_$targetPackageName"
+            ) {
+                host?.markSessionLimitAuthorized(targetPackageName, mins)
+                viewModel.setMaxSessionMinutes(targetPackageName, mins)
+            }
+        } else {
+            if (state.isLocalMode) {
+                host?.clearSessionLimitAuthorized(targetPackageName)
+            }
+            viewModel.setMaxSessionMinutes(targetPackageName, mins)
+        }
+    }
+
+    private fun applyScheduleWindowsWithLockCheck(
+        packageName: String,
+        updatedWindows: List<AppScheduleWindow>,
+        onRevert: () -> Unit
+    ) {
+        val state = viewModel.uiState.value
+        val targetId = LockTargetIds.appSchedule(packageName)
+        if (!state.isLocalMode) {
+            viewModel.setAppScheduleWindows(packageName, updatedWindows)
+            return
+        }
+        val base = state.currentPolicy
+        val initBundle = base.copy(appScheduleConfig = base.appScheduleConfig.copy(appSchedules = state.initialAppSchedules))
+        val draftMap = state.appSchedules.toMutableMap().apply {
+            if (updatedWindows.isEmpty()) remove(packageName) else put(packageName, updatedWindows)
+        }
+        val draftBundle = base.copy(appScheduleConfig = base.appScheduleConfig.copy(appSchedules = draftMap))
+        val isWeakening = targetId in PolicyWeakeningDiffEvaluator.evaluateAppControls(initBundle, draftBundle)
+        val host = activity as? RemoteAppManagerActivity
+        if (isWeakening) {
+            if (host?.isScheduleAuthorized(packageName, updatedWindows, base) == true ||
+                !lockStore.isTargetLocked(targetId)
+            ) {
+                viewModel.setAppScheduleWindows(packageName, updatedWindows)
+                return
+            }
+            onRevert()
+            optionLockHelper.interceptWeakeningAction(
+                targetId = targetId,
+                section = SelfControlSection.APP_MANAGER,
+                requestKey = "req_sheet_schedule_$packageName"
+            ) {
+                host?.markScheduleAuthorized(packageName, updatedWindows)
+                viewModel.setAppScheduleWindows(packageName, updatedWindows)
+            }
+        } else {
+            host?.clearScheduleAuthorized(packageName)
+            viewModel.setAppScheduleWindows(packageName, updatedWindows)
+        }
+    }
+
+    private fun resyncDailyTimerUi() {
+        val b = _binding ?: return
+        val latestState = viewModel.uiState.value
+        latestState.allOverviews
+            .firstOrNull { it.packageName == targetPackageName }
+            ?.let { bindDailyTimer(it, latestState) }
+        b.root.postInvalidate()
     }
 
     override fun onDestroyView() {
@@ -106,14 +368,11 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             if (bundle.getBoolean(TextInputDialogFragment.RESULT_CONFIRMED, false)) {
                 val mins = bundle.getString(TextInputDialogFragment.RESULT_TEXT)?.toIntOrNull()
                 if (mins != null && mins in AppTimerConfig.MIN_LIMIT_MINUTES..AppTimerConfig.MAX_LIMIT_MINUTES) {
-                    viewModel.setDailyLimitMinutes(targetPackageName, mins)
+                    applyDailyLimitWithLockCheck(mins)
                 }
             }
             // Always re-sync chips (handles cancel, invalid input, floor violation, lock, or unchanged limit).
-            val latestState = viewModel.uiState.value
-            latestState.allOverviews
-                .firstOrNull { it.packageName == targetPackageName }
-                ?.let { bindDailyTimer(it, latestState) }
+            resyncDailyTimerUi()
         }
 
         childFragmentManager.setFragmentResultListener(REQ_CONFIRM_UNSUSPEND, viewLifecycleOwner) { _, bundle ->
@@ -127,17 +386,17 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
 
     private fun setupClickListeners() {
         binding.btnSheetDone.setOnClickListener { dismiss() }
-        binding.chipTimerUnlimited.setOnClickListener { viewModel.setDailyLimitMinutes(targetPackageName, null) }
-        binding.chipTimer15m.setOnClickListener { viewModel.setDailyLimitMinutes(targetPackageName, 15) }
-        binding.chipTimer30m.setOnClickListener { viewModel.setDailyLimitMinutes(targetPackageName, 30) }
-        binding.chipTimer45m.setOnClickListener { viewModel.setDailyLimitMinutes(targetPackageName, 45) }
-        binding.chipTimer60m.setOnClickListener { viewModel.setDailyLimitMinutes(targetPackageName, 60) }
+        binding.chipTimerUnlimited.setOnClickListener { applyDailyLimitWithLockCheck(null) }
+        binding.chipTimer15m.setOnClickListener { applyDailyLimitWithLockCheck(15) }
+        binding.chipTimer30m.setOnClickListener { applyDailyLimitWithLockCheck(30) }
+        binding.chipTimer45m.setOnClickListener { applyDailyLimitWithLockCheck(45) }
+        binding.chipTimer60m.setOnClickListener { applyDailyLimitWithLockCheck(60) }
         binding.chipTimerCustom.setOnClickListener { showCustomLimitDialog() }
-        binding.chipSessionOff.setOnClickListener { viewModel.setMaxSessionMinutes(targetPackageName, null) }
-        binding.chipSession10m.setOnClickListener { viewModel.setMaxSessionMinutes(targetPackageName, 10) }
-        binding.chipSession15m.setOnClickListener { viewModel.setMaxSessionMinutes(targetPackageName, 15) }
-        binding.chipSession20m.setOnClickListener { viewModel.setMaxSessionMinutes(targetPackageName, 20) }
-        binding.chipSession30m.setOnClickListener { viewModel.setMaxSessionMinutes(targetPackageName, 30) }
+        binding.chipSessionOff.setOnClickListener { applyMaxSessionWithLockCheck(null) }
+        binding.chipSession10m.setOnClickListener { applyMaxSessionWithLockCheck(10) }
+        binding.chipSession15m.setOnClickListener { applyMaxSessionWithLockCheck(15) }
+        binding.chipSession20m.setOnClickListener { applyMaxSessionWithLockCheck(20) }
+        binding.chipSession30m.setOnClickListener { applyMaxSessionWithLockCheck(30) }
     }
 
     private fun observeUiState() {
@@ -169,6 +428,42 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         scheduleBinder.bindSchedule(b, overview, state)
         policyBinder.bindRuleSwitches(b, overview, state)
         policyBinder.bindOtherShields(b, overview, state)
+        bindPerAppLockPills(b, overview, state)
+    }
+
+    private fun bindPerAppLockPills(
+        b: BottomSheetAppControlBinding,
+        overview: ManagedAppOverview,
+        state: RemoteAppManagerUiState
+    ) {
+        val pills: List<Triple<HisnLockPillView, String, Boolean>> = listOf(
+            Triple(b.pillLockAppFreeze247, LockTargetIds.appFreeze247(overview.packageName), false),
+            Triple(b.pillLockAppDailyTimer, LockTargetIds.appDailyTimer(overview.packageName), overview.isDailyLimitLockedByGuardian),
+            Triple(b.pillLockAppSessionLimit, LockTargetIds.appSessionLimit(overview.packageName), overview.isDailyLimitLockedByGuardian),
+            Triple(b.pillLockAppSchedule, LockTargetIds.appSchedule(overview.packageName), overview.isScheduleLockedByGuardian),
+            Triple(b.pillLockAppCurfewAllow, LockTargetIds.appCurfewAllow(overview.packageName), false),
+            Triple(b.pillLockAppProtect, LockTargetIds.appProtect(overview.packageName), false)
+        )
+        if (!state.isLocalMode) {
+            pills.forEach { (pill, _, _) -> pill.isVisible = false }
+            lastBoundPillSignature = null
+            return
+        }
+        val sig = "${overview.packageName}|${overview.isDailyLimitLockedByGuardian}|${overview.isScheduleLockedByGuardian}"
+        if (sig == lastBoundPillSignature) return
+        lastBoundPillSignature = sig
+        val ctx = requireContext()
+        pills.forEach { (pill, targetId, guardianLocked) ->
+            pill.isVisible = true
+            optionLockHelper.attachTargetLockPill(
+                pill = pill,
+                targetId = targetId,
+                title = LockTargetLabelResolver.resolveTargetLabel(ctx, targetId),
+                section = SelfControlSection.APP_MANAGER,
+                isGuardianLocked = guardianLocked,
+                isCompactIconOnly = true
+            )
+        }
     }
 
     private fun bindDailyTimer(overview: ManagedAppOverview, state: RemoteAppManagerUiState) {
@@ -226,7 +521,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         val isCustom = limit != null && limit !in AppTimerConfig.QUICK_PRESET_MINUTES
         b.chipTimerCustom.isChecked = isCustom
         b.chipTimerCustom.text = if (isCustom) {
-            getString(R.string.app_timer_chip_minutes, limit ?: 0)
+            getString(R.string.app_timer_chip_minutes, limit)
         } else {
             getString(R.string.app_timer_chip_custom)
         }
