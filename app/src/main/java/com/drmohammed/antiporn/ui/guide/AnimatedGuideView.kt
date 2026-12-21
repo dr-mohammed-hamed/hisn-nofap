@@ -134,6 +134,7 @@ class AnimatedGuideView @JvmOverloads constructor(
 
     private fun isAttachedToWindowCompat(): Boolean = isAttachedToWindow
 
+    @androidx.annotation.WorkerThread
     private fun decodeDrawableSafely(ctx: Context, source: GuideMediaSource): Drawable? {
         return try {
             when (source) {
@@ -159,6 +160,7 @@ class AnimatedGuideView @JvmOverloads constructor(
         }
     }
 
+    @androidx.annotation.WorkerThread
     @Suppress("DEPRECATION")
     private fun decodeLegacyMovieDrawable(ctx: Context, resId: Int): Drawable? {
         val movie = ctx.resources.openRawResource(resId).use { stream ->

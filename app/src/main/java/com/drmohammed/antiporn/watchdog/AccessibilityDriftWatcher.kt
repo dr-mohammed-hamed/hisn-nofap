@@ -233,7 +233,7 @@ internal class AccessibilityDriftWatcher(
             }
             val observerHandler = a11yObserverHandler
             if (customScheduler == null && observerHandler == null) {
-                Timber.tag(TAG).w("No observer handler available to schedule accessibility drift retry (delayMs=%d)", safeDelayMs)
+                Timber.tag(TAG).w("No observer handler available to schedule accessibility drift retry (delayMs=$safeDelayMs)")
                 return false
             }
             if (currentPending != null) {
@@ -252,7 +252,7 @@ internal class AccessibilityDriftWatcher(
                         pendingRetryDueMs = Long.MAX_VALUE
                     }
                 }
-                Timber.tag(TAG).w("Skipped re-entrant synchronous accessibility drift retry (delayMs=%d)", safeDelayMs)
+                Timber.tag(TAG).w("Skipped re-entrant synchronous accessibility drift retry (delayMs=$safeDelayMs)")
                 return false
             }
             return try {
@@ -281,7 +281,7 @@ internal class AccessibilityDriftWatcher(
                 pendingRetryDueMs = Long.MAX_VALUE
             }
         }
-        Timber.tag(TAG).w("Failed posting accessibility drift retry (delayMs=%d)", safeDelayMs)
+        Timber.tag(TAG).w("Failed posting accessibility drift retry (delayMs=$safeDelayMs)")
         return false
     }
 

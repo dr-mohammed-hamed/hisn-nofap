@@ -389,8 +389,7 @@ class RecentsLockGuardModule private constructor() : HisnAccessibilityModule {
         }.onFailure { Timber.tag(TAG).w(it, "Failed posting Recents lock guard toast") }
         val scanMs = (monotonicNowMs() - scanStartMs).coerceAtLeast(0L)
         Timber.tag(TAG).i(
-            "Blocked Recents unlock: pkg=%s type=%s signal=%s acted=%s scanMs=%d nodes=%d",
-            hint.packageName, result.matchType, result.matchedSignal, acted, scanMs, collection.traversedNodeCount
+            "Blocked Recents unlock: pkg=${hint.packageName} type=${result.matchType} signal=${result.matchedSignal} acted=$acted scanMs=$scanMs nodes=${collection.traversedNodeCount}"
         )
         runCatching {
             BlackBoxRecorder.recordA11y(

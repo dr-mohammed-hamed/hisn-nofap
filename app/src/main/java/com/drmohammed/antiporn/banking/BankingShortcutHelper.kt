@@ -114,7 +114,7 @@ object BankingShortcutHelper {
             }
             if (updatedOk) {
                 prefs.edit().putBoolean(KEY_LEGACY_SHORTCUTS_MIGRATED_V1, true).apply()
-                Timber.tag(TAG).i("Legacy pinned banking shortcut migration completed (updated=%d)", toUpdate.size)
+                Timber.tag(TAG).i("Legacy pinned banking shortcut migration completed (updated=${toUpdate.size})")
             } else {
                 Timber.tag(TAG).w("ShortcutManagerCompat.updateShortcuts returned false; will retry migration later")
             }

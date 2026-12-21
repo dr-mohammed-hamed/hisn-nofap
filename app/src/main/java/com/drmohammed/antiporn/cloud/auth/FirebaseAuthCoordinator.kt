@@ -4,6 +4,7 @@ import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,7 +69,7 @@ object FirebaseAuthCoordinator {
             val active = inFlightSignIn.get()?.takeIf { it.isActive }
             val createdOrActive = active ?: run {
                 lateinit var created: Deferred<String?>
-                created = authScope.async {
+                created = authScope.async(start = CoroutineStart.LAZY) {
                     try {
                         anonymousSignInExecutor()?.takeIf { it.isNotBlank() }
                     } catch (e: CancellationException) {
@@ -81,6 +82,7 @@ object FirebaseAuthCoordinator {
                     }
                 }
                 inFlightSignIn.set(created)
+                created.start()
                 created
             }
             createdOrActive to null
