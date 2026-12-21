@@ -114,13 +114,18 @@ class WebFilterViewModel(
 
     fun syncRemoteHiddenBrowserPolicy(updatedPolicy: DevicePolicyBundle) {
         val normalizedHb = updatedPolicy.hiddenBrowserShieldConfig.normalized()
+        val normalizedUbg = updatedPolicy.unmanagedBrowserGuardConfig.normalized()
         _uiState.update { current ->
+            val ubgWasDirty = current.unmanagedBrowserGuardConfig.normalized() !=
+                current.initialPolicy.unmanagedBrowserGuardConfig.normalized()
             current.copy(
                 initialPolicy = current.initialPolicy.copy(
                     hiddenBrowserShieldConfig = normalizedHb,
+                    unmanagedBrowserGuardConfig = normalizedUbg,
                     version = updatedPolicy.version,
                     updatedAt = updatedPolicy.updatedAt
-                )
+                ),
+                unmanagedBrowserGuardConfig = if (ubgWasDirty) current.unmanagedBrowserGuardConfig else normalizedUbg
             )
         }
     }
@@ -156,6 +161,17 @@ class WebFilterViewModel(
             val restoredBlocked = state.getStringArrayList(STATE_BLOCKED_URLS)?.toSet() ?: current.blockedUrls
             val restoredAllowed = state.getStringArrayList(STATE_ALLOWED_URLS)?.toSet() ?: current.allowedUrls
             val restoredValidated = state.getStringArrayList(STATE_VALIDATED_HOSTS)?.toSet() ?: current.validatedCustomHosts
+            val restoredGuardConfig = state.getString(STATE_UNMANAGED_BROWSER_GUARD_JSON, "")
+                .takeIf { it.isNotBlank() }
+                ?.let { raw ->
+                    runCatching {
+                        com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig
+                            .fromJson(org.json.JSONObject(raw))
+                    }.onFailure {
+                        Timber.tag("WebFilterViewModel").w(it, "Failed restoring UnmanagedBrowserGuardConfig")
+                    }.getOrNull()
+                }
+                ?: current.unmanagedBrowserGuardConfig
             current.copy(
                 dnsHost = state.getString(STATE_DNS_HOST, current.dnsHost),
                 isIncognitoBlocked = state.getBoolean(STATE_INCOGNITO_BLOCKED, current.isIncognitoBlocked),
@@ -169,7 +185,8 @@ class WebFilterViewModel(
                 isAdvancedExpanded = state.getBoolean(STATE_ADVANCED_EXPANDED, current.isAdvancedExpanded),
                 blockedUrls = restoredBlocked,
                 allowedUrls = restoredAllowed,
-                validatedCustomHosts = restoredValidated
+                validatedCustomHosts = restoredValidated,
+                unmanagedBrowserGuardConfig = restoredGuardConfig
             )
         }
     }
@@ -194,6 +211,10 @@ class WebFilterViewModel(
         outState.putStringArrayList(STATE_BLOCKED_URLS, ArrayList(state.blockedUrls))
         outState.putStringArrayList(STATE_ALLOWED_URLS, ArrayList(state.allowedUrls))
         outState.putStringArrayList(STATE_VALIDATED_HOSTS, ArrayList(state.validatedCustomHosts))
+        outState.putString(
+            STATE_UNMANAGED_BROWSER_GUARD_JSON,
+            state.unmanagedBrowserGuardConfig.toJson().toString()
+        )
     }
 
     fun updateDnsHost(host: String, validated: Boolean = false) {
@@ -213,6 +234,12 @@ class WebFilterViewModel(
 
     fun updateWebsiteRules(blocked: Set<String>, allowed: Set<String>) {
         _uiState.update { it.copy(blockedUrls = blocked.toSet(), allowedUrls = allowed.toSet()) }
+    }
+
+    fun updateUnmanagedBrowserGuardConfig(
+        config: com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig
+    ) {
+        _uiState.update { it.copy(unmanagedBrowserGuardConfig = config.normalized()) }
     }
 
     fun setBlockExternalVpn(enabled: Boolean) {
@@ -425,7 +452,8 @@ class WebFilterViewModel(
         isBlockExternalVpnEnabled = state.isBlockExternalVpn,
         customBlockedUrls = state.blockedUrls,
         customAllowedUrls = state.allowedUrls,
-        browserFilterMode = filterMode
+        browserFilterMode = filterMode,
+        unmanagedBrowserGuardConfig = state.unmanagedBrowserGuardConfig.normalized()
     )
 
     private fun mapProbeFailure(
@@ -467,5 +495,6 @@ class WebFilterViewModel(
         private const val STATE_BLOCKED_URLS = "vm_state_blocked_urls"
         private const val STATE_ALLOWED_URLS = "vm_state_allowed_urls"
         private const val STATE_VALIDATED_HOSTS = "vm_state_validated_hosts"
+        private const val STATE_UNMANAGED_BROWSER_GUARD_JSON = "vm_state_unmanaged_browser_guard_json"
     }
 }

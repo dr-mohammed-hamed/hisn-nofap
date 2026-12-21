@@ -84,7 +84,39 @@ object PolicyWeakeningDiffEvaluator {
         if (initial.isLocalVpnFallbackEnabled && !draft.isLocalVpnFallbackEnabled) {
             out += LockTargetIds.WEB_LOCAL_VPN_FALLBACK
         }
+        if (isUnmanagedBrowserGuardWeakened(initial.unmanagedBrowserGuardConfig, draft.unmanagedBrowserGuardConfig)) {
+            out += LockTargetIds.WEB_SITE_RULES
+        }
         return out
+    }
+
+    private fun isUnmanagedBrowserGuardWeakened(
+        initial: com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig,
+        draft: com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig
+    ): Boolean {
+        val initNorm = initial.normalized()
+        val draftNorm = draft.normalized()
+        if (initNorm.isEnabled && !draftNorm.isEnabled) return true
+        if (!initNorm.isEnabled) return false
+        if (unmanagedReactionStrength(draftNorm.defaultReaction) < unmanagedReactionStrength(initNorm.defaultReaction)) {
+            return true
+        }
+        val allPkgs = initNorm.perBrowserReactions.keys + draftNorm.perBrowserReactions.keys
+        for (pkg in allPkgs) {
+            if (unmanagedReactionStrength(draftNorm.reactionFor(pkg)) < unmanagedReactionStrength(initNorm.reactionFor(pkg))) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun unmanagedReactionStrength(
+        reaction: com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserReaction
+    ): Int = when (reaction) {
+        com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserReaction.ALLOW_UNRESTRICTED -> 0
+        com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserReaction.BACK_THEN_HOME -> 1
+        com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserReaction.EXIT_HOME -> 2
+        com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserReaction.SUSPEND_BROWSER -> 3
     }
 
     fun evaluateCurfew(initial: DevicePolicyBundle, draft: DevicePolicyBundle): Set<String> {

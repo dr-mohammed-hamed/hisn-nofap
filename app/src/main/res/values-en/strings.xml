@@ -3096,4 +3096,26 @@
     <string name="lock_target_other_tethering">Block Hotspot &amp; Tethering</string>
     <string name="lock_target_other_keep_alive">Keep Protection Alive</string>
     <string name="lock_target_other_recents_guard">Recents Screen Guard</string>
+
+    <!-- Unmanaged Browser Guard & Installed Browsers -->
+    <string name="feature_name_unmanaged_browser_guard">Unmanaged Browser Guard</string>
+    <string name="a11y_onboarding_reason_unmanaged_browser_guard">Enforces blocked website rules inside unmanaged browsers (such as Via) when full-system Local VPN is off.</string>
+    <string name="toast_unmanaged_browser_site_blocked">Blocked site (%1$s) by Hisn</string>
+    <string name="unmanaged_browser_suspended_message">This browser is suspended by Hisn browser guard settings.</string>
+    <string name="installed_browsers_card_title">Installed Browsers &amp; Protection</string>
+    <string name="installed_browsers_summary_loading">Scanning installed browsers…</string>
+    <string name="installed_browsers_summary_counts">%1$d managed • %2$d unmanaged</string>
+    <string name="installed_browsers_summary_remote">Customize default action for unmanaged browsers</string>
+    <string name="installed_browsers_btn_manage">Manage</string>
+    <string name="installed_browsers_sheet_title">Installed Browsers &amp; Protection</string>
+    <string name="installed_browsers_honest_note" formatted="false">For 100% strongest protection, use a managed browser like Chrome or enable Full-System Local VPN.</string>
+    <string name="installed_browsers_default_reaction_label">Default action for unmanaged browsers</string>
+    <string name="installed_browsers_empty">No installed browsers detected.</string>
+    <string name="installed_browsers_btn_apply">Apply</string>
+    <string name="installed_browser_badge_managed">Fully protected via browser policies</string>
+    <string name="installed_browser_badge_proxy">Blocked automatically (proxy browser)</string>
+    <string name="installed_browser_badge_unmanaged">Unmanaged — tap to customize</string>
+    <string name="installed_browser_reaction_exit_home">Exit to Home immediately (Default)</string>
+    <string name="installed_browser_reaction_back_then_home">Press Back with alert</string>
+    <string name="installed_browser_reaction_suspend">Suspend Browser</string>
 </resources>

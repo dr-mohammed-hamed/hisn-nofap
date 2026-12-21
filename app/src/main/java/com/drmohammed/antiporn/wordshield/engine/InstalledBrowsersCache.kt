@@ -3,9 +3,9 @@ package com.drmohammed.antiporn.wordshield.engine
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
+import androidx.core.net.toUri
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -13,6 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 object InstalledBrowsersCache {
     private const val TAG = "AntiPorn_BrowsersCache"
     private const val CACHE_TTL_MS = 300_000L
+    private const val RESOLVER_ACTIVITY_NAME = "com.android.internal.app.ResolverActivity"
+    private const val INTENT_RESOLVER_PKG = "com.android.intentresolver"
 
     @Volatile private var cachedBrowsers: Set<String>? = null
     @Volatile private var cachedAtMs: Long = 0L
@@ -32,8 +34,18 @@ object InstalledBrowsersCache {
         testBrowsersOverride?.let { return it }
         val cached = cachedBrowsers
         if (cached != null && (nowMs() - cachedAtMs) in 0L..CACHE_TTL_MS) return cached
-        val pm = try { context.packageManager } catch (_: Exception) { null } ?: return emptySet()
-        val ownPkg = try { context.packageName } catch (_: Exception) { "" }
+        val pm = try {
+            context.packageManager
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed accessing packageManager")
+            null
+        } ?: return emptySet()
+        val ownPkg = try {
+            context.packageName
+        } catch (e: Exception) {
+            Timber.tag(TAG).d(e, "Failed accessing packageName")
+            ""
+        }
         val browsers = queryBrowsers(pm, ownPkg)
         cachedBrowsers = browsers
         cachedAtMs = nowMs()
@@ -41,21 +53,41 @@ object InstalledBrowsersCache {
     }
 
     private fun queryBrowsers(pm: PackageManager, ownPkg: String): Set<String> {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com"))
-            .addCategory(Intent.CATEGORY_BROWSABLE)
-        val resolved = try {
-            pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
-        } catch (_: Exception) {
-            try {
-                pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-            } catch (fallbackEx: Exception) {
-                Timber.tag(TAG).w(fallbackEx, "Failed querying installed browsers")
-                emptyList()
+        val intents = listOf(
+            Intent(Intent.ACTION_VIEW, "https://example.com".toUri())
+                .addCategory(Intent.CATEGORY_BROWSABLE),
+            Intent(Intent.ACTION_VIEW, "http://example.com".toUri())
+                .addCategory(Intent.CATEGORY_BROWSABLE),
+            Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_APP_BROWSER)
+        )
+        val result = LinkedHashSet<String>()
+        for (intent in intents) {
+            val resolved = try {
+                pm.queryIntentActivities(intent, PackageManager.MATCH_ALL)
+            } catch (_: Exception) {
+                try {
+                    pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+                } catch (fallbackEx: Exception) {
+                    Timber.tag(TAG).w(fallbackEx, "Failed querying installed browsers")
+                    emptyList()
+                }
+            }
+            for (info in resolved) {
+                val activityInfo = info.activityInfo ?: continue
+                val pkg = activityInfo.packageName
+                val name = activityInfo.name
+                if (!pkg.isNullOrBlank() &&
+                    pkg != ownPkg &&
+                    pkg != "android" &&
+                    pkg != INTENT_RESOLVER_PKG &&
+                    name != RESOLVER_ACTIVITY_NAME
+                ) {
+                    result.add(pkg)
+                }
             }
         }
-        return resolved.mapNotNull { info ->
-            info.activityInfo?.packageName?.takeIf { it.isNotBlank() && it != ownPkg }
-        }.toSet()
+        return result
     }
 
     fun isInstalledBrowser(context: Context, packageName: String?): Boolean {

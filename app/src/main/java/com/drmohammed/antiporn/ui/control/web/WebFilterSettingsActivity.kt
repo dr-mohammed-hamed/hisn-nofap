@@ -231,7 +231,9 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             }
             viewModel.refreshUnaffiliatedStatusAsync()
         }
+        installedBrowsersCardBinder.refreshAsync(viewModel.uiState.value)
         renderHiddenBrowserSummaryCard(viewModel.uiState.value)
+        renderInstalledBrowsersSummaryCard(viewModel.uiState.value)
     }
 
     private fun setupSelfControlOptionLocks(isRemote: Boolean) {
@@ -323,6 +325,17 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 authorizedSiteRulesSnapshot = blocked to allowed
             }
             viewModel.updateWebsiteRules(blocked, allowed)
+        }
+        supportFragmentManager.setFragmentResultListener(InstalledBrowsersBottomSheet.REQUEST_KEY, this) { _, bundle ->
+            val json = bundle.getString(InstalledBrowsersBottomSheet.RESULT_CONFIG_JSON)
+                ?: return@setFragmentResultListener
+            val updated = runCatching {
+                com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig
+                    .fromJson(org.json.JSONObject(json))
+            }.onFailure {
+                Timber.tag("WebFilterSettings").w(it, "Failed parsing UnmanagedBrowserGuardConfig result")
+            }.getOrNull() ?: return@setFragmentResultListener
+            viewModel.updateUnmanagedBrowserGuardConfig(updated)
         }
         supportFragmentManager.setFragmentResultListener(SecondaryProfileResolutionDialogFragment.REQUEST_KEY, this) { _, bundle ->
             when (bundle.getString(SecondaryProfileResolutionDialogFragment.RESULT_ACTION)) {
@@ -629,7 +642,8 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             isBlockExternalVpnEnabled = state.isBlockExternalVpn,
             customBlockedUrls = state.blockedUrls,
             customAllowedUrls = state.allowedUrls,
-            browserFilterMode = state.computeBrowserFilterMode()
+            browserFilterMode = state.computeBrowserFilterMode(),
+            unmanagedBrowserGuardConfig = state.unmanagedBrowserGuardConfig.normalized()
         )
         val weakened = PolicyWeakeningDiffEvaluator.evaluateWebFilter(baseline, draft).toMutableSet()
         weakened.removeAll(authorizedInDraft)
@@ -678,6 +692,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                             latestLocalHiddenBrowserConfig = policy.hiddenBrowserShieldConfig.normalized()
                             viewModel.syncRemoteHiddenBrowserPolicy(policy)
                             renderHiddenBrowserSummaryCard(viewModel.uiState.value)
+                            renderInstalledBrowsersSummaryCard(viewModel.uiState.value)
                         }
                     }
                 }
@@ -731,13 +746,37 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         btnSaveWebFilterChanges.alpha = if (dirty && !state.isSaving) 1.0f else 0.5f
         backPressedCallback.isEnabled = dirty || state.isSaving
         renderHiddenBrowserSummaryCard(state)
+        renderInstalledBrowsersSummaryCard(state)
         listOf(
             layoutDnsSummaryRow, btnChangeDns, switchBlockExternalVpn, switchBlockIncognito,
             switchYouTubeRestricted, switchForceGoogleSearch, btnModeBlocklist, btnModeWhitelist,
             btnManageWebsites, btnDisableFullSystemFromWarning, switchFullSystemFilter,
             switchBlockAds, switchLocalVpnFallback, btnResolveSecondaryProfile,
-            includeHiddenBrowserSummary.root
+            btnManageInstalledBrowsers, includeHiddenBrowserSummary.root
         ).forEach { it.isEnabled = !state.isSaving }
+    }
+
+    private val installedBrowsersCardBinder by lazy {
+        InstalledBrowsersSummaryCardBinder(
+            context = this,
+            scope = lifecycleScope,
+            tvSummary = binding.tvInstalledBrowsersSummary,
+            btnManage = binding.btnManageInstalledBrowsers,
+            onManageClick = {
+                val state = viewModel.uiState.value
+                if (!state.isRemote && !ensureSelfControlAccess()) return@InstalledBrowsersSummaryCardBinder
+                supportFragmentManager.showSafely(InstalledBrowsersBottomSheet.TAG) {
+                    InstalledBrowsersBottomSheet.newInstance(
+                        isRemote = state.isRemote,
+                        config = state.unmanagedBrowserGuardConfig
+                    )
+                }
+            }
+        )
+    }
+
+    private fun renderInstalledBrowsersSummaryCard(state: WebFilterUiState) {
+        installedBrowsersCardBinder.render(state)
     }
 
     private fun renderHiddenBrowserSummaryCard(state: WebFilterUiState) {

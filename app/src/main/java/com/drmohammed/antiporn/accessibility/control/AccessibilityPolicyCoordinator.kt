@@ -25,6 +25,7 @@ enum class AccessibilityRequirementReason {
     VISION_AI,
     WORD_SHIELD,
     HIDDEN_BROWSER_SHIELD,
+    UNMANAGED_BROWSER_GUARD,
     CUSTOM_SHIELD,
     RECENTS_LOCK_GUARD
 }

@@ -617,4 +617,61 @@ class AccessibilityPolicyCoordinatorTest {
             com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.resetForTesting()
         }
     }
+
+    @Test
+    fun unmanagedBrowserGuard_wakesA11yOnlyForViaBrowserNotForChromeOrBanking() {
+        val policy = DevicePolicyBundle.defaultPolicy().copy(
+            isFullSystemFilteringEnabled = false,
+            customBlockedUrls = setOf("reddit.com")
+        )
+        com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.deps =
+            com.drmohammed.antiporn.accessibility.control.OnDemandDeps(
+                sdkInt = { Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+                launcherCheck = { _, _ -> false },
+                bankingCheck = { pkg -> pkg == "com.egyptianbanks.instapay" }
+            )
+        try {
+            assertTrue(
+                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                    .requiresAccessibilityForPackage(dummyContext, policy, "mark.via.gp")
+            )
+            assertFalse(
+                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                    .requiresAccessibilityForPackage(dummyContext, policy, "com.android.chrome")
+            )
+            assertFalse(
+                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                    .requiresAccessibilityForPackage(dummyContext, policy, "com.egyptianbanks.instapay")
+            )
+            assertFalse(
+                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                    .requiresAccessibilityForPackage(dummyContext, policy, "com.whatsapp")
+            )
+            assertFalse(
+                com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
+                    .requiresAccessibilityForPackage(dummyContext, policy, "com.android.settings")
+            )
+        } finally {
+            com.drmohammed.antiporn.accessibility.control.OnDemandA11yController.resetForTesting()
+        }
+    }
+
+    @Test
+    fun unmanagedBrowserGuard_notRequiredWhenLocalVpnEnabledOrNoUnmanagedBrowsersInstalled() {
+        val module = com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule()
+        val vpnOnPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            isFullSystemFilteringEnabled = true,
+            customBlockedUrls = setOf("reddit.com")
+        )
+        val vpnOffPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            isFullSystemFilteringEnabled = false,
+            customBlockedUrls = setOf("reddit.com")
+        )
+        module.setInstalledUnmanagedPackagesForTesting(emptySet())
+        assertFalse(module.isRequired(vpnOffPolicy))
+
+        module.setInstalledUnmanagedPackagesForTesting(setOf("mark.via.gp"))
+        assertFalse(module.isRequired(vpnOnPolicy))
+        assertTrue(module.isRequired(vpnOffPolicy))
+    }
 }

@@ -1,6 +1,8 @@
 package com.drmohammed.antiporn.wordshield.engine
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
@@ -9,8 +11,10 @@ import androidx.annotation.VisibleForTesting
 import com.drmohammed.antiporn.accessibility.util.AccessibilityTreeWalker
 import com.drmohammed.antiporn.banking.BankingAppRegistry
 import timber.log.Timber
+import java.net.IDN
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 
 /**
  * Extracts and normalizes address bar (`url_bar`) text from supported Android browsers
@@ -20,6 +24,12 @@ object BrowserUrlBarExtractor {
 
     private const val TAG = "AntiPorn_UrlBarExt"
     private const val HISN_PACKAGE = "com.drmohammed.antiporn"
+    private const val MAX_HEURISTIC_NODES = 60
+    private const val MAX_HEURISTIC_DEPTH = 8
+    private const val MAX_WEBVIEW_NODES = 3
+    private const val TOOLBAR_BAND_FRACTION = 0.18f
+    private val HOST_LABEL_REGEX = Regex("^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$")
+    private val TLD_REGEX = Regex("^(?:[a-z]{2,}|xn--[a-z0-9-]+)$")
 
     @VisibleForTesting
     internal val URL_BAR_VIEW_ID_SUFFIXES = listOf(
@@ -38,7 +48,44 @@ object BrowserUrlBarExtractor {
     fun extractUrlBarText(
         service: AccessibilityService,
         packageName: String,
-        shouldAbort: () -> Boolean = { false }
+        shouldAbort: () -> Boolean = { false },
+        allowHeuristicFallback: Boolean = false
+    ): String? {
+        return extractUrlBarTextInternal(
+            service = service,
+            packageName = packageName,
+            shouldAbort = shouldAbort,
+            allowHeuristicFallback = allowHeuristicFallback,
+            normalizeOutput = true
+        )
+    }
+
+    /**
+     * Extracts the normalized host directly from the raw address-bar text BEFORE URL-decoding
+     * `%20`/`+` into spaces so query parameters never break host parsing.
+     */
+    fun extractUrlHost(
+        service: AccessibilityService,
+        packageName: String,
+        shouldAbort: () -> Boolean = { false },
+        allowHeuristicFallback: Boolean = true
+    ): String? {
+        val raw = extractUrlBarTextInternal(
+            service = service,
+            packageName = packageName,
+            shouldAbort = shouldAbort,
+            allowHeuristicFallback = allowHeuristicFallback,
+            normalizeOutput = false
+        ) ?: return null
+        return extractHostCandidate(raw)
+    }
+
+    private fun extractUrlBarTextInternal(
+        service: AccessibilityService,
+        packageName: String,
+        shouldAbort: () -> Boolean,
+        allowHeuristicFallback: Boolean,
+        normalizeOutput: Boolean
     ): String? {
         if (packageName.isBlank() || shouldAbort()) return null
         val root = try {
@@ -65,7 +112,7 @@ object BrowserUrlBarExtractor {
                     null
                 }
                 if (rootPkg != null && isScannableBrowserWindowPackage(rootPkg, ownPackage, appContext)) {
-                    extractFromRoot(root, rootPkg, shouldAbort)
+                    extractFromRoot(root, rootPkg, appContext, shouldAbort, allowHeuristicFallback, normalizeOutput)
                 } else {
                     null
                 }
@@ -78,14 +125,16 @@ object BrowserUrlBarExtractor {
         }
 
         if (shouldAbort()) return null
-        return extractFromBrowserWindows(service, appContext, ownPackage, shouldAbort)
+        return extractFromBrowserWindows(service, appContext, ownPackage, shouldAbort, allowHeuristicFallback, normalizeOutput)
     }
 
     private fun extractFromBrowserWindows(
         service: AccessibilityService,
-        appContext: android.content.Context?,
+        appContext: Context?,
         ownPackage: String,
-        shouldAbort: () -> Boolean
+        shouldAbort: () -> Boolean,
+        allowHeuristicFallback: Boolean,
+        normalizeOutput: Boolean
     ): String? {
         val windows = try {
             service.windows
@@ -126,7 +175,7 @@ object BrowserUrlBarExtractor {
                     null
                 }
                 if (rootPkg != null && isScannableBrowserWindowPackage(rootPkg, ownPackage, appContext)) {
-                    extractFromRoot(windowRoot, rootPkg, shouldAbort)
+                    extractFromRoot(windowRoot, rootPkg, appContext, shouldAbort, allowHeuristicFallback, normalizeOutput)
                 } else {
                     null
                 }
@@ -154,7 +203,10 @@ object BrowserUrlBarExtractor {
     private fun extractFromRoot(
         root: AccessibilityNodeInfo,
         fallbackPackageName: String,
-        shouldAbort: () -> Boolean
+        context: Context?,
+        shouldAbort: () -> Boolean,
+        allowHeuristicFallback: Boolean,
+        normalizeOutput: Boolean
     ): String? {
         val effectivePkg = try {
             root.packageName?.toString()?.takeIf { it.isNotBlank() }
@@ -176,10 +228,149 @@ object BrowserUrlBarExtractor {
 
             val extracted = extractFromNodes(nodes)
             if (!extracted.isNullOrBlank()) {
-                return normalizeUrlForMatching(extracted)
+                return if (normalizeOutput) normalizeUrlForMatching(extracted) else extracted
             }
         }
-        return null
+        if (!allowHeuristicFallback) return null
+        val screenHeightPx = context?.resources?.displayMetrics?.heightPixels ?: 0
+        if (screenHeightPx <= 0) return null
+        val fallbackRaw = extractViaHeuristicFallback(root, screenHeightPx, shouldAbort) ?: return null
+        return if (normalizeOutput) normalizeUrlForMatching(fallbackRaw) else fallbackRaw
+    }
+
+    private fun extractViaHeuristicFallback(
+        root: AccessibilityNodeInfo,
+        screenHeightPx: Int,
+        shouldAbort: () -> Boolean
+    ): String? {
+        if (shouldAbort() || screenHeightPx <= 0) return null
+        val rect = Rect()
+        val topBandMax = (screenHeightPx * TOOLBAR_BAND_FRACTION).toInt()
+        val bottomBandMin = (screenHeightPx * (1f - TOOLBAR_BAND_FRACTION)).toInt()
+        var visited = 0
+        var webViewsChecked = 0
+        var webViewCandidate: String? = null
+
+        val stack = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        val toRecycle = ArrayList<AccessibilityNodeInfo>(MAX_HEURISTIC_NODES)
+        stack.addLast(root to 0)
+
+        try {
+            while (stack.isNotEmpty() && visited < MAX_HEURISTIC_NODES) {
+                if (shouldAbort()) return null
+                val (node, depth) = stack.removeLast()
+                visited++
+
+                if (AccessibilityTreeWalker.isSensitiveInputNode(node)) continue
+                val isHint = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && try {
+                    node.isShowingHintText
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Failed reading isShowingHintText during heuristic scan")
+                    false
+                }
+                if (isHint) continue
+
+                val className = try {
+                    node.className?.toString()
+                } catch (e: Exception) {
+                    Timber.tag(TAG).d(e, "Failed reading className during heuristic scan")
+                    null
+                }
+
+                if (className == "android.widget.EditText" || className == "android.widget.TextView") {
+                    val inToolbarBand = runCatching { node.getBoundsInScreen(rect) }
+                        .onFailure { Timber.tag(TAG).d(it, "Failed reading node bounds in heuristic scan") }
+                        .isSuccess &&
+                        !rect.isEmpty &&
+                        (rect.centerY() <= topBandMax || rect.centerY() >= bottomBandMin)
+                    if (inToolbarBand) {
+                        val text = runCatching { node.text?.toString() }
+                            .onFailure { Timber.tag(TAG).d(it, "Failed reading node text in heuristic scan") }
+                            .getOrNull()
+                        if (!text.isNullOrBlank() && extractHostCandidate(text) != null) {
+                            return text
+                        }
+                    }
+                } else if (className == "android.webkit.WebView" && webViewsChecked < MAX_WEBVIEW_NODES && webViewCandidate == null) {
+                    webViewsChecked++
+                    val webText = runCatching { node.text?.toString() }
+                        .onFailure { Timber.tag(TAG).d(it, "Failed reading WebView text in heuristic scan") }
+                        .getOrNull()
+                    val webDesc = runCatching { node.contentDescription?.toString() }
+                        .onFailure { Timber.tag(TAG).d(it, "Failed reading WebView contentDescription in heuristic scan") }
+                        .getOrNull()
+                    webViewCandidate = when {
+                        extractHostCandidate(webText) != null -> webText
+                        extractHostCandidate(webDesc) != null -> webDesc
+                        else -> null
+                    }
+                }
+
+                if (depth < MAX_HEURISTIC_DEPTH && className != "android.webkit.WebView") {
+                    val remainingBudget = MAX_HEURISTIC_NODES - visited
+                    if (remainingBudget <= 0) continue
+                    val childCount = runCatching { node.childCount }
+                        .onFailure { Timber.tag(TAG).d(it, "Failed reading childCount in heuristic scan") }
+                        .getOrDefault(0)
+                    val maxPush = minOf(childCount, remainingBudget)
+                    for (i in (maxPush - 1) downTo 0) {
+                        val child = runCatching { node.getChild(i) }
+                            .onFailure { Timber.tag(TAG).d(it, "Failed reading child node %d in heuristic scan", i) }
+                            .getOrNull() ?: continue
+                        toRecycle.add(child)
+                        stack.addLast(child to (depth + 1))
+                    }
+                }
+            }
+            return webViewCandidate
+        } finally {
+            for (child in toRecycle) {
+                AccessibilityTreeWalker.safeRecycle(child)
+            }
+        }
+    }
+
+    internal fun extractHostCandidate(rawText: String?): String? {
+        var candidate = rawText?.trim()?.lowercase(Locale.ROOT) ?: return null
+        if (candidate.isEmpty()) return null
+        if (candidate.startsWith("view-source:")) {
+            candidate = candidate.removePrefix("view-source:")
+        }
+        if (candidate.startsWith("https://")) {
+            candidate = candidate.removePrefix("https://")
+        } else if (candidate.startsWith("http://")) {
+            candidate = candidate.removePrefix("http://")
+        }
+        val delimiterIdx = candidate.indexOfAny(charArrayOf('/', '?', '#'))
+        if (delimiterIdx >= 0) {
+            candidate = candidate.substring(0, delimiterIdx)
+        }
+        if (candidate.contains('@')) {
+            candidate = candidate.substringAfterLast('@')
+        }
+        if (candidate.isEmpty() || candidate.any { it.isWhitespace() }) return null
+        if (candidate.startsWith("www.")) {
+            candidate = candidate.removePrefix("www.")
+        }
+        val portIdx = candidate.indexOf(':')
+        if (portIdx >= 0) {
+            candidate = candidate.substring(0, portIdx)
+        }
+        candidate = candidate.trimEnd('.')
+        if (candidate.isEmpty() || !candidate.contains('.')) return null
+        if (candidate.any { it.code > 127 }) {
+            candidate = runCatching {
+                IDN.toASCII(candidate, IDN.ALLOW_UNASSIGNED).lowercase(Locale.ROOT)
+            }.getOrNull() ?: return null
+        }
+        val labels = candidate.split('.')
+        if (labels.size < 2) return null
+        val tld = labels.last()
+        if (!TLD_REGEX.matches(tld)) return null
+        for (label in labels) {
+            if (label.isEmpty() || !HOST_LABEL_REGEX.matches(label)) return null
+        }
+        return candidate
     }
 
     private fun extractFromNodes(nodes: List<AccessibilityNodeInfo?>): String? {

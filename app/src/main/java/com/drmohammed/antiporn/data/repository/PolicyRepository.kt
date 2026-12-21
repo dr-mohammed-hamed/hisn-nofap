@@ -562,6 +562,7 @@ class PolicyRepository(
                         fortressesConfig = sanitized.fortressesConfig.normalized(),
                         wordShieldConfig = sanitized.wordShieldConfig.normalized(),
                         hiddenBrowserShieldConfig = sanitized.hiddenBrowserShieldConfig.normalized(),
+                        unmanagedBrowserGuardConfig = sanitized.unmanagedBrowserGuardConfig.normalized(),
                         guardianPolicySnapshot = if (isSupervised) (current.guardianPolicySnapshot ?: current.toJson()) else null,
                         lastSelfModifiedAt = if (isSupervised) now else null,
                         version = current.version + 1,
@@ -718,7 +719,8 @@ class PolicyRepository(
                 isLocalVpnFallbackEnabled = current.isLocalVpnFallbackEnabled,
                 isTelegramWebBlocked = current.isTelegramWebBlocked,
                 isIncognitoBlocked = current.isIncognitoBlocked,
-                isBlockExternalVpnEnabled = current.isBlockExternalVpnEnabled
+                isBlockExternalVpnEnabled = current.isBlockExternalVpnEnabled,
+                unmanagedBrowserGuardConfig = current.unmanagedBrowserGuardConfig
             )
         }
         if (!current.selfControlAppsAllowed) {

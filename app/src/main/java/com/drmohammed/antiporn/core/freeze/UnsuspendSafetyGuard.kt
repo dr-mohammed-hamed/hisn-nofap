@@ -27,7 +27,8 @@ sealed interface UnsuspendDecision {
         BLACKLISTED_247,
         CURFEW_OR_FORTRESS_ACTIVE,
         ACTIVE_FREEZE_LEASE,
-        UNAPPROVED_OR_REJECTED_INSTALL
+        UNAPPROVED_OR_REJECTED_INSTALL,
+        UNMANAGED_BROWSER_GUARD
     }
 }
 
@@ -86,6 +87,12 @@ object UnsuspendSafetyGuard {
             ?: defaultCurfewBlockingCheck(appContext, packageName)
         if (blockedByCurfew) {
             return UnsuspendDecision.Blocked(UnsuspendDecision.BlockReason.CURFEW_OR_FORTRESS_ACTIVE)
+        }
+
+        if (com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserEnforcementHelper
+                .isSuspendedByUnmanagedGuard(appContext, packageName)
+        ) {
+            return UnsuspendDecision.Blocked(UnsuspendDecision.BlockReason.UNMANAGED_BROWSER_GUARD)
         }
 
         if (!allowOverrideRejected) {

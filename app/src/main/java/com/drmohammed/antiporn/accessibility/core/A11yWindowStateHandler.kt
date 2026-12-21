@@ -270,12 +270,24 @@ internal object A11yWindowStateHandler {
         if (!blocked && !shouldAbort() && snapshot.runHiddenBrowser &&
             !HiddenBrowserDetector.isExplicitAdActivity(snapshot.className)
         ) {
-            HiddenBrowserShieldAccessibilityModule.getInstance().evaluateWebViewFromBackground(
+            val hbRes = HiddenBrowserShieldAccessibilityModule.getInstance().evaluateWebViewFromBackground(
                 service = service,
                 packageName = snapshot.packageName,
                 scheduleRetryIfAbsent = true,
                 isStillValid = { !shouldAbort() }
             )
+            if (hbRes == ModuleDispatchResult.ACTION_TAKEN) {
+                blocked = true
+            }
+        }
+        if (!blocked && !shouldAbort()) {
+            com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule.getInstance()
+                .evaluateFromBackground(
+                    service = service,
+                    packageName = snapshot.packageName,
+                    throttle = false,
+                    isStillValid = { !shouldAbort() }
+                )
         }
     }
 
@@ -312,11 +324,25 @@ internal object A11yWindowStateHandler {
         if (!blocked && !shouldAbort()) {
             val hiddenBrowser = HiddenBrowserShieldAccessibilityModule.getInstance()
             if (hiddenBrowser.requiredEventTypes(snapshot.packageName) != 0) {
-                hiddenBrowser.evaluateWebViewFromBackground(
+                val hbRes = hiddenBrowser.evaluateWebViewFromBackground(
                     service = service,
                     packageName = snapshot.packageName,
                     scheduleRetryIfAbsent = false,
                     requireForegroundMatch = false,
+                    isStillValid = { !shouldAbort() }
+                )
+                if (hbRes == ModuleDispatchResult.ACTION_TAKEN) {
+                    blocked = true
+                }
+            }
+        }
+        if (!blocked && !shouldAbort()) {
+            val unmanagedGuard = com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule.getInstance()
+            if (unmanagedGuard.requiredEventTypes(snapshot.packageName) != 0) {
+                unmanagedGuard.evaluateFromBackground(
+                    service = service,
+                    packageName = snapshot.packageName,
+                    throttle = true,
                     isStillValid = { !shouldAbort() }
                 )
             }

@@ -44,7 +44,8 @@ object BrowserShield : ProtectionShield {
         val customBlockedUrls: Set<String>,
         val customAllowedUrls: Set<String>,
         val wordShieldBlockedDomains: Set<String>,
-        val targetPackages: List<String>
+        val targetPackages: List<String>,
+        val isBlockExternalVpnEnabled: Boolean
     )
 
     private val restrictionsLock = Any()
@@ -86,6 +87,9 @@ object BrowserShield : ProtectionShield {
             put("BuiltInDnsClientEnabled", false)
             put("DnsOverHttpsMode", "off")
             put("SSLErrorOverrideAllowed", false)
+            if (policy.isBlockExternalVpnEnabled || policy.browserFilterMode != DevicePolicyBundle.BROWSER_FILTER_OFF) {
+                put("ExtensionInstallBlocklist", arrayOf("*"))
+            }
             put("URLBlocklist", blocklist)
             put("URLBlacklist", blocklist)
             put("URLAllowlist", allowlist)
@@ -217,7 +221,8 @@ object BrowserShield : ProtectionShield {
             customBlockedUrls = policy.customBlockedUrls,
             customAllowedUrls = policy.customAllowedUrls,
             wordShieldBlockedDomains = wordShieldDomains.toSet(),
-            targetPackages = targetPackages
+            targetPackages = targetPackages,
+            isBlockExternalVpnEnabled = policy.isBlockExternalVpnEnabled
         )
         if (lastAppliedCacheKey == cacheKey) {
             Log.d(TAG, "Skipping setApplicationRestrictions; bundle unchanged (policyVersion=${policy.version}, targets=${targetPackages.size})")

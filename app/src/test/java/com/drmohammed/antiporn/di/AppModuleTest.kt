@@ -160,7 +160,8 @@ class AppModuleTest : KoinTest {
             com.drmohammed.antiporn.notification.preferences.NotificationPreferencesStore::class,
             com.drmohammed.antiporn.ui.settings.NotificationSettingsViewModel::class,
             com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeViewModel::class,
-            com.drmohammed.antiporn.ui.control.web.WebsiteGroupMetadataStore::class
+            com.drmohammed.antiporn.ui.control.web.WebsiteGroupMetadataStore::class,
+            com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule::class
         )
 
         for (expected in expectedTypes) {
@@ -169,7 +170,7 @@ class AppModuleTest : KoinTest {
                 registeredTypes.contains(expected)
             )
         }
-        assertEquals(81, registeredTypes.size)
+        assertEquals(82, registeredTypes.size)
     }
 
     @Test

@@ -69,6 +69,7 @@ object OnDemandA11yController {
         AccessibilityRequirementReason.PAGE_SHIELD,
         AccessibilityRequirementReason.WORD_SHIELD,
         AccessibilityRequirementReason.HIDDEN_BROWSER_SHIELD,
+        AccessibilityRequirementReason.UNMANAGED_BROWSER_GUARD,
         AccessibilityRequirementReason.WAQFA_INSTANT,
         AccessibilityRequirementReason.APP_TIMER,
         AccessibilityRequirementReason.VISION_AI,
@@ -378,6 +379,15 @@ object OnDemandA11yController {
         if (hbConfig.hasAnyCustomTabsTarget() &&
             (InstalledBrowsersCache.isInstalledBrowser(c, pkg) || pkg in AppPolicyRegistry.getTargetBrowserPackages())
         ) return true
+        if (bundle.unmanagedBrowserGuardConfig.isEffectivelyActiveForUrlGuard(bundle) &&
+            bundle.unmanagedBrowserGuardConfig.needsAccessibilityFor(pkg) &&
+            (InstalledBrowsersCache.isInstalledBrowser(c, pkg) ||
+                pkg in com.drmohammed.antiporn.core.policy.BrowserComplianceClassifier.NON_COMPLIANT_BROWSERS) &&
+            com.drmohammed.antiporn.core.policy.BrowserComplianceClassifier.classifyTier(pkg) ==
+            com.drmohammed.antiporn.core.policy.BrowserComplianceTier.UNMANAGED
+        ) {
+            return true
+        }
         val extraModuleReasons = AccessibilityModuleRegistry.collectRequiredReasons(bundle, sdkInt) - BUILTIN_PACKAGE_SCOPED_REASONS
         if (extraModuleReasons.isNotEmpty()) return true
         return false

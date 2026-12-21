@@ -127,6 +127,7 @@ val appModule = module {
     single { com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus.getInstance(androidContext()) }
     single { com.drmohammed.antiporn.accessibility.filter.TransientWindowEventFilter.getInstance(androidContext()) }
     single { com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserShieldAccessibilityModule.getInstance() }
+    single { com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule.getInstance() }
     single { com.drmohammed.antiporn.appmanager.domain.ManagedAppStateAggregator() }
     single { com.drmohammed.antiporn.ui.accountability.RemoteAppManagerDataLoader(get(), get(), get(), get()) }
     single { com.drmohammed.antiporn.ui.accountability.RemoteAppManagerSaveUseCase(get(), get(), get()) }

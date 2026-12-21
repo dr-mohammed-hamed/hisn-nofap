@@ -225,13 +225,21 @@ object PackageChangeHandler {
                         if (!com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
                             runCatching {
                                 val latestPolicy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
+                                com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserEnforcementHelper.reconcile(
+                                    appContext,
+                                    latestPolicy
+                                )
+                                com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator.reconcile(
+                                    appContext,
+                                    latestPolicy
+                                )
                                 com.drmohammed.antiporn.telegramlink.TelegramLinkRouterCoordinator.reconcile(
                                     appContext,
                                     latestPolicy
                                 )
                             }.onFailure { t ->
                                 if (t is kotlinx.coroutines.CancellationException) throw t
-                                Timber.tag(TAG).w(t, "Failed reconciling TelegramLinkRouter after package added: $packageName")
+                                Timber.tag(TAG).w(t, "Failed reconciling browser guards/router after package added: $packageName")
                             }
                         }
 
@@ -303,13 +311,22 @@ object PackageChangeHandler {
                         if (!com.drmohammed.antiporn.core.engine.ProtectionTransitionGuard.isTeardownInProgress) {
                             runCatching {
                                 val latestPolicy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
+                                com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserEnforcementHelper.onPackageRemoved(
+                                    appContext,
+                                    packageName,
+                                    latestPolicy
+                                )
+                                com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator.reconcile(
+                                    appContext,
+                                    latestPolicy
+                                )
                                 com.drmohammed.antiporn.telegramlink.TelegramLinkRouterCoordinator.reconcile(
                                     appContext,
                                     latestPolicy
                                 )
                             }.onFailure { t ->
                                 if (t is kotlinx.coroutines.CancellationException) throw t
-                                Timber.tag(TAG).w(t, "Failed reconciling TelegramLinkRouter after package removed: $packageName")
+                                Timber.tag(TAG).w(t, "Failed reconciling browser guards/router after package removed: $packageName")
                             }
                         }
                         ZeroTrustForegroundWatcher.syncWatcherState(appContext)

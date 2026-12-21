@@ -575,6 +575,7 @@ class SelfControlViewModel(
                 pageShieldConfig = pick(latest.pageShieldConfig, baseline.pageShieldConfig, draft.pageShieldConfig),
                 wordShieldConfig = pick(latest.wordShieldConfig, baseline.wordShieldConfig, draft.wordShieldConfig),
                 hiddenBrowserShieldConfig = pick(latest.hiddenBrowserShieldConfig, baseline.hiddenBrowserShieldConfig, draft.hiddenBrowserShieldConfig),
+                unmanagedBrowserGuardConfig = pick(latest.unmanagedBrowserGuardConfig, baseline.unmanagedBrowserGuardConfig, draft.unmanagedBrowserGuardConfig),
                 fortressesConfig = pick(latest.fortressesConfig, baseline.fortressesConfig, draft.fortressesConfig)
             )
         }

@@ -227,7 +227,8 @@ service cloud.firestore {
               request.resource.data.get('isAdBlockingEnabled', null) == resource.data.get('isAdBlockingEnabled', null) &&
               request.resource.data.get('isTelegramWebBlocked', null) == resource.data.get('isTelegramWebBlocked', null) &&
               request.resource.data.get('isIncognitoBlocked', null) == resource.data.get('isIncognitoBlocked', null) &&
-              request.resource.data.get('isBlockExternalVpnEnabled', null) == resource.data.get('isBlockExternalVpnEnabled', null)
+              request.resource.data.get('isBlockExternalVpnEnabled', null) == resource.data.get('isBlockExternalVpnEnabled', null) &&
+              request.resource.data.get('unmanagedBrowserGuardConfig', null) == resource.data.get('unmanagedBrowserGuardConfig', null)
             )
           ) &&
           (

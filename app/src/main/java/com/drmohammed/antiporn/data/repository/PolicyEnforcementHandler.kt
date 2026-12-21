@@ -196,12 +196,20 @@ internal class PolicyEnforcementHandler(
                         VpnShield.apply(appContext, dpm, admin)
                     }
 
+                    com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserEnforcementHelper.reconcile(
+                        appContext,
+                        bundle
+                    )
+
                     enforceCustomBlacklistSuspension(bundle)
 
                     val approvalRepo = ApprovalRepository.getInstance(appContext)
                     reconcileBlacklistAndApprovals(bundle, effectivePreviousPolicy, approvalRepo)
                     releaseNewlyWhitelistedIfAllowed(bundle, approvalRepo)
                     reconcileProtectedPackages(bundle, effectivePreviousPolicy)
+                } else {
+                    com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserEnforcementHelper
+                        .refreshMemoryState(appContext, bundle)
                 }
 
                 runCatching {
@@ -699,6 +707,7 @@ internal class PolicyEnforcementHandler(
                     AccessibilityRequirementReason.VISION_AI -> appContext.getString(R.string.feature_name_vision_ai)
                     AccessibilityRequirementReason.WORD_SHIELD -> appContext.getString(R.string.feature_name_word_shield)
                     AccessibilityRequirementReason.HIDDEN_BROWSER_SHIELD -> appContext.getString(R.string.feature_name_hidden_browser_shield)
+                    AccessibilityRequirementReason.UNMANAGED_BROWSER_GUARD -> appContext.getString(R.string.feature_name_unmanaged_browser_guard)
                     AccessibilityRequirementReason.CUSTOM_SHIELD -> appContext.getString(R.string.feature_name_custom_shield)
                     AccessibilityRequirementReason.RECENTS_LOCK_GUARD -> appContext.getString(R.string.feature_name_recents_lock_guard)
                 }

@@ -137,6 +137,9 @@ internal object DeviceOwnerUnwindHelper {
         runStepSafely("teardownHiddenBrowserShield") {
             HiddenBrowserReactionExecutor.teardown(appContext)
         }
+        runStepSafely("teardownUnmanagedBrowserGuard") {
+            com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserEnforcementHelper.teardown(appContext)
+        }
         runStepSafely("clearBankingCloak") {
             BankingCloakManager.clearForTeardown(appContext)
         }

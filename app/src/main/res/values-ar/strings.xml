@@ -3396,4 +3396,26 @@
     <string name="lock_target_other_tethering">منع نقطة الاتصال والمشاركة</string>
     <string name="lock_target_other_keep_alive">إبقاء الحماية نشطة</string>
     <string name="lock_target_other_recents_guard">حماية شاشة التطبيقات الأخيرة</string>
+
+    <!-- Unmanaged Browser Guard & Installed Browsers -->
+    <string name="feature_name_unmanaged_browser_guard">حماية المتصفحات غير المُدارة</string>
+    <string name="a11y_onboarding_reason_unmanaged_browser_guard">لفرض قواعد المواقع المحظورة داخل المتصفحات غير المُدارة (مثل Via) عند إيقاف الحماية الشاملة (VPN المحلي).</string>
+    <string name="toast_unmanaged_browser_site_blocked">تم حظر الموقع (%1$s) بواسطة حصن</string>
+    <string name="unmanaged_browser_suspended_message">تم تجميد هذا المتصفح مؤقتاً بواسطة إعدادات حصن لحماية التصفح.</string>
+    <string name="installed_browsers_card_title">المتصفحات المثبتة وحمايتها</string>
+    <string name="installed_browsers_summary_loading">جارٍ فحص المتصفحات المثبتة…</string>
+    <string name="installed_browsers_summary_counts">%1$d محمي بالسياسة • %2$d غير مُدار</string>
+    <string name="installed_browsers_summary_remote">تخصيص السلوك الافتراضي للمتصفحات غير المُدارة</string>
+    <string name="installed_browsers_btn_manage">تخصيص</string>
+    <string name="installed_browsers_sheet_title">المتصفحات المثبتة وحمايتها</string>
+    <string name="installed_browsers_honest_note" formatted="false">لأعلى حماية 100% استخدم متصفحاً مدعوماً مثل Chrome أو فعّل الحماية الشاملة (VPN المحلي).</string>
+    <string name="installed_browsers_default_reaction_label">الإجراء الافتراضي للمتصفحات غير المُدارة</string>
+    <string name="installed_browsers_empty">لم يتم العثور على متصفحات مثبتة.</string>
+    <string name="installed_browsers_btn_apply">تطبيق</string>
+    <string name="installed_browser_badge_managed">محمي بالكامل عبر سياسات المتصفح</string>
+    <string name="installed_browser_badge_proxy">محظور تلقائياً (متصفح تحايل)</string>
+    <string name="installed_browser_badge_unmanaged">غير مُدار — اضغط لتخصيص الحماية</string>
+    <string name="installed_browser_reaction_exit_home">خروج فوري للرئيسية (افتراضي)</string>
+    <string name="installed_browser_reaction_back_then_home">رجوع للخلف مع تنبيه</string>
+    <string name="installed_browser_reaction_suspend">تجميد المتصفح</string>
 </resources>

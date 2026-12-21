@@ -76,6 +76,7 @@ data class DevicePolicyBundle(
     val wordShieldConfig: com.drmohammed.antiporn.wordshield.model.WordShieldConfig = com.drmohammed.antiporn.wordshield.model.WordShieldConfig(),
     val selfControlWordShieldAllowed: Boolean = true,
     val hiddenBrowserShieldConfig: com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig(),
+    val unmanagedBrowserGuardConfig: com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig = com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig(),
     val selfControlHiddenBrowserAllowed: Boolean = true,
     val appTimerConfig: AppTimerConfig = AppTimerConfig(),
     val appScheduleConfig: AppScheduleConfig = AppScheduleConfig(),
@@ -221,6 +222,7 @@ data class DevicePolicyBundle(
             "wordShieldConfig" to wordShieldConfig.toMap(),
             "selfControlWordShieldAllowed" to selfControlWordShieldAllowed,
             "hiddenBrowserShieldConfig" to hiddenBrowserShieldConfig.toMap(),
+            "unmanagedBrowserGuardConfig" to unmanagedBrowserGuardConfig.toMap(),
             "selfControlHiddenBrowserAllowed" to selfControlHiddenBrowserAllowed,
             "appTimerConfig" to appTimerConfig.toMap(),
             "appScheduleConfig" to appScheduleConfig.toMap(),
@@ -329,6 +331,7 @@ data class DevicePolicyBundle(
         json.put("wordShieldConfig", wordShieldConfig.toJson())
         json.put("selfControlWordShieldAllowed", selfControlWordShieldAllowed)
         json.put("hiddenBrowserShieldConfig", hiddenBrowserShieldConfig.toJson())
+        json.put("unmanagedBrowserGuardConfig", unmanagedBrowserGuardConfig.toJson())
         json.put("selfControlHiddenBrowserAllowed", selfControlHiddenBrowserAllowed)
         json.put("appTimerConfig", appTimerConfig.toJson())
         json.put("appScheduleConfig", appScheduleConfig.toJson())
@@ -542,6 +545,7 @@ data class DevicePolicyBundle(
             val wordShield = com.drmohammed.antiporn.wordshield.model.WordShieldConfig.fromMap(map["wordShieldConfig"])
             val selfControlWordShieldAllowed = (map["selfControlWordShieldAllowed"] as? Boolean) ?: true
             val hiddenBrowserShield = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig.fromMap(map["hiddenBrowserShieldConfig"])
+            val unmanagedBrowserGuard = com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig.fromMap(map["unmanagedBrowserGuardConfig"])
             val selfControlHiddenBrowserAllowed = (map["selfControlHiddenBrowserAllowed"] as? Boolean) ?: true
             val appTimer = AppTimerConfig.fromMap(map["appTimerConfig"])
             val appSchedule = AppScheduleConfig.fromMap(map["appScheduleConfig"])
@@ -656,6 +660,7 @@ data class DevicePolicyBundle(
                 wordShieldConfig = wordShield,
                 selfControlWordShieldAllowed = selfControlWordShieldAllowed,
                 hiddenBrowserShieldConfig = hiddenBrowserShield,
+                unmanagedBrowserGuardConfig = unmanagedBrowserGuard,
                 selfControlHiddenBrowserAllowed = selfControlHiddenBrowserAllowed,
                 appTimerConfig = appTimer,
                 appScheduleConfig = appSchedule,
@@ -795,6 +800,7 @@ data class DevicePolicyBundle(
                 val wordShield = com.drmohammed.antiporn.wordshield.model.WordShieldConfig.fromJson(json.optJSONObject("wordShieldConfig"))
                 val selfControlWordShieldAllowed = json.optBoolean("selfControlWordShieldAllowed", true)
                 val hiddenBrowserShield = com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig.fromJson(json.optJSONObject("hiddenBrowserShieldConfig"))
+                val unmanagedBrowserGuard = com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig.fromJson(json.optJSONObject("unmanagedBrowserGuardConfig"))
                 val selfControlHiddenBrowserAllowed = json.optBoolean("selfControlHiddenBrowserAllowed", true)
                 val appTimer = AppTimerConfig.fromJson(json.optJSONObject("appTimerConfig"))
                 val appSchedule = AppScheduleConfig.fromJson(json.optJSONObject("appScheduleConfig"))
@@ -915,6 +921,7 @@ data class DevicePolicyBundle(
                     wordShieldConfig = wordShield,
                     selfControlWordShieldAllowed = selfControlWordShieldAllowed,
                     hiddenBrowserShieldConfig = hiddenBrowserShield,
+                    unmanagedBrowserGuardConfig = unmanagedBrowserGuard,
                     selfControlHiddenBrowserAllowed = selfControlHiddenBrowserAllowed,
                     appTimerConfig = appTimer,
                     appScheduleConfig = appSchedule,

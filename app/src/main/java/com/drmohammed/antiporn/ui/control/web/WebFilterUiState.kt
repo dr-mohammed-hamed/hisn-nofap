@@ -38,7 +38,9 @@ data class WebFilterUiState(
     val canWriteSecureSettings: Boolean = false,
     val isSaving: Boolean = false,
     val isAdvancedExpanded: Boolean = false,
-    val validatedCustomHosts: Set<String> = emptySet()
+    val validatedCustomHosts: Set<String> = emptySet(),
+    val unmanagedBrowserGuardConfig: com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig =
+        com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig()
 ) {
 
     val selectedDnsPreset: DnsPreset
@@ -94,7 +96,8 @@ data class WebFilterUiState(
             isBlockExternalVpn != initialPolicy.isBlockExternalVpnEnabled ||
             isWhitelistOnlyMode != initialWasWhitelist ||
             blockedUrls != initialBlockedUrls ||
-            allowedUrls != initialPolicy.customAllowedUrls
+            allowedUrls != initialPolicy.customAllowedUrls ||
+            unmanagedBrowserGuardConfig.normalized() != initialPolicy.unmanagedBrowserGuardConfig.normalized()
     }
 
     fun computeBrowserFilterMode(): Int = when {
@@ -131,7 +134,8 @@ data class WebFilterUiState(
                 allowedUrls = policy.customAllowedUrls,
                 isFullSystemFiltering = policy.isFullSystemFilteringEnabled,
                 isAdBlocking = policy.isFullSystemFilteringEnabled && policy.isAdBlockingEnabled,
-                isLocalVpnFallbackEnabled = policy.isLocalVpnFallbackEnabled
+                isLocalVpnFallbackEnabled = policy.isLocalVpnFallbackEnabled,
+                unmanagedBrowserGuardConfig = policy.unmanagedBrowserGuardConfig.normalized()
             )
         }
     }

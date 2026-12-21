@@ -46,6 +46,9 @@ object AccessibilityCoreBootstrap {
                 AccessibilityModuleRegistry.register(PageShieldAccessibilityHook.getInstance())
                 AccessibilityModuleRegistry.register(WordShieldAccessibilityModule.getInstance())
                 AccessibilityModuleRegistry.register(HiddenBrowserShieldAccessibilityModule.getInstance())
+                AccessibilityModuleRegistry.register(
+                    com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule.getInstance()
+                )
                 AccessibilityModuleRegistry.register(RecentsLockGuardModule.getInstance())
                 AccessibilityModuleRegistry.register(
                     com.drmohammed.antiporn.telegramlink.TelegramLinkAccessibilityModule.getInstance()
@@ -61,6 +64,14 @@ object AccessibilityCoreBootstrap {
         }.getOrNull() ?: return false
 
         AccessibilityModuleRegistry.notifyPolicyUpdated(resolvedPolicy)
+        Thread({
+            com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule
+                .getInstance()
+                .refreshInstalledBrowsers(appContext)
+        }, "hisn-browser-guard-boot").apply {
+            isDaemon = true
+            start()
+        }
         initialized = true
         return true
     }

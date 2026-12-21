@@ -171,6 +171,8 @@ class HisnAccessibilityService : AccessibilityService() {
         }
         WordShieldAccessibilityModule.getInstance().setBackgroundTaskScheduler(bgScheduler)
         HiddenBrowserShieldAccessibilityModule.getInstance().setBackgroundDelayedScheduler(bgScheduler)
+        com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule.getInstance()
+            .setBackgroundDelayedScheduler(bgScheduler)
         OnDemandA11yController.onServiceReconnected(applicationContext)
         eventBus.registerListener(com.drmohammed.antiporn.apptimer.engine.AppTimerSystemActions.foregroundListener)
         AccessibilityModuleRegistry.notifyServiceConnected(this)
@@ -666,6 +668,8 @@ class HisnAccessibilityService : AccessibilityService() {
         if (instance === this) {
             WordShieldAccessibilityModule.getInstance().setBackgroundTaskScheduler(null)
             HiddenBrowserShieldAccessibilityModule.getInstance().setBackgroundDelayedScheduler(null)
+            com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule.getInstance()
+                .setBackgroundDelayedScheduler(null)
             instance = null
         }
         if (::eventBus.isInitialized) {
@@ -695,6 +699,8 @@ class HisnAccessibilityService : AccessibilityService() {
         if (instance === this) {
             WordShieldAccessibilityModule.getInstance().setBackgroundTaskScheduler(null)
             HiddenBrowserShieldAccessibilityModule.getInstance().setBackgroundDelayedScheduler(null)
+            com.drmohammed.antiporn.browserguard.engine.UnmanagedBrowserUrlGuardModule.getInstance()
+                .setBackgroundDelayedScheduler(null)
             instance = null
         }
         try {
