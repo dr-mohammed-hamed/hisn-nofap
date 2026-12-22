@@ -22,7 +22,7 @@
 
     <string name="status_no_device_owner_title">صلاحية Device Owner غير مفعلة</string>
 
-    <string name="status_no_device_owner_desc">يحتاج التطبيق لصلاحية مسؤول الجهاز المالك لتثبيت الـ DNS وحظر الـ VPN وقفل المتصفحات على مستوى النظام.</string>
+    <string name="status_no_device_owner_desc">مطلوبة لتفعيل الحماية الكاملة للجهاز. يتم تفعيلها من الهاتف مباشرة في خطوات بسيطة ودون حذف حساباتك.</string>
 
     <string name="section_details_title">تفاصيل دروع الحماية</string>
 
@@ -100,14 +100,8 @@
 
     <string name="card_developer_desc">مفتوح ومتاح دائماً لأعمال تطوير وبرمجة التطبيقات</string>
 
-    <string name="card_adb_help_title">تفعيل الصلاحية العالية بدون كمبيوتر:</string>
-    <string name="card_adb_help_desc">يدعم حِصْن التفعيل الذاتي لاسلكياً من الهاتف دون كمبيوتر ودون حذف حساباتك.</string>
-    <string name="btn_open_provisioning_wizard">فتح معالج التفعيل الذاتي</string>
-    <string name="card_adb_pc_toggle_hint">أو للتفعيل عبر كابل USB وأمر الكمبيوتر:</string>
-    <string name="card_adb_help_cmd">adb shell dpm set-device-owner com.drmohammed.antiporn/.AdminReceiver</string>
-
     <string name="btn_enforce_now">تطبيق وتأكيد القفل الآن</string>
-    <string name="btn_activate_device_owner_now">بدء التفعيل الذاتي الفوري</string>
+    <string name="btn_activate_device_owner_now">بدء التفعيل الآن</string>
 
     <string name="btn_enforcing">جاري تطبيق الإعدادات&#8230;</string>
 
@@ -542,7 +536,7 @@
     <string name="guardian_offline_banner_desc">تعذر الاتصال بالخادم. يتم عرض السياسة المحلية/المؤقتة.</string>
     <string name="guardian_access_denied_banner_desc">لم تعد لديك صلاحية الوصول لهذا الجهاز؛ يبدو أن الإشراف قد أُنهي من هاتف المكفول. يمكنك حذفه من القائمة.</string>
 
-    <string name="guardian_sync_applied">مطبق ومحدث على هاتف المكفول الآن</string>
+    <string name="guardian_sync_applied">أقرّ الجهاز باستلام أحدث نسخة</string>
     <string name="guardian_sync_pending">بانتظار مزامنة هاتف المكفول...</string>
     <string name="guardian_sync_offline_minutes">غير متصل منذ %1$d دقيقة</string>
 
@@ -1001,10 +995,10 @@
     <string name="bottom_sheet_empty_desc">فعّل الحماية الكاملة لتشغيل الدروع على جهازك.</string>
     <string name="btn_close">إغلاق</string>
 
-    <string name="shield_active_badge">نشط ومفعل</string>
-    <string name="shield_active_do_title">درع الصلاحية الكاملة (Device Owner)</string>
+    <string name="shield_active_badge">نشط</string>
+    <string name="shield_active_do_title">درع الحماية الشاملة</string>
     <string name="shield_active_do_desc">صلاحية إدارة الجهاز نشطة وتتحكم بالنظام بالكامل لمنع الإلغاء أو التجاوز.</string>
-    <string name="shield_active_dns_title">درع تصفية الإنترنت نشط</string>
+    <string name="shield_active_dns_title">درع تصفية الإنترنت</string>
     <string name="shield_active_dns_desc">خادم DNS مشفر (%1$s) مفروض ومقفل لمنع المواقع الإباحية.</string>
     <string name="shield_active_curfew_title">درع الحصن الليلي</string>
     <string name="shield_active_curfew_desc">مفعل لحظر تطبيقات الترفيه وعزل الإنترنت في ساعات الحظر الليلي المجدولة.</string>
@@ -1078,13 +1072,14 @@
     <string name="nav_self_control">الذاتي</string>
     <string name="nav_accountability">الإشراف</string>
     <string name="nav_settings">الإعدادات</string>
+    <string name="nav_tab_role_description">تبويب</string>
 
     <!-- AI Assistant (الخادم) -->
     <string name="assistant_title">الخادم</string>
     <string name="assistant_subtitle_normal">مرشدك الذكي للحماية والتعافي</string>
     <string name="assistant_subtitle_incognito">الوضع الخفي — لا يتم حفظ المحادثة</string>
     <string name="assistant_incognito">خفي</string>
-    <string name="assistant_incognito_banner">الوضع الخفي مفعّل: لن يتم حفظ هذه المحادثة أو إضافتها للذاكرة.</string>
+    <string name="assistant_incognito_banner">المحادثة الخاصة مفعّلة: لن تُحفظ في سجلّك أو ذاكرتك. يُرسل نص الرسالة لخدمة الرد.</string>
     <string name="assistant_new_session">محادثة جديدة</string>
     <string name="assistant_clear_chat">مسح المحادثة</string>
     <string name="assistant_clear_chat_title">مسح المحادثة</string>
@@ -1098,21 +1093,14 @@
     <string name="assistant_action_regenerate">إعادة التوليد</string>
     <string name="assistant_action_copied">تم نسخ الرد</string>
     <string name="assistant_memory_saved">تم حفظ الملاحظة في الذاكرة</string>
-    <string name="assistant_mode_chat">محادثة عامة</string>
-    <string name="assistant_mode_urge">دعم لحظة فتور</string>
-    <string name="assistant_mode_loophole">فحص الثغرات</string>
-    <string name="assistant_mode_do_setup">تجهيز الحماية</string>
-    <string name="assistant_mode_recovery">مدرب التعافي</string>
-    <string name="assistant_mode_picker_title">نمط المساعد</string>
     <string name="assistant_history">سجل المحادثات</string>
     <string name="assistant_menu_more">خيارات إضافية</string>
-    <string name="assistant_memory_and_style">الذاكرة وأسلوب الرد</string>
-    <string name="assistant_incognito_toggle_desc">تبديل الوضع الخفي</string>
-    <string name="assistant_chip_do_desc">خطوات تثبيت مسؤول الجهاز</string>
-    <string name="assistant_chip_loophole_desc">مراجعة DNS والثغرات الحالية</string>
-    <string name="assistant_chip_urge_desc">تهدئة فورية وخطة عملية</string>
-    <string name="assistant_chip_feature_desc">شرح الدروع والإعدادات</string>
-    <string name="assistant_tools_open_desc">أدوات وأنماط المساعد</string>
+    <string name="assistant_memory_and_style">تفضيلات الرد والذاكرة</string>
+    <string name="assistant_incognito_enable">بدء محادثة خاصة</string>
+    <string name="assistant_incognito_disable">إنهاء المحادثة الخاصة</string>
+    <string name="assistant_chip_loophole_desc">اسألني لأكتشف ثغرتك وأغلقها معك</string>
+    <string name="assistant_chip_urge_desc">مساعدة هادئة وسريعة لتجاوز اللحظة</string>
+    <string name="assistant_chip_feature_desc">تعرّف على دروع حصن وكيف تحميك</string>
     <string name="assistant_stop_generation">إيقاف التوليد</string>
     <string name="assistant_thinking_default">يفكر الخادم…</string>
     <string name="assistant_thinking_urge">معك الآن، أجهز لك خطة هادئة…</string>
@@ -1139,11 +1127,7 @@
     <string name="assistant_tone_supportive">داعم</string>
     <string name="assistant_tone_direct">مباشر</string>
     <string name="assistant_tone_structured">منظم</string>
-    <string name="assistant_tools_title">أدوات الخادم</string>
-    <string name="assistant_tool_audit_title">فحص ثغرات الحماية</string>
-    <string name="assistant_tool_audit_desc">تحليل إعدادات الجهاز واكتشاف الثغرات</string>
     <string name="assistant_tool_report_title">إرسال تقرير تشخيصي</string>
-    <string name="assistant_tool_report_desc">رفع سجل تقني آمن لفريق الدعم</string>
     <string name="assistant_attach_image_desc">إرفاق صورة</string>
     <string name="assistant_attached_image_desc">صورة مرفقة</string>
     <string name="assistant_remove_image_desc">إزالة الصورة</string>
@@ -1157,14 +1141,12 @@
     <string name="assistant_quota_low_3">يتبقى لك 3 رسائل اليوم</string>
     <string name="assistant_quota_low_2">يتبقى لك رسالتان اليوم</string>
     <string name="assistant_quota_low_1">يتبقى لك رسالة واحدة اليوم</string>
-    <string name="assistant_input_hint">اكتب سؤالك أو ما تشعر به…</string>
+    <string name="assistant_input_hint">اسألني أي شيء…</string>
     <string name="assistant_send">إرسال</string>
     <string name="assistant_empty_title">أهلاً بك في الخادم</string>
-    <string name="assistant_empty_subtitle">اسألني عن إعدادات الحماية، إغلاق الثغرات، أو اطلب الدعم الفوري في لحظات الضعف.</string>
-    <string name="assistant_chip_do_title">تفعيل مالك الجهاز</string>
-    <string name="assistant_chip_do_prompt">كيف أفعّل وضع مالك الجهاز (Device Owner) على هاتفي خطوة بخطوة؟</string>
-    <string name="assistant_chip_loophole_title">إغلاق ثغرة</string>
-    <string name="assistant_chip_loophole_prompt">ما هي أهم الثغرات في جهازي الآن وكيف أغلقها؟</string>
+    <string name="assistant_empty_subtitle">كيف أساعدك اليوم؟</string>
+    <string name="assistant_chip_loophole_title">سدّ نقاط ضعفي</string>
+    <string name="assistant_chip_loophole_prompt">أريد سدّ نقاط الضعف والثغرات في حمايتي. اسألني أولاً لتعرف نقاط ضعفي الشخصية ثم اقترح الحل المناسب لي.</string>
     <string name="assistant_chip_urge_title">عندي رغبة الآن</string>
     <string name="assistant_chip_urge_prompt">عندي رغبة ملحة الآن وأحتاج مساعدة فورية لتجاوز هذه اللحظة.</string>
     <string name="assistant_chip_feature_title">شرح ميزة</string>
@@ -1199,8 +1181,12 @@
     <string name="assistant_action_report_bug">إرسال تقرير تشخيصي</string>
 
     <!-- Home Tab Hero & Status -->
-    <string name="home_shield_active">الدرع نشط</string>
-    <string name="home_shield_inactive">الحماية متوقفة</string>
+    <string name="home_shield_active">حماية حِصن نشطة</string>
+    <string name="home_shield_inactive">تحتاج الحماية إلى إجراء</string>
+    <string name="home_shield_checking">جارٍ فحص الحماية…</string>
+    <string name="home_shield_partial">الحماية جزئية</string>
+    <string name="home_shield_active_summary">جميع الدروع الأساسية تعمل • اضغط للتفاصيل</string>
+    <string name="home_shield_checking_hint">لحظة للتحقق من حالة الدروع…</string>
     <string name="home_shield_tap_hint">اضغط لعرض كافة الدروع الفعالة</string>
     <string name="btn_hero_nap_start">أخذ قيلولة (ساعة)</string>
     <string name="btn_hero_nap_active">قيلولة نشطة (%s)</string>
@@ -3312,6 +3298,7 @@
     <string name="lock_sheet_btn_start_delay">بدء مهلة الفتح</string>
     <string name="lock_sheet_btn_extend_timelock">تمديد مدة الخزنة فقط</string>
     <string name="lock_sheet_timelock_locked_note">خزنة الوقت نشطة — لا يمكن إزالة هذا القفل أو تقصير مدته قبل انتهاء الوقت.</string>
+    <string name="lock_sheet_guardian_locked_note">هذا الخيار مقفل بواسطة المشرف ولا يمكن إزالته من هنا.</string>
     <string name="lock_sheet_inspect_title">تفاصيل القفل النشط</string>
     <string name="lock_sheet_inspect_mode_and">الوضع: جميع الأقفال مطلوبة معاً</string>
     <string name="lock_sheet_inspect_mode_or">الوضع: يكفي اجتياز أي قفل واحد</string>
@@ -3545,4 +3532,99 @@
     <string name="empty_filtered_notifications_desc">لا توجد إشعارات مطابقة للتصفية الحالية.</string>
     <string name="action_show_all_notifications">عرض كل الإشعارات</string>
     <string name="notif_meta_format">%1$s · %2$s</string>
+    <!-- Guardian Approval Lock Core Strings -->
+    <string name="lock_name_guardian_approval">موافقة المشرف</string>
+    <string name="lock_pill_short_guardian_approval">بموافقة</string>
+    <string name="lock_pill_guardian_pending">بانتظار المشرف</string>
+    <string name="lock_pill_guardian_ready">موافق عليه</string>
+    <string name="lock_pill_guardian_hard_locked">قفل صارم</string>
+    <string name="lock_sheet_desc_guardian_approval">يتطلب موافقة المشرف قبل التعديل. التحكم بهذا القفل للمشرف فقط.</string>
+    <string name="notif_guardian_unlock_req_title">طلب تعديل إعداد محمي</string>
+    <string name="notif_guardian_unlock_req_desc">طلب %1$s: %2$s</string>
+    <string name="notif_ward_unlock_approved_title">تمت الموافقة على التعديل</string>
+    <string name="notif_ward_unlock_approved_desc">وافق المشرف على تعديل: %1$s (متاح لمدة ساعتين لمرة واحدة)</string>
+    <string name="notif_ward_unlock_removed_title">تمت إزالة القفل</string>
+    <string name="notif_ward_unlock_removed_desc">أزال المشرف القفل عن: %1$s</string>
+    <string name="notif_ward_unlock_rejected_title">تم رفض طلب التعديل</string>
+    <string name="notif_ward_unlock_rejected_desc">رفض المشرف طلب تعديل: %1$s</string>
+    <string name="notif_ward_unlock_status_approved">تمت الموافقة</string>
+    <string name="notif_ward_unlock_status_rejected">مرفوض</string>
+    <string name="notif_ward_unlock_status_cancelled">ملغى</string>
+    <string name="notif_ward_unlock_status_consumed">مستخدم</string>
+    <!-- Guardian Approval Lock V2.0 Ward UI -->
+    <string name="dialog_guardian_locked_info_title">قفل تحت إشراف المشرف</string>
+    <string name="dialog_guardian_locked_info_body_approval">التحكم بهذا القفل من قِبل المشرف فقط. لتعديل هذا الخيار، اضغط عليه مباشرةً لإرسال طلب موافقة فوري للمشرف.</string>
+    <string name="dialog_guardian_locked_info_body_hard">التحكم بهذا القفل من قِبل المشرف فقط. هذا الخيار مقفل بشكل صارم ولا يمكن طلب فتحه من جهازك.</string>
+    <string name="guardian_locked_info_body_pending">تم إرسال طلب فتح هذا الإعداد وهو الآن بانتظار قرار المشرف.</string>
+    <string name="guardian_locked_info_body_ready">وافق المشرف على فتح هذا الإعداد. اضغط على الإعداد نفسه لإتمام التغيير.</string>
+    <string name="dialog_guardian_unlock_title">طلب تعديل خيار مقفل</string>
+    <string name="dialog_guardian_unlock_msg_idle">هل تود إرسال تنبيه للمشرف لتعديل «%1$s»؟</string>
+    <string name="dialog_guardian_unlock_msg_rejected">رفض المشرف طلبك السابق لتعديل «%1$s». هل تود إرسال طلب جديد؟</string>
+    <string name="dialog_guardian_unlock_msg_pending">تم إرسال طلبك لتعديل «%1$s». بانتظار موافقة المشرف، وسيُفتح تلقائياً فور موافقته.</string>
+    <string name="dialog_guardian_unlock_msg_hard">هذا الخيار مقفل بشكل صارم من المشرف ولا يمكن تعديله.</string>
+    <string name="dialog_guardian_unlock_msg_ready">وافق المشرف على تعديل «%1$s». اضغط متابعة لتنفيذ التعديل مرة واحدة.</string>
+    <string name="dialog_guardian_unlock_btn_send">إرسال الطلب</string>
+    <string name="dialog_guardian_unlock_btn_resend">إعادة إرسال الطلب</string>
+    <string name="dialog_guardian_unlock_btn_cancel_request">إلغاء الطلب</string>
+    <string name="dialog_guardian_unlock_btn_continue">متابعة التعديل</string>
+    <string name="dialog_guardian_unlock_sending">جارٍ إرسال الطلب للمشرف...</string>
+    <string name="dialog_guardian_unlock_cancelling">جاري إلغاء الطلب…</string>
+    <string name="toast_guardian_unlock_sent">تم إرسال طلب الموافقة للمشرف</string>
+    <string name="toast_guardian_unlock_cancelled">تم إلغاء الطلب</string>
+    <string name="toast_guardian_unlock_failed">تعذّر إرسال الطلب، تحقق من الاتصال بالإنترنت</string>
+    <string name="toast_guardian_unlock_offline">يتطلب إرسال الطلب للمشرف اتصالاً بالإنترنت</string>
+    <string name="toast_guardian_unlock_hard_locked">هذا الخيار مقفل بشكل صارم من المشرف</string>
+    <string name="lock_guardian_controlled_hint">التحكم بهذا القفل من قِبل المشرف فقط</string>
+    <string name="lock_pill_cd_guardian_approval_idle">مقفل بموافقة المشرف. اضغط للتفاصيل.</string>
+    <string name="lock_pill_cd_guardian_approval_pending">بانتظار موافقة المشرف. اضغط للتفاصيل.</string>
+    <string name="lock_pill_cd_guardian_approval_ready">وافق المشرف على التعديل. متاح مرة واحدة.</string>
+    <string name="lock_pill_cd_guardian_hard">قفل صارم من المشرف. اضغط للتفاصيل.</string>
+    <string name="lock_pill_cd_guardian_manage_approval">مقفل بموافقة المشرف. اضغط لتعديل القفل</string>
+    <string name="lock_pill_cd_guardian_manage_hard">قفل صارم. اضغط لتعديل القفل</string>
+    <!-- Guardian Approval Lock V2.0 Action Summaries -->
+    <string name="lock_action_summary_default">تعديل «%1$s»</string>
+    <string name="lock_action_summary_disable">إيقاف «%1$s»</string>
+    <string name="lock_action_summary_web_dns">تغيير خادم الـ DNS</string>
+    <string name="lock_action_summary_web_site_mode">تخفيف وضع تصفية المواقع</string>
+    <string name="lock_action_summary_web_site_rules">تعديل قواعد المواقع المحظورة والمسموحة</string>
+    <string name="lock_action_summary_curfew_schedule">تعديل جدول الحظر الليلي</string>
+    <string name="lock_action_summary_curfew_weekend">تعديل حظر عطلة نهاية الأسبوع</string>
+    <string name="lock_action_summary_curfew_app_mode">تغيير وضع تطبيقات الحظر الليلي</string>
+    <string name="lock_action_summary_curfew_apps">تعديل التطبيقات المسموحة في الحظر الليلي</string>
+    <string name="lock_action_summary_other_timezone">تغيير المنطقة الزمنية</string>
+    <string name="lock_action_summary_other_clear_data">السماح بمسح بيانات التطبيقات</string>
+    <string name="lock_action_summary_other_dual_apps">السماح بالتطبيقات المزدوجة</string>
+    <string name="lock_action_summary_waqfa_apps">تعديل تطبيقات وقفة</string>
+    <string name="lock_action_summary_hb_apps">تعديل تطبيقات المتصفح المخفي</string>
+    <string name="lock_action_summary_ws_words">تعديل كلمات درع الكلمات</string>
+    <!-- Guardian Approvals Hub V2.0 Lock Requests -->
+    <string name="approvals_filter_all">الكل</string>
+    <string name="approvals_filter_apps">التطبيقات</string>
+    <string name="approvals_filter_locks">الأقفال</string>
+    <string name="approvals_lock_badge_type">طلب فتح قفل</string>
+    <string name="approvals_lock_btn_approve_once">موافقة (مرة واحدة)</string>
+    <string name="approvals_lock_btn_remove_lock">إزالة القفل نهائياً</string>
+    <string name="approvals_lock_resolution_once">تمت الموافقة (تعديل لمرة واحدة)</string>
+    <string name="approvals_lock_resolution_removed">تمت إزالة القفل نهائياً</string>
+    <string name="approvals_lock_status_consumed">مستخدم</string>
+    <string name="approvals_lock_status_cancelled">ملغى</string>
+    <string name="dialog_confirm_remove_lock_title">إزالة القفل نهائياً؟</string>
+    <string name="dialog_confirm_remove_lock_msg">سيتم فك قفل «%1$s» بالكامل عن المكفول %2$s ليتمكن من تعديله بحرية مستقبلاً.</string>
+    <string name="toast_lock_unlock_approved_once">تمت الموافقة على التعديل لمرة واحدة</string>
+    <string name="toast_lock_unlock_removed">تمت إزالة القفل عن الخيار بنجاح</string>
+    <string name="toast_lock_unlock_rejected">تم رفض طلب فتح القفل</string>
+    <string name="toast_lock_unlock_failed">تعذّر تنفيذ القرار، يرجى المحاولة مجدداً</string>
+    <string name="empty_approvals_locks_pending">لا توجد طلبات فتح أقفال معلقة</string>
+    <string name="empty_approvals_locks_approved">لا توجد أقفال تمت الموافقة عليها بعد</string>
+    <string name="empty_approvals_locks_rejected">لا توجد أقفال مرفوضة</string>
+    <!-- Guardian Remote Per-Option Lock Picker (Phase 2) -->
+    <string name="guardian_lock_picker_title">قفل خيار على المكفول</string>
+    <string name="guardian_lock_picker_mode_open">مفتوح (بدون قفل)</string>
+    <string name="guardian_lock_picker_mode_open_desc">يمكن للمكفول تعديل هذا الخيار بحرية وفق صلاحيات القسم.</string>
+    <string name="guardian_lock_picker_mode_approval">مقفل بموافقة المشرف</string>
+    <string name="guardian_lock_picker_mode_approval_desc">يستطيع المكفول إرسال طلب موافقة فوري عند محاولة التعديل.</string>
+    <string name="guardian_lock_picker_mode_hard">قفل صارم (بدون زر طلب)</string>
+    <string name="guardian_lock_picker_mode_hard_desc">ممنوع تعديله من جهاز المكفول ولا يظهر له زر طلب فتح.</string>
+    <string name="guardian_lock_picker_btn_apply">تطبيق</string>
+    <string name="guardian_lock_picker_page_unlocked_label">غير مقفل</string>
 </resources>

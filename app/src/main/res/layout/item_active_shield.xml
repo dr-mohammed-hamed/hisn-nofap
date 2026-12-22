@@ -66,7 +66,7 @@
                 android:paddingVertical="4dp"
                 android:text="@string/shield_active_badge"
                 android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                android:textColor="@color/shield_emerald_radiant" />
+                android:textColor="?attr/colorSuccess" />
         </LinearLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

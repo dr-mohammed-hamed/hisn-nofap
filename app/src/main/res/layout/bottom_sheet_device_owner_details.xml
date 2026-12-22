@@ -202,7 +202,7 @@
                     android:paddingVertical="3dp"
                     android:text="@string/do_silent_activation_status_available"
                     android:textAppearance="@style/TextAppearance.Hisn.Overline"
-                    android:textColor="@color/shield_emerald_radiant" />
+                    android:textColor="?attr/colorSuccess" />
             </LinearLayout>
 
             <TextView

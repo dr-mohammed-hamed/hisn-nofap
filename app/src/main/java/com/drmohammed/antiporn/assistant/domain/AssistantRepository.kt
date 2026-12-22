@@ -12,6 +12,8 @@ import com.drmohammed.antiporn.assistant.data.remote.AssistantImageAttachment
 import com.drmohammed.antiporn.assistant.data.remote.MAX_IMAGES_PER_MESSAGE
 import com.drmohammed.antiporn.assistant.data.remote.SuggestedMemoryNote
 import com.drmohammed.antiporn.core.security.SensitiveTextFieldCipher
+import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -87,7 +90,8 @@ internal fun buildImageOnlyPlaceholder(imageCount: Int, isArabic: Boolean): Stri
 class AssistantRepository(
     context: Context,
     private val dao: AssistantDao,
-    private val apiClient: AssistantApiClient
+    private val apiClient: AssistantApiClient,
+    private val selfControlLockStore: SelfControlLockStore? = null
 ) {
     private val appContext: Context = context.applicationContext
 
@@ -281,7 +285,28 @@ class AssistantRepository(
             }
 
             // 2. Collect strict allowlist-only device diagnostics & bounded context window.
-            val deviceContext = DeviceContextCollector.collect(appContext)
+            try {
+                PolicyRepository.getInstance(appContext).awaitInitialPolicy()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag("Hisn_AssistantRepo").w(e, "Failed awaiting initial policy snapshot")
+            }
+            val hasLocks = try {
+                selfControlLockStore?.let { store ->
+                    store.clearExpiredTimeLockIfElapsed()
+                    store.hasAnyActiveLock()
+                } ?: false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.tag("Hisn_AssistantRepo").w(e, "Failed reading self-control lock state")
+                false
+            }
+            val deviceContext = DeviceContextCollector.collect(
+                context = appContext,
+                hasAnySelfControlLock = hasLocks
+            )
             val rollingSummary = if (isIncognito) {
                 ""
             } else {

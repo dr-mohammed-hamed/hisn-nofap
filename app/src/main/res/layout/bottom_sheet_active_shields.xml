@@ -71,7 +71,7 @@
                         android:paddingHorizontal="12dp"
                         android:paddingVertical="4dp"
                         android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                        android:textColor="@color/shield_emerald_radiant"
+                        android:textColor="?attr/colorSuccess"
                         tools:text="6 دروع نشطة" />
 
                     <TextView

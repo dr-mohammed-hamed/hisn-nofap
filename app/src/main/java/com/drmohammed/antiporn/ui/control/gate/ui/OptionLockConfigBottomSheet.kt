@@ -12,7 +12,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.BottomSheetOptionLockConfigBinding
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.applyBottomSheetInsets
@@ -365,11 +367,22 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         renderCurrentMode()
     }
 
+    private fun currentPolicy(): DevicePolicyBundle? = context?.let { ctx ->
+        runCatching { PolicyRepository.getInstance(ctx.applicationContext ?: ctx).getCurrentPolicy() }.getOrNull()
+    }
+
+    private fun isGuardianControlled(existingRule: TargetLockRule, policy: DevicePolicyBundle?): Boolean =
+        policy?.isSupervised == true &&
+            (SelfControlLockType.GUARDIAN_APPROVAL in existingRule.activeLocks ||
+                policy.guardianLockModeFor(targetId) != null)
+
     private fun renderCurrentMode() {
         val ctx = context ?: return
         if (_binding == null) return
         val existingRule = lockStore.getRuleFor(targetId)
+        val policy = currentPolicy()
         val hasActiveTimeLock = isTimeLockCurrentlyActive(existingRule)
+        val guardianControlled = isGuardianControlled(existingRule, policy)
         if (!isEditUnlocked && existingRule.isLocked) {
             wasLockedInInspect = true
             binding.ivSheetHeaderIcon.setImageResource(
@@ -378,7 +391,15 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             binding.layoutInspectMode.isVisible = true
             binding.layoutConfigureMode.isVisible = false
             binding.barConfigureActions.isVisible = false
-            inspectBinder.render(ctx, binding, targetId, existingRule, hasActiveTimeLock)
+            inspectBinder.render(
+                context = ctx,
+                binding = binding,
+                targetId = targetId,
+                rule = existingRule,
+                hasActiveTimeLock = hasActiveTimeLock,
+                isGuardianControlled = guardianControlled,
+                policy = policy
+            )
         } else {
             wasLockedInInspect = false
             binding.ivSheetHeaderIcon.setImageResource(R.drawable.ic_lock_open_rounded)
@@ -393,6 +414,11 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         val ctx = context ?: return
         if (_binding == null) return
         val existingRule = lockStore.getRuleFor(targetId)
+        val policy = currentPolicy()
+        val guardianControlled = isGuardianControlled(existingRule, policy)
+        if (guardianControlled) {
+            selectedLocks.add(SelfControlLockType.GUARDIAN_APPROVAL)
+        }
         val draft = OptionLockConfigureViewBinder.DraftState(
             targetId = targetId,
             selectedLocks = selectedLocks.toSet(),
@@ -400,7 +426,9 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             selectedDelayHours = selectedDelayHours,
             customWillpowerConfig = customWillpowerConfig,
             hasExistingLock = existingRule.isLocked,
-            hasActiveTimeLock = isTimeLockCurrentlyActive(existingRule)
+            hasActiveTimeLock = isTimeLockCurrentlyActive(existingRule),
+            isSupervised = policy?.isSupervised == true,
+            isGuardianApprovalLockedByPolicyOrExisting = guardianControlled
         )
         configureBinder.render(ctx, binding, draft, configureCallbacks)
         updateCombinationUi()
@@ -408,6 +436,11 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
 
     private fun toggleLockType(type: SelfControlLockType, isCredentialReady: Boolean) {
         if (_binding == null) return
+        if (type == SelfControlLockType.GUARDIAN_APPROVAL) {
+            val policy = currentPolicy()
+            if (policy?.isSupervised != true) return
+            if (isGuardianControlled(lockStore.getRuleFor(targetId), policy)) return
+        }
         HisnHaptics.toggle(binding.root)
         if (type in selectedLocks) {
             selectedLocks.remove(type)
@@ -474,7 +507,10 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             Toast.makeText(ctx, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
             return
         }
-
+        if (isGuardianControlled(lockStore.getRuleFor(targetId), currentPolicy())) {
+            Toast.makeText(ctx, R.string.lock_guardian_controlled_hint, Toast.LENGTH_SHORT).show()
+            return
+        }
         if (selectedLocks.isEmpty()) {
             handleRemoveClicked()
             return
@@ -503,8 +539,9 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
         }
 
         if (applyToAdvisoryToo) {
+            val policy = currentPolicy()
             val companions = LockTargetIds.advisoryLoopholeTargetsFor(targetId)
-                .filter { !lockStore.isTargetLocked(it) }
+                .filter { !lockStore.isTargetEffectivelyLocked(it, policy) }
             companions.forEach { companionId ->
                 lockStore.setRuleFor(companionId, rule)
             }
@@ -531,6 +568,10 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             Toast.makeText(ctx, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
             return
         }
+        if (isGuardianControlled(lockStore.getRuleFor(targetId), currentPolicy())) {
+            Toast.makeText(ctx, R.string.lock_guardian_controlled_hint, Toast.LENGTH_SHORT).show()
+            return
+        }
         isSubmitting = true
         val removed = lockStore.removeRuleFor(targetId)
         if (removed) {
@@ -544,7 +585,12 @@ class OptionLockConfigBottomSheet : BottomSheetDialogFragment() {
             if (host != null && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.isDeviceOwner(host)) {
                 com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(host)
             } else {
-                Toast.makeText(ctx, R.string.lock_sheet_timelock_locked_note, Toast.LENGTH_SHORT).show()
+                val msgRes = if (SelfControlLockType.GUARDIAN_APPROVAL in lockStore.getRuleFor(targetId).activeLocks) {
+                    R.string.lock_sheet_guardian_locked_note
+                } else {
+                    R.string.lock_sheet_timelock_locked_note
+                }
+                Toast.makeText(ctx, msgRes, Toast.LENGTH_SHORT).show()
             }
         }
     }

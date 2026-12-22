@@ -15,9 +15,12 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockEvaluator
+import com.drmohammed.antiporn.ui.control.gate.engine.GuardianApprovalEvaluator
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.engine.TimeLockVaultEvaluator
 import com.drmohammed.antiporn.ui.control.gate.model.LockBadgeState
@@ -40,13 +43,15 @@ class HisnLockPillView @JvmOverloads constructor(
     private val iconView: ImageView
     private val labelView: TextView
     private val timeLockEvaluator = TimeLockVaultEvaluator()
+    private val guardianApprovalEvaluator = GuardianApprovalEvaluator()
 
     private data class RenderedPillSignature(
         val state: LockBadgeState,
         val activeLocks: Set<SelfControlLockType>,
         val primaryLabel: String?,
         val isCompactIconOnly: Boolean,
-        val showUnlockedLabel: Boolean
+        val showUnlockedLabel: Boolean,
+        val contentDescriptionOverride: String?
     )
 
     private var lastBadgeState: LockBadgeState? = null
@@ -95,7 +100,8 @@ class HisnLockPillView @JvmOverloads constructor(
         lockStore: SelfControlLockStore,
         isGuardianLocked: Boolean = false,
         showUnlockedLabel: Boolean = false,
-        isCompactIconOnly: Boolean = false
+        isCompactIconOnly: Boolean = false,
+        policy: DevicePolicyBundle? = null
     ) {
         if (boundTargetId != targetId) {
             lastBadgeState = null
@@ -114,6 +120,41 @@ class HisnLockPillView @JvmOverloads constructor(
         }
 
         val rule = lockStore.getRuleFor(targetId)
+        val effectivePolicy = policy ?: runCatching {
+            PolicyRepository.getInstance(context.applicationContext ?: context).getCurrentPolicy()
+        }.getOrNull()
+        val nowTrusted = TrustedTimeProvider.currentTimeMillis(context.applicationContext ?: context)
+        val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
+        val nowElapsed = SystemClock.elapsedRealtime()
+
+        val guardianStatus = guardianApprovalEvaluator.evaluate(
+            guardianMode = effectivePolicy?.guardianLockModeFor(targetId),
+            hasLocalGuardianApprovalLock = SelfControlLockType.GUARDIAN_APPROVAL in rule.activeLocks,
+            state = lockStore.guardianApprovalGrantStore?.getState(targetId),
+            isSupervised = effectivePolicy?.isSupervised == true,
+            nowTrustedMs = nowTrusted,
+            isTrusted = isTrusted,
+            nowElapsedMs = nowElapsed
+        )
+        val guardianBadgeState = when (guardianStatus) {
+            GuardianApprovalEvaluator.GuardianApprovalStatus.HardLocked -> LockBadgeState.GUARDIAN_HARD_LOCKED
+            is GuardianApprovalEvaluator.GuardianApprovalStatus.Pending -> LockBadgeState.GUARDIAN_APPROVAL_PENDING
+            is GuardianApprovalEvaluator.GuardianApprovalStatus.Ready -> LockBadgeState.GUARDIAN_APPROVAL_READY
+            GuardianApprovalEvaluator.GuardianApprovalStatus.Idle,
+            is GuardianApprovalEvaluator.GuardianApprovalStatus.Rejected -> LockBadgeState.GUARDIAN_APPROVAL_IDLE
+            GuardianApprovalEvaluator.GuardianApprovalStatus.Disabled -> null
+        }
+        if (guardianBadgeState != null) {
+            bindState(
+                state = guardianBadgeState,
+                rule = rule,
+                primaryLabel = null,
+                isCompactIconOnly = isCompactIconOnly,
+                showUnlockedLabel = false
+            )
+            return
+        }
+
         if (!rule.isLocked) {
             bindState(
                 state = LockBadgeState.UNLOCKED,
@@ -124,10 +165,6 @@ class HisnLockPillView @JvmOverloads constructor(
             )
             return
         }
-
-        val nowTrusted = TrustedTimeProvider.currentTimeMillis(context.applicationContext ?: context)
-        val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
-        val nowElapsed = SystemClock.elapsedRealtime()
 
         val resolved = resolveStateAndLabel(
             context = context,
@@ -153,14 +190,16 @@ class HisnLockPillView @JvmOverloads constructor(
         primaryLabel: String? = null,
         isCompactIconOnly: Boolean = false,
         showUnlockedLabel: Boolean = false,
-        animate: Boolean = true
+        animate: Boolean = true,
+        contentDescriptionOverride: String? = null
     ) {
         val newSignature = RenderedPillSignature(
             state = state,
             activeLocks = rule?.activeLocks?.toSet() ?: emptySet(),
             primaryLabel = primaryLabel,
             isCompactIconOnly = isCompactIconOnly,
-            showUnlockedLabel = showUnlockedLabel
+            showUnlockedLabel = showUnlockedLabel,
+            contentDescriptionOverride = contentDescriptionOverride
         )
         if (lastRenderedSignature == newSignature && lastBadgeState == state) {
             return
@@ -319,6 +358,90 @@ class HisnLockPillView @JvmOverloads constructor(
                 isFocusable = false
                 contentDescription = context.getString(R.string.lock_pill_cd_guardian)
             }
+
+            LockBadgeState.GUARDIAN_APPROVAL_IDLE -> {
+                capsule.setBackgroundResource(R.drawable.bg_lock_pill_guardian)
+                iconView.setImageResource(R.drawable.ic_shield_device_owner)
+                val tint = MaterialColors.getColor(
+                    this,
+                    com.google.android.material.R.attr.colorOnSecondaryContainer
+                )
+                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(tint))
+                iconView.alpha = 1f
+                val resolvedLabel = primaryLabel
+                    ?: context.getString(R.string.lock_pill_short_guardian_approval)
+                labelView.isVisible = !isCompactIconOnly && resolvedLabel.isNotBlank()
+                labelView.text = resolvedLabel
+                labelView.setTextColor(tint)
+                labelView.alpha = 1f
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(R.string.lock_pill_cd_guardian_approval_idle)
+            }
+
+            LockBadgeState.GUARDIAN_APPROVAL_PENDING -> {
+                capsule.setBackgroundResource(R.drawable.bg_app_badge_amber)
+                iconView.setImageResource(R.drawable.ic_shield_device_owner)
+                val tint = MaterialColors.getColor(
+                    this,
+                    com.google.android.material.R.attr.colorOnSurface
+                )
+                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(tint))
+                iconView.alpha = 1f
+                val resolvedLabel = primaryLabel
+                    ?: context.getString(R.string.lock_pill_guardian_pending)
+                labelView.isVisible = !isCompactIconOnly && resolvedLabel.isNotBlank()
+                labelView.text = resolvedLabel
+                labelView.setTextColor(tint)
+                labelView.alpha = 1f
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(R.string.lock_pill_cd_guardian_approval_pending)
+            }
+
+            LockBadgeState.GUARDIAN_APPROVAL_READY -> {
+                capsule.setBackgroundResource(R.drawable.bg_app_badge_green)
+                iconView.setImageResource(R.drawable.ic_lock_open_rounded)
+                val tint = MaterialColors.getColor(
+                    this,
+                    com.google.android.material.R.attr.colorOnSurface
+                )
+                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(tint))
+                iconView.alpha = 1f
+                val resolvedLabel = primaryLabel
+                    ?: context.getString(R.string.lock_pill_guardian_ready)
+                labelView.isVisible = !isCompactIconOnly && resolvedLabel.isNotBlank()
+                labelView.text = resolvedLabel
+                labelView.setTextColor(tint)
+                labelView.alpha = 1f
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(R.string.lock_pill_cd_guardian_approval_ready)
+            }
+
+            LockBadgeState.GUARDIAN_HARD_LOCKED -> {
+                capsule.setBackgroundResource(R.drawable.bg_badge_high_risk)
+                iconView.setImageResource(R.drawable.ic_shield_device_owner)
+                val tint = MaterialColors.getColor(
+                    this,
+                    androidx.appcompat.R.attr.colorError
+                )
+                ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(tint))
+                iconView.alpha = 1f
+                val resolvedLabel = primaryLabel
+                    ?: context.getString(R.string.lock_pill_guardian_hard_locked)
+                labelView.isVisible = !isCompactIconOnly && resolvedLabel.isNotBlank()
+                labelView.text = resolvedLabel
+                labelView.setTextColor(tint)
+                labelView.alpha = 1f
+                isClickable = true
+                isFocusable = true
+                contentDescription = context.getString(R.string.lock_pill_cd_guardian_hard)
+            }
+        }
+
+        if (contentDescriptionOverride != null) {
+            contentDescription = contentDescriptionOverride
         }
 
         if (animate && previous != null && previous != state) {

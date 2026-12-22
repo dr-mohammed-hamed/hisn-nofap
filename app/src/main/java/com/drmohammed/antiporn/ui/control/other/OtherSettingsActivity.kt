@@ -20,12 +20,15 @@ import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.model.GuardianTargetLocksCodec
 import com.drmohammed.antiporn.core.model.IslamicTimeZoneRegistry
+import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.ui.accountability.GuardianRemoteTeardownUiHelper
+import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
 import com.drmohammed.antiporn.ui.accountability.RemoteTeardownDialogFragment
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -61,6 +64,7 @@ class OtherSettingsActivity : AppCompatActivity() {
     private var wardId: String = ""
     private var wardName: String = ""
     private lateinit var initialPolicy: DevicePolicyBundle
+    private var draftGuardianLockedTargets: Map<String, String> = emptyMap()
     private val teardownUiHelper = GuardianRemoteTeardownUiHelper()
 
     private var isDateTimeLocked = false
@@ -129,7 +133,16 @@ class OtherSettingsActivity : AppCompatActivity() {
             activity = this,
             lockStore = lockStore,
             selfControlGuard = selfControlGuard,
-            isRemote = isRemote
+            isRemote = isRemote,
+            guardianModeProvider = { targetId ->
+                com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode.fromWireValue(
+                    draftGuardianLockedTargets[targetId]
+                )
+            },
+            onGuardianModeSelected = { targetId, mode ->
+                draftGuardianLockedTargets = draftGuardianLockedTargets.withGuardianLockMode(targetId, mode)
+                updateSaveButtonState()
+            }
         )
         if (!lockDelegate.ensureLocalAccessPermitted()) return
 
@@ -168,6 +181,15 @@ class OtherSettingsActivity : AppCompatActivity() {
         lockDelegate.bindOptionLocks(toolbar)
         bindInitialPolicy()
         savedInstanceState?.let { restoreDraftState(it) }
+        if (isRemote && savedInstanceState != null) {
+            savedInstanceState.getString(STATE_DRAFT_GUARDIAN_LOCKS_JSON)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw ->
+                    runCatching { GuardianTargetLocksCodec.fromJson(org.json.JSONObject(raw)) }
+                        .getOrNull()
+                        ?.let { draftGuardianLockedTargets = it }
+                }
+        }
         setupListeners()
         lockDelegate.startObservingAndReattach(savedInstanceState) { executeSaveChanges() }
         if (isRemote) {
@@ -241,6 +263,12 @@ class OtherSettingsActivity : AppCompatActivity() {
         outState.putBoolean(STATE_RECENTS_LOCK_GUARD, isRecentsLockGuardEnabled)
         outState.putBoolean(STATE_TETHERING_BLOCKED, isTetheringBlocked)
         outState.putString(STATE_TIMEZONE_ID, selectedTimeZoneId)
+        if (isRemote) {
+            outState.putString(
+                STATE_DRAFT_GUARDIAN_LOCKS_JSON,
+                GuardianTargetLocksCodec.toJsonObject(draftGuardianLockedTargets).toString()
+            )
+        }
     }
 
     private fun restoreDraftState(state: Bundle) {
@@ -349,6 +377,7 @@ class OtherSettingsActivity : AppCompatActivity() {
         isRecentsLockGuardEnabled = initialPolicy.isRecentsLockGuardEnabled
         isTetheringBlocked = initialPolicy.isTetheringBlocked
         selectedTimeZoneId = initialPolicy.timeZoneId.ifBlank { CurfewConfig.DEFAULT_TIMEZONE_ID }
+        draftGuardianLockedTargets = initialPolicy.guardianLockedTargets
         applyDraftToViews()
     }
 
@@ -625,7 +654,8 @@ class OtherSettingsActivity : AppCompatActivity() {
                 isBackgroundKeepAliveEnabled != initialPolicy.isBackgroundKeepAliveEnabled ||
                 isRecentsLockGuardEnabled != initialPolicy.isRecentsLockGuardEnabled ||
                 isTetheringBlocked != initialPolicy.isTetheringBlocked ||
-                selectedTimeZoneId != initialPolicy.timeZoneId
+                selectedTimeZoneId != initialPolicy.timeZoneId ||
+                (isRemote && draftGuardianLockedTargets != initialPolicy.guardianLockedTargets)
     }
 
     private fun updateSaveButtonState() {
@@ -679,6 +709,8 @@ class OtherSettingsActivity : AppCompatActivity() {
         val draftRecentsLockGuard = isRecentsLockGuardEnabled
         val draftTetheringBlocked = isTetheringBlocked
         val draftTimeZoneId = selectedTimeZoneId
+        val draftGuardianLocks = draftGuardianLockedTargets
+        val baseGuardianLocks = initialPolicy.guardianLockedTargets
         val app = applicationContext
         val policyRepo = PolicyRepository.getInstance(app)
 
@@ -706,6 +738,11 @@ class OtherSettingsActivity : AppCompatActivity() {
                                     isRecentsLockGuardEnabled = draftRecentsLockGuard,
                                     isTetheringBlocked = draftTetheringBlocked,
                                     timeZoneId = draftTimeZoneId,
+                                    guardianLockedTargets = PolicyMergeUtils.mergeMap(
+                                        latest = latest.guardianLockedTargets,
+                                        base = baseGuardianLocks,
+                                        draft = draftGuardianLocks
+                                    ),
                                     version = latest.version + 1,
                                     updatedAt = TrustedTimeProvider.currentTimeMillis(app)
                                 )
@@ -840,5 +877,6 @@ class OtherSettingsActivity : AppCompatActivity() {
         private const val STATE_RECENTS_LOCK_GUARD = "state_recents_lock_guard"
         private const val STATE_TETHERING_BLOCKED = "state_tethering_blocked"
         private const val STATE_TIMEZONE_ID = "state_timezone_id"
+        private const val STATE_DRAFT_GUARDIAN_LOCKS_JSON = "state_draft_guardian_locks_json"
     }
 }

@@ -215,6 +215,7 @@ internal class GuardianSelfControlLocksViewBinder(
         SelfControlLockType.RANDOM_SECRET_CODE -> activity.getString(R.string.lock_name_secret_code)
         SelfControlLockType.NFC_TAG -> activity.getString(R.string.lock_name_nfc)
         SelfControlLockType.QR_CODE -> activity.getString(R.string.lock_name_qr)
+        SelfControlLockType.GUARDIAN_APPROVAL -> activity.getString(R.string.lock_name_guardian_approval)
     }
 
     companion object {

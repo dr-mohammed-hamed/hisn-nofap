@@ -152,7 +152,10 @@ class AppGroupsActivity : AppCompatActivity() {
                     viewModel.toggleGroupEnabled(id, true)
                 } else {
                     val targetId = LockTargetIds.appGroup(id)
-                    if (!lockStore.isTargetLocked(targetId)) {
+                    val currentPolicy = runCatching {
+                        com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(this).getCurrentPolicy()
+                    }.getOrNull()
+                    if (!lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
                         viewModel.toggleGroupEnabled(id, false)
                     } else {
                         adapter.notifyDataSetChanged()
@@ -186,7 +189,10 @@ class AppGroupsActivity : AppCompatActivity() {
                 ) { updated ->
                     val weakened = isAppGroupWeakened(item.group, updated)
                     val targetId = LockTargetIds.appGroup(item.group.id)
-                    if (weakened && lockStore.isTargetLocked(targetId)) {
+                    val currentPolicy = runCatching {
+                        com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(this).getCurrentPolicy()
+                    }.getOrNull()
+                    if (weakened && lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
                         optionLockHelper.interceptWeakeningAction(
                             targetId = targetId,
                             section = SelfControlSection.APP_GROUPS,
@@ -205,7 +211,10 @@ class AppGroupsActivity : AppCompatActivity() {
                     return@AppGroupsAdapter
                 }
                 val targetId = LockTargetIds.appGroup(item.group.id)
-                if (lockStore.isTargetLocked(targetId)) {
+                val currentPolicy = runCatching {
+                    com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(this).getCurrentPolicy()
+                }.getOrNull()
+                if (lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
                     pendingDeleteGroupId = item.group.id
                     optionLockHelper.interceptWeakeningAction(
                         targetId = targetId,
@@ -244,7 +253,12 @@ class AppGroupsActivity : AppCompatActivity() {
                 syncCooldownChipSelection(currentMins)
                 return@setOnCheckedStateChangeListener
             }
-            if (mins < currentMins && lockStore.isTargetLocked(LockTargetIds.APP_SESSION_COOLDOWN)) {
+            val currentPolicy = runCatching {
+                com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(this).getCurrentPolicy()
+            }.getOrNull()
+            if (mins < currentMins &&
+                lockStore.isTargetEffectivelyLocked(LockTargetIds.APP_SESSION_COOLDOWN, currentPolicy)
+            ) {
                 syncCooldownChipSelection(currentMins)
                 pendingCooldownMinutes = mins
                 optionLockHelper.interceptWeakeningAction(

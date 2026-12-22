@@ -15,8 +15,11 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus
+import com.drmohammed.antiporn.ui.control.gate.model.UnlockResolutionType
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
 
 data class WardApprovalModel(
     val packageName: String,
@@ -37,8 +40,11 @@ class GuardianApprovalsAdapter(
     private val onRejectClick: (WardApprovalModel) -> Unit,
     private val onRevokeClick: (WardApprovalModel) -> Unit,
     private val onReApproveClick: (WardApprovalModel) -> Unit,
-    private val onOpenPlayStoreClick: (WardApprovalModel) -> Unit
-) : ListAdapter<WardApprovalModel, GuardianApprovalsAdapter.ApprovalViewHolder>(DiffCallback) {
+    private val onOpenPlayStoreClick: (WardApprovalModel) -> Unit,
+    private val onLockApproveOnceClick: (GuardianApprovalHubItem.LockUnlockItem) -> Unit = {},
+    private val onLockRejectClick: (GuardianApprovalHubItem.LockUnlockItem) -> Unit = {},
+    private val onLockRemoveClick: (GuardianApprovalHubItem.LockUnlockItem) -> Unit = {}
+) : ListAdapter<GuardianApprovalHubItem, RecyclerView.ViewHolder>(DiffCallback) {
 
     private var externalInFlightKeys: Set<String> = emptySet()
 
@@ -47,25 +53,38 @@ class GuardianApprovalsAdapter(
         val changed = (externalInFlightKeys - keys) + (keys - externalInFlightKeys)
         externalInFlightKeys = keys
         currentList.forEachIndexed { index, item ->
-            val key = "${item.wardId}_${item.packageName}"
-            if (key in changed) {
+            if (item.inFlightKey in changed) {
                 notifyItemChanged(index)
             }
         }
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ApprovalViewHolder {
-        val view = LayoutInflater.from(parent.context).inflate(R.layout.item_ward_approval, parent, false)
-        return ApprovalViewHolder(view)
+    override fun getItemViewType(position: Int): Int = when (getItem(position)) {
+        is GuardianApprovalHubItem.AppApprovalItem -> VIEW_TYPE_APP
+        is GuardianApprovalHubItem.LockUnlockItem -> VIEW_TYPE_LOCK_UNLOCK
     }
 
-    override fun onBindViewHolder(holder: ApprovalViewHolder, position: Int) {
-        holder.bind(getItem(position))
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return if (viewType == VIEW_TYPE_LOCK_UNLOCK) {
+            LockUnlockViewHolder(inflater.inflate(R.layout.item_ward_lock_unlock, parent, false))
+        } else {
+            ApprovalViewHolder(inflater.inflate(R.layout.item_ward_approval, parent, false))
+        }
     }
 
-    override fun onViewRecycled(holder: ApprovalViewHolder) {
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        when (val item = getItem(position)) {
+            is GuardianApprovalHubItem.AppApprovalItem -> (holder as? ApprovalViewHolder)?.bind(item.model)
+            is GuardianApprovalHubItem.LockUnlockItem -> (holder as? LockUnlockViewHolder)?.bind(item)
+        }
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
         super.onViewRecycled(holder)
-        holder.cancelIconLoad()
+        if (holder is ApprovalViewHolder) {
+            holder.cancelIconLoad()
+        }
     }
 
     inner class ApprovalViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
@@ -291,26 +310,200 @@ class GuardianApprovalsAdapter(
         }
 
         private fun updateStatusBadge(badgeView: TextView, text: String, textColorRes: Int, bgColorRes: Int) {
-            val ctx = badgeView.context
-            badgeView.text = text
-            badgeView.setTextColor(ContextCompat.getColor(ctx, textColorRes))
-            val radius = 6f * ctx.resources.displayMetrics.density
-            val shape = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = radius
-                setColor(ContextCompat.getColor(ctx, bgColorRes))
-            }
-            badgeView.background = shape
+            applyStatusBadge(badgeView, text, textColorRes, bgColorRes)
         }
     }
 
-    object DiffCallback : DiffUtil.ItemCallback<WardApprovalModel>() {
-        override fun areItemsTheSame(oldItem: WardApprovalModel, newItem: WardApprovalModel): Boolean {
-            return oldItem.wardId == newItem.wardId && oldItem.packageName == newItem.packageName
-        }
+    inner class LockUnlockViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
+        private val cardLockUnlock: MaterialCardView = itemView.findViewById(R.id.cardLockUnlock)
+        private val tvLockActionSummary: TextView = itemView.findViewById(R.id.tvLockActionSummary)
+        private val tvLockTargetLabel: TextView = itemView.findViewById(R.id.tvLockTargetLabel)
+        private val tvLockWardName: TextView = itemView.findViewById(R.id.tvLockWardName)
+        private val tvLockStatusBadge: TextView = itemView.findViewById(R.id.tvLockStatusBadge)
+        private val tvLockTimestamp: TextView = itemView.findViewById(R.id.tvLockTimestamp)
+        private val tvLockResolution: TextView = itemView.findViewById(R.id.tvLockResolution)
+        private val layoutLockPendingActions: LinearLayout = itemView.findViewById(R.id.layoutLockPendingActions)
+        private val btnLockApproveOnce: MaterialButton = itemView.findViewById(R.id.btnLockApproveOnce)
+        private val btnLockReject: MaterialButton = itemView.findViewById(R.id.btnLockReject)
+        private val btnLockRemove: MaterialButton = itemView.findViewById(R.id.btnLockRemove)
 
-        override fun areContentsTheSame(oldItem: WardApprovalModel, newItem: WardApprovalModel): Boolean {
-            return oldItem == newItem
+        fun bind(item: GuardianApprovalHubItem.LockUnlockItem) {
+            val ctx = itemView.context
+            val req = item.request
+            val isOperating = externalInFlightKeys.contains(item.inFlightKey)
+            val locales = ctx.resources.configuration.locales
+            val isEnglish = (if (locales.size() > 0) locales[0].language else "ar")
+                .startsWith("en", ignoreCase = true)
+
+            val summary = if (isEnglish) {
+                req.actionSummaryEn.ifBlank { req.targetLabelEn.ifBlank { req.actionSummaryAr.ifBlank { req.targetId } } }
+            } else {
+                req.actionSummaryAr.ifBlank { req.targetLabelAr.ifBlank { req.actionSummaryEn.ifBlank { req.targetId } } }
+            }
+            val targetLabel = req.localizedTargetLabel(isArabic = !isEnglish)
+
+            tvLockActionSummary.text = summary
+            if (targetLabel.isNotBlank() && targetLabel != summary) {
+                tvLockTargetLabel.visibility = View.VISIBLE
+                tvLockTargetLabel.text = targetLabel
+            } else {
+                tvLockTargetLabel.visibility = View.GONE
+            }
+            tvLockWardName.text = ctx.getString(R.string.label_ward_prefix, item.wardName)
+
+            val density = ctx.resources.displayMetrics.density
+            if (item.isHighlighted) {
+                cardLockUnlock.strokeColor = MaterialColors.getColor(
+                    cardLockUnlock,
+                    androidx.appcompat.R.attr.colorPrimary,
+                    0
+                )
+                cardLockUnlock.strokeWidth = (2 * density).toInt()
+            } else {
+                cardLockUnlock.strokeColor = MaterialColors.getColor(
+                    cardLockUnlock,
+                    com.google.android.material.R.attr.colorOutlineVariant,
+                    0
+                )
+                cardLockUnlock.strokeWidth = (1 * density).toInt()
+            }
+
+            if (req.requestedAt > 0L) {
+                val timeAgo = DateUtils.getRelativeTimeSpanString(
+                    req.requestedAt,
+                    TrustedTimeProvider.currentTimeMillis(ctx),
+                    DateUtils.MINUTE_IN_MILLIS
+                )
+                tvLockTimestamp.visibility = View.VISIBLE
+                tvLockTimestamp.text = ctx.getString(R.string.label_requested_time, timeAgo)
+            } else {
+                tvLockTimestamp.visibility = View.GONE
+            }
+
+            when (req.status) {
+                UnlockRequestStatus.PENDING -> {
+                    applyStatusBadge(
+                        tvLockStatusBadge,
+                        ctx.getString(R.string.tab_approvals_pending),
+                        R.color.status_orange,
+                        R.color.status_orange_bg
+                    )
+                    tvLockResolution.visibility = View.GONE
+                    layoutLockPendingActions.visibility = View.VISIBLE
+                    btnLockApproveOnce.isEnabled = !isOperating
+                    btnLockReject.isEnabled = !isOperating
+                    btnLockRemove.isEnabled = !isOperating
+                    btnLockApproveOnce.setOnClickListener { onLockApproveOnceClick(item) }
+                    btnLockReject.setOnClickListener { onLockRejectClick(item) }
+                    btnLockRemove.setOnClickListener { onLockRemoveClick(item) }
+                }
+                UnlockRequestStatus.APPROVED,
+                UnlockRequestStatus.CONSUMED -> {
+                    val isConsumed = req.status == UnlockRequestStatus.CONSUMED
+                    applyStatusBadge(
+                        tvLockStatusBadge,
+                        ctx.getString(
+                            if (isConsumed) R.string.approvals_lock_status_consumed
+                            else R.string.tab_approvals_approved
+                        ),
+                        R.color.status_green,
+                        R.color.status_green_bg
+                    )
+                    layoutLockPendingActions.visibility = View.GONE
+                    val resolutionText = when (req.resolutionType) {
+                        UnlockResolutionType.REMOVE_LOCK -> ctx.getString(R.string.approvals_lock_resolution_removed)
+                        UnlockResolutionType.GRANT_ONCE -> ctx.getString(R.string.approvals_lock_resolution_once)
+                        null -> null
+                    }
+                    val decidedText = req.decidedBy?.takeIf { it.isNotBlank() }?.let {
+                        ctx.getString(R.string.label_decision_source_guardian, it)
+                    }
+                    val combined = listOfNotNull(resolutionText, decidedText)
+                        .joinToString(ctx.getString(R.string.list_separator))
+                    if (combined.isNotBlank()) {
+                        tvLockResolution.visibility = View.VISIBLE
+                        tvLockResolution.text = combined
+                        tvLockResolution.setTextColor(
+                            MaterialColors.getColor(
+                                cardLockUnlock,
+                                com.google.android.material.R.attr.colorOnSurfaceVariant,
+                                0
+                            )
+                        )
+                    } else {
+                        tvLockResolution.visibility = View.GONE
+                    }
+                }
+                UnlockRequestStatus.REJECTED -> {
+                    applyStatusBadge(
+                        tvLockStatusBadge,
+                        ctx.getString(R.string.tab_approvals_rejected),
+                        R.color.status_red,
+                        R.color.status_red_bg
+                    )
+                    layoutLockPendingActions.visibility = View.GONE
+                    val decidedBy = req.decidedBy
+                    if (!decidedBy.isNullOrBlank()) {
+                        tvLockResolution.visibility = View.VISIBLE
+                        tvLockResolution.text = ctx.getString(R.string.label_decision_source_rejected, decidedBy)
+                        tvLockResolution.setTextColor(ContextCompat.getColor(ctx, R.color.status_red))
+                    } else {
+                        tvLockResolution.visibility = View.GONE
+                    }
+                }
+                UnlockRequestStatus.CANCELLED -> {
+                    tvLockStatusBadge.text = ctx.getString(R.string.approvals_lock_status_cancelled)
+                    tvLockStatusBadge.setTextColor(
+                        MaterialColors.getColor(
+                            cardLockUnlock,
+                            com.google.android.material.R.attr.colorOnSurfaceVariant,
+                            0
+                        )
+                    )
+                    tvLockStatusBadge.background = GradientDrawable().apply {
+                        shape = GradientDrawable.RECTANGLE
+                        cornerRadius = 6f * density
+                        setColor(
+                            MaterialColors.getColor(
+                                cardLockUnlock,
+                                com.google.android.material.R.attr.colorSurfaceContainerHighest,
+                                0
+                            )
+                        )
+                    }
+                    tvLockResolution.visibility = View.GONE
+                    layoutLockPendingActions.visibility = View.GONE
+                }
+            }
         }
+    }
+
+    private fun applyStatusBadge(badgeView: TextView, text: String, textColorRes: Int, bgColorRes: Int) {
+        val ctx = badgeView.context
+        badgeView.text = text
+        badgeView.setTextColor(ContextCompat.getColor(ctx, textColorRes))
+        val radius = 6f * ctx.resources.displayMetrics.density
+        badgeView.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius
+            setColor(ContextCompat.getColor(ctx, bgColorRes))
+        }
+    }
+
+    object DiffCallback : DiffUtil.ItemCallback<GuardianApprovalHubItem>() {
+        override fun areItemsTheSame(
+            oldItem: GuardianApprovalHubItem,
+            newItem: GuardianApprovalHubItem
+        ): Boolean = oldItem.stableKey == newItem.stableKey
+
+        override fun areContentsTheSame(
+            oldItem: GuardianApprovalHubItem,
+            newItem: GuardianApprovalHubItem
+        ): Boolean = oldItem == newItem
+    }
+
+    companion object {
+        private const val VIEW_TYPE_APP = 0
+        private const val VIEW_TYPE_LOCK_UNLOCK = 1
     }
 }

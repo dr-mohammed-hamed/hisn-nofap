@@ -15,12 +15,29 @@ enum class SelfControlLockType(
     MOTIVATIONAL_PARAGRAPH("motivational_paragraph", isInteractive = true, supportsEmergencyDelay = false),
     RANDOM_SECRET_CODE("random_secret_code", isInteractive = true, supportsEmergencyDelay = true),
     NFC_TAG("nfc_tag", isInteractive = true, supportsEmergencyDelay = true),
-    QR_CODE("qr_code", isInteractive = true, supportsEmergencyDelay = true);
+    QR_CODE("qr_code", isInteractive = true, supportsEmergencyDelay = true),
+    GUARDIAN_APPROVAL("guardian_approval", isInteractive = false, supportsEmergencyDelay = false);
 
     companion object {
         fun fromKey(raw: String?): SelfControlLockType? =
             entries.firstOrNull { it.storageKey == raw }
     }
+}
+
+enum class GuardianTargetLockMode(val wireValue: String) {
+    APPROVAL_REQUIRED("approval"),
+    HARD_LOCKED("hard");
+
+    companion object {
+        fun fromWireValue(raw: String?): GuardianTargetLockMode? =
+            entries.firstOrNull { it.wireValue.equals(raw?.trim(), ignoreCase = true) }
+    }
+}
+
+object GuardianApprovalBounds {
+    const val READY_WINDOW_MS = 2 * 60 * 60_000L // 2 hours
+    const val MAX_LOCKED_TARGETS = 100
+    const val MAX_CONSUMED_NONCES = 200
 }
 
 enum class LockCombinationMode(val storageKey: String) {
@@ -259,5 +276,9 @@ enum class LockBadgeState {
     DELAY_PENDING,
     DELAY_READY,
     EMERGENCY_PENDING,
-    GUARDIAN_LOCKED
+    GUARDIAN_LOCKED,
+    GUARDIAN_APPROVAL_IDLE,
+    GUARDIAN_APPROVAL_PENDING,
+    GUARDIAN_APPROVAL_READY,
+    GUARDIAN_HARD_LOCKED
 }

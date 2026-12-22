@@ -50,6 +50,7 @@ app/src/main/assets_backup/
 # Firebase Admin SDK & Secrets
 *firebase-adminsdk*.json
 *serviceAccountKey*.json
+firebase-debug*.log
 .secrets/
 credentials/
 

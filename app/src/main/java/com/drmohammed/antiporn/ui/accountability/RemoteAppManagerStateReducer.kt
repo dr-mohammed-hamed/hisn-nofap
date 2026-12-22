@@ -179,6 +179,7 @@ internal object RemoteAppManagerStateReducer {
             appTimersMinutes = timers,
             maxSessionMinutes = maxSessions,
             appSchedules = schedules,
+            guardianLockedTargets = policy.guardianLockedTargets,
             isScreenAiEnabledGlobally = policy.isScreenAiEnabledGlobally,
             initialBlacklist = policy.customBlacklistPackages.toSet(),
             initialCurfewWhitelist = policy.customCurfewWhitelistPackages.toSet(),
@@ -190,7 +191,8 @@ internal object RemoteAppManagerStateReducer {
             initialNewInstallFreezeConfig = freezeConfig,
             initialAppTimersMinutes = timers,
             initialMaxSessionMinutes = maxSessions,
-            initialAppSchedules = schedules
+            initialAppSchedules = schedules,
+            initialGuardianLockedTargets = policy.guardianLockedTargets
         )
         return recomputeDerived(updated, aggregator)
     }

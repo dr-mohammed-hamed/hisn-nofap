@@ -50,4 +50,79 @@ class DnsLruCacheTest {
         cache.put("expired.com", 1, payload, ttlSeconds = 5)
         assertNotNull(cache.get("expired.com", 1))
     }
+
+    @Test
+    fun trimToMaxEntries_evictsOldestEntriesAndRetainsMostRecentlyUsed() {
+        val cache = DnsLruCache(maxEntries = 10)
+        val payload = byteArrayOf(1, 2, 3)
+
+        cache.put("a.com", 1, payload, ttlSeconds = 60)
+        cache.put("b.com", 1, payload, ttlSeconds = 60)
+        cache.put("c.com", 1, payload, ttlSeconds = 60)
+        cache.put("d.com", 1, payload, ttlSeconds = 60)
+
+        // Touch a.com so access order is: b, c, d, a
+        assertNotNull(cache.get("a.com", 1))
+
+        cache.trimToMaxEntries(2)
+
+        assertEquals(2, cache.size)
+        assertNotNull("a.com was recently accessed and must be retained", cache.get("a.com", 1))
+        assertNotNull("d.com was most recently inserted and must be retained", cache.get("d.com", 1))
+        assertNull("b.com should be evicted", cache.get("b.com", 1))
+        assertNull("c.com should be evicted", cache.get("c.com", 1))
+    }
+
+    @Test
+    fun trimToMaxEntries_zeroClearsCache() {
+        val cache = DnsLruCache(maxEntries = 10)
+        val payload = byteArrayOf(1, 2, 3)
+        cache.put("a.com", 1, payload, ttlSeconds = 60)
+        cache.put("b.com", 1, payload, ttlSeconds = 60)
+        cache.put("c.com", 1, payload, ttlSeconds = 60)
+
+        cache.trimToMaxEntries(0)
+        assertEquals(0, cache.size)
+    }
+
+    @Test
+    fun trimToMaxEntries_aboveCurrentSizeIsNoOp() {
+        val cache = DnsLruCache(maxEntries = 10)
+        val payload = byteArrayOf(1, 2, 3)
+        cache.put("a.com", 1, payload, ttlSeconds = 60)
+        cache.put("b.com", 1, payload, ttlSeconds = 60)
+
+        cache.trimToMaxEntries(10)
+        assertEquals(2, cache.size)
+    }
+
+    @Test
+    fun trimToMaxEntries_negativeTargetClearsCache() {
+        val cache = DnsLruCache(maxEntries = 10)
+        val payload = byteArrayOf(1, 2, 3)
+        cache.put("a.com", 1, payload, ttlSeconds = 60)
+        cache.put("b.com", 1, payload, ttlSeconds = 60)
+
+        cache.trimToMaxEntries(-5)
+        assertEquals(0, cache.size)
+    }
+
+    @Test
+    fun trimToHalf_handlesEvenOddAndSingleEntry() {
+        val cache = DnsLruCache(maxEntries = 10)
+        val payload = byteArrayOf(1, 2, 3)
+        for (i in 1..6) cache.put("h$i.com", 1, payload, ttlSeconds = 60)
+
+        cache.trimToHalf()
+        assertEquals(3, cache.size)
+
+        cache.trimToHalf()
+        assertEquals(2, cache.size)
+
+        cache.trimToHalf()
+        assertEquals(1, cache.size)
+
+        cache.trimToHalf()
+        assertEquals(1, cache.size)
+    }
 }

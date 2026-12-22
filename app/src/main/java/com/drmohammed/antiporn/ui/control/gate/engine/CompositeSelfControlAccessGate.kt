@@ -28,10 +28,13 @@ class CompositeSelfControlAccessGate(
             return false
         }
         val pageTarget = LockTargetIds.pageTargetForSection(section)
+        val currentPolicy = runCatching {
+            com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(context).getCurrentPolicy()
+        }.getOrNull()
         val isLocked = if (pageTarget != null && lockStore.isV3Authoritative()) {
-            lockStore.isTargetLocked(pageTarget)
+            lockStore.isTargetEffectivelyLocked(pageTarget, currentPolicy)
         } else {
-            lockStore.hasAnyActiveLock()
+            lockStore.hasAnyActiveLock() || (pageTarget != null && lockStore.getEffectiveGuardianMode(pageTarget, currentPolicy) != null)
         }
         return !isLocked || lockStore.hasVerifiedAccessWindow(section)
     }

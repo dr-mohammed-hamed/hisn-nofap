@@ -205,6 +205,12 @@ object DeviceOwnerTeardownManager {
                 }
 
                 try {
+                    val koin = org.koin.core.context.GlobalContext.getOrNull()
+                    koin?.getOrNull<com.drmohammed.antiporn.data.repository.UnlockRequestSyncBridge>()?.stop()
+                    koin?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+                        ?.releaseAllGuardianApprovalLocks()
+                    koin?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.GuardianApprovalGrantStore>()
+                        ?.clearAll()
                     ApprovalRepository.getInstance(appContext).stopApprovalsSync()
                     AccountabilityRepository.getInstance(appContext).onSupervisionRevokedLocally()
                 } catch (e: Exception) {

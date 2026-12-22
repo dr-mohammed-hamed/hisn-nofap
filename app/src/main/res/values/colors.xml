@@ -11,31 +11,31 @@
     <color name="shield_hero_stroke">@color/hisn_palette_emerald_stroke_20</color>
     <color name="shield_emerald_radiant">@color/hisn_palette_emerald_500</color>
     <color name="shield_emerald_soft_bg">@color/hisn_palette_emerald_soft_12</color>
-    <color name="shield_amber_calm">@color/hisn_palette_amber_700</color>
+    <color name="shield_amber_calm">@color/hisn_palette_amber_800</color>
     <color name="shield_amber_soft_bg">@color/hisn_palette_amber_soft_light</color>
     <color name="shield_hero_desc">@color/hisn_palette_slate_400</color>
 
     <!-- Material 3 Sleek Modern Slate Light Theme Tokens -->
-    <color name="md_theme_light_primary">@color/hisn_palette_teal_600</color>
+    <color name="md_theme_light_primary">@color/hisn_palette_teal_700</color>
     <color name="md_theme_light_onPrimary">@color/hisn_palette_white</color>
-    <color name="md_theme_light_primaryContainer">@color/hisn_palette_teal_100</color>
-    <color name="md_theme_light_onPrimaryContainer">@color/hisn_palette_teal_800</color>
+    <color name="md_theme_light_primaryContainer">@color/hisn_palette_teal_tint_light</color>
+    <color name="md_theme_light_onPrimaryContainer">@color/hisn_palette_teal_850</color>
     <color name="md_theme_light_secondary">@color/hisn_palette_sky_600</color>
     <color name="md_theme_light_onSecondary">@color/hisn_palette_white</color>
-    <color name="md_theme_light_secondaryContainer">@color/hisn_palette_sky_100</color>
-    <color name="md_theme_light_onSecondaryContainer">@color/hisn_palette_sky_700</color>
+    <color name="md_theme_light_secondaryContainer">@color/hisn_palette_teal_sec_tint_light</color>
+    <color name="md_theme_light_onSecondaryContainer">@color/hisn_palette_teal_sec_ink_light</color>
     <color name="md_theme_light_tertiary">@color/hisn_palette_amber_500</color>
     <color name="md_theme_light_tertiaryContainer">@color/hisn_palette_amber_100</color>
     <color name="md_theme_light_onTertiaryContainer">@color/hisn_palette_amber_900</color>
-    <color name="md_theme_light_surface">@color/hisn_palette_slate_50</color>
+    <color name="md_theme_light_surface">@color/hisn_palette_slate_60</color>
     <color name="md_theme_light_onSurface">@color/hisn_palette_slate_950</color>
     <color name="md_theme_light_surfaceVariant">@color/hisn_palette_slate_200</color>
     <color name="md_theme_light_onSurfaceVariant">@color/hisn_palette_slate_600</color>
     <color name="md_theme_light_surfaceContainerLowest">@color/hisn_palette_white</color>
-    <color name="md_theme_light_surfaceContainerLow">@color/hisn_palette_slate_75</color>
-    <color name="md_theme_light_surfaceContainer">@color/hisn_palette_slate_100</color>
-    <color name="md_theme_light_surfaceContainerHigh">@color/hisn_palette_slate_200</color>
-    <color name="md_theme_light_surfaceContainerHighest">@color/hisn_palette_slate_250</color>
+    <color name="md_theme_light_surfaceContainerLow">@color/hisn_palette_slate_50</color>
+    <color name="md_theme_light_surfaceContainer">@color/hisn_palette_white</color>
+    <color name="md_theme_light_surfaceContainerHigh">@color/hisn_palette_slate_150</color>
+    <color name="md_theme_light_surfaceContainerHighest">@color/hisn_palette_slate_200</color>
     <color name="md_theme_light_outline">@color/hisn_palette_slate_400</color>
     <color name="md_theme_light_outlineVariant">@color/hisn_palette_slate_200</color>
 
@@ -46,27 +46,27 @@
     <color name="md_theme_dark_onPrimaryContainer">@color/hisn_palette_teal_200</color>
     <color name="md_theme_dark_secondary">@color/hisn_palette_sky_400</color>
     <color name="md_theme_dark_onSecondary">@color/hisn_palette_sky_950</color>
-    <color name="md_theme_dark_secondaryContainer">@color/hisn_palette_sky_800</color>
+    <color name="md_theme_dark_secondaryContainer">@color/hisn_palette_sec_bg_dark</color>
     <color name="md_theme_dark_onSecondaryContainer">@color/hisn_palette_sky_200</color>
     <color name="md_theme_dark_tertiary">@color/hisn_palette_amber_400</color>
     <color name="md_theme_dark_tertiaryContainer">@color/hisn_palette_amber_900</color>
     <color name="md_theme_dark_onTertiaryContainer">@color/hisn_palette_amber_200</color>
-    <color name="md_theme_dark_surface">@color/hisn_palette_slate_975</color>
+    <color name="md_theme_dark_surface">@color/hisn_palette_dark_canvas</color>
     <color name="md_theme_dark_onSurface">@color/hisn_palette_slate_100</color>
     <color name="md_theme_dark_surfaceVariant">@color/hisn_palette_slate_850</color>
     <color name="md_theme_dark_onSurfaceVariant">@color/hisn_palette_slate_400</color>
     <color name="md_theme_dark_surfaceContainerLowest">@color/hisn_palette_slate_990</color>
     <color name="md_theme_dark_surfaceContainerLow">@color/hisn_palette_slate_940</color>
-    <color name="md_theme_dark_surfaceContainer">@color/hisn_palette_slate_900</color>
-    <color name="md_theme_dark_surfaceContainerHigh">@color/hisn_palette_slate_850</color>
-    <color name="md_theme_dark_surfaceContainerHighest">@color/hisn_palette_slate_800</color>
+    <color name="md_theme_dark_surfaceContainer">@color/hisn_palette_dark_card</color>
+    <color name="md_theme_dark_surfaceContainerHigh">@color/hisn_palette_dark_elevated</color>
+    <color name="md_theme_dark_surfaceContainerHighest">@color/hisn_palette_dark_highest</color>
     <color name="md_theme_dark_outline">@color/hisn_palette_slate_600</color>
     <color name="md_theme_dark_outlineVariant">@color/hisn_palette_slate_700</color>
 
     <!-- Status and Legacy Compatibility Mappings (WCAG AA >= 4.5:1 on Light Surfaces) -->
-    <color name="status_green">@color/hisn_palette_emerald_700</color>
-    <color name="status_green_bg">@color/hisn_palette_green_bg_light</color>
-    <color name="status_orange">@color/hisn_palette_amber_700</color>
+    <color name="status_green">@color/hisn_palette_emerald_800</color>
+    <color name="status_green_bg">@color/hisn_palette_emerald_tint_light</color>
+    <color name="status_orange">@color/hisn_palette_amber_800</color>
     <color name="status_orange_bg">@color/hisn_palette_amber_bg_light</color>
     <color name="status_red">@color/hisn_palette_red_700</color>
     <color name="status_red_bg">@color/hisn_palette_red_bg_light</color>
@@ -79,4 +79,16 @@
     <!-- Immutable Surface / Contrast Tokens -->
     <color name="hisn_qr_surface_pure_white">@color/hisn_palette_white</color>
     <color name="splash_title_on_dark">@color/hisn_palette_white</color>
+
+    <!-- Floating Glass Navigation Bar Tokens (Light Mode) -->
+    <color name="nav_glass_surface">@color/hisn_palette_nav_glass_light</color>
+    <color name="nav_glass_stroke">@color/hisn_palette_nav_glass_stroke_light</color>
+    <color name="nav_glass_highlight">@color/hisn_palette_nav_glass_highlight_light</color>
+    <color name="nav_pill_fill">@color/hisn_palette_nav_pill_fill_light</color>
+    <color name="nav_pill_stroke">@color/hisn_palette_nav_pill_stroke_light</color>
+    <color name="nav_item_active">@color/hisn_palette_teal_700</color>
+    <color name="nav_item_inactive">@color/hisn_palette_slate_600</color>
+    <color name="nav_scrim_bottom">@color/hisn_palette_nav_scrim_bottom_light</color>
+    <color name="nav_scrim_mid">@color/hisn_palette_nav_scrim_mid_light</color>
+    <color name="nav_shadow">@color/hisn_palette_nav_shadow_light</color>
 </resources>

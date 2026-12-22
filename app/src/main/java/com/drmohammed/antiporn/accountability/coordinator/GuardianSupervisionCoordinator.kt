@@ -56,7 +56,8 @@ class GuardianSupervisionCoordinator(
     context: Context,
     private val accountabilityRepository: AccountabilityRepository,
     private val notificationManager: AppNotificationManager,
-    private val notificationRepository: NotificationRepository
+    private val notificationRepository: NotificationRepository,
+    private val unlockRequestObserver: GuardianUnlockRequestObserver? = null
 ) {
 
     @VisibleForTesting
@@ -85,28 +86,54 @@ class GuardianSupervisionCoordinator(
     private val wardSnapshotMutexes = ConcurrentHashMap<String, Mutex>()
 
     private val pendingCountLock = Any()
+    private val appPendingCountsByWard = ConcurrentHashMap<String, Int>()
+    private val lockPendingCountsByWard = ConcurrentHashMap<String, Int>()
     private val _pendingCountsByWard = MutableStateFlow<Map<String, Int>>(emptyMap())
     val pendingCountsByWardFlow: StateFlow<Map<String, Int>> = _pendingCountsByWard.asStateFlow()
     private val _pendingApprovalsCount = MutableStateFlow(0)
     val pendingApprovalsCountFlow: StateFlow<Int> = _pendingApprovalsCount.asStateFlow()
 
+    init {
+        unlockRequestObserver?.onPendingCountChanged = { wardUid, count ->
+            updateWardLockPendingCount(wardUid, count)
+        }
+    }
+
     @VisibleForTesting
     internal fun updateWardPendingCount(wardUid: String, count: Int) {
+        updateWardAppPendingCount(wardUid, count)
+    }
+
+    private fun updateWardAppPendingCount(wardUid: String, count: Int) {
         val normalized = count.coerceAtLeast(0)
         synchronized(pendingCountLock) {
-            val updatedMap = _pendingCountsByWard.value.toMutableMap()
-            if (normalized == 0) {
-                updatedMap.remove(wardUid)
-            } else {
-                updatedMap[wardUid] = normalized
-            }
-            _pendingCountsByWard.value = updatedMap
-            _pendingApprovalsCount.value = updatedMap.values.sum()
+            if (normalized == 0) appPendingCountsByWard.remove(wardUid)
+            else appPendingCountsByWard[wardUid] = normalized
+            recomputeCombinedPendingCountLocked(wardUid)
         }
+    }
+
+    private fun updateWardLockPendingCount(wardUid: String, count: Int) {
+        val normalized = count.coerceAtLeast(0)
+        synchronized(pendingCountLock) {
+            if (normalized == 0) lockPendingCountsByWard.remove(wardUid)
+            else lockPendingCountsByWard[wardUid] = normalized
+            recomputeCombinedPendingCountLocked(wardUid)
+        }
+    }
+
+    private fun recomputeCombinedPendingCountLocked(wardUid: String) {
+        val combined = (appPendingCountsByWard[wardUid] ?: 0) + (lockPendingCountsByWard[wardUid] ?: 0)
+        val updatedMap = _pendingCountsByWard.value.toMutableMap()
+        if (combined <= 0) updatedMap.remove(wardUid) else updatedMap[wardUid] = combined
+        _pendingCountsByWard.value = updatedMap
+        _pendingApprovalsCount.value = updatedMap.values.sum()
     }
 
     private fun removeWardPendingCount(wardUid: String) {
         synchronized(pendingCountLock) {
+            appPendingCountsByWard.remove(wardUid)
+            lockPendingCountsByWard.remove(wardUid)
             val updatedMap = _pendingCountsByWard.value.toMutableMap()
             if (updatedMap.remove(wardUid) != null) {
                 _pendingCountsByWard.value = updatedMap
@@ -185,6 +212,12 @@ class GuardianSupervisionCoordinator(
                 attachWardApprovalListener(canonicalUid, displayName)
                 attachWardPendingCountListener(canonicalUid)
                 attachWardPolicyListener(canonicalUid, displayName)
+                unlockRequestObserver?.let { obs ->
+                    obs.isActiveProvider = { isSupervising }
+                    obs.firestoreProvider = firestoreProvider
+                    obs.observerScope = coordinatorScope
+                    obs.attach(canonicalUid, displayName)
+                }
             }
         }
 
@@ -226,6 +259,7 @@ class GuardianSupervisionCoordinator(
                 wardSnapshotMutexes.remove(entry.key)
             }
         }
+        unlockRequestObserver?.pruneInactive(activeWardUids)
     }
 
     private fun attachWardApprovalListener(wardUid: String, wardName: String) {
@@ -354,6 +388,7 @@ class GuardianSupervisionCoordinator(
             policyListeners.remove(wardUid)?.remove()
             approvalListeners.remove(wardUid)?.remove()
             pendingApprovalListeners.remove(wardUid)?.remove()
+            unlockRequestObserver?.detach(wardUid)
             wardSnapshotMutexes.remove(wardUid)
             wardSnapshotMutexes.remove("${wardUid}_approvals")
         }
@@ -774,6 +809,9 @@ class GuardianSupervisionCoordinator(
             }
         }
         pendingApprovalListeners.clear()
+        unlockRequestObserver?.detachAll()
+        appPendingCountsByWard.clear()
+        lockPendingCountsByWard.clear()
         synchronized(pendingCountLock) {
             _pendingCountsByWard.value = emptyMap()
             _pendingApprovalsCount.value = 0

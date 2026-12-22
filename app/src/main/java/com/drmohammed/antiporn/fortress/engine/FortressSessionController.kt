@@ -282,10 +282,15 @@ object FortressSessionController {
         if (hasActiveTimeLock) {
             return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_TIMELOCK", "Active Time-Lock Vault blocks fortress unlock")
         }
+        val currentPolicy = runCatching {
+            com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appContext).getCurrentPolicy()
+        }.onFailure {
+            Timber.tag(TAG).e(it, "Failed loading policy for direct fortress unlock check")
+        }.getOrNull()
         val hasActiveFortressUnlockLock = if (isV3) {
-            lockStore.isTargetLocked(targetId)
+            lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)
         } else {
-            lockStore.hasAnyActiveLock()
+            lockStore.hasAnyActiveLock() || lockStore.getEffectiveGuardianMode(targetId, currentPolicy) != null
         }
         val hasVerifiedGrant = if (isV3) {
             lockStore.consumeVerifiedTargetAccess(targetId)
@@ -307,6 +312,7 @@ object FortressSessionController {
         }
 
         clearSessionLocked(appContext)
+        consumeGrantAndScheduleRemoteAck(lockStore, targetId)
         BlackBoxRecorder.recordGate(appContext, "FORTRESS_UNLOCKED_DIRECT", isSuccess = true, details = "id=${session.fortressId}")
         return true
     }
@@ -330,8 +336,17 @@ object FortressSessionController {
         if (lockStore.isTimeLockActiveForTarget(targetId)) {
             return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_TIMELOCK", "Active Time-Lock Vault blocks fortress unlock")
         }
+        val currentPolicy = runCatching {
+            com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appContext).getCurrentPolicy()
+        }.onFailure {
+            Timber.tag(TAG).e(it, "Failed loading policy for verified-gate fortress unlock check")
+        }.getOrNull()
         if (session.isEmergency || session.fortressId == FortressProfile.EMERGENCY_FORTRESS_ID) {
-            val isLockEnforced = if (isV3) lockStore.isTargetLocked(targetId) else lockStore.hasAnyActiveLock()
+            val isLockEnforced = if (isV3) {
+                lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)
+            } else {
+                lockStore.hasAnyActiveLock() || lockStore.getEffectiveGuardianMode(targetId, currentPolicy) != null
+            }
             if (!isLockEnforced) {
                 lockStore.consumeVerifiedTargetAccess(targetId)
                 return rejectUnlock(appContext, "FORTRESS_UNLOCK_REJECTED_EMERGENCY_UNLOCKED", "Emergency fortress requires an active lock to unlock via gate")
@@ -350,6 +365,7 @@ object FortressSessionController {
             return rejectUnlock(appContext, "FORTRESS_UNLOCK_DENIED_BY_GUARDIAN", "FORTRESS_UNLOCK not permitted by supervision policy")
         }
         clearSessionLocked(appContext)
+        consumeGrantAndScheduleRemoteAck(lockStore, targetId)
         BlackBoxRecorder.recordGate(appContext, "FORTRESS_UNLOCKED_VERIFIED_GATE", isSuccess = true, details = "id=${session.fortressId}")
         return true
     }
@@ -383,6 +399,14 @@ object FortressSessionController {
             return rejectUnlock(appContext, "FORTRESS_QR_UNLOCK_REJECTED_TIMELOCK", "Active Time-Lock Vault blocks fortress unlock")
         }
         val rule = lockStore.getRuleFor(targetId)
+        val currentPolicy = runCatching {
+            com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appContext).getCurrentPolicy()
+        }.onFailure {
+            Timber.tag(TAG).e(it, "Failed loading policy for fortress QR unlock check")
+        }.getOrNull()
+        val hasGuardianHardOverride =
+            lockStore.getEffectiveGuardianMode(targetId, currentPolicy) != null ||
+                com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.GUARDIAN_APPROVAL in rule.activeLocks
         val hasOtherAllRequired = rule.combinationMode ==
             com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode.ALL_REQUIRED &&
             rule.activeLocks.any { it != com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE }
@@ -392,8 +416,12 @@ object FortressSessionController {
             lockStore.consumeVerifiedTargetAccess(targetId) ||
                 lockStore.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK)
         }
-        if (hasOtherAllRequired && !hasVerifiedGrant) {
-            return rejectUnlock(appContext, "FORTRESS_QR_UNLOCK_REJECTED_COMPANION_LOCK", "Companion ALL_REQUIRED lock not verified")
+        if ((hasOtherAllRequired || hasGuardianHardOverride) && !hasVerifiedGrant) {
+            return rejectUnlock(
+                appContext,
+                "FORTRESS_QR_UNLOCK_REJECTED_COMPANION_LOCK",
+                if (hasGuardianHardOverride) "Guardian lock not verified" else "Companion ALL_REQUIRED lock not verified"
+            )
         }
 
         val qrManager = SelfControlQrManager.getInstance(appContext)
@@ -412,6 +440,7 @@ object FortressSessionController {
                 return false
             }
             clearSessionLocked(appContext)
+            consumeGrantAndScheduleRemoteAck(lockStore, targetId)
             BlackBoxRecorder.recordGate(
                 appContext,
                 "FORTRESS_UNLOCKED_QR_EMERGENCY_BYPASS",
@@ -426,6 +455,7 @@ object FortressSessionController {
         }
 
         clearSessionLocked(appContext)
+        consumeGrantAndScheduleRemoteAck(lockStore, targetId)
         BlackBoxRecorder.recordGate(
             appContext,
             "FORTRESS_UNLOCKED_QR",
@@ -433,6 +463,15 @@ object FortressSessionController {
             details = "id=${session.fortressId}, emergency=${session.isEmergency}"
         )
         return true
+    }
+
+    private fun consumeGrantAndScheduleRemoteAck(lockStore: SelfControlLockStore, targetId: String) {
+        val nonce = lockStore.guardianApprovalGrantStore?.consumeGrant(targetId) ?: return
+        if (nonce.isNotBlank()) {
+            org.koin.core.context.GlobalContext.getOrNull()
+                ?.getOrNull<com.drmohammed.antiporn.data.repository.UnlockRequestRepository>()
+                ?.scheduleMarkRemoteConsumed(targetId)
+        }
     }
 
     @Synchronized

@@ -9,12 +9,15 @@ import com.drmohammed.antiporn.accessibility.bus.ForegroundAppEventBus
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewForegroundWatcher
 import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStats
 import com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStatsStore
 import com.drmohammed.antiporn.waqfa.data.WaqfaRetreatStatsStore
@@ -86,7 +89,8 @@ data class WaqfaSettingsUiState(
     val dhikrStats: WaqfaDhikrStats = WaqfaDhikrStats(),
     val selectedAppPreviews: List<WaqfaSelectedAppPreview> = emptyList(),
     val hasUnsavedChanges: Boolean = false,
-    val needsLegacyInstantModeMigration: Boolean = false
+    val needsLegacyInstantModeMigration: Boolean = false,
+    val guardianLockedTargets: Map<String, String> = emptyMap()
 )
 
 class WaqfaSettingsViewModel(
@@ -171,9 +175,11 @@ class WaqfaSettingsViewModel(
                 wardHasAccessibilityService = policy.wardHasAccessibilityService,
                 wardHasUsageStats = policy.wardHasUsageStats,
                 needsLegacyInstantModeMigration = needsMigration,
+                guardianLockedTargets = policy.guardianLockedTargets,
                 hasUnsavedChanges = computeHasUnsavedChanges(
                     current = policy.waqfaConfig,
-                    initial = initialConfig
+                    initial = initialConfig,
+                    guardianLocks = policy.guardianLockedTargets
                 )
             )
         }
@@ -350,10 +356,24 @@ class WaqfaSettingsViewModel(
 
     private fun computeHasUnsavedChanges(
         current: WaqfaConfig,
-        initial: WaqfaConfig?
+        initial: WaqfaConfig?,
+        guardianLocks: Map<String, String> = _uiState.value.guardianLockedTargets
     ): Boolean {
-        return initial != null &&
-            current.copy(useInstantAccessibilityMode = false) != initial.copy(useInstantAccessibilityMode = false)
+        val locksChanged = _uiState.value.isRemote &&
+            guardianLocks != initialPolicy?.guardianLockedTargets.orEmpty()
+        return locksChanged || (initial != null &&
+            current.copy(useInstantAccessibilityMode = false) != initial.copy(useInstantAccessibilityMode = false))
+    }
+
+    fun setGuardianTargetLockMode(targetId: String, mode: GuardianTargetLockMode?) {
+        _uiState.update { state ->
+            if (!state.isRemote) return@update state
+            val updatedLocks = state.guardianLockedTargets.withGuardianLockMode(targetId, mode)
+            state.copy(
+                guardianLockedTargets = updatedLocks,
+                hasUnsavedChanges = computeHasUnsavedChanges(state.config, initialConfig, updatedLocks)
+            )
+        }
     }
 
     private fun updateConfig(transform: (WaqfaConfig) -> WaqfaConfig) {
@@ -560,6 +580,11 @@ class WaqfaSettingsViewModel(
                             ) { latest ->
                                 latest.copy(
                                     waqfaConfig = configToSave,
+                                    guardianLockedTargets = PolicyMergeUtils.mergeMap(
+                                        latest = latest.guardianLockedTargets,
+                                        base = base.guardianLockedTargets,
+                                        draft = state.guardianLockedTargets
+                                    ),
                                     version = latest.version + 1,
                                     updatedAt = TrustedTimeProvider.currentTimeMillis(app)
                                 )
@@ -582,7 +607,8 @@ class WaqfaSettingsViewModel(
                                 isLoading = false,
                                 isSaved = true,
                                 needsLegacyInstantModeMigration = false,
-                                hasUnsavedChanges = computeHasUnsavedChanges(nextConfig, savedConfig)
+                                guardianLockedTargets = pushed.guardianLockedTargets,
+                                hasUnsavedChanges = computeHasUnsavedChanges(nextConfig, savedConfig, pushed.guardianLockedTargets)
                             )
                         }
                         _events.send(
@@ -650,7 +676,8 @@ class WaqfaSettingsViewModel(
                                 isLoading = false,
                                 isSaved = true,
                                 needsLegacyInstantModeMigration = false,
-                                hasUnsavedChanges = computeHasUnsavedChanges(nextConfig, savedConfig),
+                                guardianLockedTargets = updatedPolicy.guardianLockedTargets,
+                                hasUnsavedChanges = computeHasUnsavedChanges(nextConfig, savedConfig, updatedPolicy.guardianLockedTargets),
                                 pendingUsageAccessPrompt = needsUsagePrompt
                             )
                         }

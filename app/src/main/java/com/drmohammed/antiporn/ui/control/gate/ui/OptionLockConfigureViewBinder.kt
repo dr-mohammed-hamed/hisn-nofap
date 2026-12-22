@@ -51,7 +51,9 @@ internal class OptionLockConfigureViewBinder(
         val selectedDelayHours: Int,
         val customWillpowerConfig: WillpowerWindowConfig?,
         val hasExistingLock: Boolean,
-        val hasActiveTimeLock: Boolean
+        val hasActiveTimeLock: Boolean,
+        val isSupervised: Boolean = false,
+        val isGuardianApprovalLockedByPolicyOrExisting: Boolean = false
     )
 
     private val orderedLockTypes: List<SelfControlLockType> = listOf(
@@ -62,7 +64,8 @@ internal class OptionLockConfigureViewBinder(
         SelfControlLockType.MOTIVATIONAL_PARAGRAPH,
         SelfControlLockType.RANDOM_SECRET_CODE,
         SelfControlLockType.NFC_TAG,
-        SelfControlLockType.QR_CODE
+        SelfControlLockType.QR_CODE,
+        SelfControlLockType.GUARDIAN_APPROVAL
     )
 
     fun render(
@@ -75,6 +78,7 @@ internal class OptionLockConfigureViewBinder(
         binding.layoutLockTypeRows.removeAllViews()
         orderedLockTypes.forEach { type ->
             if (type == SelfControlLockType.NFC_TAG && !hasNfcHardware) return@forEach
+            if (type == SelfControlLockType.GUARDIAN_APPROVAL && !draft.isSupervised) return@forEach
             binding.layoutLockTypeRows.addView(buildLockOptionCard(context, type, draft, callbacks))
         }
 
@@ -87,7 +91,10 @@ internal class OptionLockConfigureViewBinder(
                 R.string.lock_sheet_btn_save
             }
         )
-        binding.btnSheetRemove.isVisible = draft.hasExistingLock && !draft.hasActiveTimeLock
+        binding.btnSheetRemove.isVisible =
+            draft.hasExistingLock &&
+                !draft.hasActiveTimeLock &&
+                !draft.isGuardianApprovalLockedByPolicyOrExisting
     }
 
     fun isCredentialReady(type: SelfControlLockType): Boolean = when (type) {
@@ -104,7 +111,9 @@ internal class OptionLockConfigureViewBinder(
         callbacks: Callbacks
     ): View {
         val dp = context.resources.displayMetrics.density
-        val isSelected = type in draft.selectedLocks
+        val isGuardianImmutable = type == SelfControlLockType.GUARDIAN_APPROVAL &&
+            draft.isGuardianApprovalLockedByPolicyOrExisting
+        val isSelected = isGuardianImmutable || type in draft.selectedLocks
         val isCredentialReady = isCredentialReady(type)
 
         val card = MaterialCardView(context).apply {
@@ -166,7 +175,11 @@ internal class OptionLockConfigureViewBinder(
             textAlignment = View.TEXT_ALIGNMENT_VIEW_START
         }
         val tvDesc = TextView(context).apply {
-            text = resolveOptionSubtitle(context, type, isCredentialReady, draft.customWillpowerConfig)
+            text = if (isGuardianImmutable) {
+                context.getString(R.string.lock_guardian_controlled_hint)
+            } else {
+                resolveOptionSubtitle(context, type, isCredentialReady, draft.customWillpowerConfig)
+            }
             TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Hisn_Caption)
             val descColor = if (isCredentialReady && type in CREDENTIAL_LOCK_TYPES) {
                 ContextCompat.getColor(context, R.color.status_green)
@@ -181,18 +194,28 @@ internal class OptionLockConfigureViewBinder(
 
         val checkBox = MaterialCheckBox(context).apply {
             isChecked = isSelected
+            isEnabled = !isGuardianImmutable
             minWidth = 0
             minHeight = 0
-            setOnClickListener {
-                callbacks.onToggleLockType(type, isCredentialReady)
+            if (isGuardianImmutable) {
+                setOnClickListener(null)
+            } else {
+                setOnClickListener {
+                    callbacks.onToggleLockType(type, isCredentialReady)
+                }
             }
         }
 
         headerRow.addView(iconCircle)
         headerRow.addView(textCol)
         headerRow.addView(checkBox)
-        headerRow.setOnClickListener {
-            callbacks.onToggleLockType(type, isCredentialReady)
+        if (isGuardianImmutable) {
+            headerRow.isClickable = false
+            headerRow.setOnClickListener(null)
+        } else {
+            headerRow.setOnClickListener {
+                callbacks.onToggleLockType(type, isCredentialReady)
+            }
         }
         rootCol.addView(headerRow)
 
@@ -351,6 +374,7 @@ internal class OptionLockConfigureViewBinder(
             SelfControlLockType.QR_CODE -> context.getString(
                 if (isCredentialReady) R.string.lock_sheet_status_ready else R.string.lock_vault_qr_not_configured
             )
+            SelfControlLockType.GUARDIAN_APPROVAL -> context.getString(R.string.lock_sheet_desc_guardian_approval)
         }
     }
 
@@ -363,8 +387,11 @@ internal class OptionLockConfigureViewBinder(
             binding.cardSmartAdvisory.isVisible = false
             return
         }
+        val currentPolicy = runCatching {
+            com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(context.applicationContext ?: context).getCurrentPolicy()
+        }.getOrNull()
         val unlockedCompanions = LockTargetIds.advisoryLoopholeTargetsFor(draft.targetId)
-            .filter { !lockStore.isTargetLocked(it) }
+            .filter { !lockStore.isTargetEffectivelyLocked(it, currentPolicy) }
         if (unlockedCompanions.isEmpty()) {
             binding.cardSmartAdvisory.isVisible = false
             return

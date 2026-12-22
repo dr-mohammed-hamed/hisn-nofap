@@ -100,6 +100,7 @@ internal class PolicyCloudSyncBridge(
                             AntiPornFirebaseMessagingService.syncPersistedToken(appContext, uid)
                             attachPolicyListener(uid)
                             ApprovalRepository.getInstance(appContext).startApprovalsSync(uid)
+                            org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<UnlockRequestSyncBridge>()?.startIfEligible()
                             val partnerRes = repo.syncPartnersFromCloud()
                             if (partnerRes.isFailure) {
                                 repo.checkAndSelfHealSupervisionStatus()
@@ -109,6 +110,7 @@ internal class PolicyCloudSyncBridge(
                             val fallbackUid = repo.getCachedUid()
                             attachPolicyListener(fallbackUid)
                             ApprovalRepository.getInstance(appContext).startApprovalsSync(fallbackUid)
+                            org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<UnlockRequestSyncBridge>()?.startIfEligible()
                             repo.checkAndSelfHealSupervisionStatus()
                         }
                     }
@@ -122,6 +124,7 @@ internal class PolicyCloudSyncBridge(
                 AntiPornFirebaseMessagingService.syncPersistedToken(appContext, user.uid)
                 attachPolicyListener(user.uid)
                 ApprovalRepository.getInstance(appContext).startApprovalsSync(user.uid)
+                org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<UnlockRequestSyncBridge>()?.startIfEligible()
                 repositoryScope.launch {
                     val repo = AccountabilityRepository.getInstance(appContext)
                     val partnerRes = repo.syncPartnersFromCloud()
@@ -151,6 +154,7 @@ internal class PolicyCloudSyncBridge(
             lastAutoResyncKey = null
             lastAutoResyncElapsedMs = 0L
             ApprovalRepository.getInstance(appContext).stopApprovalsSync()
+            org.koin.core.context.GlobalContext.getOrNull()?.getOrNull<UnlockRequestSyncBridge>()?.stop()
             Timber.tag(TAG).i("Successfully stopped Firestore policy and approval sync listeners")
         } catch (e: Exception) {
             Timber.tag(TAG).w("Error while stopping Firestore sync listeners: ${e.message}")
@@ -476,7 +480,8 @@ internal class PolicyCloudSyncBridge(
             cloudPolicy.remoteModeUnlockRequestedAt != current.remoteModeUnlockRequestedAt ||
             cloudPolicy.remoteSelfControlResetRequestedAt != current.remoteSelfControlResetRequestedAt ||
             cloudPolicy.remoteSelfControlResetTarget != current.remoteSelfControlResetTarget ||
-            cloudPolicy.remoteTeardownRequestedAt != current.remoteTeardownRequestedAt
+            cloudPolicy.remoteTeardownRequestedAt != current.remoteTeardownRequestedAt ||
+            cloudPolicy.guardianLockedTargets != current.guardianLockedTargets
     }
 
     private fun isAppTimerSupervisoryDiff(cloudPolicy: DevicePolicyBundle, current: DevicePolicyBundle): Boolean {
@@ -622,8 +627,8 @@ internal class PolicyCloudSyncBridge(
             firestore.collection("policies").document(wardUid).get().await()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            Timber.tag(TAG).w(e, "Failed reading current cloud policy version for wardUid=$maskedWardUid")
-            null
+            Timber.tag(TAG).w(e, "Failed reading current cloud policy version for wardUid=$maskedWardUid; aborting push")
+            return null
         }
         val cloudVersion = snap?.getLong("version") ?: 0L
         val targetVersion = if (bundle.version > cloudVersion) bundle.version else cloudVersion + 1L
@@ -669,6 +674,7 @@ internal class PolicyCloudSyncBridge(
         fallbackPolicy: DevicePolicyBundle,
         guardianUidFallback: String?,
         guardianNameFallback: String?,
+        requireRemotePolicy: Boolean = false,
         transform: (DevicePolicyBundle) -> DevicePolicyBundle
     ): DevicePolicyBundle? {
         if (wardUid.isBlank()) {
@@ -692,18 +698,30 @@ internal class PolicyCloudSyncBridge(
             Timber.tag(TAG).w(e, "Failed fetching latest cloud policy before remote patch push")
             null
         }
-        if (latestCloudPolicy == null && !fallbackPolicy.isSupervised) {
-            Timber.tag(TAG).e("Aborting remote patch push: latest cloud doc unavailable and fallbackPolicy is unsupervised")
+        if (shouldAbortRemotePolicyPatch(latestCloudPolicy, fallbackPolicy, requireRemotePolicy)) {
+            Timber.tag(TAG).e(
+                "Aborting remote patch push: latest cloud doc unavailable (requireRemotePolicy=%b, fallbackSupervised=%b)",
+                requireRemotePolicy,
+                fallbackPolicy.isSupervised
+            )
             return null
         }
         val basePolicy = latestCloudPolicy ?: fallbackPolicy
+        val transformedPolicy = transform(basePolicy)
+        if (requireRemotePolicy && transformedPolicy == basePolicy) {
+            Timber.tag(TAG).d(
+                "Skipping no-op remote policy patch push for wardUid=%s",
+                AiTelemetryReporter.maskIdentifier(wardUid)
+            )
+            return basePolicy
+        }
         val resolvedGuardianUid = basePolicy.guardianUid?.takeIf { it.isNotBlank() }
             ?: fallbackPolicy.guardianUid?.takeIf { it.isNotBlank() }
             ?: guardianUidFallback?.takeIf { it.isNotBlank() }
         val resolvedGuardianName = basePolicy.guardianName?.takeIf { it.isNotBlank() }
             ?: fallbackPolicy.guardianName?.takeIf { it.isNotBlank() }
             ?: guardianNameFallback?.takeIf { it.isNotBlank() }
-        val updatedPolicy = transform(basePolicy).copy(
+        val updatedPolicy = transformedPolicy.copy(
             isSupervised = true,
             guardianUid = resolvedGuardianUid,
             guardianName = resolvedGuardianName,
@@ -818,6 +836,13 @@ internal class PolicyCloudSyncBridge(
 
     companion object {
         private const val TAG = "AntiPorn_PolicyRepo"
+
+        @androidx.annotation.VisibleForTesting
+        internal fun shouldAbortRemotePolicyPatch(
+            latestCloudPolicy: DevicePolicyBundle?,
+            fallbackPolicy: DevicePolicyBundle,
+            requireRemotePolicy: Boolean
+        ): Boolean = latestCloudPolicy == null && (requireRemotePolicy || !fallbackPolicy.isSupervised)
 
         @androidx.annotation.VisibleForTesting
         internal fun shouldSkipPolicyUpload(

@@ -81,6 +81,9 @@ class SelfControlGuardStaleFlowTest {
 
         val nfcFlow = chooseFlow.copy(locks = listOf(SelfControlLockType.NFC_TAG), index = 0)
         assertEquals("${NfcTagScanBottomSheet.TAG}_qr_nav_web_0", guard.dialogTagFor(nfcFlow))
+
+        val guardianFlow = chooseFlow.copy(locks = emptyList(), index = -3)
+        assertEquals("${GuardianApprovalUnlockDialogFragment.TAG}_qr_nav_web", guard.dialogTagFor(guardianFlow))
     }
 
     @Test

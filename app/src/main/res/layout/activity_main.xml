@@ -1,30 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/layoutMainRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="?attr/colorSurface">
 
-    <!-- Fragment Host Container (Always positioned above Bottom Navigation) -->
+    <!-- Full-Bleed Fragment Host Container (Content flows smoothly behind floating glass dock) -->
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/viewPagerMain"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:layout_above="@+id/bottomNavigationView" />
+        android:layout_height="match_parent" />
 
-    <!-- Modern Material 3 Bottom Navigation Bar -->
-    <com.google.android.material.bottomnavigation.BottomNavigationView
-        android:id="@+id/bottomNavigationView"
+    <!-- Translucent Scrim + Floating Glass Bottom Navigation Dock -->
+    <FrameLayout
+        android:id="@+id/bottomNavDock"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_alignParentBottom="true"
-        app:backgroundTint="?attr/colorSurfaceContainer"
-        app:elevation="8dp"
-        app:itemActiveIndicatorStyle="@style/Widget.Hisn.BottomNavigation.ActiveIndicator"
-        app:itemIconTint="@color/nav_item_color_state"
-        app:itemTextColor="@color/nav_item_color_state"
-        app:labelVisibilityMode="labeled"
-        app:menu="@menu/menu_bottom_nav" />
+        android:background="@drawable/bg_bottom_nav_scrim"
+        android:clickable="false"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:focusable="false"
+        android:paddingTop="@dimen/hisn_floating_nav_scrim_top_padding">
+
+        <!-- Telegram-Inspired Floating Frosted-Glass Navigation Pill -->
+        <com.drmohammed.antiporn.ui.common.HisnFloatingNavBar
+            android:id="@+id/cardBottomNavFloating"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/hisn_floating_nav_height"
+            android:layout_marginHorizontal="@dimen/hisn_floating_nav_margin_horizontal"
+            android:layout_marginBottom="@dimen/hisn_floating_nav_margin_bottom" />
+    </FrameLayout>
 
 </RelativeLayout>

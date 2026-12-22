@@ -228,4 +228,10 @@ object NotificationRegistry {
     const val EVENT_DEV_OPTIONS_REVIEW_ID = 9109
     const val EVENT_STALE_PAIRING_REPLY_ID = 9110
 
+    /** Base ID for Guardian alerts on pending per-option unlock requests (10000..10499). */
+    const val EVENT_GUARDIAN_LOCK_UNLOCK_REQ_ID = 10000
+
+    /** Base ID for Ward notifications on Guardian lock-unlock decisions (10500..10999). */
+    const val EVENT_WARD_LOCK_UNLOCK_DECISION_ID = 10500
+
 }

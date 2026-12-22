@@ -37,7 +37,7 @@
         <!-- Status Semantic Attributes -->
         <item name="colorSuccess">@color/status_green</item>
         <item name="colorSuccessContainer">@color/status_green_bg</item>
-        <item name="colorOnSuccessContainer">@color/hisn_palette_teal_900</item>
+        <item name="colorOnSuccessContainer">@color/hisn_palette_emerald_800</item>
         <item name="colorCaution">@color/shield_amber_calm</item>
         <item name="colorCautionContainer">@color/status_orange_bg</item>
         <item name="colorOnCautionContainer">@color/hisn_palette_amber_900</item>
@@ -59,6 +59,18 @@
         <item name="colorFeedbackActionSuccess">@color/hisn_palette_emerald_400</item>
         <item name="colorFeedbackActionPrimary">@color/hisn_palette_teal_400</item>
         <item name="colorFeedbackActionCaution">@color/hisn_palette_amber_400</item>
+
+        <!-- Floating Glass Navigation Bar Semantic Attributes -->
+        <item name="colorNavGlassSurface">@color/nav_glass_surface</item>
+        <item name="colorNavGlassStroke">@color/nav_glass_stroke</item>
+        <item name="colorNavGlassHighlight">@color/nav_glass_highlight</item>
+        <item name="colorNavPillFill">@color/nav_pill_fill</item>
+        <item name="colorNavPillStroke">@color/nav_pill_stroke</item>
+        <item name="colorNavItemActive">@color/nav_item_active</item>
+        <item name="colorNavItemInactive">@color/nav_item_inactive</item>
+        <item name="colorNavScrimBottom">@color/nav_scrim_bottom</item>
+        <item name="colorNavScrimMid">@color/nav_scrim_mid</item>
+        <item name="colorNavShadow">@color/nav_shadow</item>
 
         <item name="android:textColorPrimary">?attr/colorOnSurface</item>
 

@@ -27,6 +27,7 @@ import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
+import com.drmohammed.antiporn.ui.common.FloatingNavInsets
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -87,6 +88,7 @@ class SettingsFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        FloatingNavInsets.bindScrollClearance(this, binding.rvSettingsHub)
         currentSearchQuery = savedInstanceState?.getString(KEY_SEARCH_QUERY).orEmpty()
 
         setupRecyclerView()
@@ -310,15 +312,16 @@ class SettingsFragment : Fragment() {
             HisnFeedback.show(binding.root, R.string.self_control_section_locked_by_guardian, HisnFeedback.Severity.WARNING)
             return
         }
-        selfControlGuard.requireUnlock(
+        selfControlGuard.requireUnlockForTarget(
             activity = act,
             fragmentManager = childFragmentManager,
             lifecycleOwner = viewLifecycleOwner,
             requestKey = REQ_AI_TARGET_APPS,
+            targetId = com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.PAGE_APP_MANAGER,
             section = SelfControlSection.APP_MANAGER
         ) { result ->
-            if (!result.granted || !isAdded) return@requireUnlock
-            val currentCtx = context ?: return@requireUnlock
+            if (!result.granted || !isAdded) return@requireUnlockForTarget
+            val currentCtx = context ?: return@requireUnlockForTarget
             startActivity(
                 Intent(currentCtx, RemoteAppManagerActivity::class.java).apply {
                     putExtra(RemoteAppManagerActivity.EXTRA_IS_LOCAL, true)

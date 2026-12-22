@@ -63,6 +63,13 @@ internal object CurfewVpnStateCoordinator {
         }
     }
 
+    fun onTrimMemory(level: Int) {
+        val service = synchronized(companionStateLock) { activeService?.get() }
+        if (service != null && !service.isServiceDestroyed) {
+            service.trimMemory(level)
+        }
+    }
+
     internal fun prepareTunnelWaiter(): CompletableDeferred<Boolean> = synchronized(companionStateLock) {
         tunnelReadyDeferred?.takeIf { !it.isCompleted }
             ?: CompletableDeferred<Boolean>().also { tunnelReadyDeferred = it }

@@ -20,21 +20,29 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResul
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationUiHelper
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
+import com.drmohammed.antiporn.core.model.GuardianTargetLocksCodec
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.ActivityPageShieldSettingsBinding
 import com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserSummaryCardBinder
+import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
+import com.drmohammed.antiporn.pageshield.model.PageShieldReaction
 import com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry
 import com.drmohammed.antiporn.pageshield.ui.adapter.PageShieldAppsAdapter
+import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import timber.log.Timber
 
 /**
  * شاشة إعدادات «درع الصفحات».
@@ -46,6 +54,8 @@ class PageShieldSettingsActivity : AppCompatActivity() {
     private val lockStore: SelfControlLockStore by inject()
     private val selfControlGuard: SelfControlGuard by inject()
     private lateinit var optionLockHelper: SelfControlOptionLockHelper
+    private lateinit var guardianOptionLockHelper: GuardianOptionLockHelper
+    private var lastRenderedGuardianLocks: Map<String, String>? = null
 
     private lateinit var binding: ActivityPageShieldSettingsBinding
     private val viewModel: PageShieldSettingsViewModel by viewModel()
@@ -107,8 +117,26 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             lockStore = lockStore,
             selfControlGuard = selfControlGuard
         )
+        guardianOptionLockHelper = GuardianOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            currentModeProvider = { targetId ->
+                GuardianTargetLockMode.fromWireValue(viewModel.uiState.value.guardianLockedTargets[targetId])
+            },
+            onModeSelected = { targetId, mode ->
+                viewModel.setGuardianTargetLockMode(targetId, mode)
+            }
+        )
         if (!isRemote) {
             optionLockHelper.observeLockStoreUpdates()
+            optionLockHelper.registerSaveChainHandler(
+                REQ_UNLOCK_PAGE_SHIELD_SAVE,
+                SelfControlSection.PAGE_SHIELD
+            ) {
+                binding.btnSavePageShieldSettings.isEnabled = false
+                viewModel.saveSettings()
+            }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         }
         setupToolbar(isRemote)
@@ -121,12 +149,10 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             requestKey = REQ_INACTIVE_SAVE_GUARD,
             onEnableAndSave = {
                 viewModel.setMasterEnabled(true)
-                binding.btnSavePageShieldSettings.isEnabled = false
-                viewModel.saveSettings()
+                saveSettingsWithLockCheck()
             },
             onSaveWithoutEnabling = {
-                binding.btnSavePageShieldSettings.isEnabled = false
-                viewModel.saveSettings()
+                saveSettingsWithLockCheck()
             },
             onCancelled = {
                 binding.btnSavePageShieldSettings.isEnabled = !viewModel.uiState.value.isLoading
@@ -134,6 +160,29 @@ class PageShieldSettingsActivity : AppCompatActivity() {
         )
 
         viewModel.initialize(isRemote, wardId, policyJson)
+        if (isRemote && savedInstanceState != null) {
+            restoreDraftGuardianLocks(savedInstanceState)
+        }
+    }
+
+    private fun restoreDraftGuardianLocks(savedInstanceState: Bundle) {
+        val raw = savedInstanceState.getString(KEY_DRAFT_GUARDIAN_LOCKS_JSON)
+            ?.takeIf { it.isNotBlank() }
+            ?: return
+        val restored = runCatching { GuardianTargetLocksCodec.fromJson(JSONObject(raw)) }
+            .onFailure { Timber.tag(TAG).w(it, "Failed restoring draft guardian locks") }
+            .getOrNull()
+            ?: return
+        val current = viewModel.uiState.value.guardianLockedTargets
+        if (current == restored) return
+        for (removedKey in current.keys - restored.keys) {
+            viewModel.setGuardianTargetLockMode(removedKey, null)
+        }
+        for ((key, wireValue) in restored) {
+            if (current[key] != wireValue) {
+                viewModel.setGuardianTargetLockMode(key, GuardianTargetLockMode.fromWireValue(wireValue))
+            }
+        }
     }
 
     override fun onResume() {
@@ -149,6 +198,8 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             if (::optionLockHelper.isInitialized) {
                 optionLockHelper.refreshAllAttachedPills()
             }
+        } else if (::guardianOptionLockHelper.isInitialized) {
+            guardianOptionLockHelper.refreshAllAttachedPills()
         }
         viewModel.refreshEngineStatus()
         val state = viewModel.uiState.value
@@ -162,6 +213,11 @@ class PageShieldSettingsActivity : AppCompatActivity() {
     private fun setupToolbar(isRemote: Boolean) {
         if (isRemote) {
             binding.toolbar.title = getString(R.string.page_shield_guardian_card_title)
+            guardianOptionLockHelper.bindToolbarPageLock(
+                toolbar = binding.toolbar,
+                pageTargetId = LockTargetIds.PAGE_PAGE_SHIELD,
+                pageTitle = getString(R.string.lock_target_page_page_shield)
+            )
         } else {
             optionLockHelper.bindToolbarPageLock(
                 toolbar = binding.toolbar,
@@ -233,9 +289,57 @@ class PageShieldSettingsActivity : AppCompatActivity() {
                 )
                 return@setOnClickListener
             }
+            saveSettingsWithLockCheck()
+        }
+    }
+
+    private fun saveSettingsWithLockCheck() {
+        val state = viewModel.uiState.value
+        if (state.isRemote) {
+            binding.btnSavePageShieldSettings.isEnabled = false
+            viewModel.saveSettings()
+            return
+        }
+        val initialConfig = runCatching {
+            PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
+        }.onFailure {
+            Timber.tag(TAG).e(it, "Failed reading current policy")
+        }.getOrNull()?.pageShieldConfig ?: viewModel.getPolicyForRemoteHandoff()?.pageShieldConfig
+        val weakened = if (initialConfig != null && isPageShieldWeakened(initialConfig, state.config)) {
+            setOf(LockTargetIds.PAGE_PAGE_SHIELD)
+        } else {
+            emptySet()
+        }
+        if (weakened.isEmpty()) {
+            binding.btnSavePageShieldSettings.isEnabled = false
+            viewModel.saveSettings()
+            return
+        }
+        optionLockHelper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = weakened,
+            section = SelfControlSection.PAGE_SHIELD,
+            requestKey = REQ_UNLOCK_PAGE_SHIELD_SAVE
+        ) {
             binding.btnSavePageShieldSettings.isEnabled = false
             viewModel.saveSettings()
         }
+    }
+
+    private fun isPageShieldWeakened(initial: PageShieldConfig, draft: PageShieldConfig): Boolean {
+        if (initial.isEnabled && !draft.isEnabled) return true
+        for ((pkg, initPolicy) in initial.appPolicies) {
+            if (initPolicy.enabledPageIds.isEmpty()) continue
+            val draftPolicy = draft.appPolicies[pkg] ?: return true
+            if (!draftPolicy.enabledPageIds.containsAll(initPolicy.enabledPageIds)) return true
+            if (initPolicy.reaction == PageShieldReaction.EXIT_AND_FREEZE &&
+                draftPolicy.reaction == PageShieldReaction.EXIT_ONLY
+            ) return true
+            if (initPolicy.reaction == PageShieldReaction.EXIT_AND_FREEZE &&
+                draftPolicy.reaction == PageShieldReaction.EXIT_AND_FREEZE &&
+                draftPolicy.freezeDurationMinutes < initPolicy.freezeDurationMinutes
+            ) return true
+        }
+        return false
     }
 
     private fun handleSaveSucceeded(event: PageShieldSettingsEvent.SaveSucceeded) {
@@ -335,6 +439,10 @@ class PageShieldSettingsActivity : AppCompatActivity() {
             renderEngineStatus(state)
             renderRemoteWarning(state)
             renderHiddenBrowserSummaryCard(state)
+            if (state.isRemote && state.guardianLockedTargets != lastRenderedGuardianLocks) {
+                lastRenderedGuardianLocks = state.guardianLockedTargets
+                guardianOptionLockHelper.refreshAllAttachedPills()
+            }
 
             appsAdapter.submitData(
                 newApps = PageShieldRegistry.registeredApps,
@@ -444,18 +552,28 @@ class PageShieldSettingsActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (::optionLockHelper.isInitialized && !intent.getBooleanExtra(EXTRA_IS_REMOTE, false)) {
+        val isRemote = intent.getBooleanExtra(EXTRA_IS_REMOTE, false)
+        if (::optionLockHelper.isInitialized && !isRemote) {
             optionLockHelper.exportPendingUnlocks(outState)
+        }
+        if (isRemote && ::guardianOptionLockHelper.isInitialized) {
+            outState.putString(
+                KEY_DRAFT_GUARDIAN_LOCKS_JSON,
+                GuardianTargetLocksCodec.toJsonObject(viewModel.uiState.value.guardianLockedTargets).toString()
+            )
         }
         outState.putBoolean(KEY_AWAITING_A11Y_RETURN, awaitingA11yReturn)
     }
 
     companion object {
+        private const val TAG = "PageShieldSettings"
         const val EXTRA_IS_REMOTE = "extra_is_remote"
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_POLICY_JSON = "extra_policy_json"
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
+        private const val KEY_DRAFT_GUARDIAN_LOCKS_JSON = "key_draft_guardian_locks_json"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_page_shield_inactive_save_guard"
         private const val TAG_INACTIVE_SAVE_GUARD = "tag_page_shield_inactive_save_guard"
+        private const val REQ_UNLOCK_PAGE_SHIELD_SAVE = "req_page_shield_unlock_save"
     }
 }

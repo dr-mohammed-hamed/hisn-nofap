@@ -15,8 +15,8 @@ class DeviceContextCollectorTest {
             model = "Pixel 8",
             androidVersion = "15",
             sdkInt = 35,
-            appVersionName = "1.99.6",
-            appVersionCode = 60L,
+            appVersionName = "1.99.7",
+            appVersionCode = 67L,
             channel = "beta",
             isDeviceOwner = true,
             isAccessibilityEnabled = false,
@@ -27,7 +27,19 @@ class DeviceContextCollectorTest {
             isIgnoringBatteryOptimizations = true,
             isCurfewActive = false,
             isFortressActive = true,
-            language = "ar"
+            language = "ar",
+            isCurfewEnabled = true,
+            isWaqfaEnabled = true,
+            isWordShieldEnabled = false,
+            isPageShieldEnabled = true,
+            isHiddenBrowserShieldEnabled = false,
+            isYouTubeRestrictedEnabled = true,
+            isNewInstallsLocked = true,
+            isDateTimeLocked = false,
+            isClearAppDataBlocked = true,
+            isSupervised = false,
+            hasSelfControlLocks = true,
+            isAppLimitsEnabled = false
         )
 
         val json = snapshot.toJsonObject()
@@ -38,7 +50,7 @@ class DeviceContextCollectorTest {
         }
 
         assertEquals(DeviceContextSnapshot.ALLOWED_KEYS, actualKeys)
-        assertEquals(17, actualKeys.size)
+        assertEquals(29, actualKeys.size)
 
         val forbiddenPiiKeys = listOf(
             "email",
@@ -46,6 +58,8 @@ class DeviceContextCollectorTest {
             "phoneNumber",
             "installedApps",
             "packages",
+            "blockedWords",
+            "blockedUrls",
             "guardianUid",
             "wardUid",
             "uid",
@@ -57,6 +71,18 @@ class DeviceContextCollectorTest {
 
         assertEquals("Google", json.getString("manufacturer"))
         assertTrue(json.getBoolean("isDeviceOwner"))
-        assertEquals(60L, json.getLong("appVersionCode"))
+        assertTrue(json.getBoolean("isCurfewEnabled"))
+        assertTrue(json.getBoolean("hasSelfControlLocks"))
+        assertFalse(json.getBoolean("isWordShieldEnabled"))
+        assertTrue(json.getBoolean("isWaqfaEnabled"))
+        assertTrue(json.getBoolean("isPageShieldEnabled"))
+        assertFalse(json.getBoolean("isHiddenBrowserShieldEnabled"))
+        assertTrue(json.getBoolean("isYouTubeRestrictedEnabled"))
+        assertTrue(json.getBoolean("isNewInstallsLocked"))
+        assertFalse(json.getBoolean("isDateTimeLocked"))
+        assertTrue(json.getBoolean("isClearAppDataBlocked"))
+        assertFalse(json.getBoolean("isSupervised"))
+        assertFalse(json.getBoolean("isAppLimitsEnabled"))
+        assertEquals(67L, json.getLong("appVersionCode"))
     }
 }

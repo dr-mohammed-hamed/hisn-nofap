@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Top slider track + hollow knob -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M3.75,6.5H12.25M17.25,6.5H20.25"
+        android:strokeWidth="1.85"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M14.75,6.5m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0"
+        android:strokeWidth="1.85"
+        android:strokeColor="#FFFFFFFF" />
+    <!-- Middle slider track + hollow knob -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M3.75,12H6.75M11.75,12H20.25"
+        android:strokeWidth="1.85"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M9.25,12m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0"
+        android:strokeWidth="1.85"
+        android:strokeColor="#FFFFFFFF" />
+    <!-- Bottom slider track + hollow knob -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M3.75,17.5H13.25M18.25,17.5H20.25"
+        android:strokeWidth="1.85"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M15.75,17.5m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0"
+        android:strokeWidth="1.85"
+        android:strokeColor="#FFFFFFFF" />
+</vector>

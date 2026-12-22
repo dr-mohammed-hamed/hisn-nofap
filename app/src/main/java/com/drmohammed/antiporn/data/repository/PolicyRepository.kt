@@ -57,6 +57,18 @@ class PolicyRepository(
     private val _currentPolicyFlow: MutableStateFlow<DevicePolicyBundle>
     val currentPolicyFlow: StateFlow<DevicePolicyBundle>
 
+    private val _lastBlockedGuardianTargets = MutableStateFlow<Set<String>>(emptySet())
+    val lastBlockedGuardianTargets: StateFlow<Set<String>> = _lastBlockedGuardianTargets.asStateFlow()
+
+    fun consumeLastBlockedGuardianTargets(): Set<String> {
+        while (true) {
+            val current = _lastBlockedGuardianTargets.value
+            if (current.isEmpty() || _lastBlockedGuardianTargets.compareAndSet(current, emptySet())) {
+                return current
+            }
+        }
+    }
+
     private val policyPersistMutex = Mutex()
     private val persistSequence = AtomicLong(0L)
     private val roomSaveChannel = Channel<Pair<Long, DevicePolicyBundle>>(Channel.UNLIMITED)
@@ -81,6 +93,26 @@ class PolicyRepository(
     @androidx.annotation.VisibleForTesting
     internal var isDeviceOwnerProvider: (Context) -> Boolean = {
         com.drmohammed.antiporn.core.engine.ProtectionEngine.isDeviceOwner(it)
+    }
+
+    @VisibleForTesting
+    internal var guardianGrantStoreProvider: () -> com.drmohammed.antiporn.ui.control.gate.engine.GuardianApprovalGrantStore? = {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull()
+    }
+
+    @VisibleForTesting
+    internal var selfControlLockStoreProvider: () -> com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore? = {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull()
+    }
+
+    @VisibleForTesting
+    internal var unlockRequestSyncBridgeProvider: () -> UnlockRequestSyncBridge? = {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull()
+    }
+
+    @VisibleForTesting
+    internal var unlockRequestRepositoryProvider: () -> UnlockRequestRepository? = {
+        org.koin.core.context.GlobalContext.getOrNull()?.getOrNull()
     }
 
     private val initialPolicyReady = CompletableDeferred<Unit>()
@@ -399,35 +431,40 @@ class PolicyRepository(
     }
 
     fun updateLocalPolicyAndEnforce(bundle: DevicePolicyBundle, forceSovereignOverride: Boolean = false): Boolean {
+        val effectiveBundle = if (!bundle.isSupervised && bundle.guardianLockedTargets.isNotEmpty()) {
+            bundle.copy(guardianLockedTargets = emptyMap())
+        } else {
+            bundle
+        }
         var shouldTeardown = false
         val currentBeforeUpdate = synchronized(policyStateLock) {
             val current = _currentPolicyFlow.value
             Timber.tag(TAG).i(
                 "[SelfControlDiag] updateLocalPolicyAndEnforce: v%d, isSupervised=%b, isSelfControlAllowed=%b, forceOverride=%b",
-                bundle.version,
-                bundle.isSupervised,
-                bundle.isSelfControlAllowed,
+                effectiveBundle.version,
+                effectiveBundle.isSupervised,
+                effectiveBundle.isSelfControlAllowed,
                 forceSovereignOverride
             )
-            val isBreakoutStatusChange = bundle.breakoutStatus != current.breakoutStatus || bundle.deactivationStatus != current.deactivationStatus
+            val isBreakoutStatusChange = effectiveBundle.breakoutStatus != current.breakoutStatus || effectiveBundle.deactivationStatus != current.deactivationStatus
             if (!forceSovereignOverride &&
-                (bundle.version < current.version || (!isBreakoutStatusChange && bundle.version == current.version && bundle.updatedAt < current.updatedAt))
+                (effectiveBundle.version < current.version || (!isBreakoutStatusChange && effectiveBundle.version == current.version && effectiveBundle.updatedAt < current.updatedAt))
             ) {
                 Timber.tag(TAG).w(
                     "Monotonic guard: rejected stale/out-of-order policy v%d@%d (current is v%d@%d)",
-                    bundle.version,
-                    bundle.updatedAt,
+                    effectiveBundle.version,
+                    effectiveBundle.updatedAt,
                     current.version,
                     current.updatedAt
                 )
                 return@synchronized null to current
             }
-            _currentPolicyFlow.value = bundle
-            SelfControlAccessGateRegistry.isSelfControlAllowedWhenSupervised = bundle.isSelfControlAllowed
-            schedulePolicyPersistenceLocked(bundle)
+            _currentPolicyFlow.value = effectiveBundle
+            SelfControlAccessGateRegistry.isSelfControlAllowedWhenSupervised = effectiveBundle.isSelfControlAllowed
+            schedulePolicyPersistenceLocked(effectiveBundle)
             val lastProcessedTeardown = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getLong(KEY_LAST_PROCESSED_REMOTE_TEARDOWN_AT, 0L)
-            shouldTeardown = shouldExecuteGuardianTeardown(bundle, lastProcessedTeardown)
+            shouldTeardown = shouldExecuteGuardianTeardown(effectiveBundle, lastProcessedTeardown)
             current to current
         }
 
@@ -438,20 +475,20 @@ class PolicyRepository(
                 appContext,
                 "POLICY_REJECTED_STALE",
                 isSuccess = false,
-                error = "Monotonic guard reject: incoming v${bundle.version}@${bundle.updatedAt} < current v${current.version}@${current.updatedAt}"
+                error = "Monotonic guard reject: incoming v${effectiveBundle.version}@${effectiveBundle.updatedAt} < current v${current.version}@${current.updatedAt}"
             )
             return false
         }
         if (shouldTeardown) {
             repositoryScope.launch {
-                checkAndExecutePendingGuardianTeardown(bundle)
+                checkAndExecutePendingGuardianTeardown(effectiveBundle)
             }
         } else {
-            RemoteModeUnlockHandler.checkAndApplyRemoteModeUnlock(appContext, bundle)
-            enforcementHandler.enqueueApply(bundle, previous)
+            RemoteModeUnlockHandler.checkAndApplyRemoteModeUnlock(appContext, effectiveBundle)
+            enforcementHandler.enqueueApply(effectiveBundle, previous)
         }
-        recordAndHandleSupervisionChange(bundle, previous)
-        remoteTeardownHandler.checkAndApplyRemoteSelfControlReset(bundle)
+        recordAndHandleSupervisionChange(effectiveBundle, previous)
+        remoteTeardownHandler.checkAndApplyRemoteSelfControlReset(effectiveBundle)
         return true
     }
 
@@ -465,6 +502,7 @@ class PolicyRepository(
 
         if (previous.isSupervised && !bundle.isSupervised) {
             Timber.tag(TAG).i("Supervision revocation detected in updateLocalPolicyAndEnforce! Restoring standalone mode...")
+            releaseGuardianApprovalStateSafely()
             repositoryScope.launch {
                 try {
                     AccountabilityRepository.getInstance(appContext).onSupervisionRevokedLocally()
@@ -474,6 +512,35 @@ class PolicyRepository(
                     Timber.tag(TAG).e(e, "Error cleaning up supervision state on revocation")
                 }
             }
+        } else if (previous.isSupervised && bundle.isSupervised && previous.guardianUid != bundle.guardianUid) {
+            Timber.tag(TAG).i("Guardian reassignment detected in updateLocalPolicyAndEnforce; clearing transient grants and reconciling listener")
+            runCatching { guardianGrantStoreProvider()?.clearAll() }
+                .onFailure { Timber.tag(TAG).w(it, "Failed clearing transient guardian approval grants on guardian reassignment") }
+            runCatching { unlockRequestSyncBridgeProvider()?.reconcile(bundle) }
+                .onFailure { Timber.tag(TAG).w(it, "Failed reconciling UnlockRequestSyncBridge on guardian reassignment") }
+        } else if (!previous.isSupervised && bundle.isSupervised) {
+            runCatching { unlockRequestSyncBridgeProvider()?.reconcile(bundle) }
+                .onFailure { Timber.tag(TAG).w(it, "Failed starting UnlockRequestSyncBridge on supervision attach") }
+        }
+    }
+
+    @VisibleForTesting
+    internal fun releaseGuardianApprovalStateSafely() {
+        runCatching { unlockRequestSyncBridgeProvider()?.stop() }
+            .onFailure { Timber.tag(TAG).w(it, "Failed stopping UnlockRequestSyncBridge on supervision end") }
+        val lockStore = selfControlLockStoreProvider()
+        if (lockStore != null) {
+            runCatching { lockStore.releaseAllGuardianApprovalLocks() }
+                .onFailure {
+                    Timber.tag(TAG).w(it, "Failed releasing guardian approval locks on supervision end")
+                    runCatching { guardianGrantStoreProvider()?.clearAll() }
+                        .onFailure { grantErr ->
+                            Timber.tag(TAG).w(grantErr, "Failed clearing guardian approval grants after lock release failure")
+                        }
+                }
+        } else {
+            runCatching { guardianGrantStoreProvider()?.clearAll() }
+                .onFailure { Timber.tag(TAG).w(it, "Failed clearing guardian approval grants on supervision end") }
         }
     }
 
@@ -500,12 +567,14 @@ class PolicyRepository(
         fallbackPolicy: DevicePolicyBundle,
         guardianUidFallback: String?,
         guardianNameFallback: String?,
+        requireRemotePolicy: Boolean = false,
         transform: (DevicePolicyBundle) -> DevicePolicyBundle
     ): DevicePolicyBundle? = cloudSyncBridge.mergeAndPushRemotePolicyPatch(
         wardUid = wardUid,
         fallbackPolicy = fallbackPolicy,
         guardianUidFallback = guardianUidFallback,
         guardianNameFallback = guardianNameFallback,
+        requireRemotePolicy = requireRemotePolicy,
         transform = transform
     )
 
@@ -523,7 +592,7 @@ class PolicyRepository(
                 return@withContext null
             }
             initialPolicyReady.await()
-            val acceptedPair = synchronized(policyStateLock) {
+            val saved = synchronized(policyStateLock) {
                 val repoSupervised = try {
                     AccountabilityRepository.getInstance(appContext).isSupervised()
                 } catch (e: Exception) {
@@ -560,11 +629,14 @@ class PolicyRepository(
                         selfControlFortressUnlockAllowed = current.selfControlFortressUnlockAllowed,
                         selfControlOtherSettingsAllowed = current.selfControlOtherSettingsAllowed,
                         selfControlLockSettingsAllowed = current.selfControlLockSettingsAllowed,
+                        guardianLockedTargets = if (isSupervised) current.guardianLockedTargets else emptyMap(),
                         remoteModeUnlockTarget = current.remoteModeUnlockTarget,
                         remoteModeUnlockRequestedAt = current.remoteModeUnlockRequestedAt
                     )
                     if (isSupervised) {
                         sanitized = sanitizeSupervisedSelfPolicy(sanitized, current)
+                    } else {
+                        _lastBlockedGuardianTargets.value = emptySet()
                     }
 
                     val now = TrustedTimeProvider.currentTimeMillis(appContext)
@@ -578,15 +650,16 @@ class PolicyRepository(
                         version = current.version + 1,
                         updatedAt = now
                     )
+                    val consumedTargetIds = consumeAuthorizedGuardianGrantsLocked(current, newPolicy)
                     _currentPolicyFlow.value = newPolicy
                     SelfControlAccessGateRegistry.isSelfControlAllowedWhenSupervised = newPolicy.isSelfControlAllowed
                     schedulePolicyPersistenceLocked(newPolicy)
                     enforcementHandler.enqueueApply(newPolicy, current)
-                    current to newPolicy
+                    SavedPolicyResult(current, newPolicy, consumedTargetIds)
                 }
             }
 
-            if (acceptedPair == null) {
+            if (saved == null) {
                 Timber.tag(TAG).w("[SelfControlDiag] saveAndEnforceSelfPolicy REJECTED: self-control is disabled by supervisor!")
                 BlackBoxRecorder.recordGate(
                     appContext,
@@ -597,8 +670,10 @@ class PolicyRepository(
                 return@withContext null
             }
 
-            val (previous, updated) = acceptedPair
+            val previous = saved.previous
+            val updated = saved.updated
             recordAndHandleSupervisionChange(updated, previous)
+            ackConsumedGuardianGrantsRemotely(saved.consumedTargetIds)
             BlackBoxRecorder.recordGate(
                 appContext,
                 "SELF_CONTROL_POLICY_SAVED",
@@ -771,7 +846,73 @@ class PolicyRepository(
         if (!current.selfControlFortressesAllowed) {
             sanitized = sanitized.copy(fortressesConfig = current.fortressesConfig)
         }
-        return sanitized
+        val grantStore = guardianGrantStoreProvider()
+        val lockSanitization = GuardianLockedTargetSanitizer.sanitize(
+            sanitized = sanitized,
+            current = current,
+            hasValidReadyGrant = { targetId -> grantStore?.hasValidReadyGrant(targetId) == true }
+        )
+        if (lockSanitization.blockedTargetIds.isNotEmpty()) {
+            Timber.tag(TAG).w(
+                "Blocked weakening of guardian-locked targets: %s",
+                lockSanitization.blockedTargetIds.joinToString()
+            )
+        }
+        _lastBlockedGuardianTargets.value = lockSanitization.blockedTargetIds
+        return lockSanitization.policy
+    }
+
+    private data class SavedPolicyResult(
+        val previous: DevicePolicyBundle,
+        val updated: DevicePolicyBundle,
+        val consumedTargetIds: List<String>
+    )
+
+    private fun consumeAuthorizedGuardianGrantsLocked(
+        previous: DevicePolicyBundle,
+        updated: DevicePolicyBundle
+    ): List<String> {
+        if (!previous.isSupervised) return emptyList()
+        val grantStore = guardianGrantStoreProvider() ?: return emptyList()
+        val localGuardianTargets = selfControlLockStoreProvider()?.let { store ->
+            store.getAllLockedTargetIds().filterTo(mutableSetOf()) { targetId ->
+                com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.GUARDIAN_APPROVAL in
+                    store.getRuleFor(targetId).activeLocks
+            }
+        }.orEmpty()
+        val toConsume = GuardianLockedTargetSanitizer.findTargetsToConsumeAfterSave(
+            previous = previous,
+            updated = updated,
+            candidateTargetIds = localGuardianTargets,
+            hasValidReadyGrant = { targetId -> grantStore.hasValidReadyGrant(targetId) }
+        )
+        if (toConsume.isEmpty()) return emptyList()
+        val consumed = mutableListOf<String>()
+        toConsume.forEach { targetId ->
+            try {
+                if (grantStore.consumeGrant(targetId) != null) {
+                    consumed += targetId
+                }
+            } catch (e: Exception) {
+                Timber.tag(TAG).w(e, "Failed consuming local guardian grant for target=%s", targetId)
+            }
+        }
+        return consumed
+    }
+
+    private suspend fun ackConsumedGuardianGrantsRemotely(consumedTargetIds: List<String>) {
+        if (consumedTargetIds.isEmpty()) return
+        val unlockRepo = unlockRequestRepositoryProvider() ?: return
+        withContext(kotlinx.coroutines.NonCancellable) {
+            consumedTargetIds.forEach { targetId ->
+                try {
+                    unlockRepo.markRemoteConsumed(targetId)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Timber.tag(TAG).w(e, "Failed marking remote guardian grant consumed for target=%s", targetId)
+                }
+            }
+        }
     }
 
     suspend fun addAppToCurfewWhitelist(packageName: String): Boolean = withContext(Dispatchers.IO) {
@@ -779,7 +920,8 @@ class PolicyRepository(
         try {
             initialPolicyReady.await()
             var alreadyWhitelisted = false
-            val acceptedPair = synchronized(policyStateLock) {
+            var blockedByPolicy = false
+            val saved = synchronized(policyStateLock) {
                 val current = _currentPolicyFlow.value
                 if (current.customCurfewWhitelistPackages.contains(packageName)) {
                     alreadyWhitelisted = true
@@ -790,27 +932,46 @@ class PolicyRepository(
                 ) {
                     null
                 } else {
-                    val newPolicy = current.copy(
-                        customCurfewWhitelistPackages = current.customCurfewWhitelistPackages + packageName,
-                        version = current.version + 1,
-                        updatedAt = TrustedTimeProvider.currentTimeMillis(appContext)
+                    val candidate = current.copy(
+                        customCurfewWhitelistPackages = current.customCurfewWhitelistPackages + packageName
                     )
-                    _currentPolicyFlow.value = newPolicy
-                    SelfControlAccessGateRegistry.isSelfControlAllowedWhenSupervised = newPolicy.isSelfControlAllowed
-                    schedulePolicyPersistenceLocked(newPolicy)
-                    enforcementHandler.enqueueApply(newPolicy, current)
-                    current to newPolicy
+                    val effective = if (current.isSupervised) {
+                        sanitizeSupervisedSelfPolicy(candidate, current)
+                    } else {
+                        candidate
+                    }
+                    if (packageName !in effective.customCurfewWhitelistPackages) {
+                        blockedByPolicy = true
+                        null
+                    } else {
+                        val newPolicy = effective.copy(
+                            version = current.version + 1,
+                            updatedAt = TrustedTimeProvider.currentTimeMillis(appContext)
+                        )
+                        val consumedTargetIds = consumeAuthorizedGuardianGrantsLocked(current, newPolicy)
+                        _currentPolicyFlow.value = newPolicy
+                        SelfControlAccessGateRegistry.isSelfControlAllowedWhenSupervised = newPolicy.isSelfControlAllowed
+                        schedulePolicyPersistenceLocked(newPolicy)
+                        enforcementHandler.enqueueApply(newPolicy, current)
+                        SavedPolicyResult(current, newPolicy, consumedTargetIds)
+                    }
                 }
             }
 
             if (alreadyWhitelisted) return@withContext true
-            if (acceptedPair == null) {
-                Timber.tag(TAG).w("Refusing to add restricted or blacklisted package to curfew whitelist: %s", packageName)
+            if (saved == null) {
+                if (blockedByPolicy) {
+                    Timber.tag(TAG).w("Blocked auto-whitelisting app %s in curfew due to supervision/guardian lock policy", packageName)
+                } else {
+                    Timber.tag(TAG).w("Refusing to add restricted or blacklisted package to curfew whitelist: %s", packageName)
+                }
                 return@withContext false
             }
 
-            val (previous, updated) = acceptedPair
+            val previous = saved.previous
+            val updated = saved.updated
             recordAndHandleSupervisionChange(updated, previous)
+            ackConsumedGuardianGrantsRemotely(saved.consumedTargetIds)
             val myUid = AccountabilityRepository.getInstance(appContext).getCachedUid()
             cloudSyncBridge.syncPolicyToCloudAsync(myUid, updated)
             Timber.tag(TAG).i("Auto-whitelisted new Islamic/productive app in curfew: %s", packageName)

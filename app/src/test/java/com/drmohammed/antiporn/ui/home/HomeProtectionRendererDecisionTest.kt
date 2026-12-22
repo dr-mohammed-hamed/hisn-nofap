@@ -2,6 +2,7 @@ package com.drmohammed.antiporn.ui.home
 
 import com.drmohammed.antiporn.core.engine.HighRiskReason
 import com.drmohammed.antiporn.core.engine.SecondaryProfileRiskResult
+import com.drmohammed.antiporn.core.model.ShieldStatus
 import com.drmohammed.antiporn.curfew.UnaffiliatedDnsNoticeState
 import com.drmohammed.antiporn.ui.ProtectionUiState
 import org.junit.Assert.assertEquals
@@ -144,5 +145,71 @@ class HomeProtectionRendererDecisionTest {
         assertTrue(HomeProtectionRenderer.shouldSkipRender(lastKey = key, newKey = key, force = false))
         assertFalse(HomeProtectionRenderer.shouldSkipRender(lastKey = key, newKey = otherKey, force = false))
         assertFalse(HomeProtectionRenderer.shouldSkipRender(lastKey = key, newKey = key, force = true))
+    }
+
+    @Test
+    fun `hero shield visual state resolves loading active partial and inactive honestly`() {
+        val ids = listOf("dns", "browser", "curfew")
+
+        assertEquals(
+            HeroShieldVisualState.LOADING,
+            HomeProtectionRenderer.resolveHeroShieldVisualState(ProtectionUiState.Loading(), ids)
+        )
+        assertEquals(
+            HeroShieldVisualState.INACTIVE,
+            HomeProtectionRenderer.resolveHeroShieldVisualState(ProtectionUiState.Error("boom"), ids)
+        )
+        assertEquals(
+            HeroShieldVisualState.INACTIVE,
+            HomeProtectionRenderer.resolveHeroShieldVisualState(
+                ProtectionUiState.Success(
+                    isDeviceOwner = false,
+                    shields = mapOf("dns" to ShieldStatus.Active("ok"))
+                ),
+                ids
+            )
+        )
+        assertEquals(
+            HeroShieldVisualState.ACTIVE,
+            HomeProtectionRenderer.resolveHeroShieldVisualState(
+                ProtectionUiState.Success(
+                    isDeviceOwner = true,
+                    shields = mapOf(
+                        "dns" to ShieldStatus.Active("ok"),
+                        "browser" to ShieldStatus.Active("ok"),
+                        "curfew" to ShieldStatus.Unsupported(29)
+                    )
+                ),
+                ids
+            )
+        )
+        assertEquals(
+            HeroShieldVisualState.PARTIAL,
+            HomeProtectionRenderer.resolveHeroShieldVisualState(
+                ProtectionUiState.Success(
+                    isDeviceOwner = true,
+                    shields = mapOf(
+                        "dns" to ShieldStatus.Active("ok"),
+                        "browser" to ShieldStatus.NeedsEnforcement("needs apply"),
+                        "curfew" to ShieldStatus.Active("ok")
+                    )
+                ),
+                ids
+            )
+        )
+        assertEquals(
+            HeroShieldVisualState.INACTIVE,
+            HomeProtectionRenderer.resolveHeroShieldVisualState(
+                ProtectionUiState.Success(
+                    isDeviceOwner = true,
+                    shields = mapOf(
+                        "dns" to ShieldStatus.NeedsEnforcement("off"),
+                        "browser" to ShieldStatus.Disabled("off"),
+                        "curfew" to ShieldStatus.Unsupported(29)
+                    )
+                ),
+                ids
+            )
+        )
     }
 }

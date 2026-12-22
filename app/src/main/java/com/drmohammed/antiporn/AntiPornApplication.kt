@@ -155,6 +155,7 @@ class AntiPornApplication : Application(), Configuration.Provider {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         performanceMonitor?.onTrimMemory(level)
+        com.drmohammed.antiporn.curfew.CurfewVpnStateCoordinator.onTrimMemory(level)
     }
 
     private fun launchCrashRecoveryScreen(reason: String, attemptCount: Int) {

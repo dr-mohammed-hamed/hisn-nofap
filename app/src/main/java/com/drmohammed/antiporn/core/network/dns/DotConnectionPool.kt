@@ -264,6 +264,23 @@ internal class DotConnectionPool(
         closeDetached(detachAllForInvalidation())
     }
 
+    /**
+     * Detaches and closes only idle pooled connections without bumping generation
+     * or disrupting active in-flight queries. Safe to call from Main Thread memory callbacks.
+     */
+    fun evictAllIdle() {
+        val toClose = ArrayList<AutoCloseable>()
+        synchronized(poolLock) {
+            for (deque in idlePools.values) {
+                while (deque.isNotEmpty()) {
+                    toClose.add(deque.removeFirst().conn)
+                }
+            }
+            idlePools.clear()
+        }
+        closeDetached(toClose)
+    }
+
     private fun pruneExpiredPoolsLocked(
         nowMs: Long,
         currentGen: Long,

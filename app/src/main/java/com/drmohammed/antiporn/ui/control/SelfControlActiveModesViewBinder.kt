@@ -193,7 +193,7 @@ internal class SelfControlActiveModesViewBinder(
         }
 
         val isFortressUnlockLocked = if (lockStore != null) {
-            lockStore.isTargetLocked(LockTargetIds.FORTRESS_EARLY_UNLOCK)
+            lockStore.isTargetEffectivelyLocked(LockTargetIds.FORTRESS_EARLY_UNLOCK, policy)
         } else {
             selfControlGuard.isLocked()
         }

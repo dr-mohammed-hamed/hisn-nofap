@@ -32,13 +32,9 @@ import com.drmohammed.antiporn.ui.common.SecondaryProfileResolutionDialogFragmen
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
-import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
-import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
-import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
-import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.Dispatchers
@@ -57,7 +53,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
     private val selfControlGuard: SelfControlGuard by inject()
     private val viewModel: WebFilterViewModel by viewModel()
     private lateinit var binding: ActivityWebFilterSettingsBinding
-    private lateinit var optionLockHelper: SelfControlOptionLockHelper
+    private lateinit var lockDelegate: WebFilterOptionLockDelegate
 
     private enum class VpnConsentSource { FULL_SYSTEM, AD_BLOCKING, LOCAL_VPN_FALLBACK, EXTERNAL_VPN_ALLOW, DNS_HOST_LOCAL_VPN }
 
@@ -66,10 +62,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
     private var pendingDnsHostForConsent: String? = null
     private var pendingDnsValidatedForConsent: Boolean = false
     private var latestLocalHiddenBrowserConfig: HiddenBrowserShieldConfig? = null
-    private val authorizedInDraft = mutableSetOf<String>()
-    private var authorizedDnsHost: String? = null
-    private var dnsPickerUnlockedOnce = false
-    private var authorizedSiteRulesSnapshot: Pair<Set<String>, Set<String>>? = null
+    private var lastRenderedGuardianLocks: Map<String, String>? = null
 
     private val hiddenBrowserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -163,22 +156,15 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         }
         val initialPolicy = resolveInitialPolicy(isRemote, wardId, policyJson) ?: return
         val newlyInitialized = viewModel.initialize(isRemote, wardId, initialPolicy)
-        optionLockHelper = SelfControlOptionLockHelper(
+        lockDelegate = WebFilterOptionLockDelegate(
             activity = this,
-            fragmentManager = supportFragmentManager,
-            lifecycleOwner = this,
             lockStore = lockStore,
-            selfControlGuard = selfControlGuard
+            selfControlGuard = selfControlGuard,
+            policyRepository = policyRepository,
+            isRemote = isRemote,
+            viewModel = viewModel
         )
-        if (!isRemote) {
-            optionLockHelper.observeLockStoreUpdates()
-            optionLockHelper.registerSaveChainHandler(
-                REQ_UNLOCK_WEB_SAVE,
-                SelfControlSection.WEB_FILTER
-            ) {
-                viewModel.saveChanges()
-            }
-        }
+        lockDelegate.startObservingAndReattach(savedInstanceState) { viewModel.saveChanges() }
         savedInstanceState?.let {
             if (it.containsKey(STATE_PENDING_VPN_CONSENT_SOURCE)) {
                 pendingVpnConsentSource = VpnConsentSource.entries.getOrNull(it.getInt(STATE_PENDING_VPN_CONSENT_SOURCE, -1))
@@ -186,10 +172,9 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             pendingDnsHostForConsent = it.getString(STATE_PENDING_DNS_HOST)
             pendingDnsValidatedForConsent = it.getBoolean(STATE_PENDING_DNS_VALIDATED, false)
             if (newlyInitialized) viewModel.restoreFromSavedState(it)
-            if (!isRemote) optionLockHelper.reattachPendingUnlocks(it)
         }
         onBackPressedDispatcher.addCallback(this, backPressedCallback)
-        setupSelfControlOptionLocks(isRemote)
+        lockDelegate.bindOptionLocks(binding)
         setupFragmentResultListeners()
         setupListeners()
         observeViewModel()
@@ -208,9 +193,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (::optionLockHelper.isInitialized && !viewModel.uiState.value.isRemote) {
-            optionLockHelper.exportPendingUnlocks(outState)
-        }
+        if (::lockDelegate.isInitialized) lockDelegate.exportPendingUnlocks(outState)
         viewModel.writeToSavedState(outState)
         pendingVpnConsentSource?.let { outState.putInt(STATE_PENDING_VPN_CONSENT_SOURCE, it.ordinal) }
         pendingDnsHostForConsent?.let {
@@ -226,51 +209,12 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 finish()
                 return
             }
-            if (::optionLockHelper.isInitialized) {
-                optionLockHelper.refreshAllAttachedPills()
-            }
             viewModel.refreshUnaffiliatedStatusAsync()
         }
+        if (::lockDelegate.isInitialized) lockDelegate.refreshAllAttachedPills()
         installedBrowsersCardBinder.refreshAsync(viewModel.uiState.value)
         renderHiddenBrowserSummaryCard(viewModel.uiState.value)
         renderInstalledBrowsersSummaryCard(viewModel.uiState.value)
-    }
-
-    private fun setupSelfControlOptionLocks(isRemote: Boolean) {
-        with(binding) {
-            val controlPills: List<Pair<HisnLockPillView, String>> = listOf(
-                pillLockWebDns to LockTargetIds.WEB_DNS,
-                pillLockWebSiteMode to LockTargetIds.WEB_SITE_MODE,
-                pillLockWebSiteRules to LockTargetIds.WEB_SITE_RULES,
-                pillLockWebExternalVpn to LockTargetIds.WEB_EXTERNAL_VPN,
-                pillLockWebIncognito to LockTargetIds.WEB_INCOGNITO,
-                pillLockWebYoutubeRestricted to LockTargetIds.WEB_YOUTUBE_RESTRICTED,
-                pillLockWebForceGoogle to LockTargetIds.WEB_FORCE_GOOGLE,
-                pillLockWebFullSystem to LockTargetIds.WEB_FULL_SYSTEM,
-                pillLockWebBlockAds to LockTargetIds.WEB_BLOCK_ADS,
-                pillLockWebLocalVpnFallback to LockTargetIds.WEB_LOCAL_VPN_FALLBACK
-            )
-            if (isRemote) {
-                controlPills.forEach { (pill, _) -> pill.isVisible = false }
-                return@with
-            }
-            optionLockHelper.bindToolbarPageLock(
-                toolbar = toolbarWebFilter,
-                pageTargetId = LockTargetIds.PAGE_WEB_FILTER,
-                pageTitle = getString(R.string.lock_target_page_web_filter),
-                section = SelfControlSection.WEB_FILTER
-            )
-            controlPills.forEach { (pill, targetId) ->
-                pill.isVisible = true
-                optionLockHelper.attachTargetLockPill(
-                    pill = pill,
-                    targetId = targetId,
-                    title = LockTargetLabelResolver.resolveTargetLabel(this@WebFilterSettingsActivity, targetId),
-                    section = SelfControlSection.WEB_FILTER,
-                    isCompactIconOnly = true
-                )
-            }
-        }
     }
 
     private fun ensureSelfControlAccess(): Boolean {
@@ -291,12 +235,12 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 val cleanInitialDns = state.initialPolicy.dnsHost.trim()
                     .ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
                 val cleanHost = host.trim()
-                val wasUnlocked = dnsPickerUnlockedOnce
-                dnsPickerUnlockedOnce = false
+                val wasUnlocked = lockDelegate.dnsPickerUnlockedOnce
+                lockDelegate.dnsPickerUnlockedOnce = false
                 if (cleanHost.equals(cleanInitialDns, ignoreCase = true)) {
-                    authorizedDnsHost = null
+                    lockDelegate.authorizedDnsHost = null
                 } else if (wasUnlocked) {
-                    authorizedDnsHost = cleanHost.lowercase(Locale.ROOT)
+                    lockDelegate.authorizedDnsHost = cleanHost.lowercase(Locale.ROOT)
                 }
             }
             val wasLocalVpnForAds = state.needsLocalVpnForAdBlocking
@@ -322,7 +266,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             val allowed = bundle.getStringArrayList(WebsiteRulesBottomSheet.RESULT_ALLOWED_URLS)?.toSet() ?: emptySet()
             val weakeningAuthorized = bundle.getBoolean(WebsiteRulesBottomSheet.RESULT_WEAKENING_AUTHORIZED, false)
             if (weakeningAuthorized && !viewModel.uiState.value.isRemote) {
-                authorizedSiteRulesSnapshot = blocked to allowed
+                lockDelegate.authorizedSiteRulesSnapshot = blocked to allowed
             }
             viewModel.updateWebsiteRules(blocked, allowed)
         }
@@ -374,13 +318,9 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                     DnsPickerBottomSheet.newInstance(viewModel.uiState.value.dnsHost)
                 }
             }
-            if (!state.isRemote && lockStore.isTargetLocked(LockTargetIds.WEB_DNS) && !dnsPickerUnlockedOnce) {
-                optionLockHelper.interceptWeakeningAction(
-                    targetId = LockTargetIds.WEB_DNS,
-                    section = SelfControlSection.WEB_FILTER,
-                    requestKey = REQ_UNLOCK_WEB_DNS
-                ) {
-                    dnsPickerUnlockedOnce = true
+            if (!state.isRemote && lockDelegate.isLocalTargetLocked(LockTargetIds.WEB_DNS) && !lockDelegate.dnsPickerUnlockedOnce) {
+                lockDelegate.interceptAction(LockTargetIds.WEB_DNS, REQ_UNLOCK_WEB_DNS) {
+                    lockDelegate.dnsPickerUnlockedOnce = true
                     showPicker()
                 }
             } else {
@@ -412,7 +352,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                     }
                 }
             } else {
-                authorizedInDraft.remove(LockTargetIds.WEB_EXTERNAL_VPN)
+                lockDelegate.authorizedInDraft.remove(LockTargetIds.WEB_EXTERNAL_VPN)
                 viewModel.setBlockExternalVpn(true)
             }
         }
@@ -423,7 +363,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                     viewModel.setIncognitoBlocked(false)
                 }
             } else {
-                authorizedInDraft.remove(LockTargetIds.WEB_INCOGNITO)
+                lockDelegate.authorizedInDraft.remove(LockTargetIds.WEB_INCOGNITO)
                 viewModel.setIncognitoBlocked(true)
             }
         }
@@ -434,7 +374,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                     viewModel.setYouTubeRestricted(false)
                 }
             } else {
-                authorizedInDraft.remove(LockTargetIds.WEB_YOUTUBE_RESTRICTED)
+                lockDelegate.authorizedInDraft.remove(LockTargetIds.WEB_YOUTUBE_RESTRICTED)
                 viewModel.setYouTubeRestricted(true)
             }
         }
@@ -445,7 +385,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                     viewModel.setForceGoogleSearchEnabled(false)
                 }
             } else {
-                authorizedInDraft.remove(LockTargetIds.WEB_FORCE_GOOGLE)
+                lockDelegate.authorizedInDraft.remove(LockTargetIds.WEB_FORCE_GOOGLE)
                 viewModel.setForceGoogleSearchEnabled(true)
             }
         }
@@ -454,23 +394,19 @@ class WebFilterSettingsActivity : AppCompatActivity() {
             val wantsWhitelist = id == R.id.btnModeWhitelist
             val state = viewModel.uiState.value
             if (!wantsWhitelist && state.isWhitelistOnlyMode && !state.isRemote &&
-                LockTargetIds.WEB_SITE_MODE !in authorizedInDraft &&
-                lockStore.isTargetLocked(LockTargetIds.WEB_SITE_MODE)
+                LockTargetIds.WEB_SITE_MODE !in lockDelegate.authorizedInDraft &&
+                lockDelegate.isLocalTargetLocked(LockTargetIds.WEB_SITE_MODE)
             ) {
                 isProgrammaticUiUpdate = true
                 toggleGroupSiteMode.check(R.id.btnModeWhitelist)
                 isProgrammaticUiUpdate = false
-                optionLockHelper.interceptWeakeningAction(
-                    targetId = LockTargetIds.WEB_SITE_MODE,
-                    section = SelfControlSection.WEB_FILTER,
-                    requestKey = REQ_UNLOCK_WEB_SITE_MODE
-                ) {
-                    authorizedInDraft += LockTargetIds.WEB_SITE_MODE
+                lockDelegate.interceptAction(LockTargetIds.WEB_SITE_MODE, REQ_UNLOCK_WEB_SITE_MODE) {
+                    lockDelegate.authorizedInDraft += LockTargetIds.WEB_SITE_MODE
                     viewModel.setWhitelistOnlyMode(false, promptIfEmpty = true)
                 }
                 return@addOnButtonCheckedListener
             }
-            if (wantsWhitelist) authorizedInDraft.remove(LockTargetIds.WEB_SITE_MODE)
+            if (wantsWhitelist) lockDelegate.authorizedInDraft.remove(LockTargetIds.WEB_SITE_MODE)
             viewModel.setWhitelistOnlyMode(wantsWhitelist, promptIfEmpty = true)
         }
         btnManageWebsites.setOnClickListener {
@@ -490,15 +426,11 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         btnDisableFullSystemFromWarning.setOnClickListener {
             val state = viewModel.uiState.value
             if (!state.isRemote &&
-                LockTargetIds.WEB_FULL_SYSTEM !in authorizedInDraft &&
-                lockStore.isTargetLocked(LockTargetIds.WEB_FULL_SYSTEM)
+                LockTargetIds.WEB_FULL_SYSTEM !in lockDelegate.authorizedInDraft &&
+                lockDelegate.isLocalTargetLocked(LockTargetIds.WEB_FULL_SYSTEM)
             ) {
-                optionLockHelper.interceptWeakeningAction(
-                    targetId = LockTargetIds.WEB_FULL_SYSTEM,
-                    section = SelfControlSection.WEB_FILTER,
-                    requestKey = REQ_UNLOCK_WEB_FULL_SYSTEM
-                ) {
-                    authorizedInDraft += LockTargetIds.WEB_FULL_SYSTEM
+                lockDelegate.interceptAction(LockTargetIds.WEB_FULL_SYSTEM, REQ_UNLOCK_WEB_FULL_SYSTEM) {
+                    lockDelegate.authorizedInDraft += LockTargetIds.WEB_FULL_SYSTEM
                     viewModel.setFullSystemFiltering(false)
                 }
             } else {
@@ -522,7 +454,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 resetSwitchUnchecked(switchFullSystemFilter)
                 return@setOnCheckedChangeListener
             }
-            authorizedInDraft.remove(LockTargetIds.WEB_FULL_SYSTEM)
+            lockDelegate.authorizedInDraft.remove(LockTargetIds.WEB_FULL_SYSTEM)
             viewModel.setFullSystemFiltering(true)
             requestBatteryExemptionForLocalVpnIfNeeded()
             if (state.isWhitelistOnlyMode) {
@@ -554,7 +486,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 resetSwitchUnchecked(switchBlockAds)
                 return@setOnCheckedChangeListener
             }
-            authorizedInDraft.remove(LockTargetIds.WEB_BLOCK_ADS)
+            authorizedInDraftRemovedForAds()
             viewModel.setAdBlocking(true)
             if (needsLocalVpn) requestBatteryExemptionForLocalVpnIfNeeded()
         }
@@ -574,33 +506,22 @@ class WebFilterSettingsActivity : AppCompatActivity() {
                 resetSwitchUnchecked(switchLocalVpnFallback)
                 return@setOnCheckedChangeListener
             }
-            authorizedInDraft.remove(LockTargetIds.WEB_LOCAL_VPN_FALLBACK)
+            lockDelegate.authorizedInDraft.remove(LockTargetIds.WEB_LOCAL_VPN_FALLBACK)
             viewModel.setLocalVpnFallbackEnabled(true)
             requestBatteryExemptionForLocalVpnIfNeeded()
         }
         btnResolveSecondaryProfile.setOnClickListener { if (!viewModel.uiState.value.isRemote) openSelectiveProfileResolutionFromWebFilter() }
         btnSaveWebFilterChanges.setOnClickListener {
             val state = viewModel.uiState.value
-            if (state.isRemote) {
-                viewModel.saveChanges()
+            if (!state.isRemote && !com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this@WebFilterSettingsActivity)) {
                 return@setOnClickListener
             }
-            if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this@WebFilterSettingsActivity)) {
-                return@setOnClickListener
-            }
-            val weakened = computeUnverifiedWeakenedTargets(state)
-            if (weakened.isEmpty()) {
-                viewModel.saveChanges()
-            } else {
-                optionLockHelper.interceptSaveWithWeakeningDiff(
-                    weakenedTargetIds = weakened,
-                    section = SelfControlSection.WEB_FILTER,
-                    requestKey = REQ_UNLOCK_WEB_SAVE
-                ) {
-                    viewModel.saveChanges()
-                }
-            }
+            lockDelegate.interceptSaveIfWeakened(state) { viewModel.saveChanges() }
         }
+    }
+
+    private fun authorizedInDraftRemovedForAds() {
+        lockDelegate.authorizedInDraft.remove(LockTargetIds.WEB_BLOCK_ADS)
     }
 
     private fun handleSwitchWeakening(
@@ -609,54 +530,17 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         reqKey: String,
         onAllowed: () -> Unit
     ) {
-        val state = viewModel.uiState.value
-        if (state.isRemote || targetId in authorizedInDraft || !lockStore.isTargetLocked(targetId)) {
-            onAllowed()
-            return
-        }
-        isProgrammaticUiUpdate = true
-        sw.isChecked = true
-        isProgrammaticUiUpdate = false
-        optionLockHelper.interceptWeakeningAction(
+        lockDelegate.interceptSwitchWeakening(
+            sw = sw,
             targetId = targetId,
-            section = SelfControlSection.WEB_FILTER,
-            requestKey = reqKey
-        ) {
-            authorizedInDraft += targetId
-            onAllowed()
-        }
-    }
-
-    private fun computeUnverifiedWeakenedTargets(state: WebFilterUiState): Set<String> {
-        val cleanInitialDns = state.initialPolicy.dnsHost.trim().ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
-        val cleanDraftDns = state.dnsHost.trim().ifBlank { DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST }
-        val baseline = state.initialPolicy.copy(
-            dnsHost = cleanInitialDns,
-            isAdBlockingEnabled = state.initialPolicy.isFullSystemFilteringEnabled && state.initialPolicy.isAdBlockingEnabled
+            reqKey = reqKey,
+            setSwitchCheckedSilently = { s, checked ->
+                isProgrammaticUiUpdate = true
+                s.isChecked = checked
+                isProgrammaticUiUpdate = false
+            },
+            onAllowed = onAllowed
         )
-        val draft = baseline.copy(
-            dnsHost = cleanDraftDns,
-            isIncognitoBlocked = state.isIncognitoBlocked,
-            isYouTubeRestrictedModeEnabled = state.isYouTubeRestricted,
-            isForceGoogleSearchEnabled = state.isForceGoogleSearchEnabled,
-            isFullSystemFilteringEnabled = state.isFullSystemFiltering,
-            isAdBlockingEnabled = state.isFullSystemFiltering && state.isAdBlocking,
-            isLocalVpnFallbackEnabled = state.isLocalVpnFallbackEnabled,
-            isBlockExternalVpnEnabled = state.isBlockExternalVpn,
-            customBlockedUrls = state.blockedUrls,
-            customAllowedUrls = state.allowedUrls,
-            browserFilterMode = state.computeBrowserFilterMode(),
-            unmanagedBrowserGuardConfig = state.unmanagedBrowserGuardConfig.normalized()
-        )
-        val weakened = PolicyWeakeningDiffEvaluator.evaluateWebFilter(baseline, draft).toMutableSet()
-        weakened.removeAll(authorizedInDraft)
-        if (LockTargetIds.WEB_DNS in weakened && authorizedDnsHost == cleanDraftDns.lowercase(Locale.ROOT)) {
-            weakened.remove(LockTargetIds.WEB_DNS)
-        }
-        if (LockTargetIds.WEB_SITE_RULES in weakened && authorizedSiteRulesSnapshot == (state.blockedUrls to state.allowedUrls)) {
-            weakened.remove(LockTargetIds.WEB_SITE_RULES)
-        }
-        return weakened
     }
 
     private fun isBlockedByDataSaverForLocalVpn(): Boolean {
@@ -750,6 +634,10 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         backPressedCallback.isEnabled = dirty || state.isSaving
         renderHiddenBrowserSummaryCard(state)
         renderInstalledBrowsersSummaryCard(state)
+        if (state.isRemote && state.guardianLockedTargets != lastRenderedGuardianLocks) {
+            lastRenderedGuardianLocks = state.guardianLockedTargets
+            lockDelegate.refreshAllAttachedPills()
+        }
         listOf(
             layoutDnsSummaryRow, btnChangeDns, switchBlockExternalVpn, switchBlockIncognito,
             switchYouTubeRestricted, switchForceGoogleSearch, btnModeBlocklist, btnModeWhitelist,
@@ -820,10 +708,7 @@ class WebFilterSettingsActivity : AppCompatActivity() {
     private fun handleEvent(event: WebFilterUiEvent) {
         when (event) {
             is WebFilterUiEvent.SaveSuccess -> {
-                authorizedInDraft.clear()
-                authorizedDnsHost = null
-                dnsPickerUnlockedOnce = false
-                authorizedSiteRulesSnapshot = null
+                lockDelegate.clearAllDraftAuthorizations()
                 val res = if (viewModel.uiState.value.isRemote) R.string.toast_guardian_policy_saved else R.string.toast_self_policy_saved
                 Toast.makeText(applicationContext, res, Toast.LENGTH_SHORT).show()
                 setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_UPDATED_POLICY_JSON, event.policyJson))
@@ -999,6 +884,5 @@ class WebFilterSettingsActivity : AppCompatActivity() {
         private const val REQ_UNLOCK_WEB_FULL_SYSTEM = "req_wf_unlock_full_system"
         private const val REQ_UNLOCK_WEB_BLOCK_ADS = "req_wf_unlock_block_ads"
         private const val REQ_UNLOCK_WEB_LOCAL_VPN_FALLBACK = "req_wf_unlock_local_vpn_fallback"
-        private const val REQ_UNLOCK_WEB_SAVE = "req_wf_unlock_save"
     }
 }

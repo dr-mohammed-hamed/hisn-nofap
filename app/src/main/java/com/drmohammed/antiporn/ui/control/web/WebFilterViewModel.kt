@@ -9,13 +9,17 @@ import androidx.lifecycle.viewModelScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.model.GuardianTargetLocksCodec
+import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.network.DnsFilteringValidator
 import com.drmohammed.antiporn.curfew.CurfewVpnDnsBridge
 import com.drmohammed.antiporn.curfew.WebFilterCapabilityResult
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -172,6 +176,14 @@ class WebFilterViewModel(
                     }.getOrNull()
                 }
                 ?: current.unmanagedBrowserGuardConfig
+            val restoredGuardianLocks = state.getString(STATE_GUARDIAN_LOCKED_TARGETS_JSON, "")
+                .takeIf { it.isNotBlank() }
+                ?.let { raw ->
+                    runCatching { GuardianTargetLocksCodec.fromJson(org.json.JSONObject(raw)) }
+                        .onFailure { Timber.tag("WebFilterViewModel").w(it, "Failed restoring guardianLockedTargets") }
+                        .getOrNull()
+                }
+                ?: current.guardianLockedTargets
             current.copy(
                 dnsHost = state.getString(STATE_DNS_HOST, current.dnsHost),
                 isIncognitoBlocked = state.getBoolean(STATE_INCOGNITO_BLOCKED, current.isIncognitoBlocked),
@@ -186,7 +198,8 @@ class WebFilterViewModel(
                 blockedUrls = restoredBlocked,
                 allowedUrls = restoredAllowed,
                 validatedCustomHosts = restoredValidated,
-                unmanagedBrowserGuardConfig = restoredGuardConfig
+                unmanagedBrowserGuardConfig = restoredGuardConfig,
+                guardianLockedTargets = restoredGuardianLocks
             )
         }
     }
@@ -215,6 +228,19 @@ class WebFilterViewModel(
             STATE_UNMANAGED_BROWSER_GUARD_JSON,
             state.unmanagedBrowserGuardConfig.toJson().toString()
         )
+        outState.putString(
+            STATE_GUARDIAN_LOCKED_TARGETS_JSON,
+            GuardianTargetLocksCodec.toJsonObject(state.guardianLockedTargets).toString()
+        )
+    }
+
+    fun setGuardianTargetLockMode(targetId: String, mode: GuardianTargetLockMode?) {
+        _uiState.update { current ->
+            if (!current.isRemote) return@update current
+            current.copy(
+                guardianLockedTargets = current.guardianLockedTargets.withGuardianLockMode(targetId, mode)
+            )
+        }
     }
 
     fun updateDnsHost(host: String, validated: Boolean = false) {
@@ -389,7 +415,8 @@ class WebFilterViewModel(
                             it.copy(
                                 isSaving = false,
                                 initialPolicy = pushedPolicy,
-                                isLocalVpnFallbackEnabled = pushedPolicy.isLocalVpnFallbackEnabled
+                                isLocalVpnFallbackEnabled = pushedPolicy.isLocalVpnFallbackEnabled,
+                                guardianLockedTargets = pushedPolicy.guardianLockedTargets
                             )
                         }
                         _events.send(WebFilterUiEvent.SaveSuccess(pushedPolicy.toJson()))
@@ -453,7 +480,16 @@ class WebFilterViewModel(
         customBlockedUrls = state.blockedUrls,
         customAllowedUrls = state.allowedUrls,
         browserFilterMode = filterMode,
-        unmanagedBrowserGuardConfig = state.unmanagedBrowserGuardConfig.normalized()
+        unmanagedBrowserGuardConfig = state.unmanagedBrowserGuardConfig.normalized(),
+        guardianLockedTargets = if (state.isRemote) {
+            PolicyMergeUtils.mergeMap(
+                latest = basePolicy.guardianLockedTargets,
+                base = state.initialPolicy.guardianLockedTargets,
+                draft = state.guardianLockedTargets
+            )
+        } else {
+            basePolicy.guardianLockedTargets
+        }
     )
 
     private fun mapProbeFailure(
@@ -496,5 +532,6 @@ class WebFilterViewModel(
         private const val STATE_ALLOWED_URLS = "vm_state_allowed_urls"
         private const val STATE_VALIDATED_HOSTS = "vm_state_validated_hosts"
         private const val STATE_UNMANAGED_BROWSER_GUARD_JSON = "vm_state_unmanaged_browser_guard_json"
+        private const val STATE_GUARDIAN_LOCKED_TARGETS_JSON = "vm_state_guardian_locked_targets_json"
     }
 }

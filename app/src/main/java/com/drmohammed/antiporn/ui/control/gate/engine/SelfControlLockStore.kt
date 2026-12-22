@@ -4,11 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.model.EmergencyDelayBounds
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
@@ -34,7 +36,8 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
     private val onStateMutated: () -> Unit = {},
     payloadSigner: LockPayloadSigner = NoOpLockPayloadSigner,
     onRegistryTamper: (String) -> Unit = {},
-    private val isDeviceOwnerProvider: () -> Boolean = { true }
+    private val isDeviceOwnerProvider: () -> Boolean = { true },
+    @Volatile var guardianApprovalGrantStore: GuardianApprovalGrantStore? = null
 ) {
     constructor(context: Context) : this(context, SelfControlLockPrefs(context))
 
@@ -246,6 +249,35 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         return getRuleFor(targetId).isLocked
     }
 
+    fun getEffectiveGuardianMode(
+        targetId: String,
+        policy: DevicePolicyBundle?
+    ): GuardianTargetLockMode? = policy?.guardianLockModeFor(targetId)
+
+    fun isTargetEffectivelyLocked(
+        targetId: String,
+        policy: DevicePolicyBundle?
+    ): Boolean {
+        ensureMigrated()
+        return getRuleFor(targetId).isLocked || getEffectiveGuardianMode(targetId, policy) != null
+    }
+
+    fun removeGuardianApprovalLockByGuardian(targetId: String): Boolean {
+        ensureMigrated()
+        val removed = optionLockRegistry.removeGuardianApprovalLockUnchecked(targetId)
+        val grantCleared = guardianApprovalGrantStore?.clearTargetState(targetId) == true
+        if (removed || grantCleared) notifyStateMutated()
+        return removed
+    }
+
+    fun releaseAllGuardianApprovalLocks(): Boolean {
+        ensureMigrated()
+        val removed = optionLockRegistry.releaseAllGuardianApprovalLocksUnchecked()
+        val grantsCleared = guardianApprovalGrantStore?.clearAll() == true
+        if (removed || grantsCleared) notifyStateMutated()
+        return removed
+    }
+
     private fun isLockTypeUsedAnywhereLocked(type: SelfControlLockType): Boolean {
         if (optionLockRegistry.isLockTypeUsed(type)) return true
         if (prefs.getBoolean(LockV2ToV3Migrator.KEY_V3_AUTHORITATIVE, false)) return false
@@ -405,6 +437,9 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
         if (enabled && !isDeviceOwnerProvider()) return false
         val changed = synchronized(lockSetGuard) {
             ensureMigrated()
+            if (!enabled && type == SelfControlLockType.GUARDIAN_APPROVAL) {
+                return@synchronized false
+            }
             if (!enabled && type == SelfControlLockType.TIME_LOCK_VAULT &&
                 (isTimeLockCurrentlyLockedLocked() || optionLockRegistry.hasAnyActiveTimeLock())
             ) {
@@ -791,6 +826,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                 }
                 SelfControlLockType.RANDOM_SECRET_CODE -> secretStore.clearKeys(editor)
                 SelfControlLockType.NFC_TAG -> nfcStore.clearKeys(editor)
+                SelfControlLockType.GUARDIAN_APPROVAL,
                 SelfControlLockType.DELAYED_UNLOCK,
                 SelfControlLockType.QR_CODE,
                 SelfControlLockType.WILLPOWER_WINDOW,
@@ -803,6 +839,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
                 SelfControlLockType.RANDOM_SECRET_CODE -> emergencyHelper.clearKeys(SelfControlLockType.RANDOM_SECRET_CODE)
                 SelfControlLockType.NFC_TAG -> emergencyHelper.clearKeys(SelfControlLockType.NFC_TAG)
                 SelfControlLockType.QR_CODE -> qrManagerProvider()?.completeEmergencyUnlock()
+                SelfControlLockType.GUARDIAN_APPROVAL -> guardianApprovalGrantStore?.clearAll()
                 else -> Unit
             }
             v2WasActive || v3WasActive
@@ -830,6 +867,7 @@ class SelfControlLockStore @VisibleForTesting internal constructor(
             emergencyHelper.clearKeys(SelfControlLockType.RANDOM_SECRET_CODE)
             emergencyHelper.clearKeys(SelfControlLockType.NFC_TAG)
             qrManagerProvider()?.completeEmergencyUnlock()
+            guardianApprovalGrantStore?.clearAll()
         }
         notifyStateMutated()
     }

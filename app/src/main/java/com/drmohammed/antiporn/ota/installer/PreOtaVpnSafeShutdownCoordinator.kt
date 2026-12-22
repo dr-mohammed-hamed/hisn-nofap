@@ -29,6 +29,7 @@ object PreOtaVpnSafeShutdownCoordinator {
     internal const val ABANDONED_INSTALL_MAX_PENDING_MS = 10 * 60_000L
 
     private val lock = Any()
+    private val isRestoringOnCurrentThread = ThreadLocal<Boolean>()
 
     @VisibleForTesting
     @Volatile
@@ -189,20 +190,38 @@ object PreOtaVpnSafeShutdownCoordinator {
 
     /**
      * Idempotently restores VPN & Always-On policy after OTA completion, failure, or cancellation.
-     * Clears `pending_vpn_restore_after_ota` ONLY after triggering restoration.
+     * Clears `pending_vpn_restore_after_ota` BEFORE triggering restoration so re-entrant policy
+     * evaluations (e.g. `CurfewBlackholeVpnService.syncPolicy` -> `evaluateRequiredMode` ->
+     * `isPreOtaPauseActive`) cannot recurse infinitely or observe a stale pause flag.
      *
      * @return `true` if a pending restoration was triggered, `false` if none was pending.
      */
-    fun restoreVpnAfterOtaIfNeeded(context: Context, source: String): Boolean = synchronized(lock) {
+    fun restoreVpnAfterOtaIfNeeded(context: Context, source: String): Boolean {
+        if (isRestoringOnCurrentThread.get() == true) {
+            return false
+        }
         val appContext = context.applicationContext ?: context
-        val state = readStateProvider(appContext)
-        if (!state.pendingRestore) {
-            return@synchronized false
+        val state = synchronized(lock) {
+            val current = readStateProvider(appContext)
+            if (!current.pendingRestore) {
+                return false
+            }
+            runCatching { clearStateProvider(appContext) }
+                .onFailure { Timber.tag(TAG).w(it, "Failed clearing pre-OTA VPN state before restore (source=%s)", source) }
+            current
         }
 
         Timber.tag(TAG).i("Restoring VPN & Always-On policy after OTA (source=%s, hadAlwaysOn=%s)", source, state.hadAlwaysOn)
-        restoreVpnAndPolicyProvider(appContext)
-        clearStateProvider(appContext)
+        isRestoringOnCurrentThread.set(true)
+        try {
+            runCatching { restoreVpnAndPolicyProvider(appContext) }
+                .onFailure { err ->
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    Timber.tag(TAG).w(err, "Failed restoring VPN & Always-On policy after OTA (source=%s)", source)
+                }
+        } finally {
+            isRestoringOnCurrentThread.remove()
+        }
 
         runCatching {
             recordNetworkEventProvider(
@@ -214,7 +233,7 @@ object PreOtaVpnSafeShutdownCoordinator {
             )
         }.onFailure { Timber.tag(TAG).w(it, "Failed recording POST_OTA_VPN_RESTORED") }
 
-        true
+        return true
     }
 
     /**
@@ -226,20 +245,27 @@ object PreOtaVpnSafeShutdownCoordinator {
     fun restoreIfStaleTimeoutElapsed(
         context: Context,
         maxPendingMs: Long = DEFAULT_MAX_PENDING_MS
-    ): Boolean = synchronized(lock) {
+    ): Boolean {
         val appContext = context.applicationContext ?: context
-        val state = readStateProvider(appContext)
-        if (!state.pendingRestore) {
-            return@synchronized false
+        val shouldRestore = synchronized(lock) {
+            val state = readStateProvider(appContext)
+            if (!state.pendingRestore) {
+                return false
+            }
+            val elapsedMs = wallClockMsProvider() - state.pausedAtMs
+            if (hasPendingInstallProvider(appContext) && (elapsedMs < 0L || elapsedMs < ABANDONED_INSTALL_MAX_PENDING_MS)) {
+                return false
+            }
+            if (state.pausedAtMs > 0L && elapsedMs in 0L until maxPendingMs) {
+                return false
+            }
+            true
         }
-        val elapsedMs = wallClockMsProvider() - state.pausedAtMs
-        if (hasPendingInstallProvider(appContext) && (elapsedMs < 0L || elapsedMs < ABANDONED_INSTALL_MAX_PENDING_MS)) {
-            return@synchronized false
+        return if (shouldRestore) {
+            restoreVpnAfterOtaIfNeeded(appContext, "STALE_TIMEOUT")
+        } else {
+            false
         }
-        if (state.pausedAtMs > 0L && elapsedMs in 0L until maxPendingMs) {
-            return@synchronized false
-        }
-        restoreVpnAfterOtaIfNeeded(appContext, "STALE_TIMEOUT")
     }
 
     /**
@@ -247,23 +273,31 @@ object PreOtaVpnSafeShutdownCoordinator {
      * installation window, preventing policy syncs from re-arming the VPN mid-install.
      * Triggers restoration if the pause state is stale, expired, or clock-skewed.
      */
-    fun isPreOtaPauseActive(context: Context): Boolean = synchronized(lock) {
+    fun isPreOtaPauseActive(context: Context): Boolean {
+        if (isRestoringOnCurrentThread.get() == true) {
+            return false
+        }
         val appContext = context.applicationContext ?: context
-        val state = readStateProvider(appContext)
-        if (!state.pendingRestore) {
-            return@synchronized false
+        val shouldRestoreExpired = synchronized(lock) {
+            val state = readStateProvider(appContext)
+            if (!state.pendingRestore) {
+                return false
+            }
+            val elapsedMs = wallClockMsProvider() - state.pausedAtMs
+            val maxPauseMs = if (hasPendingInstallProvider(appContext)) {
+                ACTIVE_INSTALL_PAUSE_MAX_MS
+            } else {
+                DEFAULT_MAX_PENDING_MS
+            }
+            if (state.pausedAtMs > 0L && elapsedMs in 0L until maxPauseMs) {
+                return true
+            }
+            true
         }
-        val elapsedMs = wallClockMsProvider() - state.pausedAtMs
-        val maxPauseMs = if (hasPendingInstallProvider(appContext)) {
-            ACTIVE_INSTALL_PAUSE_MAX_MS
-        } else {
-            DEFAULT_MAX_PENDING_MS
+        if (shouldRestoreExpired) {
+            restoreVpnAfterOtaIfNeeded(appContext, "PAUSE_GUARD_EXPIRED")
         }
-        if (state.pausedAtMs > 0L && elapsedMs in 0L until maxPauseMs) {
-            return@synchronized true
-        }
-        restoreVpnAfterOtaIfNeeded(appContext, "PAUSE_GUARD_EXPIRED")
-        false
+        return false
     }
 
     private fun ensurePrivateDnsPolicyLocked(context: Context) {
@@ -309,6 +343,7 @@ object PreOtaVpnSafeShutdownCoordinator {
                 BlackBoxRecorder.recordNetwork(ctx, action, isSuccess = ok, details = details, error = err)
             }
             wallClockMsProvider = { System.currentTimeMillis() }
+            isRestoringOnCurrentThread.remove()
         }
     }
 }

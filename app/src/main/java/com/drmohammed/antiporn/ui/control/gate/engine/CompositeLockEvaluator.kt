@@ -2,11 +2,14 @@ package com.drmohammed.antiporn.ui.control.gate.engine
 
 import android.content.Context
 import android.os.SystemClock
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.ui.control.gate.model.DelayedUnlockBounds
 import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
+import timber.log.Timber
 import java.util.TimeZone
 
 class CompositeLockEvaluator(
@@ -17,6 +20,15 @@ class CompositeLockEvaluator(
     private var willpowerEvaluator: WillpowerWindowEvaluator = WillpowerWindowEvaluator()
     private var timeLockEvaluator: TimeLockVaultEvaluator = TimeLockVaultEvaluator()
     private var delayedUnlockEvaluator: DelayedUnlockEvaluator = DelayedUnlockEvaluator()
+    private var guardianApprovalEvaluator: GuardianApprovalEvaluator = GuardianApprovalEvaluator()
+    private var guardianApprovalGrantStore: GuardianApprovalGrantStore? = null
+    private var policyProvider: () -> DevicePolicyBundle? = {
+        runCatching {
+            PolicyRepository.getInstance(context.applicationContext ?: context).getCurrentPolicy()
+        }.onFailure {
+            Timber.tag(TAG).e(it, "Failed loading policy for guardian lock evaluation")
+        }.getOrNull()
+    }
     private var trustedTimeProvider: () -> Long = {
         TrustedTimeProvider.currentTimeMillis(context.applicationContext ?: context)
     }
@@ -36,7 +48,10 @@ class CompositeLockEvaluator(
         isTrustedTimeProvider: () -> Boolean,
         elapsedRealtimeProvider: () -> Long,
         timeZoneProvider: () -> TimeZone = { TimeZone.getDefault() },
-        delayedUnlockEvaluator: DelayedUnlockEvaluator = DelayedUnlockEvaluator()
+        delayedUnlockEvaluator: DelayedUnlockEvaluator = DelayedUnlockEvaluator(),
+        guardianApprovalEvaluator: GuardianApprovalEvaluator = GuardianApprovalEvaluator(),
+        guardianApprovalGrantStore: GuardianApprovalGrantStore? = null,
+        policyProvider: () -> DevicePolicyBundle? = { null }
     ) : this(
         context = android.content.ContextWrapper(null),
         lockStore = lockStore,
@@ -45,10 +60,17 @@ class CompositeLockEvaluator(
         this.willpowerEvaluator = willpowerEvaluator
         this.timeLockEvaluator = timeLockEvaluator
         this.delayedUnlockEvaluator = delayedUnlockEvaluator
+        this.guardianApprovalEvaluator = guardianApprovalEvaluator
+        this.guardianApprovalGrantStore = guardianApprovalGrantStore
+        this.policyProvider = policyProvider
         this.trustedTimeProvider = trustedTimeProvider
         this.isTrustedTimeProvider = isTrustedTimeProvider
         this.elapsedRealtimeProvider = elapsedRealtimeProvider
         this.timeZoneProvider = timeZoneProvider
+    }
+
+    fun attachGuardianApprovalGrantStore(store: GuardianApprovalGrantStore) {
+        this.guardianApprovalGrantStore = store
     }
 
     sealed interface ConditionFailure {
@@ -59,6 +81,11 @@ class CompositeLockEvaluator(
         data class DelayedUnlockRequired(
             val targetId: String,
             val status: DelayedUnlockEvaluator.DelayedUnlockStatus
+        ) : ConditionFailure
+        data class GuardianHardLocked(val targetId: String) : ConditionFailure
+        data class GuardianApprovalRequired(
+            val targetId: String,
+            val status: GuardianApprovalEvaluator.GuardianApprovalStatus
         ) : ConditionFailure
     }
 
@@ -85,7 +112,11 @@ class CompositeLockEvaluator(
             val v3Rules = lockStore.optionLockRegistry.getAllRules().values.filter { it.isLocked }
             if (v3Rules.isEmpty()) return EvaluationPlan.GrantImmediately
             val effectiveLocks = activeLocks
-                .filterNot { it == SelfControlLockType.TIME_LOCK_VAULT || it == SelfControlLockType.DELAYED_UNLOCK }
+                .filterNot {
+                    it == SelfControlLockType.TIME_LOCK_VAULT ||
+                        it == SelfControlLockType.DELAYED_UNLOCK ||
+                        it == SelfControlLockType.GUARDIAN_APPROVAL
+                }
                 .toMutableSet()
             val activeTimeLock = v3Rules
                 .filter { SelfControlLockType.TIME_LOCK_VAULT in it.activeLocks && it.timeLockConfig?.isConfigured == true }
@@ -168,13 +199,49 @@ class CompositeLockEvaluator(
         targetId: String = ""
     ): EvaluationPlan {
         val activeLocks = rule.activeLocks
-        if (activeLocks.isEmpty()) {
+        val policy = policyProvider()
+        val isSupervised = policy?.isSupervised == true
+        val guardianMode = if (targetId.isNotBlank()) policy?.guardianLockModeFor(targetId) else null
+        val hasLocalGuardian = SelfControlLockType.GUARDIAN_APPROVAL in activeLocks
+        val grantStore = guardianApprovalGrantStore ?: lockStore.guardianApprovalGrantStore
+        val guardianStatus = guardianApprovalEvaluator.evaluate(
+            guardianMode = guardianMode,
+            hasLocalGuardianApprovalLock = hasLocalGuardian,
+            state = if (targetId.isNotBlank()) grantStore?.getState(targetId) else null,
+            isSupervised = isSupervised,
+            nowTrustedMs = nowTrustedMs,
+            isTrusted = isTrusted,
+            nowElapsedMs = nowElapsedMs
+        )
+
+        if (activeLocks.isEmpty() && guardianStatus is GuardianApprovalEvaluator.GuardianApprovalStatus.Disabled) {
             return EvaluationPlan.GrantImmediately
         }
 
         val failures = mutableListOf<ConditionFailure>()
         var anyNonInteractiveSatisfied = false
         var timeLockBlockedFailure: ConditionFailure.TimeLockActive? = null
+        var guardianHardOverride = false
+
+        when (guardianStatus) {
+            GuardianApprovalEvaluator.GuardianApprovalStatus.HardLocked -> {
+                guardianHardOverride = true
+                failures.add(ConditionFailure.GuardianHardLocked(targetId = targetId))
+            }
+            is GuardianApprovalEvaluator.GuardianApprovalStatus.Idle,
+            is GuardianApprovalEvaluator.GuardianApprovalStatus.Pending,
+            is GuardianApprovalEvaluator.GuardianApprovalStatus.Rejected -> {
+                guardianHardOverride = true
+                failures.add(
+                    ConditionFailure.GuardianApprovalRequired(
+                        targetId = targetId,
+                        status = guardianStatus
+                    )
+                )
+            }
+            is GuardianApprovalEvaluator.GuardianApprovalStatus.Ready,
+            GuardianApprovalEvaluator.GuardianApprovalStatus.Disabled -> Unit
+        }
 
         if (SelfControlLockType.TIME_LOCK_VAULT in activeLocks) {
             val tlConfig = rule.timeLockConfig ?: if (!lockStore.isV3Authoritative()) {
@@ -253,8 +320,8 @@ class CompositeLockEvaluator(
         val remainingInteractive = allInteractive.filterNot { it in alreadySatisfiedLocks }
         val anyInteractiveAlreadySatisfied = allInteractive.any { it in alreadySatisfiedLocks }
 
-        // Hard Override invariant: an active Time-Lock Vault blocks access even in ANY_ONE (OR) mode!
-        if (timeLockBlockedFailure != null) {
+        // Hard Override invariant: active Time-Lock Vault or Guardian Lock blocks access even in ANY_ONE (OR) mode!
+        if (timeLockBlockedFailure != null || guardianHardOverride) {
             return EvaluationPlan.BlockedByConditions(failures)
         }
 
@@ -285,6 +352,7 @@ class CompositeLockEvaluator(
     }
 
     companion object {
+        private const val TAG = "CompositeLockEvaluator"
         private val INTERACTIVE_ORDER = listOf(
             SelfControlLockType.MOTIVATIONAL_PARAGRAPH,
             SelfControlLockType.RANDOM_SECRET_CODE,

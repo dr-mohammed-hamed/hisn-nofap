@@ -21,6 +21,7 @@ import com.drmohammed.antiporn.curfew.UnaffiliatedDnsNoticeState
 import com.drmohammed.antiporn.databinding.FragmentHomeBinding
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.ui.ProtectionUiState
+import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -34,6 +35,13 @@ internal enum class ActiveHomeNoticeKind {
     UNAFFILIATED_DNS,
     DATA_SAVER,
     BATTERY
+}
+
+internal enum class HeroShieldVisualState {
+    LOADING,
+    ACTIVE,
+    PARTIAL,
+    INACTIVE
 }
 
 internal enum class HomeNoticeClickTarget {
@@ -80,23 +88,28 @@ internal class HomeProtectionRenderer(
 
         when (state) {
             is ProtectionUiState.Loading -> {
-                binding.btnEnforceNow.isEnabled = false
-                binding.btnEnforceNow.setText(R.string.btn_enforcing)
+                binding.homeCards.cardHomeNotice.visibility = View.GONE
+                binding.homeCards.btnHomeNoticeAction.visibility = View.GONE
+                binding.homeCards.btnHomeNoticeAction.setOnClickListener(null)
+                binding.homeCards.btnEnforceNow.visibility = View.VISIBLE
+                binding.homeCards.btnEnforceNow.isEnabled = false
+                binding.homeCards.btnEnforceNow.setText(R.string.btn_enforcing)
                 applyPrimaryNoticeCardClick(binding, ActiveHomeNoticeKind.NONE)
                 hideSecondaryProfileRiskCard(binding)
+                applyHeroShieldLoading(ctx, binding)
             }
             is ProtectionUiState.Error -> {
-                binding.btnEnforceNow.visibility = View.VISIBLE
-                binding.btnEnforceNow.isEnabled = !isApplying
-                binding.btnEnforceNow.setText(if (isApplying) R.string.btn_enforcing else R.string.btn_enforce_now)
-                binding.cardHomeNotice.visibility = View.VISIBLE
-                binding.btnHomeNoticeAction.visibility = View.GONE
-                binding.btnHomeNoticeAction.setOnClickListener(null)
-                binding.tvHomeNoticeTitle.text = ctx.getString(R.string.status_need_enforce_title)
-                binding.tvHomeNoticeDesc.text = state.message
+                binding.homeCards.btnEnforceNow.visibility = View.VISIBLE
+                binding.homeCards.btnEnforceNow.isEnabled = !isApplying
+                binding.homeCards.btnEnforceNow.setText(if (isApplying) R.string.btn_enforcing else R.string.btn_enforce_now)
+                binding.homeCards.cardHomeNotice.visibility = View.VISIBLE
+                binding.homeCards.btnHomeNoticeAction.visibility = View.GONE
+                binding.homeCards.btnHomeNoticeAction.setOnClickListener(null)
+                binding.homeCards.tvHomeNoticeTitle.text = ctx.getString(R.string.status_need_enforce_title)
+                binding.homeCards.tvHomeNoticeDesc.text = state.message
                 applyPrimaryNoticeCardClick(binding, ActiveHomeNoticeKind.ERROR)
                 hideSecondaryProfileRiskCard(binding)
-                applyHeroShieldInactive(ctx, binding)
+                applyHeroShieldInactive(ctx, binding, isPartial = false)
             }
             is ProtectionUiState.Success -> renderSuccess(ctx, binding, state, isApplying, myGen)
         }
@@ -110,57 +123,63 @@ internal class HomeProtectionRenderer(
         myGen: Long
     ) {
         val canEnforce = !isApplying && !state.isEnforcing
-        binding.btnEnforceNow.isEnabled = canEnforce
-        binding.btnEnforceNow.setText(if (canEnforce) R.string.btn_enforce_now else R.string.btn_enforcing)
+        binding.homeCards.btnEnforceNow.isEnabled = canEnforce
+        binding.homeCards.btnEnforceNow.setText(if (canEnforce) R.string.btn_enforce_now else R.string.btn_enforcing)
 
         if (!state.isDeviceOwner) {
-            binding.cardAdbHelp.visibility = View.VISIBLE
-            binding.cardHomeNotice.visibility = View.VISIBLE
-            binding.btnEnforceNow.visibility = View.VISIBLE
-            binding.btnHomeNoticeAction.visibility = View.GONE
-            binding.btnHomeNoticeAction.setOnClickListener(null)
-            binding.tvHomeNoticeTitle.text = ctx.getString(R.string.status_no_device_owner_title)
-            binding.tvHomeNoticeDesc.text = ctx.getString(R.string.status_no_device_owner_desc)
-            binding.btnEnforceNow.setText(if (canEnforce) R.string.btn_activate_device_owner_now else R.string.btn_enforcing)
+            binding.homeCards.cardHomeNotice.visibility = View.VISIBLE
+            binding.homeCards.btnEnforceNow.visibility = View.VISIBLE
+            binding.homeCards.btnHomeNoticeAction.visibility = View.GONE
+            binding.homeCards.btnHomeNoticeAction.setOnClickListener(null)
+            binding.homeCards.tvHomeNoticeTitle.text = ctx.getString(R.string.status_no_device_owner_title)
+            binding.homeCards.tvHomeNoticeDesc.text = ctx.getString(R.string.status_no_device_owner_desc)
+            binding.homeCards.btnEnforceNow.setText(if (canEnforce) R.string.btn_activate_device_owner_now else R.string.btn_enforcing)
             applyPrimaryNoticeCardClick(binding, ActiveHomeNoticeKind.NOT_DEVICE_OWNER)
             hideSecondaryProfileRiskCard(binding)
-            applyHeroShieldInactive(ctx, binding)
+            applyHeroShieldInactive(ctx, binding, isPartial = false)
             return
         }
-
-        binding.cardAdbHelp.visibility = View.GONE
         val isHealthy: (ShieldStatus?) -> Boolean = { status ->
             status is ShieldStatus.Active || status is ShieldStatus.Unsupported
         }
-        val allActive = ProtectionEngine.shields.all { isHealthy(state.shields[it.id]) }
+        val visualState = resolveHeroShieldVisualState(state)
+        val allActive = visualState == HeroShieldVisualState.ACTIVE
         val appCtx = ctx.applicationContext
 
         if (allActive) {
             binding.tvHeroShieldStatus.text = ctx.getString(R.string.home_shield_active)
-            binding.tvHeroShieldStatus.setTextColor(ContextCompat.getColor(ctx, R.color.shield_emerald_radiant))
-            binding.tvHeroShieldStatus.setBackgroundResource(R.drawable.bg_shield_status_badge)
+            binding.tvHeroShieldStatus.setTextColor(
+                MaterialColors.getColor(
+                    binding.tvHeroShieldStatus,
+                    R.attr.colorSuccess,
+                    ContextCompat.getColor(ctx, R.color.status_green)
+                )
+            )
+            setBackgroundResourcePreservingPadding(binding.tvHeroShieldStatus, R.drawable.bg_shield_status_badge)
+            binding.tvHeroShieldTapHint.text = ctx.getString(R.string.home_shield_active_summary)
             binding.frameHeroShieldGlow.setBackgroundResource(R.drawable.bg_hero_shield_glow)
+            binding.frameHeroShieldGlow.alpha = 1f
         } else {
-            binding.cardHomeNotice.visibility = View.VISIBLE
-            binding.btnEnforceNow.visibility = View.VISIBLE
-            binding.btnHomeNoticeAction.visibility = View.GONE
-            binding.btnHomeNoticeAction.setOnClickListener(null)
+            binding.homeCards.cardHomeNotice.visibility = View.VISIBLE
+            binding.homeCards.btnEnforceNow.visibility = View.VISIBLE
+            binding.homeCards.btnHomeNoticeAction.visibility = View.GONE
+            binding.homeCards.btnHomeNoticeAction.setOnClickListener(null)
             val failingShield = ProtectionEngine.shields.firstOrNull { !isHealthy(state.shields[it.id]) }
             val failingStatus = failingShield?.let { state.shields[it.id] }
             val shieldTitle = failingShield?.let { ctx.getString(it.titleResId) }
-            binding.tvHomeNoticeTitle.text = if (shieldTitle != null) {
+            binding.homeCards.tvHomeNoticeTitle.text = if (shieldTitle != null) {
                 ctx.getString(R.string.status_shield_need_enforce_format, shieldTitle)
             } else {
                 ctx.getString(R.string.status_need_enforce_title)
             }
-            binding.tvHomeNoticeDesc.text = when (failingStatus) {
+            binding.homeCards.tvHomeNoticeDesc.text = when (failingStatus) {
                 is ShieldStatus.NeedsEnforcement -> failingStatus.reason
                 is ShieldStatus.Disabled -> failingStatus.warning
                 else -> ctx.getString(R.string.status_need_enforce_desc)
             }
             applyPrimaryNoticeCardClick(binding, ActiveHomeNoticeKind.SHIELD_NEEDS_ENFORCE)
             hideSecondaryProfileRiskCard(binding)
-            applyHeroShieldInactive(ctx, binding)
+            applyHeroShieldInactive(ctx, binding, isPartial = visualState == HeroShieldVisualState.PARTIAL)
         }
 
         dnsStatusNoticeJob = lifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
@@ -228,7 +247,7 @@ internal class HomeProtectionRenderer(
                     return@withContext
                 }
                 if (canEnforce && needsVpnConsent) {
-                    b.btnEnforceNow.setText(R.string.btn_grant_emergency_vpn_consent)
+                    b.homeCards.btnEnforceNow.setText(R.string.btn_grant_emergency_vpn_consent)
                 }
                 if (allActive) {
                     applyNoticeState(
@@ -268,57 +287,57 @@ internal class HomeProtectionRenderer(
 
         when (decision.primaryNoticeKind) {
             ActiveHomeNoticeKind.UNAFFILIATED_DNS -> {
-                binding.cardHomeNotice.visibility = View.VISIBLE
-                binding.btnEnforceNow.visibility = View.VISIBLE
-                binding.btnHomeNoticeAction.visibility = View.GONE
-                binding.btnHomeNoticeAction.setOnClickListener(null)
+                binding.homeCards.cardHomeNotice.visibility = View.VISIBLE
+                binding.homeCards.btnEnforceNow.visibility = View.VISIBLE
+                binding.homeCards.btnHomeNoticeAction.visibility = View.GONE
+                binding.homeCards.btnHomeNoticeAction.setOnClickListener(null)
                 if (noticeState == UnaffiliatedDnsNoticeState.EMERGENCY_VPN_ACTIVE) {
                     val resolvedSummary = cloneSummary ?: ctx.getString(R.string.profile_empty_container_hint)
-                    binding.tvHomeNoticeTitle.text = ctx.getString(R.string.dialog_cloned_app_resolution_title)
-                    binding.tvHomeNoticeDesc.text = ctx.getString(R.string.shield_dns_emergency_vpn_active_notice, resolvedSummary)
+                    binding.homeCards.tvHomeNoticeTitle.text = ctx.getString(R.string.dialog_cloned_app_resolution_title)
+                    binding.homeCards.tvHomeNoticeDesc.text = ctx.getString(R.string.shield_dns_emergency_vpn_active_notice, resolvedSummary)
                 } else {
                     val activeHost = currentGlobalHost?.takeIf { it.isNotBlank() } ?: DnsShield.DEFAULT_DNS_HOST
-                    binding.tvHomeNoticeTitle.text = ctx.getString(R.string.dialog_cloned_app_resolution_title)
-                    binding.tvHomeNoticeDesc.text = ctx.getString(R.string.shield_dns_unaffiliated_dot_locked_notice, activeHost)
+                    binding.homeCards.tvHomeNoticeTitle.text = ctx.getString(R.string.dialog_cloned_app_resolution_title)
+                    binding.homeCards.tvHomeNoticeDesc.text = ctx.getString(R.string.shield_dns_unaffiliated_dot_locked_notice, activeHost)
                 }
             }
             ActiveHomeNoticeKind.DATA_SAVER -> {
-                binding.cardHomeNotice.visibility = View.VISIBLE
-                binding.btnEnforceNow.visibility = View.GONE
-                binding.tvHomeNoticeTitle.text = ctx.getString(R.string.home_notice_data_saver_title)
-                binding.tvHomeNoticeDesc.text = ctx.getString(R.string.home_notice_data_saver_desc)
-                binding.btnHomeNoticeAction.visibility = View.VISIBLE
-                binding.btnHomeNoticeAction.setText(R.string.btn_fix_data_saver_now)
-                binding.btnHomeNoticeAction.setOnClickListener { onFixDataSaverClick() }
+                binding.homeCards.cardHomeNotice.visibility = View.VISIBLE
+                binding.homeCards.btnEnforceNow.visibility = View.GONE
+                binding.homeCards.tvHomeNoticeTitle.text = ctx.getString(R.string.home_notice_data_saver_title)
+                binding.homeCards.tvHomeNoticeDesc.text = ctx.getString(R.string.home_notice_data_saver_desc)
+                binding.homeCards.btnHomeNoticeAction.visibility = View.VISIBLE
+                binding.homeCards.btnHomeNoticeAction.setText(R.string.btn_fix_data_saver_now)
+                binding.homeCards.btnHomeNoticeAction.setOnClickListener { onFixDataSaverClick() }
             }
             ActiveHomeNoticeKind.BATTERY -> {
-                binding.cardHomeNotice.visibility = View.VISIBLE
-                binding.btnEnforceNow.visibility = View.GONE
-                binding.tvHomeNoticeTitle.text = ctx.getString(R.string.home_notice_battery_title)
-                binding.tvHomeNoticeDesc.text = ctx.getString(R.string.home_notice_battery_desc)
-                binding.btnHomeNoticeAction.visibility = View.VISIBLE
-                binding.btnHomeNoticeAction.setText(R.string.btn_fix_battery_now)
-                binding.btnHomeNoticeAction.setOnClickListener { onFixBatteryClick() }
+                binding.homeCards.cardHomeNotice.visibility = View.VISIBLE
+                binding.homeCards.btnEnforceNow.visibility = View.GONE
+                binding.homeCards.tvHomeNoticeTitle.text = ctx.getString(R.string.home_notice_battery_title)
+                binding.homeCards.tvHomeNoticeDesc.text = ctx.getString(R.string.home_notice_battery_desc)
+                binding.homeCards.btnHomeNoticeAction.visibility = View.VISIBLE
+                binding.homeCards.btnHomeNoticeAction.setText(R.string.btn_fix_battery_now)
+                binding.homeCards.btnHomeNoticeAction.setOnClickListener { onFixBatteryClick() }
             }
             ActiveHomeNoticeKind.NONE,
             ActiveHomeNoticeKind.ERROR,
             ActiveHomeNoticeKind.NOT_DEVICE_OWNER,
             ActiveHomeNoticeKind.SHIELD_NEEDS_ENFORCE -> {
-                binding.cardHomeNotice.visibility = View.GONE
-                binding.btnEnforceNow.visibility = View.VISIBLE
-                binding.btnHomeNoticeAction.visibility = View.GONE
-                binding.btnHomeNoticeAction.setOnClickListener(null)
+                binding.homeCards.cardHomeNotice.visibility = View.GONE
+                binding.homeCards.btnEnforceNow.visibility = View.VISIBLE
+                binding.homeCards.btnHomeNoticeAction.visibility = View.GONE
+                binding.homeCards.btnHomeNoticeAction.setOnClickListener(null)
             }
         }
         applyPrimaryNoticeCardClick(binding, decision.primaryNoticeKind)
 
         if (decision.showSecondaryProfileRiskCard && profileRisk is SecondaryProfileRiskResult.HighRisk) {
-            binding.cardSecondaryProfileRisk.visibility = View.VISIBLE
-            binding.tvSecondaryProfileRiskTitle.text = ctx.getString(R.string.home_notice_risky_profile_title)
-            binding.tvSecondaryProfileRiskDesc.text = formatHighRiskProfileDesc(ctx, profileRisk)
-            binding.cardSecondaryProfileRisk.setOnClickListener { onManageSecondaryProfilesClick() }
-            binding.cardSecondaryProfileRisk.isClickable = true
-            binding.btnManageSecondaryProfile.setOnClickListener { onManageSecondaryProfilesClick() }
+            binding.homeCards.cardSecondaryProfileRisk.visibility = View.VISIBLE
+            binding.homeCards.tvSecondaryProfileRiskTitle.text = ctx.getString(R.string.home_notice_risky_profile_title)
+            binding.homeCards.tvSecondaryProfileRiskDesc.text = formatHighRiskProfileDesc(ctx, profileRisk)
+            binding.homeCards.cardSecondaryProfileRisk.setOnClickListener { onManageSecondaryProfilesClick() }
+            binding.homeCards.cardSecondaryProfileRisk.isClickable = true
+            binding.homeCards.btnManageSecondaryProfile.setOnClickListener { onManageSecondaryProfilesClick() }
         } else {
             hideSecondaryProfileRiskCard(binding)
         }
@@ -330,29 +349,29 @@ internal class HomeProtectionRenderer(
     ) {
         when (resolvePrimaryCardClickTarget(kind)) {
             HomeNoticeClickTarget.MANAGE_SECONDARY_PROFILES -> {
-                binding.cardHomeNotice.setOnClickListener { onManageSecondaryProfilesClick() }
-                binding.cardHomeNotice.isClickable = true
+                binding.homeCards.cardHomeNotice.setOnClickListener { onManageSecondaryProfilesClick() }
+                binding.homeCards.cardHomeNotice.isClickable = true
             }
             HomeNoticeClickTarget.FIX_DATA_SAVER -> {
-                binding.cardHomeNotice.setOnClickListener { onFixDataSaverClick() }
-                binding.cardHomeNotice.isClickable = true
+                binding.homeCards.cardHomeNotice.setOnClickListener { onFixDataSaverClick() }
+                binding.homeCards.cardHomeNotice.isClickable = true
             }
             HomeNoticeClickTarget.FIX_BATTERY -> {
-                binding.cardHomeNotice.setOnClickListener { onFixBatteryClick() }
-                binding.cardHomeNotice.isClickable = true
+                binding.homeCards.cardHomeNotice.setOnClickListener { onFixBatteryClick() }
+                binding.homeCards.cardHomeNotice.isClickable = true
             }
             HomeNoticeClickTarget.NONE -> {
-                binding.cardHomeNotice.setOnClickListener(null)
-                binding.cardHomeNotice.isClickable = false
+                binding.homeCards.cardHomeNotice.setOnClickListener(null)
+                binding.homeCards.cardHomeNotice.isClickable = false
             }
         }
     }
 
     private fun hideSecondaryProfileRiskCard(binding: FragmentHomeBinding) {
-        binding.cardSecondaryProfileRisk.visibility = View.GONE
-        binding.cardSecondaryProfileRisk.setOnClickListener(null)
-        binding.cardSecondaryProfileRisk.isClickable = false
-        binding.btnManageSecondaryProfile.setOnClickListener(null)
+        binding.homeCards.cardSecondaryProfileRisk.visibility = View.GONE
+        binding.homeCards.cardSecondaryProfileRisk.setOnClickListener(null)
+        binding.homeCards.cardSecondaryProfileRisk.isClickable = false
+        binding.homeCards.btnManageSecondaryProfile.setOnClickListener(null)
     }
 
     private fun formatHighRiskProfileDesc(
@@ -380,11 +399,49 @@ internal class HomeProtectionRenderer(
         }
     }
 
-    private fun applyHeroShieldInactive(ctx: Context, binding: FragmentHomeBinding) {
-        binding.tvHeroShieldStatus.text = ctx.getString(R.string.home_shield_inactive)
-        binding.tvHeroShieldStatus.setTextColor(ContextCompat.getColor(ctx, R.color.shield_amber_calm))
-        binding.tvHeroShieldStatus.setBackgroundResource(R.drawable.bg_shield_status_badge_amber)
+    private fun setBackgroundResourcePreservingPadding(view: View, resId: Int) {
+        val pStart = view.paddingStart
+        val pTop = view.paddingTop
+        val pEnd = view.paddingEnd
+        val pBottom = view.paddingBottom
+        view.setBackgroundResource(resId)
+        view.setPaddingRelative(pStart, pTop, pEnd, pBottom)
+    }
+
+    private fun applyHeroShieldLoading(ctx: Context, binding: FragmentHomeBinding) {
+        binding.tvHeroShieldStatus.text = ctx.getString(R.string.home_shield_checking)
+        binding.tvHeroShieldStatus.setTextColor(
+            MaterialColors.getColor(
+                binding.tvHeroShieldStatus,
+                com.google.android.material.R.attr.colorOnSurfaceVariant,
+                ContextCompat.getColor(ctx, R.color.md_theme_light_onSurfaceVariant)
+            )
+        )
+        setBackgroundResourcePreservingPadding(binding.tvHeroShieldStatus, R.drawable.bg_shield_status_badge_neutral)
+        binding.tvHeroShieldTapHint.text = ctx.getString(R.string.home_shield_checking_hint)
+        binding.frameHeroShieldGlow.setBackgroundResource(R.drawable.bg_hero_shield_glow)
+        binding.frameHeroShieldGlow.alpha = 0.7f
+    }
+
+    private fun applyHeroShieldInactive(
+        ctx: Context,
+        binding: FragmentHomeBinding,
+        isPartial: Boolean
+    ) {
+        binding.tvHeroShieldStatus.text = ctx.getString(
+            if (isPartial) R.string.home_shield_partial else R.string.home_shield_inactive
+        )
+        binding.tvHeroShieldStatus.setTextColor(
+            MaterialColors.getColor(
+                binding.tvHeroShieldStatus,
+                R.attr.colorCaution,
+                ContextCompat.getColor(ctx, R.color.shield_amber_calm)
+            )
+        )
+        setBackgroundResourcePreservingPadding(binding.tvHeroShieldStatus, R.drawable.bg_shield_status_badge_amber)
+        binding.tvHeroShieldTapHint.text = ctx.getString(R.string.home_shield_tap_hint)
         binding.frameHeroShieldGlow.setBackgroundResource(R.drawable.bg_hero_shield_inactive)
+        binding.frameHeroShieldGlow.alpha = 1f
     }
 
     fun cancel() {
@@ -432,6 +489,31 @@ internal class HomeProtectionRenderer(
                 ActiveHomeNoticeKind.ERROR,
                 ActiveHomeNoticeKind.NOT_DEVICE_OWNER,
                 ActiveHomeNoticeKind.SHIELD_NEEDS_ENFORCE -> HomeNoticeClickTarget.NONE
+            }
+        }
+
+        @VisibleForTesting
+        internal fun resolveHeroShieldVisualState(
+            state: ProtectionUiState,
+            requiredShieldIds: List<String> = ProtectionEngine.shields.map { it.id }
+        ): HeroShieldVisualState {
+            return when (state) {
+                is ProtectionUiState.Loading -> HeroShieldVisualState.LOADING
+                is ProtectionUiState.Error -> HeroShieldVisualState.INACTIVE
+                is ProtectionUiState.Success -> {
+                    if (!state.isDeviceOwner) {
+                        HeroShieldVisualState.INACTIVE
+                    } else {
+                        val isHealthy: (ShieldStatus?) -> Boolean = { status ->
+                            status is ShieldStatus.Active || status is ShieldStatus.Unsupported
+                        }
+                        when {
+                            requiredShieldIds.all { isHealthy(state.shields[it]) } -> HeroShieldVisualState.ACTIVE
+                            requiredShieldIds.any { state.shields[it] is ShieldStatus.Active } -> HeroShieldVisualState.PARTIAL
+                            else -> HeroShieldVisualState.INACTIVE
+                        }
+                    }
+                }
             }
         }
 

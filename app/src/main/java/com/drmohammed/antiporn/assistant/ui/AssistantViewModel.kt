@@ -82,6 +82,8 @@ class AssistantViewModel(
     private val sendSequence = AtomicLong(0L)
     private val attachSequence = AtomicLong(0L)
     private val prefsWriteMutex = Mutex()
+    @Volatile
+    private var lastSentMode: String = AssistantMode.CHAT.wireName
 
     init {
         loadPreferencesJob = loadSavedPreferences()
@@ -90,10 +92,11 @@ class AssistantViewModel(
     }
 
     private fun loadSavedPreferences(): Job = viewModelScope.launch(safeContext) {
-        val (prefs, mode) = withContext(Dispatchers.IO) {
-            preferencesStore.getPreferences() to preferencesStore.getLastMode()
+        val prefs = withContext(Dispatchers.IO) {
+            preferencesStore.getPreferences()
         }
-        _uiState.update { it.copy(preferences = prefs, activeMode = mode) }
+        // Keep activeMode at CHAT (automatic intent detection on the AI backend).
+        _uiState.update { it.copy(preferences = prefs, activeMode = AssistantMode.CHAT) }
     }
 
     private fun observeSessionsAndMemory() {
@@ -263,7 +266,7 @@ class AssistantViewModel(
 
     fun sendMessage(
         rawText: String,
-        mode: String = _uiState.value.activeMode.wireName,
+        mode: String = AssistantMode.CHAT.wireName,
         includePendingImages: Boolean = true
     ) {
         val trimmed = rawText.trim()
@@ -271,11 +274,14 @@ class AssistantViewModel(
         val imagesSnapshot = if (includePendingImages) currentState.pendingImages else emptyList()
         if ((trimmed.isEmpty() && imagesSnapshot.isEmpty()) || currentState.isLoading) return
 
+        lastSentMode = mode
+        val turnMode = AssistantMode.fromWireName(mode)
         cancelAndClearAttachments()
         val arabic = isLocaleArabic(getApplication())
         _uiState.update {
             it.copy(
                 isLoading = true,
+                activeMode = turnMode,
                 errorBanner = null,
                 restoredDraftText = null,
                 restoredImages = emptyList(),
@@ -363,7 +369,7 @@ class AssistantViewModel(
 
         val targetSessionId = state.sessionId
         val targetIncognito = state.isIncognito
-        val targetMode = state.activeMode.wireName
+        val targetMode = lastSentMode
         val targetPrefs = state.preferences
         val arabic = isLocaleArabic(getApplication())
 
@@ -452,12 +458,14 @@ class AssistantViewModel(
         cancelAndClearAttachments()
         sendSequence.incrementAndGet()
         sendJob?.cancel()
+        lastSentMode = AssistantMode.CHAT.wireName
 
         _uiState.update {
             it.copy(
                 sessionId = newSessionId,
                 sessionTitle = "",
                 isIncognito = nextIncognito,
+                activeMode = AssistantMode.CHAT,
                 isLoading = false,
                 messages = emptyList(),
                 pendingImages = emptyList(),
@@ -468,7 +476,7 @@ class AssistantViewModel(
         }
         observeMessages(newSessionId, isIncognito = nextIncognito)
         if (prevState.isIncognito) {
-            sessionTransitionJob = launchGuarded("toggleIncognitoCleanup") {
+            launchGuarded("toggleIncognitoCleanup") {
                 repository.deleteSession(prevState.sessionId, isIncognito = true)
             }
         }
@@ -483,11 +491,13 @@ class AssistantViewModel(
         cancelAndClearAttachments()
         sendSequence.incrementAndGet()
         sendJob?.cancel()
+        lastSentMode = AssistantMode.CHAT.wireName
 
         _uiState.update {
             it.copy(
                 sessionId = newId,
                 sessionTitle = "",
+                activeMode = AssistantMode.CHAT,
                 isLoading = false,
                 messages = emptyList(),
                 pendingImages = emptyList(),
@@ -498,7 +508,7 @@ class AssistantViewModel(
         }
         observeMessages(newId, isIncognito = isIncognito)
         if (isIncognito) {
-            sessionTransitionJob = launchGuarded("startNewSessionCleanup") {
+            launchGuarded("startNewSessionCleanup") {
                 repository.deleteSession(prevState.sessionId, isIncognito = true)
             }
         }
@@ -513,12 +523,14 @@ class AssistantViewModel(
         cancelAndClearAttachments()
         sendSequence.incrementAndGet()
         sendJob?.cancel()
+        lastSentMode = AssistantMode.CHAT.wireName
 
         _uiState.update {
             it.copy(
                 sessionId = sessionId,
                 sessionTitle = title,
                 isIncognito = false,
+                activeMode = AssistantMode.CHAT,
                 isLoading = false,
                 messages = emptyList(),
                 pendingImages = emptyList(),
@@ -529,7 +541,7 @@ class AssistantViewModel(
         }
         observeMessages(sessionId, isIncognito = false)
         if (prevState.isIncognito) {
-            sessionTransitionJob = launchGuarded("selectSessionCleanup") {
+            launchGuarded("selectSessionCleanup") {
                 repository.deleteSession(prevState.sessionId, isIncognito = true)
             }
         }
@@ -559,16 +571,6 @@ class AssistantViewModel(
                     severity = HisnFeedback.Severity.INFO
                 )
             )
-        }
-    }
-
-    fun setMode(mode: AssistantMode) {
-        loadPreferencesJob?.cancel()
-        _uiState.update { it.copy(activeMode = mode) }
-        launchGuarded("setMode") {
-            prefsWriteMutex.withLock {
-                withContext(Dispatchers.IO) { preferencesStore.saveLastMode(mode) }
-            }
         }
     }
 
@@ -610,8 +612,10 @@ class AssistantViewModel(
         sendSequence.incrementAndGet()
         val previousSend = sendJob
         previousSend?.cancel()
+        lastSentMode = AssistantMode.CHAT.wireName
         _uiState.update {
             it.copy(
+                activeMode = AssistantMode.CHAT,
                 pendingImages = emptyList(),
                 isProcessingImages = false,
                 restoredImages = emptyList()
@@ -636,8 +640,10 @@ class AssistantViewModel(
         cancelAndClearAttachments()
         sendSequence.incrementAndGet()
         sendJob?.cancel()
+        lastSentMode = AssistantMode.CHAT.wireName
         _uiState.update {
             it.copy(
+                activeMode = AssistantMode.CHAT,
                 pendingImages = emptyList(),
                 isProcessingImages = false,
                 restoredImages = emptyList()
@@ -651,6 +657,7 @@ class AssistantViewModel(
                     sessionId = newSessionId,
                     sessionTitle = "",
                     messages = emptyList(),
+                    activeMode = AssistantMode.CHAT,
                     isIncognito = false,
                     isLoading = false,
                     pendingImages = emptyList(),

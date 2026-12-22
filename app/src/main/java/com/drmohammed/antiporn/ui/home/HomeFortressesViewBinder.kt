@@ -54,14 +54,14 @@ internal class HomeFortressesViewBinder(
     fun setupListeners() {
         isDismissed = false
         val b = bindingProvider() ?: return
-        b.btnHeroEmergencyFortressStart.setOnClickListener {
+        b.homeCards.btnHeroEmergencyFortressStart.setOnClickListener {
             val emergency = currentState.fortressesConfig.getEmergencyFortress()
             promptAndStartFortress(emergency)
         }
-        b.btnEmergencyFortressExtend.setOnClickListener {
+        b.homeCards.btnEmergencyFortressExtend.setOnClickListener {
             handleExtendClicked()
         }
-        b.btnNightCurfewExtend.setOnClickListener {
+        b.homeCards.btnNightCurfewExtend.setOnClickListener {
             handleExtendCurfewClicked()
         }
     }
@@ -79,24 +79,24 @@ internal class HomeFortressesViewBinder(
         val isCurfewActive = state.isCurfewActive
         val hasCustomFortresses = customs.isNotEmpty()
 
-        b.layoutNightCurfewActive.isVisible = isCurfewActive
+        b.homeCards.layoutNightCurfewActive.isVisible = isCurfewActive
         if (isCurfewActive) {
-            b.tvNightCurfewCountdown.isVisible = state.curfewRemainingMs > 0L
+            b.homeCards.tvNightCurfewCountdown.isVisible = state.curfewRemainingMs > 0L
             if (state.curfewRemainingMs > 0L) {
-                b.tvNightCurfewCountdown.text = ctx.getString(
+                b.homeCards.tvNightCurfewCountdown.text = ctx.getString(
                     R.string.fortress_countdown_format,
                     formatCountdown(ctx, state.curfewRemainingMs)
                 )
             }
-            b.btnNightCurfewExtend.isEnabled = !isOperationPending
+            b.homeCards.btnNightCurfewExtend.isEnabled = !isOperationPending
         }
 
         if (appliedHeroHasCustomFortresses != hasCustomFortresses) {
-            applyFortressButtonSizing(b.btnHeroEmergencyFortressStart, ctx, hasCustomFortresses)
+            applyFortressButtonSizing(b.homeCards.btnHeroEmergencyFortressStart, ctx, hasCustomFortresses)
             appliedHeroHasCustomFortresses = hasCustomFortresses
         }
 
-        b.btnHeroEmergencyFortressStart.apply {
+        b.homeCards.btnHeroEmergencyFortressStart.apply {
             val emergencyName = emergency.resolveDisplayName(ctx)
             text = if (isEmergencyActive) {
                 ctx.getString(R.string.home_fortress_button_active_format, emergencyName)
@@ -107,24 +107,24 @@ internal class HomeFortressesViewBinder(
             alpha = if ((hasAnyActive || isCurfewActive) && !isEmergencyActive) 0.55f else 1.0f
         }
 
-        b.layoutEmergencyFortressActive.isVisible = isEmergencyActive
+        b.homeCards.layoutEmergencyFortressActive.isVisible = isEmergencyActive
         if (isEmergencyActive) {
             val session = active
-            b.tvEmergencyFortressCountdown.text = ctx.getString(
+            b.homeCards.tvEmergencyFortressCountdown.text = ctx.getString(
                 R.string.fortress_countdown_format,
                 formatCountdown(ctx, session.remainingMs)
             )
-            b.btnEmergencyFortressExtend.text = ctx.getString(
+            b.homeCards.btnEmergencyFortressExtend.text = ctx.getString(
                 R.string.home_btn_extend_fortress_minutes,
                 session.durationMinutes
             )
-            b.btnEmergencyFortressExtend.isEnabled = !isOperationPending
+            b.homeCards.btnEmergencyFortressExtend.isEnabled = !isOperationPending
         }
 
         if (customs != renderedCustomProfiles) {
-            rebuildCustomRows(ctx, b.layoutCustomFortressesContainer, customs)
+            rebuildCustomRows(ctx, b.homeCards.layoutCustomFortressesContainer, customs)
         }
-        b.layoutCustomFortressesContainer.isVisible = customs.isNotEmpty()
+        b.homeCards.layoutCustomFortressesContainer.isVisible = customs.isNotEmpty()
         updateCustomRowsState(ctx, active, isCurfewActive)
     }
 

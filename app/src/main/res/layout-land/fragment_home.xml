@@ -24,7 +24,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:orientation="vertical"
-                android:paddingHorizontal="64dp"
+                android:paddingHorizontal="68dp"
                 android:paddingTop="6dp"
                 android:paddingBottom="6dp">
 
@@ -91,13 +91,13 @@
                     android:id="@+id/tvNotificationBadge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:minHeight="18dp"
                     android:layout_gravity="top|end"
                     android:layout_marginTop="6dp"
                     android:layout_marginEnd="6dp"
                     android:background="@drawable/bg_notification_badge"
                     android:gravity="center"
                     android:minWidth="18dp"
+                    android:minHeight="18dp"
                     android:paddingHorizontal="4dp"
                     android:textAppearance="@style/TextAppearance.Hisn.Overline"
                     android:textColor="?attr/colorOnError"
@@ -129,633 +129,76 @@
             android:baselineAligned="false"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="20dp"
-            android:paddingTop="12dp"
-            android:paddingBottom="20dp">
+            android:paddingHorizontal="@dimen/hisn_space_lg"
+            android:paddingTop="@dimen/hisn_space_sm"
+            android:paddingBottom="@dimen/hisn_space_lg">
 
-            <!-- Start Column: Hero Shield Emblem -->
-            <LinearLayout
+            <!-- Start Column: Compact Protection Status Card -->
+            <com.google.android.material.card.MaterialCardView
                 android:id="@+id/layoutHeroShield"
+                style="@style/Widget.Hisn.Card.Surface"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="10dp"
                 android:layout_weight="0.95"
-                android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:padding="8dp">
+                app:cardCornerRadius="22dp">
 
-                <FrameLayout
-                    android:id="@+id/frameHeroShieldGlow"
-                    android:layout_width="112dp"
-                    android:layout_height="112dp"
-                    android:background="@drawable/bg_hero_shield_glow">
-
-                    <ImageView
-                        android:id="@+id/ivHeroShieldLogo"
-                        android:layout_width="76dp"
-                        android:layout_height="76dp"
-                        android:layout_gravity="center"
-                        android:contentDescription="@string/app_name"
-                        android:src="@drawable/ic_hisn_shield_emblem" />
-                </FrameLayout>
-
-                <TextView
-                    android:id="@+id/tvHeroShieldStatus"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:background="@drawable/bg_shield_status_badge"
-                    android:paddingHorizontal="16dp"
-                    android:paddingVertical="6dp"
-                    android:text="@string/home_shield_active"
-                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                    android:textColor="@color/shield_emerald_radiant" />
-
-                <TextView
-                    android:id="@+id/tvHeroShieldTapHint"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
                     android:gravity="center"
-                    android:text="@string/home_shield_tap_hint"
-                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
-            </LinearLayout>
+                    android:orientation="vertical"
+                    android:padding="16dp">
 
-            <!-- End Column: Screen-Time Summary, Emergency Fortress Hero & Status Banners -->
-            <LinearLayout
+                    <FrameLayout
+                        android:id="@+id/frameHeroShieldGlow"
+                        android:layout_width="88dp"
+                        android:layout_height="88dp"
+                        android:background="@drawable/bg_hero_shield_glow">
+
+                        <ImageView
+                            android:id="@+id/ivHeroShieldLogo"
+                            android:layout_width="60dp"
+                            android:layout_height="60dp"
+                            android:layout_gravity="center"
+                            android:contentDescription="@string/app_name"
+                            android:src="@drawable/ic_hisn_shield_emblem" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:id="@+id/tvHeroShieldStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:background="@drawable/bg_shield_status_badge_neutral"
+                        android:paddingHorizontal="12dp"
+                        android:paddingVertical="5dp"
+                        android:text="@string/home_shield_checking"
+                        android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+
+                    <TextView
+                        android:id="@+id/tvHeroShieldTapHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="6dp"
+                        android:gravity="center"
+                        android:text="@string/home_shield_checking_hint"
+                        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- End Column: Shared Home Cards -->
+            <include
+                android:id="@+id/homeCards"
+                layout="@layout/include_home_cards"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"
-                android:layout_weight="1.05"
-                android:gravity="center_vertical"
-                android:orientation="vertical">
-
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardHomeScreenTime"
-                    style="@style/Widget.Hisn.Card.InteractiveTile"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="12dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <ImageView
-                                android:layout_width="18dp"
-                                android:layout_height="18dp"
-                                android:layout_marginEnd="8dp"
-                                android:contentDescription="@null"
-                                android:src="@drawable/ic_shield_time"
-                                app:tint="?attr/colorPrimary" />
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:text="@string/analytics_title"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-
-                            <TextView
-                                android:id="@+id/tvHomeScreenTimeDelta"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                                android:visibility="gone" />
-                        </LinearLayout>
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <TextView
-                                android:id="@+id/tvHomeScreenTimeValue"
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:textAppearance="@style/TextAppearance.Hisn.TitleLarge"
-                                android:textColor="?attr/colorOnSurface" />
-
-                            <TextView
-                                android:id="@+id/tvHomeUnlockCount"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-                        </LinearLayout>
-
-                        <com.google.android.material.progressindicator.LinearProgressIndicator
-                            android:id="@+id/progressHomeScreenTime"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:max="100"
-                            app:trackCornerRadius="4dp"
-                            app:trackThickness="6dp" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- Serene Waqfa Dhikr Stat Card (Shown only when Dhikr mode active or total > 0) -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardHomeWaqfaDhikr"
-                    style="@style/Widget.Hisn.Card.InteractiveTile"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginBottom="12dp"
-                    android:visibility="gone"
-                    tools:visibility="visible">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:padding="14dp">
-
-                        <TextView
-                            android:layout_width="0dp"
-                            android:layout_height="wrap_content"
-                            android:layout_marginEnd="12dp"
-                            android:layout_weight="1"
-                            android:ellipsize="end"
-                            android:maxLines="1"
-                            android:text="@string/home_dhikr_card_title"
-                            android:textAppearance="@style/TextAppearance.Hisn.TitleSmall"
-                            android:textColor="?attr/colorOnSurface" />
-
-                        <LinearLayout
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_horizontal"
-                            android:minWidth="56dp"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/tvHomeDhikrTodayValue"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                                android:textColor="?attr/colorPrimary"
-                                tools:text="33" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/home_dhikr_stat_today_label"
-                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-                        </LinearLayout>
-
-                        <View
-                            android:layout_width="1dp"
-                            android:layout_height="24dp"
-                            android:layout_marginHorizontal="14dp"
-                            android:background="?attr/colorOutlineVariant" />
-
-                        <LinearLayout
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_horizontal"
-                            android:minWidth="56dp"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:id="@+id/tvHomeDhikrTotalValue"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:textAppearance="@style/TextAppearance.Hisn.TitleMedium"
-                                android:textColor="?attr/colorOnSurface"
-                                tools:text="165" />
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="@string/home_dhikr_stat_total_label"
-                                android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                                android:textColor="?attr/colorOnSurfaceVariant" />
-                        </LinearLayout>
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardHeroFortresses"
-                    style="@style/Widget.Hisn.Card.Surface"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    app:cardCornerRadius="@dimen/hisn_hero_radius">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="@dimen/hisn_card_padding">
-
-                        <LinearLayout
-                            android:id="@+id/layoutNightCurfewActive"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginBottom="@dimen/hisn_card_gap"
-                            android:orientation="vertical"
-                            android:visibility="gone">
-
-                            <TextView
-                                android:id="@+id/tvNightCurfewActiveTitle"
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:gravity="center"
-                                android:text="@string/home_night_curfew_active_title"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                                android:textColor="?attr/colorPrimary" />
-
-                            <androidx.constraintlayout.widget.ConstraintLayout
-                                android:layout_width="match_parent"
-                                android:layout_height="wrap_content"
-                                android:layout_marginTop="8dp">
-
-                                <androidx.constraintlayout.helper.widget.Flow
-                                    android:layout_width="0dp"
-                                    android:layout_height="wrap_content"
-                                    app:constraint_referenced_ids="tvNightCurfewCountdown,btnNightCurfewExtend"
-                                    app:flow_horizontalGap="8dp"
-                                    app:flow_horizontalStyle="spread_inside"
-                                    app:flow_verticalGap="8dp"
-                                    app:flow_wrapMode="chain"
-                                    app:layout_constraintBottom_toBottomOf="parent"
-                                    app:layout_constraintEnd_toEndOf="parent"
-                                    app:layout_constraintStart_toStartOf="parent"
-                                    app:layout_constraintTop_toTopOf="parent" />
-
-                                <TextView
-                                    android:id="@+id/tvNightCurfewCountdown"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:background="@drawable/bg_active_shields_pill"
-                                    android:gravity="center"
-                                    android:paddingHorizontal="14dp"
-                                    android:paddingVertical="8dp"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                                    android:textColor="?attr/colorSuccess"
-                                    app:layout_constrainedWidth="true"
-                                    tools:text="المتبقي: 6 س 45 د" />
-
-                                <com.google.android.material.button.MaterialButton
-                                    android:id="@+id/btnNightCurfewExtend"
-                                    style="@style/Widget.Material3.Button.OutlinedButton"
-                                    android:layout_width="wrap_content"
-                                    android:layout_height="wrap_content"
-                                    android:minHeight="@dimen/hisn_control_height"
-                                    android:text="@string/home_btn_extend_curfew_30m"
-                                    android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                                    app:cornerRadius="12dp"
-                                    app:layout_constrainedWidth="true" />
-                            </androidx.constraintlayout.widget.ConstraintLayout>
-                        </LinearLayout>
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnHeroEmergencyFortressStart"
-                            style="@style/Widget.Hisn.FortressButton.Hero"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/fortress_emergency_default_name" />
-
-                        <TextView
-                            android:id="@+id/tvEmergencyFortressSubtitle"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
-                            android:gravity="center"
-                            android:text="@string/home_emergency_fortress_desc"
-                            android:textAlignment="center"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-
-                        <androidx.constraintlayout.widget.ConstraintLayout
-                            android:id="@+id/layoutEmergencyFortressActive"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_card_gap"
-                            android:visibility="gone">
-
-                            <androidx.constraintlayout.helper.widget.Flow
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                app:constraint_referenced_ids="tvEmergencyFortressCountdown,btnEmergencyFortressExtend"
-                                app:flow_horizontalGap="8dp"
-                                app:flow_horizontalStyle="spread_inside"
-                                app:flow_verticalGap="8dp"
-                                app:flow_wrapMode="chain"
-                                app:layout_constraintBottom_toBottomOf="parent"
-                                app:layout_constraintEnd_toEndOf="parent"
-                                app:layout_constraintStart_toStartOf="parent"
-                                app:layout_constraintTop_toTopOf="parent" />
-
-                            <TextView
-                                android:id="@+id/tvEmergencyFortressCountdown"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:background="@drawable/bg_active_shields_pill"
-                                android:gravity="center"
-                                android:paddingHorizontal="14dp"
-                                android:paddingVertical="8dp"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                                android:textColor="?attr/colorSuccess"
-                                app:layout_constrainedWidth="true"
-                                tools:text="المتبقي: 59:45" />
-
-                            <com.google.android.material.button.MaterialButton
-                                android:id="@+id/btnEmergencyFortressExtend"
-                                style="@style/Widget.Material3.Button.OutlinedButton"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:minHeight="@dimen/hisn_control_height"
-                                android:text="@string/notif_action_extend_fortress"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                                app:cornerRadius="12dp"
-                                app:layout_constrainedWidth="true" />
-                        </androidx.constraintlayout.widget.ConstraintLayout>
-
-                        <LinearLayout
-                            android:id="@+id/layoutCustomFortressesContainer"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:orientation="vertical"
-                            android:visibility="gone" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnGrantUsageAccess"
-                            style="@style/Widget.Material3.Button.TextButton"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/hisn_card_gap"
-                            android:minHeight="@dimen/hisn_control_height"
-                            android:text="@string/btn_grant_usage_access"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelSmall"
-                            android:textColor="?attr/colorCaution"
-                            android:visibility="gone" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- Smart Accessibility Activation Banner -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardA11yRequired"
-                    style="@style/Widget.Hisn.Card.Surface"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:visibility="gone"
-                    app:strokeColor="?attr/colorCaution"
-                    app:strokeWidth="@dimen/hisn_stroke_emphasis"
-                    tools:visibility="visible">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="14dp">
-
-                        <TextView
-                            android:id="@+id/tvA11yRequiredTitle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_shield_status_badge_amber"
-                            android:paddingHorizontal="12dp"
-                            android:paddingVertical="4dp"
-                            android:text="@string/home_a11y_required_title"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            android:textColor="@color/shield_amber_calm" />
-
-                        <TextView
-                            android:id="@+id/tvA11yRequiredDesc"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:lineSpacingExtra="2dp"
-                            android:text="@string/home_a11y_required_desc"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnCompleteA11ySetup"
-                            style="@style/Widget.Hisn.Button.Primary"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:text="@string/home_a11y_required_btn" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- Status Card -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardHomeNotice"
-                    style="@style/Widget.Hisn.Card.Surface"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:visibility="gone"
-                    app:strokeColor="?attr/colorCaution"
-                    app:strokeWidth="@dimen/hisn_stroke_emphasis">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="14dp">
-
-                        <TextView
-                            android:id="@+id/tvHomeNoticeTitle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_shield_status_badge_amber"
-                            android:paddingHorizontal="12dp"
-                            android:paddingVertical="4dp"
-                            android:text="@string/status_need_enforce_title"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            android:textColor="@color/shield_amber_calm" />
-
-                        <TextView
-                            android:id="@+id/tvHomeNoticeDesc"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:lineSpacingExtra="2dp"
-                            android:text="@string/status_need_enforce_desc"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnHomeNoticeAction"
-                            style="@style/Widget.Hisn.Button.Tonal"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:text="@string/btn_fix_data_saver_now"
-                            android:visibility="gone" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnEnforceNow"
-                            style="@style/Widget.Hisn.Button.Primary"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:text="@string/btn_enforce_now" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <!-- Secondary Profile / Work Profile Risk Card (Independent of cardHomeNotice) -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardSecondaryProfileRisk"
-                    style="@style/Widget.Hisn.Card.Surface"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:visibility="gone"
-                    app:strokeColor="?attr/colorCaution"
-                    app:strokeWidth="@dimen/hisn_stroke_emphasis">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="14dp">
-
-                        <TextView
-                            android:id="@+id/tvSecondaryProfileRiskTitle"
-                            android:layout_width="wrap_content"
-                            android:layout_height="wrap_content"
-                            android:background="@drawable/bg_shield_status_badge_amber"
-                            android:paddingHorizontal="12dp"
-                            android:paddingVertical="4dp"
-                            android:text="@string/home_notice_risky_profile_title"
-                            android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                            android:textColor="@color/shield_amber_calm" />
-
-                        <TextView
-                            android:id="@+id/tvSecondaryProfileRiskDesc"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:lineSpacingExtra="2dp"
-                            android:text="@string/home_notice_risky_profile_non_clone_desc"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnManageSecondaryProfile"
-                            style="@style/Widget.Hisn.Button.Tonal"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:text="@string/btn_manage_secondary_profile" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-                <include
-                    android:id="@+id/wifiNotice"
-                    layout="@layout/home_wifi_notice" />
-
-                <!-- ADB Setup Warning -->
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/cardAdbHelp"
-                    style="@style/Widget.Hisn.Card.InteractiveTile"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:visibility="gone"
-                    app:strokeColor="@color/status_orange">
-
-                    <LinearLayout
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:orientation="vertical"
-                        android:padding="14dp">
-
-                        <LinearLayout
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:gravity="center_vertical"
-                            android:orientation="horizontal">
-
-                            <FrameLayout
-                                android:layout_width="32dp"
-                                android:layout_height="32dp"
-                                android:layout_marginEnd="10dp"
-                                android:background="@drawable/bg_shield_icon_circle">
-
-                                <ImageView
-                                    android:layout_width="18dp"
-                                    android:layout_height="18dp"
-                                    android:layout_gravity="center"
-                                    android:contentDescription="@null"
-                                    android:src="@drawable/ic_wifi_tethering"
-                                    app:tint="@color/status_orange" />
-                            </FrameLayout>
-
-                            <TextView
-                                android:layout_width="0dp"
-                                android:layout_height="wrap_content"
-                                android:layout_weight="1"
-                                android:text="@string/card_adb_help_title"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelMedium"
-                                android:textColor="@color/status_orange" />
-                        </LinearLayout>
-
-                        <TextView
-                            android:id="@+id/tvAdbHelpDesc"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:lineSpacingExtra="2dp"
-                            android:text="@string/card_adb_help_desc"
-                            android:textAppearance="@style/TextAppearance.Hisn.Caption"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-
-                        <com.google.android.material.button.MaterialButton
-                            android:id="@+id/btnOpenProvisioningWizard"
-                            style="@style/Widget.Hisn.Button.Tonal"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:text="@string/btn_open_provisioning_wizard"
-                            app:cornerRadius="10dp"
-                            app:icon="@drawable/ic_wifi_tethering" />
-
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="10dp"
-                            android:text="@string/card_adb_pc_toggle_hint"
-                            android:textAppearance="@style/TextAppearance.Hisn.Micro"
-                            android:textColor="?attr/colorOnSurfaceVariant" />
-
-                        <TextView
-                            android:id="@+id/tvAdbHelpCmd"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="4dp"
-                            android:text="@string/card_adb_help_cmd"
-                            android:textAppearance="@style/TextAppearance.Hisn.Monospace"
-                            android:textColor="?attr/colorOnSurface" />
-                    </LinearLayout>
-                </com.google.android.material.card.MaterialCardView>
-
-            </LinearLayout>
+                android:layout_weight="1.05" />
 
         </LinearLayout>
     </ScrollView>

@@ -4,13 +4,16 @@ import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.ActivityWaqfaSettingsBinding
+import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
 import com.drmohammed.antiporn.ui.control.gate.LocalAccessResult
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
@@ -26,7 +29,9 @@ internal class WaqfaOptionLockDelegate(
     private val activity: AppCompatActivity,
     private val lockStore: SelfControlLockStore,
     selfControlGuard: SelfControlGuard,
-    private val isRemote: Boolean
+    private val isRemote: Boolean,
+    private val guardianModeProvider: (String) -> GuardianTargetLockMode? = { null },
+    private val onGuardianModeSelected: (String, GuardianTargetLockMode?) -> Unit = { _, _ -> }
 ) {
     private val optionLockHelper = SelfControlOptionLockHelper(
         activity = activity,
@@ -34,6 +39,13 @@ internal class WaqfaOptionLockDelegate(
         lifecycleOwner = activity,
         lockStore = lockStore,
         selfControlGuard = selfControlGuard
+    )
+    private val guardianOptionLockHelper = GuardianOptionLockHelper(
+        activity = activity,
+        fragmentManager = activity.supportFragmentManager,
+        lifecycleOwner = activity,
+        currentModeProvider = guardianModeProvider,
+        onModeSelected = onGuardianModeSelected
     )
 
     private val authorizedInDraft = mutableSetOf<String>()
@@ -74,7 +86,9 @@ internal class WaqfaOptionLockDelegate(
     }
 
     fun refreshAllAttachedPills() {
-        if (!isRemote) {
+        if (isRemote) {
+            guardianOptionLockHelper.refreshAllAttachedPills()
+        } else {
             optionLockHelper.refreshAllAttachedPills()
         }
     }
@@ -91,7 +105,19 @@ internal class WaqfaOptionLockDelegate(
             binding.sectionWaqfaTimeoutReaction.pillLockWaqfaReactionCooldown to LockTargetIds.WAQFA_REACTION_COOLDOWN
         )
         if (isRemote) {
-            controlPills.forEach { (pill, _) -> pill.isVisible = false }
+            guardianOptionLockHelper.bindToolbarPageLock(
+                toolbar = binding.toolbar,
+                pageTargetId = LockTargetIds.PAGE_WAQFA,
+                pageTitle = activity.getString(R.string.lock_target_page_waqfa)
+            )
+            controlPills.forEach { (pill, targetId) ->
+                guardianOptionLockHelper.attachTargetLockPill(
+                    pill = pill,
+                    targetId = targetId,
+                    title = LockTargetLabelResolver.resolveTargetLabel(activity, targetId),
+                    isCompactIconOnly = true
+                )
+            }
             return
         }
         optionLockHelper.bindToolbarPageLock(
@@ -129,7 +155,8 @@ internal class WaqfaOptionLockDelegate(
         setSwitchSilently: (MaterialSwitch, Boolean) -> Unit,
         onAllowed: () -> Unit
     ) {
-        if (isRemote || targetId in authorizedInDraft || !lockStore.isTargetLocked(targetId)) {
+        val currentPolicy = PolicyRepository.getInstance(activity.applicationContext).getCurrentPolicy()
+        if (isRemote || targetId in authorizedInDraft || !lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
             onAllowed()
             return
         }
@@ -153,7 +180,10 @@ internal class WaqfaOptionLockDelegate(
             initialConfig.targetPackages.any { it !in targets }
         val coveredBySnapshot = authorizedAppsSnapshot != null &&
             targets.containsAll(authorizedAppsSnapshot!!)
-        if (appsWeakened && !coveredBySnapshot && lockStore.isTargetLocked(LockTargetIds.WAQFA_APPS)) {
+        val currentPolicy = PolicyRepository.getInstance(activity.applicationContext).getCurrentPolicy()
+        if (appsWeakened && !coveredBySnapshot &&
+            lockStore.isTargetEffectivelyLocked(LockTargetIds.WAQFA_APPS, currentPolicy)
+        ) {
             optionLockHelper.interceptWeakeningAction(
                 targetId = LockTargetIds.WAQFA_APPS,
                 section = SelfControlSection.WAQFA,

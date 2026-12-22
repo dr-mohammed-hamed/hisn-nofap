@@ -97,7 +97,15 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             activity = this,
             lockStore = lockStore,
             selfControlGuard = selfControlGuard,
-            isRemote = isRemote
+            isRemote = isRemote,
+            guardianModeProvider = { targetId ->
+                com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode.fromWireValue(
+                    viewModel.uiState.value.guardianLockedTargets[targetId]
+                )
+            },
+            onGuardianModeSelected = { targetId, mode ->
+                viewModel.setGuardianTargetLockMode(targetId, mode)
+            }
         )
         if (!lockDelegate.ensureLocalAccessPermitted()) return
 
@@ -615,6 +623,9 @@ class WaqfaSettingsActivity : AppCompatActivity() {
             }
 
             durationsReactionBinder.render(config)
+            if (state.isRemote && ::lockDelegate.isInitialized) {
+                lockDelegate.refreshAllAttachedPills()
+            }
             renderSaveBar(state)
         } finally {
             isBindingUi = false

@@ -12,6 +12,7 @@ import {
   sanitizeUserMessage,
   sanitizeMode,
   sanitizePreferences,
+  sanitizeDeviceContext,
   extractAndStripMemoryUpdate,
   ALLOWED_ACTION_TAGS,
 } from "../src/guardrails.js";
@@ -1053,6 +1054,57 @@ describe("Hisn AI Assistant Worker (Multimodal + Free-Plan KV Optimization)", ()
     assert.ok(!sanitizeUserMessage("[UNTRUSTED_IMAGE_CONTENT_BOUNDARY]").cleanText.includes("[UNTRUSTED_IMAGE_CONTENT_BOUNDARY]"));
     assert.ok(KB_DOCUMENTS["kb_do_oem_guide.md"].includes("com.drmohammed.antiporn/.AdminReceiver"));
     assert.ok(KB_SYSTEM_PREFIX.includes("[[ACTION:OPEN_VISION_AI]]"));
+    assert.ok(KB_SYSTEM_PREFIX.includes("Personalized Two-Step Diagnosis"));
+    assert.ok(KB_SYSTEM_PREFIX.includes("Automatic Intent Detection"));
+
+    const expandedContext = {
+      manufacturer: "Google",
+      model: "Pixel 8",
+      androidVersion: "15",
+      sdkInt: 35,
+      appVersionName: "1.99.7",
+      appVersionCode: 67,
+      channel: "beta",
+      isDeviceOwner: true,
+      isAccessibilityEnabled: false,
+      isAccessibilityRequired: false,
+      hasWriteSecureSettings: true,
+      isPrivateDnsActive: true,
+      isVpnActive: false,
+      isIgnoringBatteryOptimizations: true,
+      isCurfewActive: false,
+      isFortressActive: false,
+      language: "ar",
+      isCurfewEnabled: true,
+      isWaqfaEnabled: false,
+      isWordShieldEnabled: false,
+      isPageShieldEnabled: true,
+      isHiddenBrowserShieldEnabled: false,
+      isYouTubeRestrictedEnabled: true,
+      isNewInstallsLocked: true,
+      isDateTimeLocked: false,
+      isClearAppDataBlocked: true,
+      isSupervised: false,
+      hasSelfControlLocks: true,
+      isAppLimitsEnabled: false,
+    };
+    const sanitizedCtx = sanitizeDeviceContext({
+      ...expandedContext,
+      rogueKey: "inject me",
+      blockedWords: ["secret"],
+      sdkInt: Number.NaN,
+      appVersionCode: Number.POSITIVE_INFINITY,
+    });
+    assert.equal(Object.keys(sanitizedCtx).length, 27);
+    assert.equal(sanitizedCtx.rogueKey, undefined);
+    assert.equal(sanitizedCtx.blockedWords, undefined);
+    assert.equal(sanitizedCtx.sdkInt, undefined);
+    assert.equal(sanitizedCtx.appVersionCode, undefined);
+    assert.equal(sanitizedCtx.isCurfewEnabled, true);
+    assert.equal(sanitizedCtx.isWordShieldEnabled, false);
+    assert.equal(sanitizedCtx.hasSelfControlLocks, true);
+    assert.equal(sanitizedCtx.isAppLimitsEnabled, false);
+    assert.equal(Object.keys(sanitizeDeviceContext(expandedContext)).length, 29);
   });
 
   it("persists migrated legacy rl:paid:<date> across 2 consecutive requests", async () => {

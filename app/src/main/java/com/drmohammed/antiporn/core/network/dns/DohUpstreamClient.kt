@@ -192,6 +192,10 @@ class DohUpstreamClient(
         resetState()
     }
 
+    fun evictIdleConnections() {
+        connectionPool.evictAllIdle()
+    }
+
     private fun resolveLinkFamilies(): LinkIpFamilies {
         linkFamiliesProvider?.let { return it() }
         cachedLinkFamilies?.let { return it }

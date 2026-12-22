@@ -5,12 +5,15 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.data.repository.PolicyRepository
+import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
 import com.drmohammed.antiporn.ui.control.gate.LocalAccessResult
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
@@ -26,7 +29,9 @@ internal class OtherSettingsOptionLockDelegate(
     private val activity: AppCompatActivity,
     private val lockStore: SelfControlLockStore,
     selfControlGuard: SelfControlGuard,
-    private val isRemote: Boolean
+    private val isRemote: Boolean,
+    private val guardianModeProvider: (String) -> GuardianTargetLockMode? = { null },
+    private val onGuardianModeSelected: (String, GuardianTargetLockMode?) -> Unit = { _, _ -> }
 ) {
     private val optionLockHelper = SelfControlOptionLockHelper(
         activity = activity,
@@ -34,6 +39,13 @@ internal class OtherSettingsOptionLockDelegate(
         lifecycleOwner = activity,
         lockStore = lockStore,
         selfControlGuard = selfControlGuard
+    )
+    private val guardianOptionLockHelper = GuardianOptionLockHelper(
+        activity = activity,
+        fragmentManager = activity.supportFragmentManager,
+        lifecycleOwner = activity,
+        currentModeProvider = guardianModeProvider,
+        onModeSelected = onGuardianModeSelected
     )
 
     private val authorizedInDraft = mutableSetOf<String>()
@@ -74,7 +86,9 @@ internal class OtherSettingsOptionLockDelegate(
     }
 
     fun refreshAllAttachedPills() {
-        if (!isRemote) {
+        if (isRemote) {
+            guardianOptionLockHelper.refreshAllAttachedPills()
+        } else {
             optionLockHelper.refreshAllAttachedPills()
         }
     }
@@ -90,7 +104,19 @@ internal class OtherSettingsOptionLockDelegate(
             activity.findViewById<HisnLockPillView>(R.id.pillLockOtherRecentsGuard) to LockTargetIds.OTHER_RECENTS_GUARD
         )
         if (isRemote) {
-            controlPills.forEach { (pill, _) -> pill.isVisible = false }
+            guardianOptionLockHelper.bindToolbarPageLock(
+                toolbar = toolbar,
+                pageTargetId = LockTargetIds.PAGE_OTHER_SETTINGS,
+                pageTitle = activity.getString(R.string.lock_target_page_other_settings)
+            )
+            controlPills.forEach { (pill, targetId) ->
+                guardianOptionLockHelper.attachTargetLockPill(
+                    pill = pill,
+                    targetId = targetId,
+                    title = LockTargetLabelResolver.resolveTargetLabel(activity, targetId),
+                    isCompactIconOnly = true
+                )
+            }
             return
         }
         optionLockHelper.bindToolbarPageLock(
@@ -128,7 +154,8 @@ internal class OtherSettingsOptionLockDelegate(
         setSwitchSilently: (MaterialSwitch, Boolean) -> Unit,
         onAllowed: () -> Unit
     ) {
-        if (isRemote || targetId in authorizedInDraft || !lockStore.isTargetLocked(targetId)) {
+        val currentPolicy = PolicyRepository.getInstance(activity.applicationContext).getCurrentPolicy()
+        if (isRemote || targetId in authorizedInDraft || !lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
             onAllowed()
             return
         }
@@ -150,10 +177,11 @@ internal class OtherSettingsOptionLockDelegate(
         onKeepCurrentUi: () -> Unit,
         onAllowed: () -> Unit
     ) {
+        val currentPolicy = PolicyRepository.getInstance(activity.applicationContext).getCurrentPolicy()
         if (isRemote ||
             newZoneId == initialTimeZoneId ||
             authorizedTimeZoneId == newZoneId ||
-            !lockStore.isTargetLocked(LockTargetIds.OTHER_TIMEZONE)
+            !lockStore.isTargetEffectivelyLocked(LockTargetIds.OTHER_TIMEZONE, currentPolicy)
         ) {
             if (newZoneId == initialTimeZoneId) authorizedTimeZoneId = null
             onAllowed()

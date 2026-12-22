@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
@@ -32,6 +33,10 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
 
     private lateinit var toolbar: MaterialToolbar
     private lateinit var tabLayout: TabLayout
+    private lateinit var chipGroupTypeFilter: ChipGroup
+    private lateinit var chipFilterAll: Chip
+    private lateinit var chipFilterApps: Chip
+    private lateinit var chipFilterLocks: Chip
     private lateinit var scrollWardFilter: HorizontalScrollView
     private lateinit var chipGroupWards: ChipGroup
     private lateinit var rvApprovals: RecyclerView
@@ -44,6 +49,7 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
     private val viewModel: GuardianApprovalsHubViewModel by viewModel()
     private var isProgrammaticTabUpdate = false
     private var isProgrammaticChipUpdate = false
+    private var isProgrammaticTypeChipUpdate = false
     private var lastRenderedWardsFilter: List<Pair<String, String>> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,7 +67,8 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
         viewModel.initialize(
             targetWardId = intent.getStringExtra(EXTRA_WARD_ID),
             targetPackage = intent.getStringExtra(EXTRA_TARGET_PACKAGE),
-            forceReset = false
+            forceReset = false,
+            targetLockId = intent.getStringExtra(EXTRA_TARGET_LOCK_ID)
         )
     }
 
@@ -71,7 +78,8 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
         viewModel.initialize(
             targetWardId = intent.getStringExtra(EXTRA_WARD_ID),
             targetPackage = intent.getStringExtra(EXTRA_TARGET_PACKAGE),
-            forceReset = true
+            forceReset = true,
+            targetLockId = intent.getStringExtra(EXTRA_TARGET_LOCK_ID)
         )
     }
 
@@ -92,6 +100,10 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
         toolbar.setNavigationOnClickListener { finish() }
 
         tabLayout = findViewById(R.id.tabLayoutApprovals)
+        chipGroupTypeFilter = findViewById(R.id.chipGroupTypeFilter)
+        chipFilterAll = findViewById(R.id.chipFilterAll)
+        chipFilterApps = findViewById(R.id.chipFilterApps)
+        chipFilterLocks = findViewById(R.id.chipFilterLocks)
         scrollWardFilter = findViewById(R.id.scrollWardFilter)
         chipGroupWards = findViewById(R.id.chipGroupWards)
         rvApprovals = findViewById(R.id.rvApprovals)
@@ -114,9 +126,23 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
             } ?: return@setFragmentResultListener
             viewModel.resolveApproval(targetItem, approve = false)
         }
+        supportFragmentManager.setFragmentResultListener(REQ_CONFIRM_REMOVE_LOCK, this) { _, result ->
+            if (result.getString(ConfirmActionDialogFragment.RESULT_BUTTON) != ConfirmActionDialogFragment.BUTTON_POSITIVE) {
+                return@setFragmentResultListener
+            }
+            val payload = result.getBundle(ConfirmActionDialogFragment.RESULT_PAYLOAD) ?: return@setFragmentResultListener
+            val wardId = payload.getString(EXTRA_CONFIRM_WARD_ID) ?: return@setFragmentResultListener
+            val targetLockId = payload.getString(EXTRA_CONFIRM_LOCK_ID) ?: return@setFragmentResultListener
+            val targetItem = viewModel.uiState.value.allLockRequests.firstOrNull {
+                it.wardId == wardId && it.request.targetId == targetLockId
+            } ?: return@setFragmentResultListener
+            if (targetItem.request.status != UnlockRequestStatus.PENDING) return@setFragmentResultListener
+            viewModel.resolveLockUnlockRequest(targetItem, approve = true, removeLock = true)
+        }
     }
 
     private fun showRejectOrRevokeConfirmation(item: WardApprovalModel, isRevoke: Boolean) {
+        if (isFinishing || isDestroyed) return
         val titleRes = if (isRevoke) R.string.dialog_confirm_revoke_app_title else R.string.dialog_confirm_reject_app_title
         val msgRes = if (isRevoke) R.string.dialog_confirm_revoke_app_msg else R.string.dialog_confirm_reject_app_msg
         val positiveRes = if (isRevoke) R.string.btn_revoke_approval else R.string.btn_reject_app
@@ -130,7 +156,31 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
                 titleRes = titleRes,
                 messageText = getString(msgRes, item.appName, item.wardName),
                 positiveRes = positiveRes,
-                negativeRes = android.R.string.cancel,
+                negativeRes = R.string.dialog_btn_cancel,
+                positiveDanger = true,
+                payload = payload
+            )
+        }
+    }
+
+    private fun showRemoveLockConfirmation(item: GuardianApprovalHubItem.LockUnlockItem) {
+        if (isFinishing || isDestroyed) return
+        val locales = resources.configuration.locales
+        val isEnglish = (if (locales.size() > 0) locales[0].language else "ar")
+            .startsWith("en", ignoreCase = true)
+        val req = item.request
+        val targetLabel = req.localizedTargetLabel(isArabic = !isEnglish)
+        val payload = Bundle().apply {
+            putString(EXTRA_CONFIRM_WARD_ID, item.wardId)
+            putString(EXTRA_CONFIRM_LOCK_ID, req.targetId)
+        }
+        supportFragmentManager.showSafely("confirm_remove_lock_${item.wardId}_${req.targetId}") {
+            ConfirmActionDialogFragment.newInstance(
+                requestKey = REQ_CONFIRM_REMOVE_LOCK,
+                titleRes = R.string.dialog_confirm_remove_lock_title,
+                messageText = getString(R.string.dialog_confirm_remove_lock_msg, targetLabel, item.wardName),
+                positiveRes = R.string.approvals_lock_btn_remove_lock,
+                negativeRes = R.string.dialog_btn_cancel,
                 positiveDanger = true,
                 payload = payload
             )
@@ -153,6 +203,15 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
             },
             onOpenPlayStoreClick = { item ->
                 openAppInPlayStore(item.packageName)
+            },
+            onLockApproveOnceClick = { item ->
+                viewModel.resolveLockUnlockRequest(item, approve = true, removeLock = false)
+            },
+            onLockRejectClick = { item ->
+                viewModel.resolveLockUnlockRequest(item, approve = false, removeLock = false)
+            },
+            onLockRemoveClick = { item ->
+                showRemoveLockConfirmation(item)
             }
         )
         rvApprovals.layoutManager = LinearLayoutManager(this)
@@ -190,6 +249,15 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
             override fun onTabUnselected(tab: TabLayout.Tab?) {}
             override fun onTabReselected(tab: TabLayout.Tab?) {}
         })
+        chipGroupTypeFilter.setOnCheckedStateChangeListener { _, checkedIds ->
+            if (isProgrammaticTypeChipUpdate) return@setOnCheckedStateChangeListener
+            val filter = when (checkedIds.firstOrNull()) {
+                R.id.chipFilterApps -> ApprovalsHubTypeFilter.APPS
+                R.id.chipFilterLocks -> ApprovalsHubTypeFilter.LOCKS
+                else -> ApprovalsHubTypeFilter.ALL
+            }
+            viewModel.selectTypeFilter(filter)
+        }
     }
 
     private fun observeViewModel() {
@@ -220,6 +288,7 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
     private fun renderState(state: GuardianApprovalsHubUiState) {
         progressBar.visibility = if (state.isLoading) View.VISIBLE else View.GONE
         adapter.setInFlightKeys(state.inFlightApprovalKeys)
+        renderTypeFilterChips(state)
         renderWardFilterChips(state)
         updateTabBadges(state)
 
@@ -230,6 +299,21 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
         }
 
         filterAndDisplay(state)
+    }
+
+    private fun renderTypeFilterChips(state: GuardianApprovalsHubUiState) {
+        val targetChipId = when (state.selectedTypeFilter) {
+            ApprovalsHubTypeFilter.ALL -> chipFilterAll.id
+            ApprovalsHubTypeFilter.APPS -> chipFilterApps.id
+            ApprovalsHubTypeFilter.LOCKS -> chipFilterLocks.id
+        }
+        if (chipGroupTypeFilter.checkedChipId == targetChipId) return
+        isProgrammaticTypeChipUpdate = true
+        try {
+            chipGroupTypeFilter.check(targetChipId)
+        } finally {
+            isProgrammaticTypeChipUpdate = false
+        }
     }
 
     private fun renderWardFilterChips(state: GuardianApprovalsHubUiState) {
@@ -314,13 +398,19 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
     }
 
     private fun filterAndDisplay(state: GuardianApprovalsHubUiState) {
-        val filtered = state.filteredApprovalsForSelectedTab()
+        val filtered = state.filteredItemsForSelectedTab()
         if (filtered.isEmpty() && !state.isLoading) {
             rvApprovals.visibility = View.GONE
             layoutEmptyState.visibility = View.VISIBLE
-            tvEmptyTitle.text = when (state.selectedTabIndex) {
-                0 -> getString(R.string.empty_approvals_pending)
-                1 -> getString(R.string.empty_approvals_approved)
+            tvEmptyTitle.text = when {
+                state.selectedTabIndex == 0 && state.selectedTypeFilter == ApprovalsHubTypeFilter.LOCKS ->
+                    getString(R.string.empty_approvals_locks_pending)
+                state.selectedTabIndex == 1 && state.selectedTypeFilter == ApprovalsHubTypeFilter.LOCKS ->
+                    getString(R.string.empty_approvals_locks_approved)
+                state.selectedTabIndex == 2 && state.selectedTypeFilter == ApprovalsHubTypeFilter.LOCKS ->
+                    getString(R.string.empty_approvals_locks_rejected)
+                state.selectedTabIndex == 0 -> getString(R.string.empty_approvals_pending)
+                state.selectedTabIndex == 1 -> getString(R.string.empty_approvals_approved)
                 else -> getString(R.string.empty_approvals_rejected)
             }
             adapter.submitList(emptyList())
@@ -332,27 +422,41 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
             layoutEmptyState.visibility = View.GONE
             rvApprovals.visibility = View.VISIBLE
             adapter.submitList(filtered) {
-                if (!state.hasScrolledToTarget && !state.targetPackage.isNullOrBlank()) {
-                    val targetIndex = filtered.indexOfFirst {
-                        it.packageName == state.targetPackage &&
-                            (state.targetWardId.isNullOrBlank() ||
-                                it.wardId == state.targetWardId ||
-                                it.wardId == state.canonicalTargetWardId)
+                if (state.hasScrolledToTarget) return@submitList
+                val targetIndex = when {
+                    !state.targetLockId.isNullOrBlank() -> filtered.indexOfFirst { item ->
+                        item is GuardianApprovalHubItem.LockUnlockItem &&
+                            item.request.targetId == state.targetLockId &&
+                            matchesTargetWard(item.wardId, state)
                     }
-                    if (targetIndex >= 0) {
-                        viewModel.markScrolledToTarget()
-                        rvApprovals.smoothScrollToPosition(targetIndex)
+                    !state.targetPackage.isNullOrBlank() -> filtered.indexOfFirst { item ->
+                        item is GuardianApprovalHubItem.AppApprovalItem &&
+                            item.model.packageName == state.targetPackage &&
+                            matchesTargetWard(item.wardId, state)
                     }
+                    else -> -1
+                }
+                if (targetIndex >= 0) {
+                    viewModel.markScrolledToTarget()
+                    rvApprovals.smoothScrollToPosition(targetIndex)
                 }
             }
         }
     }
 
+    private fun matchesTargetWard(wardId: String, state: GuardianApprovalsHubUiState): Boolean =
+        state.targetWardId.isNullOrBlank() ||
+            wardId == state.targetWardId ||
+            wardId == state.canonicalTargetWardId
+
     companion object {
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_TARGET_PACKAGE = "extra_target_package"
+        const val EXTRA_TARGET_LOCK_ID = "extra_target_lock_id"
         private const val REQ_CONFIRM_REJECT_OR_REVOKE = "req_confirm_reject_or_revoke"
+        private const val REQ_CONFIRM_REMOVE_LOCK = "req_confirm_remove_lock"
         private const val EXTRA_CONFIRM_WARD_ID = "extra_confirm_ward_id"
         private const val EXTRA_CONFIRM_PACKAGE = "extra_confirm_package"
+        private const val EXTRA_CONFIRM_LOCK_ID = "extra_confirm_lock_id"
     }
 }

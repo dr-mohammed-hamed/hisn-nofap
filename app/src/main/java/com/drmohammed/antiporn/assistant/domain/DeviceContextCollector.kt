@@ -6,23 +6,25 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.pm.PackageInfoCompat
-import timber.log.Timber
 import com.drmohammed.antiporn.accessibility.HisnAccessibilityService
 import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordinator
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.util.BatteryExemptionHelper
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.ota.channel.OtaChannelManager
 import org.json.JSONObject
+import timber.log.Timber
 import java.util.Locale
 
 /**
  * STRICT ALLOWLIST-ONLY device diagnostics collector for the AI Assistant.
  *
  * ZERO PII: Never collects Google account email, phone number, installed app packages,
- * guardian/ward UIDs, or any chat/usage history.
+ * blocked URLs, blocked keywords, guardian/ward UIDs, or any chat/usage history.
  */
 data class DeviceContextSnapshot(
     val manufacturer: String,
@@ -41,7 +43,19 @@ data class DeviceContextSnapshot(
     val isIgnoringBatteryOptimizations: Boolean,
     val isCurfewActive: Boolean,
     val isFortressActive: Boolean,
-    val language: String
+    val language: String,
+    val isCurfewEnabled: Boolean = false,
+    val isWaqfaEnabled: Boolean = false,
+    val isWordShieldEnabled: Boolean = false,
+    val isPageShieldEnabled: Boolean = false,
+    val isHiddenBrowserShieldEnabled: Boolean = false,
+    val isYouTubeRestrictedEnabled: Boolean = false,
+    val isNewInstallsLocked: Boolean = false,
+    val isDateTimeLocked: Boolean = false,
+    val isClearAppDataBlocked: Boolean = false,
+    val isSupervised: Boolean = false,
+    val hasSelfControlLocks: Boolean = false,
+    val isAppLimitsEnabled: Boolean = false
 ) {
     fun toJsonObject(): JSONObject = JSONObject().apply {
         put("manufacturer", manufacturer)
@@ -61,6 +75,18 @@ data class DeviceContextSnapshot(
         put("isCurfewActive", isCurfewActive)
         put("isFortressActive", isFortressActive)
         put("language", language)
+        put("isCurfewEnabled", isCurfewEnabled)
+        put("isWaqfaEnabled", isWaqfaEnabled)
+        put("isWordShieldEnabled", isWordShieldEnabled)
+        put("isPageShieldEnabled", isPageShieldEnabled)
+        put("isHiddenBrowserShieldEnabled", isHiddenBrowserShieldEnabled)
+        put("isYouTubeRestrictedEnabled", isYouTubeRestrictedEnabled)
+        put("isNewInstallsLocked", isNewInstallsLocked)
+        put("isDateTimeLocked", isDateTimeLocked)
+        put("isClearAppDataBlocked", isClearAppDataBlocked)
+        put("isSupervised", isSupervised)
+        put("hasSelfControlLocks", hasSelfControlLocks)
+        put("isAppLimitsEnabled", isAppLimitsEnabled)
     }
 
     fun toJsonString(): String = toJsonObject().toString()
@@ -83,7 +109,19 @@ data class DeviceContextSnapshot(
             "isIgnoringBatteryOptimizations",
             "isCurfewActive",
             "isFortressActive",
-            "language"
+            "language",
+            "isCurfewEnabled",
+            "isWaqfaEnabled",
+            "isWordShieldEnabled",
+            "isPageShieldEnabled",
+            "isHiddenBrowserShieldEnabled",
+            "isYouTubeRestrictedEnabled",
+            "isNewInstallsLocked",
+            "isDateTimeLocked",
+            "isClearAppDataBlocked",
+            "isSupervised",
+            "hasSelfControlLocks",
+            "isAppLimitsEnabled"
         )
     }
 }
@@ -92,9 +130,24 @@ object DeviceContextCollector {
 
     private const val TAG = "Hisn_DeviceContext"
 
-    fun collect(context: Context): DeviceContextSnapshot {
+    fun collect(
+        context: Context,
+        hasAnySelfControlLock: Boolean = false
+    ): DeviceContextSnapshot {
         val appContext = context.applicationContext
         val (versionName, versionCode) = resolveVersionInfo(appContext)
+        val policy = runCatching {
+            PolicyRepository.getInstance(appContext).getCurrentPolicy()
+        }.onFailure {
+            Timber.tag(TAG).w(it, "Failed to read policy snapshot for device context")
+        }.getOrDefault(DevicePolicyBundle.defaultPolicy())
+
+        val isWordShieldActive = policy.wordShieldConfig.isEffectivelyActive()
+        val isPageShieldActive = policy.pageShieldConfig.isEnabled &&
+            policy.pageShieldConfig.appPolicies.values.any { it.enabledPageIds.isNotEmpty() }
+        val isWaqfaActive = policy.waqfaConfig.isEnabled && policy.waqfaConfig.targetPackages.isNotEmpty()
+        val isAppLimitsActive = policy.appTimerConfig.isEffectivelyActive() ||
+            policy.appScheduleConfig.isEffectivelyActive()
 
         return DeviceContextSnapshot(
             manufacturer = Build.MANUFACTURER.orEmpty(),
@@ -136,7 +189,19 @@ object DeviceContextCollector {
                 FortressSessionController.isFortressActive(appContext)
             }.onFailure { Timber.tag(TAG).w(it, "Failed to check fortress state") }
                 .getOrDefault(false),
-            language = Locale.getDefault().language.ifBlank { "ar" }
+            language = Locale.getDefault().language.ifBlank { "ar" },
+            isCurfewEnabled = policy.isCurfewEnabled || policy.isWeekendCurfewEnabled,
+            isWaqfaEnabled = isWaqfaActive,
+            isWordShieldEnabled = isWordShieldActive,
+            isPageShieldEnabled = isPageShieldActive,
+            isHiddenBrowserShieldEnabled = policy.hiddenBrowserShieldConfig.isEffectivelyActive(),
+            isYouTubeRestrictedEnabled = policy.isYouTubeRestrictedModeEnabled,
+            isNewInstallsLocked = policy.lockNewInstallsUntilApproved,
+            isDateTimeLocked = policy.isDateTimeLocked,
+            isClearAppDataBlocked = !policy.isClearAppDataAllowed,
+            isSupervised = policy.isSupervised,
+            hasSelfControlLocks = hasAnySelfControlLock,
+            isAppLimitsEnabled = isAppLimitsActive
         )
     }
 

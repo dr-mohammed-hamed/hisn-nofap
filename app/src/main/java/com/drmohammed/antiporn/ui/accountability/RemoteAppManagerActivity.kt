@@ -51,8 +51,11 @@ class RemoteAppManagerActivity : AppCompatActivity() {
     private val lockStore: SelfControlLockStore by inject()
     private val selfControlGuard: SelfControlGuard by inject()
     private lateinit var optionLockHelper: SelfControlOptionLockHelper
+    private lateinit var guardianOptionLockHelper: GuardianOptionLockHelper
     private lateinit var binding: ActivityRemoteAppManagerBinding
     private lateinit var adapter: RemoteAppsAdapter
+    private var lastRenderedGuardianLocks: Map<String, String>? = null
+    private var lastAttachedGuardianNewInstallsKey: Pair<String, String>? = null
 
     private var isLocalMode = false
     private lateinit var wardId: String
@@ -262,6 +265,19 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         pendingNewInstallFreezeConfigJson = savedInstanceState?.getString(STATE_PENDING_NEW_INSTALL_FREEZE)
         authorizedNewInstallFreezeConfigJson = savedInstanceState?.getString(STATE_AUTHORIZED_NEW_INSTALL_FREEZE)
 
+        guardianOptionLockHelper = GuardianOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            currentModeProvider = { targetId ->
+                com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode.fromWireValue(
+                    viewModel.uiState.value.guardianLockedTargets[targetId]
+                )
+            },
+            onModeSelected = { targetId, mode ->
+                viewModel.setGuardianTargetLockMode(targetId, mode)
+            }
+        )
         if (isLocalMode) {
             optionLockHelper.observeLockStoreUpdates()
             optionLockHelper.registerSaveChainHandler(REQ_UNLOCK_SAVE, SelfControlSection.APP_MANAGER) {
@@ -315,6 +331,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         }
         if (isLocalMode && ::optionLockHelper.isInitialized) {
             optionLockHelper.refreshAllAttachedPills()
+        } else if (!isLocalMode && ::guardianOptionLockHelper.isInitialized) {
+            guardianOptionLockHelper.refreshAllAttachedPills()
         }
     }
 
@@ -372,7 +390,12 @@ class RemoteAppManagerActivity : AppCompatActivity() {
 
     private fun setupSelfControlOptionLocks() {
         if (!isLocalMode) {
-            binding.pillLockAppNewInstalls.isVisible = false
+            guardianOptionLockHelper.bindToolbarPageLock(
+                toolbar = binding.toolbarAppManager,
+                pageTargetId = LockTargetIds.PAGE_APP_MANAGER,
+                pageTitle = getString(R.string.lock_target_page_app_manager)
+            )
+            bindNewInstallsLockPill(isGuardianLocked = false)
             return
         }
         optionLockHelper.bindToolbarPageLock(
@@ -386,7 +409,16 @@ class RemoteAppManagerActivity : AppCompatActivity() {
 
     private fun bindNewInstallsLockPill(isGuardianLocked: Boolean) {
         if (!isLocalMode) {
-            binding.pillLockAppNewInstalls.isVisible = false
+            val attachmentKey = wardId to LockTargetIds.APP_NEW_INSTALLS
+            if (lastAttachedGuardianNewInstallsKey != attachmentKey) {
+                lastAttachedGuardianNewInstallsKey = attachmentKey
+                guardianOptionLockHelper.attachTargetLockPill(
+                    pill = binding.pillLockAppNewInstalls,
+                    targetId = LockTargetIds.APP_NEW_INSTALLS,
+                    title = LockTargetLabelResolver.resolveTargetLabel(this, LockTargetIds.APP_NEW_INSTALLS),
+                    isCompactIconOnly = true
+                )
+            }
             return
         }
         binding.pillLockAppNewInstalls.isVisible = true
@@ -647,6 +679,10 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         binding.cardFreezeNewInstalls.alpha = if (freezeCardEnabled) 1.0f else 0.5f
         binding.tvNewInstallsStatusSummary.text = formatNewInstallFreezeSummary(state.newInstallFreezeConfig)
         bindNewInstallsLockPill(isGuardianLocked = isLockNewInstallsLockedByGuardian)
+        if (!state.isLocalMode && state.guardianLockedTargets != lastRenderedGuardianLocks) {
+            lastRenderedGuardianLocks = state.guardianLockedTargets
+            guardianOptionLockHelper.refreshAllAttachedPills()
+        }
 
         renderFilterChips(state.selectedFilter, state.filterCounts, state.isLocalMode)
         adapter.submitList(state.displayedOverviews)
@@ -737,7 +773,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         }
         if (isLocalMode &&
             !isNewInstallFreezeConfigAuthorized(normDraft) &&
-            lockStore.isTargetLocked(LockTargetIds.APP_NEW_INSTALLS)
+            lockStore.isTargetEffectivelyLocked(LockTargetIds.APP_NEW_INSTALLS, state.currentPolicy)
         ) {
             pendingNewInstallFreezeConfigJson = normDraft.toJson().toString()
             optionLockHelper.interceptWeakeningAction(

@@ -21,12 +21,15 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResul
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityActivationUiHelper
 import com.drmohammed.antiporn.accessibility.ui.AccessibilityOnboardingBottomSheet
 import com.drmohammed.antiporn.banking.BankingShortcutPromptHelper
+import com.drmohammed.antiporn.core.model.GuardianTargetLocksCodec
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.databinding.ActivityHiddenBrowserShieldSettingsBinding
 import com.drmohammed.antiporn.fortress.model.FortressProfile
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserReaction
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
+import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
@@ -34,13 +37,16 @@ import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
 import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import timber.log.Timber
 import java.util.Locale
 
 /**
@@ -54,7 +60,9 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
     private val lockStore: SelfControlLockStore by inject()
     private val selfControlGuard: SelfControlGuard by inject()
     private lateinit var optionLockHelper: SelfControlOptionLockHelper
+    private lateinit var guardianOptionLockHelper: GuardianOptionLockHelper
     private lateinit var appsAdapter: HiddenBrowserSelectedAppsAdapter
+    private var lastRenderedGuardianLocks: Map<String, String>? = null
 
     private var isRemote = false
     private val authorizedInDraft = mutableSetOf<String>()
@@ -92,6 +100,17 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
             lifecycleOwner = this,
             lockStore = lockStore,
             selfControlGuard = selfControlGuard
+        )
+        guardianOptionLockHelper = GuardianOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            currentModeProvider = { targetId ->
+                GuardianTargetLockMode.fromWireValue(viewModel.uiState.value.guardianLockedTargets[targetId])
+            },
+            onModeSelected = { targetId, mode ->
+                viewModel.setGuardianTargetLockMode(targetId, mode)
+            }
         )
         if (!isRemote) {
             optionLockHelper.observeLockStoreUpdates()
@@ -135,7 +154,36 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         )
 
         viewModel.initialize(isRemote, wardId, handoffToken, policyJson)
+        if (isRemote && savedInstanceState != null) {
+            restoreDraftGuardianLocks(savedInstanceState)
+        }
     }
+
+    private fun restoreDraftGuardianLocks(savedInstanceState: Bundle) {
+        val raw = savedInstanceState.getString(KEY_DRAFT_GUARDIAN_LOCKS_JSON)
+            ?.takeIf { it.isNotBlank() }
+            ?: return
+        val restored = runCatching { GuardianTargetLocksCodec.fromJson(JSONObject(raw)) }
+            .onFailure { Timber.tag(TAG).w(it, "Failed restoring draft guardian locks") }
+            .getOrNull()
+            ?: return
+        val current = viewModel.uiState.value.guardianLockedTargets
+        if (current == restored) return
+        for (removedKey in current.keys - restored.keys) {
+            viewModel.setGuardianTargetLockMode(removedKey, null)
+        }
+        for ((key, wireValue) in restored) {
+            if (current[key] != wireValue) {
+                viewModel.setGuardianTargetLockMode(key, GuardianTargetLockMode.fromWireValue(wireValue))
+            }
+        }
+    }
+
+    private fun readCurrentPolicyOrNull() = runCatching {
+        PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
+    }.onFailure {
+        Timber.tag(TAG).e(it, "Failed reading current policy")
+    }.getOrNull()
 
     override fun onResume() {
         super.onResume()
@@ -146,6 +194,8 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         }
         if (!isRemote && ::optionLockHelper.isInitialized) {
             optionLockHelper.refreshAllAttachedPills()
+        } else if (isRemote && ::guardianOptionLockHelper.isInitialized) {
+            guardianOptionLockHelper.refreshAllAttachedPills()
         }
         viewModel.refreshEngineStatus()
         consumeAwaitingA11yReturnIfActive(viewModel.uiState.value.isAccessibilityActive)
@@ -202,7 +252,19 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
             binding.pillLockHbReaction to LockTargetIds.HB_REACTION
         )
         if (isRemote) {
-            controlPills.forEach { (pill, _) -> pill.isVisible = false }
+            guardianOptionLockHelper.bindToolbarPageLock(
+                toolbar = binding.toolbar,
+                pageTargetId = LockTargetIds.PAGE_HIDDEN_BROWSER,
+                pageTitle = getString(R.string.lock_target_page_hidden_browser)
+            )
+            controlPills.forEach { (pill, targetId) ->
+                guardianOptionLockHelper.attachTargetLockPill(
+                    pill = pill,
+                    targetId = targetId,
+                    title = LockTargetLabelResolver.resolveTargetLabel(this, targetId),
+                    isCompactIconOnly = true
+                )
+            }
             return
         }
         optionLockHelper.bindToolbarPageLock(
@@ -280,7 +342,10 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
                         initial.copy(appRules = authorizedAppsSnapshot!!),
                         candidateConfig
                     )
-                if (weakened && !coveredBySnapshot && lockStore.isTargetLocked(LockTargetIds.HB_APPS)) {
+                val currentPolicy = readCurrentPolicyOrNull()
+                if (weakened && !coveredBySnapshot &&
+                    lockStore.isTargetEffectivelyLocked(LockTargetIds.HB_APPS, currentPolicy)
+                ) {
                     lastRenderedAppRules = null
                     renderAppsCard(viewModel.uiState.value)
                     optionLockHelper.interceptWeakeningAction(
@@ -298,7 +363,10 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
             onRemoveApp = { pkg ->
                 val initial = viewModel.getInitialConfig()
                 val isInitialApp = initial?.appRules?.containsKey(pkg) == true
-                if (!isRemote && isInitialApp && lockStore.isTargetLocked(LockTargetIds.HB_APPS)) {
+                val currentPolicy = readCurrentPolicyOrNull()
+                if (!isRemote && isInitialApp &&
+                    lockStore.isTargetEffectivelyLocked(LockTargetIds.HB_APPS, currentPolicy)
+                ) {
                     optionLockHelper.interceptWeakeningAction(
                         targetId = LockTargetIds.HB_APPS,
                         section = SelfControlSection.HIDDEN_BROWSER_SHIELD,
@@ -319,10 +387,11 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
     private fun setupListeners() {
         binding.swHiddenBrowserMaster.setOnCheckedChangeListener { _, isChecked ->
             if (isBindingUi) return@setOnCheckedChangeListener
+            val currentPolicy = readCurrentPolicyOrNull()
             if (!isChecked &&
                 !isRemote &&
                 LockTargetIds.HB_MASTER !in authorizedInDraft &&
-                lockStore.isTargetLocked(LockTargetIds.HB_MASTER)
+                lockStore.isTargetEffectivelyLocked(LockTargetIds.HB_MASTER, currentPolicy)
             ) {
                 isBindingUi = true
                 try {
@@ -362,7 +431,10 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
             if (selected != null) {
                 val initial = viewModel.getInitialConfig()
                 val removedInitial = !isRemote && initial != null && initial.appRules.keys.any { it !in selected }
-                if (removedInitial && lockStore.isTargetLocked(LockTargetIds.HB_APPS)) {
+                val currentPolicy = readCurrentPolicyOrNull()
+                if (removedInitial &&
+                    lockStore.isTargetEffectivelyLocked(LockTargetIds.HB_APPS, currentPolicy)
+                ) {
                     optionLockHelper.interceptWeakeningAction(
                         targetId = LockTargetIds.HB_APPS,
                         section = SelfControlSection.HIDDEN_BROWSER_SHIELD,
@@ -518,6 +590,10 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
             renderRemoteWarning(state)
             renderAppsCard(state)
             renderReactionCard(config, state.availableFortresses)
+            if (state.isRemote && state.guardianLockedTargets != lastRenderedGuardianLocks) {
+                lastRenderedGuardianLocks = state.guardianLockedTargets
+                guardianOptionLockHelper.refreshAllAttachedPills()
+            }
             binding.btnSelectApps.isEnabled = !state.isLoading
             binding.btnSaveHiddenBrowserSettings.isEnabled = !state.isLoading
         } finally {
@@ -611,15 +687,23 @@ class HiddenBrowserShieldSettingsActivity : AppCompatActivity() {
         if (::optionLockHelper.isInitialized && !isRemote) {
             optionLockHelper.exportPendingUnlocks(outState)
         }
+        if (isRemote && ::guardianOptionLockHelper.isInitialized) {
+            outState.putString(
+                KEY_DRAFT_GUARDIAN_LOCKS_JSON,
+                GuardianTargetLocksCodec.toJsonObject(viewModel.uiState.value.guardianLockedTargets).toString()
+            )
+        }
         outState.putBoolean(KEY_AWAITING_A11Y_RETURN, awaitingA11yReturn)
     }
 
     companion object {
+        private const val TAG = "HiddenBrowserSettings"
         const val EXTRA_IS_REMOTE = "extra_is_remote"
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_POLICY_JSON = "extra_policy_json"
         const val EXTRA_UPDATED_POLICY_JSON = "extra_updated_policy_json"
         private const val KEY_AWAITING_A11Y_RETURN = "key_awaiting_a11y_return"
+        private const val KEY_DRAFT_GUARDIAN_LOCKS_JSON = "key_draft_guardian_locks_json"
         private const val REQ_INACTIVE_SAVE_GUARD = "req_hidden_browser_inactive_save_guard"
         private const val TAG_INACTIVE_SAVE_GUARD = "tag_hidden_browser_inactive_save_guard"
         private const val REQ_UNLOCK_HB_MASTER = "req_hb_unlock_master"

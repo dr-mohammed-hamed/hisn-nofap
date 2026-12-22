@@ -431,4 +431,63 @@ class DnsUpstreamForwarderTest {
             calls
         )
     }
+
+    @Test
+    fun resolve_withAdGuardCustomHost_fallsBackToSameProviderDohWithinTightDotBudget() = runBlocking {
+        var capturedDotTimeoutMs = -1
+        var dohInvoked = false
+        val noErrorReply = buildDnsAnswerPayload(txId = 0x5577.toShort(), ttlSeconds = 60L)
+        val forwarder = DnsUpstreamForwarder(
+            vpnService = object : VpnService() {},
+            lruCache = DnsLruCache(16),
+            dotQueryExecutor = { _, _, timeoutMs ->
+                capturedDotTimeoutMs = timeoutMs
+                null
+            },
+            dohQueryExecutor = { _, _ ->
+                dohInvoked = true
+                noErrorReply
+            },
+            udpQueryExecutor = { _, _, _ -> null }
+        ).apply {
+            setCustomDnsHost(DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST)
+        }
+
+        val query = buildMinimalQuery(0x5577.toShort())
+        val reply = forwarder.resolve("example.com", 1, 0x5577.toShort(), query)
+        assertNotNull(reply)
+        assertTrue("DoT timeout must stay <= 1200ms, got $capturedDotTimeoutMs", capturedDotTimeoutMs in 1..1_200)
+        assertTrue("DoH fallback must be invoked after DoT returns null", dohInvoked)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun trimMemory_preservesCacheOnUiHidden_halvesOnBackground_andClearsOnCritical() {
+        val cache = DnsLruCache(16)
+        val payload = byteArrayOf(1, 2, 3, 4)
+        for (i in 1..6) {
+            cache.put("host$i.example.com", 1, payload, ttlSeconds = 60L)
+        }
+        val forwarder = DnsUpstreamForwarder(
+            vpnService = object : VpnService() {},
+            lruCache = cache
+        )
+
+        // UI_HIDDEN (20) must NOT wipe the DNS cache
+        forwarder.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+        assertEquals(6, cache.size)
+
+        // BACKGROUND (40) halves the DNS cache
+        forwarder.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+        assertEquals(3, cache.size)
+
+        // RUNNING_CRITICAL (15) clears the DNS cache completely
+        forwarder.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL)
+        assertEquals(0, cache.size)
+
+        // Single entry is preserved on BACKGROUND (atomic trimToHalf rounds up)
+        cache.put("solo.example.com", 1, payload, ttlSeconds = 60L)
+        forwarder.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)
+        assertEquals(1, cache.size)
+    }
 }

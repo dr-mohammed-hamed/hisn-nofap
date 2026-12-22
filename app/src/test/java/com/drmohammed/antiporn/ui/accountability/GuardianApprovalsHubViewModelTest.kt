@@ -16,6 +16,9 @@ import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.ApprovalRepository
 import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.repository.NotificationRepository
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianUnlockRequest
+import com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus
+import com.drmohammed.antiporn.ui.control.gate.model.UnlockResolutionType
 import com.google.firebase.firestore.ListenerRegistration
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -536,6 +539,185 @@ class GuardianApprovalsHubViewModelTest {
             scope.cancel()
         }
     }
+
+    @Test
+    fun `filteredItemsForSelectedTab and countForStatus handle ALL APPS LOCKS CONSUMED and CANCELLED`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope = scope)
+            vm.processWardApprovals(
+                "ward-1",
+                listOf(
+                    WardApprovalModel("com.app.pending", "App P", "ward-1", "Ward 1", "PENDING", 100L),
+                    WardApprovalModel("com.app.approved", "App A", "ward-1", "Ward 1", "APPROVED", 200L),
+                    WardApprovalModel("com.app.rejected", "App R", "ward-1", "Ward 1", "REJECTED", 300L)
+                )
+            )
+            vm.processWardUnlockRequests(
+                "ward-1",
+                listOf(
+                    lockItem("t_pending", "ward-1", UnlockRequestStatus.PENDING, 400L),
+                    lockItem("t_approved", "ward-1", UnlockRequestStatus.APPROVED, 500L),
+                    lockItem("t_consumed", "ward-1", UnlockRequestStatus.CONSUMED, 600L),
+                    lockItem("t_rejected", "ward-1", UnlockRequestStatus.REJECTED, 700L),
+                    lockItem("t_cancelled", "ward-1", UnlockRequestStatus.CANCELLED, 800L)
+                )
+            )
+
+            // ALL filter
+            assertEquals(2, vm.uiState.value.countForStatus("PENDING"))
+            assertEquals(3, vm.uiState.value.countForStatus("APPROVED")) // APPROVED app + APPROVED lock + CONSUMED lock
+            assertEquals(2, vm.uiState.value.countForStatus("REJECTED"))
+            assertEquals(
+                listOf("lock_ward-1_t_pending", "app_ward-1_com.app.pending"),
+                vm.uiState.value.filteredItemsForSelectedTab().map { it.stableKey }
+            )
+
+            vm.selectTab(1)
+            assertEquals(
+                listOf("lock_ward-1_t_consumed", "lock_ward-1_t_approved", "app_ward-1_com.app.approved"),
+                vm.uiState.value.filteredItemsForSelectedTab().map { it.stableKey }
+            )
+
+            // LOCKS filter excludes app approvals and CANCELLED
+            vm.selectTypeFilter(ApprovalsHubTypeFilter.LOCKS)
+            assertEquals(1, vm.uiState.value.countForStatus("PENDING"))
+            assertEquals(2, vm.uiState.value.countForStatus("APPROVED"))
+            assertEquals(1, vm.uiState.value.countForStatus("REJECTED"))
+            assertEquals(
+                listOf("lock_ward-1_t_consumed", "lock_ward-1_t_approved"),
+                vm.uiState.value.filteredItemsForSelectedTab().map { it.stableKey }
+            )
+
+            // APPS filter excludes lock requests
+            vm.selectTypeFilter(ApprovalsHubTypeFilter.APPS)
+            assertEquals(1, vm.uiState.value.countForStatus("PENDING"))
+            assertEquals(1, vm.uiState.value.countForStatus("APPROVED"))
+            assertEquals(1, vm.uiState.value.countForStatus("REJECTED"))
+            assertEquals(
+                listOf("app_ward-1_com.app.approved"),
+                vm.uiState.value.filteredItemsForSelectedTab().map { it.stableKey }
+            )
+
+            vm.selectTab(2)
+            assertEquals(
+                listOf("app_ward-1_com.app.rejected"),
+                vm.uiState.value.filteredItemsForSelectedTab().map { it.stableKey }
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `initialize with targetLockId selects LOCKS filter and auto-selects tab once`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope = scope)
+            vm.initialize(
+                targetWardId = "ward-1",
+                targetPackage = null,
+                forceReset = true,
+                targetLockId = "setting:incognito"
+            )
+            assertEquals(ApprovalsHubTypeFilter.LOCKS, vm.uiState.value.selectedTypeFilter)
+
+            val consumed = lockItem("setting:incognito", "ward-1", UnlockRequestStatus.CONSUMED, 900L)
+            vm.processWardUnlockRequests("ward-1", listOf(consumed))
+
+            assertTrue(vm.uiState.value.hasAutoSelectedTargetTab)
+            assertEquals(1, vm.uiState.value.selectedTabIndex)
+
+            vm.selectTab(0)
+            vm.processWardUnlockRequests("ward-1", listOf(consumed))
+            assertEquals(0, vm.uiState.value.selectedTabIndex)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `initialize with targetLockId matching CANCELLED request does not switch tab to pending`() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val vm = createViewModel(scope = scope)
+            vm.initialize(
+                targetWardId = "ward-1",
+                targetPackage = null,
+                forceReset = true,
+                targetLockId = "setting:incognito"
+            )
+            vm.selectTab(2)
+
+            val cancelled = lockItem("setting:incognito", "ward-1", UnlockRequestStatus.CANCELLED, 900L)
+            vm.processWardUnlockRequests("ward-1", listOf(cancelled))
+
+            assertEquals(2, vm.uiState.value.selectedTabIndex)
+            assertFalse(vm.uiState.value.hasAutoSelectedTargetTab)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `resolveLockUnlockRequest emits expected toasts clears inFlight key and cancels notification`() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val cancelledIds = mutableListOf<Int>()
+            val vm = createViewModel(
+                scope = scope,
+                onCancelNotif = { cancelledIds.add(it) }
+            ).apply {
+                resolveUnlockAction = { _, _, _ -> Result.success(Unit) }
+            }
+            val item = lockItem("setting:incognito", "ward-1", UnlockRequestStatus.PENDING, 1000L)
+
+            vm.resolveLockUnlockRequest(item, approve = true, removeLock = false)
+            assertEquals(ApprovalsHubEvent.ShowToastRes(R.string.toast_lock_unlock_approved_once), vm.events.first())
+            assertTrue(vm.uiState.value.inFlightApprovalKeys.isEmpty())
+
+            vm.resolveLockUnlockRequest(item, approve = true, removeLock = true)
+            assertEquals(ApprovalsHubEvent.ShowToastRes(R.string.toast_lock_unlock_removed), vm.events.first())
+            assertTrue(vm.uiState.value.inFlightApprovalKeys.isEmpty())
+
+            vm.resolveLockUnlockRequest(item, approve = false, removeLock = false)
+            assertEquals(ApprovalsHubEvent.ShowToastRes(R.string.toast_lock_unlock_rejected), vm.events.first())
+            assertEquals(3, cancelledIds.size)
+
+            val failingVm = createViewModel(scope = scope).apply {
+                resolveUnlockAction = { _, _, _ -> Result.failure(IllegalStateException("boom")) }
+            }
+            failingVm.resolveLockUnlockRequest(item, approve = true, removeLock = false)
+            assertEquals(ApprovalsHubEvent.ShowToastRes(R.string.toast_lock_unlock_failed), failingVm.events.first())
+            assertTrue(failingVm.uiState.value.inFlightApprovalKeys.isEmpty())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    private fun lockItem(
+        targetId: String,
+        wardId: String,
+        status: UnlockRequestStatus,
+        requestedAt: Long
+    ): GuardianApprovalHubItem.LockUnlockItem = GuardianApprovalHubItem.LockUnlockItem(
+        request = GuardianUnlockRequest(
+            targetId = targetId,
+            wardUid = wardId,
+            actionSummaryAr = "تعديل $targetId",
+            actionSummaryEn = "Change $targetId",
+            targetLabelAr = targetId,
+            targetLabelEn = targetId,
+            status = status,
+            requestedAt = requestedAt,
+            resolutionType = if (status == UnlockRequestStatus.APPROVED || status == UnlockRequestStatus.CONSUMED) {
+                UnlockResolutionType.GRANT_ONCE
+            } else {
+                null
+            }
+        ),
+        wardName = "Ward"
+    )
 
     private class FakePartnerDao(private val wards: List<PartnerEntity>) : PartnerDao {
         override fun getAllPartnersFlow(): Flow<List<PartnerEntity>> = MutableStateFlow(wards)

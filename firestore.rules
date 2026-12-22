@@ -73,11 +73,17 @@ service cloud.firestore {
 
     // Shared type and size guard for ward-reported self-control lock telemetry fields
     function hasValidWardLockTelemetry(data) {
-      return (!('wardActiveLockTypes' in data) || (data.wardActiveLockTypes is list && data.wardActiveLockTypes.size() <= 10)) &&
+      return (!('wardActiveLockTypes' in data) || (data.wardActiveLockTypes is list && data.wardActiveLockTypes.size() <= 12)) &&
         (!('wardLockCombinationMode' in data) || data.wardLockCombinationMode in ['and', 'or']) &&
         (!('wardTimeLockUnlockAtMs' in data) || (data.wardTimeLockUnlockAtMs is int && data.wardTimeLockUnlockAtMs >= 0)) &&
         (!('wardEmergencyRecoveryLocks' in data) || (data.wardEmergencyRecoveryLocks is list && data.wardEmergencyRecoveryLocks.size() <= 10)) &&
-        (!('wardLockedOptionIds' in data) || (data.wardLockedOptionIds is list && data.wardLockedOptionIds.size() <= 25));
+        (!('wardLockedOptionIds' in data) || (data.wardLockedOptionIds is list && data.wardLockedOptionIds.size() <= 50));
+    }
+
+    // Shared type and size guard for guardian-locked targets map
+    function hasValidGuardianLockedTargets(data) {
+      return !('guardianLockedTargets' in data) ||
+        (data.guardianLockedTargets is map && data.guardianLockedTargets.size() <= 100);
     }
 
     // 1. Pairings: Exchange and resolve 6-character alphanumeric pairing codes (with 15-min expiration & one-time use)
@@ -135,13 +141,17 @@ service cloud.firestore {
       allow list: if request.auth != null &&
         resource.data.guardianUid == request.auth.uid &&
         (request.query.limit == null || request.query.limit <= 50);
-      allow create: if isOwner(wardUid) && request.resource.data.size() <= 150;
+      allow create: if isOwner(wardUid) &&
+        request.resource.data.size() <= 150 &&
+        hasValidGuardianLockedTargets(request.resource.data);
       allow update: if request.auth != null && request.resource.data.size() <= 150 && (
         // Case 1: Guardian updates or revokes
-        isGuardianOf(wardUid) ||
-        (resource.data.get('guardianUid', null) != null && resource.data.get('guardianUid', null) == request.auth.uid) ||
+        ((isGuardianOf(wardUid) ||
+          (resource.data.get('guardianUid', null) != null && resource.data.get('guardianUid', null) == request.auth.uid)) &&
+          hasValidGuardianLockedTargets(request.resource.data)) ||
         // Case 2: Currently unsupervised -> Ward updates standalone OR new guardian claims guardianship
-        (resource.data.get('guardianUid', null) == null && (
+        (resource.data.get('guardianUid', null) == null &&
+          hasValidGuardianLockedTargets(request.resource.data) && (
           (isOwner(wardUid) && request.resource.data.get('guardianUid', null) == null) ||
           (
             request.resource.data.get('guardianUid', null) == request.auth.uid &&
@@ -174,6 +184,7 @@ service cloud.firestore {
           request.resource.data.get('selfControlFortressUnlockAllowed', true) == resource.data.get('selfControlFortressUnlockAllowed', true) &&
           request.resource.data.get('selfControlOtherSettingsAllowed', true) == resource.data.get('selfControlOtherSettingsAllowed', true) &&
           request.resource.data.get('selfControlLockSettingsAllowed', true) == resource.data.get('selfControlLockSettingsAllowed', true) &&
+          request.resource.data.get('guardianLockedTargets', {}) == resource.data.get('guardianLockedTargets', {}) &&
           (
             resource.data.get('guardianPolicySnapshot', null) == null ||
             request.resource.data.get('guardianPolicySnapshot', null) == resource.data.get('guardianPolicySnapshot', null)
@@ -515,6 +526,161 @@ service cloud.firestore {
         isGuardianOf(wardUid) ||
         (isOwner(wardUid) && resource.data.get('status', '') != 'REJECTED')
       );
+    }
+
+    // 3b. Lock Unlock Requests: Per-option/per-page Guardian Approval unlock requests
+    match /policies/{wardUid}/unlock_requests/{requestDocId} {
+      allow get: if isOwner(wardUid) || isGuardianOf(wardUid);
+      allow list: if (isOwner(wardUid) || isGuardianOf(wardUid)) &&
+        request.query.limit != null &&
+        request.query.limit <= 100;
+
+      // Ward creates a PENDING request (never APPROVED/REJECTED)
+      allow create: if request.auth != null &&
+        requestDocId.matches('^[a-f0-9]{32}$') &&
+        isOwner(wardUid) &&
+        !isUnsupervisedOwner(wardUid) &&
+        request.resource.data.size() <= 20 &&
+        request.resource.data.keys().hasOnly([
+          'targetId', 'wardUid', 'actionSummaryAr', 'actionSummaryEn',
+          'targetLabelAr', 'targetLabelEn', 'status', 'requestedAt',
+          'updatedAt', 'decidedBy', 'decidedByUid', 'decidedAt', 'resolutionType',
+          'grantNonce', 'grantDurationMs', 'consumedAt'
+        ]) &&
+        request.resource.data.get('wardUid', '') == wardUid &&
+        request.resource.data.get('wardUid', '').size() <= 128 &&
+        request.resource.data.get('targetId', '') is string &&
+        request.resource.data.get('targetId', '').size() > 0 &&
+        request.resource.data.get('targetId', '').size() <= 160 &&
+        (!('targetLabelAr' in request.resource.data) ||
+          (request.resource.data.targetLabelAr is string && request.resource.data.targetLabelAr.size() <= 256)) &&
+        (!('targetLabelEn' in request.resource.data) ||
+          (request.resource.data.targetLabelEn is string && request.resource.data.targetLabelEn.size() <= 256)) &&
+        (!('actionSummaryAr' in request.resource.data) ||
+          (request.resource.data.actionSummaryAr is string && request.resource.data.actionSummaryAr.size() <= 256)) &&
+        (!('actionSummaryEn' in request.resource.data) ||
+          (request.resource.data.actionSummaryEn is string && request.resource.data.actionSummaryEn.size() <= 256)) &&
+        request.resource.data.get('requestedAt', null) is int &&
+        request.resource.data.get('requestedAt', -1) >= 0 &&
+        request.resource.data.get('updatedAt', null) is int &&
+        request.resource.data.get('updatedAt', -1) >= 0 &&
+        request.resource.data.get('status', '') == 'PENDING' &&
+        request.resource.data.get('grantNonce', null) == null &&
+        request.resource.data.get('decidedBy', null) == null &&
+        request.resource.data.get('decidedByUid', null) == null &&
+        request.resource.data.get('decidedAt', null) == null &&
+        request.resource.data.get('resolutionType', null) == null &&
+        request.resource.data.get('consumedAt', null) == null &&
+        (!('grantDurationMs' in request.resource.data) ||
+          (request.resource.data.grantDurationMs is int &&
+            request.resource.data.grantDurationMs > 0 &&
+            request.resource.data.grantDurationMs <= 7200000));
+
+      allow update: if request.auth != null &&
+        request.resource.data.size() <= 20 && (
+        // A. Guardian approves or rejects a PENDING request (strictly prevents self-approval)
+        (
+          isGuardianOf(wardUid) &&
+          !isOwner(wardUid) &&
+          resource.data.get('status', '') == 'PENDING' &&
+          request.resource.data.get('status', '') in ['APPROVED', 'REJECTED'] &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'decidedBy', 'decidedByUid', 'decidedAt', 'updatedAt',
+            'resolutionType', 'grantNonce', 'grantDurationMs'
+          ]) &&
+          request.resource.data.get('wardUid', '') == resource.data.get('wardUid', '') &&
+          request.resource.data.get('targetId', '') == resource.data.get('targetId', '') &&
+          request.resource.data.get('requestedAt', 0) == resource.data.get('requestedAt', 0) &&
+          request.resource.data.get('consumedAt', null) == null &&
+          request.resource.data.get('decidedAt', null) is int &&
+          request.resource.data.get('decidedAt', -1) >= 0 &&
+          request.resource.data.get('updatedAt', null) is int &&
+          request.resource.data.get('updatedAt', -1) >= 0 &&
+          (!('decidedBy' in request.resource.data) ||
+            request.resource.data.decidedBy == null ||
+            (request.resource.data.decidedBy is string && request.resource.data.decidedBy.size() <= 128)) &&
+          (!('decidedByUid' in request.resource.data) ||
+            request.resource.data.decidedByUid == null ||
+            (request.resource.data.decidedByUid is string && request.resource.data.decidedByUid.size() <= 128)) &&
+          (
+            (
+              request.resource.data.get('status', '') == 'REJECTED' &&
+              request.resource.data.get('grantNonce', null) == null &&
+              request.resource.data.get('resolutionType', null) == null
+            ) ||
+            (
+              request.resource.data.get('grantNonce', '') is string &&
+              request.resource.data.get('grantNonce', '').size() >= 16 &&
+              request.resource.data.get('grantNonce', '').size() <= 128 &&
+              request.resource.data.get('resolutionType', '') in ['GRANT_ONCE', 'REMOVE_LOCK'] &&
+              (!('grantDurationMs' in request.resource.data) ||
+                (request.resource.data.grantDurationMs is int &&
+                  request.resource.data.grantDurationMs > 0 &&
+                  request.resource.data.grantDurationMs <= 7200000))
+            )
+          )
+        ) ||
+        // B. Ward re-submits a new PENDING request after REJECTED / CONSUMED / CANCELLED (A4: no cooldown)
+        (
+          isOwner(wardUid) &&
+          !isUnsupervisedOwner(wardUid) &&
+          resource.data.get('status', '') in ['REJECTED', 'CONSUMED', 'CANCELLED'] &&
+          request.resource.data.keys().hasOnly([
+            'targetId', 'wardUid', 'actionSummaryAr', 'actionSummaryEn',
+            'targetLabelAr', 'targetLabelEn', 'status', 'requestedAt',
+            'updatedAt', 'decidedBy', 'decidedByUid', 'decidedAt', 'resolutionType',
+            'grantNonce', 'grantDurationMs', 'consumedAt'
+          ]) &&
+          request.resource.data.get('status', '') == 'PENDING' &&
+          request.resource.data.get('wardUid', '') == wardUid &&
+          request.resource.data.get('wardUid', '').size() <= 128 &&
+          request.resource.data.get('targetId', '') == resource.data.get('targetId', '') &&
+          (!('targetLabelAr' in request.resource.data) ||
+            (request.resource.data.targetLabelAr is string && request.resource.data.targetLabelAr.size() <= 256)) &&
+          (!('targetLabelEn' in request.resource.data) ||
+            (request.resource.data.targetLabelEn is string && request.resource.data.targetLabelEn.size() <= 256)) &&
+          (!('actionSummaryAr' in request.resource.data) ||
+            (request.resource.data.actionSummaryAr is string && request.resource.data.actionSummaryAr.size() <= 256)) &&
+          (!('actionSummaryEn' in request.resource.data) ||
+            (request.resource.data.actionSummaryEn is string && request.resource.data.actionSummaryEn.size() <= 256)) &&
+          request.resource.data.get('requestedAt', null) is int &&
+          request.resource.data.get('requestedAt', -1) >= 0 &&
+          request.resource.data.get('updatedAt', null) is int &&
+          request.resource.data.get('updatedAt', -1) >= 0 &&
+          request.resource.data.get('grantNonce', null) == null &&
+          request.resource.data.get('decidedBy', null) == null &&
+          request.resource.data.get('decidedByUid', null) == null &&
+          request.resource.data.get('decidedAt', null) == null &&
+          request.resource.data.get('resolutionType', null) == null &&
+          request.resource.data.get('consumedAt', null) == null &&
+          (!('grantDurationMs' in request.resource.data) ||
+            (request.resource.data.grantDurationMs is int &&
+              request.resource.data.grantDurationMs > 0 &&
+              request.resource.data.grantDurationMs <= 7200000))
+        ) ||
+        // C. Ward cancels their own PENDING request
+        (
+          isOwner(wardUid) &&
+          resource.data.get('status', '') == 'PENDING' &&
+          request.resource.data.get('status', '') == 'CANCELLED' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+          request.resource.data.get('updatedAt', null) is int &&
+          request.resource.data.get('updatedAt', -1) >= 0
+        ) ||
+        // D. Ward marks an APPROVED request as CONSUMED once used
+        (
+          isOwner(wardUid) &&
+          resource.data.get('status', '') == 'APPROVED' &&
+          request.resource.data.get('status', '') == 'CONSUMED' &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'consumedAt', 'updatedAt']) &&
+          request.resource.data.get('consumedAt', null) is int &&
+          request.resource.data.get('consumedAt', -1) >= 0 &&
+          request.resource.data.get('updatedAt', null) is int &&
+          request.resource.data.get('updatedAt', -1) >= 0
+        )
+      );
+
+      allow delete: if request.auth != null && isGuardianOf(wardUid);
     }
 
     // Legacy Approvals: Root approvals collection kept for backward compatibility

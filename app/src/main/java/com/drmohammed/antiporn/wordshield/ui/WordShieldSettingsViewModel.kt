@@ -9,13 +9,16 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordina
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.data.repository.RemotePolicyHandoffCache
 import com.drmohammed.antiporn.fortress.model.FortressProfile
+import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.wordshield.engine.WordShieldAccessibilityModule
 import com.drmohammed.antiporn.wordshield.engine.WordShieldScopeResolver
 import com.drmohammed.antiporn.wordshield.model.WordShieldConfig
@@ -63,7 +66,8 @@ data class WordShieldSettingsUiState(
     val wardHasAccessibilityService: Boolean? = null,
     val wardCanWriteSecureSettings: Boolean? = null,
     val lastReconcileResult: AccessibilityReconcileResult? = null,
-    val remoteDetectedBrowsers: Set<String> = emptySet()
+    val remoteDetectedBrowsers: Set<String> = emptySet(),
+    val guardianLockedTargets: Map<String, String> = emptyMap()
 )
 
 class WordShieldSettingsViewModel(
@@ -126,7 +130,8 @@ class WordShieldSettingsViewModel(
                 isRemote = isRemote,
                 wardId = wardId,
                 wardHasAccessibilityService = policy.wardHasAccessibilityService,
-                wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings
+                wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings,
+                guardianLockedTargets = policy.guardianLockedTargets
             )
         }
 
@@ -223,6 +228,15 @@ class WordShieldSettingsViewModel(
         _uiState.update { it.copy(config = it.config.copy(scopeMode = mode)) }
     }
 
+    fun setGuardianTargetLockMode(targetId: String, mode: GuardianTargetLockMode?) {
+        _uiState.update { current ->
+            if (!current.isRemote) return@update current
+            current.copy(
+                guardianLockedTargets = current.guardianLockedTargets.withGuardianLockMode(targetId, mode)
+            )
+        }
+    }
+
     fun updateSelectedApps(
         finalSelected: Set<String>,
         visiblePackages: Set<String>? = null,
@@ -301,6 +315,11 @@ class WordShieldSettingsViewModel(
                             ) { latest ->
                                 latest.copy(
                                     wordShieldConfig = normalizedConfig,
+                                    guardianLockedTargets = PolicyMergeUtils.mergeMap(
+                                        latest = latest.guardianLockedTargets,
+                                        base = base.guardianLockedTargets,
+                                        draft = state.guardianLockedTargets
+                                    ),
                                     version = latest.version + 1,
                                     updatedAt = TrustedTimeProvider.currentTimeMillis(app)
                                 )

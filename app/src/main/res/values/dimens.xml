@@ -48,4 +48,13 @@
     <dimen name="hisn_icon_lg">24dp</dimen>
     <dimen name="hisn_sheet_handle_width">44dp</dimen>
     <dimen name="hisn_sheet_handle_height">4dp</dimen>
+
+    <!-- Floating Glass Bottom Navigation Bar -->
+    <dimen name="hisn_floating_nav_height">62dp</dimen>
+    <dimen name="hisn_floating_nav_pill_inset">4dp</dimen>
+    <dimen name="hisn_floating_nav_margin_horizontal">14dp</dimen>
+    <dimen name="hisn_floating_nav_margin_bottom">10dp</dimen>
+    <dimen name="hisn_floating_nav_scrim_top_padding">22dp</dimen>
+    <dimen name="hisn_floating_nav_elevation">12dp</dimen>
+    <dimen name="hisn_floating_nav_icon_size">22dp</dimen>
 </resources>

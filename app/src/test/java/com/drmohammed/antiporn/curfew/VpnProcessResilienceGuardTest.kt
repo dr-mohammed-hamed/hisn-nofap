@@ -21,7 +21,8 @@ class VpnProcessResilienceGuardTest {
             isLowRamFlag = true,
             totalMemBytes = 6L * 1024L * 1024L * 1024L,
             recentExits = emptyList(),
-            nowWallMs = 1_000_000L
+            nowWallMs = 1_000_000L,
+            sdkInt = 33
         )
         assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.LOW_RAM_DEVICE, snapshot.reason)
         assertTrue(snapshot.requiresForcedFgs)
@@ -34,7 +35,8 @@ class VpnProcessResilienceGuardTest {
             isLowRamFlag = false,
             totalMemBytes = totalMem1831Mb,
             recentExits = emptyList(),
-            nowWallMs = 1_000_000L
+            nowWallMs = 1_000_000L,
+            sdkInt = 33
         )
         assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.LOW_RAM_DEVICE, snapshot.reason)
         assertEquals(1831L, snapshot.totalRamMb)
@@ -56,7 +58,8 @@ class VpnProcessResilienceGuardTest {
                     description = "PeriodicCleaner(3/-1/cycle)"
                 )
             ),
-            nowWallMs = nowMs
+            nowWallMs = nowMs,
+            sdkInt = 33
         )
         assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.RECENT_AGGRESSIVE_OS_KILL, snapshot.reason)
         assertEquals("PeriodicCleaner(3/-1/cycle)", snapshot.matchedExitDescription)
@@ -78,7 +81,8 @@ class VpnProcessResilienceGuardTest {
                     description = "PeriodicCleaner(3/-1/cycle)"
                 )
             ),
-            nowWallMs = nowMs
+            nowWallMs = nowMs,
+            sdkInt = 33
         )
         assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.NONE, snapshot.reason)
         assertFalse(snapshot.requiresForcedFgs)
@@ -98,7 +102,8 @@ class VpnProcessResilienceGuardTest {
                     description = null
                 )
             ),
-            nowWallMs = nowMs
+            nowWallMs = nowMs,
+            sdkInt = 33
         )
         assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.NONE, snapshot.reason)
         assertFalse(snapshot.requiresForcedFgs)
@@ -110,10 +115,155 @@ class VpnProcessResilienceGuardTest {
             isLowRamFlag = false,
             totalMemBytes = 6144L * 1024L * 1024L,
             recentExits = emptyList(),
-            nowWallMs = 1_000_000L
+            nowWallMs = 1_000_000L,
+            sdkInt = 33
         )
         assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.NONE, snapshot.reason)
         assertEquals(6144L, snapshot.totalRamMb)
         assertFalse(snapshot.requiresForcedFgs)
+    }
+
+    @Test
+    fun evaluatePure_returnsLowRamWhenTotalMemIs3712MbOnLegacyApi_honor9xLite() {
+        val snapshot = VpnProcessResilienceGuard.evaluatePure(
+            isLowRamFlag = false,
+            totalMemBytes = 3712L * 1024L * 1024L,
+            recentExits = emptyList(),
+            nowWallMs = 1_000_000L,
+            sdkInt = 28,
+            manufacturer = "HUAWEI",
+            brand = "HONOR"
+        )
+        assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.LOW_RAM_DEVICE, snapshot.reason)
+        assertTrue(snapshot.requiresForcedFgs)
+    }
+
+    @Test
+    fun evaluatePure_returnsNoneOnModernApi33With4GbRamAndNoRecentKills() {
+        val snapshot = VpnProcessResilienceGuard.evaluatePure(
+            isLowRamFlag = false,
+            totalMemBytes = 3712L * 1024L * 1024L,
+            recentExits = emptyList(),
+            nowWallMs = 1_000_000L,
+            sdkInt = 33,
+            manufacturer = "Google",
+            brand = "google"
+        )
+        assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.NONE, snapshot.reason)
+        assertFalse(snapshot.requiresForcedFgs)
+    }
+
+    @Test
+    fun evaluatePure_returnsAggressiveOemLegacyApiOnHonorApi28With6GbRam() {
+        val snapshot = VpnProcessResilienceGuard.evaluatePure(
+            isLowRamFlag = false,
+            totalMemBytes = 6144L * 1024L * 1024L,
+            recentExits = emptyList(),
+            nowWallMs = 1_000_000L,
+            sdkInt = 28,
+            manufacturer = "HUAWEI",
+            brand = "HONOR"
+        )
+        assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.AGGRESSIVE_OEM_LEGACY_API, snapshot.reason)
+        assertTrue(snapshot.requiresForcedFgs)
+    }
+
+    @Test
+    fun evaluatePure_returnsNoneOnPixelApi28With6GbRam() {
+        val snapshot = VpnProcessResilienceGuard.evaluatePure(
+            isLowRamFlag = false,
+            totalMemBytes = 6144L * 1024L * 1024L,
+            recentExits = emptyList(),
+            nowWallMs = 1_000_000L,
+            sdkInt = 28,
+            manufacturer = "Google",
+            brand = "google"
+        )
+        assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.NONE, snapshot.reason)
+        assertFalse(snapshot.requiresForcedFgs)
+    }
+
+    @Test
+    fun evaluatePure_returnsNoneOnHonorApi31With6GbRamAndNoRecentKills() {
+        val snapshot = VpnProcessResilienceGuard.evaluatePure(
+            isLowRamFlag = false,
+            totalMemBytes = 6144L * 1024L * 1024L,
+            recentExits = emptyList(),
+            nowWallMs = 1_000_000L,
+            sdkInt = 31,
+            manufacturer = "HONOR",
+            brand = "HONOR"
+        )
+        assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.NONE, snapshot.reason)
+        assertFalse(snapshot.requiresForcedFgs)
+    }
+
+    @Test
+    fun evaluatePure_returnsNoneOnPixelApi28With4GbRam() {
+        val snapshot = VpnProcessResilienceGuard.evaluatePure(
+            isLowRamFlag = false,
+            totalMemBytes = 3712L * 1024L * 1024L,
+            recentExits = emptyList(),
+            nowWallMs = 1_000_000L,
+            sdkInt = 28,
+            manufacturer = "Google",
+            brand = "google"
+        )
+        assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.NONE, snapshot.reason)
+        assertFalse(snapshot.requiresForcedFgs)
+    }
+
+    @Test
+    fun evaluatePure_respects4GiBBoundaryOnAggressiveOemApi29VsApi30() {
+        val fourGiB = 4096L * 1024L * 1024L
+        val fourGiBPlusOneMb = 4097L * 1024L * 1024L
+
+        val api29At4GiB = VpnProcessResilienceGuard.evaluatePure(
+            isLowRamFlag = false,
+            totalMemBytes = fourGiB,
+            recentExits = emptyList(),
+            nowWallMs = 1_000_000L,
+            sdkInt = 29,
+            manufacturer = "Xiaomi",
+            brand = "Redmi"
+        )
+        assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.LOW_RAM_DEVICE, api29At4GiB.reason)
+
+        val api29Above4GiB = VpnProcessResilienceGuard.evaluatePure(
+            isLowRamFlag = false,
+            totalMemBytes = fourGiBPlusOneMb,
+            recentExits = emptyList(),
+            nowWallMs = 1_000_000L,
+            sdkInt = 29,
+            manufacturer = "Xiaomi",
+            brand = "Redmi"
+        )
+        assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.AGGRESSIVE_OEM_LEGACY_API, api29Above4GiB.reason)
+
+        val api30At4GiB = VpnProcessResilienceGuard.evaluatePure(
+            isLowRamFlag = false,
+            totalMemBytes = fourGiB,
+            recentExits = emptyList(),
+            nowWallMs = 1_000_000L,
+            sdkInt = 30,
+            manufacturer = "Xiaomi",
+            brand = "Redmi"
+        )
+        assertEquals(VpnProcessResilienceGuard.ForcedFgsReason.NONE, api30At4GiB.reason)
+    }
+
+    @Test
+    fun isAggressiveOem_handlesTurkishLocaleAndTokenBoundaries() {
+        val original = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale("tr", "TR"))
+            assertTrue(VpnProcessResilienceGuard.isAggressiveOem("HUAWEI", "HONOR"))
+            assertTrue(VpnProcessResilienceGuard.isAggressiveOem("XIAOMI", "REDMI"))
+            assertTrue(VpnProcessResilienceGuard.isAggressiveOem("INFINIX", "ITEL"))
+            assertTrue(VpnProcessResilienceGuard.isAggressiveOem("Xiaomi Inc.", "POCO"))
+            assertFalse(VpnProcessResilienceGuard.isAggressiveOem("Whitelabel", "Satelite"))
+        } finally {
+            java.util.Locale.setDefault(original)
+        }
     }
 }

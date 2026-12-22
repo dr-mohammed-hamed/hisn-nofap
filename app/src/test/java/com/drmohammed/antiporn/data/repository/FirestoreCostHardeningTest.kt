@@ -306,10 +306,22 @@ class FirestoreCostHardeningTest {
             Regex("""allow delete:\s*if isOwner\(userId\);""").findAll(usersBlock).count()
         )
 
-        // 3. Every request.query.limit check must allow null so older app clients never fail with PERMISSION_DENIED
-        val limitExpressions = Regex("""request\.query\.limit[^\n;)]*""").findAll(rules).map { it.value }.toList()
-        assertTrue("Expected query limit rules in firestore.rules", limitExpressions.isNotEmpty())
-        val linesWithLimit = rules.lines().filter { it.contains("request.query.limit") }
+        // 3. Every legacy request.query.limit check must allow null so older app clients never fail;
+        //    the brand-new unlock_requests subcollection has no legacy clients and must require a limit <= 100.
+        val unlockRequestsSection = rules.substringAfter("match /policies/{wardUid}/unlock_requests/{requestDocId}")
+            .substringBefore("allow create:")
+        assertTrue(
+            "unlock_requests must require non-null request.query.limit",
+            unlockRequestsSection.contains("request.query.limit != null")
+        )
+        assertTrue(
+            "unlock_requests must cap request.query.limit <= 100",
+            unlockRequestsSection.contains("request.query.limit <= 100")
+        )
+        val legacyRules = rules.replace(unlockRequestsSection, "")
+        val limitExpressions = Regex("""request\.query\.limit[^\n;)]*""").findAll(legacyRules).map { it.value }.toList()
+        assertTrue("Expected legacy query limit rules in firestore.rules", limitExpressions.isNotEmpty())
+        val linesWithLimit = legacyRules.lines().filter { it.contains("request.query.limit") }
         for (line in linesWithLimit) {
             assertTrue(
                 "Backward-compat violation: line must permit request.query.limit == null -> $line",

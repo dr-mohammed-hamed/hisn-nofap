@@ -60,6 +60,18 @@
         <item name="colorFeedbackActionPrimary">@color/hisn_palette_teal_400</item>
         <item name="colorFeedbackActionCaution">@color/hisn_palette_amber_400</item>
 
+        <!-- Floating Glass Navigation Bar Semantic Attributes -->
+        <item name="colorNavGlassSurface">@color/nav_glass_surface</item>
+        <item name="colorNavGlassStroke">@color/nav_glass_stroke</item>
+        <item name="colorNavGlassHighlight">@color/nav_glass_highlight</item>
+        <item name="colorNavPillFill">@color/nav_pill_fill</item>
+        <item name="colorNavPillStroke">@color/nav_pill_stroke</item>
+        <item name="colorNavItemActive">@color/nav_item_active</item>
+        <item name="colorNavItemInactive">@color/nav_item_inactive</item>
+        <item name="colorNavScrimBottom">@color/nav_scrim_bottom</item>
+        <item name="colorNavScrimMid">@color/nav_scrim_mid</item>
+        <item name="colorNavShadow">@color/nav_shadow</item>
+
         <item name="android:textColorPrimary">?attr/colorOnSurface</item>
 
         <item name="android:windowBackground">@color/md_theme_dark_surface</item>

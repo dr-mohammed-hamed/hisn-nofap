@@ -328,6 +328,18 @@ class RemoteAppManagerViewModel(
         }
     }
 
+    fun setGuardianTargetLockMode(
+        targetId: String,
+        mode: com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode?
+    ) {
+        _uiState.update { current ->
+            if (current.isLocalMode) return@update current
+            current.copy(
+                guardianLockedTargets = current.guardianLockedTargets.withGuardianLockMode(targetId, mode)
+            )
+        }
+    }
+
     fun mergeSubScreenPolicyResult(updatedPolicy: DevicePolicyBundle) {
         _uiState.update { RemoteAppManagerStateReducer.mergeSubScreenPolicyResult(it, updatedPolicy, aggregator) }
     }
