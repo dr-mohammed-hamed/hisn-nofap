@@ -3,6 +3,7 @@ package com.drmohammed.antiporn.data.repository
 import androidx.core.content.edit
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.cloud.CloudSyncManager
+import com.drmohammed.antiporn.core.engine.DeactivationSafetyStore
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.local.db.entity.PartnerEntity
@@ -34,7 +35,7 @@ private val guardianTeardownCleanupMutex = Mutex()
 class GuardianTeardownAlreadyCompletedException(message: String) : IllegalStateException(message)
 
 /**
- * Requests Device Owner deactivation with a fixed 48-hour safety delay.
+ * Requests Device Owner deactivation using the user's configured safety delay tier.
  * The [hasQr] parameter is retained for call-site compatibility and is always ignored.
  */
 suspend fun AccountabilityRepository.requestDeviceOwnerDeactivation(
@@ -51,7 +52,8 @@ suspend fun AccountabilityRepository.requestDeviceOwnerDeactivation(
             )
         }
         val now = TrustedTimeProvider.currentTimeMillis(appContext)
-        val delayMs = DevicePolicyBundle.DEACTIVATION_DEFAULT_DELAY_MS
+        val safetySnapshot = DeactivationSafetyStore(appContext).getSnapshot(now)
+        val delayMs = safetySnapshot.effectiveTier.delayMs
         val unlockAt = now + delayMs
 
         val policyRepo = PolicyRepository.getInstance(appContext)
@@ -67,7 +69,11 @@ suspend fun AccountabilityRepository.requestDeviceOwnerDeactivation(
                 "updatedAt" to now
             )
             docRef.update(updates).await()
-            Timber.tag(TAG).i("Device Owner deactivation requested on cloud. Unlock at $unlockAt (fixed 48h)")
+            Timber.tag(TAG).i(
+                "Device Owner deactivation requested on cloud. Unlock at %d (tier=%s)",
+                unlockAt,
+                safetySnapshot.effectiveTier.storageKey
+            )
         }
 
         val updatedLocal = currentPolicy.copy(

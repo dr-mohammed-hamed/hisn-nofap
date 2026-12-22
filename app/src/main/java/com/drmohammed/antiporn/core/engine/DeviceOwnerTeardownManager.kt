@@ -343,9 +343,21 @@ object DeviceOwnerTeardownManager {
             )
             return IllegalStateException("Device owner deactivation is not pending")
         }
-        if (now < unlockAt) {
-            Timber.tag(TAG).w("Teardown rejected: deactivation cooldown not elapsed (now: %d, unlockAt: %d)", now, unlockAt)
-            return IllegalStateException("Deactivation delay has not elapsed yet")
+        val localPhase = validateWardDeactivationWindow(currentPolicy.deactivationStatus, unlockAt, now)
+        when (localPhase) {
+            DeactivationWindowPhase.COOLING_DOWN -> {
+                Timber.tag(TAG).w("Teardown rejected: deactivation cooldown not elapsed (now: %d, unlockAt: %d)", now, unlockAt)
+                return IllegalStateException("Deactivation delay has not elapsed yet")
+            }
+            DeactivationWindowPhase.EXPIRED -> {
+                Timber.tag(TAG).w(
+                    "Teardown rejected: execution window expired (now: %d, unlockAt: %d)",
+                    now,
+                    unlockAt
+                )
+                return IllegalStateException(appContext.getString(R.string.error_deactivation_window_expired))
+            }
+            else -> Unit
         }
         if (currentPolicy.isSupervised && !currentPolicy.guardianUid.isNullOrBlank()) {
             try {
@@ -360,14 +372,20 @@ object DeviceOwnerTeardownManager {
                     .await()
                 val remoteStatus = snapshot.getString("deactivationStatus")
                 val remoteUnlockAt = snapshot.getLong("deactivationUnlockAt") ?: Long.MAX_VALUE
-                if (remoteStatus != DevicePolicyBundle.DEACTIVATION_STATUS_PENDING || now < remoteUnlockAt) {
+                val remotePhase = validateWardDeactivationWindow(remoteStatus, remoteUnlockAt, now)
+                if (remotePhase != DeactivationWindowPhase.READY_TO_EXECUTE) {
                     Timber.tag(TAG).w(
-                        "Teardown rejected by server policy check: remoteStatus=%s, remoteUnlockAt=%d, now=%d",
+                        "Teardown rejected by server policy check: remoteStatus=%s, remoteUnlockAt=%d, now=%d, phase=%s",
                         remoteStatus,
                         remoteUnlockAt,
-                        now
+                        now,
+                        remotePhase
                     )
-                    return IllegalStateException("Server deactivation verification failed")
+                    return if (remotePhase == DeactivationWindowPhase.EXPIRED) {
+                        IllegalStateException(appContext.getString(R.string.error_deactivation_window_expired))
+                    } else {
+                        IllegalStateException("Server deactivation verification failed")
+                    }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -377,6 +395,13 @@ object DeviceOwnerTeardownManager {
         }
         return null
     }
+
+    @VisibleForTesting
+    internal fun validateWardDeactivationWindow(
+        status: String?,
+        unlockAt: Long?,
+        nowMs: Long
+    ): DeactivationWindowPhase = DeactivationSafetyPolicy.evaluateWindow(status, unlockAt, nowMs).phase
 
     private suspend fun pushDeactivationCompletedToCloud(
         appContext: Context,

@@ -3506,4 +3506,24 @@
     <string name="btn_skip_new_installs_only">التثبيتات الجديدة فقط</string>
     <string name="btn_add">إضافة</string>
     <string name="btn_apply">تطبيق</string>
+    <string name="error_deactivation_window_expired">انتهت نافذة تنفيذ الإزالة (6 ساعات). تم إلغاء الطلب تلقائياً حفاظاً على حمايتك.</string>
+    <string name="deactivation_execution_window_format">متاح للتنفيذ الآن — ينتهي خلال %s ثم يُلغى الطلب تلقائياً</string>
+    <string name="deactivation_delay_48h">48 ساعة (الافتراضي)</string>
+    <string name="deactivation_delay_7d">7 أيام (حماية مشددة)</string>
+    <string name="deactivation_delay_14d">14 يوماً (حماية قصوى)</string>
+    <string name="deactivation_current_delay_format">مهلة الأمان الحالية: %s</string>
+    <string name="deactivation_pending_reduction_format">سيتم تقليل المهلة إلى %1$s بعد %2$s</string>
+    <string name="btn_adjust_deactivation_delay">تمديد مهلة الأمان</string>
+    <string name="dialog_adjust_delay_title">مهلة أمان إلغاء الصلاحية</string>
+    <string name="btn_cancel_pending_reduction">إلغاء تقليل المهلة المجدول</string>
+    <string name="toast_delay_extended">تم تمديد مهلة الأمان بنجاح إلى %s</string>
+    <string name="toast_delay_reduction_scheduled">تم جدولة تقليل المهلة إلى %1$s (يُطبَّق بعد انتهاء المهلة الحالية).</string>
+    <string name="toast_delay_reduction_cancelled">تم إلغاء تقليل المهلة المجدول.</string>
+    <string name="dialog_deactivation_challenge_message">ستبدأ مهلة أمان مدتها %s قبل إتاحة الإلغاء النهائي. وبعد انتهاء المهلة، يُفتح زر التنفيذ لمدة 6 ساعات فقط ثم يُلغى الطلب تلقائياً إن لم يُنفَّذ.</string>
+    <string name="dialog_deactivation_challenge_guardian_hint">تلميح: أقوى حماية ضد الانتظار هي ربط مشرف يصله تنبيه فوري ويستطيع رفض الطلب.</string>
+    <string name="dialog_deactivation_challenge_prompt">للمتابعة، اكتب العبارة التالية بدقة:</string>
+    <string name="dialog_deactivation_challenge_phrase">أوافق على إزالة الحماية</string>
+    <string name="dialog_deactivation_challenge_hint">اكتب عبارة التأكيد هنا</string>
+    <string name="btn_start_deactivation_delay">بدء مهلة الأمان</string>
+    <string name="time_format_days_hours">%1$d يوم و %2$d ساعة</string>
 </resources>

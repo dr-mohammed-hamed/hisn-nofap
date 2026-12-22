@@ -18,7 +18,13 @@ import com.drmohammed.antiporn.ai.service.AiAcceleratorProbeCoordinator
 import com.drmohammed.antiporn.ai.service.AiInferenceCoordinator
 import com.drmohammed.antiporn.ai.service.ScreenAiProjectionService
 import com.drmohammed.antiporn.cloud.auth.GoogleAuthManager
+import com.drmohammed.antiporn.core.engine.DeactivationDelayTier
+import com.drmohammed.antiporn.core.engine.DeactivationSafetyConfigSnapshot
+import com.drmohammed.antiporn.core.engine.DeactivationSafetyPolicy
+import com.drmohammed.antiporn.core.engine.DeactivationSafetyStore
+import com.drmohammed.antiporn.core.engine.DeactivationWindowPhase
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
+import com.drmohammed.antiporn.core.engine.TierChangeDecision
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
@@ -74,9 +80,41 @@ class SettingsViewModel(
     private var aiTickerObserverCount = 0
     private var aiMetricsTickerJob: Job? = null
     private val gpuReprobeInFlight = AtomicBoolean(false)
+    private val autoExpireInFlight = AtomicBoolean(false)
+
+    @VisibleForTesting
+    internal var deactivationSafetySnapshotProvider: (Long) -> DeactivationSafetyConfigSnapshot = { nowMs ->
+        DeactivationSafetyStore(getApplication()).getSnapshot(nowMs)
+    }
+
+    @VisibleForTesting
+    internal var deactivationTierChangeHandler: (DeactivationDelayTier, Long) -> TierChangeDecision = { target, nowMs ->
+        DeactivationSafetyStore(getApplication()).requestTierChange(target, nowMs)
+    }
+
+    @VisibleForTesting
+    internal var deactivationReductionCanceller: () -> Unit = {
+        DeactivationSafetyStore(getApplication()).cancelPendingReduction()
+    }
+
+    @VisibleForTesting
+    internal var deactivationAutoCanceller: suspend () -> Result<Unit> = {
+        policyRepository.cancelDeviceOwnerDeactivation()
+    }
+
+    @VisibleForTesting
+    internal var trustedTimeReadyProvider: () -> Boolean = { TrustedTimeProvider.isTrusted() }
+
+    @VisibleForTesting
+    internal var trustedTimeSyncer: suspend (Application) -> Unit = { app ->
+        TrustedTimeProvider.syncNow(app, force = true)
+    }
 
     @VisibleForTesting
     internal var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+
+    @VisibleForTesting
+    internal var mainDispatcher: CoroutineDispatcher = Dispatchers.Main
 
     @VisibleForTesting
     internal var currentPolicyProvider: () -> DevicePolicyBundle = { policyRepository.getCurrentPolicy() }
@@ -196,10 +234,35 @@ class SettingsViewModel(
                     val state = _uiState.value
                     if (state.deactivationUnlockAt != null) {
                         val app = getApplication<Application>()
-                        val now = TrustedTimeProvider.currentTimeMillis(app)
-                        val remaining = (state.deactivationUnlockAt - now).coerceAtLeast(0L)
-                        if (remaining != state.remainingDeactivationMs) {
-                            _uiState.update { it.copy(remainingDeactivationMs = remaining) }
+                        val now = trustedTimeProvider(app)
+                        val window = DeactivationSafetyPolicy.evaluateWindow(
+                            status = DevicePolicyBundle.DEACTIVATION_STATUS_PENDING,
+                            unlockAt = state.deactivationUnlockAt,
+                            nowMs = now
+                        )
+                        if (window.phase == DeactivationWindowPhase.EXPIRED) {
+                            triggerAutoCancelExpiredDeactivation()
+                            _uiState.update {
+                                it.copy(
+                                    isDeactivationPending = false,
+                                    deactivationUnlockAt = null,
+                                    deactivationWindowPhase = DeactivationWindowPhase.IDLE,
+                                    remainingDeactivationMs = 0L,
+                                    remainingExecutionWindowMs = 0L
+                                )
+                            }
+                        } else if (
+                            window.phase != state.deactivationWindowPhase ||
+                            window.remainingCooldownMs != state.remainingDeactivationMs ||
+                            window.remainingExecutionWindowMs != state.remainingExecutionWindowMs
+                        ) {
+                            _uiState.update {
+                                it.copy(
+                                    deactivationWindowPhase = window.phase,
+                                    remainingDeactivationMs = window.remainingCooldownMs,
+                                    remainingExecutionWindowMs = window.remainingExecutionWindowMs
+                                )
+                            }
                         }
                     }
                     kotlinx.coroutines.delay(1000L)
@@ -210,33 +273,97 @@ class SettingsViewModel(
         }
     }
 
+    private fun triggerAutoCancelExpiredDeactivation() {
+        if (!autoExpireInFlight.compareAndSet(false, true)) return
+        activeScope.launch(ioDispatcher) {
+            try {
+                val result = deactivationAutoCanceller()
+                if (result.isFailure) {
+                    Timber.tag(TAG).w(
+                        result.exceptionOrNull(),
+                        "Auto-cancel expired deactivation request returned failure"
+                    )
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).w(e, "Failed auto-cancelling expired deactivation request")
+            } finally {
+                autoExpireInFlight.set(false)
+            }
+        }
+    }
+
+    private fun applyDeactivationState(
+        policy: DevicePolicyBundle,
+        now: Long,
+        safetyConfig: DeactivationSafetyConfigSnapshot,
+        isDo: Boolean? = null
+    ) {
+        val window = DeactivationSafetyPolicy.evaluateWindow(
+            status = policy.deactivationStatus,
+            unlockAt = policy.deactivationUnlockAt,
+            nowMs = now
+        )
+        val isAiLocked = policy.isSupervised && !policy.isSelfControlAllowed
+        if (window.phase == DeactivationWindowPhase.EXPIRED) {
+            triggerAutoCancelExpiredDeactivation()
+            _uiState.update { current ->
+                current.copy(
+                    isAiControlLocked = isAiLocked,
+                    isAiEnabledInPolicy = policy.isScreenAiEnabledGlobally,
+                    aiSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(policy.screenAiSensitivity),
+                    isDeviceOwner = isDo ?: current.isDeviceOwner,
+                    isSupervised = policy.isSupervised,
+                    isSelfControlAllowed = policy.isSelfControlAllowed,
+                    isDeactivationPending = false,
+                    deactivationUnlockAt = null,
+                    deactivationWindowPhase = DeactivationWindowPhase.IDLE,
+                    remainingDeactivationMs = 0L,
+                    remainingExecutionWindowMs = 0L,
+                    deactivationDelayTier = safetyConfig.effectiveTier,
+                    pendingDelayReductionTier = safetyConfig.pendingReductionTier,
+                    pendingDelayReductionAt = safetyConfig.pendingReductionAt
+                )
+            }
+            return
+        }
+        val isPending = window.phase == DeactivationWindowPhase.COOLING_DOWN ||
+            window.phase == DeactivationWindowPhase.READY_TO_EXECUTE
+        _uiState.update { current ->
+            current.copy(
+                isAiControlLocked = isAiLocked,
+                isAiEnabledInPolicy = policy.isScreenAiEnabledGlobally,
+                aiSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(policy.screenAiSensitivity),
+                isDeviceOwner = isDo ?: current.isDeviceOwner,
+                isSupervised = policy.isSupervised,
+                isSelfControlAllowed = policy.isSelfControlAllowed,
+                isDeactivationPending = isPending,
+                deactivationUnlockAt = policy.deactivationUnlockAt,
+                deactivationWindowPhase = window.phase,
+                remainingDeactivationMs = window.remainingCooldownMs,
+                remainingExecutionWindowMs = window.remainingExecutionWindowMs,
+                deactivationDelayTier = safetyConfig.effectiveTier,
+                pendingDelayReductionTier = safetyConfig.pendingReductionTier,
+                pendingDelayReductionAt = safetyConfig.pendingReductionAt
+            )
+        }
+    }
+
     @VisibleForTesting
     internal fun observePolicy() {
         activeScope.launch {
             policyFlowProvider().collect { policy ->
                 val app = getApplication<Application>()
-                val isDo = withContext(ioDispatcher) { isDeviceOwnerProvider(app) }
-                val unlockAt = policy.deactivationUnlockAt
-                val isPending = policy.deactivationStatus == DevicePolicyBundle.DEACTIVATION_STATUS_PENDING && unlockAt != null
                 val now = trustedTimeProvider(app)
-                val remaining = if (unlockAt != null && isPending) {
-                    (unlockAt - now).coerceAtLeast(0L)
-                } else 0L
-
-                val isAiLocked = policy.isSupervised && !policy.isSelfControlAllowed
-                _uiState.update { current ->
-                    current.copy(
-                        isAiControlLocked = isAiLocked,
-                        isAiEnabledInPolicy = policy.isScreenAiEnabledGlobally,
-                        aiSensitivity = DevicePolicyBundle.normalizeScreenAiSensitivity(policy.screenAiSensitivity),
-                        isDeviceOwner = isDo,
-                        isSupervised = policy.isSupervised,
-                        isSelfControlAllowed = policy.isSelfControlAllowed,
-                        isDeactivationPending = isPending,
-                        deactivationUnlockAt = policy.deactivationUnlockAt,
-                        remainingDeactivationMs = remaining
-                    )
+                val (isDo, safetyConfig) = withContext(ioDispatcher) {
+                    isDeviceOwnerProvider(app) to deactivationSafetySnapshotProvider(now)
                 }
+                applyDeactivationState(
+                    policy = policy,
+                    now = now,
+                    safetyConfig = safetyConfig,
+                    isDo = isDo
+                )
                 withContext(ioDispatcher) {
                     loadAiStateOnce(policyOverride = policy)
                 }
@@ -558,24 +685,90 @@ class SettingsViewModel(
         val app = getApplication<Application>()
         val isDo = isDeviceOwnerProvider(app)
         val policy = currentPolicyProvider()
-        val unlockAt = policy.deactivationUnlockAt
-        val isPending = policy.deactivationStatus == DevicePolicyBundle.DEACTIVATION_STATUS_PENDING && unlockAt != null
         val now = trustedTimeProvider(app)
-        val remaining = if (unlockAt != null && isPending) {
-            (unlockAt - now).coerceAtLeast(0L)
-        } else 0L
-
-        val isAiLocked = policy.isSupervised && !policy.isSelfControlAllowed
-        _uiState.update {
-            it.copy(
-                isDeviceOwner = isDo,
-                isSupervised = policy.isSupervised,
-                isSelfControlAllowed = policy.isSelfControlAllowed,
-                isAiControlLocked = isAiLocked,
-                isDeactivationPending = isPending,
-                deactivationUnlockAt = policy.deactivationUnlockAt,
-                remainingDeactivationMs = remaining
+        val fallback = _uiState.value.let {
+            DeactivationSafetyConfigSnapshot(
+                effectiveTier = it.deactivationDelayTier,
+                pendingReductionTier = it.pendingDelayReductionTier,
+                pendingReductionAt = it.pendingDelayReductionAt
             )
+        }
+        val safetyConfig = runCatching { deactivationSafetySnapshotProvider(now) }
+            .onFailure { if (it is CancellationException) throw it }
+            .getOrDefault(fallback)
+        applyDeactivationState(
+            policy = policy,
+            now = now,
+            safetyConfig = safetyConfig,
+            isDo = isDo
+        )
+    }
+
+    fun changeDeactivationDelayTier(
+        targetTier: DeactivationDelayTier,
+        onResult: (Result<TierChangeDecision>) -> Unit
+    ) {
+        activeScope.launch(ioDispatcher) {
+            val app = getApplication<Application>()
+            if (!trustedTimeReadyProvider()) {
+                try {
+                    trustedTimeSyncer(app)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag(TAG).w(e, "Failed syncing trusted time before tier change")
+                }
+            }
+            if (!trustedTimeReadyProvider()) {
+                val msg = runCatching {
+                    app.getString(com.drmohammed.antiporn.R.string.error_trusted_time_required)
+                }.getOrDefault("Trusted time required")
+                val failure = Result.failure<TierChangeDecision>(IllegalStateException(msg))
+                withContext(mainDispatcher) { onResult(failure) }
+                return@launch
+            }
+            val now = trustedTimeProvider(app)
+            val result = runCatching { deactivationTierChangeHandler(targetTier, now) }
+                .onFailure { if (it is CancellationException) throw it }
+            val refreshedConfig = runCatching { deactivationSafetySnapshotProvider(now) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            withContext(mainDispatcher) {
+                if (refreshedConfig != null) {
+                    _uiState.update {
+                        it.copy(
+                            deactivationDelayTier = refreshedConfig.effectiveTier,
+                            pendingDelayReductionTier = refreshedConfig.pendingReductionTier,
+                            pendingDelayReductionAt = refreshedConfig.pendingReductionAt
+                        )
+                    }
+                }
+                onResult(result)
+            }
+        }
+    }
+
+    fun cancelPendingDelayReduction(onResult: (Result<Unit>) -> Unit) {
+        activeScope.launch(ioDispatcher) {
+            val app = getApplication<Application>()
+            val now = trustedTimeProvider(app)
+            val result = runCatching { deactivationReductionCanceller() }
+                .onFailure { if (it is CancellationException) throw it }
+            val refreshedConfig = runCatching { deactivationSafetySnapshotProvider(now) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+            withContext(mainDispatcher) {
+                if (refreshedConfig != null) {
+                    _uiState.update {
+                        it.copy(
+                            deactivationDelayTier = refreshedConfig.effectiveTier,
+                            pendingDelayReductionTier = refreshedConfig.pendingReductionTier,
+                            pendingDelayReductionAt = refreshedConfig.pendingReductionAt
+                        )
+                    }
+                }
+                onResult(result)
+            }
         }
     }
 

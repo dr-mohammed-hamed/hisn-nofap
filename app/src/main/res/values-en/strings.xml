@@ -3191,4 +3191,24 @@
     <string name="btn_skip_new_installs_only">New Installs Only</string>
     <string name="btn_add">Add</string>
     <string name="btn_apply">Apply</string>
+    <string name="error_deactivation_window_expired">The 6-hour deactivation execution window has expired. The request has been cancelled automatically to keep protection active.</string>
+    <string name="deactivation_execution_window_format">Ready to execute — expires in %s (auto-cancels if unused)</string>
+    <string name="deactivation_delay_48h">48 hours (Default)</string>
+    <string name="deactivation_delay_7d">7 days (Strict)</string>
+    <string name="deactivation_delay_14d">14 days (Maximum)</string>
+    <string name="deactivation_current_delay_format">Current safety delay: %s</string>
+    <string name="deactivation_pending_reduction_format">Shortening to %1$s in %2$s</string>
+    <string name="btn_adjust_deactivation_delay">Extend safety delay</string>
+    <string name="dialog_adjust_delay_title">Deactivation Safety Delay</string>
+    <string name="btn_cancel_pending_reduction">Cancel scheduled shortening</string>
+    <string name="toast_delay_extended">Safety delay extended to %s</string>
+    <string name="toast_delay_reduction_scheduled">Delay shortening to %1$s scheduled (takes effect after the current delay).</string>
+    <string name="toast_delay_reduction_cancelled">Scheduled delay shortening cancelled.</string>
+    <string name="dialog_deactivation_challenge_message">A %s safety delay will begin before final deactivation unlocks. Once unlocked, the execute button stays open for 6 hours only and auto-cancels if unused.</string>
+    <string name="dialog_deactivation_challenge_guardian_hint">Tip: For stronger protection against waiting out the timer, link a guardian who receives instant alerts and can reject requests.</string>
+    <string name="dialog_deactivation_challenge_prompt">To continue, type the exact phrase below:</string>
+    <string name="dialog_deactivation_challenge_phrase">I confirm removing protection</string>
+    <string name="dialog_deactivation_challenge_hint">Type confirmation phrase here</string>
+    <string name="btn_start_deactivation_delay">Start Safety Delay</string>
+    <string name="time_format_days_hours">%1$dd %2$dh</string>
 </resources>

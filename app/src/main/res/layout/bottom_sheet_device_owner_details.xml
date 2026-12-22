@@ -283,6 +283,40 @@
                 android:textColor="@color/status_orange"
                 app:strokeColor="@color/status_orange" />
 
+            <!-- Subtle One-Way Delay Tightening (Ratchet) -->
+            <LinearLayout
+                android:id="@+id/layoutDeactivationDelayOption"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/tvDeactivationDelaySummary"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+
+                <TextView
+                    android:id="@+id/tvDeactivationPendingReduction"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:textAppearance="@style/TextAppearance.Hisn.Caption"
+                    android:textColor="@color/shield_amber_calm"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/btnAdjustDeactivationDelay"
+                    style="@style/Widget.Hisn.Button.Text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:text="@string/btn_adjust_deactivation_delay" />
+            </LinearLayout>
+
             <!-- Pending State: Active Countdown & Actions -->
             <LinearLayout
                 android:id="@+id/layoutDeactivationPending"

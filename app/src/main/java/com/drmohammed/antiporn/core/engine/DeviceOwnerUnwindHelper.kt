@@ -168,6 +168,9 @@ internal object DeviceOwnerUnwindHelper {
             HisnRoomDatabase.getInstance(appContext).appDailyUsageDao().clearAllBlocking()
             com.drmohammed.antiporn.apptimer.data.AppTimerActiveSessionStore(appContext).clearAllSync()
         }
+        runStepSafely("clearDeactivationSafetyStore") {
+            DeactivationSafetyStore(appContext).clearAllSync()
+        }
     }
 
     /**
