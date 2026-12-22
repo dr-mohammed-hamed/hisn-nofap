@@ -250,9 +250,25 @@ class SelfControlViewModel(
         _uiState.update { it.copy(isModeUnlockInFlight = true) }
         viewModelScope.launch(Dispatchers.IO) {
             val app = getApplication<Application>()
+            val targetId = if (isFortress) {
+                com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.FORTRESS_EARLY_UNLOCK
+            } else {
+                com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.CURFEW_EARLY_UNLOCK
+            }
+            val grantStore = org.koin.core.context.GlobalContext.getOrNull()
+                ?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.GuardianApprovalGrantStore>()
+            val hadReadyGrant = grantStore?.hasValidReadyGrant(targetId) == true
             val unlocked = try {
                 action(app).also { ok ->
                     if (ok) {
+                        if (hadReadyGrant) {
+                            grantStore.consumeGrant(targetId)
+                            withContext(kotlinx.coroutines.NonCancellable) {
+                                org.koin.core.context.GlobalContext.getOrNull()
+                                    ?.getOrNull<com.drmohammed.antiporn.data.repository.UnlockRequestRepository>()
+                                    ?.markRemoteConsumed(targetId)
+                            }
+                        }
                         if (isFortress) {
                             CurfewScheduler.cancelFortressEndAlarm(app)
                         }

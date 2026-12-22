@@ -258,7 +258,12 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
                 allowedUrls.removeAll(preset.domains)
                 refreshUi()
             } else {
-                if (!isRemote && !sessionWeakeningAuthorized && lockStore.isTargetLocked(LockTargetIds.WEB_SITE_RULES)) {
+                val currentPolicy = runCatching {
+                    com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(requireContext()).getCurrentPolicy()
+                }.getOrNull()
+                if (!isRemote && !sessionWeakeningAuthorized &&
+                    lockStore.isTargetEffectivelyLocked(LockTargetIds.WEB_SITE_RULES, currentPolicy)
+                ) {
                     isProgrammaticChipUpdate = true
                     chip.isChecked = true
                     isProgrammaticChipUpdate = false
@@ -338,7 +343,12 @@ class WebsiteRulesBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun runSiteRulesWeakeningAction(requestKey: String, action: () -> Unit) {
-        if (isRemote || sessionWeakeningAuthorized || !lockStore.isTargetLocked(LockTargetIds.WEB_SITE_RULES)) {
+        val currentPolicy = runCatching {
+            com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(requireContext()).getCurrentPolicy()
+        }.getOrNull()
+        if (isRemote || sessionWeakeningAuthorized ||
+            !lockStore.isTargetEffectivelyLocked(LockTargetIds.WEB_SITE_RULES, currentPolicy)
+        ) {
             action()
             return
         }

@@ -1,10 +1,12 @@
 package com.drmohammed.antiporn.ui.control.gate.ui
 
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.ui.control.gate.GateTestSharedPreferences
 import com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.drmohammed.antiporn.ui.control.gate.model.TargetLockRule
@@ -121,7 +123,10 @@ class SelfControlOptionLockHelperTest {
         )
     }
 
-    private fun createHelper(driver: FakeGuardDriver): SelfControlOptionLockHelper =
+    private fun createHelper(
+        driver: FakeGuardDriver,
+        policyProvider: () -> DevicePolicyBundle? = { null }
+    ): SelfControlOptionLockHelper =
         SelfControlOptionLockHelper(
             activity = null,
             fragmentManager = null,
@@ -131,7 +136,8 @@ class SelfControlOptionLockHelperTest {
             onSectionDenied = {},
             requestTargetUnlock = driver::requestUnlock,
             exportGuardPendingFlow = driver::exportPendingFlow,
-            reattachGuardPendingUnlock = driver::reattachPendingUnlock
+            reattachGuardPendingUnlock = driver::reattachPendingUnlock,
+            policyProvider = policyProvider
         )
 
     @Test
@@ -288,5 +294,37 @@ class SelfControlOptionLockHelperTest {
         assertEquals(1, recreatedChainCalls)
         assertFalse(store.consumeVerifiedTargetAccess(LockTargetIds.WEB_DNS))
         assertFalse(store.consumeVerifiedTargetAccess(LockTargetIds.WEB_SITE_RULES))
+    }
+
+    @Test
+    fun remoteOnlyGuardianLockedTarget_isInterceptedEvenWithEmptyLocalRule() {
+        val driver = FakeGuardDriver(store)
+        val remotePolicy = DevicePolicyBundle(
+            isSupervised = true,
+            guardianLockedTargets = mapOf(
+                LockTargetIds.WEB_INCOGNITO to GuardianTargetLockMode.APPROVAL_REQUIRED.wireValue,
+                LockTargetIds.WEB_FORCE_GOOGLE to GuardianTargetLockMode.HARD_LOCKED.wireValue
+            )
+        )
+        val helper = createHelper(driver) { remotePolicy }
+
+        var singleAllowed = 0
+        helper.interceptWeakeningAction(
+            targetId = LockTargetIds.WEB_INCOGNITO,
+            section = SelfControlSection.WEB_FILTER,
+            requestKey = "req_guardian_single"
+        ) { singleAllowed++ }
+        assertEquals(0, singleAllowed)
+        assertEquals(listOf("req_guardian_single"), driver.launchedRequestKeys)
+
+        var chainAllowed = 0
+        helper.interceptSaveWithWeakeningDiff(
+            weakenedTargetIds = linkedSetOf(LockTargetIds.WEB_BLOCK_ADS, LockTargetIds.WEB_FORCE_GOOGLE),
+            section = SelfControlSection.WEB_FILTER,
+            requestKey = "req_guardian_save"
+        ) { chainAllowed++ }
+        assertEquals(0, chainAllowed)
+        assertEquals(listOf("req_guardian_single", "req_guardian_save_step_0"), driver.launchedRequestKeys)
+        assertEquals(LockTargetIds.WEB_FORCE_GOOGLE, driver.activeRequests["req_guardian_save_step_0"]?.targetId)
     }
 }

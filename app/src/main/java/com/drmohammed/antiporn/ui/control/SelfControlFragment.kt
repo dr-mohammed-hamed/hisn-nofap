@@ -241,11 +241,15 @@ class SelfControlFragment : Fragment() {
         }
     }
 
-    private fun pageLockPermissionsKey(isSupervised: Boolean, policy: DevicePolicyBundle): String =
-        "$isSupervised:${policy.selfControlLockSettingsAllowed}:${policy.selfControlFortressesAllowed}:" +
+    private fun pageLockPermissionsKey(isSupervised: Boolean, policy: DevicePolicyBundle): String {
+        val guardianLocksKey = policy.guardianLockedTargets.entries
+            .sortedBy { it.key }
+            .joinToString(",") { "${it.key}=${it.value}" }
+        return "$isSupervised:${policy.selfControlLockSettingsAllowed}:${policy.selfControlFortressesAllowed}:" +
             "${policy.selfControlCurfewAllowed}:${policy.selfControlWebAllowed}:${policy.selfControlAppsAllowed}:" +
             "${policy.selfControlWaqfaAllowed}:${policy.selfControlPageShieldAllowed}:" +
-            "${policy.selfControlWordShieldAllowed}:${policy.selfControlOtherSettingsAllowed}"
+            "${policy.selfControlWordShieldAllowed}:${policy.selfControlOtherSettingsAllowed}:$guardianLocksKey"
+    }
 
     private fun bindPageLockPills(
         isSupervised: Boolean,

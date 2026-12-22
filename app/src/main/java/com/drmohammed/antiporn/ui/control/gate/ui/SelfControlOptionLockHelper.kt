@@ -1,6 +1,7 @@
 package com.drmohammed.antiporn.ui.control.gate.ui
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.widget.Toast
 import androidx.annotation.VisibleForTesting
@@ -12,11 +13,17 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
+import com.drmohammed.antiporn.ui.control.gate.engine.GuardianApprovalEvaluator
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
+import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
 import com.google.android.material.appbar.MaterialToolbar
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.drop
@@ -46,7 +53,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
         requestKey: String,
         savedPendingFlow: Any?,
         onResult: (SelfControlGuard.UnlockResult) -> Unit
-    ) -> Unit
+    ) -> Unit,
+    private val policyProvider: () -> DevicePolicyBundle? = { null }
 ) {
     constructor(
         activity: FragmentActivity,
@@ -88,6 +96,11 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 savedPendingBundle = savedPendingFlow as? Bundle,
                 onResult = onResult
             )
+        },
+        policyProvider = {
+            runCatching {
+                PolicyRepository.getInstance(activity.applicationContext ?: activity).getCurrentPolicy()
+            }.getOrNull()
         }
     )
 
@@ -133,17 +146,32 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
     private val pendingChains = mutableMapOf<String, PendingChain>()
     private val durableSingleHandlers = mutableMapOf<String, Pair<String, () -> Unit>>()
     private val durableChainHandlers = mutableMapOf<String, Pair<SelfControlSection, () -> Unit>>()
+    private val guardianApprovalEvaluator = GuardianApprovalEvaluator()
     private var lockStoreObserverJob: Job? = null
+    private var guardianGrantObserverJob: Job? = null
 
     fun observeLockStoreUpdates() {
         val owner = lifecycleOwner ?: return
         val act = activity ?: return
-        if (lockStoreObserverJob?.isActive == true) return
-        lockStoreObserverJob = owner.lifecycleScope.launch {
-            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                lockStore.stateVersion.drop(1).collect {
-                    if (!act.isFinishing && !act.isDestroyed) {
-                        refreshAllAttachedPills()
+        if (lockStoreObserverJob?.isActive != true) {
+            lockStoreObserverJob = owner.lifecycleScope.launch {
+                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    lockStore.stateVersion.drop(1).collect {
+                        if (!act.isFinishing && !act.isDestroyed) {
+                            refreshAllAttachedPills()
+                        }
+                    }
+                }
+            }
+        }
+        val grantStore = lockStore.guardianApprovalGrantStore
+        if (grantStore != null && guardianGrantObserverJob?.isActive != true) {
+            guardianGrantObserverJob = owner.lifecycleScope.launch {
+                owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    grantStore.stateVersion.drop(1).collect {
+                        if (!act.isFinishing && !act.isDestroyed) {
+                            refreshAllAttachedPills()
+                        }
                     }
                 }
             }
@@ -184,7 +212,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             lockStore = lockStore,
             isGuardianLocked = isGuardianLocked,
             showUnlockedLabel = showUnlockedLabel,
-            isCompactIconOnly = isCompactIconOnly
+            isCompactIconOnly = isCompactIconOnly,
+            policy = policyProvider()
         )
         val act = activity ?: return
         val fm = fragmentManager ?: return
@@ -202,6 +231,44 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             return
         }
         pill.setOnClickListener {
+            val policy = policyProvider()
+            val isSupervised = policy?.isSupervised == true
+            val guardianMode = if (isSupervised) policy?.guardianLockModeFor(targetId) else null
+            val hasLocalGuardian = isSupervised &&
+                SelfControlLockType.GUARDIAN_APPROVAL in lockStore.getRuleFor(targetId).activeLocks
+            if (guardianMode != null || hasLocalGuardian) {
+                val nowTrusted = TrustedTimeProvider.currentTimeMillis(act.applicationContext ?: act)
+                val isTrusted = TrustedTimeProvider.isTrusted() && nowTrusted > 0L
+                val nowElapsed = SystemClock.elapsedRealtime()
+                val evaluated = guardianApprovalEvaluator.evaluate(
+                    guardianMode = guardianMode,
+                    hasLocalGuardianApprovalLock = hasLocalGuardian,
+                    state = lockStore.guardianApprovalGrantStore?.getState(targetId),
+                    isSupervised = isSupervised,
+                    nowTrustedMs = nowTrusted,
+                    isTrusted = isTrusted,
+                    nowElapsedMs = nowElapsed
+                )
+                val statusMode = when (evaluated) {
+                    GuardianApprovalEvaluator.GuardianApprovalStatus.HardLocked ->
+                        GuardianLockedInfoDialogFragment.MODE_HARD_LOCKED
+                    is GuardianApprovalEvaluator.GuardianApprovalStatus.Pending ->
+                        GuardianLockedInfoDialogFragment.MODE_APPROVAL_PENDING
+                    is GuardianApprovalEvaluator.GuardianApprovalStatus.Ready ->
+                        GuardianLockedInfoDialogFragment.MODE_APPROVAL_READY
+                    else ->
+                        GuardianLockedInfoDialogFragment.MODE_APPROVAL_IDLE
+                }
+                fm.showSafely("${GuardianLockedInfoDialogFragment.TAG}_$targetId") {
+                    GuardianLockedInfoDialogFragment.newInstance(
+                        targetId = targetId,
+                        title = title,
+                        isHardLocked = statusMode == GuardianLockedInfoDialogFragment.MODE_HARD_LOCKED,
+                        statusMode = statusMode
+                    )
+                }
+                return@setOnClickListener
+            }
             if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(act, lifecycleOwner = owner)) {
                 return@setOnClickListener
             }
@@ -258,6 +325,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
     }
 
     fun refreshAllAttachedPills() {
+        val currentPolicy = policyProvider()
         val iterator = attachedPills.iterator()
         while (iterator.hasNext()) {
             val entry = iterator.next()
@@ -271,7 +339,8 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
                 lockStore = lockStore,
                 isGuardianLocked = entry.isGuardianLocked,
                 showUnlockedLabel = entry.showUnlockedLabel,
-                isCompactIconOnly = entry.isCompactIconOnly
+                isCompactIconOnly = entry.isCompactIconOnly,
+                policy = currentPolicy
             )
         }
     }
@@ -287,7 +356,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             return
         }
         lockStore.clearExpiredTimeLockIfElapsed()
-        if (!lockStore.isTargetLocked(targetId)) {
+        if (!lockStore.isTargetEffectivelyLocked(targetId, policyProvider())) {
             onAllowed()
             return
         }
@@ -318,7 +387,10 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
             return
         }
         lockStore.clearExpiredTimeLockIfElapsed()
-        val lockedTargets = weakenedTargetIds.filter { lockStore.isTargetLocked(it) }.distinct()
+        val currentPolicy = policyProvider()
+        val lockedTargets = weakenedTargetIds
+            .filter { lockStore.isTargetEffectivelyLocked(it, currentPolicy) }
+            .distinct()
         if (lockedTargets.isEmpty()) {
             onAllAllowed()
             return
@@ -447,7 +519,7 @@ class SelfControlOptionLockHelper @VisibleForTesting internal constructor(
     }
 
     companion object {
-        private const val TAG_TOOLBAR_PILL = "hisn_toolbar_page_lock_pill"
+        internal const val TAG_TOOLBAR_PILL = "hisn_toolbar_page_lock_pill"
         private const val KEY_SINGLE_PREFIX = "hisn_opt_lock_single_"
         private const val KEY_SINGLE_TARGET_PREFIX = "hisn_opt_lock_single_target_"
         private const val KEY_CHAIN_PREFIX = "hisn_opt_lock_chain_"

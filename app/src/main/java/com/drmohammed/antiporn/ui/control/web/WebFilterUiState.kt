@@ -40,7 +40,8 @@ data class WebFilterUiState(
     val isAdvancedExpanded: Boolean = false,
     val validatedCustomHosts: Set<String> = emptySet(),
     val unmanagedBrowserGuardConfig: com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig =
-        com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig()
+        com.drmohammed.antiporn.browserguard.model.UnmanagedBrowserGuardConfig(),
+    val guardianLockedTargets: Map<String, String> = emptyMap()
 ) {
 
     val selectedDnsPreset: DnsPreset
@@ -97,7 +98,8 @@ data class WebFilterUiState(
             isWhitelistOnlyMode != initialWasWhitelist ||
             blockedUrls != initialBlockedUrls ||
             allowedUrls != initialPolicy.customAllowedUrls ||
-            unmanagedBrowserGuardConfig.normalized() != initialPolicy.unmanagedBrowserGuardConfig.normalized()
+            unmanagedBrowserGuardConfig.normalized() != initialPolicy.unmanagedBrowserGuardConfig.normalized() ||
+            (isRemote && guardianLockedTargets != initialPolicy.guardianLockedTargets)
     }
 
     fun computeBrowserFilterMode(): Int = when {
@@ -135,7 +137,8 @@ data class WebFilterUiState(
                 isFullSystemFiltering = policy.isFullSystemFilteringEnabled,
                 isAdBlocking = policy.isFullSystemFilteringEnabled && policy.isAdBlockingEnabled,
                 isLocalVpnFallbackEnabled = policy.isLocalVpnFallbackEnabled,
-                unmanagedBrowserGuardConfig = policy.unmanagedBrowserGuardConfig.normalized()
+                unmanagedBrowserGuardConfig = policy.unmanagedBrowserGuardConfig.normalized(),
+                guardianLockedTargets = policy.guardianLockedTargets
             )
         }
     }

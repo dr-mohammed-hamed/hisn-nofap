@@ -17,16 +17,20 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.ActivityFortressesListBinding
 import com.drmohammed.antiporn.fortress.engine.FortressSessionController
 import com.drmohammed.antiporn.fortress.model.FortressProfile
+import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
+import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -47,6 +51,7 @@ class FortressesListActivity : AppCompatActivity() {
     private val lockStore: SelfControlLockStore by inject()
     private val selfControlGuard: SelfControlGuard by inject()
     private lateinit var optionLockHelper: SelfControlOptionLockHelper
+    private lateinit var guardianOptionLockHelper: GuardianOptionLockHelper
     private lateinit var binding: ActivityFortressesListBinding
     private lateinit var adapter: FortressesListAdapter
 
@@ -127,6 +132,17 @@ class FortressesListActivity : AppCompatActivity() {
             lockStore = lockStore,
             selfControlGuard = selfControlGuard
         )
+        guardianOptionLockHelper = GuardianOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            currentModeProvider = { targetId ->
+                GuardianTargetLockMode.fromWireValue(currentPolicy.guardianLockedTargets[targetId])
+            },
+            onModeSelected = { targetId, mode ->
+                persistRemoteLockMode(targetId, mode)
+            }
+        )
         pendingDeleteFortressId = savedInstanceState?.getString(KEY_PENDING_DELETE_FORTRESS_ID)
 
         setupUi()
@@ -168,6 +184,9 @@ class FortressesListActivity : AppCompatActivity() {
             }
             renderList()
         } else {
+            if (::guardianOptionLockHelper.isInitialized) {
+                guardianOptionLockHelper.refreshAllAttachedPills()
+            }
             adapter.refreshActiveStates()
         }
     }
@@ -209,7 +228,13 @@ class FortressesListActivity : AppCompatActivity() {
         binding.toolbarFortressesList.setNavigationOnClickListener {
             if (!isMutating) finish()
         }
-        if (!isRemote) {
+        if (isRemote) {
+            guardianOptionLockHelper.bindToolbarPageLock(
+                toolbar = binding.toolbarFortressesList,
+                pageTargetId = LockTargetIds.PAGE_FORTRESSES,
+                pageTitle = getString(R.string.lock_target_page_fortresses)
+            )
+        } else {
             optionLockHelper.bindToolbarPageLock(
                 toolbar = binding.toolbarFortressesList,
                 pageTargetId = LockTargetIds.PAGE_FORTRESSES,
@@ -222,15 +247,20 @@ class FortressesListActivity : AppCompatActivity() {
             isActiveChecker = { profile -> isProfileCurrentlyActive(profile.id) },
             onEditClicked = { profile -> handleEditClicked(profile) },
             onDeleteClicked = { profile -> handleDeleteClicked(profile) },
-            onBindLockPill = if (isRemote) {
-                null
-            } else {
-                { pill, profile ->
-                    val targetId = if (profile.isEmergency) {
-                        LockTargetIds.FORTRESS_EMERGENCY
-                    } else {
-                        LockTargetIds.fortress(profile.id)
-                    }
+            onBindLockPill = { pill, profile ->
+                val targetId = if (profile.isEmergency) {
+                    LockTargetIds.FORTRESS_EMERGENCY
+                } else {
+                    LockTargetIds.fortress(profile.id)
+                }
+                if (isRemote) {
+                    guardianOptionLockHelper.attachTargetLockPill(
+                        pill = pill,
+                        targetId = targetId,
+                        title = profile.resolveDisplayName(this),
+                        isCompactIconOnly = true
+                    )
+                } else {
                     optionLockHelper.attachTargetLockPill(
                         pill = pill,
                         targetId = targetId,
@@ -311,7 +341,7 @@ class FortressesListActivity : AppCompatActivity() {
         }
         if (isFinishing || isDestroyed || deleteDialog?.isShowing == true) return
         val targetId = LockTargetIds.fortress(profile.id)
-        if (!isRemote && lockStore.isTargetLocked(targetId)) {
+        if (!isRemote && lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)) {
             pendingDeleteFortressId = profile.id
             optionLockHelper.interceptSaveWithWeakeningDiff(
                 weakenedTargetIds = setOf(targetId),
@@ -340,6 +370,60 @@ class FortressesListActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun persistRemoteLockMode(targetId: String, mode: GuardianTargetLockMode?) {
+        if (!isRemote || isMutating) return
+        val baseSnapshot = currentPolicy
+        val nextDraft = baseSnapshot.guardianLockedTargets.withGuardianLockMode(targetId, mode)
+        if (nextDraft == baseSnapshot.guardianLockedTargets) return
+        isMutating = true
+        binding.btnAddFortress.isEnabled = false
+        val app = applicationContext
+        lifecycleScope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO + NonCancellable) {
+                    val repo = PolicyRepository.getInstance(app)
+                    val accRepo = AccountabilityRepository.getInstance(app)
+                    repo.mergeAndPushRemotePolicyPatch(
+                        wardUid = wardId,
+                        fallbackPolicy = baseSnapshot,
+                        guardianUidFallback = accRepo.getCachedUid(),
+                        guardianNameFallback = accRepo.getMyDisplayName()
+                    ) { latest ->
+                        latest.copy(
+                            guardianLockedTargets = PolicyMergeUtils.mergeMap(
+                                latest = latest.guardianLockedTargets,
+                                base = baseSnapshot.guardianLockedTargets,
+                                draft = nextDraft
+                            ),
+                            version = latest.version + 1,
+                            updatedAt = TrustedTimeProvider.currentTimeMillis(app)
+                        )
+                    }
+                }
+                if (isFinishing || isDestroyed) return@launch
+                isMutating = false
+                binding.btnAddFortress.isEnabled = true
+                if (updated != null) {
+                    currentPolicy = updated
+                    guardianOptionLockHelper.refreshAllAttachedPills()
+                    setResult(Activity.RESULT_OK, Intent().putExtra(EXTRA_UPDATED_POLICY_JSON, updated.toJson()))
+                } else {
+                    guardianOptionLockHelper.refreshAllAttachedPills()
+                    Toast.makeText(app, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Timber.tag(TAG).e(e, "Failed updating fortress guardian lock for %s", targetId)
+                if (!isFinishing && !isDestroyed) {
+                    isMutating = false
+                    binding.btnAddFortress.isEnabled = true
+                    guardianOptionLockHelper.refreshAllAttachedPills()
+                    Toast.makeText(app, R.string.toast_guardian_policy_save_failed, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
     private fun performDelete(profile: FortressProfile) {
         if (isMutating) return
         isMutating = true
@@ -359,8 +443,14 @@ class FortressesListActivity : AppCompatActivity() {
                             guardianNameFallback = accRepo.getMyDisplayName()
                         ) { latest ->
                             val now = TrustedTimeProvider.currentTimeMillis(app)
+                            val updatedLocks = if (profile.isEmergency) {
+                                latest.guardianLockedTargets
+                            } else {
+                                latest.guardianLockedTargets - LockTargetIds.fortress(profile.id)
+                            }
                             latest.copy(
                                 fortressesConfig = latest.fortressesConfig.deleteCustom(profile.id),
+                                guardianLockedTargets = updatedLocks,
                                 version = latest.version + 1,
                                 updatedAt = now
                             )

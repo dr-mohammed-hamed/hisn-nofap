@@ -153,6 +153,7 @@ internal class RemoteTeardownHandler(
         SelfControlLockType.RANDOM_SECRET_CODE -> context.getString(R.string.lock_name_secret_code)
         SelfControlLockType.NFC_TAG -> context.getString(R.string.lock_name_nfc)
         SelfControlLockType.QR_CODE -> context.getString(R.string.lock_name_qr)
+        SelfControlLockType.GUARDIAN_APPROVAL -> context.getString(R.string.lock_name_guardian_approval)
     }
 
     companion object {

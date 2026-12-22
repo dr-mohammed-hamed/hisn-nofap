@@ -13,9 +13,12 @@ import androidx.core.view.isVisible
 import androidx.core.widget.ImageViewCompat
 import androidx.core.widget.TextViewCompat
 import com.drmohammed.antiporn.R
+import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
+import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.databinding.BottomSheetOptionLockConfigBinding
 import com.drmohammed.antiporn.ui.control.gate.engine.DelayedUnlockEvaluator
+import com.drmohammed.antiporn.ui.control.gate.engine.GuardianApprovalEvaluator
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
 import com.drmohammed.antiporn.ui.control.gate.engine.TimeLockVaultEvaluator
 import com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode
@@ -33,15 +36,21 @@ internal class OptionLockInspectViewBinder(
     private val lockStore: SelfControlLockStore,
     private val timeLockEvaluator: TimeLockVaultEvaluator
 ) {
+    private val guardianApprovalEvaluator = GuardianApprovalEvaluator()
 
     fun render(
         context: Context,
         binding: BottomSheetOptionLockConfigBinding,
         targetId: String,
         rule: TargetLockRule,
-        hasActiveTimeLock: Boolean
+        hasActiveTimeLock: Boolean,
+        isGuardianControlled: Boolean = false,
+        policy: DevicePolicyBundle? = null
     ) {
-        binding.pillInspectStatus.bindForTarget(targetId, lockStore)
+        val effectivePolicy = policy ?: runCatching {
+            PolicyRepository.getInstance(context.applicationContext ?: context).getCurrentPolicy()
+        }.getOrNull()
+        binding.pillInspectStatus.bindForTarget(targetId, lockStore, policy = effectivePolicy)
         binding.tvInspectModeSummary.text = context.getString(
             if (rule.combinationMode == LockCombinationMode.ANY_ONE) {
                 R.string.lock_sheet_inspect_mode_or
@@ -82,7 +91,16 @@ internal class OptionLockInspectViewBinder(
             }
             col.addView(tvTitle)
 
-            val detail = resolveInspectDetailForLock(context, targetId, type, rule, nowTrusted, isTrusted, nowElapsed)
+            val detail = resolveInspectDetailForLock(
+                context = context,
+                targetId = targetId,
+                type = type,
+                rule = rule,
+                nowTrusted = nowTrusted,
+                isTrusted = isTrusted,
+                nowElapsed = nowElapsed,
+                policy = effectivePolicy
+            )
             if (detail != null) {
                 val tvDetail = TextView(context).apply {
                     text = detail
@@ -104,11 +122,16 @@ internal class OptionLockInspectViewBinder(
             DelayedUnlockEvaluator.DelayedUnlockStatus.Disabled
         }
 
+        val hideManageOrRemove = hasActiveTimeLock || isGuardianControlled ||
+            (effectivePolicy?.isSupervised == true &&
+                (SelfControlLockType.GUARDIAN_APPROVAL in rule.activeLocks ||
+                    effectivePolicy.guardianLockModeFor(targetId) != null))
+
         binding.cardInspectTimeLockNote.isVisible = hasActiveTimeLock
         binding.btnInspectExtendTimeLock.isVisible = hasActiveTimeLock
         binding.btnInspectCancelDelay.isVisible = delayStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Pending
         binding.btnInspectStartDelay.isVisible = delayStatus is DelayedUnlockEvaluator.DelayedUnlockStatus.Idle
-        binding.btnInspectManageOrRemove.isVisible = !hasActiveTimeLock
+        binding.btnInspectManageOrRemove.isVisible = !hideManageOrRemove
     }
 
     private fun resolveInspectDetailForLock(
@@ -118,7 +141,8 @@ internal class OptionLockInspectViewBinder(
         rule: TargetLockRule,
         nowTrusted: Long,
         isTrusted: Boolean,
-        nowElapsed: Long
+        nowElapsed: Long,
+        policy: DevicePolicyBundle?
     ): String? {
         if (type.supportsEmergencyDelay && lockStore.isEmergencyRecoveryRequested(type)) {
             val rem = lockStore.getEmergencyRecoveryRemainingMs(type)
@@ -161,6 +185,26 @@ internal class OptionLockInspectViewBinder(
             SelfControlLockType.WILLPOWER_WINDOW -> {
                 val wp = rule.customWillpowerConfig ?: lockStore.getWillpowerWindowConfig()
                 formatWillpowerSummary(context, wp)
+            }
+            SelfControlLockType.GUARDIAN_APPROVAL -> {
+                val status = guardianApprovalEvaluator.evaluate(
+                    guardianMode = policy?.guardianLockModeFor(targetId),
+                    hasLocalGuardianApprovalLock = true,
+                    state = lockStore.guardianApprovalGrantStore?.getState(targetId),
+                    isSupervised = policy?.isSupervised == true,
+                    nowTrustedMs = nowTrusted,
+                    isTrusted = isTrusted,
+                    nowElapsedMs = nowElapsed
+                )
+                when (status) {
+                    GuardianApprovalEvaluator.GuardianApprovalStatus.HardLocked ->
+                        context.getString(R.string.lock_pill_guardian_hard_locked)
+                    is GuardianApprovalEvaluator.GuardianApprovalStatus.Pending ->
+                        context.getString(R.string.lock_pill_guardian_pending)
+                    is GuardianApprovalEvaluator.GuardianApprovalStatus.Ready ->
+                        context.getString(R.string.lock_pill_guardian_ready)
+                    else -> context.getString(R.string.lock_guardian_controlled_hint)
+                }
             }
             else -> null
         }

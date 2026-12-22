@@ -10,6 +10,7 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.accessibility.control.OnDemandA11yController
 import com.drmohammed.antiporn.accessibility.core.AccessibilityModuleRegistry
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.model.InstalledAppDto
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
@@ -20,7 +21,9 @@ import com.drmohammed.antiporn.hiddenbrowser.engine.HiddenBrowserShieldAccessibi
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserBlockMode
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserReaction
 import com.drmohammed.antiporn.hiddenbrowser.model.HiddenBrowserShieldConfig
+import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
@@ -61,7 +64,8 @@ data class HiddenBrowserShieldUiState(
     val canWriteSecureSettings: Boolean = false,
     val wardHasAccessibilityService: Boolean? = null,
     val wardCanWriteSecureSettings: Boolean? = null,
-    val appDisplayInfo: Map<String, String> = emptyMap()
+    val appDisplayInfo: Map<String, String> = emptyMap(),
+    val guardianLockedTargets: Map<String, String> = emptyMap()
 )
 
 /**
@@ -130,7 +134,8 @@ class HiddenBrowserShieldSettingsViewModel(
                 isRemote = isRemote,
                 wardId = wardId,
                 wardHasAccessibilityService = policy.wardHasAccessibilityService,
-                wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings
+                wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings,
+                guardianLockedTargets = policy.guardianLockedTargets
             )
         }
 
@@ -220,6 +225,15 @@ class HiddenBrowserShieldSettingsViewModel(
         _uiState.update { it.copy(config = it.config.copy(targetFortressId = clean)) }
     }
 
+    fun setGuardianTargetLockMode(targetId: String, mode: GuardianTargetLockMode?) {
+        _uiState.update { current ->
+            if (!current.isRemote) return@update current
+            current.copy(
+                guardianLockedTargets = current.guardianLockedTargets.withGuardianLockMode(targetId, mode)
+            )
+        }
+    }
+
     fun shouldPromptMasterActivation(): Boolean {
         val initial = initialConfig ?: return false
         val current = _uiState.value.config.normalized()
@@ -274,6 +288,11 @@ class HiddenBrowserShieldSettingsViewModel(
                 ) { latest ->
                     latest.copy(
                         hiddenBrowserShieldConfig = normalizedConfig,
+                        guardianLockedTargets = PolicyMergeUtils.mergeMap(
+                            latest = latest.guardianLockedTargets,
+                            base = base.guardianLockedTargets,
+                            draft = state.guardianLockedTargets
+                        ),
                         version = latest.version + 1,
                         updatedAt = TrustedTimeProvider.currentTimeMillis(app)
                     )

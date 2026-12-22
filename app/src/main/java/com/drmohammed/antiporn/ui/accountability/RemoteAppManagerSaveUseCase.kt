@@ -313,7 +313,16 @@ class RemoteAppManagerSaveUseCase(
                     state.lockNewInstallsUntilApproved
                 ),
                 appTimerConfig = mergedTimer,
-                appScheduleConfig = mergedSchedule
+                appScheduleConfig = mergedSchedule,
+                guardianLockedTargets = if (!state.isLocalMode) {
+                    PolicyMergeUtils.mergeMap(
+                        latest = latest.guardianLockedTargets,
+                        base = state.initialGuardianLockedTargets,
+                        draft = state.guardianLockedTargets
+                    )
+                } else {
+                    latest.guardianLockedTargets
+                }
             )
         }
     }

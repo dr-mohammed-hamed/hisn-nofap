@@ -1,12 +1,14 @@
 package com.drmohammed.antiporn.ui.control.gate.ui
 
 import android.content.Context
+import android.content.res.Configuration
 import androidx.annotation.DrawableRes
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
@@ -95,6 +97,75 @@ object LockTargetLabelResolver {
         else -> resolveDynamicTargetLabel(context, targetId, policy)
     }
 
+    fun resolveTargetLabelForLocale(
+        context: Context,
+        targetId: String,
+        localeTag: String,
+        policy: DevicePolicyBundle? = null
+    ): String {
+        val localized = createLocalizedContext(context, localeTag)
+        return resolveTargetLabel(localized, targetId, policy)
+    }
+
+    fun resolveRequestedActionSummary(
+        context: Context,
+        targetId: String,
+        localeTag: String? = null,
+        policy: DevicePolicyBundle? = null
+    ): String {
+        val ctx = if (!localeTag.isNullOrBlank()) createLocalizedContext(context, localeTag) else context
+        return when (targetId) {
+            LockTargetIds.WEB_DNS -> ctx.getString(R.string.lock_action_summary_web_dns)
+            LockTargetIds.WEB_SITE_MODE -> ctx.getString(R.string.lock_action_summary_web_site_mode)
+            LockTargetIds.WEB_SITE_RULES -> ctx.getString(R.string.lock_action_summary_web_site_rules)
+            LockTargetIds.CURFEW_SCHEDULE -> ctx.getString(R.string.lock_action_summary_curfew_schedule)
+            LockTargetIds.CURFEW_WEEKEND -> ctx.getString(R.string.lock_action_summary_curfew_weekend)
+            LockTargetIds.CURFEW_APP_MODE -> ctx.getString(R.string.lock_action_summary_curfew_app_mode)
+            LockTargetIds.CURFEW_APPS -> ctx.getString(R.string.lock_action_summary_curfew_apps)
+            LockTargetIds.OTHER_TIMEZONE -> ctx.getString(R.string.lock_action_summary_other_timezone)
+            LockTargetIds.OTHER_CLEAR_DATA -> ctx.getString(R.string.lock_action_summary_other_clear_data)
+            LockTargetIds.OTHER_DUAL_APPS -> ctx.getString(R.string.lock_action_summary_other_dual_apps)
+            LockTargetIds.WAQFA_APPS -> ctx.getString(R.string.lock_action_summary_waqfa_apps)
+            LockTargetIds.HB_APPS -> ctx.getString(R.string.lock_action_summary_hb_apps)
+            LockTargetIds.WS_WORDS -> ctx.getString(R.string.lock_action_summary_ws_words)
+            in DISABLE_ACTION_TARGETS -> ctx.getString(
+                R.string.lock_action_summary_disable,
+                resolveTargetLabel(ctx, targetId, policy)
+            )
+            else -> ctx.getString(
+                R.string.lock_action_summary_default,
+                resolveTargetLabel(ctx, targetId, policy)
+            )
+        }
+    }
+
+    private fun createLocalizedContext(context: Context, localeTag: String): Context {
+        val base = context.applicationContext ?: context
+        val config = Configuration(base.resources.configuration)
+        config.setLocale(Locale.forLanguageTag(localeTag))
+        return base.createConfigurationContext(config)
+    }
+
+    private val DISABLE_ACTION_TARGETS: Set<String> = setOf(
+        LockTargetIds.WEB_EXTERNAL_VPN,
+        LockTargetIds.WEB_INCOGNITO,
+        LockTargetIds.WEB_YOUTUBE_RESTRICTED,
+        LockTargetIds.WEB_FORCE_GOOGLE,
+        LockTargetIds.WEB_FULL_SYSTEM,
+        LockTargetIds.WEB_BLOCK_ADS,
+        LockTargetIds.WEB_LOCAL_VPN_FALLBACK,
+        LockTargetIds.CURFEW_MASTER,
+        LockTargetIds.CURFEW_INTERNET_KILL,
+        LockTargetIds.OTHER_DATETIME,
+        LockTargetIds.OTHER_TETHERING,
+        LockTargetIds.OTHER_KEEP_ALIVE,
+        LockTargetIds.OTHER_RECENTS_GUARD,
+        LockTargetIds.WAQFA_MASTER,
+        LockTargetIds.HB_MASTER,
+        LockTargetIds.WS_MASTER,
+        LockTargetIds.APP_NEW_INSTALLS
+    )
+
     private fun resolveDynamicTargetLabel(
         context: Context,
         targetId: String,
@@ -163,6 +234,7 @@ object LockTargetLabelResolver {
         SelfControlLockType.RANDOM_SECRET_CODE -> context.getString(R.string.lock_name_secret_code)
         SelfControlLockType.NFC_TAG -> context.getString(R.string.lock_name_nfc)
         SelfControlLockType.QR_CODE -> context.getString(R.string.lock_name_qr)
+        SelfControlLockType.GUARDIAN_APPROVAL -> context.getString(R.string.lock_name_guardian_approval)
     }
 
     fun resolveLockTypeShortLabel(context: Context, type: SelfControlLockType): String = when (type) {
@@ -174,6 +246,7 @@ object LockTargetLabelResolver {
         SelfControlLockType.RANDOM_SECRET_CODE -> context.getString(R.string.lock_pill_short_key)
         SelfControlLockType.NFC_TAG -> context.getString(R.string.lock_pill_short_nfc)
         SelfControlLockType.QR_CODE -> context.getString(R.string.lock_pill_short_qr)
+        SelfControlLockType.GUARDIAN_APPROVAL -> context.getString(R.string.lock_pill_short_guardian_approval)
     }
 
     @DrawableRes
@@ -186,6 +259,7 @@ object LockTargetLabelResolver {
         SelfControlLockType.RANDOM_SECRET_CODE -> R.drawable.ic_lock_key
         SelfControlLockType.NFC_TAG -> R.drawable.ic_lock_nfc
         SelfControlLockType.QR_CODE -> R.drawable.ic_lock_qr
+        SelfControlLockType.GUARDIAN_APPROVAL -> R.drawable.ic_shield_device_owner
     }
 
     fun formatCompactCountdown(context: Context, remainingMs: Long): String {

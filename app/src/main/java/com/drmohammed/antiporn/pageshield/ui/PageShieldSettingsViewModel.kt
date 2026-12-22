@@ -9,6 +9,7 @@ import com.drmohammed.antiporn.accessibility.control.AccessibilityPolicyCoordina
 import com.drmohammed.antiporn.accessibility.control.AccessibilityReconcileResult
 import com.drmohammed.antiporn.accessibility.control.AccessibilitySelfActivator
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
@@ -19,7 +20,9 @@ import com.drmohammed.antiporn.pageshield.model.AppPageShieldPolicy
 import com.drmohammed.antiporn.pageshield.model.PageShieldConfig
 import com.drmohammed.antiporn.pageshield.model.PageShieldReaction
 import com.drmohammed.antiporn.pageshield.registry.PageShieldRegistry
+import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -59,7 +62,8 @@ data class PageShieldSettingsUiState(
     val wardHasAccessibilityService: Boolean? = null,
     val wardCanWriteSecureSettings: Boolean? = null,
     val lastReconcileResult: AccessibilityReconcileResult? = null,
-    val hiddenBrowserConfig: HiddenBrowserShieldConfig = HiddenBrowserShieldConfig()
+    val hiddenBrowserConfig: HiddenBrowserShieldConfig = HiddenBrowserShieldConfig(),
+    val guardianLockedTargets: Map<String, String> = emptyMap()
 )
 
 class PageShieldSettingsViewModel(
@@ -126,7 +130,8 @@ class PageShieldSettingsViewModel(
                 expandedPackages = allPackages,
                 wardHasAccessibilityService = policy.wardHasAccessibilityService,
                 wardCanWriteSecureSettings = policy.wardCanWriteSecureSettings,
-                hiddenBrowserConfig = policy.hiddenBrowserShieldConfig.normalized()
+                hiddenBrowserConfig = policy.hiddenBrowserShieldConfig.normalized(),
+                guardianLockedTargets = policy.guardianLockedTargets
             )
         }
 
@@ -171,6 +176,15 @@ class PageShieldSettingsViewModel(
     fun setMasterEnabled(enabled: Boolean) {
         _uiState.update {
             it.copy(config = it.config.copy(isEnabled = enabled))
+        }
+    }
+
+    fun setGuardianTargetLockMode(targetId: String, mode: GuardianTargetLockMode?) {
+        _uiState.update { current ->
+            if (!current.isRemote) return@update current
+            current.copy(
+                guardianLockedTargets = current.guardianLockedTargets.withGuardianLockMode(targetId, mode)
+            )
         }
     }
 
@@ -267,6 +281,11 @@ class PageShieldSettingsViewModel(
                             ) { latest ->
                                 latest.copy(
                                     pageShieldConfig = state.config,
+                                    guardianLockedTargets = PolicyMergeUtils.mergeMap(
+                                        latest = latest.guardianLockedTargets,
+                                        base = base.guardianLockedTargets,
+                                        draft = state.guardianLockedTargets
+                                    ),
                                     version = latest.version + 1,
                                     updatedAt = TrustedTimeProvider.currentTimeMillis(app)
                                 )

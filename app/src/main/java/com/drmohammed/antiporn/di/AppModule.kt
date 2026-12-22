@@ -115,8 +115,16 @@ val appModule = module {
         }
     }
     single {
+        com.drmohammed.antiporn.accountability.coordinator.GuardianUnlockRequestObserver(
+            androidContext(),
+            get(),
+            get()
+        )
+    }
+    single {
         com.drmohammed.antiporn.accountability.coordinator.GuardianSupervisionCoordinator(
             androidContext(),
+            get(),
             get(),
             get(),
             get()
@@ -138,12 +146,39 @@ val appModule = module {
     single { com.drmohammed.antiporn.waqfa.data.WaqfaDailyOpenStatsStore(androidContext()) }
     single { com.drmohammed.antiporn.waqfa.data.WaqfaDhikrStatsStore(androidContext()) }
     single { com.drmohammed.antiporn.ui.control.gate.SelfControlLockPrefs(androidContext()) }
-    single { com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore(androidContext(), get()) }
+    single { com.drmohammed.antiporn.ui.control.gate.engine.GuardianApprovalGrantStore(androidContext()) }
+    single { com.drmohammed.antiporn.ui.control.gate.engine.GuardianApprovalEvaluator() }
+    single {
+        com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore(androidContext(), get()).also {
+            it.guardianApprovalGrantStore = get()
+        }
+    }
     single<com.drmohammed.antiporn.ui.control.gate.engine.ChargerStatusProvider> {
         com.drmohammed.antiporn.ui.control.gate.engine.AndroidChargerStatusProvider(androidContext())
     }
     single {
-        com.drmohammed.antiporn.ui.control.gate.engine.CompositeLockEvaluator(androidContext(), get(), get())
+        com.drmohammed.antiporn.ui.control.gate.engine.CompositeLockEvaluator(androidContext(), get(), get()).also {
+            it.attachGuardianApprovalGrantStore(get())
+        }
+    }
+    single {
+        com.drmohammed.antiporn.data.repository.UnlockRequestRepository(
+            androidContext(),
+            get(),
+            get(),
+            get(),
+            get()
+        )
+    }
+    single {
+        com.drmohammed.antiporn.data.repository.UnlockRequestSyncBridge(
+            androidContext(),
+            get(),
+            get(),
+            get(),
+            get(),
+            get()
+        )
     }
     single {
         com.drmohammed.antiporn.ui.control.gate.locks.MotivationalParagraphRepository(androidContext())
@@ -173,7 +208,16 @@ val appModule = module {
     viewModel { RemoteAppManagerViewModel(androidApplication(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { GuardianControlViewModel(androidApplication(), get(), get(), get()) }
     viewModel { GuardianSelfControlSettingsViewModel(androidApplication(), get()) }
-    viewModel { GuardianApprovalsHubViewModel(androidApplication(), get(), get(), get(), get()) }
+    viewModel {
+        GuardianApprovalsHubViewModel(
+            application = androidApplication(),
+            accountabilityRepository = get(),
+            approvalRepository = get(),
+            partnerDao = get(),
+            appNotificationManager = get(),
+            unlockRequestRepository = get()
+        )
+    }
     viewModel { SystemAppsManagerViewModel(androidApplication()) }
     viewModel { com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardViewModel(androidApplication()) }
     viewModel { com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeViewModel(androidApplication()) }

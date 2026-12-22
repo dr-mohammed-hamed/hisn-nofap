@@ -720,6 +720,19 @@ open class AccountabilityRepository(
     suspend fun onSupervisionRevokedLocally() = withContext(Dispatchers.IO) {
         revocationMutex.withLock {
             try {
+                // Rule A5: Always release Guardian Approval locks, grants, and sync bridge on supervision end
+                val koin = org.koin.core.context.GlobalContext.getOrNull()
+                runCatching { koin?.getOrNull<UnlockRequestSyncBridge>()?.stop() }
+                    .onFailure { safeLog(Log.WARN, "Failed stopping UnlockRequestSyncBridge: ${it.message}") }
+                runCatching {
+                    koin?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore>()
+                        ?.releaseAllGuardianApprovalLocks()
+                }.onFailure { safeLog(Log.WARN, "Failed releasing guardian approval locks: ${it.message}") }
+                runCatching {
+                    koin?.getOrNull<com.drmohammed.antiporn.ui.control.gate.engine.GuardianApprovalGrantStore>()
+                        ?.clearAll()
+                }.onFailure { safeLog(Log.WARN, "Failed clearing guardian approval grants: ${it.message}") }
+
                 // 1. Delete all guardian records locally first so offline/unauthenticated revocation never fails
                 val guardians = partnerDao.getPartnersByRoleBlocking(PartnerEntity.ROLE_GUARDIAN)
                 val currentCode = prefs.getString(KEY_MY_PAIRING_CODE, null)

@@ -43,6 +43,34 @@ import timber.log.Timber
  */
 object NotificationActionRouter {
 
+    internal data class ApprovalsHubRouteTarget(
+        val wardId: String? = null,
+        val targetPackage: String? = null,
+        val targetLockId: String? = null
+    )
+
+    internal fun parseApprovalsHubPayload(payload: String?): ApprovalsHubRouteTarget {
+        if (payload.isNullOrBlank()) return ApprovalsHubRouteTarget()
+        return when {
+            payload.startsWith(LOCK_PAYLOAD_PREFIX) -> {
+                val parts = payload.split("|", limit = 3)
+                ApprovalsHubRouteTarget(
+                    wardId = parts.getOrNull(1)?.takeIf { it.isNotBlank() },
+                    targetLockId = parts.getOrNull(2)?.takeIf { it.isNotBlank() }
+                )
+            }
+            payload.contains("|") -> {
+                val parts = payload.split("|", limit = 2)
+                ApprovalsHubRouteTarget(
+                    wardId = parts.getOrNull(0)?.takeIf { it.isNotBlank() },
+                    targetPackage = parts.getOrNull(1)?.takeIf { it.isNotBlank() }
+                )
+            }
+            else -> ApprovalsHubRouteTarget(wardId = payload)
+        }
+    }
+
+    private const val LOCK_PAYLOAD_PREFIX = "lock|"
     private const val TAG = "AntiPorn_NotifRouter"
     private val routerIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     const val EXTRA_NAVIGATE_TAB = "extra_navigate_tab"
@@ -106,18 +134,17 @@ object NotificationActionRouter {
             }
 
             NotificationActionType.OPEN_APPROVALS_HUB -> {
+                val target = parseApprovalsHubPayload(payload)
                 val intent = Intent(context, com.drmohammed.antiporn.ui.accountability.GuardianApprovalsHubActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                    if (!payload.isNullOrBlank()) {
-                        if (payload.contains("|")) {
-                            val parts = payload.split("|")
-                            putExtra(com.drmohammed.antiporn.ui.accountability.GuardianApprovalsHubActivity.EXTRA_WARD_ID, parts[0])
-                            if (parts.size > 1) {
-                                putExtra(com.drmohammed.antiporn.ui.accountability.GuardianApprovalsHubActivity.EXTRA_TARGET_PACKAGE, parts[1])
-                            }
-                        } else {
-                            putExtra(com.drmohammed.antiporn.ui.accountability.GuardianApprovalsHubActivity.EXTRA_WARD_ID, payload)
-                        }
+                    target.wardId?.let {
+                        putExtra(com.drmohammed.antiporn.ui.accountability.GuardianApprovalsHubActivity.EXTRA_WARD_ID, it)
+                    }
+                    target.targetPackage?.let {
+                        putExtra(com.drmohammed.antiporn.ui.accountability.GuardianApprovalsHubActivity.EXTRA_TARGET_PACKAGE, it)
+                    }
+                    target.targetLockId?.let {
+                        putExtra(com.drmohammed.antiporn.ui.accountability.GuardianApprovalsHubActivity.EXTRA_TARGET_LOCK_ID, it)
                     }
                 }
                 context.startActivity(intent)

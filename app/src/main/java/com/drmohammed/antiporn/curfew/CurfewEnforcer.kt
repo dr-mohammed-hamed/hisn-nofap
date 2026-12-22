@@ -262,10 +262,15 @@ object CurfewEnforcer {
         lockStore.clearExpiredTimeLockIfElapsed()
         val isV3 = lockStore.isV3Authoritative()
         val targetId = com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds.CURFEW_EARLY_UNLOCK
+        val currentPolicy = runCatching {
+            com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appContext).getCurrentPolicy()
+        }.onFailure {
+            Timber.tag(TAG).e(it, "Failed loading policy for direct curfew unlock check")
+        }.getOrNull()
         val hasActiveCurfewUnlockLock = if (isV3) {
-            lockStore.isTargetLocked(targetId)
+            lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)
         } else {
-            lockStore.hasAnyActiveLock()
+            lockStore.hasAnyActiveLock() || lockStore.getEffectiveGuardianMode(targetId, currentPolicy) != null
         }
         val hasVerifiedGrant = if (isV3) {
             lockStore.consumeVerifiedTargetAccess(targetId)
@@ -294,6 +299,7 @@ object CurfewEnforcer {
             return false
         }
         applyCurfewWindowOverride(appContext)
+        consumeGrantAndScheduleRemoteAck(lockStore, targetId)
         BlackBoxRecorder.recordGate(appContext, "CURFEW_WINDOW_UNLOCKED_DIRECT", isSuccess = true)
         return true
     }
@@ -327,6 +333,14 @@ object CurfewEnforcer {
             BlackBoxRecorder.recordGate(appContext, "CURFEW_QR_UNLOCK_REJECTED_TIMELOCK", isSuccess = false, error = "Active Time-Lock Vault blocks curfew unlock")
             return false
         }
+        val currentPolicy = runCatching {
+            com.drmohammed.antiporn.data.repository.PolicyRepository.getInstance(appContext).getCurrentPolicy()
+        }.onFailure {
+            Timber.tag(TAG).e(it, "Failed loading policy for curfew QR unlock check")
+        }.getOrNull()
+        val hasGuardianHardOverride =
+            lockStore.getEffectiveGuardianMode(targetId, currentPolicy) != null ||
+                com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.GUARDIAN_APPROVAL in rule.activeLocks
         val hasOtherAllRequired = rule.combinationMode ==
             com.drmohammed.antiporn.ui.control.gate.model.LockCombinationMode.ALL_REQUIRED &&
             rule.activeLocks.any { it != com.drmohammed.antiporn.ui.control.gate.model.SelfControlLockType.QR_CODE }
@@ -336,8 +350,13 @@ object CurfewEnforcer {
             lockStore.consumeVerifiedTargetAccess(targetId) ||
                 lockStore.consumeVerifiedAccessWindow(SelfControlSection.FORTRESS_UNLOCK)
         }
-        if (hasOtherAllRequired && !hasVerifiedGrant) {
-            BlackBoxRecorder.recordGate(appContext, "CURFEW_QR_UNLOCK_REJECTED_COMPANION_LOCK", isSuccess = false, error = "Companion ALL_REQUIRED lock not verified")
+        if ((hasOtherAllRequired || hasGuardianHardOverride) && !hasVerifiedGrant) {
+            BlackBoxRecorder.recordGate(
+                appContext,
+                "CURFEW_QR_UNLOCK_REJECTED_COMPANION_LOCK",
+                isSuccess = false,
+                error = if (hasGuardianHardOverride) "Guardian lock not verified" else "Companion ALL_REQUIRED lock not verified"
+            )
             return false
         }
         val qrManager = SelfControlQrManager.getInstance(appContext)
@@ -358,6 +377,7 @@ object CurfewEnforcer {
                 return false
             }
             applyCurfewWindowOverride(appContext)
+            consumeGrantAndScheduleRemoteAck(lockStore, targetId)
             BlackBoxRecorder.recordGate(appContext, "CURFEW_WINDOW_UNLOCKED_QR_EMERGENCY_BYPASS", isSuccess = true)
             return true
         }
@@ -366,8 +386,18 @@ object CurfewEnforcer {
             return false
         }
         applyCurfewWindowOverride(appContext)
+        consumeGrantAndScheduleRemoteAck(lockStore, targetId)
         BlackBoxRecorder.recordGate(appContext, "CURFEW_WINDOW_UNLOCKED_QR", isSuccess = true)
         return true
+    }
+
+    private fun consumeGrantAndScheduleRemoteAck(lockStore: SelfControlLockStore, targetId: String) {
+        val nonce = lockStore.guardianApprovalGrantStore?.consumeGrant(targetId) ?: return
+        if (nonce.isNotBlank()) {
+            org.koin.core.context.GlobalContext.getOrNull()
+                ?.getOrNull<com.drmohammed.antiporn.data.repository.UnlockRequestRepository>()
+                ?.scheduleMarkRemoteConsumed(targetId)
+        }
     }
 
     @Synchronized

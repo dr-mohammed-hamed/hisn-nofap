@@ -15,6 +15,8 @@ import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.core.engine.ProtectionEngine
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
+import com.drmohammed.antiporn.core.model.GuardianTargetLocksCodec
+import com.drmohammed.antiporn.core.model.PolicyMergeUtils
 import com.drmohammed.antiporn.core.time.TrustedTimeProvider
 import com.drmohammed.antiporn.curfew.CurfewConfig
 import com.drmohammed.antiporn.curfew.CurfewEnforcer
@@ -22,6 +24,8 @@ import com.drmohammed.antiporn.curfew.CurfewScheduler
 import com.drmohammed.antiporn.data.repository.AccountabilityRepository
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 import com.drmohammed.antiporn.fortress.model.FortressAppMode
+import com.drmohammed.antiporn.ui.accountability.GuardianOptionLockHelper
+import com.drmohammed.antiporn.ui.accountability.withGuardianLockMode
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.ShieldSaveActivationGuard
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -30,6 +34,7 @@ import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlGuard
 import com.drmohammed.antiporn.ui.control.gate.engine.SelfControlLockStore
+import com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode
 import com.drmohammed.antiporn.ui.control.gate.model.LockTargetIds
 import com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
 import com.drmohammed.antiporn.ui.control.gate.ui.LockTargetLabelResolver
@@ -50,10 +55,12 @@ class CurfewSettingsActivity : AppCompatActivity() {
     private val lockStore: SelfControlLockStore by inject()
     private val selfControlGuard: SelfControlGuard by inject()
     private lateinit var optionLockHelper: SelfControlOptionLockHelper
+    private lateinit var guardianOptionLockHelper: GuardianOptionLockHelper
 
     private var isRemote = false
     private var wardId: String = ""
     private lateinit var initialPolicy: DevicePolicyBundle
+    private var draftGuardianLockedTargets: Map<String, String> = emptyMap()
     private lateinit var viewBinder: CurfewSettingsViewBinder
 
     private var isSaving = false
@@ -116,10 +123,12 @@ class CurfewSettingsActivity : AppCompatActivity() {
                 return
             }
             initialPolicy = parsed
+            draftGuardianLockedTargets = parsed.guardianLockedTargets
             isStateCapturedAfterLoad = true
         } else {
             val repo = PolicyRepository.getInstance(applicationContext)
             initialPolicy = repo.getCurrentPolicy()
+            draftGuardianLockedTargets = initialPolicy.guardianLockedTargets
             if (!repo.isInitialReconciliationComplete) {
                 isLoadingInitialPolicy = true
             } else {
@@ -136,6 +145,18 @@ class CurfewSettingsActivity : AppCompatActivity() {
             lifecycleOwner = this,
             lockStore = lockStore,
             selfControlGuard = selfControlGuard
+        )
+        guardianOptionLockHelper = GuardianOptionLockHelper(
+            activity = this,
+            fragmentManager = supportFragmentManager,
+            lifecycleOwner = this,
+            currentModeProvider = { targetId ->
+                GuardianTargetLockMode.fromWireValue(draftGuardianLockedTargets[targetId])
+            },
+            onModeSelected = { targetId, mode ->
+                draftGuardianLockedTargets = draftGuardianLockedTargets.withGuardianLockMode(targetId, mode)
+                updateSaveButtonState()
+            }
         )
 
         supportFragmentManager.setFragmentResultListener(
@@ -180,7 +201,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
             val appsWeakened = !isRemote &&
                 LockTargetIds.CURFEW_APPS in PolicyWeakeningDiffEvaluator.evaluateCurfew(initialPolicy, candidate)
             val snapshot = Triple(newWhitelist, newBlacklist, newVpnBypass)
-            if (appsWeakened && snapshot != authorizedCurfewAppsSnapshot && lockStore.isTargetLocked(LockTargetIds.CURFEW_APPS)) {
+            if (appsWeakened && snapshot != authorizedCurfewAppsSnapshot && isLocalTargetLocked(LockTargetIds.CURFEW_APPS)) {
                 optionLockHelper.interceptWeakeningAction(
                     targetId = LockTargetIds.CURFEW_APPS,
                     section = SelfControlSection.CURFEW,
@@ -226,6 +247,15 @@ class CurfewSettingsActivity : AppCompatActivity() {
 
         pendingRevertCurfewDisable = savedInstanceState?.getBoolean(KEY_PENDING_REVERT_CURFEW_DISABLE, false) == true
         val wasStateCapturedAfterLoad = savedInstanceState?.getBoolean(KEY_STATE_CAPTURED_AFTER_LOAD, false) == true
+        if (isRemote && savedInstanceState != null) {
+            savedInstanceState.getString(KEY_DRAFT_GUARDIAN_LOCKS_JSON)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { raw ->
+                    runCatching { GuardianTargetLocksCodec.fromJson(org.json.JSONObject(raw)) }
+                        .getOrNull()
+                        ?.let { draftGuardianLockedTargets = it }
+                }
+        }
         viewBinder.bindViews(canGoBack = { !isSaving })
         setupSelfControlOptionLocks()
         viewBinder.applyInitialPolicy(initialPolicy)
@@ -284,7 +314,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
                         reqKey == CurfewSettingsViewBinder.REQ_UNLOCK_WEEKEND -> authorizedWeekendDisable
                     else -> targetId in authorizedInDraft
                 }
-                if (isRemote || alreadyAuthorized || !lockStore.isTargetLocked(targetId)) {
+                if (isRemote || alreadyAuthorized || !isLocalTargetLocked(targetId)) {
                     onAllowed()
                 } else {
                     optionLockHelper.interceptWeakeningAction(
@@ -311,7 +341,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
                 } else {
                     targetId in authorizedInDraft
                 }
-                !isRemote && !alreadyAuthorized && lockStore.isTargetLocked(targetId)
+                !isRemote && !alreadyAuthorized && isLocalTargetLocked(targetId)
             },
             onStrengthened = { targetId ->
                 authorizedInDraft.remove(targetId)
@@ -327,7 +357,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
                     false
                 } else {
                     val targetId = if (isWeekend) LockTargetIds.CURFEW_WEEKEND else LockTargetIds.CURFEW_SCHEDULE
-                    if (!lockStore.isTargetLocked(targetId)) {
+                    if (!isLocalTargetLocked(targetId)) {
                         false
                     } else if (isWeekend) {
                         initialPolicy.isWeekendCurfewEnabled &&
@@ -368,7 +398,19 @@ class CurfewSettingsActivity : AppCompatActivity() {
             findViewById<HisnLockPillView>(R.id.pillLockCurfewApps) to LockTargetIds.CURFEW_APPS
         )
         if (isRemote) {
-            controlPills.forEach { (pill, _) -> pill.isVisible = false }
+            guardianOptionLockHelper.bindToolbarPageLock(
+                toolbar = viewBinder.toolbar,
+                pageTargetId = LockTargetIds.PAGE_CURFEW,
+                pageTitle = getString(R.string.lock_target_page_curfew)
+            )
+            controlPills.forEach { (pill, targetId) ->
+                guardianOptionLockHelper.attachTargetLockPill(
+                    pill = pill,
+                    targetId = targetId,
+                    title = LockTargetLabelResolver.resolveTargetLabel(this, targetId),
+                    isCompactIconOnly = true
+                )
+            }
             return
         }
         optionLockHelper.bindToolbarPageLock(
@@ -394,6 +436,12 @@ class CurfewSettingsActivity : AppCompatActivity() {
         if (::optionLockHelper.isInitialized && !isRemote) {
             optionLockHelper.exportPendingUnlocks(outState)
         }
+        if (isRemote) {
+            outState.putString(
+                KEY_DRAFT_GUARDIAN_LOCKS_JSON,
+                GuardianTargetLocksCodec.toJsonObject(draftGuardianLockedTargets).toString()
+            )
+        }
         outState.putBoolean(KEY_STATE_CAPTURED_AFTER_LOAD, isStateCapturedAfterLoad && !isLoadingInitialPolicy)
         outState.putBoolean(KEY_PENDING_REVERT_CURFEW_DISABLE, pendingRevertCurfewDisable)
         if (::viewBinder.isInitialized) {
@@ -416,6 +464,8 @@ class CurfewSettingsActivity : AppCompatActivity() {
             if (::optionLockHelper.isInitialized) {
                 optionLockHelper.refreshAllAttachedPills()
             }
+        } else if (::guardianOptionLockHelper.isInitialized) {
+            guardianOptionLockHelper.refreshAllAttachedPills()
         }
     }
 
@@ -435,7 +485,15 @@ class CurfewSettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun hasUnsavedChanges(): Boolean = viewBinder.hasUnsavedChanges(initialPolicy)
+    private fun isLocalTargetLocked(targetId: String): Boolean {
+        if (isRemote) return false
+        val currentPolicy = PolicyRepository.getInstance(applicationContext).getCurrentPolicy()
+        return lockStore.isTargetEffectivelyLocked(targetId, currentPolicy)
+    }
+
+    private fun hasUnsavedChanges(): Boolean =
+        viewBinder.hasUnsavedChanges(initialPolicy) ||
+            (isRemote && draftGuardianLockedTargets != initialPolicy.guardianLockedTargets)
 
     private fun updateSaveButtonState() {
         val dirty = hasUnsavedChanges()
@@ -460,7 +518,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
             ShieldSaveActivationGuard.shouldPromptMasterActivation(
                 wasEnabledInitially = initialPolicy.isCurfewEnabled,
                 isEnabledNow = viewBinder.isCurfewEnabled,
-                hasRuleChanges = hasUnsavedChanges(),
+                hasRuleChanges = viewBinder.hasUnsavedChanges(initialPolicy),
                 hasEffectiveRules = hasEffectiveRules
             )
         ) {
@@ -643,6 +701,11 @@ class CurfewSettingsActivity : AppCompatActivity() {
                             guardianNameFallback = accRepo.getMyDisplayName()
                         ) { latest ->
                             viewBinder.buildMergedPolicy(latest, initialPolicy).copy(
+                                guardianLockedTargets = PolicyMergeUtils.mergeMap(
+                                    latest = latest.guardianLockedTargets,
+                                    base = initialPolicy.guardianLockedTargets,
+                                    draft = draftGuardianLockedTargets
+                                ),
                                 version = latest.version + 1,
                                 updatedAt = TrustedTimeProvider.currentTimeMillis(app)
                             )
@@ -720,6 +783,7 @@ class CurfewSettingsActivity : AppCompatActivity() {
         private const val REQ_UNLOCK_CURFEW_SAVE = "req_curfew_unlock_save"
         private const val KEY_STATE_CAPTURED_AFTER_LOAD = "key_state_captured_after_load"
         private const val KEY_PENDING_REVERT_CURFEW_DISABLE = "key_pending_revert_curfew_disable"
+        private const val KEY_DRAFT_GUARDIAN_LOCKS_JSON = "key_draft_guardian_locks_json"
         const val EXTRA_IS_REMOTE = "extra_is_remote"
         const val EXTRA_WARD_ID = "extra_ward_id"
         const val EXTRA_POLICY_JSON = "extra_policy_json"

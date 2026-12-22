@@ -48,6 +48,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
     private val lockStore: SelfControlLockStore by inject()
     private val selfControlGuard: SelfControlGuard by inject()
     private lateinit var optionLockHelper: SelfControlOptionLockHelper
+    private lateinit var guardianOptionLockHelper: GuardianOptionLockHelper
 
     private var _binding: BottomSheetAppControlBinding? = null
     private val binding: BottomSheetAppControlBinding
@@ -88,6 +89,19 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             lifecycleOwner = viewLifecycleOwner,
             lockStore = lockStore,
             selfControlGuard = selfControlGuard
+        )
+        guardianOptionLockHelper = GuardianOptionLockHelper(
+            activity = requireActivity(),
+            fragmentManager = childFragmentManager,
+            lifecycleOwner = viewLifecycleOwner,
+            currentModeProvider = { targetId ->
+                com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode.fromWireValue(
+                    viewModel.uiState.value.guardianLockedTargets[targetId]
+                )
+            },
+            onModeSelected = { targetId, mode ->
+                viewModel.setGuardianTargetLockMode(targetId, mode)
+            }
         )
         if (viewModel.uiState.value.isLocalMode) {
             optionLockHelper.observeLockStoreUpdates()
@@ -131,7 +145,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
                         }
                         requiredTargets += LockTargetIds.APP_NEW_INSTALLS
                     }
-                    if (requiredTargets.none { lockStore.isTargetLocked(it) }) {
+                    if (requiredTargets.none { lockStore.isTargetEffectivelyLocked(it, state.currentPolicy) }) {
                         allow()
                     } else {
                         optionLockHelper.interceptSaveWithWeakeningDiff(
@@ -177,6 +191,8 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         super.onResume()
         if (::optionLockHelper.isInitialized && viewModel.uiState.value.isLocalMode) {
             optionLockHelper.refreshAllAttachedPills()
+        } else if (::guardianOptionLockHelper.isInitialized && !viewModel.uiState.value.isLocalMode) {
+            guardianOptionLockHelper.refreshAllAttachedPills()
         }
     }
 
@@ -190,7 +206,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         val host = activity as? RemoteAppManagerActivity
         if (!state.isLocalMode ||
             host?.isTargetAuthorizedInDraft(targetId) == true ||
-            !lockStore.isTargetLocked(targetId)
+            !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)
         ) {
             onAllowed()
             return
@@ -219,7 +235,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         val targetId = LockTargetIds.appCurfewAllow(packageName)
         if (!state.isLocalMode ||
             host?.isCurfewStateAuthorized(packageName, desiredWhitelist, desiredVpnBypass) == true ||
-            !lockStore.isTargetLocked(targetId)
+            !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)
         ) {
             onAllowed()
             return
@@ -243,7 +259,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         val host = activity as? RemoteAppManagerActivity
         if (isWeakening) {
             if (host?.isDailyLimitAuthorized(targetPackageName, mins) == true ||
-                !lockStore.isTargetLocked(targetId)
+                !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)
             ) {
                 viewModel.setDailyLimitMinutes(targetPackageName, mins)
                 return
@@ -273,7 +289,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         val host = activity as? RemoteAppManagerActivity
         if (isWeakening) {
             if (host?.isSessionLimitAuthorized(targetPackageName, mins) == true ||
-                !lockStore.isTargetLocked(targetId)
+                !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)
             ) {
                 viewModel.setMaxSessionMinutes(targetPackageName, mins)
                 return
@@ -316,7 +332,7 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
         val host = activity as? RemoteAppManagerActivity
         if (isWeakening) {
             if (host?.isScheduleAuthorized(packageName, updatedWindows, base) == true ||
-                !lockStore.isTargetLocked(targetId)
+                !lockStore.isTargetEffectivelyLocked(targetId, state.currentPolicy)
             ) {
                 viewModel.setAppScheduleWindows(packageName, updatedWindows)
                 return
@@ -445,8 +461,18 @@ class AppControlBottomSheet : BottomSheetDialogFragment() {
             Triple(b.pillLockAppProtect, LockTargetIds.appProtect(overview.packageName), false)
         )
         if (!state.isLocalMode) {
-            pills.forEach { (pill, _, _) -> pill.isVisible = false }
-            lastBoundPillSignature = null
+            val remoteSig = "remote|${overview.packageName}|${state.guardianLockedTargets.entries.sortedBy { it.key }.joinToString(",") { "${it.key}=${it.value}" }}"
+            if (remoteSig == lastBoundPillSignature) return
+            lastBoundPillSignature = remoteSig
+            val ctx = requireContext()
+            pills.forEach { (pill, targetId, _) ->
+                guardianOptionLockHelper.attachTargetLockPill(
+                    pill = pill,
+                    targetId = targetId,
+                    title = LockTargetLabelResolver.resolveTargetLabel(ctx, targetId),
+                    isCompactIconOnly = true
+                )
+            }
             return
         }
         val sig = "${overview.packageName}|${overview.isDailyLimitLockedByGuardian}|${overview.isScheduleLockedByGuardian}"

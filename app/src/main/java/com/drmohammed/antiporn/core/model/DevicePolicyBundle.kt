@@ -120,8 +120,13 @@ data class DevicePolicyBundle(
     val wardEmergencyRecoveryLocks: List<String> = emptyList(),
     val wardLockedOptionIds: List<String> = emptyList(),
     val curfewAppMode: FortressAppMode = FortressAppMode.ALLOW_LIST,
-    val customCurfewBlacklistPackages: Set<String> = emptySet()
+    val customCurfewBlacklistPackages: Set<String> = emptySet(),
+    val guardianLockedTargets: Map<String, String> = emptyMap()
 ) {
+
+    fun guardianLockModeFor(targetId: String): com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode? =
+        if (!isSupervised) null
+        else com.drmohammed.antiporn.ui.control.gate.model.GuardianTargetLockMode.fromWireValue(guardianLockedTargets[targetId])
 
     fun hasAllSelfControlPermissionsEnabled(): Boolean =
         isSelfControlAllowed &&
@@ -239,7 +244,8 @@ data class DevicePolicyBundle(
             "remoteModeUnlockTarget" to remoteModeUnlockTarget,
             "remoteModeUnlockRequestedAt" to remoteModeUnlockRequestedAt,
             "curfewAppMode" to curfewAppMode.wireValue,
-            "customCurfewBlacklistPackages" to customCurfewBlacklistPackages.toList()
+            "customCurfewBlacklistPackages" to customCurfewBlacklistPackages.toList(),
+            "guardianLockedTargets" to GuardianTargetLocksCodec.toMap(guardianLockedTargets)
         )
         map["guardianUid"] = guardianUid
         map["guardianName"] = guardianName
@@ -366,6 +372,7 @@ data class DevicePolicyBundle(
         json.put("curfewAppMode", curfewAppMode.wireValue)
         val curfewBlacklistArr = JSONArray().apply { customCurfewBlacklistPackages.forEach { put(it) } }
         json.put("customCurfewBlacklistPackages", curfewBlacklistArr)
+        json.put("guardianLockedTargets", GuardianTargetLocksCodec.toJsonObject(guardianLockedTargets))
         return json.toString()
     }
 
@@ -601,6 +608,7 @@ data class DevicePolicyBundle(
                 ?.map { it.trim() }
                 ?.filter { it.isNotBlank() }
                 ?.toSet() ?: emptySet()
+            val guardianLockedTargets = GuardianTargetLocksCodec.fromMap(map["guardianLockedTargets"])
 
             return DevicePolicyBundle(
                 curfewStartHour = startHour, curfewStartMinute = startMin,
@@ -695,7 +703,8 @@ data class DevicePolicyBundle(
                 wardEmergencyRecoveryLocks = wardEmergencyRecoveryLocks,
                 wardLockedOptionIds = wardLockedOptionIds,
                 curfewAppMode = curfewAppMode,
-                customCurfewBlacklistPackages = customCurfewBlacklistPackages
+                customCurfewBlacklistPackages = customCurfewBlacklistPackages,
+                guardianLockedTargets = guardianLockedTargets
             )
         }
 
@@ -857,6 +866,7 @@ data class DevicePolicyBundle(
                     .take(MAX_WARD_LOCKED_OPTION_IDS)
                 val curfewAppMode = FortressAppMode.fromWire(json.optNonBlankStringOrNull("curfewAppMode"))
                 val customCurfewBlacklistPackages = json.optJSONArray("customCurfewBlacklistPackages").toStringSet()
+                val guardianLockedTargets = GuardianTargetLocksCodec.fromJson(json.optJSONObject("guardianLockedTargets"))
 
                 DevicePolicyBundle(
                     curfewStartHour = json.optInt("curfewStartHour", com.drmohammed.antiporn.curfew.CurfewConfig.START_HOUR).coerceIn(0, 23),
@@ -957,7 +967,8 @@ data class DevicePolicyBundle(
                     wardEmergencyRecoveryLocks = wardEmergencyRecoveryLocks,
                     wardLockedOptionIds = wardLockedOptionIds,
                     curfewAppMode = curfewAppMode,
-                    customCurfewBlacklistPackages = customCurfewBlacklistPackages
+                    customCurfewBlacklistPackages = customCurfewBlacklistPackages,
+                    guardianLockedTargets = guardianLockedTargets
                 )
             } catch (e: Exception) {
                 Timber.tag(TAG).w("Error parsing DevicePolicyBundle from JSON: ${e.message}")

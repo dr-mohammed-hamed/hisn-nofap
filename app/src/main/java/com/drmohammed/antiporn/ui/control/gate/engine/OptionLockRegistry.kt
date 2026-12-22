@@ -150,6 +150,14 @@ class OptionLockRegistry internal constructor(
         val isTrusted = isTrustedTimeProvider() && nowTrusted > 0L
         val nowElapsed = elapsedRealtimeProvider()
 
+        // Rule A1: Ward can never remove GUARDIAN_APPROVAL directly via setRule.
+        if (existing != null &&
+            SelfControlLockType.GUARDIAN_APPROVAL in existing.activeLocks &&
+            SelfControlLockType.GUARDIAN_APPROVAL !in rule.activeLocks
+        ) {
+            return@synchronized false
+        }
+
         if (existing != null && isTimeLockActiveLocked(existing, nowTrusted, isTrusted, nowElapsed)) {
             if (!existing.activeLocks.all { it in rule.activeLocks }) {
                 return@synchronized false
@@ -221,6 +229,9 @@ class OptionLockRegistry internal constructor(
     fun removeRule(targetId: String): Boolean = synchronized(guard) {
         val nextRules = loadRulesLocked().toMutableMap()
         val existing = nextRules[targetId] ?: return@synchronized false
+        if (SelfControlLockType.GUARDIAN_APPROVAL in existing.activeLocks) {
+            return@synchronized false
+        }
         val nowTrusted = trustedTimeProvider()
         val isTrusted = isTrustedTimeProvider() && nowTrusted > 0L
         val nowElapsed = elapsedRealtimeProvider()
@@ -230,6 +241,36 @@ class OptionLockRegistry internal constructor(
         nextRules.remove(targetId)
         persistRulesLocked(nextRules)
     }
+
+    /**
+     * Unchecked removal used ONLY when the Guardian executes REMOVE_LOCK.
+     * Strips [SelfControlLockType.GUARDIAN_APPROVAL] while preserving all other Ward locks.
+     */
+    internal fun removeGuardianApprovalLockUnchecked(targetId: String): Boolean = synchronized(guard) {
+        if (targetId.isBlank()) return@synchronized false
+        val nextRules = loadRulesLocked().toMutableMap()
+        val existing = nextRules[targetId] ?: return@synchronized false
+        if (SelfControlLockType.GUARDIAN_APPROVAL !in existing.activeLocks) {
+            return@synchronized false
+        }
+        val nextLocks = existing.activeLocks - SelfControlLockType.GUARDIAN_APPROVAL
+        if (nextLocks.isEmpty()) {
+            nextRules.remove(targetId)
+        } else {
+            nextRules[targetId] = existing.copy(activeLocks = nextLocks)
+        }
+        persistRulesLocked(nextRules)
+    }
+
+    /**
+     * Unchecked bulk removal used ONLY when supervision ends (Rule A5) or Guardian resets all.
+     * Preserves all non-Guardian Ward locks (e.g. Time-Lock Vault, QR Code).
+     */
+    internal fun releaseAllGuardianApprovalLocksUnchecked(): Boolean =
+        stripLockTypeFromAllTargets(
+            type = SelfControlLockType.GUARDIAN_APPROVAL,
+            preserveTimeLocked = false
+        )
 
     /**
      * Removes [type] from target rules. When [preserveTimeLocked] is false (default, used for

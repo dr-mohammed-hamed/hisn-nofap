@@ -39,6 +39,7 @@ data class RemoteAppManagerUiState(
     val appTimersMinutes: Map<String, Int> = emptyMap(),
     val maxSessionMinutes: Map<String, Int> = emptyMap(),
     val appSchedules: Map<String, List<com.drmohammed.antiporn.core.model.AppScheduleWindow>> = emptyMap(),
+    val guardianLockedTargets: Map<String, String> = emptyMap(),
     val initialBlacklist: Set<String> = emptySet(),
     val initialCurfewWhitelist: Set<String> = emptySet(),
     val initialAiScanPackages: Set<String> = emptySet(),
@@ -49,6 +50,7 @@ data class RemoteAppManagerUiState(
     val initialAppTimersMinutes: Map<String, Int> = emptyMap(),
     val initialMaxSessionMinutes: Map<String, Int> = emptyMap(),
     val initialAppSchedules: Map<String, List<com.drmohammed.antiporn.core.model.AppScheduleWindow>> = emptyMap(),
+    val initialGuardianLockedTargets: Map<String, String> = emptyMap(),
     val localActiveLeasesByPkg: Map<String, List<FreezeLeaseStore.FreezeLease>> = emptyMap(),
     val localTodayUsageMillisByPkg: Map<String, Long> = emptyMap(),
     val todayDateKey: String? = null,
@@ -67,7 +69,8 @@ data class RemoteAppManagerUiState(
             lockNewInstallsUntilApproved != initialLockNewInstalls ||
             appTimersMinutes != initialAppTimersMinutes ||
             maxSessionMinutes != initialMaxSessionMinutes ||
-            appSchedules != initialAppSchedules
+            appSchedules != initialAppSchedules ||
+            (!isLocalMode && guardianLockedTargets != initialGuardianLockedTargets)
 
     val isSaveEnabled: Boolean
         get() = hasUnsavedChanges && !isSaving && !isLoading && !isRepairing && (isLocalMode || !isPolicyLoadFailed)
