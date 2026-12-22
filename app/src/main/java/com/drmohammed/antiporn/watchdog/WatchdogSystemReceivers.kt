@@ -148,11 +148,13 @@ internal class WatchdogSystemReceivers(
                 when (action) {
                     Intent.ACTION_PACKAGE_ADDED -> {
                         com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache.invalidate()
+                        com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache.invalidate()
                         val isReplacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
                         PackageChangeHandler.handlePackageAdded(appContext, packageName, isReplacing, "Dynamic_Watchdog")
                     }
                     Intent.ACTION_PACKAGE_REMOVED -> {
                         com.drmohammed.antiporn.accessibility.filter.LauncherPackageCache.invalidate()
+                        com.drmohammed.antiporn.wordshield.engine.InstalledBrowsersCache.invalidate()
                         val isReplacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
                         if (isReplacing) {
                             Timber.tag(TAG).i("[DYNAMIC_WATCHDOG_RECEIVER] Package $packageName is being replaced; ignoring removal.")

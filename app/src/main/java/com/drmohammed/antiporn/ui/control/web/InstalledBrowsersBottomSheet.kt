@@ -134,7 +134,7 @@ class InstalledBrowsersBottomSheet : BottomSheetDialogFragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             val items = withContext(Dispatchers.IO) {
                 val pm = appContext.packageManager
-                BrowserComplianceClassifier.discoverAll(appContext, includeManifestCheck = false)
+                BrowserComplianceClassifier.discoverAll(appContext, includeManifestCheck = true)
                     .map { discovered ->
                         val appInfo = runCatching { pm.getApplicationInfo(discovered.packageName, 0) }
                             .onFailure { Timber.tag(TAG).d(it, "Failed reading app info for %s", discovered.packageName) }

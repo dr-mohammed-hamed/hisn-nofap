@@ -31,4 +31,32 @@ class BrowserUrlBarExtractorTest {
         assertTrue("url_input" in suffixes)
         assertTrue("address_bar_edit" in suffixes)
     }
+
+    @Test
+    fun extractUrlTargetCandidate_preservesHostAndPathStrippingQueryAndFragment() {
+        assertEquals(
+            "youtube.com/shorts/abc123",
+            BrowserUrlBarExtractor.extractUrlTargetCandidate("https://www.youtube.com/shorts/abc123?feature=share#top")
+        )
+        assertEquals(
+            "example.com",
+            BrowserUrlBarExtractor.extractUrlTargetCandidate("https://example.com/")
+        )
+        assertEquals(
+            "youtube.com",
+            BrowserUrlBarExtractor.extractUrlTargetCandidate("https://youtube.com?next=/shorts")
+        )
+        assertEquals(
+            "youtube.com",
+            BrowserUrlBarExtractor.extractUrlTargetCandidate("https://youtube.com#tab=/shorts")
+        )
+        assertEquals(
+            "youtube.com/shorts",
+            BrowserUrlBarExtractor.extractUrlTargetCandidate("https://youtube.com//shorts/")
+        )
+        assertEquals(
+            "youtube.com/shorts",
+            BrowserUrlBarExtractor.extractUrlTargetCandidate("https://youtube.com\\shorts")
+        )
+    }
 }

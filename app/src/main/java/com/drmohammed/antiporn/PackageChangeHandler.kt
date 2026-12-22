@@ -198,7 +198,11 @@ object PackageChangeHandler {
                         if (AppPolicyRegistry.isRestrictedBrowser(packageName)) {
                             try {
                                 val currentPolicy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
-                                val restrictionsBundle = BrowserShield.buildBrowserRestrictionsBundle(currentPolicy)
+                                val isSamsung = BrowserShield.isSamsungInternetPackage(packageName)
+                                val restrictionsBundle = BrowserShield.buildBrowserRestrictionsBundle(
+                                    policy = currentPolicy,
+                                    isSamsungInternet = isSamsung
+                                )
                                 SafeDpmGateway.setApplicationRestrictionsBlocking(appContext, packageName, restrictionsBundle)
                             } catch (e: Exception) {
                                 Timber.tag(TAG).e(e, "Failed applying browser restrictions to $packageName")

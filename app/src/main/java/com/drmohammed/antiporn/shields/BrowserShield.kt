@@ -14,7 +14,6 @@ import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.core.model.ShieldResult
 import com.drmohammed.antiporn.core.model.ShieldStatus
 import com.drmohammed.antiporn.core.policy.AppPolicyRegistry
-import com.drmohammed.antiporn.core.util.BrowserUrlSanitizer
 import com.drmohammed.antiporn.data.repository.PolicyRepository
 
 /**
@@ -29,7 +28,7 @@ object BrowserShield : ProtectionShield {
         "https://www.google.com/search?q={searchTerms}&safe=active"
     private const val DEFAULT_SEARCH_PROVIDER_SUGGEST_URL =
         "https://www.google.com/complete/search?output=chrome&q={searchTerms}"
-    internal const val MAX_WORD_SHIELD_CHROMIUM_DOMAINS = 200
+    internal const val MAX_WORD_SHIELD_CHROMIUM_DOMAINS = BrowserUrlFilterBuilder.MAX_WORD_SHIELD_CHROMIUM_DOMAINS
 
     override val id: String = "browser"
     override val titleResId: Int = R.string.card_browser_title
@@ -64,9 +63,14 @@ object BrowserShield : ProtectionShield {
     @androidx.annotation.VisibleForTesting
     internal fun buildBrowserRestrictionsEntries(
         policy: DevicePolicyBundle,
-        precomputedWordShieldDomains: List<String>? = null
+        precomputedWordShieldDomains: List<String>? = null,
+        isSamsungInternet: Boolean = false
     ): Map<String, Any> {
-        val (blocklist, allowlist) = resolveUrlFilterLists(policy, precomputedWordShieldDomains)
+        val (blocklist, allowlist) = resolveUrlFilterLists(
+            policy = policy,
+            precomputedWordShieldDomains = precomputedWordShieldDomains,
+            isSamsungInternet = isSamsungInternet
+        )
         return linkedMapOf<String, Any>().apply {
             put("IncognitoModeAvailability", if (policy.isIncognitoBlocked) 1 else 0)
             put("InPrivateModeAvailability", if (policy.isIncognitoBlocked) 1 else 0)
@@ -99,10 +103,11 @@ object BrowserShield : ProtectionShield {
 
     fun buildBrowserRestrictionsBundle(
         policy: DevicePolicyBundle,
-        precomputedWordShieldDomains: List<String>? = null
+        precomputedWordShieldDomains: List<String>? = null,
+        isSamsungInternet: Boolean = false
     ): Bundle {
         return Bundle().apply {
-            for ((key, value) in buildBrowserRestrictionsEntries(policy, precomputedWordShieldDomains)) {
+            for ((key, value) in buildBrowserRestrictionsEntries(policy, precomputedWordShieldDomains, isSamsungInternet)) {
                 when (value) {
                     is Int -> putInt(key, value)
                     is Boolean -> putBoolean(key, value)
@@ -113,62 +118,24 @@ object BrowserShield : ProtectionShield {
         }
     }
 
+    fun isSamsungInternetPackage(packageName: String): Boolean =
+        BrowserUrlFilterBuilder.isSamsungInternetPackage(packageName)
+
     @androidx.annotation.VisibleForTesting
-    internal fun extractExplicitDomainsFromWordShield(policy: DevicePolicyBundle): List<String> {
-        if (!policy.wordShieldConfig.isEffectivelyActive()) return emptyList()
-        val result = LinkedHashSet<String>()
-        for (raw in policy.wordShieldConfig.blockedWords) {
-            if (result.size >= MAX_WORD_SHIELD_CHROMIUM_DOMAINS) break
-            val trimmed = raw.trim()
-            if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) continue
-            if (trimmed.contains('*') || trimmed.contains('#') || !trimmed.contains('.')) continue
-
-            val sanitized = BrowserUrlSanitizer.sanitize(trimmed) ?: continue
-            if (sanitized.contains('*')) continue
-
-            val hostPart = sanitized.substringBefore('/').substringBefore('?').substringBefore(':')
-            val labels = hostPart.split('.')
-            if (labels.size < 2) continue
-            val tld = labels.last()
-            if (tld.length < 2 || tld.none { it.isLetter() }) continue
-            if (labels.all { label -> label.all { it.isDigit() } }) continue
-            if (labels.all { it.length == 1 }) continue
-
-            result.add(sanitized)
-        }
-        return result.toList()
-    }
+    internal fun extractExplicitDomainsFromWordShield(policy: DevicePolicyBundle): List<String> =
+        BrowserUrlFilterBuilder.extractExplicitDomainsFromWordShield(policy)
 
     @androidx.annotation.VisibleForTesting
     internal fun resolveUrlFilterLists(
         policy: DevicePolicyBundle,
-        precomputedWordShieldDomains: List<String>? = null
-    ): Pair<Array<String>, Array<String>> {
-        if (policy.browserFilterMode == DevicePolicyBundle.BROWSER_FILTER_WHITELIST_ONLY) {
-            val rawAllowed = policy.customAllowedUrls.map { BrowserUrlSanitizer.cleanForChromiumAllowlist(it) }
-            val fullAllowlist = (rawAllowed +
-                    BrowserUrlSanitizer.CAPTIVE_PORTAL_EXEMPTIONS +
-                    BrowserUrlSanitizer.EDUCATIONAL_ALLOWLIST_RULES +
-                    BrowserUrlSanitizer.TECHNICAL_HELPER_EXEMPTIONS
-            ).distinct()
-            return arrayOf("*", "chrome://flags*") to fullAllowlist.toTypedArray()
-        }
-        val webProxyBlocked = com.drmohammed.antiporn.core.network.dns.WebProxyBypassRegistry.CHROMIUM_URL_BLOCKLIST_ENTRIES
-        val telegramBlocked = if (policy.isTelegramWebBlocked) {
-            com.drmohammed.antiporn.core.network.dns.DnsPolicyEvaluator.TELEGRAM_WEB_DOMAINS
-        } else {
-            emptySet()
-        }
-        val wordShieldDomains = precomputedWordShieldDomains ?: extractExplicitDomainsFromWordShield(policy)
-        val alwaysBlocked = (webProxyBlocked + telegramBlocked + wordShieldDomains).distinct()
-
-        return when (policy.browserFilterMode) {
-            DevicePolicyBundle.BROWSER_FILTER_BLOCKLIST ->
-                (policy.customBlockedUrls + alwaysBlocked).distinct().toTypedArray() to emptyArray()
-            else ->
-                alwaysBlocked.toTypedArray() to emptyArray()
-        }
-    }
+        precomputedWordShieldDomains: List<String>? = null,
+        isSamsungInternet: Boolean = false
+    ): Pair<Array<String>, Array<String>> =
+        BrowserUrlFilterBuilder.resolveUrlFilterLists(
+            policy = policy,
+            precomputedWordShieldDomains = precomputedWordShieldDomains,
+            isSamsungInternet = isSamsungInternet
+        )
 
     fun buildBrowserRestrictionsBundle(isIncognitoBlocked: Boolean = true): Bundle {
         val policy = DevicePolicyBundle.defaultPolicy().copy(isIncognitoBlocked = isIncognitoBlocked)
@@ -229,11 +196,18 @@ object BrowserShield : ProtectionShield {
             return@synchronized true
         }
 
-        val bundle = buildBrowserRestrictionsBundle(policy, wordShieldDomains)
+        val chromiumBundle = buildBrowserRestrictionsBundle(policy, wordShieldDomains, isSamsungInternet = false)
+        var samsungBundle: Bundle? = null
         var appliedCount = 0
         for (pkg in targetPackages) {
+            val bundleForPkg = if (BrowserUrlFilterBuilder.isSamsungInternetPackage(pkg)) {
+                samsungBundle ?: buildBrowserRestrictionsBundle(policy, wordShieldDomains, isSamsungInternet = true)
+                    .also { samsungBundle = it }
+            } else {
+                chromiumBundle
+            }
             try {
-                dpm.setApplicationRestrictions(admin, pkg, bundle)
+                dpm.setApplicationRestrictions(admin, pkg, bundleForPkg)
                 appliedCount++
                 Log.d(TAG, "Applied browser restrictions to $pkg (filterMode=${policy.browserFilterMode}, incognitoBlocked=${policy.isIncognitoBlocked})")
             } catch (e: Exception) {
@@ -280,6 +254,7 @@ object BrowserShield : ProtectionShield {
         }
 
         if (installedBrowsers.isNotEmpty()) {
+            val precomputedWordShieldDomains = policy?.let { extractExplicitDomainsFromWordShield(it) }
             for (pkg in installedBrowsers) {
                 try {
                     val restrictions: Bundle? = try {
@@ -299,6 +274,23 @@ object BrowserShield : ProtectionShield {
                         Log.w(TAG, "Installed browser $pkg DefaultSearchProviderEnabled does not match expected (true)!")
                         invalidateRestrictionsCache()
                         return false
+                    }
+                    if (policy != null) {
+                        val isSamsung = BrowserUrlFilterBuilder.isSamsungInternetPackage(pkg)
+                        val actualBlocklist = restrictions?.getStringArray("URLBlocklist")
+                        val actualAllowlist = restrictions?.getStringArray("URLAllowlist")
+                        if (BrowserUrlFilterBuilder.hasUrlFilterDrift(
+                                policy = policy,
+                                actualBlocklist = actualBlocklist,
+                                actualAllowlist = actualAllowlist,
+                                isSamsungInternet = isSamsung,
+                                precomputedWordShieldDomains = precomputedWordShieldDomains
+                            )
+                        ) {
+                            Log.w(TAG, "Installed browser $pkg URLBlocklist/URLAllowlist drifted from active policy!")
+                            invalidateRestrictionsCache()
+                            return false
+                        }
                     }
                 } catch (e: Exception) {
                     Log.d(TAG, "Could not check restrictions for $pkg: ${e.message}")

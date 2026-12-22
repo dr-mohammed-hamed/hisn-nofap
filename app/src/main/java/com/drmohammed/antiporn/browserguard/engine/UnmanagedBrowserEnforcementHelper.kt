@@ -45,7 +45,7 @@ object UnmanagedBrowserEnforcementHelper {
             refreshMemoryState(appContext, policy)
 
             val isUrlGuardActive = policy.unmanagedBrowserGuardConfig.isEffectivelyActiveForUrlGuard(policy)
-            val unmanagedPkgs = BrowserComplianceClassifier.discoverAll(appContext, includeManifestCheck = false)
+            val unmanagedPkgs = BrowserComplianceClassifier.discoverAll(appContext, includeManifestCheck = true)
                 .filter { it.tier == BrowserComplianceTier.UNMANAGED }
                 .map { it.packageName }
                 .filterNot { AppPolicyRegistry.isImmune(it) || BankingAppRegistry.isAllowed(it) }

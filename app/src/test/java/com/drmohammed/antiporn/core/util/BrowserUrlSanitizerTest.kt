@@ -248,4 +248,12 @@ class BrowserUrlSanitizerTest {
         assertTrue(BrowserUrlSanitizer.EDUCATIONAL_DNS_DOMAINS.contains("googlevideo.com"))
         assertTrue(BrowserUrlSanitizer.EDUCATIONAL_DNS_DOMAINS.contains("ytimg.com"))
     }
+
+    @Test
+    fun technicalHelperExemptions_doesNotContainBroadChromeWildcard() {
+        assertFalse(BrowserUrlSanitizer.TECHNICAL_HELPER_EXEMPTIONS.contains("chrome://*"))
+        assertTrue(BrowserUrlSanitizer.TECHNICAL_HELPER_EXEMPTIONS.contains("chrome://newtab*"))
+        assertTrue(BrowserUrlSanitizer.TECHNICAL_HELPER_EXEMPTIONS.contains("chrome://downloads*"))
+        assertTrue(BrowserUrlSanitizer.TECHNICAL_HELPER_EXEMPTIONS.contains("chrome://policy*"))
+    }
 }

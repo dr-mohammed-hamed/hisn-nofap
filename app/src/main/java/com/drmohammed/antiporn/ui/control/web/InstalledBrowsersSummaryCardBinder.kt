@@ -60,7 +60,7 @@ internal class InstalledBrowsersSummaryCardBinder(
                 runCatching {
                     val discovered = BrowserComplianceClassifier.discoverAll(
                         appContext,
-                        includeManifestCheck = false
+                        includeManifestCheck = true
                     )
                     val managed = discovered.count { it.tier == BrowserComplianceTier.MANAGED_VERIFIED }
                     val unmanaged = discovered.count { it.tier == BrowserComplianceTier.UNMANAGED }
