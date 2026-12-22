@@ -69,7 +69,7 @@ object UnsuspendSafetyGuard {
     ): UnsuspendDecision {
         val appContext = context.applicationContext ?: context
 
-        if (policy.customBlacklistPackages.contains(packageName) ||
+        if (policy.customBlacklistPackages.any { it.equals(packageName, ignoreCase = true) } ||
             AppPolicyRegistry.isPermanentlyBlacklisted(packageName)
         ) {
             return UnsuspendDecision.Blocked(UnsuspendDecision.BlockReason.BLACKLISTED_247)
@@ -96,7 +96,9 @@ object UnsuspendSafetyGuard {
         }
 
         if (!allowOverrideRejected) {
-            val approvalReason = checkApprovalsFailClosed(appContext, packageName, policy.lockNewInstallsUntilApproved)
+            val isTargetedByNewInstall = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator
+                .isPackageTargeted(appContext, packageName, policy)
+            val approvalReason = checkApprovalsFailClosed(appContext, packageName, isTargetedByNewInstall)
             if (approvalReason != null) {
                 return approvalReason
             }
@@ -161,7 +163,7 @@ object UnsuspendSafetyGuard {
         return try {
             val approvals = approvalsProviderOverride?.invoke(context)
                 ?: ApprovalRepository.getInstance(context).getLocalPendingApprovals()
-            val record = approvals.firstOrNull { it.packageName == packageName } ?: return null
+            val record = approvals.firstOrNull { it.packageName.equals(packageName, ignoreCase = true) } ?: return null
             val blocked = record.isRejected || (lockNewInstallsUntilApproved && !record.isApproved)
             if (blocked) {
                 UnsuspendDecision.Blocked(UnsuspendDecision.BlockReason.UNAPPROVED_OR_REJECTED_INSTALL)

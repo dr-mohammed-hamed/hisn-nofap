@@ -60,9 +60,11 @@ internal object FreezeLeaseConstraintHelper {
             Timber.tag(TAG).e(e, "Failed reading policy in hasActiveExternalConstraint; failing closed")
             return true
         }
-        if (policy.customBlacklistPackages.contains(packageName)) return true
+        if (policy.customBlacklistPackages.any { it.equals(packageName, ignoreCase = true) }) return true
 
-        return isBlockedByApprovalRecord(context, packageName, policy.lockNewInstallsUntilApproved)
+        val isTargetedByNewInstall = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator
+            .isPackageTargeted(context, packageName, policy)
+        return isBlockedByApprovalRecord(context, packageName, isTargetedByNewInstall)
     }
 
     private fun isBlockedByApprovalRecord(
@@ -74,7 +76,7 @@ internal object FreezeLeaseConstraintHelper {
         return try {
             val approvals = ApprovalRepository.getInstance(context).getLocalPendingApprovals()
             approvals.any { record ->
-                record.packageName == packageName &&
+                record.packageName.equals(packageName, ignoreCase = true) &&
                     (record.isRejected || (lockNewInstallsUntilApproved && !record.isApproved))
             }
         } catch (e: Exception) {

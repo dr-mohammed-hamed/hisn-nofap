@@ -3140,4 +3140,55 @@
     <string name="crash_recovery_telegram_fallback_toast">Copied Hisn channel link (https://t.me/hisn_org) — open it in your browser or Telegram</string>
     <string name="crash_recovery_cache_cleared_toast">Temporary cache cleared, restarting Hisn...</string>
     <string name="crash_recovery_share_failed_toast">Could not open share sheet; report was copied to clipboard instead</string>
+    <!-- Selective & Category-Based Auto-Freeze for New Installs -->
+    <string name="freeze_config_sheet_title">Auto-Freeze New Installs</string>
+    <string name="freeze_config_sheet_subtitle">Choose which newly installed apps are frozen into Pending Approval.</string>
+    <string name="freeze_mode_off">Off</string>
+    <string name="freeze_mode_all">All new apps (Zero-Trust)</string>
+    <string name="freeze_mode_custom">Specific categories or apps</string>
+    <string name="freeze_section_categories">App categories</string>
+    <string name="freeze_section_smart_detection">Smart auto-detection</string>
+    <string name="freeze_section_specific_apps">Specific apps (even if not installed)</string>
+    <string name="freeze_smart_unmanaged_browsers">Any unmanaged browser</string>
+    <string name="freeze_smart_vpn_apps">Any VPN app</string>
+    <string name="freeze_add_app_hint">Search app, package name, or Play Store link</string>
+    <string name="freeze_invalid_package_error">Enter a valid package name or Play Store URL</string>
+    <string name="freeze_custom_empty_warning">Select at least one category, detector, or app</string>
+    <string name="freeze_summary_off">Off</string>
+    <string name="freeze_summary_all">All new apps</string>
+    <string name="shield_active_freeze_custom_desc">Instant freezing and restriction of newly installed apps matching your selected categories or rules until approved.</string>
+    <string name="freeze_summary_custom">Custom (%1$s, %2$s)</string>
+    <plurals name="freeze_rules_count">
+        <item quantity="one">%1$d rule</item>
+        <item quantity="other">%1$d rules</item>
+    </plurals>
+    <plurals name="freeze_apps_count">
+        <item quantity="one">%1$d app</item>
+        <item quantity="other">%1$d apps</item>
+    </plurals>
+    <plurals name="toast_matched_apps_frozen_count">
+        <item quantity="one">Frozen %1$d app into Pending Approval</item>
+        <item quantity="other">Frozen %1$d apps into Pending Approval</item>
+    </plurals>
+    <string name="freeze_cat_adult_dating_title">18+ &amp; Dating</string>
+    <string name="freeze_cat_adult_dating_desc">Adult dating and hookup apps</string>
+    <string name="freeze_cat_proxy_browsers_title">Proxy Browsers</string>
+    <string name="freeze_cat_proxy_browsers_desc">Browsers with bypass or built-in VPN features</string>
+    <string name="freeze_cat_vpn_title">VPN Apps</string>
+    <string name="freeze_cat_vpn_desc">VPN and proxy tunnel apps</string>
+    <string name="freeze_cat_telegram_title">Telegram Clients</string>
+    <string name="freeze_cat_telegram_desc">Official and alternative Telegram clients</string>
+    <string name="freeze_cat_tiktok_title">TikTok</string>
+    <string name="freeze_cat_tiktok_desc">TikTok and lite clients</string>
+    <string name="freeze_cat_open_social_title">Open Social (Reddit, X, Tumblr)</string>
+    <string name="freeze_cat_open_social_desc">High-risk open social networks</string>
+    <string name="freeze_cat_random_chat_title">Random Chat</string>
+    <string name="freeze_cat_random_chat_desc">Anonymous and random video chat apps</string>
+    <string name="freeze_cat_local_adb_title">Local ADB &amp; Shell Tools</string>
+    <string name="freeze_cat_local_adb_desc">Local shell and device admin tools</string>
+    <string name="dialog_freeze_matched_installed_title">Matching apps already installed</string>
+    <string name="btn_freeze_selected_now">Freeze Now</string>
+    <string name="btn_skip_new_installs_only">New Installs Only</string>
+    <string name="btn_add">Add</string>
+    <string name="btn_apply">Apply</string>
 </resources>

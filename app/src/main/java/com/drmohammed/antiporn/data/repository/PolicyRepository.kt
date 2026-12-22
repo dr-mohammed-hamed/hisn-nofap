@@ -759,8 +759,14 @@ class PolicyRepository(
             sanitized = sanitized.copy(hiddenBrowserShieldConfig = current.hiddenBrowserShieldConfig)
         }
         if (!current.selfControlNewAppsAllowed) {
-            val tightened = current.lockNewInstallsUntilApproved || sanitized.lockNewInstallsUntilApproved
-            sanitized = sanitized.copy(lockNewInstallsUntilApproved = tightened)
+            val tightenedConfig = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.tightenMerge(
+                current = current.effectiveNewInstallFreezeConfig(),
+                proposed = sanitized.effectiveNewInstallFreezeConfig()
+            )
+            sanitized = sanitized.copy(
+                lockNewInstallsUntilApproved = (tightenedConfig.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL),
+                newInstallFreezeConfig = tightenedConfig
+            )
         }
         if (!current.selfControlFortressesAllowed) {
             sanitized = sanitized.copy(fortressesConfig = current.fortressesConfig)

@@ -60,6 +60,9 @@
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="6dp"
                         android:layout_weight="1"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:minHeight="48dp"
                         app:cardCornerRadius="14dp">
 
                         <LinearLayout
@@ -70,27 +73,48 @@
                             android:paddingHorizontal="12dp"
                             android:paddingVertical="6dp">
 
-                            <TextView
+                            <LinearLayout
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
-                                android:ellipsize="end"
-                                android:maxLines="2"
-                                android:text="@string/switch_freeze_new_installs"
-                                android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
-                                android:textColor="?attr/colorOnSurface" />
+                                android:orientation="vertical">
+
+                                <TextView
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:maxLines="2"
+                                    android:text="@string/switch_freeze_new_installs"
+                                    android:textAppearance="@style/TextAppearance.Hisn.LabelLarge"
+                                    android:textColor="?attr/colorOnSurface" />
+
+                                <TextView
+                                    android:id="@+id/tvNewInstallsStatusSummary"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:ellipsize="end"
+                                    android:maxLines="1"
+                                    android:text="@string/freeze_summary_off"
+                                    android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+                                    android:textColor="?attr/colorOnSurfaceVariant" />
+                            </LinearLayout>
 
                             <com.drmohammed.antiporn.ui.control.gate.ui.HisnLockPillView
                                 android:id="@+id/pillLockAppNewInstalls"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:layout_marginEnd="4dp"
+                                android:layout_marginEnd="6dp"
                                 android:visibility="gone" />
 
-                            <com.google.android.material.materialswitch.MaterialSwitch
-                                android:id="@+id/switchLockNewInstalls"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content" />
+                            <ImageView
+                                android:id="@+id/ivNewInstallsChevron"
+                                android:layout_width="20dp"
+                                android:layout_height="20dp"
+                                android:autoMirrored="true"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_chevron_forward"
+                                app:tint="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
                     </com.google.android.material.card.MaterialCardView>
 
@@ -125,8 +149,10 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:clipToPadding="false"
+                    android:fadingEdgeLength="24dp"
                     android:paddingHorizontal="16dp"
                     android:paddingBottom="4dp"
+                    android:requiresFadingEdge="horizontal"
                     android:scrollbars="none">
 
                     <com.google.android.material.chip.ChipGroup

@@ -457,7 +457,7 @@ internal class PolicyEnforcementHandler(
         val newlyWhitelisted = bundle.customCurfewWhitelistPackages
         if (CurfewEnforcer.isEffectiveBlockActive(appContext) || newlyWhitelisted.isEmpty()) return
 
-        val isZeroTrustActive = bundle.lockNewInstallsUntilApproved
+        val isZeroTrustActive = bundle.isAnyNewInstallFreezeActive()
         val updatedApprovals = queryApprovalsSafely(approvalRepo, "curfew whitelist release")
         val zeroTrustApproved = updatedApprovals.filter { it.isApproved }.map { it.packageName }.toSet()
         val zeroTrustRejected = updatedApprovals.filter { it.isRejected }.map { it.packageName }.toSet()
@@ -468,7 +468,8 @@ internal class PolicyEnforcementHandler(
         val whitelistedToUnsuspend = newlyWhitelisted.filter { pkg ->
             if (bundle.customBlacklistPackages.contains(pkg) ||
                 zeroTrustRejected.contains(pkg) ||
-                (isZeroTrustActive && zeroTrustPending.contains(pkg))
+                (zeroTrustPending.contains(pkg) &&
+                    com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isPackageTargeted(appContext, pkg, bundle))
             ) {
                 return@filter false
             }

@@ -290,7 +290,8 @@ class AppSuspensionShieldTest {
             packageName = telegramPkg,
             isReplacing = true,
             policy = lockedPolicy,
-            localApprovals = emptyList()
+            localApprovals = emptyList(),
+            isTargetedByNewInstallFreeze = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isPackageTargeted(null, telegramPkg, lockedPolicy)
         )
         assertFalse("Update (isReplacing=true) must NOT freeze unseeded org.telegram.messenger", updateDecision.shouldFreeze)
         assertEquals("INITIAL_DEVICE_BASELINE", updateDecision.autoApproveDecidedBy)
@@ -301,7 +302,8 @@ class AppSuspensionShieldTest {
             packageName = telegramPkg,
             isReplacing = false,
             policy = unlockedPolicy,
-            localApprovals = emptyList()
+            localApprovals = emptyList(),
+            isTargetedByNewInstallFreeze = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isPackageTargeted(null, telegramPkg, unlockedPolicy)
         )
         assertFalse("Unlocked policy must NOT freeze org.telegram.messenger", unlockedDecision.shouldFreeze)
         assertEquals("AUTO_APPROVED_UNLOCKED", unlockedDecision.autoApproveDecidedBy)
@@ -312,7 +314,8 @@ class AppSuspensionShieldTest {
             packageName = telegramPkg,
             isReplacing = true,
             policy = blacklistedPolicy,
-            localApprovals = emptyList()
+            localApprovals = emptyList(),
+            isTargetedByNewInstallFreeze = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isPackageTargeted(null, telegramPkg, blacklistedPolicy)
         )
         assertTrue("Custom blacklisted package must freeze", blacklistedDecision.shouldFreeze)
     }
@@ -350,7 +353,8 @@ class AppSuspensionShieldTest {
             packageName = rejectedPkg,
             isReplacing = false,
             policy = unlockedPolicy,
-            localApprovals = approvals
+            localApprovals = approvals,
+            isTargetedByNewInstallFreeze = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isPackageTargeted(null, rejectedPkg, unlockedPolicy)
         )
         assertTrue("Guardian-rejected app must freeze on reinstall even when unlocked", reinstallRejected.shouldFreeze)
         assertNull("Rejected app must NEVER auto-approve", reinstallRejected.autoApproveDecidedBy)
@@ -359,7 +363,8 @@ class AppSuspensionShieldTest {
             packageName = rejectedPkg,
             isReplacing = true,
             policy = unlockedPolicy,
-            localApprovals = approvals
+            localApprovals = approvals,
+            isTargetedByNewInstallFreeze = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isPackageTargeted(null, rejectedPkg, unlockedPolicy)
         )
         assertTrue("Guardian-rejected app must freeze on update even when unlocked", updateRejected.shouldFreeze)
         assertNull("Rejected app must NEVER auto-approve on update", updateRejected.autoApproveDecidedBy)
@@ -368,7 +373,8 @@ class AppSuspensionShieldTest {
             packageName = customBlacklistedApprovedPkg,
             isReplacing = true,
             policy = unlockedPolicy,
-            localApprovals = approvals
+            localApprovals = approvals,
+            isTargetedByNewInstallFreeze = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isPackageTargeted(null, customBlacklistedApprovedPkg, unlockedPolicy)
         )
         assertTrue("Custom-blacklisted app must freeze even if prior approval row exists", updateBlacklistedApproved.shouldFreeze)
         assertNull(updateBlacklistedApproved.autoApproveDecidedBy)
@@ -413,5 +419,90 @@ class AppSuspensionShieldTest {
             "Pending package must be enforced when lockNewInstallsUntilApproved=true",
             AppSuspensionHandler.resolveTargetsToEnforce(context).contains(pendingPkg)
         )
+    }
+
+    @Test
+    fun evaluatePackageAddedDecision_freezesTargetedPackageInCustomModeEvenWhenLegacyFlagFalse() {
+        val customPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            lockNewInstallsUntilApproved = false,
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                frozenCategories = setOf(com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_PROXY_BROWSERS)
+            )
+        )
+        val decision = PackageChangeHandler.evaluatePackageAddedDecision(
+            packageName = "org.mozilla.firefox",
+            isReplacing = false,
+            policy = customPolicy,
+            localApprovals = emptyList(),
+            isTargetedByNewInstallFreeze = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isPackageTargeted(null, "org.mozilla.firefox", customPolicy)
+        )
+        assertTrue(decision.shouldFreeze)
+        assertNull(decision.autoApproveDecidedBy)
+    }
+
+    @Test
+    fun evaluatePackageAddedDecision_ignoresNonTargetedPackageInCustomMode() {
+        val customPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            lockNewInstallsUntilApproved = false,
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                frozenCategories = setOf(com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_PROXY_BROWSERS)
+            )
+        )
+        val decision = PackageChangeHandler.evaluatePackageAddedDecision(
+            packageName = "com.google.android.calculator",
+            isReplacing = false,
+            policy = customPolicy,
+            localApprovals = emptyList(),
+            isTargetedByNewInstallFreeze = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isPackageTargeted(null, "com.google.android.calculator", customPolicy)
+        )
+        assertFalse(decision.shouldFreeze)
+        assertEquals("AUTO_APPROVED_UNLOCKED", decision.autoApproveDecidedBy)
+    }
+
+    @Test
+    fun resolveTargetsToEnforce_enforcesPendingOnlyForTargetedPackageInCustomMode() {
+        val targetedPkg = "org.mozilla.firefox"
+        val unrelatedPkg = "com.google.android.calculator"
+        val context = FakeTestApplicationContext()
+        val approvalDao = FakeTestPendingApprovalDao().apply {
+            savePendingApprovalBlocking(
+                PendingApprovalEntity(
+                    packageName = targetedPkg,
+                    appName = "Firefox",
+                    requestedAt = 1000L,
+                    status = PendingApprovalEntity.STATUS_PENDING,
+                    isCloudSynced = true
+                )
+            )
+            savePendingApprovalBlocking(
+                PendingApprovalEntity(
+                    packageName = unrelatedPkg,
+                    appName = "Calculator",
+                    requestedAt = 1000L,
+                    status = PendingApprovalEntity.STATUS_PENDING,
+                    isCloudSynced = true
+                )
+            )
+        }
+        ApprovalRepository.setInstance(ApprovalRepository(context, approvalDao))
+        AppSuspensionHandler.isPackageInstalledProvider = { _, _ -> true }
+
+        val customPolicy = DevicePolicyBundle.defaultPolicy().copy(
+            lockNewInstallsUntilApproved = false,
+            newInstallFreezeConfig = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+                frozenCategories = setOf(com.drmohammed.antiporn.core.policy.NewInstallFreezeCatalog.CAT_PROXY_BROWSERS)
+            )
+        )
+        PolicyRepository.setInstance(
+            PolicyRepository(context, FakeTestDevicePolicyDao(), FakeTestPartnerDao()).apply {
+                updateLocalPolicyWithoutEnforcing(customPolicy)
+            }
+        )
+        val targets = AppSuspensionHandler.resolveTargetsToEnforce(context)
+        assertTrue(targets.contains(targetedPkg))
+        assertFalse(targets.contains(unrelatedPkg))
     }
 }

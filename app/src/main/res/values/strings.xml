@@ -1519,6 +1519,7 @@
     <string name="waqfa_target_apps_empty_title">لم يتم اختيار تطبيقات بعد</string>
     <string name="waqfa_target_apps_empty_desc">اختر التطبيقات المشتتة التي تريد التمهّل قبلها</string>
     <plurals name="waqfa_target_apps_count">
+        <item quantity="zero">لا توجد تطبيقات مشمولة</item>
         <item quantity="one">تطبيق واحد مشمول</item>
         <item quantity="two">تطبيقان مشمولان</item>
         <item quantity="few">%1$d تطبيقات مشمولة</item>
@@ -1526,6 +1527,7 @@
         <item quantity="other">%1$d تطبيق مشمول</item>
     </plurals>
     <plurals name="waqfa_target_apps_summary_more">
+        <item quantity="zero">%1$s</item>
         <item quantity="one">%1$s وتطبيق آخر</item>
         <item quantity="two">%1$s وتطبيقان آخران</item>
         <item quantity="few">%1$s و%2$d أخرى</item>
@@ -1536,6 +1538,7 @@
     <string name="waqfa_local_warning_usage_access">يلزم منح إذن «الوصول لبيانات الاستخدام» ليعمل نظام «وَقْفَة» عند فتح التطبيقات المختارة.</string>
     <string name="waqfa_btn_grant_usage_access">منح الإذن</string>
     <plurals name="waqfa_minutes_plural">
+        <item quantity="zero">أقل من دقيقة</item>
         <item quantity="one">دقيقة واحدة</item>
         <item quantity="two">دقيقتان</item>
         <item quantity="few">%1$d دقائق</item>
@@ -3440,4 +3443,67 @@
     <string name="crash_recovery_telegram_fallback_toast">تم نسخ رابط قناة حِصْن (https://t.me/hisn_org) — افتحه في متصفحك أو تيليجرام</string>
     <string name="crash_recovery_cache_cleared_toast">تم مسح الكاش المؤقت، جارٍ إعادة تشغيل حِصْن...</string>
     <string name="crash_recovery_share_failed_toast">تعذّر فتح نافذة المشاركة، تم نسخ التقرير للحافظة بدلاً من ذلك</string>
+    <!-- Selective & Category-Based Auto-Freeze for New Installs -->
+    <string name="freeze_config_sheet_title">تجميد التطبيقات الجديدة تلقائياً</string>
+    <string name="freeze_config_sheet_subtitle">اختر التطبيقات التي يتم تجميدها تلقائياً وإرسالها لقائمة الانتظار فور تثبيتها.</string>
+    <string name="freeze_mode_off">إيقاف</string>
+    <string name="freeze_mode_all">جميع التطبيقات الجديدة (حماية شاملة)</string>
+    <string name="freeze_mode_custom">فئات أو تطبيقات محددة فقط</string>
+    <string name="freeze_section_categories">فئات التطبيقات</string>
+    <string name="freeze_section_smart_detection">الكشف الذكي التلقائي</string>
+    <string name="freeze_section_specific_apps">تطبيقات محددة (حتى لو غير مثبّتة)</string>
+    <string name="freeze_smart_unmanaged_browsers">أي متصفح غير مُدار</string>
+    <string name="freeze_smart_vpn_apps">أي تطبيق VPN</string>
+    <string name="freeze_add_app_hint">ابحث عن تطبيق أو أدخل اسم الحزمة أو رابط Google Play</string>
+    <string name="freeze_invalid_package_error">أدخل اسم حزمة صحيحاً أو رابط Google Play</string>
+    <string name="freeze_custom_empty_warning">اختر فئة أو خيار كشف أو تطبيقاً واحداً على الأقل</string>
+    <string name="freeze_summary_off">متوقف</string>
+    <string name="freeze_summary_all">جميع التطبيقات الجديدة</string>
+    <string name="shield_active_freeze_custom_desc">تجميد وحظر فوري لتطبيقات فئات أو قواعد محددة فور تثبيتها حتى مراجعتها والموافقة عليها.</string>
+    <string name="freeze_summary_custom">مخصص (%1$s، %2$s)</string>
+    <plurals name="freeze_rules_count">
+        <item quantity="zero">بدون قواعد</item>
+        <item quantity="one">قاعدة واحدة</item>
+        <item quantity="two">قاعدتان</item>
+        <item quantity="few">%1$d قواعد</item>
+        <item quantity="many">%1$d قاعدة</item>
+        <item quantity="other">%1$d قاعدة</item>
+    </plurals>
+    <plurals name="freeze_apps_count">
+        <item quantity="zero">بدون تطبيقات</item>
+        <item quantity="one">تطبيق واحد</item>
+        <item quantity="two">تطبيقان</item>
+        <item quantity="few">%1$d تطبيقات</item>
+        <item quantity="many">%1$d تطبيقاً</item>
+        <item quantity="other">%1$d تطبيق</item>
+    </plurals>
+    <plurals name="toast_matched_apps_frozen_count">
+        <item quantity="zero">لم يتم تجميد أي تطبيق</item>
+        <item quantity="one">تم تجميد تطبيق واحد وإضافته لقائمة الانتظار</item>
+        <item quantity="two">تم تجميد تطبيقين وإضافتهما لقائمة الانتظار</item>
+        <item quantity="few">تم تجميد %1$d تطبيقات وإضافتها لقائمة الانتظار</item>
+        <item quantity="many">تم تجميد %1$d تطبيقاً وإضافتها لقائمة الانتظار</item>
+        <item quantity="other">تم تجميد %1$d تطبيق وإضافته لقائمة الانتظار</item>
+    </plurals>
+    <string name="freeze_cat_adult_dating_title">تطبيقات 18+ والمواعدة</string>
+    <string name="freeze_cat_adult_dating_desc">تطبيقات المواعدة والتعارف للبالغين</string>
+    <string name="freeze_cat_proxy_browsers_title">متصفحات البروكسي</string>
+    <string name="freeze_cat_proxy_browsers_desc">متصفحات تتجاوز الفلترة أو توفر VPN مدمجاً</string>
+    <string name="freeze_cat_vpn_title">تطبيقات VPN</string>
+    <string name="freeze_cat_vpn_desc">تطبيقات الشبكة الافتراضية الخاصة والبروكسي</string>
+    <string name="freeze_cat_telegram_title">تطبيقات تليجرام</string>
+    <string name="freeze_cat_telegram_desc">العميل الرسمي ونسخ تليجرام البديلة</string>
+    <string name="freeze_cat_tiktok_title">تيك توك</string>
+    <string name="freeze_cat_tiktok_desc">تطبيق تيك توك والنسخ الخفيفة</string>
+    <string name="freeze_cat_open_social_title">الشبكات المفتوحة (Reddit وX وTumblr)</string>
+    <string name="freeze_cat_open_social_desc">منصات التواصل المفتوحة عالية الخطورة</string>
+    <string name="freeze_cat_random_chat_title">الدردشة العشوائية</string>
+    <string name="freeze_cat_random_chat_desc">تطبيقات المحادثة العشوائية ومجهولي الهوية</string>
+    <string name="freeze_cat_local_adb_title">أدوات ADB والطرفية</string>
+    <string name="freeze_cat_local_adb_desc">أدوات الطرفية وإدارة الجهاز المحلية</string>
+    <string name="dialog_freeze_matched_installed_title">تطبيقات مطابقة مثبّتة حالياً</string>
+    <string name="btn_freeze_selected_now">تجميد الآن</string>
+    <string name="btn_skip_new_installs_only">التثبيتات الجديدة فقط</string>
+    <string name="btn_add">إضافة</string>
+    <string name="btn_apply">تطبيق</string>
 </resources>

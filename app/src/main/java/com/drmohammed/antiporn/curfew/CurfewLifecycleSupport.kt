@@ -55,7 +55,7 @@ internal object CurfewLifecycleSupport {
             policyFailed = policyFailed,
             approvalsFailed = approvalsFailed,
             customBlacklist = currentPolicy?.customBlacklistPackages ?: emptySet(),
-            isZeroTrustActive = currentPolicy?.lockNewInstallsUntilApproved ?: false,
+            isZeroTrustActive = currentPolicy?.isAnyNewInstallFreezeActive() ?: false,
             approvedPackages = approvedPackages,
             unapprovedPackages = unapprovedPackages
         )

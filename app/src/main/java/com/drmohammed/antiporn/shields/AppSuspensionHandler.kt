@@ -164,15 +164,20 @@ internal object AppSuspensionHandler {
             null
         }
         candidates.addAll(policy?.customBlacklistPackages ?: emptySet())
+        val isTargetedByNewInstall = policy?.let {
+            com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.createBatchTargetMatcher(appContext, it)
+        }
 
         for (approval in approvals) {
-            if (approval.isRejected || (policy?.lockNewInstallsUntilApproved == true && approval.isPending)) {
+            if (approval.isRejected) {
+                candidates.add(approval.packageName)
+            } else if (approval.isPending && isTargetedByNewInstall?.invoke(approval.packageName) == true) {
                 candidates.add(approval.packageName)
             }
         }
 
         return candidates.filter { pkg ->
-            pkg != appContext.packageName &&
+            !pkg.equals(appContext.packageName, ignoreCase = true) &&
                 !AppSuspensionShield.isImmune(pkg) &&
                 isPackageInstalledProvider(pm, pkg)
         }
@@ -181,8 +186,10 @@ internal object AppSuspensionHandler {
     fun handlePackageAdded(context: Context, packageName: String, shieldId: String) {
         val appContext = context.applicationContext ?: context
         val policy = PolicyRepository.getInstance(appContext).getCurrentPolicy()
-        val isCustomBlacklisted = policy.customBlacklistPackages.contains(packageName)
-        if (!policy.lockNewInstallsUntilApproved && !isCustomBlacklisted) {
+        val isCustomBlacklisted = policy.customBlacklistPackages.any { it.equals(packageName, ignoreCase = true) }
+        val isTargetedNewInstall = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator
+            .isPackageTargeted(appContext, packageName, policy)
+        if (!isTargetedNewInstall && !isCustomBlacklisted) {
             return
         }
         if (AppSuspensionShield.isImmune(packageName)) {
@@ -192,7 +199,7 @@ internal object AppSuspensionHandler {
             val existingApproval = try {
                 ApprovalRepository.getInstance(appContext)
                     .getLocalPendingApprovals()
-                    .firstOrNull { it.packageName == packageName }
+                    .firstOrNull { it.packageName.equals(packageName, ignoreCase = true) }
             } catch (e: Exception) {
                 Log.w(TAG, "Failed checking approval state in handlePackageAdded for $packageName", e)
                 null

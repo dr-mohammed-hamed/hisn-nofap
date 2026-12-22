@@ -155,14 +155,20 @@ object ActiveShieldsEvaluator {
         }
 
         // 6. Freeze New Apps Shield (Zero-Trust)
-        val lockNewInstalls = policy?.lockNewInstallsUntilApproved ?: false
+        val freezeConfig = policy?.effectiveNewInstallFreezeConfig()
+        val lockNewInstalls = freezeConfig?.isActive() ?: false
         val isAppSuspensionActive = systemStatuses[AppSuspensionShield.id] is ShieldStatus.Active
         if (lockNewInstalls && isAppSuspensionActive) {
+            val descRes = if (freezeConfig?.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM) {
+                R.string.shield_active_freeze_custom_desc
+            } else {
+                R.string.shield_active_freeze_desc
+            }
             activeList.add(
                 ActiveShieldInfo(
                     id = "freeze_new_apps",
                     title = context.getString(R.string.shield_active_freeze_title),
-                    description = context.getString(R.string.shield_active_freeze_desc),
+                    description = context.getString(descRes),
                     iconRes = R.drawable.ic_shield_freeze,
                     badgeText = badgeText
                 )

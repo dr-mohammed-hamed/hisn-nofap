@@ -63,6 +63,7 @@ class RemoteAppManagerViewModel(
     private var isInitialized = false
     private val mutationMutex = Mutex()
     private var loadJob: kotlinx.coroutines.Job? = null
+    private var matchScanJob: kotlinx.coroutines.Job? = null
     private val loadGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     @VisibleForTesting
@@ -228,7 +229,103 @@ class RemoteAppManagerViewModel(
     }
 
     fun setLockNewInstalls(enabled: Boolean) {
-        _uiState.update { it.copy(lockNewInstallsUntilApproved = enabled) }
+        val mode = if (enabled) {
+            com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL
+        } else {
+            com.drmohammed.antiporn.core.model.NewInstallFreezeMode.OFF
+        }
+        setNewInstallFreezeConfig(com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(mode = mode))
+    }
+
+    fun setNewInstallFreezeConfig(config: com.drmohammed.antiporn.core.model.NewInstallFreezeConfig) {
+        val normalized = config.normalized()
+        val previous = _uiState.value.newInstallFreezeConfig.normalized()
+        _uiState.update {
+            it.copy(
+                newInstallFreezeConfig = normalized,
+                lockNewInstallsUntilApproved = (normalized.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL)
+            )
+        }
+        matchScanJob?.cancel()
+        if (_uiState.value.isLocalMode &&
+            normalized.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM &&
+            normalized != previous
+        ) {
+            matchScanJob = viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    val state = _uiState.value
+                    val alreadyFrozen = state.allApps
+                        .filter { it.isSuspended }
+                        .map { it.packageName }
+                        .toSet() +
+                        state.customBlacklist +
+                        state.localPendingApprovalPkgs +
+                        state.localRejectedApprovalPkgs
+                    val matches = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator
+                        .findMatchingInstalledApps(getApplication(), normalized, alreadyFrozen)
+                    if (matches.isNotEmpty() && _uiState.value.newInstallFreezeConfig.normalized() == normalized) {
+                        _events.send(RemoteAppManagerEvent.PromptFreezeInstalledMatches(matches))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag("Hisn_RemoteAppMgrVM").w(e, "Failed scanning installed apps matching custom freeze config")
+                }
+            }
+        }
+    }
+
+    fun freezeMatchedInstalledAppsToPending(packageNames: List<String>) {
+        if (packageNames.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            mutationMutex.withLock {
+                try {
+                    val context = getApplication<Application>()
+                    val approvalRepo = com.drmohammed.antiporn.data.repository.ApprovalRepository.getInstance(context)
+                    val rejectedLower = _uiState.value.localRejectedApprovalPkgs
+                        .map { it.lowercase() }
+                        .toSet()
+                    val frozenPkgs = linkedSetOf<String>()
+                    for (pkg in packageNames.distinct()) {
+                        if (pkg.lowercase() in rejectedLower) continue
+                        val ok = approvalRepo.freezeAndSubmitApprovalLocal(
+                            packageName = pkg,
+                            showToast = false,
+                            isHighRisk = com.drmohammed.antiporn.core.policy.AppPolicyRegistry.isHighRisk(pkg)
+                        )
+                        if (ok) frozenPkgs += pkg
+                    }
+                    if (frozenPkgs.isNotEmpty()) {
+                        _uiState.update { state ->
+                            val updatedApps = state.allApps.map { app ->
+                                if (app.packageName in frozenPkgs) app.copy(isSuspended = true) else app
+                            }
+                            RemoteAppManagerStateReducer.recomputeDerived(
+                                state.copy(
+                                    allApps = updatedApps,
+                                    localPendingApprovalPkgs = state.localPendingApprovalPkgs + frozenPkgs
+                                ),
+                                aggregator
+                            )
+                        }
+                        runCatching { approvalRepo.syncPendingApprovalsToCloud() }
+                            .onFailure { Timber.tag("Hisn_RemoteAppMgrVM").w(it, "Failed syncing matched pending approvals to cloud") }
+                        _events.send(
+                            RemoteAppManagerEvent.ShowPluralToastRes(
+                                pluralResId = R.plurals.toast_matched_apps_frozen_count,
+                                quantity = frozenPkgs.size,
+                                isLong = false
+                            )
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.tag("Hisn_RemoteAppMgrVM").e(e, "Failed freezing matched installed apps to pending")
+                    _events.send(RemoteAppManagerEvent.ShowToastRes(R.string.assistant_error_generic, isLong = false))
+                }
+            }
+        }
     }
 
     fun mergeSubScreenPolicyResult(updatedPolicy: DevicePolicyBundle) {

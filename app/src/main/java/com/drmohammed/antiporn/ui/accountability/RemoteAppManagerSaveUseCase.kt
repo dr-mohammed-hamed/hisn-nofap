@@ -276,6 +276,12 @@ class RemoteAppManagerSaveUseCase(
                 ).normalized()
             }
 
+            val mergedFreezeConfig = PolicyMergeUtils.pickIfChanged(
+                latest.effectiveNewInstallFreezeConfig(),
+                state.initialNewInstallFreezeConfig.normalized(),
+                state.newInstallFreezeConfig.normalized()
+            ).normalized()
+
             return latest.copy(
                 customBlacklistPackages = PolicyMergeUtils.mergeSet(
                     latest.customBlacklistPackages,
@@ -307,11 +313,8 @@ class RemoteAppManagerSaveUseCase(
                     state.initialProtectedApps,
                     state.protectedApps
                 ),
-                lockNewInstallsUntilApproved = PolicyMergeUtils.pickIfChanged(
-                    latest.lockNewInstallsUntilApproved,
-                    state.initialLockNewInstalls,
-                    state.lockNewInstallsUntilApproved
-                ),
+                lockNewInstallsUntilApproved = (mergedFreezeConfig.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL),
+                newInstallFreezeConfig = mergedFreezeConfig,
                 appTimerConfig = mergedTimer,
                 appScheduleConfig = mergedSchedule
             )

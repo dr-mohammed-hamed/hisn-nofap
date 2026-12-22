@@ -508,4 +508,99 @@ class DevicePolicyBundleSerializationTest {
         val fromJson = DevicePolicyBundle.fromJsonOrNull(bundle.toJson())!!
         assertEquals(bundle.wardLockedOptionIds, fromJson.wardLockedOptionIds)
     }
+
+    @Test
+    fun customNewInstallFreezeConfig_roundTripsThroughToMapAndFromMap() {
+        val cfg = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+            mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+            frozenCategories = setOf("proxy_browsers", "VPN"),
+            freezeUnmanagedBrowsers = true,
+            freezeVpnApps = true,
+            customPackages = setOf("Com.Instagram.Android", "com.tinder")
+        )
+        val bundle = DevicePolicyBundle(
+            lockNewInstallsUntilApproved = false,
+            newInstallFreezeConfig = cfg
+        )
+        val map = bundle.toMap()
+        assertEquals(false, map["lockNewInstallsUntilApproved"])
+        val restored = DevicePolicyBundle.fromMap(map)
+        assertFalse(restored.lockNewInstallsUntilApproved)
+        assertEquals(com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM, restored.newInstallFreezeConfig.mode)
+        assertEquals(setOf("proxy_browsers", "vpn"), restored.newInstallFreezeConfig.frozenCategories)
+        assertTrue(restored.newInstallFreezeConfig.freezeUnmanagedBrowsers)
+        assertTrue(restored.newInstallFreezeConfig.freezeVpnApps)
+        assertEquals(setOf("com.instagram.android", "com.tinder"), restored.newInstallFreezeConfig.customPackages)
+    }
+
+    @Test
+    fun customNewInstallFreezeConfig_roundTripsThroughToJsonAndFromJson() {
+        val cfg = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+            mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM,
+            frozenCategories = setOf("adult_dating"),
+            freezeUnmanagedBrowsers = true,
+            freezeVpnApps = false,
+            customPackages = setOf("com.discord")
+        )
+        val bundle = DevicePolicyBundle(newInstallFreezeConfig = cfg)
+        val restored = DevicePolicyBundle.fromJson(bundle.toJson())
+        assertFalse(restored.lockNewInstallsUntilApproved)
+        assertEquals(com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM, restored.newInstallFreezeConfig.mode)
+        assertEquals(setOf("adult_dating"), restored.newInstallFreezeConfig.frozenCategories)
+        assertTrue(restored.newInstallFreezeConfig.freezeUnmanagedBrowsers)
+        assertFalse(restored.newInstallFreezeConfig.freezeVpnApps)
+        assertEquals(setOf("com.discord"), restored.newInstallFreezeConfig.customPackages)
+    }
+
+    @Test
+    fun legacyLockNewInstallsTrue_withoutNewInstallFreezeConfig_deserializesToModeAll() {
+        val map = mapOf<String, Any?>("lockNewInstallsUntilApproved" to true)
+        val fromMap = DevicePolicyBundle.fromMap(map)
+        assertTrue(fromMap.lockNewInstallsUntilApproved)
+        assertEquals(com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL, fromMap.newInstallFreezeConfig.mode)
+
+        val json = """{"lockNewInstallsUntilApproved": true}"""
+        val fromJson = DevicePolicyBundle.fromJson(json)
+        assertTrue(fromJson.lockNewInstallsUntilApproved)
+        assertEquals(com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL, fromJson.newInstallFreezeConfig.mode)
+    }
+
+    @Test
+    fun emptyCustomNewInstallFreezeConfig_normalizesToOff() {
+        val emptyCustom = com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+            mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM
+        )
+        val norm = emptyCustom.normalized()
+        assertEquals(com.drmohammed.antiporn.core.model.NewInstallFreezeMode.OFF, norm.mode)
+        assertFalse(norm.isActive())
+    }
+
+    @Test
+    fun malformedNewInstallFreezeConfig_fallsBackToLegacyLockTrue() {
+        val emptyObjMap = mapOf<String, Any?>(
+            "lockNewInstallsUntilApproved" to true,
+            "newInstallFreezeConfig" to emptyMap<String, Any?>()
+        )
+        val fromEmptyMap = DevicePolicyBundle.fromMap(emptyObjMap)
+        assertTrue(fromEmptyMap.lockNewInstallsUntilApproved)
+        assertEquals(com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL, fromEmptyMap.newInstallFreezeConfig.mode)
+
+        val unknownModeJson = """{"lockNewInstallsUntilApproved": true, "newInstallFreezeConfig": {"mode": "BOGUS"}}"""
+        val fromUnknownJson = DevicePolicyBundle.fromJson(unknownModeJson)
+        assertTrue(fromUnknownJson.lockNewInstallsUntilApproved)
+        assertEquals(com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL, fromUnknownJson.newInstallFreezeConfig.mode)
+
+        val emptyObjJson = """{"lockNewInstallsUntilApproved": true, "newInstallFreezeConfig": {}}"""
+        val fromEmptyJson = DevicePolicyBundle.fromJson(emptyObjJson)
+        assertTrue(fromEmptyJson.lockNewInstallsUntilApproved)
+        assertEquals(com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL, fromEmptyJson.newInstallFreezeConfig.mode)
+    }
+
+    @Test
+    fun newInstallFreezeConfig_fromJsonIgnoresNonStringArrayEntries() {
+        val json = """{"newInstallFreezeConfig": {"mode": "CUSTOM", "frozenCategories": ["vpn", 123, true, {}], "customPackages": ["com.discord", 456, null]}}"""
+        val restored = DevicePolicyBundle.fromJson(json)
+        assertEquals(setOf("vpn"), restored.newInstallFreezeConfig.frozenCategories)
+        assertEquals(setOf("com.discord"), restored.newInstallFreezeConfig.customPackages)
+    }
 }

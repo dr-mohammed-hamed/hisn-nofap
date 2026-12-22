@@ -36,6 +36,8 @@ data class RemoteAppManagerUiState(
     val curfewVpnBypass: Set<String> = emptySet(),
     val protectedApps: Set<String> = emptySet(),
     val lockNewInstallsUntilApproved: Boolean = false,
+    val newInstallFreezeConfig: com.drmohammed.antiporn.core.model.NewInstallFreezeConfig =
+        com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(),
     val appTimersMinutes: Map<String, Int> = emptyMap(),
     val maxSessionMinutes: Map<String, Int> = emptyMap(),
     val appSchedules: Map<String, List<com.drmohammed.antiporn.core.model.AppScheduleWindow>> = emptyMap(),
@@ -46,6 +48,8 @@ data class RemoteAppManagerUiState(
     val initialCurfewVpnBypass: Set<String> = emptySet(),
     val initialProtectedApps: Set<String> = emptySet(),
     val initialLockNewInstalls: Boolean = false,
+    val initialNewInstallFreezeConfig: com.drmohammed.antiporn.core.model.NewInstallFreezeConfig =
+        com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(),
     val initialAppTimersMinutes: Map<String, Int> = emptyMap(),
     val initialMaxSessionMinutes: Map<String, Int> = emptyMap(),
     val initialAppSchedules: Map<String, List<com.drmohammed.antiporn.core.model.AppScheduleWindow>> = emptyMap(),
@@ -64,7 +68,7 @@ data class RemoteAppManagerUiState(
             excludedAiScanPackages != initialExcludedAiScanPackages ||
             curfewVpnBypass != initialCurfewVpnBypass ||
             protectedApps != initialProtectedApps ||
-            lockNewInstallsUntilApproved != initialLockNewInstalls ||
+            newInstallFreezeConfig.normalized() != initialNewInstallFreezeConfig.normalized() ||
             appTimersMinutes != initialAppTimersMinutes ||
             maxSessionMinutes != initialMaxSessionMinutes ||
             appSchedules != initialAppSchedules
@@ -82,5 +86,9 @@ data class RemoteAppManagerUiState(
 sealed class RemoteAppManagerEvent {
     data class ShowToastRes(val resId: Int, val isLong: Boolean = false) : RemoteAppManagerEvent()
     data class ShowToastString(val message: String, val isLong: Boolean = false) : RemoteAppManagerEvent()
+    data class ShowPluralToastRes(val pluralResId: Int, val quantity: Int, val isLong: Boolean = false) : RemoteAppManagerEvent()
+    data class PromptFreezeInstalledMatches(
+        val matches: List<com.drmohammed.antiporn.core.policy.MatchedInstalledApp>
+    ) : RemoteAppManagerEvent()
     object SaveSuccess : RemoteAppManagerEvent()
 }

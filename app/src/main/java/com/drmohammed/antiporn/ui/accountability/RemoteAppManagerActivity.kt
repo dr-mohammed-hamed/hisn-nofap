@@ -36,8 +36,10 @@ import com.drmohammed.antiporn.ui.control.gate.ui.SelfControlOptionLockHelper
 import com.drmohammed.antiporn.waqfa.ui.settings.WaqfaSettingsActivity
 import com.google.android.material.chip.Chip
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import timber.log.Timber
 
 /**
  * Unified App Manager hub supporting both Self-Control local mode (`EXTRA_IS_LOCAL = true`)
@@ -60,6 +62,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
     private val authorizedSessionLimits = mutableMapOf<String, Int?>()
     private val authorizedSchedules = mutableMapOf<String, List<AppScheduleWindow>>()
     private val authorizedCurfewStates = mutableMapOf<String, Pair<Boolean, Boolean>>()
+    private var pendingNewInstallFreezeConfigJson: String? = null
+    private var authorizedNewInstallFreezeConfigJson: String? = null
 
     fun isTargetAuthorizedInDraft(targetId: String): Boolean = targetId in authorizedTargetsInDraft
 
@@ -80,6 +84,10 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             }
             targetId.startsWith(PREFIX_APP_TARGET) && targetId.endsWith(SUFFIX_CURFEW_ALLOW) -> {
                 authorizedCurfewStates.remove(extractAppPackage(targetId, SUFFIX_CURFEW_ALLOW))
+            }
+            targetId == LockTargetIds.APP_NEW_INSTALLS -> {
+                authorizedNewInstallFreezeConfigJson = null
+                authorizedTargetsInDraft.remove(targetId)
             }
             else -> authorizedTargetsInDraft.remove(targetId)
         }
@@ -162,12 +170,34 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         authorizedCurfewStates[packageName] = isWhitelisted to isVpnBypassed
     }
 
+    private fun parseFreezeConfigJson(raw: String?, contextLabel: String): com.drmohammed.antiporn.core.model.NewInstallFreezeConfig? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching {
+            com.drmohammed.antiporn.core.model.NewInstallFreezeConfig.fromJson(JSONObject(raw))
+        }.onFailure {
+            Timber.tag(TAG).w(it, "Failed parsing NewInstallFreezeConfig JSON (%s)", contextLabel)
+        }.getOrNull()
+    }
+
+    private fun markNewInstallFreezeAuthorized(config: com.drmohammed.antiporn.core.model.NewInstallFreezeConfig) {
+        authorizedNewInstallFreezeConfigJson = config.normalized().toJson().toString()
+    }
+
+    private fun isNewInstallFreezeConfigAuthorized(
+        desired: com.drmohammed.antiporn.core.model.NewInstallFreezeConfig
+    ): Boolean {
+        val authorized = parseFreezeConfigJson(authorizedNewInstallFreezeConfigJson, "authorized") ?: return false
+        return !com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isWeakening(authorized, desired)
+    }
+
     private fun clearAllDraftAuthorizations() {
         authorizedTargetsInDraft.clear()
         authorizedDailyLimits.clear()
         authorizedSessionLimits.clear()
         authorizedSchedules.clear()
         authorizedCurfewStates.clear()
+        pendingNewInstallFreezeConfigJson = null
+        authorizedNewInstallFreezeConfigJson = null
     }
 
     private fun extractAppPackage(targetId: String, suffix: String): String =
@@ -229,6 +259,9 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             lockStore = lockStore,
             selfControlGuard = selfControlGuard
         )
+        pendingNewInstallFreezeConfigJson = savedInstanceState?.getString(STATE_PENDING_NEW_INSTALL_FREEZE)
+        authorizedNewInstallFreezeConfigJson = savedInstanceState?.getString(STATE_AUTHORIZED_NEW_INSTALL_FREEZE)
+
         if (isLocalMode) {
             optionLockHelper.observeLockStoreUpdates()
             optionLockHelper.registerSaveChainHandler(REQ_UNLOCK_SAVE, SelfControlSection.APP_MANAGER) {
@@ -238,8 +271,15 @@ class RemoteAppManagerActivity : AppCompatActivity() {
                 REQ_UNLOCK_NEW_INSTALLS,
                 LockTargetIds.APP_NEW_INSTALLS
             ) {
-                markTargetAuthorizedInDraft(LockTargetIds.APP_NEW_INSTALLS)
-                viewModel.setLockNewInstalls(false)
+                val pending = parseFreezeConfigJson(pendingNewInstallFreezeConfigJson, "pending_unlock")
+                pendingNewInstallFreezeConfigJson = null
+                if (pending != null) {
+                    markNewInstallFreezeAuthorized(pending)
+                    viewModel.setNewInstallFreezeConfig(pending)
+                } else {
+                    markNewInstallFreezeAuthorized(com.drmohammed.antiporn.core.model.NewInstallFreezeConfig())
+                    viewModel.setLockNewInstalls(false)
+                }
             }
             optionLockHelper.reattachPendingUnlocks(savedInstanceState)
         }
@@ -262,6 +302,8 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         if (::optionLockHelper.isInitialized && isLocalMode) {
             optionLockHelper.exportPendingUnlocks(outState)
         }
+        outState.putString(STATE_PENDING_NEW_INSTALL_FREEZE, pendingNewInstallFreezeConfigJson)
+        outState.putString(STATE_AUTHORIZED_NEW_INSTALL_FREEZE, authorizedNewInstallFreezeConfigJson)
     }
 
     override fun onResume() {
@@ -359,13 +401,38 @@ class RemoteAppManagerActivity : AppCompatActivity() {
     }
 
     private fun setupFragmentResultListeners() {
-        supportFragmentManager.setFragmentResultListener(REQ_FREEZE_NEW_INSTALLS, this) { _, bundle ->
+        supportFragmentManager.setFragmentResultListener(
+            NewInstallFreezeConfigBottomSheet.REQUEST_KEY,
+            this
+        ) { _, bundle ->
+            val raw = bundle.getString(NewInstallFreezeConfigBottomSheet.RESULT_CONFIG_JSON)
+                ?: return@setFragmentResultListener
+            val draftConfig = parseFreezeConfigJson(raw, "sheet_result") ?: return@setFragmentResultListener
+            handleNewInstallFreezeConfigSelected(draftConfig)
+        }
+
+        supportFragmentManager.setFragmentResultListener(
+            MatchedInstalledAppsDialogFragment.REQUEST_KEY,
+            this
+        ) { _, bundle ->
+            val selected = bundle.getStringArrayList(MatchedInstalledAppsDialogFragment.RESULT_SELECTED_PACKAGES)
+                .orEmpty()
+            if (selected.isNotEmpty()) {
+                viewModel.freezeMatchedInstalledAppsToPending(selected)
+            }
+        }
+
+        supportFragmentManager.setFragmentResultListener(
+            REQ_CONFIRM_FREEZE_ALL,
+            this
+        ) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                 clearTargetAuthorizedInDraft(LockTargetIds.APP_NEW_INSTALLS)
-                viewModel.setLockNewInstalls(true)
-            } else {
-                bindLockNewInstallsSwitch(false)
-                viewModel.setLockNewInstalls(false)
+                viewModel.setNewInstallFreezeConfig(
+                    com.drmohammed.antiporn.core.model.NewInstallFreezeConfig(
+                        mode = com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL
+                    )
+                )
             }
         }
 
@@ -420,7 +487,9 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) {}
         })
 
-        bindLockNewInstallsSwitch(binding.switchLockNewInstalls.isChecked)
+        binding.cardFreezeNewInstalls.setOnClickListener {
+            openNewInstallFreezeConfigSheet()
+        }
 
         binding.chipFilterAll.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.ALL) }
         binding.chipFilterFrozenNow.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.FROZEN_NOW) }
@@ -470,6 +539,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         val base = state.currentPolicy
         val initialBundle = base.copy(
             lockNewInstallsUntilApproved = state.initialLockNewInstalls,
+            newInstallFreezeConfig = state.initialNewInstallFreezeConfig,
             customBlacklistPackages = state.initialBlacklist,
             protectedAppPackages = state.initialProtectedApps,
             customCurfewWhitelistPackages = state.initialCurfewWhitelist,
@@ -484,6 +554,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         )
         val draftBundle = base.copy(
             lockNewInstallsUntilApproved = state.lockNewInstallsUntilApproved,
+            newInstallFreezeConfig = state.newInstallFreezeConfig,
             customBlacklistPackages = state.customBlacklist,
             protectedAppPackages = state.protectedApps,
             customCurfewWhitelistPackages = state.customCurfewWhitelist,
@@ -504,6 +575,9 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         }
         weakened.removeAll { targetId ->
             when {
+                targetId == LockTargetIds.APP_NEW_INSTALLS -> {
+                    isNewInstallFreezeConfigAuthorized(state.newInstallFreezeConfig)
+                }
                 targetId in authorizedTargetsInDraft -> true
                 targetId.startsWith(PREFIX_APP_TARGET) && targetId.endsWith(SUFFIX_DAILY_TIMER) -> {
                     val pkg = extractAppPackage(targetId, SUFFIX_DAILY_TIMER)
@@ -567,9 +641,11 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         val isLockNewInstallsLockedByGuardian = state.isLocalMode &&
             state.currentPolicy.isSupervised &&
             !state.currentPolicy.selfControlNewAppsAllowed &&
-            state.currentPolicy.lockNewInstallsUntilApproved
-        binding.switchLockNewInstalls.isEnabled = state.isLocalMode || !state.isPolicyLoadFailed
-        bindLockNewInstallsSwitch(state.lockNewInstallsUntilApproved, isLockNewInstallsLockedByGuardian)
+            state.currentPolicy.isAnyNewInstallFreezeActive()
+        val freezeCardEnabled = state.isLocalMode || !state.isPolicyLoadFailed
+        binding.cardFreezeNewInstalls.isEnabled = freezeCardEnabled
+        binding.cardFreezeNewInstalls.alpha = if (freezeCardEnabled) 1.0f else 0.5f
+        binding.tvNewInstallsStatusSummary.text = formatNewInstallFreezeSummary(state.newInstallFreezeConfig)
         bindNewInstallsLockPill(isGuardianLocked = isLockNewInstallsLockedByGuardian)
 
         renderFilterChips(state.selectedFilter, state.filterCounts, state.isLocalMode)
@@ -606,36 +682,105 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         }
     }
 
-    private fun bindLockNewInstallsSwitch(
-        checked: Boolean,
-        isLockedByGuardian: Boolean = false
-    ) {
-        binding.switchLockNewInstalls.setOnCheckedChangeListener(null)
-        if (binding.switchLockNewInstalls.isChecked != checked) {
-            binding.switchLockNewInstalls.isChecked = checked
+    private fun openNewInstallFreezeConfigSheet() {
+        if (isFinishing || isDestroyed) return
+        val state = viewModel.uiState.value
+        val installedArgs = ArrayList(
+            state.allApps.map { "${it.appName}|${it.packageName}" }
+        )
+        supportFragmentManager.showSafely(NewInstallFreezeConfigBottomSheet.TAG) {
+            NewInstallFreezeConfigBottomSheet.newInstance(
+                initialConfig = state.newInstallFreezeConfig,
+                installedApps = installedArgs
+            )
         }
-        binding.switchLockNewInstalls.setOnCheckedChangeListener { _, isChecked ->
-            if (isChecked) {
-                showFreezeNewInstallsConfirmationDialog()
-            } else if (isLockedByGuardian) {
-                bindLockNewInstallsSwitch(true, isLockedByGuardian = true)
-                Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
-            } else if (isLocalMode &&
-                !isTargetAuthorizedInDraft(LockTargetIds.APP_NEW_INSTALLS) &&
-                lockStore.isTargetLocked(LockTargetIds.APP_NEW_INSTALLS)
-            ) {
-                bindLockNewInstallsSwitch(true, isLockedByGuardian = false)
-                optionLockHelper.interceptWeakeningAction(
-                    targetId = LockTargetIds.APP_NEW_INSTALLS,
-                    section = SelfControlSection.APP_MANAGER,
-                    requestKey = REQ_UNLOCK_NEW_INSTALLS
-                ) {
-                    markTargetAuthorizedInDraft(LockTargetIds.APP_NEW_INSTALLS)
-                    viewModel.setLockNewInstalls(false)
-                }
-            } else {
-                viewModel.setLockNewInstalls(false)
+    }
+
+    private fun handleNewInstallFreezeConfigSelected(
+        draftConfig: com.drmohammed.antiporn.core.model.NewInstallFreezeConfig
+    ) {
+        if (isFinishing || isDestroyed) return
+        val state = viewModel.uiState.value
+        val normDraft = draftConfig.normalized()
+        val isSwitchingToAll = normDraft.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL &&
+            state.newInstallFreezeConfig.normalized().mode != com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL
+        if (isSwitchingToAll) {
+            supportFragmentManager.showSafely(TAG_CONFIRM_FREEZE_ALL) {
+                ConfirmActionDialogFragment.newInstance(
+                    requestKey = REQ_CONFIRM_FREEZE_ALL,
+                    titleRes = R.string.dialog_freeze_new_installs_title,
+                    messageRes = R.string.dialog_freeze_new_installs_msg,
+                    positiveRes = R.string.btn_confirm_freeze_new_installs,
+                    negativeRes = R.string.btn_cancel,
+                    cancelable = false
+                )
             }
+            return
+        }
+
+        val isWeakening = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isWeakening(
+            initial = state.initialNewInstallFreezeConfig,
+            draft = normDraft
+        )
+        if (!isWeakening) {
+            clearTargetAuthorizedInDraft(LockTargetIds.APP_NEW_INSTALLS)
+            viewModel.setNewInstallFreezeConfig(normDraft)
+            return
+        }
+
+        val isGuardianLocked = state.isLocalMode &&
+            state.currentPolicy.isSupervised &&
+            !state.currentPolicy.selfControlNewAppsAllowed
+        if (isGuardianLocked) {
+            Toast.makeText(this, R.string.self_control_section_locked_by_guardian, Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (isLocalMode &&
+            !isNewInstallFreezeConfigAuthorized(normDraft) &&
+            lockStore.isTargetLocked(LockTargetIds.APP_NEW_INSTALLS)
+        ) {
+            pendingNewInstallFreezeConfigJson = normDraft.toJson().toString()
+            optionLockHelper.interceptWeakeningAction(
+                targetId = LockTargetIds.APP_NEW_INSTALLS,
+                section = SelfControlSection.APP_MANAGER,
+                requestKey = REQ_UNLOCK_NEW_INSTALLS
+            ) {
+                pendingNewInstallFreezeConfigJson = null
+                markNewInstallFreezeAuthorized(normDraft)
+                viewModel.setNewInstallFreezeConfig(normDraft)
+            }
+        } else {
+            viewModel.setNewInstallFreezeConfig(normDraft)
+        }
+    }
+
+    private fun formatNewInstallFreezeSummary(
+        config: com.drmohammed.antiporn.core.model.NewInstallFreezeConfig
+    ): String {
+        val norm = config.normalized()
+        return when (norm.mode) {
+            com.drmohammed.antiporn.core.model.NewInstallFreezeMode.OFF ->
+                getString(R.string.freeze_summary_off)
+            com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL ->
+                getString(R.string.freeze_summary_all)
+            com.drmohammed.antiporn.core.model.NewInstallFreezeMode.CUSTOM -> {
+                val rulesCount = norm.frozenCategories.size +
+                    (if (norm.freezeUnmanagedBrowsers) 1 else 0) +
+                    (if (norm.freezeVpnApps) 1 else 0)
+                val appsCount = norm.customPackages.size
+                val rulesText = resources.getQuantityString(R.plurals.freeze_rules_count, rulesCount, rulesCount)
+                val appsText = resources.getQuantityString(R.plurals.freeze_apps_count, appsCount, appsCount)
+                getString(R.string.freeze_summary_custom, rulesText, appsText)
+            }
+        }
+    }
+
+    private fun showFreezeInstalledMatchesDialog(
+        matches: List<com.drmohammed.antiporn.core.policy.MatchedInstalledApp>
+    ) {
+        if (isFinishing || isDestroyed || matches.isEmpty()) return
+        supportFragmentManager.showSafely(MatchedInstalledAppsDialogFragment.TAG) {
+            MatchedInstalledAppsDialogFragment.newInstance(matches)
         }
     }
 
@@ -649,6 +794,14 @@ class RemoteAppManagerActivity : AppCompatActivity() {
                 val len = if (event.isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
                 Toast.makeText(this, event.message, len).show()
             }
+            is RemoteAppManagerEvent.ShowPluralToastRes -> {
+                val len = if (event.isLong) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
+                val msg = resources.getQuantityString(event.pluralResId, event.quantity, event.quantity)
+                Toast.makeText(this, msg, len).show()
+            }
+            is RemoteAppManagerEvent.PromptFreezeInstalledMatches -> {
+                showFreezeInstalledMatchesDialog(event.matches)
+            }
             is RemoteAppManagerEvent.SaveSuccess -> {
                 clearAllDraftAuthorizations()
                 lockStore.revokeVerifiedAccessWindow()
@@ -656,20 +809,6 @@ class RemoteAppManagerActivity : AppCompatActivity() {
                 setResult(RESULT_OK)
                 finish()
             }
-        }
-    }
-
-    private fun showFreezeNewInstallsConfirmationDialog() {
-        if (isFinishing || isDestroyed) return
-        supportFragmentManager.showSafely(TAG_FREEZE_NEW_INSTALLS) {
-            ConfirmActionDialogFragment.newInstance(
-                requestKey = REQ_FREEZE_NEW_INSTALLS,
-                titleRes = R.string.dialog_freeze_new_installs_title,
-                messageRes = R.string.dialog_freeze_new_installs_msg,
-                positiveRes = R.string.btn_confirm_freeze_new_installs,
-                negativeRes = android.R.string.cancel,
-                cancelable = false
-            )
         }
     }
 
@@ -691,12 +830,15 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         const val EXTRA_WARD_NAME = "extra_ward_name"
         const val EXTRA_IS_LOCAL = "extra_is_local"
         const val EXTRA_FOCUS_PACKAGE = "extra_focus_package"
-        private const val REQ_FREEZE_NEW_INSTALLS = "req_ram_freeze_new_installs"
-        private const val TAG_FREEZE_NEW_INSTALLS = "tag_ram_freeze_new_installs"
         private const val REQ_DISCARD_CHANGES = "req_ram_discard_changes"
         private const val TAG_DISCARD_CHANGES = "tag_ram_discard_changes"
+        private const val REQ_CONFIRM_FREEZE_ALL = "req_ram_confirm_freeze_all"
+        private const val TAG_CONFIRM_FREEZE_ALL = "tag_ram_confirm_freeze_all"
         private const val REQ_UNLOCK_NEW_INSTALLS = "req_ram_unlock_new_installs"
         private const val REQ_UNLOCK_SAVE = "req_ram_unlock_save"
+        private const val STATE_PENDING_NEW_INSTALL_FREEZE = "state_pending_new_install_freeze"
+        private const val STATE_AUTHORIZED_NEW_INSTALL_FREEZE = "state_authorized_new_install_freeze"
+        private const val TAG = "Hisn_RemoteAppMgrAct"
         private const val PREFIX_APP_TARGET = "opt:app:"
         private const val SUFFIX_DAILY_TIMER = ":daily_timer"
         private const val SUFFIX_SESSION_LIMIT = ":session_limit"

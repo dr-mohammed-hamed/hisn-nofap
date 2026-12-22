@@ -223,15 +223,21 @@ internal object PolicyCloudReconciler {
             preservedSchedules = true
         }
 
+        val currentFreeze = current.effectiveNewInstallFreezeConfig()
+        val updatedFreeze = updatedPolicy.effectiveNewInstallFreezeConfig()
         val shouldPreserveLockNewInstalls = isFromGuardian &&
             isNotReset &&
             candidateCloudVersion <= current.version &&
-            current.lockNewInstallsUntilApproved &&
-            !updatedPolicy.lockNewInstallsUntilApproved &&
+            com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator.isWeakening(currentFreeze, updatedFreeze) &&
             ((current.isSelfControlAllowed && current.selfControlNewAppsAllowed) ||
                 (current.lastSelfModifiedAt != null && current.lastSelfModifiedAt >= updatedPolicy.updatedAt))
         if (shouldPreserveLockNewInstalls) {
-            updatedPolicy = updatedPolicy.copy(lockNewInstallsUntilApproved = true)
+            val mergedFreeze = com.drmohammed.antiporn.core.policy.NewInstallFreezeEvaluator
+                .tightenMerge(currentFreeze, updatedFreeze)
+            updatedPolicy = updatedPolicy.copy(
+                lockNewInstallsUntilApproved = (mergedFreeze.mode == com.drmohammed.antiporn.core.model.NewInstallFreezeMode.ALL),
+                newInstallFreezeConfig = mergedFreeze
+            )
         }
 
         return PolicyCloudSyncBridge.EqualVersionPreservationResult(
