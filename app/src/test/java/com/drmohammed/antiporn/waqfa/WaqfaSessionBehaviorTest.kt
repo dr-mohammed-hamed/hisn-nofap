@@ -331,35 +331,254 @@ class WaqfaSessionBehaviorTest {
     }
 
     @Test
-    fun `starting session for different app closes previous active session in repository`() = runBlocking {
+    fun `starting session for different app preserves previous timed session remaining budget instead of resetting it`() = runBlocking {
+        var elapsed = 100_000L
+        var wall = 1_700_000_000_000L
+        TrustedTimeProvider.elapsedRealtimeProvider = { elapsed }
+        TrustedTimeProvider.wallTimeProvider = { wall }
+        TrustedTimeProvider.resetForTesting()
+
         val context = TestContext()
         val dao = InMemoryWaqfaDao()
         val repository = WaqfaRepository(dao, context)
         val manager = WaqfaSessionManager(context, repository)
 
-        val pkgA = "com.app.a"
-        val pkgB = "com.app.b"
+        val pkgA = "com.tencent.ig"
+        val pkgB = "com.whatsapp"
 
         manager.startSession(
             packageName = pkgA,
-            appName = "App A",
+            appName = "PUBG",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Break",
+            durationMinutes = 10
+        )
+
+        // Advance 9 minutes leaving 1 minute remaining for pkgA
+        elapsed += 9 * 60_000L
+        wall += 9 * 60_000L
+
+        manager.onForegroundPackageChanged(pkgB)
+        delay(200L)
+
+        manager.startSession(
+            packageName = pkgB,
+            appName = "WhatsApp",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Message",
+            durationMinutes = 5
+        )
+
+        assertNotNull(dao.getActiveSessionBlocking(pkgA))
+        assertTrue(manager.hasActiveValidSessionBlocking(pkgA))
+        val pausedA = manager.getActiveSession(pkgA)
+        assertNotNull(pausedA)
+        assertTrue(pausedA?.isPaused == true)
+        assertEquals(60_000L, pausedA?.remainingActiveMs)
+
+        val activeB = manager.getActiveSession(pkgB)
+        assertNotNull(activeB)
+        assertFalse(activeB?.isPaused == true)
+        assertEquals(5 * 60_000L, activeB?.remainingActiveMs)
+
+        // Return to pkgA -> pkgA resumes with 1 minute (not reset to 10m) and pkgB pauses
+        elapsed += 60_000L
+        wall += 60_000L
+        manager.onForegroundPackageChanged(pkgA)
+        delay(200L)
+
+        val resumedA = manager.getActiveSession(pkgA)
+        assertNotNull(resumedA)
+        assertFalse(resumedA?.isPaused == true)
+        assertEquals(60_000L, resumedA?.remainingActiveMs)
+
+        val pausedB = manager.getActiveSession(pkgB)
+        assertNotNull(pausedB)
+        assertTrue(pausedB?.isPaused == true)
+        assertEquals(4 * 60_000L, pausedB?.remainingActiveMs)
+    }
+
+    @Test
+    fun `extendActiveSession with packageName extends only targeted session`() = runBlocking {
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+
+        val pkgA = "com.tencent.ig"
+        val pkgB = "com.whatsapp"
+
+        manager.startSession(
+            packageName = pkgA,
+            appName = "PUBG",
             intentType = WaqfaIntentType.PURPOSEFUL,
             reasonOrFeeling = "Task A",
             durationMinutes = 10
         )
+        manager.startSession(
+            packageName = pkgB,
+            appName = "WhatsApp",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Task B",
+            durationMinutes = 10
+        )
+
+        val extended = manager.extendActiveSession(2, pkgA)
+        assertTrue(extended)
+
+        val sessionA = manager.getActiveSession(pkgA)
+        val sessionB = manager.getActiveSession(pkgB)
+        assertNotNull(sessionA)
+        assertNotNull(sessionB)
+        assertTrue(sessionA?.isExtended == true)
+        assertEquals(12, sessionA?.durationMinutes)
+        assertFalse(sessionB?.isExtended == true)
+        assertEquals(10, sessionB?.durationMinutes)
+    }
+
+    @Test
+    fun `cancelActiveSession cancels single package when specified and all packages on teardown`() = runBlocking {
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+
+        val pkgA = "com.tencent.ig"
+        val pkgB = "com.whatsapp"
+
+        manager.startSession(
+            packageName = pkgA,
+            appName = "PUBG",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Task A",
+            durationMinutes = 10
+        )
+        manager.startSession(
+            packageName = pkgB,
+            appName = "WhatsApp",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Task B",
+            durationMinutes = 10
+        )
+
+        val cancelledB = manager.cancelActiveSession(
+            endAction = WaqfaSession.ACTION_USER_EARLY_EXIT,
+            expectedPackageName = pkgB
+        )
+        assertTrue(cancelledB)
+        assertNull(manager.getActiveSession(pkgB))
+        assertNull(dao.getActiveSessionBlocking(pkgB))
+        assertNotNull(manager.getActiveSession(pkgA))
         assertNotNull(dao.getActiveSessionBlocking(pkgA))
 
         manager.startSession(
             packageName = pkgB,
-            appName = "App B",
+            appName = "WhatsApp",
             intentType = WaqfaIntentType.PURPOSEFUL,
-            reasonOrFeeling = "Task B",
-            durationMinutes = 15
+            reasonOrFeeling = "Task B2",
+            durationMinutes = 10
         )
 
+        val cancelledAll = manager.cancelActiveSession(WaqfaSession.ACTION_USER_EARLY_EXIT)
+        assertTrue(cancelledAll)
+        assertNull(manager.getActiveSession(pkgA))
+        assertNull(manager.getActiveSession(pkgB))
         assertNull(dao.getActiveSessionBlocking(pkgA))
-        assertFalse(manager.hasActiveValidSessionBlocking(pkgA))
-        assertNotNull(dao.getActiveSessionBlocking(pkgB))
+        assertNull(dao.getActiveSessionBlocking(pkgB))
+    }
+
+    @Test
+    fun `onScreenStateChanged pauses all active timed sessions without leaking timers`() = runBlocking {
+        var elapsed = 100_000L
+        var wall = 1_700_000_000_000L
+        TrustedTimeProvider.elapsedRealtimeProvider = { elapsed }
+        TrustedTimeProvider.wallTimeProvider = { wall }
+        TrustedTimeProvider.resetForTesting()
+
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+
+        val pkgA = "com.tencent.ig"
+        val pkgB = "com.whatsapp"
+
+        manager.startSession(
+            packageName = pkgA,
+            appName = "PUBG",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Split A",
+            durationMinutes = 10
+        )
+        manager.startSession(
+            packageName = pkgB,
+            appName = "WhatsApp",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Split B",
+            durationMinutes = 10
+        )
+        // Mark both as visible in split-screen/floating window so both are actively ticking
+        manager.onForegroundPackageChanged(pkgB, visiblePackages = setOf(pkgA, pkgB))
+        delay(200L)
+
+        elapsed += 2 * 60_000L
+        wall += 2 * 60_000L
+
+        manager.onScreenStateChanged(false)
+        delay(200L)
+
+        val sessionA = manager.getActiveSession(pkgA)
+        val sessionB = manager.getActiveSession(pkgB)
+        assertNotNull(sessionA)
+        assertNotNull(sessionB)
+        assertTrue(sessionA?.isPaused == true)
+        assertTrue(sessionB?.isPaused == true)
+        assertEquals(8 * 60_000L, sessionA?.remainingActiveMs)
+        assertEquals(8 * 60_000L, sessionB?.remainingActiveMs)
+    }
+
+    @Test
+    fun `init restores multiple non-expired active sessions from repository`() = runBlocking {
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val now = TrustedTimeProvider.currentTimeMillis(context)
+        val pkgA = "com.tencent.ig"
+        val pkgB = "com.whatsapp"
+
+        dao.insertSessionBlocking(
+            WaqfaSessionEntity(
+                sessionUuid = "uuid-restore-a",
+                packageName = pkgA,
+                appName = "PUBG",
+                intentType = WaqfaIntentType.PURPOSEFUL.name,
+                reasonOrFeeling = "Restore A",
+                durationMinutes = 10,
+                startedAtTrustedMs = now - 60_000L,
+                plannedEndAtTrustedMs = now + 9 * 60_000L,
+                isActive = 1,
+                remainingActiveMs = 9 * 60_000L
+            )
+        )
+        dao.insertSessionBlocking(
+            WaqfaSessionEntity(
+                sessionUuid = "uuid-restore-b",
+                packageName = pkgB,
+                appName = "WhatsApp",
+                intentType = WaqfaIntentType.PURPOSEFUL.name,
+                reasonOrFeeling = "Restore B",
+                durationMinutes = 5,
+                startedAtTrustedMs = now - 30_000L,
+                plannedEndAtTrustedMs = now + 4 * 60_000L,
+                isActive = 1,
+                remainingActiveMs = 4 * 60_000L,
+                pausedAtTrustedMs = now - 10_000L
+            )
+        )
+
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+
+        assertTrue(manager.hasActiveValidSessionBlocking(pkgA))
         assertTrue(manager.hasActiveValidSessionBlocking(pkgB))
     }
 
@@ -706,5 +925,245 @@ class WaqfaSessionBehaviorTest {
             )
         )
         assertNull(manager.getActiveSession())
+    }
+
+    @Test
+    fun `extendActiveSession returns false for inactive or blank package without extending another app`() = runBlocking {
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+
+        val pkgA = "com.tencent.ig"
+        val pkgB = "com.whatsapp"
+
+        val sessionA = manager.startSession(
+            packageName = pkgA,
+            appName = "PUBG",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Task A",
+            durationMinutes = 10
+        )
+
+        assertFalse(manager.extendActiveSession(2, pkgB))
+        assertFalse(manager.extendActiveSession(2, "   "))
+        assertFalse(manager.extendActiveSession(2, pkgA, expectedSessionId = sessionA.id + 999L))
+
+        val unchanged = manager.getActiveSession(pkgA)
+        assertNotNull(unchanged)
+        assertFalse(unchanged?.isExtended == true)
+        assertEquals(10, unchanged?.durationMinutes)
+
+        assertTrue(manager.extendActiveSession(2, pkgA, expectedSessionId = sessionA.id))
+        assertTrue(manager.getActiveSession(pkgA)?.isExtended == true)
+        assertEquals(12, manager.getActiveSession(pkgA)?.durationMinutes)
+    }
+
+    @Test
+    fun `onSessionTimeout ignores stale sessionId and does not kill replacement session`() = runBlocking {
+        var elapsed = 100_000L
+        var wall = 1_700_000_000_000L
+        TrustedTimeProvider.elapsedRealtimeProvider = { elapsed }
+        TrustedTimeProvider.wallTimeProvider = { wall }
+        TrustedTimeProvider.resetForTesting()
+
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+        val pkg = "com.google.android.youtube"
+
+        val first = manager.startSession(
+            packageName = pkg,
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "First",
+            durationMinutes = 5
+        )
+        val second = manager.startSession(
+            packageName = pkg,
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Second",
+            durationMinutes = 10
+        )
+
+        elapsed += 11 * 60_000L
+        wall += 11 * 60_000L
+
+        manager.onSessionTimeout(pkg, first.id)
+
+        val stillActive = manager.getActiveSession(pkg)
+        assertNotNull(stillActive)
+        assertEquals(second.id, stillActive?.id)
+    }
+
+    @Test
+    fun `onSessionTimeout ignores premature alarm when session was extended`() = runBlocking {
+        var elapsed = 100_000L
+        var wall = 1_700_000_000_000L
+        TrustedTimeProvider.elapsedRealtimeProvider = { elapsed }
+        TrustedTimeProvider.wallTimeProvider = { wall }
+        TrustedTimeProvider.resetForTesting()
+
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+        val pkg = "com.google.android.youtube"
+
+        val started = manager.startSession(
+            packageName = pkg,
+            appName = "YouTube",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "Study",
+            durationMinutes = 5
+        )
+
+        elapsed += 4 * 60_000L
+        wall += 4 * 60_000L
+        assertTrue(manager.extendActiveSession(2, pkg, started.id))
+
+        // Old 5m alarm fires at T+5m, but session is extended to T+7m
+        elapsed += 60_000L
+        wall += 60_000L
+        manager.onSessionTimeout(pkg, started.id)
+
+        val active = manager.getActiveSession(pkg)
+        assertNotNull(active)
+        assertEquals(started.id, active?.id)
+        assertTrue(active?.isExtended == true)
+    }
+
+    @Test
+    fun `cancelActiveSession with requirePaused and null package cancels only paused sessions`() = runBlocking {
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+
+        val pkgA = "com.tencent.ig"
+        val pkgB = "com.whatsapp"
+
+        manager.startSession(
+            packageName = pkgA,
+            appName = "PUBG",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "A",
+            durationMinutes = 10
+        )
+        // Pause pkgA by switching to pkgB, then start pkgB (unpaused)
+        manager.onForegroundPackageChanged(pkgB)
+        delay(200L)
+        manager.startSession(
+            packageName = pkgB,
+            appName = "WhatsApp",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "B",
+            durationMinutes = 10
+        )
+
+        assertTrue(
+            manager.cancelActiveSession(
+                endAction = WaqfaSession.ACTION_USER_EARLY_EXIT,
+                expectedPackageName = null,
+                expectedSessionId = 0L,
+                requirePaused = true
+            )
+        )
+        assertNull(manager.getActiveSession(pkgA))
+        assertNotNull(manager.getActiveSession(pkgB))
+    }
+
+    @Test
+    fun `init keeps latest valid session per package and closes expired and duplicate rows asynchronously`() = runBlocking {
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val now = TrustedTimeProvider.currentTimeMillis(context)
+        val pkgA = "com.tencent.ig"
+        val pkgExpired = "com.expired.app"
+
+        val olderId = dao.insertSessionBlocking(
+            WaqfaSessionEntity(
+                sessionUuid = "uuid-dup-old",
+                packageName = pkgA,
+                appName = "PUBG",
+                intentType = WaqfaIntentType.PURPOSEFUL.name,
+                reasonOrFeeling = "Old",
+                durationMinutes = 10,
+                startedAtTrustedMs = now - 120_000L,
+                plannedEndAtTrustedMs = now + 8 * 60_000L,
+                isActive = 1,
+                remainingActiveMs = 8 * 60_000L
+            )
+        )
+        val newerId = dao.insertSessionBlocking(
+            WaqfaSessionEntity(
+                sessionUuid = "uuid-dup-new",
+                packageName = pkgA,
+                appName = "PUBG",
+                intentType = WaqfaIntentType.PURPOSEFUL.name,
+                reasonOrFeeling = "New",
+                durationMinutes = 10,
+                startedAtTrustedMs = now - 30_000L,
+                plannedEndAtTrustedMs = now + 9 * 60_000L,
+                isActive = 1,
+                remainingActiveMs = 9 * 60_000L
+            )
+        )
+        val expiredId = dao.insertSessionBlocking(
+            WaqfaSessionEntity(
+                sessionUuid = "uuid-expired",
+                packageName = pkgExpired,
+                appName = "Expired",
+                intentType = WaqfaIntentType.PURPOSEFUL.name,
+                reasonOrFeeling = "Expired",
+                durationMinutes = 5,
+                startedAtTrustedMs = now - 10 * 60_000L,
+                plannedEndAtTrustedMs = now - 5 * 60_000L,
+                isActive = 1,
+                remainingActiveMs = 5 * 60_000L
+            )
+        )
+
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+
+        assertEquals(newerId, manager.getActiveSession(pkgA)?.id)
+        assertNull(manager.getActiveSession(pkgExpired))
+
+        delay(200L)
+        assertEquals(0, dao.sessions.first { it.id == olderId }.isActive)
+        assertEquals(0, dao.sessions.first { it.id == expiredId }.isActive)
+        assertEquals(1, dao.sessions.first { it.id == newerId }.isActive)
+    }
+
+    @Test
+    fun `startSession directly pauses non-visible previous timed session without prior foreground event`() = runBlocking {
+        val context = TestContext()
+        val dao = InMemoryWaqfaDao()
+        val repository = WaqfaRepository(dao, context)
+        val manager = WaqfaSessionManager(context, repository)
+
+        val pkgA = "com.tencent.ig"
+        val pkgB = "com.whatsapp"
+
+        manager.startSession(
+            packageName = pkgA,
+            appName = "PUBG",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "A",
+            durationMinutes = 10
+        )
+        manager.startSession(
+            packageName = pkgB,
+            appName = "WhatsApp",
+            intentType = WaqfaIntentType.PURPOSEFUL,
+            reasonOrFeeling = "B",
+            durationMinutes = 5
+        )
+
+        assertTrue(manager.getActiveSession(pkgA)?.isPaused == true)
+        assertFalse(manager.getActiveSession(pkgB)?.isPaused == true)
     }
 }

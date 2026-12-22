@@ -23,7 +23,7 @@ class WaqfaAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context?, intent: Intent?) {
         if (context == null || intent == null) return
         val action = intent.action ?: return
-        val packageName = intent.getStringExtra(WaqfaAlarmScheduler.EXTRA_PACKAGE_NAME) ?: return
+        val packageName = intent.getStringExtra(WaqfaAlarmScheduler.EXTRA_PACKAGE_NAME)?.takeIf { it.isNotBlank() } ?: return
         val appName = intent.getStringExtra(WaqfaAlarmScheduler.EXTRA_APP_NAME) ?: packageName
 
         Timber.tag(TAG).i("WaqfaAlarmReceiver received action: %s for %s", action, packageName)
@@ -36,12 +36,7 @@ class WaqfaAlarmReceiver : BroadcastReceiver() {
                     WaqfaAlarmScheduler.ACTION_WAQFA_SESSION_TIMEOUT -> {
                         val sessionId = intent.getLongExtra(WaqfaAlarmScheduler.EXTRA_SESSION_ID, 0L)
                         Timber.tag(TAG).i("Processing session timeout for %s (sessionId: %d)", packageName, sessionId)
-                        val active = WaqfaSessionManager.getInstance(appContext).getActiveSession()
-                        if (active != null && active.isOpenSession) {
-                            Timber.tag(TAG).d("Active session for %s is an open session. Ignoring spurious timeout alarm.", packageName)
-                        } else {
-                            WaqfaSessionManager.getInstance(appContext).onSessionTimeout(packageName, sessionId)
-                        }
+                        WaqfaSessionManager.getInstance(appContext).onSessionTimeout(packageName, sessionId)
                     }
 
                     WaqfaAlarmScheduler.ACTION_WAQFA_COOLDOWN_EXPIRED -> {
@@ -52,7 +47,7 @@ class WaqfaAlarmReceiver : BroadcastReceiver() {
                     WaqfaAlarmScheduler.ACTION_WAQFA_SESSION_WARNING -> {
                         val sessionId = intent.getLongExtra(WaqfaAlarmScheduler.EXTRA_SESSION_ID, 0L)
                         Timber.tag(TAG).i("Processing session warning for %s (sessionId: %d)", packageName, sessionId)
-                        val activeSession = WaqfaSessionManager.getInstance(appContext).getActiveSession()
+                        val activeSession = WaqfaSessionManager.getInstance(appContext).getActiveSession(packageName)
                         val nowTrusted = TrustedTimeProvider.currentTimeMillis(appContext)
                         if (activeSession != null && !activeSession.isPaused && (sessionId == 0L || activeSession.id == sessionId) && !activeSession.isExpired(nowTrusted)) {
                             WaqfaNotificationHelper.postPreTimeoutWarningNotification(appContext, activeSession)
@@ -85,8 +80,9 @@ class WaqfaAlarmReceiver : BroadcastReceiver() {
                     }
 
                     WaqfaAlarmScheduler.ACTION_WAQFA_EXTEND_SESSION -> {
-                        Timber.tag(TAG).i("Processing emergency extension (+2m) for %s", packageName)
-                        val success = WaqfaSessionManager.getInstance(appContext).extendActiveSession(2)
+                        val sessionId = intent.getLongExtra(WaqfaAlarmScheduler.EXTRA_SESSION_ID, 0L)
+                        Timber.tag(TAG).i("Processing emergency extension (+2m) for %s (sessionId: %d)", packageName, sessionId)
+                        val success = WaqfaSessionManager.getInstance(appContext).extendActiveSession(2, packageName, sessionId)
                         Handler(Looper.getMainLooper()).post {
                             val msgRes = if (success) R.string.waqfa_toast_extended_success else R.string.waqfa_toast_already_extended
                             Toast.makeText(appContext, appContext.getString(msgRes), Toast.LENGTH_SHORT).show()

@@ -110,6 +110,8 @@ internal object DeviceOwnerUnwindHelper {
             for (session in activeSessions) {
                 WaqfaAlarmScheduler.cancelSessionTimeoutAlarm(appContext, session.packageName)
                 WaqfaAlarmScheduler.cancelPreTimeoutWarningAlarm(appContext, session.packageName)
+                WaqfaAlarmScheduler.cancelPausedIdleExpiryAlarm(appContext, session.packageName)
+                WaqfaNotificationHelper.cancelPreTimeoutWarningNotification(appContext, session.packageName)
             }
             WaqfaSessionManager.getInstance(appContext).cancelActiveSession(WaqfaSession.ACTION_USER_EARLY_EXIT)
             waqfaRepo.endAllActiveSessions(WaqfaSession.ACTION_USER_EARLY_EXIT)

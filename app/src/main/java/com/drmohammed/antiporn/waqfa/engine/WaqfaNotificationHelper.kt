@@ -4,6 +4,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import timber.log.Timber
 import androidx.core.app.NotificationCompat
 import com.drmohammed.antiporn.R
@@ -138,6 +139,10 @@ object WaqfaNotificationHelper {
      */
     fun postPreTimeoutWarningNotification(context: Context, session: WaqfaSession) {
         try {
+            if (session.packageName.isBlank()) {
+                Timber.tag(TAG).w("Skipping pre-timeout warning for blank packageName (sessionId=%d)", session.id)
+                return
+            }
             val appContext = context.applicationContext
             if (!NotificationPreferencesStore.isEnabled(appContext, NotificationPreferenceGroup.WAQFA)) {
                 Timber.tag(TAG).d("Skipping Waqfa pre-timeout warning (muted by user preference)")
@@ -152,7 +157,7 @@ object WaqfaNotificationHelper {
             val contentPendingIntent = if (launchIntent != null) {
                 PendingIntent.getActivity(
                     appContext,
-                    NotificationRegistry.NOTIF_WAQFA_WARNING_ID,
+                    warningRequestCode(session.packageName, 1),
                     launchIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
@@ -178,12 +183,13 @@ object WaqfaNotificationHelper {
             if (!session.isExtended) {
                 val extendIntent = Intent(appContext, WaqfaAlarmReceiver::class.java).apply {
                     action = WaqfaAlarmScheduler.ACTION_WAQFA_EXTEND_SESSION
+                    data = Uri.fromParts("waqfa-warning", session.packageName, session.id.toString())
                     putExtra(WaqfaAlarmScheduler.EXTRA_PACKAGE_NAME, session.packageName)
                     putExtra(WaqfaAlarmScheduler.EXTRA_SESSION_ID, session.id)
                 }
                 val extendPendingIntent = PendingIntent.getBroadcast(
                     appContext,
-                    NotificationRegistry.NOTIF_WAQFA_WARNING_ID + 20,
+                    warningRequestCode(session.packageName, 2),
                     extendIntent,
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
@@ -194,7 +200,7 @@ object WaqfaNotificationHelper {
                 )
             }
 
-            notificationManager.notify(NotificationRegistry.NOTIF_WAQFA_WARNING_ID, builder.build())
+            notificationManager.notify(session.packageName, NotificationRegistry.NOTIF_WAQFA_WARNING_ID, builder.build())
             Timber.tag(TAG).i("Posted pre-timeout warning notification (T-60s) for %s", session.packageName)
         } catch (e: Exception) {
             Timber.tag(TAG).e(e, "Failed posting pre-timeout warning notification for %s", session.packageName)
@@ -204,14 +210,25 @@ object WaqfaNotificationHelper {
     /**
      * إلغاء تنبيه ما قبل النهاية.
      */
-    fun cancelPreTimeoutWarningNotification(context: Context) {
+    fun cancelPreTimeoutWarningNotification(context: Context, packageName: String? = null) {
         try {
             val notificationManager = context.applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            notificationManager?.cancel(NotificationRegistry.NOTIF_WAQFA_WARNING_ID)
-            Timber.tag(TAG).d("Cancelled pre-timeout warning notification")
+            if (!packageName.isNullOrBlank()) {
+                notificationManager?.cancel(packageName, NotificationRegistry.NOTIF_WAQFA_WARNING_ID)
+            } else {
+                notificationManager?.activeNotifications
+                    ?.filter { it.id == NotificationRegistry.NOTIF_WAQFA_WARNING_ID }
+                    ?.forEach { notificationManager.cancel(it.tag, it.id) }
+                notificationManager?.cancel(NotificationRegistry.NOTIF_WAQFA_WARNING_ID)
+            }
+            Timber.tag(TAG).d("Cancelled pre-timeout warning notification (pkg=%s)", packageName ?: "all")
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Error cancelling pre-timeout warning notification")
         }
+    }
+
+    private fun warningRequestCode(packageName: String, salt: Int): Int {
+        return ((packageName.hashCode() * 31 + salt) and 0x7FFFFFFF)
     }
 
     fun computeCooldownNotificationId(packageName: String): Int =
