@@ -43,24 +43,20 @@
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/tilSearchSystemApps"
-                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                    style="@style/Widget.Hisn.SearchInput"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="8dp"
-                    android:layout_weight="1"
-                    android:hint="@string/search_apps_hint"
-                    app:boxCornerRadiusBottomEnd="12dp"
-                    app:boxCornerRadiusBottomStart="12dp"
-                    app:boxCornerRadiusTopEnd="12dp"
-                    app:boxCornerRadiusTopStart="12dp"
-                    app:endIconMode="clear_text">
+                    android:layout_weight="1">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etSearchSystemApps"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:hint="@string/search_apps_hint"
                         android:inputType="text"
                         android:maxLines="1"
+                        android:paddingVertical="10dp"
                         android:singleLine="true"
                         android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                 </com.google.android.material.textfield.TextInputLayout>
@@ -70,19 +66,21 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:clipToPadding="false"
+                    android:fadingEdgeLength="24dp"
+                    android:requiresFadingEdge="horizontal"
                     android:scrollbars="none">
 
                     <com.google.android.material.chip.ChipGroup
                         android:id="@+id/chipGroupFilterSystemApps"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        app:chipSpacingHorizontal="8dp"
                         app:singleLine="true"
                         app:singleSelection="true">
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipFilterAll"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
@@ -90,14 +88,14 @@
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipFilterSystem"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             tools:text="@string/chip_filter_system" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipFilterFrozen"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             tools:text="@string/chip_filter_frozen" />

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Unified Filled Tonal Pill Filter Chip -->
+    <style name="Widget.Hisn.Chip.Filter" parent="Widget.Material3.Chip.Filter">
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.Hisn.Pill</item>
+        <item name="chipBackgroundColor">@color/hisn_chip_filter_bg</item>
+        <item name="chipStrokeColor">@color/hisn_chip_filter_stroke</item>
+        <item name="chipStrokeWidth">@dimen/hisn_stroke_thin</item>
+        <item name="android:textColor">@color/hisn_chip_filter_text</item>
+        <item name="android:textAppearance">@style/TextAppearance.Hisn.LabelMedium</item>
+        <item name="chipMinHeight">36dp</item>
+        <item name="chipStartPadding">12dp</item>
+        <item name="chipEndPadding">12dp</item>
+        <item name="checkedIconVisible">false</item>
+        <item name="chipIconTint">@color/hisn_chip_filter_text</item>
+        <item name="checkedIconTint">?attr/colorOnPrimaryContainer</item>
+        <item name="rippleColor">?attr/colorPrimary</item>
+        <item name="ensureMinTouchTargetSize">true</item>
+    </style>
+
+    <!-- Unified Filled Pill Search Input paired with Filter Chip Bars -->
+    <style name="Widget.Hisn.SearchInput" parent="Widget.Material3.TextInputLayout.FilledBox">
+        <item name="boxBackgroundMode">filled</item>
+        <item name="boxBackgroundColor">?attr/colorSurfaceContainerHigh</item>
+        <item name="boxStrokeWidth">0dp</item>
+        <item name="boxStrokeWidthFocused">1.5dp</item>
+        <item name="boxStrokeColor">?attr/colorPrimary</item>
+        <item name="boxCornerRadiusTopStart">@dimen/hisn_radius_md</item>
+        <item name="boxCornerRadiusTopEnd">@dimen/hisn_radius_md</item>
+        <item name="boxCornerRadiusBottomStart">@dimen/hisn_radius_md</item>
+        <item name="boxCornerRadiusBottomEnd">@dimen/hisn_radius_md</item>
+        <item name="hintEnabled">false</item>
+        <item name="startIconDrawable">@drawable/ic_search</item>
+        <item name="startIconTint">?attr/colorOnSurfaceVariant</item>
+        <item name="endIconMode">clear_text</item>
+        <item name="endIconTint">?attr/colorOnSurfaceVariant</item>
+    </style>
+</resources>

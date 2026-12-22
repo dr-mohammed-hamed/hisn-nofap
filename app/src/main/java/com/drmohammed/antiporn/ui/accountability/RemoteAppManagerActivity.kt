@@ -24,7 +24,9 @@ import com.drmohammed.antiporn.core.model.AppScheduleWindow
 import com.drmohammed.antiporn.core.model.DevicePolicyBundle
 import com.drmohammed.antiporn.databinding.ActivityRemoteAppManagerBinding
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.HisnChipBarMath
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.common.smoothScrollChipIntoCenter
 import com.drmohammed.antiporn.ui.control.gate.SelfControlAccessGateRegistry
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
 import com.drmohammed.antiporn.ui.control.gate.engine.PolicyWeakeningDiffEvaluator
@@ -523,14 +525,22 @@ class RemoteAppManagerActivity : AppCompatActivity() {
             openNewInstallFreezeConfigSheet()
         }
 
-        binding.chipFilterAll.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.ALL) }
-        binding.chipFilterFrozenNow.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.FROZEN_NOW) }
-        binding.chipFilterDailyTimer.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.DAILY_TIMER) }
-        binding.chipFilterScheduled.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.SCHEDULED) }
-        binding.chipFilterFrozen247.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.FROZEN_247) }
-        binding.chipFilterShields.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.PROTECTED_SHIELDS) }
-        binding.chipFilterCurfewAllowed.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.CURFEW_ALLOWED) }
-        binding.chipFilterPending.setOnClickListener { viewModel.selectFilter(ManagedAppFilter.NEW_PENDING) }
+        val filterChips = listOf(
+            binding.chipFilterAll to ManagedAppFilter.ALL,
+            binding.chipFilterFrozenNow to ManagedAppFilter.FROZEN_NOW,
+            binding.chipFilterDailyTimer to ManagedAppFilter.DAILY_TIMER,
+            binding.chipFilterScheduled to ManagedAppFilter.SCHEDULED,
+            binding.chipFilterFrozen247 to ManagedAppFilter.FROZEN_247,
+            binding.chipFilterShields to ManagedAppFilter.PROTECTED_SHIELDS,
+            binding.chipFilterCurfewAllowed to ManagedAppFilter.CURFEW_ALLOWED,
+            binding.chipFilterPending to ManagedAppFilter.NEW_PENDING
+        )
+        filterChips.forEach { (chip, filter) ->
+            chip.setOnClickListener {
+                viewModel.selectFilter(filter)
+                binding.hsvFilterChips.smoothScrollChipIntoCenter(it)
+            }
+        }
 
         binding.tvEmptyState.setOnClickListener {
             if (viewModel.uiState.value.allApps.isNotEmpty()) {
@@ -693,7 +703,7 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         counts: ManagedAppCounts,
         localMode: Boolean
     ) {
-        updateChip(binding.chipFilterAll, R.string.app_manager_filter_all, counts.all, selected == ManagedAppFilter.ALL)
+        updateChip(binding.chipFilterAll, R.string.app_manager_filter_all, counts.all, selected == ManagedAppFilter.ALL, isAllFilter = true)
         updateChip(binding.chipFilterFrozenNow, R.string.app_manager_filter_frozen_now, counts.frozenNow, selected == ManagedAppFilter.FROZEN_NOW)
         updateChip(binding.chipFilterDailyTimer, R.string.app_manager_filter_daily_timer, counts.dailyTimer, selected == ManagedAppFilter.DAILY_TIMER)
         updateChip(binding.chipFilterScheduled, R.string.app_manager_filter_scheduled, counts.scheduled, selected == ManagedAppFilter.SCHEDULED)
@@ -708,14 +718,26 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         }
     }
 
-    private fun updateChip(chip: Chip, labelRes: Int, count: Int, checked: Boolean) {
-        val label = getString(R.string.app_manager_filter_count_format, getString(labelRes), count)
+    private fun updateChip(
+        chip: Chip,
+        labelRes: Int,
+        count: Int,
+        checked: Boolean,
+        isAllFilter: Boolean = false
+    ) {
+        val baseLabel = getString(labelRes)
+        val label = if (count > 0 || isAllFilter) {
+            getString(R.string.app_manager_filter_count_format, baseLabel, count)
+        } else {
+            baseLabel
+        }
         if (chip.text?.toString() != label) {
             chip.text = label
         }
         if (chip.isChecked != checked) {
             chip.isChecked = checked
         }
+        chip.alpha = HisnChipBarMath.filterChipAlpha(count = count, isChecked = checked, isAllFilter = isAllFilter)
     }
 
     private fun openNewInstallFreezeConfigSheet() {

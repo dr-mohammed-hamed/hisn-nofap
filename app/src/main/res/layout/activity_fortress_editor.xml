@@ -99,28 +99,28 @@
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipDuration30m"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/fortress_chip_30m" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipDuration1h"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/fortress_chip_1h" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipDuration2h"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/fortress_chip_2h" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipDurationCustom"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/fortress_chip_custom" />

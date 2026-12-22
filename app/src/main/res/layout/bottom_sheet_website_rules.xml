@@ -173,18 +173,20 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
-        android:clipToPadding="false"
-        android:paddingHorizontal="16dp"
+        android:fadingEdgeLength="24dp"
+        android:requiresFadingEdge="horizontal"
         android:scrollbars="none">
 
         <com.google.android.material.chip.ChipGroup
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:paddingHorizontal="16dp"
+            app:chipSpacingHorizontal="8dp"
             app:singleLine="true">
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipQuickUnprotectedSearch"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checkable="true"
@@ -193,7 +195,7 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipQuickTelegram"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checkable="true"
@@ -202,7 +204,7 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipQuickXTwitter"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checkable="true"
@@ -211,7 +213,7 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipQuickFacebook"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checkable="true"
@@ -220,7 +222,7 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipQuickInstagram"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checkable="true"
@@ -229,7 +231,7 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipQuickReddit"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checkable="true"
@@ -238,7 +240,7 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipQuickTiktok"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checkable="true"

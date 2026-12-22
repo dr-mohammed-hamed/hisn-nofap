@@ -127,28 +127,28 @@
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipCooldown5m"
-                                style="@style/Widget.Material3.Chip.Filter"
+                                style="@style/Widget.Hisn.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/app_groups_cooldown_5m" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipCooldown10m"
-                                style="@style/Widget.Material3.Chip.Filter"
+                                style="@style/Widget.Hisn.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/app_groups_cooldown_10m" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipCooldown15m"
-                                style="@style/Widget.Material3.Chip.Filter"
+                                style="@style/Widget.Hisn.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/app_groups_cooldown_15m" />
 
                             <com.google.android.material.chip.Chip
                                 android:id="@+id/chipCooldown30m"
-                                style="@style/Widget.Material3.Chip.Filter"
+                                style="@style/Widget.Hisn.Chip.Filter"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="@string/app_groups_cooldown_30m" />

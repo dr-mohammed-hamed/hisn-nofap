@@ -27,8 +27,10 @@ import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
 import com.drmohammed.antiporn.telemetry.BlackBoxRecorder
 import com.drmohammed.antiporn.telemetry.DiagnosticEventDto
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.scrollChipIntoCenterIfInScrollView
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.chip.Chip
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.color.MaterialColors
 import timber.log.Timber
@@ -172,6 +174,9 @@ class DiagnosticLogViewerActivity : AppCompatActivity() {
     private fun setupListeners() {
         chipGroupFilters.setOnCheckedStateChangeListener { _, checkedIds ->
             if (suppressFilterListener || checkedIds.isEmpty()) return@setOnCheckedStateChangeListener
+            chipGroupFilters.findViewById<Chip>(checkedIds.first())?.let {
+                chipGroupFilters.scrollChipIntoCenterIfInScrollView(it)
+            }
             currentFilter = mapChipIdToTag(checkedIds.first())
             loadLogs()
         }

@@ -111,24 +111,20 @@
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/tilSearch"
-                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+                    style="@style/Widget.Hisn.SearchInput"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="16dp"
-                    android:layout_marginVertical="6dp"
-                    android:hint="@string/remote_app_manager_search_hint"
-                    app:boxCornerRadiusBottomEnd="12dp"
-                    app:boxCornerRadiusBottomStart="12dp"
-                    app:boxCornerRadiusTopEnd="12dp"
-                    app:boxCornerRadiusTopStart="12dp"
-                    app:endIconMode="clear_text">
+                    android:layout_marginVertical="6dp">
 
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etSearch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:hint="@string/remote_app_manager_search_hint"
                         android:inputType="text"
                         android:maxLines="1"
+                        android:paddingVertical="12dp"
                         android:singleLine="true"
                         android:textAppearance="@style/TextAppearance.Hisn.BodyMedium" />
                 </com.google.android.material.textfield.TextInputLayout>
@@ -137,9 +133,7 @@
                     android:id="@+id/hsvFilterChips"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:clipToPadding="false"
                     android:fadingEdgeLength="24dp"
-                    android:paddingHorizontal="16dp"
                     android:paddingBottom="6dp"
                     android:requiresFadingEdge="horizontal"
                     android:scrollbars="none">
@@ -148,13 +142,15 @@
                         android:id="@+id/chipGroupFilters"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:paddingHorizontal="16dp"
+                        app:chipSpacingHorizontal="8dp"
                         app:selectionRequired="true"
                         app:singleLine="true"
                         app:singleSelection="true">
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipFilterAll"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:checked="true"
@@ -162,49 +158,49 @@
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipFilterFrozenNow"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/app_manager_filter_frozen_now" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipFilterDailyTimer"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/app_manager_filter_daily_timer" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipFilterScheduled"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/app_manager_filter_scheduled" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipFilterFrozen247"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/app_manager_filter_frozen_247" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipFilterShields"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/app_manager_filter_shields" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipFilterCurfewAllowed"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/app_manager_filter_curfew" />
 
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipFilterPending"
-                            style="@style/Widget.Material3.Chip.Filter"
+                            style="@style/Widget.Hisn.Chip.Filter"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/app_manager_filter_pending"

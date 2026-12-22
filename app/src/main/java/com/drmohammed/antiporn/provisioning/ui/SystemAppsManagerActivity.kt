@@ -26,6 +26,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.scrollChipIntoCenterIfInScrollView
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.chip.Chip
@@ -146,6 +147,11 @@ class SystemAppsManagerActivity : AppCompatActivity() {
 
         chipGroupFilter.setOnCheckedStateChangeListener { _, checkedIds ->
             if (isProgrammaticUiUpdate) return@setOnCheckedStateChangeListener
+            if (checkedIds.isNotEmpty()) {
+                chipGroupFilter.findViewById<Chip>(checkedIds.first())?.let {
+                    chipGroupFilter.scrollChipIntoCenterIfInScrollView(it)
+                }
+            }
             val mode = when {
                 checkedIds.contains(R.id.chipFilterSystem) -> SystemAppsFilterMode.SYSTEM
                 checkedIds.contains(R.id.chipFilterFrozen) -> SystemAppsFilterMode.FROZEN

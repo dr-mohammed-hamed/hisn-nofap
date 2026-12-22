@@ -43,21 +43,21 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipVerbosityConcise"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/assistant_verbosity_concise" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipVerbosityBalanced"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/assistant_verbosity_balanced" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipVerbosityDetailed"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/assistant_verbosity_detailed" />
@@ -73,21 +73,21 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipToneSupportive"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/assistant_tone_supportive" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipToneDirect"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/assistant_tone_direct" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipToneStructured"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/assistant_tone_structured" />

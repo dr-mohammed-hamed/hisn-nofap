@@ -13,6 +13,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.chip.Chip
 import com.google.android.material.snackbar.Snackbar
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.databinding.ActivityNotificationCenterBinding
@@ -21,6 +22,7 @@ import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
 import com.drmohammed.antiporn.notification.router.NotificationActionRouter
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
+import com.drmohammed.antiporn.ui.common.scrollChipIntoCenterIfInScrollView
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.settings.NotificationSettingsActivity
 import kotlinx.coroutines.flow.collectLatest
@@ -151,6 +153,9 @@ class NotificationCenterActivity : AppCompatActivity() {
         binding.chipGroupFilters.setOnCheckedStateChangeListener { _, checkedIds ->
             if (checkedIds.isEmpty()) return@setOnCheckedStateChangeListener
             val checkedId = checkedIds.first()
+            binding.chipGroupFilters.findViewById<Chip>(checkedId)?.let {
+                binding.chipGroupFilters.scrollChipIntoCenterIfInScrollView(it)
+            }
             if (checkedId == R.id.chipFilterUnread) {
                 viewModel.setFilter(category = null, unreadOnly = true)
                 return@setOnCheckedStateChangeListener

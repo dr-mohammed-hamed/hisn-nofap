@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
+import com.drmohammed.antiporn.ui.common.smoothScrollChipIntoCenter
 import com.drmohammed.antiporn.ui.control.gate.model.UnlockRequestStatus
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.chip.Chip
@@ -33,6 +34,7 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
 
     private lateinit var toolbar: MaterialToolbar
     private lateinit var tabLayout: TabLayout
+    private lateinit var scrollTypeFilter: HorizontalScrollView
     private lateinit var chipGroupTypeFilter: ChipGroup
     private lateinit var chipFilterAll: Chip
     private lateinit var chipFilterApps: Chip
@@ -100,6 +102,7 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
         toolbar.setNavigationOnClickListener { finish() }
 
         tabLayout = findViewById(R.id.tabLayoutApprovals)
+        scrollTypeFilter = findViewById(R.id.scrollTypeFilter)
         chipGroupTypeFilter = findViewById(R.id.chipGroupTypeFilter)
         chipFilterAll = findViewById(R.id.chipFilterAll)
         chipFilterApps = findViewById(R.id.chipFilterApps)
@@ -249,9 +252,13 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
             override fun onTabUnselected(tab: TabLayout.Tab?) {}
             override fun onTabReselected(tab: TabLayout.Tab?) {}
         })
-        chipGroupTypeFilter.setOnCheckedStateChangeListener { _, checkedIds ->
+        chipGroupTypeFilter.setOnCheckedStateChangeListener { group, checkedIds ->
             if (isProgrammaticTypeChipUpdate) return@setOnCheckedStateChangeListener
-            val filter = when (checkedIds.firstOrNull()) {
+            val checkedId = checkedIds.firstOrNull()
+            if (checkedId != null) {
+                group.findViewById<Chip>(checkedId)?.let { scrollTypeFilter.smoothScrollChipIntoCenter(it) }
+            }
+            val filter = when (checkedId) {
                 R.id.chipFilterApps -> ApprovalsHubTypeFilter.APPS
                 R.id.chipFilterLocks -> ApprovalsHubTypeFilter.LOCKS
                 else -> ApprovalsHubTypeFilter.ALL
@@ -338,6 +345,7 @@ class GuardianApprovalsHubActivity : AppCompatActivity() {
                 if (isProgrammaticChipUpdate) return@setOnCheckedStateChangeListener
                 val checkedId = checkedIds.firstOrNull() ?: return@setOnCheckedStateChangeListener
                 val selectedChip = group.findViewById<Chip>(checkedId) ?: return@setOnCheckedStateChangeListener
+                scrollWardFilter.smoothScrollChipIntoCenter(selectedChip)
                 val selectedWardId = selectedChip.tag as? String
                 viewModel.selectWardFilter(selectedWardId)
             }

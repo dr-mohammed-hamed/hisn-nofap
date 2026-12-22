@@ -2496,7 +2496,7 @@
     <!-- App Manager Unified Filters, Badges, and Bottom Sheet -->
     <string name="app_manager_filter_all">الكل</string>
     <string name="app_manager_filter_frozen_now">مجمّد الآن</string>
-    <string name="app_manager_filter_daily_timer">عليه مؤقت يومي</string>
+    <string name="app_manager_filter_daily_timer">مؤقت يومي</string>
     <string name="app_manager_filter_frozen_247">تجميد 24/7</string>
     <string name="app_manager_filter_shields">محمي بالدروع</string>
     <string name="app_manager_filter_curfew">متاح بالحظر</string>

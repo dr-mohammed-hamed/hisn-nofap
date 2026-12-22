@@ -152,7 +152,7 @@
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipSensitivityBalanced"
-                        style="@style/Widget.Material3.Chip.Filter"
+                        style="@style/Widget.Hisn.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:checked="true"
@@ -160,14 +160,14 @@
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipSensitivityStrict"
-                        style="@style/Widget.Material3.Chip.Filter"
+                        style="@style/Widget.Hisn.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ai_sensitivity_strict" />
 
                     <com.google.android.material.chip.Chip
                         android:id="@+id/chipSensitivityQuiet"
-                        style="@style/Widget.Material3.Chip.Filter"
+                        style="@style/Widget.Hisn.Chip.Filter"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/ai_sensitivity_quiet" />

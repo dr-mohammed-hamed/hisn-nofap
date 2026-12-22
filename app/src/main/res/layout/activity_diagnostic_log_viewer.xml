@@ -23,22 +23,24 @@
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:clipToPadding="false"
-        android:paddingHorizontal="12dp"
+        android:fadingEdgeLength="24dp"
         android:paddingVertical="4dp"
+        android:requiresFadingEdge="horizontal"
         android:scrollbars="none">
 
         <com.google.android.material.chip.ChipGroup
             android:id="@+id/chipGroupFilters"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:paddingHorizontal="12dp"
+            app:chipSpacingHorizontal="8dp"
             app:selectionRequired="true"
             app:singleLine="true"
             app:singleSelection="true">
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipFilterAll"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:checked="true"
@@ -46,56 +48,56 @@
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipFilterShield"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/filter_chip_shields" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipFilterCurfew"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/filter_chip_curfew" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipFilterCloud"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/filter_chip_cloud" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipFilterTime"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/filter_chip_time" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipFilterDpm"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/filter_chip_dpm" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipFilterPairing"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/filter_chip_pairing" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipFilterNetwork"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/filter_chip_network" />
 
             <com.google.android.material.chip.Chip
                 android:id="@+id/chipFilterPerf"
-                style="@style/Widget.Material3.Chip.Filter"
+                style="@style/Widget.Hisn.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/filter_chip_perf" />

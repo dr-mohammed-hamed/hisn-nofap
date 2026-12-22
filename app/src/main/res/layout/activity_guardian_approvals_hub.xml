@@ -58,22 +58,25 @@
             android:id="@+id/scrollTypeFilter"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="12dp"
+            android:fadingEdgeLength="24dp"
             android:paddingTop="6dp"
             android:paddingBottom="2dp"
+            android:requiresFadingEdge="horizontal"
             android:scrollbars="none">
 
             <com.google.android.material.chip.ChipGroup
                 android:id="@+id/chipGroupTypeFilter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:paddingHorizontal="12dp"
+                app:chipSpacingHorizontal="8dp"
                 app:selectionRequired="true"
                 app:singleLine="true"
                 app:singleSelection="true">
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFilterAll"
-                    style="@style/Widget.Material3.Chip.Filter"
+                    style="@style/Widget.Hisn.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:checked="true"
@@ -81,14 +84,14 @@
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFilterApps"
-                    style="@style/Widget.Material3.Chip.Filter"
+                    style="@style/Widget.Hisn.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/approvals_filter_apps" />
 
                 <com.google.android.material.chip.Chip
                     android:id="@+id/chipFilterLocks"
-                    style="@style/Widget.Material3.Chip.Filter"
+                    style="@style/Widget.Hisn.Chip.Filter"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/approvals_filter_locks" />
@@ -99,8 +102,9 @@
             android:id="@+id/scrollWardFilter"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:paddingHorizontal="12dp"
+            android:fadingEdgeLength="24dp"
             android:paddingVertical="6dp"
+            android:requiresFadingEdge="horizontal"
             android:scrollbars="none"
             android:visibility="gone">
 
@@ -108,6 +112,8 @@
                 android:id="@+id/chipGroupWards"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:paddingHorizontal="12dp"
+                app:chipSpacingHorizontal="8dp"
                 app:selectionRequired="true"
                 app:singleLine="true"
                 app:singleSelection="true" />
