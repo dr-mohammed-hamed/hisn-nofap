@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
@@ -20,6 +22,7 @@ import com.drmohammed.antiporn.provisioning.engine.WirelessAdbFlowMode
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
+import timber.log.Timber
 
 /**
  * Builds notification channels and notifications for [AdbPairingNotificationService].
@@ -27,10 +30,20 @@ import com.drmohammed.antiporn.provisioning.ui.SilentActivationUpgradeActivity
 internal object AdbPairingNotificationFactory {
 
     private val VIBRATION_PATTERN = longArrayOf(0, 250, 100, 250)
+    const val LEGACY_CHANNEL_ID_HEADS_UP_V2 = "provisioning_pairing_heads_up_v2"
+    const val GROUP_PAIRING_SILENT = "hisn_pairing_silent_group"
+    const val GROUP_PAIRING_URGENT = "hisn_pairing_urgent_group"
+    private const val TEST_HEADS_UP_TIMEOUT_MS = 8_000L
 
     fun createNotificationChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
+
+        try {
+            manager.deleteNotificationChannel(LEGACY_CHANNEL_ID_HEADS_UP_V2)
+        } catch (e: Exception) {
+            Timber.tag("Hisn_PairingNotif").w(e, "Failed deleting legacy notification channel")
+        }
 
         val guideChannel = NotificationChannel(
             AdbPairingNotificationService.CHANNEL_ID_GUIDE,
@@ -40,6 +53,12 @@ internal object AdbPairingNotificationFactory {
             description = context.getString(R.string.provisioning_channel_desc)
         }
 
+        val defaultSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        val audioAttrs = AudioAttributes.Builder()
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .setUsage(AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT)
+            .build()
+
         val headsUpChannel = NotificationChannel(
             AdbPairingNotificationService.CHANNEL_ID_HEADS_UP,
             context.getString(R.string.provisioning_prompt_title),
@@ -48,6 +67,8 @@ internal object AdbPairingNotificationFactory {
             description = context.getString(R.string.provisioning_channel_desc)
             enableVibration(true)
             vibrationPattern = VIBRATION_PATTERN
+            setSound(defaultSoundUri, audioAttrs)
+            setShowBadge(true)
         }
 
         val criticalChannel = NotificationChannel(
@@ -81,14 +102,86 @@ internal object AdbPairingNotificationFactory {
             R.string.provisioning_guide_notif_title
         }
 
+        val askInput = RemoteInput.Builder(AdbPairingNotificationService.EXTRA_COACH_QUESTION)
+            .setLabel(context.getString(R.string.coach_notif_ask_hint))
+            .setAllowFreeFormInput(true)
+            .build()
+        val askIntent = Intent(context, AdbPairingNotificationService::class.java).apply {
+            action = AdbPairingNotificationService.ACTION_ASK_COACH_TEXT
+        }
+        val askPendingIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            PendingIntent.getForegroundService(
+                context,
+                NotificationRegistry.REQUEST_CODE_COACH_ASK_TEXT,
+                askIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            )
+        } else {
+            PendingIntent.getService(
+                context,
+                NotificationRegistry.REQUEST_CODE_COACH_ASK_TEXT,
+                askIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            )
+        }
+        val askAction = NotificationCompat.Action.Builder(
+            R.drawable.ic_shield_device_owner,
+            context.getString(R.string.coach_notif_ask_action),
+            askPendingIntent
+        )
+            .addRemoteInput(askInput)
+            .setShowsUserInterface(false)
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+            .setAllowGeneratedReplies(false)
+            .build()
+
         return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_GUIDE)
             .setSmallIcon(R.drawable.ic_shield_device_owner)
             .setContentTitle(context.getString(titleRes))
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setGroup(GROUP_PAIRING_SILENT)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .addAction(askAction)
             .setOngoing(true)
             .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_GUIDE)
+    }
+
+    fun buildTestHeadsUpNotification(context: Context): Notification {
+        val desc = context.getString(R.string.provisioning_test_heads_up_desc)
+        return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
+            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setContentTitle(context.getString(R.string.provisioning_test_heads_up_title))
+            .setContentText(desc)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(desc))
+            .setGroup(GROUP_PAIRING_URGENT)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVibrate(VIBRATION_PATTERN)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(TEST_HEADS_UP_TIMEOUT_MS)
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
+    }
+
+    fun buildCoachAiReplyNotification(context: Context, replyText: String): Notification {
+        val cleanText = replyText.trim().ifBlank { context.getString(R.string.coach_notif_reply_error) }
+        return NotificationCompat.Builder(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
+            .setSmallIcon(R.drawable.ic_shield_device_owner)
+            .setContentTitle(context.getString(R.string.coach_notif_reply_title))
+            .setContentText(cleanText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(cleanText))
+            .setGroup(GROUP_PAIRING_URGENT)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setVibrate(VIBRATION_PATTERN)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
+            .setAutoCancel(true)
+            .buildPrivate(context, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
     }
 
     fun buildInProgressNotification(
@@ -541,8 +634,12 @@ internal object AdbPairingNotificationFactory {
             .setContentTitle(context.getString(titleRes))
             .setContentText(promptDesc)
             .setStyle(NotificationCompat.BigTextStyle().bigText(promptDesc))
+            .setGroup(GROUP_PAIRING_URGENT)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_ALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setWhen(System.currentTimeMillis())
+            .setShowWhen(true)
             .setVibrate(VIBRATION_PATTERN)
             .setOnlyAlertOnce(alertOnce)
             .setColor(ContextCompat.getColor(context, R.color.md_theme_light_primary))

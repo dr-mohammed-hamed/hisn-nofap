@@ -49,7 +49,8 @@ internal class ProvisioningWizardGuidanceHelper(
     private val tvOemPermissionWarningTitle: TextView,
     private val tvOemPermissionWarningDesc: TextView,
     private val ivOemPermissionWarningIcon: ImageView?,
-    private val btnOemPermissionJump: MaterialButton?
+    private val btnOemPermissionJump: MaterialButton?,
+    private val onBeforeOpenPermissionMonitor: () -> Unit = {}
 ) {
 
     private var primaryWarning: OemProvisioningHelper.OemWarning? = null
@@ -73,6 +74,8 @@ internal class ProvisioningWizardGuidanceHelper(
                         R.string.provisioning_notif_health_group_title to R.string.provisioning_notif_health_group_desc
                     NotificationBlockReason.HEADS_UP_DOWNGRADED ->
                         R.string.provisioning_notif_health_headsup_title to R.string.provisioning_notif_health_headsup_desc
+                    NotificationBlockReason.DND_ACTIVE ->
+                        R.string.provisioning_notif_health_dnd_title to R.string.provisioning_notif_health_dnd_desc
                 }
                 tvNotifHealthTitle.setText(titleRes)
                 tvNotifHealthDesc.setText(descRes)
@@ -244,6 +247,7 @@ internal class ProvisioningWizardGuidanceHelper(
                     jumpButton?.visibility = View.VISIBLE
                     jumpButton?.setOnClickListener {
                         if (!activity.isFinishing && !activity.isDestroyed) {
+                            onBeforeOpenPermissionMonitor()
                             OemDeveloperSettingNavigator.openPermissionMonitorSetting(activity, inspection.oemType)
                         }
                     }
@@ -268,6 +272,7 @@ internal class ProvisioningWizardGuidanceHelper(
                     jumpButton?.visibility = View.VISIBLE
                     jumpButton?.setOnClickListener {
                         if (!activity.isFinishing && !activity.isDestroyed) {
+                            onBeforeOpenPermissionMonitor()
                             OemDeveloperSettingNavigator.openPermissionMonitorSetting(activity, inspection.oemType)
                         }
                     }

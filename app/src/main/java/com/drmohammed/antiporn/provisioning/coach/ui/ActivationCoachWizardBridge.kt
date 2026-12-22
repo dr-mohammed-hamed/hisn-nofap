@@ -1,11 +1,5 @@
 package com.drmohammed.antiporn.provisioning.coach.ui
 
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
-import android.os.Bundle
-import android.provider.Settings
-import android.view.LayoutInflater
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -18,111 +12,68 @@ import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachRepository
 import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore
 import com.drmohammed.antiporn.provisioning.coach.model.CoachErrorCode
 import com.drmohammed.antiporn.provisioning.coach.model.CoachWizardStep
-import com.drmohammed.antiporn.provisioning.coach.overlay.ActivationCoachOverlayService
-import com.drmohammed.antiporn.ui.common.showSafely
-import com.drmohammed.antiporn.ui.guide.FeatureGuideBottomSheet
-import com.drmohammed.antiporn.ui.guide.FeatureGuideId
-import com.drmohammed.antiporn.ui.guide.FeatureGuideMode
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import timber.log.Timber
 
 /**
- * Coordinates the calm header bubble chip, one-time overlay opt-in bottom sheet,
- * Android 15+ restricted-settings hint, and in-wizard AI error reply sheet for
- * [ProvisioningWizardActivity].
+ * Coordinates the PiP Setup Guide toggle chip and in-wizard AI error reply sheet
+ * for [ProvisioningWizardActivity]. Uses zero `SYSTEM_ALERT_WINDOW` permission.
  */
 internal class ActivationCoachWizardBridge(
     private val activity: AppCompatActivity,
     private val stateStore: ActivationCoachStateStore,
-    private val repository: ActivationCoachRepository
+    private val repository: ActivationCoachRepository,
+    private val onFocusPairingCode: () -> Unit = {}
 ) {
     private val replySheetController = CoachReplySheetController(
         activity = activity,
         stateStore = stateStore,
-        onNeedOverlayOptIn = { showOptInSheet(showRestrictedHint = false) }
+        onFocusPairingCode = onFocusPairingCode
     )
-    private var hasPromptedOptInThisSession = false
-    private var awaitingOverlayPermission = false
-    private var optInDialog: BottomSheetDialog? = null
-    private var optInRestrictedHint: View? = null
     private var errorAskJob: Job? = null
     private var headerChipJob: Job? = null
 
     fun bindHeaderChip(chip: MaterialButton?) {
         chip ?: return
-        chip.setOnClickListener { onHeaderChipClicked() }
+        chip.setOnClickListener {
+            val nextEnabled = !stateStore.state.value.isPipGuideEnabled
+            stateStore.setPipGuideEnabled(nextEnabled)
+        }
         headerChipJob?.cancel()
         headerChipJob = activity.lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 stateStore.state.collectLatest { state ->
-                    chip.setText(if (state.isBubbleRunning) R.string.coach_chip_on else R.string.coach_chip_off)
-                    chip.setIconResource(if (state.isBubbleRunning) R.drawable.ic_check_small else R.drawable.ic_ai_shield)
-                    chip.isChecked = state.isBubbleRunning
+                    val enabled = state.isPipGuideEnabled
+                    chip.setText(if (enabled) R.string.coach_chip_pip_on else R.string.coach_chip_pip_off)
+                    chip.setIconResource(if (enabled) R.drawable.ic_check_small else R.drawable.ic_ai_shield)
+                    chip.isChecked = enabled
                 }
             }
         }
     }
 
     fun onWizardEntered() {
-        if (isActivityGone()) return
-        val state = stateStore.state.value
-        if (Settings.canDrawOverlays(activity)) {
-            if (!state.isUserDismissedBubble && !state.isBubbleRunning) {
-                ActivationCoachOverlayService.start(activity)
-            }
-        } else if (!hasPromptedOptInThisSession) {
-            hasPromptedOptInThisSession = true
-            showOptInSheet(showRestrictedHint = false)
-        }
+        // No overlay permission opt-in sheet is shown; PiP works natively with zero extra permissions.
     }
 
     fun onResume() {
-        if (!isActivityGone() && awaitingOverlayPermission) {
-            onOverlayPermissionResult()
-        }
+        // Kept for lifecycle symmetry with ProvisioningWizardActivity.
     }
 
-    fun onOverlayPermissionResult() {
-        awaitingOverlayPermission = false
-        if (Settings.canDrawOverlays(activity)) {
-            stateStore.setUserDismissedBubble(false)
-            ActivationCoachOverlayService.start(activity)
-            dismissOptInSheet()
-        } else if (Build.VERSION.SDK_INT >= API_ANDROID_15) {
-            val hint = optInRestrictedHint
-            if (optInDialog?.isShowing == true && hint != null) hint.visibility = View.VISIBLE
-            else showOptInSheet(showRestrictedHint = true)
-        }
-    }
-
-    fun onLeavingToSettings() {
+    fun onLeavingToSettings(onArmPip: () -> Unit = {}) {
         if (isActivityGone()) return
-        val state = stateStore.state.value
-        if (Settings.canDrawOverlays(activity) && !state.isUserDismissedBubble && !state.isBubbleRunning) {
-            ActivationCoachOverlayService.start(activity)
+        if (stateStore.state.value.isPipGuideEnabled) {
+            onArmPip()
         }
     }
 
     fun onActivationFinished() {
-        ActivationCoachOverlayService.stop(activity)
         CoachScreenCaptureService.stop(activity)
         stateStore.resetOnActivationSuccess()
         dismissAll()
-    }
-
-    fun saveState(outState: Bundle) {
-        outState.putBoolean(KEY_PROMPTED_OPT_IN, hasPromptedOptInThisSession)
-        outState.putBoolean(KEY_AWAITING_OVERLAY, awaitingOverlayPermission)
-    }
-
-    fun restoreState(savedInstanceState: Bundle) {
-        hasPromptedOptInThisSession = savedInstanceState.getBoolean(KEY_PROMPTED_OPT_IN, false)
-        awaitingOverlayPermission = savedInstanceState.getBoolean(KEY_AWAITING_OVERLAY, false)
     }
 
     fun updateConflictProfile(hasConflictingProfile: Boolean) {
@@ -208,101 +159,12 @@ internal class ActivationCoachWizardBridge(
     fun dismissAll() {
         errorAskJob?.cancel()
         errorAskJob = null
-        dismissOptInSheet()
         replySheetController.dismiss()
-    }
-
-    private fun onHeaderChipClicked() {
-        val state = stateStore.state.value
-        when {
-            state.isBubbleRunning -> {
-                stateStore.setUserDismissedBubble(true)
-                ActivationCoachOverlayService.stop(activity)
-            }
-            Settings.canDrawOverlays(activity) -> {
-                stateStore.setUserDismissedBubble(false)
-                ActivationCoachOverlayService.start(activity)
-            }
-            else -> showOptInSheet(showRestrictedHint = false)
-        }
-    }
-
-    private fun showOptInSheet(showRestrictedHint: Boolean) {
-        if (isActivityGone()) return
-        dismissOptInSheet()
-        val sheetView = LayoutInflater.from(activity).inflate(R.layout.sheet_coach_opt_in, null)
-        val hintLayout = sheetView.findViewById<View>(R.id.layoutCoachRestrictedHint)
-        hintLayout?.visibility = if (showRestrictedHint) View.VISIBLE else View.GONE
-        optInRestrictedHint = hintLayout
-
-        val dialog = BottomSheetDialog(activity).apply { setContentView(sheetView) }
-        dialog.setOnDismissListener {
-            if (optInDialog === dialog) {
-                optInDialog = null
-                optInRestrictedHint = null
-            }
-        }
-        sheetView.findViewById<MaterialButton>(R.id.btnCoachOptInLater)?.setOnClickListener { dialog.dismiss() }
-        sheetView.findViewById<MaterialButton>(R.id.btnCoachOptInEnable)?.setOnClickListener {
-            awaitingOverlayPermission = true
-            launchOverlayPermissionSettings()
-        }
-        sheetView.findViewById<MaterialButton>(R.id.btnCoachOpenRestrictedGuide)?.setOnClickListener {
-            dialog.dismiss()
-            openRestrictedSettingsGuide()
-        }
-        optInDialog = dialog
-        dialog.show()
-    }
-
-    private fun launchOverlayPermissionSettings() {
-        val pkgUri = Uri.fromParts("package", activity.packageName, null)
-        val intents = listOf(
-            Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkgUri),
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkgUri)
-        )
-        for (intent in intents) {
-            try {
-                activity.startActivity(intent)
-                return
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Failed launching overlay intent: %s", intent.action)
-            }
-        }
-        awaitingOverlayPermission = false
-        Toast.makeText(activity, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
-    }
-
-    private fun openRestrictedSettingsGuide() {
-        if (isActivityGone()) return
-        activity.supportFragmentManager.showSafely(TAG_RESTRICTED_GUIDE) {
-            FeatureGuideBottomSheet.newInstance(
-                guideId = FeatureGuideId.ANDROID13_RESTRICTED_SETTINGS,
-                mode = FeatureGuideMode.PREVIEW
-            )
-        }
-    }
-
-    private fun dismissOptInSheet() {
-        optInRestrictedHint = null
-        optInDialog?.let {
-            if (it.isShowing) {
-                runCatching { it.dismiss() }
-                    .onFailure { err -> Timber.tag(TAG).w(err, "Failed dismissing coach opt-in sheet") }
-            }
-        }
-        optInDialog = null
     }
 
     private fun isActivityGone(): Boolean = activity.isFinishing || activity.isDestroyed
 
     companion object {
-        private const val TAG = "Hisn_CoachWizBridge"
-        private const val API_ANDROID_15 = 35
-        private const val KEY_PROMPTED_OPT_IN = "key_coach_prompted_opt_in"
-        private const val KEY_AWAITING_OVERLAY = "key_coach_awaiting_overlay"
-        private const val TAG_RESTRICTED_GUIDE = "tag_coach_restricted_guide"
-
         internal fun computeWizardStep(
             isWifiConnected: Boolean,
             isDevOptionsEnabled: Boolean,

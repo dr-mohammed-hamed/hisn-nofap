@@ -1,6 +1,5 @@
 package com.drmohammed.antiporn.provisioning.coach.ui
 
-import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.TextView
@@ -12,7 +11,6 @@ import com.drmohammed.antiporn.provisioning.coach.capture.CoachCaptureRouter
 import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore
 import com.drmohammed.antiporn.provisioning.coach.model.CoachAiState
 import com.drmohammed.antiporn.provisioning.coach.model.CoachPanelMode
-import com.drmohammed.antiporn.provisioning.coach.overlay.ActivationCoachOverlayService
 import com.drmohammed.antiporn.provisioning.coach.overlay.CoachActionExecutor
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
@@ -28,7 +26,7 @@ import timber.log.Timber
 internal class CoachReplySheetController(
     private val activity: AppCompatActivity,
     private val stateStore: ActivationCoachStateStore,
-    private val onNeedOverlayOptIn: () -> Unit = {}
+    private val onFocusPairingCode: () -> Unit = {}
 ) {
     private var dialog: BottomSheetDialog? = null
     private var observerJob: Job? = null
@@ -114,12 +112,7 @@ internal class CoachReplySheetController(
                         sheet.dismiss()
                         CoachActionExecutor.execute(activity, action) {
                             stateStore.setPanelMode(CoachPanelMode.PAIRING_KEYPAD)
-                            if (Settings.canDrawOverlays(activity)) {
-                                stateStore.setUserDismissedBubble(false)
-                                ActivationCoachOverlayService.start(activity)
-                            } else {
-                                onNeedOverlayOptIn()
-                            }
+                            onFocusPairingCode()
                         }
                     }
                 } else {

@@ -39,7 +39,8 @@ class ActivationCoachRepository(
 
     suspend fun askWithBitmap(
         bitmap: Bitmap,
-        customPrompt: String? = null
+        customPrompt: String? = null,
+        fromPip: Boolean = false
     ): CoachAiState {
         val reqId = activeRequestId.incrementAndGet()
         stateStore.setAiState(CoachAiState.Analyzing)
@@ -48,8 +49,10 @@ class ActivationCoachRepository(
                 is ImageProcessingResult.Success -> {
                     executeCoachRequest(
                         reqId = reqId,
-                        userPrompt = customPrompt?.trim()?.takeIf { it.isNotEmpty() } ?: defaultScreenshotPrompt(),
-                        images = listOf(processed.attachment)
+                        userPrompt = customPrompt?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: if (fromPip) defaultPipScreenshotPrompt() else defaultScreenshotPrompt(),
+                        images = listOf(processed.attachment),
+                        fromPip = fromPip
                     )
                 }
                 is ImageProcessingResult.TooLarge,
@@ -68,14 +71,29 @@ class ActivationCoachRepository(
 
     suspend fun askWithAttachment(
         attachment: AssistantImageAttachment,
-        customPrompt: String? = null
+        customPrompt: String? = null,
+        fromPip: Boolean = false
     ): CoachAiState {
         val reqId = activeRequestId.incrementAndGet()
         stateStore.setAiState(CoachAiState.Analyzing)
         return executeCoachRequest(
             reqId = reqId,
-            userPrompt = customPrompt?.trim()?.takeIf { it.isNotEmpty() } ?: defaultScreenshotPrompt(),
-            images = listOf(attachment)
+            userPrompt = customPrompt?.trim()?.takeIf { it.isNotEmpty() }
+                ?: if (fromPip) defaultPipScreenshotPrompt() else defaultScreenshotPrompt(),
+            images = listOf(attachment),
+            fromPip = fromPip
+        )
+    }
+
+    suspend fun askWithText(question: String): CoachAiState {
+        val cleanQuestion = question.trim()
+        if (cleanQuestion.isEmpty()) return CoachAiState.Idle
+        val reqId = activeRequestId.incrementAndGet()
+        stateStore.setAiState(CoachAiState.Analyzing)
+        return executeCoachRequest(
+            reqId = reqId,
+            userPrompt = cleanQuestion,
+            images = emptyList()
         )
     }
 
@@ -95,13 +113,14 @@ class ActivationCoachRepository(
     private suspend fun executeCoachRequest(
         reqId: Long,
         userPrompt: String,
-        images: List<AssistantImageAttachment>
+        images: List<AssistantImageAttachment>,
+        fromPip: Boolean = false
     ): CoachAiState = withContext(Dispatchers.IO) {
         try {
             val snapshot = stateStore.state.value
             val startStep = snapshot.wizardStep
             val oemInfo = OemRomDetector.detect()
-            val extras = buildCoachExtras(snapshot, oemInfo)
+            val extras = buildCoachExtras(snapshot, oemInfo, fromPip = fromPip)
             val baseContext = DeviceContextCollector.collect(appContext)
             val enrichedContext = baseContext.copy(activationCoachExtras = extras)
 
@@ -200,10 +219,11 @@ class ActivationCoachRepository(
 
     private fun buildCoachExtras(
         snapshot: ActivationCoachSessionState,
-        oemInfo: OemRomInfo
+        oemInfo: OemRomInfo,
+        fromPip: Boolean = false
     ): Map<String, Any> {
         val localeTag = Locale.getDefault().toLanguageTag().ifBlank { "ar" }
-        return mapOf(
+        val extras = mutableMapOf<String, Any>(
             "oemBrand" to oemInfo.oemBrand,
             "romSkin" to oemInfo.romSkin,
             "systemLocale" to localeTag,
@@ -217,12 +237,22 @@ class ActivationCoachRepository(
             "lastProvisioningErrorCode" to snapshot.lastErrorCode.name,
             "coachRetryCount" to snapshot.retryCountOnStep
         )
+        if (fromPip) {
+            extras["fromPip"] = true
+        }
+        return extras
     }
 
     private fun defaultScreenshotPrompt(): String = if (isArabicLocale()) {
         "ما الخطوة التالية في هذه الشاشة لإكمال تفعيل الحماية القصوى؟"
     } else {
         "What is the next step on this screen to finish Device Owner activation?"
+    }
+
+    private fun defaultPipScreenshotPrompt(): String = if (isArabicLocale()) {
+        "أعطني الخطوة التالية باختصار شديد (سطر إلى سطرين بالعربية البسيطة فقط) وتجاهل نافذة حصن الصغيرة في الزاوية."
+    } else {
+        "Give me the next step very briefly (1-2 short lines in plain language) and ignore the small Hisn PiP card in the corner."
     }
 
     private fun isArabicLocale(): Boolean =

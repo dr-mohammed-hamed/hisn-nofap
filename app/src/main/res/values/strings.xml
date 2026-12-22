@@ -727,13 +727,13 @@
 
     <string name="provisioning_radar_active_desc">بانتظار فتح نافذة الاقتران برمز في خيارات المطور...</string>
 
-    <string name="provisioning_prompt_title">أدخل رمز اقتران Device Owner</string>
+    <string name="provisioning_prompt_title">الرمز جاهز — اكتب الـ 6 أرقام هنا</string>
 
-    <string name="provisioning_prompt_desc">تم التقاط المنفذ (%1$d). اسحب الإشعار للأسفل واضغط «أدخل الرمز» لكتابة الـ 6 أرقام:</string>
+    <string name="provisioning_prompt_desc">تم تجهيز الاتصال (%1$d). اضغط «إدخال الرمز» واكتب الـ 6 أرقام دون إغلاق الإعدادات.</string>
 
     <string name="provisioning_input_label">أدخل رمز الـ 6 أرقام</string>
 
-    <string name="provisioning_action_submit">أدخل الرمز</string>
+    <string name="provisioning_action_submit">إدخال الرمز</string>
 
     <string name="provisioning_channel_name">معالج اقتران Device Owner</string>
 
@@ -790,6 +790,10 @@
     <string name="provisioning_notif_health_group_desc">مجموعة الإشعارات الخاصة بالإعداد محظورة في النظام. فعّلها في الإعدادات أو استخدم تقسيم الشاشة.</string>
     <string name="provisioning_notif_health_headsup_title">الإشعارات المنبثقة مخفضة الأولوية</string>
     <string name="provisioning_notif_health_headsup_desc">أهمية إشعار الاقتران أقل من «مرتفعة» وقد لا يظهر منبثقاً فوق الإعدادات. ارفع الأهمية أو استخدم تقسيم الشاشة.</string>
+    <string name="provisioning_notif_health_dnd_title">وضع عدم الإزعاج مفعّل</string>
+    <string name="provisioning_notif_health_dnd_desc">قد يمنع وضع عدم الإزعاج ظهور إشعار رمز الاقتران أعلى الشاشة. أوقفه مؤقتاً أو استخدم تقسيم الشاشة.</string>
+    <string name="provisioning_test_heads_up_title">اختبار الإشعار نجح</string>
+    <string name="provisioning_test_heads_up_desc">ممتاز! سيظهر إشعار إدخال رمز الاقتران بهذا الشكل أعلى الشاشة.</string>
     <string name="provisioning_stuck_fallback_title">هل تواجه صعوبة في إرسال الرمز من الإشعار؟</string>
     <string name="provisioning_stuck_fallback_desc">تم رصد منفذ الاقتران عدة مرات دون إتمام الإرسال. يمكنك استخدام تقسيم الشاشة لإدخال الرمز مباشرة هنا بسهولة.</string>
     <string name="provisioning_stuck_fallback_btn">التبديل إلى تقسيم الشاشة</string>
@@ -3633,13 +3637,12 @@
     <string name="guardian_lock_picker_btn_apply">تطبيق</string>
     <string name="guardian_lock_picker_page_unlocked_label">غير مقفل</string>
 
-    <!-- Activation Coach Floating Bubble & Vision AI -->
-    <string name="coach_chip_off">المساعد العائم</string>
-    <string name="coach_chip_on">المساعد مفعّل</string>
-    <string name="coach_opt_in_title">تشغيل المساعد العائم؟</string>
-    <string name="coach_opt_in_desc">يرافقك داخل الإعدادات لإدخال الكود وإرشادك بالذكاء الاصطناعي إذا احتجت.</string>
-    <string name="coach_opt_in_enable">تفعيل الآن</string>
-    <string name="coach_opt_in_later">لاحقاً</string>
+    <!-- Activation Coach PiP & Vision AI -->
+    <string name="coach_chip_pip_on">مرافق الإعداد مفعّل</string>
+    <string name="coach_chip_pip_off">مرافق الإعداد</string>
+    <string name="provisioning_btn_test_heads_up">اختبار ظهور الإشعار الآن</string>
+    <string name="provisioning_toast_test_heads_up_sent">تم إرسال إشعار تجريبي — راقب أعلى الشاشة.</string>
+    <string name="provisioning_toast_test_heads_up_failed">تعذّر إرسال الإشعار التجريبي. تحقق من إذن الإشعارات.</string>
     <string name="coach_btn_ask_ai">اسأل الـ AI (تصوير تلقائي)</string>
     <string name="coach_btn_pick_screenshot">أو اختر لقطة شاشة</string>
     <string name="coach_btn_ask_again">اسأل مرة أخرى</string>
@@ -3660,6 +3663,10 @@
     <string name="coach_notif_stop">إخفاء</string>
     <string name="coach_notif_capture_title">التقاط الشاشة لمساعد التفعيل</string>
     <string name="coach_notif_capture_text">يُلتقط إطار واحد فقط عند ضغطك على «اسأل الـ AI»</string>
+    <string name="coach_notif_ask_action">اسأل المساعد</string>
+    <string name="coach_notif_ask_hint">اكتب سؤالك عن الشاشة الحالية…</string>
+    <string name="coach_notif_reply_title">إرشاد مساعد التفعيل</string>
+    <string name="coach_notif_reply_error">تعذّر الرد الآن. تأكد من الإنترنت وحاول مرة أخرى.</string>
     <string name="coach_error_offline">لا يوجد اتصال بالإنترنت حالياً.</string>
     <string name="coach_error_rate_limited">بلغت الحد اليومي مؤقتاً. جرّب لاحقاً.</string>
     <string name="coach_error_service_paused">المساعد الذكي متوقف مؤقتاً للصيانة.</string>
@@ -3690,4 +3697,21 @@
     <string name="coach_step_error">حل مشكلة التفعيل</string>
     <string name="coach_reply_sheet_title">مساعد التفعيل الذكي</string>
     <string name="coach_reply_used_web">معزّز ببحث حديث</string>
+    <string name="coach_pip_action_ask_ai">اسأل المساعد</string>
+    <string name="coach_pip_action_reopen_notif">إظهار إشعار الكود</string>
+    <string name="coach_pip_msg_wifi">اتصل بشبكة واي فاي ثم عد لحصن.</string>
+    <string name="coach_pip_msg_dev_options">اضغط رقم الإصدار 7 مرات لتفعيل خيارات المطور.</string>
+    <string name="coach_pip_msg_preflight">أكمل إعدادات الهاتف المطلوبة في هذه الشاشة.</string>
+    <string name="coach_pip_msg_wireless">فعّل خيار تصحيح الأخطاء اللاسلكي.</string>
+    <string name="coach_pip_msg_waiting_port">اضغط «إقران الجهاز برمز الاقتران» واترك النافذة مفتوحة.</string>
+    <string name="coach_pip_msg_ready_code">وصل الكود! اسحب الإشعارات وأدخل الرقم المكوّن من 6 خانات.</string>
+    <string name="coach_pip_msg_promoting">جاري تفعيل الحماية الآن، انتظر قليلاً.</string>
+    <string name="coach_pip_msg_recovery">أعد تشغيل التصحيح اللاسلكي ثم عد لحصن.</string>
+    <string name="coach_pip_msg_error_accounts">أزل الحسابات المانعة مؤقتاً ثم أعد المحاولة.</string>
+    <string name="coach_pip_msg_error_users">احذف المستخدم الثاني أو المجلد الآمن ثم أعد المحاولة.</string>
+    <string name="coach_pip_msg_error_oem">فعّل إذن الأمان في إعدادات هاتفك ثم أعد المحاولة.</string>
+    <string name="coach_pip_msg_error_generic">اضغط أيقونة المساعد لتصوير الشاشة ومساعدتك.</string>
+    <string name="coach_pip_msg_capturing">جاري قراءة الشاشة...</string>
+    <string name="coach_pip_msg_analyzing">جاري تحليل الخطوة التالية...</string>
+    <string name="coach_pip_msg_capture_blank">الشاشة محمية أو سوداء. افتح إعدادات الهاتف ثم اضغط المساعد مجدداً.</string>
 </resources>

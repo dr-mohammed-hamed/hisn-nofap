@@ -77,7 +77,7 @@ object NotificationRegistry {
     /** AdbPairingNotificationService ongoing pairing radar notification ID. */
     const val ADB_PAIRING_ID = 5001
 
-    /** ActivationCoachOverlayService ongoing floating bubble notification ID. */
+    /** Legacy overlay coach notification ID (kept reserved to avoid ID reuse). */
     const val FGS_ACTIVATION_COACH_OVERLAY_ID = 5101
 
     /** CoachScreenCaptureService ongoing one-shot screen capture session notification ID. */
@@ -236,6 +236,10 @@ object NotificationRegistry {
     const val REQUEST_CODE_PARTIAL_SUCCESS = 9920
     const val EVENT_DEV_OPTIONS_REVIEW_ID = 9109
     const val EVENT_STALE_PAIRING_REPLY_ID = 9110
+    const val EVENT_PAIRING_TEST_HEADS_UP_ID = 9111
+    const val EVENT_COACH_AI_REPLY_ID = 9112
+    const val REQUEST_CODE_COACH_ASK_TEXT = 9921
+    const val REQUEST_CODE_TEST_HEADS_UP = 9922
 
     /** Base ID for Guardian alerts on pending per-option unlock requests (10000..10499). */
     const val EVENT_GUARDIAN_LOCK_UNLOCK_REQ_ID = 10000

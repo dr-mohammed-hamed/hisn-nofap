@@ -23,6 +23,7 @@ import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachRepository
 import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore
 import com.drmohammed.antiporn.provisioning.coach.model.CoachErrorCode
 import com.drmohammed.antiporn.provisioning.coach.overlay.CoachActionExecutor
+import com.drmohammed.antiporn.provisioning.coach.pip.CoachPipController
 import com.drmohammed.antiporn.provisioning.coach.ui.ActivationCoachWizardBridge
 import com.drmohammed.antiporn.provisioning.engine.AdbSecondaryUserInspector
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
@@ -68,7 +69,14 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     private val viewModel: ProvisioningWizardViewModel by viewModel()
     private val coachStateStore: ActivationCoachStateStore by inject()
     private val coachRepository: ActivationCoachRepository by inject()
-    private val coachBridge by lazy { ActivationCoachWizardBridge(this, coachStateStore, coachRepository) }
+    private val coachBridge by lazy {
+        ActivationCoachWizardBridge(this, coachStateStore, coachRepository) {
+            viewBinder.focusPairingCodeInput()
+        }
+    }
+    private val coachPipController by lazy {
+        CoachPipController(this, coachStateStore, findViewById(R.id.layoutCoachPip))
+    }
     private val viewBinder = ProvisioningWizardViewBinder()
     private val outcomeDialogs = ProvisioningOutcomeDialogCoordinator()
     private val recoveryCoordinator = ProvisioningRecoveryCoordinator()
@@ -119,6 +127,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                         unsubmittedCaptureCount = unsubmittedCount.takeIf { it >= 0 },
                         connectServiceLost = intent.getBooleanExtra(AdbPairingNotificationService.EXTRA_CONNECT_SERVICE_LOST, false)
                     )
+                    syncCoachState()
                 }
                 PairingCodeReceiver.ACTION_PROVISIONING_RESULT -> {
                     if (WirelessAdbFlowMode.fromIntentOrNull(intent) != WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING) return
@@ -127,14 +136,8 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                     if (intent.getBooleanExtra(PairingCodeReceiver.EXTRA_SUCCESS, false)) {
                         viewModel.setPendingBlockingUsersJson(null)
                         val partialMsg = intent.getStringExtra(AdbPairingOutcomeDispatcher.EXTRA_PARTIAL_SUCCESS_MESSAGE)
-                        if (!partialMsg.isNullOrBlank()) {
-                            onProvisioningPartialSuccess(
-                                message = partialMsg,
-                                missingWriteSecureSettings = intent.getBooleanExtra(AdbPairingOutcomeDispatcher.EXTRA_MISSING_WSS, false)
-                            )
-                        } else {
-                            onProvisioningSuccessful()
-                        }
+                        if (!partialMsg.isNullOrBlank()) onProvisioningPartialSuccess(partialMsg, intent.getBooleanExtra(AdbPairingOutcomeDispatcher.EXTRA_MISSING_WSS, false))
+                        else onProvisioningSuccessful()
                     } else {
                         val blockingJson = intent.getStringExtra(PairingCodeReceiver.EXTRA_BLOCKING_USERS_JSON)
                         val connPort = intent.getIntExtra(AdbPairingNotificationService.EXTRA_CONNECT_PORT, 0)
@@ -150,9 +153,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                             viewModel.enterConnectRecovery()
                             return
                         }
-                        viewModel.onExternalBroadcastFailureWithOutcome(
-                            blockingUsers, oemType, accountsPayload, error
-                        )
+                        viewModel.onExternalBroadcastFailureWithOutcome(blockingUsers, oemType, accountsPayload, error)
                     }
                 }
             }
@@ -174,6 +175,9 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             onManualPortErrorsChanged = { pairingInvalid, connectInvalid ->
                 viewModel.updateManualPortValidation(pairingInvalid, connectInvalid)
                 validateInputs()
+            },
+            onBeforeOpenPermissionMonitor = {
+                coachBridge.onLeavingToSettings { coachPipController.armForSettingsLaunch() }
             }
         )
         setupFragmentResultListeners()
@@ -183,31 +187,21 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         viewBinder.refreshOemPreFlightStatus(this)
         viewBinder.setupLegacyPureSite()
         coachBridge.bindHeaderChip(findViewById(R.id.chipCoachBubble))
+        coachPipController.registerReceivers()
 
-        if (isInMultiWindowMode) {
-            handleMultiWindowChange(true)
-        }
+        if (isSplitScreenMode()) handleMultiWindowChange(true)
         if (savedInstanceState != null) {
             hasAutoLaunchedAdjacent = savedInstanceState.getBoolean(KEY_HAS_AUTO_LAUNCHED_ADJACENT, false)
             postSuccessHandler.restoreState(savedInstanceState)
-            if (savedInstanceState.getBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, false)) {
-                viewModel.setAutoDiscoveryExhausted(true)
-            }
-            if (savedInstanceState.getBoolean(KEY_MANUAL_PORT_EXPANDED, false)) {
-                viewModel.setManualPortExpanded(true)
-            }
+            if (savedInstanceState.getBoolean(KEY_AUTO_DISCOVERY_EXHAUSTED, false)) viewModel.setAutoDiscoveryExhausted(true)
+            if (savedInstanceState.getBoolean(KEY_MANUAL_PORT_EXPANDED, false)) viewModel.setManualPortExpanded(true)
             recoveryCoordinator.restoreState(savedInstanceState)
-            coachBridge.restoreState(savedInstanceState)
             outcomeDialogs.restoreState(savedInstanceState, this, ::executeRetryAlreadyPaired, coachBridge::askAiForError)
         }
 
-        val restoredJson = savedInstanceState?.getString(KEY_PENDING_BLOCKING_USERS_JSON)
-            ?: viewModel.uiState.value.pendingBlockingUsersJson
+        val restoredJson = savedInstanceState?.getString(KEY_PENDING_BLOCKING_USERS_JSON) ?: viewModel.uiState.value.pendingBlockingUsersJson
         if (!restoredJson.isNullOrBlank()) {
-            val restoredUsers = BlockingSecondaryUser.listFromJson(restoredJson)
-            if (restoredUsers.isNotEmpty()) {
-                showBlockingSecondaryUsersDialog(restoredUsers)
-            }
+            BlockingSecondaryUser.listFromJson(restoredJson).takeIf { it.isNotEmpty() }?.let(::showBlockingSecondaryUsersDialog)
         }
         if (savedInstanceState == null) {
             val appCtx = applicationContext ?: this
@@ -249,8 +243,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             return
         }
         outcomeDialogs.consumeIntentExtras(
-            targetIntent = targetIntent,
-            activity = this,
+            targetIntent, this,
             onRequireDangerAck = { ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_NONE) {} },
             onRetryAlreadyPaired = ::executeRetryAlreadyPaired,
             onRecoveryRequested = {
@@ -273,7 +266,6 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         postSuccessHandler.saveState(outState)
         outcomeDialogs.saveState(outState)
         recoveryCoordinator.saveState(outState)
-        coachBridge.saveState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -300,10 +292,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         val usersJson = targetIntent?.getStringExtra(EXTRA_BLOCKING_USERS_JSON)
         if (!usersJson.isNullOrBlank()) {
             targetIntent.removeExtra(EXTRA_BLOCKING_USERS_JSON)
-            val users = BlockingSecondaryUser.listFromJson(usersJson)
-            if (users.isNotEmpty()) {
-                showBlockingSecondaryUsersDialog(users)
-            }
+            BlockingSecondaryUser.listFromJson(usersJson).takeIf { it.isNotEmpty() }?.let(::showBlockingSecondaryUsersDialog)
         }
     }
 
@@ -329,9 +318,17 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                             if (s.canRunFastPathNow(isWifiValid) && !s.hasInvalidExpandedManualPort() && !s.hasMatchingManualPorts()) executeRetryAlreadyPaired()
                         } else onOpenDevOptionsClicked(requireWifi = false)
                     }
-                }
+                },
+                onTestHeadsUpNotification = ::onTestHeadsUpNotificationClicked
             )
         )
+    }
+
+    private fun onTestHeadsUpNotificationClicked() {
+        val sent = ProvisioningNotificationHealthChecker.sendTestHeadsUpNotification(this)
+        val msgRes = if (sent) R.string.provisioning_toast_test_heads_up_sent
+        else R.string.provisioning_toast_test_heads_up_failed
+        Toast.makeText(this, msgRes, Toast.LENGTH_SHORT).show()
     }
 
     private fun openWifiSettings() {
@@ -351,8 +348,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             return
         }
         ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_DEV_OPTIONS) {
-            coachBridge.onLeavingToSettings()
-            if (!isDevOptionsEnabled()) showEnableDevOptionsDialog() else launchWirelessDebuggingScreen()
+            if (!isDevOptionsEnabled()) {
+                showEnableDevOptionsDialog()
+            } else {
+                coachBridge.onLeavingToSettings { coachPipController.armForSettingsLaunch() }
+                launchWirelessDebuggingScreen()
+            }
         }
     }
 
@@ -383,6 +384,11 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
+                    coachStateStore.state.collect { coachState ->
+                        coachPipController.render(coachState)
+                    }
+                }
+                launch {
                     viewModel.uiState.collect { state ->
                         viewBinder.renderPromotionUi(this@ProvisioningWizardActivity, state, isDevOptionsEnabled())
                         syncAutoDiscoveryEscalation(state)
@@ -394,10 +400,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                         if (isFinishing || isDestroyed) return@collect
                         when (event) {
                             is ProvisioningWizardEvent.PromotionSucceeded -> onProvisioningSuccessful()
-                            is ProvisioningWizardEvent.PromotionPartialSuccess -> onProvisioningPartialSuccess(
-                                message = event.message,
-                                missingWriteSecureSettings = event.missingWriteSecureSettings
-                            )
+                            is ProvisioningWizardEvent.PromotionPartialSuccess -> onProvisioningPartialSuccess(event.message, event.missingWriteSecureSettings)
                             is ProvisioningWizardEvent.SecondaryUsersBlocking -> showBlockingSecondaryUsersDialog(event.users)
                             is ProvisioningWizardEvent.OemPermissionRequired -> {
                                 outcomeDialogs.showOemPermission(this@ProvisioningWizardActivity, event.oemType, ::executeRetryAlreadyPaired, coachBridge::askAiForError)
@@ -408,21 +411,13 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                             is ProvisioningWizardEvent.PromotionFailed -> {
                                 val msg = getString(R.string.toast_provisioning_failed, event.message)
                                 checkAndShowRecoveryDialogIfNeeded()
-                                coachBridge.notifyErrorWithAiOption(
-                                    CoachErrorCode.PAIRING_FAILED,
-                                    msg,
-                                    showToastFallback = recoveryCoordinator.hasPendingFreezeRecovery
-                                )
+                                coachBridge.notifyErrorWithAiOption(CoachErrorCode.PAIRING_FAILED, msg, recoveryCoordinator.hasPendingFreezeRecovery)
                             }
                             is ProvisioningWizardEvent.UnexpectedError -> {
                                 val errMsg = "${event.className}: ${event.message ?: getString(R.string.provisioning_error_unknown)}"
                                 val msg = getString(R.string.toast_provisioning_failed, errMsg)
                                 checkAndShowRecoveryDialogIfNeeded()
-                                coachBridge.notifyErrorWithAiOption(
-                                    CoachErrorCode.CONNECT_TIMEOUT,
-                                    msg,
-                                    showToastFallback = recoveryCoordinator.hasPendingFreezeRecovery
-                                )
+                                coachBridge.notifyErrorWithAiOption(CoachErrorCode.CONNECT_TIMEOUT, msg, recoveryCoordinator.hasPendingFreezeRecovery)
                             }
                         }
                     }
@@ -510,13 +505,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
 
         supportFragmentManager.setFragmentResultListener(REQ_ENABLE_DEV_OPTIONS, this) { _, bundle ->
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
-                try {
-                    startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
-                } catch (e: Exception) {
+                coachBridge.onLeavingToSettings { coachPipController.armForSettingsLaunch() }
+                try { startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }) }
+                catch (e: Exception) {
                     Timber.tag(TAG).w(e, "Failed opening device info settings, falling back to general settings")
-                    try {
-                        startActivity(Intent(Settings.ACTION_SETTINGS).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK })
-                    } catch (fallbackEx: Exception) {
+                    try { startActivity(Intent(Settings.ACTION_SETTINGS).apply { flags = Intent.FLAG_ACTIVITY_NEW_TASK }) }
+                    catch (fallbackEx: Exception) {
                         Timber.tag(TAG).w(fallbackEx, "Failed opening settings for dev options")
                         Toast.makeText(this, R.string.toast_open_settings_failed, Toast.LENGTH_SHORT).show()
                     }
@@ -544,11 +538,9 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         val shown = supportFragmentManager.showSafely(BlockingSecondaryUsersDialogFragment.TAG) {
             BlockingSecondaryUsersDialogFragment.newInstance(users)
         }
-        if (shown) {
-            if (AdbPairingNotificationService.pendingStickyOutcome is AdbPairingNotificationService.StickyOutcomePayload.BlockingUsers) {
-                AdbPairingNotificationService.pendingStickyOutcome = null
-            }
-        } else {
+        if (shown && AdbPairingNotificationService.pendingStickyOutcome is AdbPairingNotificationService.StickyOutcomePayload.BlockingUsers) {
+            AdbPairingNotificationService.pendingStickyOutcome = null
+        } else if (!shown) {
             Timber.tag(TAG).w("Deferred BlockingSecondaryUsersDialogFragment because FragmentManager could not commit")
         }
     }
@@ -647,16 +639,11 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                     viewModel.pendingPairingCodeForAck = pairingCode
                 }
                 val shown = supportFragmentManager.showSafely(DangerPrivateSpaceDialogFragment.TAG) {
-                    DangerPrivateSpaceDialogFragment.newInstance(
-                        actionType = actionType,
-                        dangerDialogCopy = snapshot.dangerDialogCopy
-                    )
+                    DangerPrivateSpaceDialogFragment.newInstance(actionType, snapshot.dangerDialogCopy)
                 }
                 if (!shown) {
                     Timber.tag(TAG).w("Could not show DangerPrivateSpaceDialogFragment for action=%s", actionType)
-                    if (actionType == DANGER_ACTION_PAIR) {
-                        viewModel.pendingPairingCodeForAck = null
-                    }
+                    if (actionType == DANGER_ACTION_PAIR) viewModel.pendingPairingCodeForAck = null
                 }
             } catch (ce: CancellationException) {
                 throw ce
@@ -667,7 +654,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun launchWirelessDebuggingScreen() {
-        coachBridge.onLeavingToSettings()
+        coachBridge.onLeavingToSettings { coachPipController.armForSettingsLaunch() }
         OemDeveloperSettingNavigator.openWirelessDebuggingHighlighted(this)
     }
 
@@ -676,6 +663,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         isWifiValid = isValid
         viewBinder.updateWifiWarning(isValid)
         syncAutoDiscoveryEscalation(viewModel.uiState.value)
+        syncCoachState()
         validateInputs()
     }
 
@@ -731,18 +719,19 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         ContextCompat.registerReceiver(this, provisioningReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         val needsRecoveryAdb = recoveryCoordinator.hasPendingFreezeRecovery ||
             ProvisioningFreezeRecoveryStore.readPendingLedgerResult(this) !is LedgerReadResult.Empty
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            (!ProtectionEngine.isDeviceOwner(this) || needsRecoveryAdb)
-        ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && (!ProtectionEngine.isDeviceOwner(this) || needsRecoveryAdb)) {
             checkNotificationPermission()
             AdbPairingNotificationService.start(this)
         }
+        isWifiValid = wifiWatcher.isWifiConnectedAndValidated()
+        viewBinder.updateWifiWarning(isWifiValid)
         wifiWatcher.startWatching()
         viewBinder.startOemSettingsObserver(this) { viewModel.refreshPairingReadiness(this) }
     }
 
     override fun onResume() {
         super.onResume()
+        coachPipController.disarm()
         if (postSuccessHandler.pendingPostProvisionDisableDevDialog && !isFinishing && !isDestroyed) {
             postSuccessHandler.showPostProvisionDisableDevDialog(this)
             return
@@ -767,18 +756,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             AdbPairingNotificationService.capturedConnectPort,
             connectServiceLost = AdbPairingNotificationService.capturedConnectPort <= 0
         )
-        viewModel.updateUnsubmittedPortCaptureCount(
-            AdbPairingNotificationService.unsubmittedPortCaptureCount
-        )
+        viewModel.updateUnsubmittedPortCaptureCount(AdbPairingNotificationService.unsubmittedPortCaptureCount)
         refreshNotificationHealthBanner()
         viewModel.refreshPairingReadiness(this)
         viewBinder.setupOemGuidance(this)
         viewBinder.refreshOemPreFlightStatus(this)
-        viewBinder.updateDevOptionsStatus(
-            this,
-            isDevOptionsEnabled(),
-            viewModel.uiState.value.effectivePairingPort() > 0
-        )
+        viewBinder.updateDevOptionsStatus(this, isDevOptionsEnabled(), viewModel.uiState.value.effectivePairingPort() > 0)
         viewBinder.updateRadarUi(this, viewModel.uiState.value)
         validateInputs()
         outcomeDialogs.reconcilePendingStickyOutcome(
@@ -790,6 +773,12 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             onAskAiForError = coachBridge::askAiForError
         )
         coachBridge.onResume()
+        syncCoachState()
+        checkAndShowRecoveryDialogIfNeeded()
+        if (isSplitScreenMode()) handleMultiWindowChange(true)
+    }
+
+    private fun syncCoachState() {
         val wizState = viewModel.uiState.value
         val activePairingPort = wizState.effectivePairingPort()
         coachBridge.syncWizardState(
@@ -803,13 +792,23 @@ class ProvisioningWizardActivity : AppCompatActivity() {
             pairingPort = activePairingPort,
             connectPort = wizState.effectiveConnectPort()
         )
-        checkAndShowRecoveryDialogIfNeeded()
-        if (isInMultiWindowMode) handleMultiWindowChange(true)
+    }
+
+    private fun isSplitScreenMode(): Boolean = isInMultiWindowMode && !isInPictureInPictureMode
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        coachPipController.tryEnterPipOnUserLeave()
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        coachPipController.onPictureInPictureModeChanged(isInPictureInPictureMode, findViewById(R.id.scrollWizard), null)
     }
 
     override fun onMultiWindowModeChanged(isInMultiWindowMode: Boolean, newConfig: Configuration) {
         super.onMultiWindowModeChanged(isInMultiWindowMode, newConfig)
-        handleMultiWindowChange(isInMultiWindowMode)
+        handleMultiWindowChange(isInMultiWindowMode && !isInPictureInPictureMode)
     }
 
     private fun refreshNotificationHealthBanner() {
@@ -841,7 +840,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun onSplitScreenRequested() {
-        if (isInMultiWindowMode) {
+        if (isSplitScreenMode()) {
             ensureDangerAcknowledgedBeforeAction(DANGER_ACTION_ADJACENT) {
                 launchAdjacentDevSettings()
             }
@@ -898,6 +897,7 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         outcomeDialogs.dismissAll()
         recoveryCoordinator.dismiss()
         coachBridge.dismissAll()
+        coachPipController.unregisterReceivers()
         val promoting = viewModel.uiState.value.isPromoting || DeviceOwnerPromoter.isPromotionActive ||
             recoveryCoordinator.isHealing
         if (!isChangingConfigurations && !ProtectionEngine.isDeviceOwner(this) && !promoting) {
@@ -907,10 +907,10 @@ class ProvisioningWizardActivity : AppCompatActivity() {
     }
 
     private fun checkNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            if (ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-            }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -932,27 +932,20 @@ class ProvisioningWizardActivity : AppCompatActivity() {
                 negativeRes = R.string.btn_back
             )
         }
-        if (!shown) {
-            Timber.tag(TAG).w("Could not show enable dev options dialog")
-        }
+        if (!shown) Timber.tag(TAG).w("Could not show enable dev options dialog")
     }
 
-    private fun validateInputs() {
-        viewBinder.validateInputs(
-            state = viewModel.uiState.value,
-            isBusy = recoveryCoordinator.isHealing || DeviceOwnerPromoter.isPromotionActive,
-            isWifiValid = isWifiValid
-        )
-    }
+    private fun validateInputs() = viewBinder.validateInputs(
+        viewModel.uiState.value,
+        recoveryCoordinator.isHealing || DeviceOwnerPromoter.isPromotionActive,
+        isWifiValid
+    )
 
-    private fun onPartialSuccessMissingWss() =
-        postSuccessHandler.onPartialSuccessMissingWss(this)
-
+    private fun onPartialSuccessMissingWss() = postSuccessHandler.onPartialSuccessMissingWss(this)
     private fun onProvisioningPartialSuccess(message: String, missingWriteSecureSettings: Boolean) {
         coachBridge.onActivationFinished()
         postSuccessHandler.onProvisioningPartialSuccess(this, message, missingWriteSecureSettings)
     }
-
     private fun onProvisioningSuccessful() {
         coachBridge.onActivationFinished()
         postSuccessHandler.onProvisioningSuccessful(this)
@@ -971,12 +964,9 @@ class ProvisioningWizardActivity : AppCompatActivity() {
         private const val AUTO_REFRESH_MDNS_DELAY_MS = 6_000L
         private const val MANUAL_FALLBACK_REVEAL_DELAY_MS = 5_500L
         private const val KEY_PENDING_BLOCKING_USERS_JSON = "key_pending_blocking_users_json"
-        private const val KEY_DISCOVERED_CONNECT_PORT = "key_discovered_connect_port"
         private const val KEY_AUTO_DISCOVERY_EXHAUSTED = "key_auto_discovery_exhausted"
         private const val KEY_MANUAL_PORT_EXPANDED = "key_manual_port_expanded"
         private const val KEY_HAS_AUTO_LAUNCHED_ADJACENT = "key_has_auto_launched_adjacent"
-        private const val KEY_MANUAL_PAIRING_PORT = "key_manual_pairing_port"
-        private const val KEY_MANUAL_CONNECT_PORT = "key_manual_connect_port"
         private const val DANGER_ACTION_NONE = "danger_action_none"
         private const val DANGER_ACTION_DEV_OPTIONS = "danger_action_dev_options"
         private const val DANGER_ACTION_ADJACENT = "danger_action_adjacent"

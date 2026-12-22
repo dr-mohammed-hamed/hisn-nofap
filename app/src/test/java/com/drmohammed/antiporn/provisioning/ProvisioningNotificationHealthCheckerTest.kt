@@ -140,6 +140,61 @@ class ProvisioningNotificationHealthCheckerTest {
     }
 
     @Test
+    fun `evaluate returns DND_ACTIVE on API 23 plus when interruption filter restricts notifications`() {
+        val priorityResult = ProvisioningNotificationHealthChecker.evaluate(
+            sdkInt = Build.VERSION_CODES.M,
+            isPostGranted = true,
+            areNotificationsEnabled = true,
+            channelImportance = NotificationManager.IMPORTANCE_HIGH,
+            isChannelGroupBlocked = false,
+            interruptionFilter = NotificationManager.INTERRUPTION_FILTER_PRIORITY
+        )
+        assertEquals(
+            NotificationReadiness.Blocked(NotificationBlockReason.DND_ACTIVE),
+            priorityResult
+        )
+
+        val noneResult = ProvisioningNotificationHealthChecker.evaluate(
+            sdkInt = Build.VERSION_CODES.TIRAMISU,
+            isPostGranted = true,
+            areNotificationsEnabled = true,
+            channelImportance = NotificationManager.IMPORTANCE_HIGH,
+            isChannelGroupBlocked = false,
+            interruptionFilter = NotificationManager.INTERRUPTION_FILTER_NONE
+        )
+        assertEquals(
+            NotificationReadiness.Blocked(NotificationBlockReason.DND_ACTIVE),
+            noneResult
+        )
+    }
+
+    @Test
+    fun `evaluate returns Ready below API 23 even if interruption filter is non-all`() {
+        val result = ProvisioningNotificationHealthChecker.evaluate(
+            sdkInt = Build.VERSION_CODES.LOLLIPOP_MR1,
+            isPostGranted = true,
+            areNotificationsEnabled = true,
+            channelImportance = NotificationManager.IMPORTANCE_HIGH,
+            isChannelGroupBlocked = false,
+            interruptionFilter = NotificationManager.INTERRUPTION_FILTER_NONE
+        )
+        assertEquals(NotificationReadiness.Ready, result)
+    }
+
+    @Test
+    fun `evaluate returns Ready when interruption filter is UNKNOWN`() {
+        val result = ProvisioningNotificationHealthChecker.evaluate(
+            sdkInt = Build.VERSION_CODES.TIRAMISU,
+            isPostGranted = true,
+            areNotificationsEnabled = true,
+            channelImportance = NotificationManager.IMPORTANCE_HIGH,
+            isChannelGroupBlocked = false,
+            interruptionFilter = NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        )
+        assertEquals(NotificationReadiness.Ready, result)
+    }
+
+    @Test
     fun `readinessTag returns READY for Ready and reason name for Blocked`() {
         val readySnapshot = NotificationDiagnosticSnapshot(
             areNotificationsEnabled = true,

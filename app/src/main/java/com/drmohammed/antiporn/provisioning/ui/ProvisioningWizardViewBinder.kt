@@ -2,21 +2,26 @@ package com.drmohammed.antiporn.provisioning.ui
 
 import android.content.Context
 import android.database.ContentObserver
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.provisioning.engine.NotificationReadiness
+import com.drmohammed.antiporn.provisioning.engine.ProvisioningNotificationHealthChecker
 import com.drmohammed.antiporn.provisioning.receiver.PairingCodeReceiver
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
@@ -32,7 +37,8 @@ internal data class WizardClickCallbacks(
     val onDismissSplitScreenEscalation: () -> Unit,
     val onToggleManualPorts: () -> Unit,
     val onPairAndActivate: (code: String) -> Unit,
-    val onFastPathAction: () -> Unit
+    val onFastPathAction: () -> Unit,
+    val onTestHeadsUpNotification: (() -> Unit)? = null
 )
 
 /**
@@ -96,6 +102,8 @@ internal class ProvisioningWizardViewBinder {
 
     private lateinit var cardNotificationTip: View
     private lateinit var btnTrySplitScreen: MaterialButton
+    private var btnTestHeadsUpNotif: MaterialButton? = null
+    private var scrollWizard: ScrollView? = null
     private lateinit var cardXiaomiSplitHint: View
     private lateinit var btnStartXiaomiSplit: MaterialButton
     private lateinit var cardStuckNotificationFallback: View
@@ -137,9 +145,11 @@ internal class ProvisioningWizardViewBinder {
         activity: AppCompatActivity,
         onCodeChanged: () -> Unit,
         onManualPortsChanged: (pairingPort: Int?, connectPort: Int?) -> Unit,
-        onManualPortErrorsChanged: (pairingInvalid: Boolean, connectInvalid: Boolean) -> Unit = { _, _ -> }
+        onManualPortErrorsChanged: (pairingInvalid: Boolean, connectInvalid: Boolean) -> Unit = { _, _ -> },
+        onBeforeOpenPermissionMonitor: () -> Unit = {}
     ) {
-        activity.findViewById<View>(R.id.scrollWizard)?.let { scrollView ->
+        scrollWizard = activity.findViewById(R.id.scrollWizard)
+        scrollWizard?.let { scrollView ->
             val baseL = scrollView.paddingLeft
             val baseT = scrollView.paddingTop
             val baseR = scrollView.paddingRight
@@ -209,6 +219,7 @@ internal class ProvisioningWizardViewBinder {
 
         cardNotificationTip = activity.findViewById(R.id.cardNotificationTip)
         btnTrySplitScreen = activity.findViewById(R.id.btnTrySplitScreen)
+        btnTestHeadsUpNotif = activity.findViewById(R.id.btnTestHeadsUpNotif)
         cardXiaomiSplitHint = activity.findViewById(R.id.cardXiaomiSplitHint)
         btnStartXiaomiSplit = activity.findViewById(R.id.btnStartXiaomiSplit)
         cardStuckNotificationFallback = activity.findViewById(R.id.cardStuckNotificationFallback)
@@ -266,7 +277,8 @@ internal class ProvisioningWizardViewBinder {
             tvOemPermissionWarningTitle = tvOemPermissionWarningTitle,
             tvOemPermissionWarningDesc = tvOemPermissionWarningDesc,
             ivOemPermissionWarningIcon = ivOemPermissionWarningIcon,
-            btnOemPermissionJump = btnOemPermissionJump
+            btnOemPermissionJump = btnOemPermissionJump,
+            onBeforeOpenPermissionMonitor = onBeforeOpenPermissionMonitor
         )
         statusRenderer = ProvisioningWizardStatusRenderer(
             step1Circle = step1Circle,
@@ -293,6 +305,20 @@ internal class ProvisioningWizardViewBinder {
         btnFixNotificationSettings.setOnClickListener { callbacks.onFixNotificationSettings() }
         btnHealthUseSplitScreen.setOnClickListener { callbacks.onSplitScreenRequested() }
         btnTrySplitScreen.setOnClickListener { callbacks.onSplitScreenRequested() }
+        btnTestHeadsUpNotif?.setOnClickListener { view ->
+            val custom = callbacks.onTestHeadsUpNotification
+            if (custom != null) {
+                custom()
+            } else {
+                val sent = ProvisioningNotificationHealthChecker.sendTestHeadsUpNotification(view.context)
+                val msgRes = if (sent) {
+                    R.string.provisioning_toast_test_heads_up_sent
+                } else {
+                    R.string.provisioning_toast_test_heads_up_failed
+                }
+                Toast.makeText(view.context, msgRes, Toast.LENGTH_SHORT).show()
+            }
+        }
         btnStartXiaomiSplit.setOnClickListener { callbacks.onSplitScreenRequested() }
         btnSplitReopenSettings.setOnClickListener { callbacks.onSplitScreenRequested() }
         btnStuckUseSplitScreen.setOnClickListener { callbacks.onSplitScreenRequested() }
@@ -305,6 +331,16 @@ internal class ProvisioningWizardViewBinder {
         btnSplitPairAndActivate.setOnClickListener { callbacks.onPairAndActivate(currentPairingCode(isSplit = true)) }
         btnFastPathActivate.setOnClickListener { callbacks.onFastPathAction() }
         btnSplitFastPathActivate.setOnClickListener { callbacks.onFastPathAction() }
+    }
+
+    fun focusPairingCodeInput() {
+        val target = if (layoutSplitScreenMode.isVisible) etSplitPairingCode else etPairingCode
+        target.requestFocus()
+        scrollWizard?.post {
+            val rect = Rect(0, 0, target.width, target.height)
+            scrollWizard?.offsetDescendantRectToMyCoords(target, rect)
+            scrollWizard?.smoothScrollTo(0, rect.top)
+        }
     }
 
     fun currentPairingCode(isSplit: Boolean = false): String {

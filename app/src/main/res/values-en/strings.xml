@@ -183,10 +183,10 @@
     <string name="provisioning_otg_desc">Connect your phone to another phone via charger cable (Type-C to Type-C) to activate with one click from your friend\'s phone without Wi-Fi or PC.</string>
     <string name="provisioning_radar_active_title">Device Owner Pairing Radar Active</string>
     <string name="provisioning_radar_active_desc">Waiting for \"Pair device with pairing code\" screen in Developer Options...</string>
-    <string name="provisioning_prompt_title">Enter Device Owner Pairing Code</string>
-    <string name="provisioning_prompt_desc">Port captured (%1$d). Pull down and tap \"Enter Code\" to type the 6 digits:</string>
+    <string name="provisioning_prompt_title">Code ready — enter the 6 digits here</string>
+    <string name="provisioning_prompt_desc">Ready to pair (%1$d). Tap \"Enter code\" and type the 6 digits without leaving Settings.</string>
     <string name="provisioning_input_label">Enter 6-digit code</string>
-    <string name="provisioning_action_submit">Enter Code</string>
+    <string name="provisioning_action_submit">Enter code</string>
     <string name="provisioning_channel_name">Device Owner Setup Wizard</string>
     <string name="provisioning_channel_desc">Interactive notifications for Android wireless pairing</string>
     <string name="provisioning_in_progress_title">Activating Device Owner...</string>
@@ -257,6 +257,10 @@
     <string name="provisioning_notif_health_group_desc">The setup notification group is blocked in system settings. Enable it or use Split-Screen.</string>
     <string name="provisioning_notif_health_headsup_title">Heads-Up Notifications Downgraded</string>
     <string name="provisioning_notif_health_headsup_desc">The pairing notification importance is below High, so it may not pop up over Settings. Raise its importance or use Split-Screen.</string>
+    <string name="provisioning_notif_health_dnd_title">Do Not Disturb is enabled</string>
+    <string name="provisioning_notif_health_dnd_desc">Do Not Disturb may hide the pairing code banner. Pause it briefly or use Split Screen.</string>
+    <string name="provisioning_test_heads_up_title">Notification popup test</string>
+    <string name="provisioning_test_heads_up_desc">Great! The pairing code prompt will appear like this at the top of your screen.</string>
     <string name="provisioning_stuck_fallback_title">Having trouble submitting from the notification?</string>
     <string name="provisioning_stuck_fallback_desc">A pairing port was detected multiple times without submission. Switch to Split-Screen to enter the code directly here.</string>
     <string name="provisioning_stuck_fallback_btn">Switch to Split-Screen</string>
@@ -3319,13 +3323,12 @@
     <string name="guardian_lock_picker_btn_apply">Apply</string>
     <string name="guardian_lock_picker_page_unlocked_label">Unlocked</string>
 
-    <!-- Activation Coach Floating Bubble & Vision AI -->
-    <string name="coach_chip_off">Floating Coach</string>
-    <string name="coach_chip_on">Coach Active</string>
-    <string name="coach_opt_in_title">Turn on Floating Coach?</string>
-    <string name="coach_opt_in_desc">Stays beside Settings to enter the pairing code and guide you with AI if needed.</string>
-    <string name="coach_opt_in_enable">Enable now</string>
-    <string name="coach_opt_in_later">Later</string>
+    <!-- Activation Coach PiP & Vision AI -->
+    <string name="coach_chip_pip_on">Setup guide on</string>
+    <string name="coach_chip_pip_off">Setup guide</string>
+    <string name="provisioning_btn_test_heads_up">Test popup banner now</string>
+    <string name="provisioning_toast_test_heads_up_sent">Test notification sent — check the top of your screen.</string>
+    <string name="provisioning_toast_test_heads_up_failed">Could not send test notification. Check notification permission.</string>
     <string name="coach_btn_ask_ai">Ask AI (Auto Capture)</string>
     <string name="coach_btn_pick_screenshot">Or pick a screenshot</string>
     <string name="coach_btn_ask_again">Ask again</string>
@@ -3346,6 +3349,10 @@
     <string name="coach_notif_stop">Hide</string>
     <string name="coach_notif_capture_title">Screen capture for Activation Coach</string>
     <string name="coach_notif_capture_text">Captures a single frame only when you tap Ask AI</string>
+    <string name="coach_notif_ask_action">Ask assistant</string>
+    <string name="coach_notif_ask_hint">Type your question about this screen…</string>
+    <string name="coach_notif_reply_title">Activation assistant tip</string>
+    <string name="coach_notif_reply_error">Could not reply right now. Check your connection and try again.</string>
     <string name="coach_error_offline">No internet connection right now.</string>
     <string name="coach_error_rate_limited">Daily limit reached temporarily. Try again later.</string>
     <string name="coach_error_service_paused">AI assistant is temporarily paused for maintenance.</string>
@@ -3376,4 +3383,21 @@
     <string name="coach_step_error">Troubleshoot activation</string>
     <string name="coach_reply_sheet_title">AI Activation Coach</string>
     <string name="coach_reply_used_web">Enhanced with recent search</string>
+    <string name="coach_pip_action_ask_ai">Ask Assistant</string>
+    <string name="coach_pip_action_reopen_notif">Show code notification</string>
+    <string name="coach_pip_msg_wifi">Connect to Wi-Fi, then return to Hisn.</string>
+    <string name="coach_pip_msg_dev_options">Tap Build number 7 times to enable Developer Options.</string>
+    <string name="coach_pip_msg_preflight">Complete the required phone settings on this screen.</string>
+    <string name="coach_pip_msg_wireless">Turn on Wireless Debugging.</string>
+    <string name="coach_pip_msg_waiting_port">Tap "Pair device with pairing code" and keep the popup open.</string>
+    <string name="coach_pip_msg_ready_code">Code ready! Pull down notifications and enter the 6-digit code.</string>
+    <string name="coach_pip_msg_promoting">Activating protection now. Please wait.</string>
+    <string name="coach_pip_msg_recovery">Toggle Wireless Debugging off and on, then return to Hisn.</string>
+    <string name="coach_pip_msg_error_accounts">Temporarily remove blocking accounts, then retry.</string>
+    <string name="coach_pip_msg_error_users">Remove the secondary user or Secure Folder, then retry.</string>
+    <string name="coach_pip_msg_error_oem">Enable the required security permission in settings, then retry.</string>
+    <string name="coach_pip_msg_error_generic">Tap the assistant icon to analyze your screen and get help.</string>
+    <string name="coach_pip_msg_capturing">Reading screen...</string>
+    <string name="coach_pip_msg_analyzing">Analyzing next step...</string>
+    <string name="coach_pip_msg_capture_blank">Screen is blank or protected. Open phone settings and tap Ask again.</string>
 </resources>

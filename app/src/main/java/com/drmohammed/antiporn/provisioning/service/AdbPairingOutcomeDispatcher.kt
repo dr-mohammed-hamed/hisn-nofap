@@ -6,6 +6,7 @@ import android.content.Intent
 import com.drmohammed.antiporn.MainActivity
 import com.drmohammed.antiporn.R
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
+import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore
 import com.drmohammed.antiporn.provisioning.engine.AdbShellValidation
 import com.drmohammed.antiporn.provisioning.engine.BlockingSecondaryUser
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
@@ -29,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.koin.core.context.GlobalContext
 import timber.log.Timber
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -84,6 +86,12 @@ internal object AdbPairingOutcomeDispatcher {
         discoveryGeneration: Long? = null
     ) {
         Timber.tag(TAG).i("Port state updated: pairingAvailable=${ports.first > 0}, connectAvailable=${ports.second > 0}")
+        GlobalContext.getOrNull()?.getOrNull<ActivationCoachStateStore>()?.updateAdbPorts(
+            pairingPort = ports.first,
+            connectPort = ports.second,
+            attemptToken = attemptToken,
+            flowMode = flowMode
+        )
         broadcastPorts(
             context,
             ports.first,
@@ -124,6 +132,14 @@ internal object AdbPairingOutcomeDispatcher {
         discoveryGeneration: Long? = null
     ) {
         if (snapshot.shouldBroadcast) {
+            val coachStore = GlobalContext.getOrNull()?.getOrNull<ActivationCoachStateStore>()
+            val preservedToken = if (ports.first > 0) coachStore?.state?.value?.attemptToken.orEmpty() else ""
+            coachStore?.updateAdbPorts(
+                pairingPort = ports.first,
+                connectPort = ports.second,
+                attemptToken = preservedToken,
+                flowMode = flowMode ?: WirelessAdbFlowMode.DEVICE_OWNER_PROVISIONING
+            )
             broadcastPorts(
                 context,
                 ports.first,
@@ -196,7 +212,11 @@ internal object AdbPairingOutcomeDispatcher {
         }
         if (resolvedCanSubmit != null) {
             cancelStaleReplyReopenNotification(appCtx)
-            notificationManager(appCtx)?.notify(
+            val nm = notificationManager(appCtx)
+            if (!alertOnce) {
+                nm?.cancel(AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID)
+            }
+            nm?.notify(
                 AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
                 AdbPairingNotificationFactory.buildPairingPromptNotification(
                     context = appCtx,
@@ -224,7 +244,11 @@ internal object AdbPairingOutcomeDispatcher {
             }
             if (promptGeneration.get() != token) return@launch
             cancelStaleReplyReopenNotification(appCtx)
-            notificationManager(appCtx)?.notify(
+            val nm = notificationManager(appCtx)
+            if (!alertOnce) {
+                nm?.cancel(AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID)
+            }
+            nm?.notify(
                 AdbPairingNotificationService.PAIRING_PROMPT_NOTIFICATION_ID,
                 AdbPairingNotificationFactory.buildPairingPromptNotification(
                     context = appCtx,

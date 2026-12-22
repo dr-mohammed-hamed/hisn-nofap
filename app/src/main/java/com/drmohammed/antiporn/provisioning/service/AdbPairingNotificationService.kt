@@ -17,7 +17,7 @@ import androidx.core.content.ContextCompat
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.provisioning.coach.capture.CoachScreenCaptureService
 import com.drmohammed.antiporn.provisioning.coach.data.ActivationCoachStateStore
-import com.drmohammed.antiporn.provisioning.coach.overlay.ActivationCoachOverlayService
+import com.drmohammed.antiporn.provisioning.coach.notification.CoachNotificationReplyHandler
 import com.drmohammed.antiporn.provisioning.engine.AdbMdnsDiscovery
 import com.drmohammed.antiporn.provisioning.engine.DeviceOwnerPromoter
 import com.drmohammed.antiporn.provisioning.engine.OemProvisioningHelper
@@ -241,6 +241,24 @@ class AdbPairingNotificationService : Service() {
                 handleClearStickyOutcome(refreshPrompt = !intent.getBooleanExtra(EXTRA_SUPPRESS_REPROMPT, false))
                 return START_NOT_STICKY
             }
+            ACTION_ASK_COACH_TEXT -> {
+                CoachNotificationReplyHandler.handle(this, intent) {
+                    mainHandler.post {
+                        if (isServiceDestroyed) return@post
+                        if (isForegroundPromoted) {
+                            AdbPairingOutcomeDispatcher.notifyGuideStatus(
+                                this,
+                                isWirelessAdbEnabled(),
+                                currentFlowMode
+                            )
+                        }
+                        if (!isRadarRunning && !promptState.isPromoting && !DeviceOwnerPromoter.isPromotionActive) {
+                            stopForegroundAndSelf()
+                        }
+                    }
+                }
+                return START_NOT_STICKY
+            }
             ACTION_SUBMIT_PAIRING_CODE,
             ACTION_SUBMIT_SILENT_UPGRADE_CODE -> {
                 handleSubmitPairingCodeIntent(intent)
@@ -440,7 +458,6 @@ class AdbPairingNotificationService : Service() {
                 AdbPairingOutcomeDispatcher.dispatchResult(dispatchCtx, result)
                 if (result is PromotionResult.Success || result is PromotionResult.PartialSuccess) {
                     coachStateStore()?.resetOnActivationSuccess()
-                    ActivationCoachOverlayService.stop(this@AdbPairingNotificationService)
                     CoachScreenCaptureService.stop(this@AdbPairingNotificationService)
                 }
             } catch (t: Throwable) {
@@ -863,7 +880,7 @@ class AdbPairingNotificationService : Service() {
 
         private const val TAG = "AntiPorn_PairingSvc"
         const val CHANNEL_ID_GUIDE = "provisioning_guide_silent_v1"
-        const val CHANNEL_ID_HEADS_UP = "provisioning_pairing_heads_up_v2"
+        const val CHANNEL_ID_HEADS_UP = "provisioning_pairing_heads_up_v3"
         const val NOTIFICATION_ID = NotificationRegistry.ADB_PAIRING_ID
         const val PAIRING_PROMPT_NOTIFICATION_ID = 9902
         const val SUCCESS_NOTIFICATION_ID = 9903
@@ -885,6 +902,8 @@ class AdbPairingNotificationService : Service() {
         const val ACTION_CLEAR_STICKY_OUTCOME = "com.drmohammed.antiporn.ACTION_CLEAR_STICKY_OUTCOME"
         const val ACTION_SUBMIT_PAIRING_CODE = "com.drmohammed.antiporn.ACTION_SUBMIT_PAIRING_CODE"
         const val ACTION_SUBMIT_SILENT_UPGRADE_CODE = "com.drmohammed.antiporn.ACTION_SUBMIT_SILENT_UPGRADE_CODE"
+        const val ACTION_ASK_COACH_TEXT = "com.drmohammed.antiporn.provisioning.action.ASK_COACH_TEXT"
+        const val EXTRA_COACH_QUESTION = "extra_coach_question"
         const val EXTRA_DISCOVERY_GENERATION = "extra_discovery_generation"
         const val ACTION_REFRESH_MDNS = "com.drmohammed.antiporn.ACTION_REFRESH_MDNS"
         const val ACTION_PORTS_DISCOVERED = "com.drmohammed.antiporn.PORTS_DISCOVERED"

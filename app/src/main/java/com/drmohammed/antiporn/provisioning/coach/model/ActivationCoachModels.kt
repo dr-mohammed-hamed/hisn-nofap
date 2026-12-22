@@ -129,7 +129,7 @@ sealed interface CoachAiState {
 
 /**
  * Volatile in-memory state shared between ProvisioningWizardActivity,
- * AdbPairingNotificationService, and ActivationCoachOverlayService.
+ * AdbPairingNotificationService, and CoachPipController.
  */
 data class ActivationCoachSessionState(
     val wizardStep: CoachWizardStep = CoachWizardStep.OEM_PREFLIGHT,
@@ -147,6 +147,8 @@ data class ActivationCoachSessionState(
     val retryCountOnStep: Int = 0,
     val isBubbleRunning: Boolean = false,
     val isUserDismissedBubble: Boolean = false,
+    val isPipActive: Boolean = false,
+    val isPipGuideEnabled: Boolean = true,
     val isMediaProjectionActive: Boolean = false,
     val hasShownCaptureReassurance: Boolean = false,
     val panelMode: CoachPanelMode = CoachPanelMode.AI_HELP,

@@ -186,6 +186,15 @@ class ActivationCoachStateStore(
         prefs?.edit()?.putBoolean(KEY_USER_DISMISSED, dismissed)?.apply()
     }
 
+    fun setPipActive(active: Boolean) {
+        _state.update { it.copy(isPipActive = active) }
+    }
+
+    fun setPipGuideEnabled(enabled: Boolean) {
+        _state.update { it.copy(isPipGuideEnabled = enabled) }
+        prefs?.edit()?.putBoolean(KEY_PIP_GUIDE_ENABLED, enabled)?.apply()
+    }
+
     fun setMediaProjectionActive(active: Boolean) {
         _state.update { it.copy(isMediaProjectionActive = active) }
     }
@@ -222,6 +231,7 @@ class ActivationCoachStateStore(
         }
         prefs?.edit()
             ?.remove(KEY_USER_DISMISSED)
+            ?.remove(KEY_PIP_GUIDE_ENABLED)
             ?.remove(KEY_REASSURANCE_SHOWN)
             ?.remove(KEY_LAST_STEP)
             ?.remove(KEY_RETRY_COUNT)
@@ -275,6 +285,7 @@ class ActivationCoachStateStore(
         private const val MAX_RETRY_COUNT = 10
         const val PREFS_NAME = "activation_coach_state"
         private const val KEY_USER_DISMISSED = "user_dismissed_bubble"
+        private const val KEY_PIP_GUIDE_ENABLED = "pip_guide_enabled"
         private const val KEY_REASSURANCE_SHOWN = "capture_reassurance_shown"
         private const val KEY_LAST_STEP = "last_wizard_step"
         private const val KEY_RETRY_COUNT = "retry_count_on_step"
@@ -282,6 +293,7 @@ class ActivationCoachStateStore(
         private fun loadInitialState(prefs: SharedPreferences?): ActivationCoachSessionState {
             if (prefs == null) return ActivationCoachSessionState()
             val dismissed = prefs.getBoolean(KEY_USER_DISMISSED, false)
+            val pipGuideEnabled = prefs.getBoolean(KEY_PIP_GUIDE_ENABLED, true)
             val reassurance = prefs.getBoolean(KEY_REASSURANCE_SHOWN, false)
             val stepName = prefs.getString(KEY_LAST_STEP, null)
             val step = CoachWizardStep.entries.firstOrNull { it.name == stepName }
@@ -291,6 +303,7 @@ class ActivationCoachStateStore(
                 wizardStep = step,
                 retryCountOnStep = retry,
                 isUserDismissedBubble = dismissed,
+                isPipGuideEnabled = pipGuideEnabled,
                 hasShownCaptureReassurance = reassurance
             )
         }

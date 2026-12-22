@@ -40,17 +40,22 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
 /**
- * Method A2 dedicated foreground service (`mediaProjection`) for on-demand single-shot
+ * Dedicated foreground service (`mediaProjection`) for on-demand single-shot
  * screenshots during Device Owner activation.
  *
  * Strictly calls [startForeground] with [ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION]
  * BEFORE calling [MediaProjectionManager.getMediaProjection] (Android 14+ requirement).
- * Uses zero-polling: [ImageReader] and [VirtualDisplay] exist only while acquiring a single frame.
+ *
+ * Android 14+ compliance: Creates ONE [ImageReader] + ONE [VirtualDisplay] per projection
+ * session and reuses them for all subsequent captures (calling `createVirtualDisplay` multiple
+ * times throws `SecurityException` on Android 14/15/16). Zero-polling: no
+ * [ImageReader.OnImageAvailableListener] is attached while idle.
  */
 class CoachScreenCaptureService : Service() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val captureMutex = Mutex()
+    private val displayLock = Any()
     private val threadLock = Any()
     @Volatile
     private var isDestroyedFlag = false
@@ -60,6 +65,14 @@ class CoachScreenCaptureService : Service() {
     private var mediaProjection: MediaProjection? = null
     @Volatile
     private var projectionCallback: MediaProjection.Callback? = null
+    @Volatile
+    private var virtualDisplay: VirtualDisplay? = null
+    @Volatile
+    private var imageReader: ImageReader? = null
+    @Volatile
+    private var captureWidth: Int = 0
+    @Volatile
+    private var captureHeight: Int = 0
 
     private val idleTimeoutRunnable = Runnable {
         Timber.tag(TAG).i("Idle timeout reached; stopping coach screen capture service")
@@ -115,6 +128,11 @@ class CoachScreenCaptureService : Service() {
             projection.registerCallback(cb, mainHandler)
             mediaProjection = projection
             projectionCallback = cb
+            val displayReady = initializeVirtualDisplay(projection)
+            if (!displayReady) {
+                cleanupProjectionAndStop()
+                return START_NOT_STICKY
+            }
             stateStore()?.setMediaProjectionActive(true)
             resetIdleTimer()
 
@@ -138,44 +156,115 @@ class CoachScreenCaptureService : Service() {
         super.onDestroy()
     }
 
+    private fun initializeVirtualDisplay(projection: MediaProjection): Boolean = synchronized(displayLock) {
+        if (virtualDisplay != null && imageReader != null) return true
+        val (width, height, densityDpi) = resolveDisplayMetrics()
+        if (width <= 0 || height <= 0) {
+            Timber.tag(TAG).w("Invalid display metrics for VirtualDisplay: ${width}x${height}")
+            return false
+        }
+        val handler = ensureCaptureHandler() ?: return false
+        return try {
+            val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+            val vd = projection.createVirtualDisplay(
+                VIRTUAL_DISPLAY_NAME,
+                width,
+                height,
+                densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                reader.surface,
+                null,
+                handler
+            )
+            if (vd == null) {
+                runCatching { reader.close() }
+                    .onFailure { Timber.tag(TAG).w(it, "Failed closing unused ImageReader") }
+                false
+            } else {
+                imageReader = reader
+                virtualDisplay = vd
+                captureWidth = width
+                captureHeight = height
+                true
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).e(e, "Failed creating single-session VirtualDisplay")
+            releaseVirtualDisplayAndReader()
+            false
+        }
+    }
+
     suspend fun captureSingleFrame(timeoutMs: Long = DEFAULT_CAPTURE_TIMEOUT_MS): Bitmap? =
         captureMutex.withLock {
             val projection = mediaProjection ?: return@withLock null
             resetIdleTimer()
-            val (width, height, densityDpi) = resolveDisplayMetrics()
-            if (width <= 0 || height <= 0) return@withLock null
-
+            if (!initializeVirtualDisplay(projection)) return@withLock null
+            val snapshot = synchronized(displayLock) {
+                val reader = imageReader
+                val width = captureWidth
+                val height = captureHeight
+                if (reader == null || width <= 0 || height <= 0) null else Triple(reader, width, height)
+            } ?: return@withLock null
+            val (reader, width, height) = snapshot
             val handler = ensureCaptureHandler() ?: return@withLock null
-            var reader: ImageReader? = null
-            var virtualDisplay: VirtualDisplay? = null
-            try {
-                reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-                virtualDisplay = projection.createVirtualDisplay(
-                    VIRTUAL_DISPLAY_NAME,
-                    width,
-                    height,
-                    densityDpi,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                    reader.surface,
-                    null,
-                    handler
-                ) ?: return@withLock null
 
-                withTimeoutOrNull(timeoutMs) {
+            try {
+                // Fast path: grab the latest already-pushed frame without attaching a listener.
+                val immediateBitmap = tryAcquireLatestBitmap(reader, width, height)
+                val bitmap = immediateBitmap ?: withTimeoutOrNull(timeoutMs) {
                     awaitSingleBitmap(reader, width, height, handler)
                 }
+                if (bitmap != null && isLikelyBlankFrame(bitmap)) {
+                    Timber.tag(TAG).w("Captured frame appears blank/near-black (possible FLAG_SECURE or single-app trap)")
+                    bitmap.takeIf { !it.isRecycled }?.recycle()
+                    return@withLock null
+                }
+                bitmap
             } catch (e: Exception) {
                 Timber.tag(TAG).w(e, "Single-shot MediaProjection capture failed")
                 null
             } finally {
-                runCatching { reader?.setOnImageAvailableListener(null, null) }
+                // Zero-polling guarantee: never leave an OnImageAvailableListener attached while idle.
+                runCatching { reader.setOnImageAvailableListener(null, null) }
                     .onFailure { Timber.tag(TAG).w(it, "Failed clearing ImageReader listener") }
-                runCatching { virtualDisplay?.release() }
-                    .onFailure { Timber.tag(TAG).w(it, "Failed releasing VirtualDisplay") }
-                runCatching { reader?.close() }
-                    .onFailure { Timber.tag(TAG).w(it, "Failed closing ImageReader") }
             }
         }
+
+    private fun tryAcquireLatestBitmap(reader: ImageReader, width: Int, height: Int): Bitmap? {
+        var image: Image? = null
+        return try {
+            image = reader.acquireLatestImage() ?: return null
+            copyImageToBitmap(image, width, height)
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed acquiring latest buffered image")
+            null
+        } finally {
+            runCatching { image?.close() }
+                .onFailure { Timber.tag(TAG).w(it, "Failed closing buffered ImageReader image") }
+        }
+    }
+
+    private fun isLikelyBlankFrame(bitmap: Bitmap): Boolean {
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return true
+        val samples = 8
+        val stepX = (bitmap.width / samples).coerceAtLeast(1)
+        val stepY = (bitmap.height / samples).coerceAtLeast(1)
+        var nonDarkCount = 0
+        for (y in stepY / 2 until bitmap.height step stepY) {
+            for (x in stepX / 2 until bitmap.width step stepX) {
+                val pixel = bitmap.getPixel(x, y)
+                val alpha = (pixel ushr 24) and 0xFF
+                val red = (pixel ushr 16) and 0xFF
+                val green = (pixel ushr 8) and 0xFF
+                val blue = pixel and 0xFF
+                if (alpha > 16 && (red > 10 || green > 10 || blue > 10)) {
+                    nonDarkCount++
+                    if (nonDarkCount >= 2) return false
+                }
+            }
+        }
+        return true
+    }
 
     private suspend fun awaitSingleBitmap(
         reader: ImageReader,
@@ -344,7 +433,23 @@ class CoachScreenCaptureService : Service() {
         mainHandler.postDelayed(idleTimeoutRunnable, IDLE_TIMEOUT_MS)
     }
 
+    private fun releaseVirtualDisplayAndReader() = synchronized(displayLock) {
+        val vd = virtualDisplay
+        val reader = imageReader
+        virtualDisplay = null
+        imageReader = null
+        captureWidth = 0
+        captureHeight = 0
+        runCatching { reader?.setOnImageAvailableListener(null, null) }
+            .onFailure { Timber.tag(TAG).w(it, "Failed clearing ImageReader listener") }
+        runCatching { vd?.release() }
+            .onFailure { Timber.tag(TAG).w(it, "Failed releasing VirtualDisplay") }
+        runCatching { reader?.close() }
+            .onFailure { Timber.tag(TAG).w(it, "Failed closing ImageReader") }
+    }
+
     private fun releaseProjection() {
+        releaseVirtualDisplayAndReader()
         val proj = mediaProjection
         val cb = projectionCallback
         mediaProjection = null
@@ -362,12 +467,7 @@ class CoachScreenCaptureService : Service() {
     private fun cleanupProjectionAndStop() {
         releaseProjection()
         stateStore()?.setMediaProjectionActive(false)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } else {
-            @Suppress("DEPRECATION")
-            stopForeground(true)
-        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 

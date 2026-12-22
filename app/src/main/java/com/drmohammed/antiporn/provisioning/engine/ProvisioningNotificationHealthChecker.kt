@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.drmohammed.antiporn.notification.registry.NotificationRegistry
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationFactory
 import com.drmohammed.antiporn.provisioning.service.AdbPairingNotificationService
 import timber.log.Timber
@@ -21,7 +22,8 @@ enum class NotificationBlockReason {
     APP_NOTIFICATIONS_DISABLED,
     CHANNEL_BLOCKED,
     CHANNEL_GROUP_BLOCKED,
-    HEADS_UP_DOWNGRADED
+    HEADS_UP_DOWNGRADED,
+    DND_ACTIVE
 }
 
 sealed interface NotificationReadiness {
@@ -81,23 +83,27 @@ object ProvisioningNotificationHealthChecker {
 
         var channelImportance: Int? = null
         var isChannelGroupBlocked = false
+        var interruptionFilter = NotificationManager.INTERRUPTION_FILTER_ALL
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            try {
-                val manager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-                val channel = manager?.getNotificationChannel(AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-                channelImportance = channel?.importance
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    val groupId = channel?.group
-                    isChannelGroupBlocked = if (groupId != null) {
-                        manager.getNotificationChannelGroup(groupId)?.isBlocked == true
-                    } else {
-                        false
+        try {
+            val manager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (manager != null) {
+                interruptionFilter = manager.currentInterruptionFilter
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val channel = manager.getNotificationChannel(AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
+                    channelImportance = channel?.importance
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        val groupId = channel?.group
+                        isChannelGroupBlocked = if (groupId != null) {
+                            manager.getNotificationChannelGroup(groupId)?.isBlocked == true
+                        } else {
+                            false
+                        }
                     }
                 }
-            } catch (e: Exception) {
-                Timber.tag(TAG).w(e, "Failed inspecting notification channel health")
             }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed inspecting notification channel/DND health")
         }
 
         val readiness = evaluate(
@@ -105,7 +111,8 @@ object ProvisioningNotificationHealthChecker {
             isPostGranted = isPostGranted,
             areNotificationsEnabled = areNotificationsEnabled,
             channelImportance = channelImportance,
-            isChannelGroupBlocked = isChannelGroupBlocked
+            isChannelGroupBlocked = isChannelGroupBlocked,
+            interruptionFilter = interruptionFilter
         )
 
         return NotificationDiagnosticSnapshot(
@@ -123,7 +130,8 @@ object ProvisioningNotificationHealthChecker {
         isPostGranted: Boolean,
         areNotificationsEnabled: Boolean,
         channelImportance: Int?,
-        isChannelGroupBlocked: Boolean
+        isChannelGroupBlocked: Boolean,
+        interruptionFilter: Int = NotificationManager.INTERRUPTION_FILTER_ALL
     ): NotificationReadiness {
         if (sdkInt >= Build.VERSION_CODES.TIRAMISU && !isPostGranted) {
             return NotificationReadiness.Blocked(NotificationBlockReason.POST_PERMISSION_DENIED)
@@ -142,29 +150,69 @@ object ProvisioningNotificationHealthChecker {
                 return NotificationReadiness.Blocked(NotificationBlockReason.HEADS_UP_DOWNGRADED)
             }
         }
+        if (sdkInt >= Build.VERSION_CODES.M &&
+            interruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL &&
+            interruptionFilter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN
+        ) {
+            return NotificationReadiness.Blocked(NotificationBlockReason.DND_ACTIVE)
+        }
         return NotificationReadiness.Ready
     }
 
-    fun buildFixSettingsIntent(context: Context, reason: NotificationBlockReason): Intent {
-        val useChannelSettings = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && (
-            reason == NotificationBlockReason.CHANNEL_BLOCKED ||
-                reason == NotificationBlockReason.HEADS_UP_DOWNGRADED
+    fun sendTestHeadsUpNotification(context: Context): Boolean {
+        val appCtx = context.applicationContext ?: context
+        return try {
+            AdbPairingNotificationFactory.createNotificationChannels(appCtx)
+            val manager = appCtx.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return false
+            manager.notify(
+                NotificationRegistry.EVENT_PAIRING_TEST_HEADS_UP_ID,
+                AdbPairingNotificationFactory.buildTestHeadsUpNotification(appCtx)
             )
+            true
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "Failed sending test heads-up notification")
+            false
+        }
+    }
 
-        val intent = if (useChannelSettings) {
-            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
-                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                putExtra(Settings.EXTRA_CHANNEL_ID, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
-            }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+    fun buildFixSettingsIntent(context: Context, reason: NotificationBlockReason): Intent {
+        val pm = context.packageManager
+        val intent = if (reason == NotificationBlockReason.DND_ACTIVE) {
+            val zenIntent = Intent("android.settings.ZEN_MODE_SETTINGS")
+            val policyIntent = Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+            when {
+                pm != null && zenIntent.resolveActivity(pm) != null -> zenIntent
+                pm != null && policyIntent.resolveActivity(pm) != null -> policyIntent
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+                else -> Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)
+                )
             }
         } else {
-            Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.packageName, null)
-            )
+            val useChannelSettings = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && (
+                reason == NotificationBlockReason.CHANNEL_BLOCKED ||
+                    reason == NotificationBlockReason.HEADS_UP_DOWNGRADED
+                )
+
+            if (useChannelSettings) {
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    putExtra(Settings.EXTRA_CHANNEL_ID, AdbPairingNotificationService.CHANNEL_ID_HEADS_UP)
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+            } else {
+                Intent(
+                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", context.packageName, null)
+                )
+            }
         }
 
         if (context !is Activity) {
