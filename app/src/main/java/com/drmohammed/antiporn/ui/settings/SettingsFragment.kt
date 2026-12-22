@@ -27,6 +27,7 @@ import com.drmohammed.antiporn.ota.model.OtaUpdateState
 import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
+import com.drmohammed.antiporn.ui.common.FloatingNavInsets
 import com.drmohammed.antiporn.ui.common.HisnFeedback
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -87,6 +88,7 @@ class SettingsFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        FloatingNavInsets.bindScrollClearance(this, binding.rvSettingsHub)
         currentSearchQuery = savedInstanceState?.getString(KEY_SEARCH_QUERY).orEmpty()
 
         setupRecyclerView()

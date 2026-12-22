@@ -26,6 +26,7 @@ import com.drmohammed.antiporn.databinding.FragmentSelfControlBinding
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
 import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
+import com.drmohammed.antiporn.ui.common.FloatingNavInsets
 import com.drmohammed.antiporn.ui.common.TextInputDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.control.curfew.CurfewSettingsActivity
@@ -88,6 +89,7 @@ class SelfControlFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        FloatingNavInsets.bindScrollClearance(this, binding.scrollSelfControl, binding.layoutSelfControlLocked)
         initViews(savedInstanceState)
         registerPersistentResultListeners(savedInstanceState)
         setupListeners()

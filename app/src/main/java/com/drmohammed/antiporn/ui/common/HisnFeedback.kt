@@ -120,7 +120,9 @@ object HisnFeedback {
             if (resolvedAnchor != null &&
                 resolvedAnchor.isShown &&
                 resolvedAnchor.isAttachedToWindow &&
-                resolvedAnchor.rootView === view.rootView
+                resolvedAnchor.rootView === view.rootView &&
+                resolvedAnchor.alpha >= 0.99f &&
+                (resolvedAnchor.parent as? View)?.let { it.alpha >= 0.99f && it.translationY == 0f } != false
             ) {
                 created.anchorView = resolvedAnchor
             }
@@ -170,12 +172,12 @@ object HisnFeedback {
         while (current is ContextWrapper) {
             if (current is Activity) {
                 return current.findViewById<View>(R.id.cardBottomNavFloating)
-                    ?: current.findViewById(R.id.bottomNavigationView)
+                    ?: current.findViewById(R.id.bottomNavDock)
             }
             current = current.baseContext
         }
         val activity = current as? Activity ?: return null
         return activity.findViewById<View>(R.id.cardBottomNavFloating)
-            ?: activity.findViewById(R.id.bottomNavigationView)
+            ?: activity.findViewById(R.id.bottomNavDock)
     }
 }

@@ -41,6 +41,7 @@ import com.drmohammed.antiporn.provisioning.ui.ProvisioningWizardActivity
 import com.drmohammed.antiporn.shields.DnsShield
 import com.drmohammed.antiporn.telemetry.AiTelemetryReporter
 import com.drmohammed.antiporn.telemetry.SafeDpmGateway
+import com.drmohammed.antiporn.ui.common.FloatingNavInsets
 import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.drmohammed.antiporn.ui.common.SecondaryProfileResolutionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
@@ -190,6 +191,7 @@ class HomeFragment : Fragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        FloatingNavInsets.bindScrollClearance(this, binding.scrollHome)
         protectionRenderer = HomeProtectionRenderer(
             lifecycleOwner = viewLifecycleOwner,
             isAddedProvider = { isAdded },

@@ -1078,6 +1078,7 @@
     <string name="nav_self_control">الذاتي</string>
     <string name="nav_accountability">الإشراف</string>
     <string name="nav_settings">الإعدادات</string>
+    <string name="nav_tab_role_description">تبويب</string>
 
     <!-- AI Assistant (الخادم) -->
     <string name="assistant_title">الخادم</string>

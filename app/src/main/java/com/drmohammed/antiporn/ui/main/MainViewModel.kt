@@ -26,8 +26,18 @@ class MainViewModel : ViewModel() {
     private val _selectedTabPosition = MutableStateFlow(0)
     val selectedTabPosition: StateFlow<Int> = _selectedTabPosition.asStateFlow()
 
+    private val _bottomNavClearancePx = MutableStateFlow(0)
+    val bottomNavClearancePx: StateFlow<Int> = _bottomNavClearancePx.asStateFlow()
+
     private val _navigationEvents = Channel<MainNavigationEvent>(Channel.BUFFERED)
     val navigationEvents: Flow<MainNavigationEvent> = _navigationEvents.receiveAsFlow()
+
+    fun updateBottomNavClearance(clearancePx: Int) {
+        val safe = clearancePx.coerceAtLeast(0)
+        if (_bottomNavClearancePx.value != safe) {
+            _bottomNavClearancePx.value = safe
+        }
+    }
 
     fun selectTab(position: Int) {
         if (position in 0..4) {

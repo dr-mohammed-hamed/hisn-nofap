@@ -486,6 +486,7 @@
     <string name="nav_self_control">Control</string>
     <string name="nav_accountability">Supervision</string>
     <string name="nav_settings">Settings</string>
+    <string name="nav_tab_role_description">Tab</string>
 
     <!-- AI Assistant -->
     <string name="assistant_title">AI</string>

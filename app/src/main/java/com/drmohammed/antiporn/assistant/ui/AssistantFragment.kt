@@ -43,10 +43,12 @@ import com.drmohammed.antiporn.assistant.domain.SafeAiAction
 import com.drmohammed.antiporn.assistant.domain.decodeSampledBitmap
 import com.drmohammed.antiporn.databinding.FragmentAssistantBinding
 import com.drmohammed.antiporn.ui.common.HisnFeedback
+import com.drmohammed.antiporn.ui.main.MainViewModel
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.launch
+import org.koin.androidx.viewmodel.ext.android.activityViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import timber.log.Timber
 
@@ -67,6 +69,9 @@ class AssistantFragment : Fragment() {
         get() = _binding ?: throw IllegalStateException("AssistantFragment binding accessed outside view lifecycle")
 
     private val viewModel: AssistantViewModel by viewModel()
+    private val mainViewModel: MainViewModel by activityViewModel()
+    private var currentImeBottomPx: Int = 0
+    private var currentNavClearancePx: Int = 0
     private lateinit var chatAdapter: AssistantChatAdapter
     private var lastRenderedSessionId: String? = null
     private var lastRenderedTailId: String? = null
@@ -305,13 +310,33 @@ class AssistantFragment : Fragment() {
     }
 
     private fun setupKeyboardInsets() {
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { root, windowInsets ->
-            val imeInsets = windowInsets.getInsets(WindowInsetsCompat.Type.ime())
-            val navBarHeight = (activity?.findViewById<View>(R.id.bottomNavDock)
-                ?: activity?.findViewById<View>(R.id.bottomNavigationView))?.height ?: 0
-            val bottomOffset = (imeInsets.bottom - navBarHeight).coerceAtLeast(0)
-            root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, bottomOffset)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
+            currentImeBottomPx = windowInsets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+            applyAssistantBottomPadding()
             windowInsets
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                mainViewModel.bottomNavClearancePx.collect { clearancePx ->
+                    currentNavClearancePx = clearancePx
+                    applyAssistantBottomPadding()
+                }
+            }
+        }
+        ViewCompat.requestApplyInsets(binding.root)
+    }
+
+    private fun applyAssistantBottomPadding() {
+        val root = _binding?.root ?: return
+        // When keyboard is open, composer sits flush above IME (never dipping below dock clearance
+        // on close so there is no snap-jump); when closed, it rests cleanly above the floating dock.
+        val bottomPadding = if (currentImeBottomPx > 0) {
+            if (currentNavClearancePx > 0) maxOf(currentImeBottomPx, currentNavClearancePx) else currentImeBottomPx
+        } else {
+            currentNavClearancePx
+        }
+        if (root.paddingBottom != bottomPadding) {
+            root.setPadding(root.paddingLeft, root.paddingTop, root.paddingRight, bottomPadding)
         }
     }
 
@@ -650,6 +675,8 @@ class AssistantFragment : Fragment() {
         lastRenderedProcessingImages = false
         lastRenderedSessionId = null
         lastRenderedTailId = null
+        currentImeBottomPx = 0
+        currentNavClearancePx = 0
         super.onDestroyView()
         _binding = null
     }

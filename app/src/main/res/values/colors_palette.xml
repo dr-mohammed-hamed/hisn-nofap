@@ -83,4 +83,23 @@
     <color name="hisn_palette_red_bg_dark">#26F87171</color>
     <color name="hisn_palette_neutral_bg_10">#1A64748B</color>
     <color name="hisn_palette_neutral_stroke_40">#6664748B</color>
+
+    <!-- Floating Glass Navigation Bar Palette -->
+    <color name="hisn_palette_nav_glass_light">#F5FFFFFF</color>
+    <color name="hisn_palette_nav_glass_stroke_light">#170F172A</color>
+    <color name="hisn_palette_nav_glass_highlight_light">#D9FFFFFF</color>
+    <color name="hisn_palette_nav_pill_fill_light">#1A0F766E</color>
+    <color name="hisn_palette_nav_pill_stroke_light">#1C0F766E</color>
+    <color name="hisn_palette_nav_scrim_bottom_light">#EBF3F6FA</color>
+    <color name="hisn_palette_nav_scrim_mid_light">#8CF3F6FA</color>
+    <color name="hisn_palette_nav_shadow_light">#240F172A</color>
+
+    <color name="hisn_palette_nav_glass_dark">#E3121A27</color>
+    <color name="hisn_palette_nav_glass_stroke_dark">#26E2E8F0</color>
+    <color name="hisn_palette_nav_glass_highlight_dark">#2EFFFFFF</color>
+    <color name="hisn_palette_nav_pill_fill_dark">#292DD4BF</color>
+    <color name="hisn_palette_nav_pill_stroke_dark">#332DD4BF</color>
+    <color name="hisn_palette_nav_scrim_bottom_dark">#F0090D14</color>
+    <color name="hisn_palette_nav_scrim_mid_dark">#94090D14</color>
+    <color name="hisn_palette_nav_shadow_dark">#78000000</color>
 </resources>

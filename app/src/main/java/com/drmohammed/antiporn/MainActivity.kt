@@ -22,8 +22,6 @@ import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
 import androidx.core.os.bundleOf
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
@@ -61,15 +59,14 @@ import com.drmohammed.antiporn.assistant.ui.AssistantFragment
 import com.drmohammed.antiporn.ui.accountability.AccountabilityFragment
 import com.drmohammed.antiporn.ui.control.SelfControlFragment
 import com.drmohammed.antiporn.ui.home.HomeFragment
+import com.drmohammed.antiporn.ui.main.MainNavigationController
 import com.drmohammed.antiporn.ui.main.MainViewModel
 import org.koin.androidx.viewmodel.ext.android.viewModel
 import com.drmohammed.antiporn.ui.common.ConfirmActionDialogFragment
 import com.drmohammed.antiporn.ui.common.showSafely
 import com.drmohammed.antiporn.ui.settings.SettingsFragment
 import com.drmohammed.antiporn.ui.splash.SplashAnimationController
-import com.drmohammed.antiporn.ui.common.HisnHaptics
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.navigation.NavigationBarView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
@@ -93,7 +90,7 @@ class MainActivity : AppCompatActivity(),
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var viewPager: ViewPager2
-    private lateinit var navBar: NavigationBarView
+    private var navigationController: MainNavigationController? = null
     private val mainViewModel: MainViewModel by viewModel()
 
     private var splashController: SplashAnimationController? = null
@@ -141,8 +138,8 @@ class MainActivity : AppCompatActivity(),
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        if (::navBar.isInitialized) {
-            outState.putInt(KEY_SELECTED_TAB, navBar.selectedItemId)
+        navigationController?.takeIf { it.hasNavigationControl }?.let { controller ->
+            outState.putInt(MainNavigationController.KEY_SELECTED_TAB, controller.currentSelectedTabId)
         }
         outState.putBoolean(KEY_HAS_SHOWN_OTA_PROMPT, hasShownOtaPrompt)
         outState.putBoolean(KEY_HAS_LAUNCHED_PENDING_OTA_ACTION, hasLaunchedPendingOtaAction)
@@ -160,51 +157,18 @@ class MainActivity : AppCompatActivity(),
         setContentView(binding.root)
 
         viewPager = binding.viewPagerMain
-        navBar = binding.bottomNavigationView ?: binding.navigationRailView
-            ?: throw IllegalStateException("NavigationBarView missing from activity_main layout")
-
-        val isRailMode = binding.navigationRailView != null
-        val navInsetTarget: View = if (isRailMode) navBar else (binding.bottomNavDock ?: navBar)
-        ViewCompat.setOnApplyWindowInsetsListener(navInsetTarget) { view, windowInsets ->
-            val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-            if (isRailMode) {
-                val isRtl = ViewCompat.getLayoutDirection(view) == ViewCompat.LAYOUT_DIRECTION_RTL ||
-                    resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-                if (isRtl) {
-                    view.setPadding(0, insets.top, insets.right, insets.bottom)
-                } else {
-                    view.setPadding(insets.left, insets.top, 0, insets.bottom)
-                }
-            } else {
-                view.setPadding(insets.left, 0, insets.right, insets.bottom)
-            }
-            WindowInsetsCompat.CONSUMED
+        val navController = MainNavigationController(
+            activity = this,
+            binding = binding,
+            viewPager = viewPager,
+            mainViewModel = mainViewModel,
+            backPressedCallback = backPressedCallback
+        )
+        if (!navController.hasNavigationControl) {
+            throw IllegalStateException("Navigation control missing from activity_main layout")
         }
-        ViewCompat.setOnApplyWindowInsetsListener(viewPager) { view, windowInsets ->
-            val insets = windowInsets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-            if (isRailMode) {
-                val isRtl = ViewCompat.getLayoutDirection(view) == ViewCompat.LAYOUT_DIRECTION_RTL ||
-                    resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-                if (isRtl) {
-                    view.setPadding(insets.left, insets.top, 0, insets.bottom)
-                } else {
-                    view.setPadding(0, insets.top, insets.right, insets.bottom)
-                }
-            } else {
-                view.setPadding(insets.left, insets.top, insets.right, 0)
-            }
-            WindowInsetsCompat.Builder(windowInsets)
-                .setInsets(
-                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
-                    androidx.core.graphics.Insets.NONE
-                )
-                .build()
-        }
-        ViewCompat.requestApplyInsets(binding.layoutMainRoot)
+        navigationController = navController
+        navController.applyWindowInsets()
 
         viewPager.adapter = MainPagerAdapter(this)
         viewPager.offscreenPageLimit = 1
@@ -258,7 +222,7 @@ class MainActivity : AppCompatActivity(),
             }
         }
 
-        setupNavigation(savedInstanceState)
+        navigationController?.setup(savedInstanceState)
         handleIntentNavigation(intent)
         setupOtaTracking()
         observePolicyForRecentsExclusion()
@@ -287,55 +251,6 @@ class MainActivity : AppCompatActivity(),
     }
 
     private fun positionToMenuId(position: Int): Int = MainViewModel.positionToMenuId(position)
-
-    private fun menuIdToPosition(menuId: Int): Int = MainViewModel.menuIdToPosition(menuId)
-
-    private val pageChangeCallback = object : ViewPager2.OnPageChangeCallback() {
-        override fun onPageSelected(position: Int) {
-            super.onPageSelected(position)
-            val targetMenuId = positionToMenuId(position)
-            if (navBar.selectedItemId != targetMenuId) {
-                navBar.selectedItemId = targetMenuId
-            }
-            mainViewModel.selectTab(position)
-            backPressedCallback.isEnabled = (position != 0)
-        }
-    }
-
-    private fun setupNavigation(savedInstanceState: Bundle?) {
-        viewPager.registerOnPageChangeCallback(pageChangeCallback)
-
-        navBar.setOnItemSelectedListener { item ->
-            val targetPosition = menuIdToPosition(item.itemId)
-            if (viewPager.currentItem != targetPosition) {
-                HisnHaptics.toggle(navBar)
-                viewPager.setCurrentItem(targetPosition, false)
-            }
-            mainViewModel.selectTab(targetPosition)
-            true
-        }
-
-        val restoredTabId = savedInstanceState?.getInt(KEY_SELECTED_TAB, R.id.nav_home) ?: R.id.nav_home
-        val targetPosition = menuIdToPosition(restoredTabId)
-        viewPager.setCurrentItem(targetPosition, false)
-        navBar.selectedItemId = restoredTabId
-        mainViewModel.selectTab(targetPosition)
-        backPressedCallback.isEnabled = (targetPosition != 0)
-
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                mainViewModel.navigationEvents.collect { event ->
-                    when (event) {
-                        is MainViewModel.MainNavigationEvent.OpenHome -> navigateToTab(R.id.nav_home)
-                        is MainViewModel.MainNavigationEvent.OpenAssistant -> navigateToTab(R.id.nav_assistant)
-                        is MainViewModel.MainNavigationEvent.OpenSelfControl -> navigateToTab(R.id.nav_self_control)
-                        is MainViewModel.MainNavigationEvent.OpenAccountability -> navigateToTab(R.id.nav_accountability)
-                        is MainViewModel.MainNavigationEvent.OpenSettings -> navigateToTab(R.id.nav_settings)
-                    }
-                }
-            }
-        }
-    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -396,14 +311,7 @@ class MainActivity : AppCompatActivity(),
     }
 
     fun navigateToTab(tabId: Int) {
-        val targetPosition = menuIdToPosition(tabId)
-        if (viewPager.currentItem != targetPosition) {
-            viewPager.setCurrentItem(targetPosition, false)
-        }
-        if (navBar.selectedItemId != tabId) {
-            navBar.selectedItemId = tabId
-        }
-        mainViewModel.selectTab(targetPosition)
+        navigationController?.navigateToTab(tabId)
     }
 
     override fun onNavigateToSelfControl() {
@@ -508,8 +416,9 @@ class MainActivity : AppCompatActivity(),
     }
 
     override fun onDestroy() {
+        navigationController?.dispose()
+        navigationController = null
         if (::viewPager.isInitialized) {
-            viewPager.unregisterOnPageChangeCallback(pageChangeCallback)
             viewPager.adapter = null
         }
         colorOsGuidanceDialog?.dismiss()
@@ -880,7 +789,6 @@ class MainActivity : AppCompatActivity(),
         const val EXTRA_OPEN_A11Y_ONBOARDING_REASON = "extra_open_a11y_onboarding_reason"
         const val EXTRA_OPEN_A11Y_IS_GUARDIAN = "extra_open_a11y_is_guardian"
         private const val TAG = "AntiPorn_MainActivity"
-        private const val KEY_SELECTED_TAB = "key_selected_tab"
         private const val KEY_HAS_SHOWN_OTA_PROMPT = "key_has_shown_ota_prompt"
         private const val KEY_HAS_LAUNCHED_PENDING_OTA_ACTION = "key_has_launched_pending_ota_action"
         private const val KEY_HAS_SHOWN_COLOROS_GUIDANCE = "key_has_shown_coloros_guidance"

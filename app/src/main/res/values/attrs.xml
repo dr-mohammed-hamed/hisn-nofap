@@ -28,5 +28,17 @@
         <attr name="colorFeedbackActionSuccess" format="color|reference" />
         <attr name="colorFeedbackActionPrimary" format="color|reference" />
         <attr name="colorFeedbackActionCaution" format="color|reference" />
+
+        <!-- Floating Glass Navigation Bar Semantic Tokens -->
+        <attr name="colorNavGlassSurface" format="color|reference" />
+        <attr name="colorNavGlassStroke" format="color|reference" />
+        <attr name="colorNavGlassHighlight" format="color|reference" />
+        <attr name="colorNavPillFill" format="color|reference" />
+        <attr name="colorNavPillStroke" format="color|reference" />
+        <attr name="colorNavItemActive" format="color|reference" />
+        <attr name="colorNavItemInactive" format="color|reference" />
+        <attr name="colorNavScrimBottom" format="color|reference" />
+        <attr name="colorNavScrimMid" format="color|reference" />
+        <attr name="colorNavShadow" format="color|reference" />
     </declare-styleable>
 </resources>

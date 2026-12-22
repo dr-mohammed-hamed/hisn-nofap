@@ -79,4 +79,16 @@
     <!-- Immutable Surface / Contrast Tokens -->
     <color name="hisn_qr_surface_pure_white">@color/hisn_palette_white</color>
     <color name="splash_title_on_dark">@color/hisn_palette_white</color>
+
+    <!-- Floating Glass Navigation Bar Tokens (Light Mode) -->
+    <color name="nav_glass_surface">@color/hisn_palette_nav_glass_light</color>
+    <color name="nav_glass_stroke">@color/hisn_palette_nav_glass_stroke_light</color>
+    <color name="nav_glass_highlight">@color/hisn_palette_nav_glass_highlight_light</color>
+    <color name="nav_pill_fill">@color/hisn_palette_nav_pill_fill_light</color>
+    <color name="nav_pill_stroke">@color/hisn_palette_nav_pill_stroke_light</color>
+    <color name="nav_item_active">@color/hisn_palette_teal_700</color>
+    <color name="nav_item_inactive">@color/hisn_palette_slate_600</color>
+    <color name="nav_scrim_bottom">@color/hisn_palette_nav_scrim_bottom_light</color>
+    <color name="nav_scrim_mid">@color/hisn_palette_nav_scrim_mid_light</color>
+    <color name="nav_shadow">@color/hisn_palette_nav_shadow_light</color>
 </resources>
