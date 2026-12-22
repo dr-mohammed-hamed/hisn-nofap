@@ -122,7 +122,9 @@ internal class DotBootstrapResolver(
             var candidate: InetAddress? = null
             val cloudflareHost = DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST.lowercase()
             if (currentGeneration() == startGen && cleanHost != cloudflareHost) {
-                val remainingDotMs = (deadlineMs - clockMs()).toInt().coerceAtMost(DOT_BOOTSTRAP_TIMEOUT_MS)
+                val remainingDotMs = (deadlineMs - clockMs() - UDP_BOOTSTRAP_TIMEOUT_MS)
+                    .toInt()
+                    .coerceAtMost(DOT_BOOTSTRAP_TIMEOUT_MS)
                 if (remainingDotMs > 0) {
                     val cloudflareIp = DnsUpstreamForwarder.parseIpv4ToInetAddress(
                         DnsUpstreamForwarder.PRIMARY_SAFE_DNS_IPV4

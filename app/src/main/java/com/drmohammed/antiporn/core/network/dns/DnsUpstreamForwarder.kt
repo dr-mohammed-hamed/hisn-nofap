@@ -1,5 +1,6 @@
 package com.drmohammed.antiporn.core.network.dns
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -40,8 +41,8 @@ class DnsUpstreamForwarder(
 
     companion object {
         private const val TAG = "AntiPorn_DnsForwarder"
-        private const val DOT_TIMEOUT_MS = 2_200
-        private const val DOH_TIMEOUT_MS = 2_800
+        private const val DOT_TIMEOUT_MS = 1_200
+        private const val DOH_TIMEOUT_MS = 2_200
         private const val TIER1_UDP_TIMEOUT_MS = 650
         private const val TIER2_UDP_TIMEOUT_MS = 800
         private const val TIER3_UDP_TIMEOUT_MS = 1_200
@@ -117,6 +118,39 @@ class DnsUpstreamForwarder(
         dotClient.clearAll()
         dohClient.clearAll()
         closeAllActiveUdpSockets()
+    }
+
+    /**
+     * Releases rebuildable DNS caches and idle upstream sockets under OS memory pressure.
+     * Never interrupts in-flight queries or touches security filtering state.
+     *
+     * Note: On Android 14+ (API 34+), the OS discontinued `TRIM_MEMORY_RUNNING_*`,
+     * `TRIM_MEMORY_MODERATE`, and `TRIM_MEMORY_COMPLETE`; only `TRIM_MEMORY_UI_HIDDEN`
+     * and `TRIM_MEMORY_BACKGROUND` are dispatched. The full `lruCache.clear()` branch
+     * therefore runs only on API <= 33 (or direct callers).
+     */
+    @Suppress("DEPRECATION")
+    fun trimMemory(level: Int) {
+        when {
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE -> {
+                lruCache.clear()
+                dotClient.evictIdleConnections()
+                dohClient.evictIdleConnections()
+            }
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+                (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND &&
+                    level < ComponentCallbacks2.TRIM_MEMORY_COMPLETE) -> {
+                lruCache.trimToHalf()
+                dotClient.evictIdleConnections()
+                dohClient.evictIdleConnections()
+            }
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
+                level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE -> {
+                dotClient.evictIdleConnections()
+                dohClient.evictIdleConnections()
+            }
+        }
     }
 
     private val lastFilteredGeneration = java.util.concurrent.atomic.AtomicLong(-1L)
@@ -326,6 +360,7 @@ class DnsUpstreamForwarder(
             val tDoh = remainingTimeout(deadlineMs, startGen, DOH_TIMEOUT_MS)
             acceptOrSaveSoft(executeDoh(rawPayload, timeoutMs = tDoh, preferredHost = cleanHost))?.let { return it }
         } else {
+            val isDotCircuitOpen = dotQueryExecutor == null && dotClient.isCircuitOpen()
             // 1. Custom numeric IPv4 (public only) or DoT hostname (ControlD, NextDNS, custom DoT)
             if (cleanHost != null && !isDefaultCloudflarePreset && !isSelfBootstrapQuery) {
                 val parsedIp = DnsWireValidator.parseIpv4ToInetAddress(cleanHost)
@@ -336,14 +371,18 @@ class DnsUpstreamForwarder(
                         acceptOrSaveSoft(executeUdp(canonicalIp, rawPayload, timeoutMs = t))?.let { return it }
                     }
                 } else if (!DnsWireValidator.isExcludedDnsIp(cleanHost)) {
-                    val t = remainingTimeout(deadlineMs, startGen, DOT_TIMEOUT_MS)
-                    acceptOrSaveSoft(executeDot(cleanHost, rawPayload, timeoutMs = t))?.let { return it }
-                    Timber.tag(TAG).w("DoT query failed or circuit open; falling back to DoH/Safe Family")
+                    if (isDotCircuitOpen) {
+                        Timber.tag(TAG).w("DoT circuit open for custom host; falling back to DoH/Safe Family")
+                    } else {
+                        val t = remainingTimeout(deadlineMs, startGen, DOT_TIMEOUT_MS)
+                        acceptOrSaveSoft(executeDot(cleanHost, rawPayload, timeoutMs = t))?.let { return it }
+                        Timber.tag(TAG).w("DoT query failed; falling back to DoH/Safe Family")
+                    }
                 }
             }
 
             // 2. Default: Cloudflare Family (encrypted DoT first when default preset)
-            if (isDefaultCloudflarePreset && normalizedQName != cloudflareHost) {
+            if (isDefaultCloudflarePreset && normalizedQName != cloudflareHost && !isDotCircuitOpen) {
                 val t = remainingTimeout(deadlineMs, startGen, DOT_TIMEOUT_MS)
                 acceptOrSaveSoft(executeDot(DevicePolicyBundle.CLOUDFLARE_FAMILY_DNS_HOST, rawPayload, timeoutMs = t))
                     ?.let { return it }

@@ -46,7 +46,7 @@ internal class DotUpstreamClient(
     companion object {
         private const val TAG = "AntiPorn_DotClient"
         private const val DOT_PORT = 853
-        private const val DEFAULT_DOT_TIMEOUT_MS = 1_500
+        private const val DEFAULT_DOT_TIMEOUT_MS = 1_200
         private const val CIRCUIT_FAILURE_THRESHOLD = 3
         private const val CIRCUIT_COOLDOWN_MS = 30_000L
         private const val CIRCUIT_COOLDOWN_STEP_2_MS = 120_000L
@@ -144,6 +144,10 @@ internal class DotUpstreamClient(
         resetState()
     }
 
+    fun evictIdleConnections() {
+        pool.evictAllIdle()
+    }
+
     suspend fun query(host: String, rawPayload: ByteArray, timeoutMs: Int = DEFAULT_DOT_TIMEOUT_MS): ByteArray? {
         val startMs = clockMs()
         if (startMs < circuitOpenUntilMs) {
@@ -154,7 +158,8 @@ internal class DotUpstreamClient(
         val cleanHost = sanitizeHost(host)
         if (cleanHost.isBlank()) return null
 
-        val bootstrapDeadlineMs = startMs + minOf(timeoutMs.toLong(), DotBootstrapResolver.MAX_BOOTSTRAP_WAIT_MS)
+        val overallDeadlineMs = startMs + timeoutMs.coerceAtLeast(1)
+        val bootstrapDeadlineMs = minOf(overallDeadlineMs, startMs + DotBootstrapResolver.MAX_BOOTSTRAP_WAIT_MS)
         var targetIp: InetAddress? = null
         // Allow at most 1 retry if a network handoff bumped generation mid-bootstrap
         for (attempt in 0..1) {
@@ -179,14 +184,16 @@ internal class DotUpstreamClient(
         }
         val resolvedIp = targetIp ?: return null
 
-        // Start unified connect+handshake+read deadline after cold-start bootstrap completes
-        val queryDeadlineMs = clockMs() + timeoutMs.coerceAtLeast(1)
+        // Enforce one unified budget across bootstrap + connect + handshake + read
+        if (clockMs() >= overallDeadlineMs) {
+            return null
+        }
         return executeDotQuery(
             targetIp = resolvedIp,
             cleanHost = cleanHost,
             rawPayload = rawPayload,
             framedQuery = framedQuery,
-            deadlineMs = queryDeadlineMs,
+            deadlineMs = overallDeadlineMs,
             recordFailures = true
         )
     }
@@ -386,7 +393,12 @@ internal class DotUpstreamClient(
         } finally {
             handshakeDeadlineTask.cancel(false)
         }
-        if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(cleanHost, raw.session)) {
+        val session: javax.net.ssl.SSLSession? = raw.session
+        val cipher = session?.cipherSuite
+        if (session == null || !session.isValid || cipher.isNullOrBlank() || cipher == "SSL_NULL_WITH_NULL_NULL") {
+            throw javax.net.ssl.SSLException("DoT TLS handshake produced invalid session (aborted or reset)")
+        }
+        if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(cleanHost, session)) {
             Timber.tag(TAG).w("TLS hostname verification failed for DoT upstream")
             throw IOException("TLS hostname verification failed")
         }
@@ -454,7 +466,14 @@ internal class DotUpstreamClient(
                 consecutiveFailures = 0
                 consecutiveBreakerTripsInGen = 0
             }
-            consecutiveFailures += 1
+            val isTlsIdentityFailure =
+                error is javax.net.ssl.SSLPeerUnverifiedException ||
+                    error is java.security.cert.CertificateException ||
+                    (error is javax.net.ssl.SSLHandshakeException &&
+                        error.cause is java.security.cert.CertificateException) ||
+                    errorDetails?.contains("TLS hostname verification failed", ignoreCase = true) == true
+            val failureWeight = if (isTlsIdentityFailure) 2 else 1
+            consecutiveFailures += failureWeight
             failures = consecutiveFailures
             if (consecutiveFailures >= CIRCUIT_FAILURE_THRESHOLD) {
                 consecutiveBreakerTripsInGen += 1

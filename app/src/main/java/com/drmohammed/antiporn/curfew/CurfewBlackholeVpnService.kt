@@ -158,7 +158,9 @@ class CurfewBlackholeVpnService : VpnService() {
 
     private val selfHealCoordinator = CurfewVpnSelfHealCoordinator(clockMs = ::monotonicNowMs)
 
+    @Volatile
     private var dnsForwarder: DnsUpstreamForwarder? = null
+    @Volatile
     private var dnsTunnelWorker: DnsTunnelWorker? = null
 
     @Volatile
@@ -174,15 +176,12 @@ class CurfewBlackholeVpnService : VpnService() {
     private val localBinder = LocalBinder()
 
     internal fun createTunnelBuilder(): Builder = Builder()
+    internal fun trimMemory(level: Int) { dnsForwarder?.trimMemory(level) }
 
     override fun onCreate() {
         super.onCreate()
         failClosedArmedOnStop.set(false)
         val appContext = applicationContext ?: this
-        synchronized(CurfewVpnStateCoordinator.companionStateLock) {
-            CurfewVpnStateCoordinator.activeService = WeakReference(this)
-            CurfewVpnStateCoordinator.isStartPending = false
-        }
 
         val forwarder = DnsUpstreamForwarder(
             vpnService = this,
@@ -201,6 +200,11 @@ class CurfewBlackholeVpnService : VpnService() {
             isDestroyed = { isServiceDestroyed || isServiceRevoked },
             onNetworkChanged = ::notifyNetworkChanged
         ).also { it.register() }
+
+        synchronized(CurfewVpnStateCoordinator.companionStateLock) {
+            CurfewVpnStateCoordinator.activeService = WeakReference(this)
+            CurfewVpnStateCoordinator.isStartPending = false
+        }
 
         serviceScope.launch {
             try {

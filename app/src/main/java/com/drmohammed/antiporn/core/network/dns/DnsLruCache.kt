@@ -107,6 +107,41 @@ class DnsLruCache(
     }
 
     /**
+     * Evicts the least-recently-used entries until cache size is at most [targetMaxEntries].
+     */
+    fun trimToMaxEntries(targetMaxEntries: Int) {
+        val safeTarget = targetMaxEntries.coerceAtLeast(0)
+        synchronized(lock) {
+            if (lruMap.size <= safeTarget) return
+            if (safeTarget == 0) {
+                lruMap.clear()
+                return
+            }
+            val iter = lruMap.entries.iterator()
+            while (iter.hasNext() && lruMap.size > safeTarget) {
+                iter.next()
+                iter.remove()
+            }
+        }
+    }
+
+    /**
+     * Atomically trims the cache to half its current size (rounding up so a single entry
+     * is retained under moderate/background pressure).
+     */
+    fun trimToHalf() {
+        synchronized(lock) {
+            if (lruMap.size <= 1) return
+            val target = (lruMap.size + 1) / 2
+            val iter = lruMap.entries.iterator()
+            while (iter.hasNext() && lruMap.size > target) {
+                iter.next()
+                iter.remove()
+            }
+        }
+    }
+
+    /**
      * Current size of the cache.
      */
     val size: Int

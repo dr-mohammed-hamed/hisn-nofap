@@ -405,6 +405,96 @@ class DotUpstreamClientTest {
         assertTrue(reasons.all { it == "socket_eacces" })
     }
 
+    @Test
+    fun testTlsHostnameVerificationFailureTripsCircuitFasterThanStandardTimeout() = runBlocking {
+        val fakeClock = AtomicLong(1_000L)
+        val rawQuery = buildMinimalQuery(0x9003.toShort())
+        val client = DotUpstreamClient(
+            vpnService = object : VpnService() {},
+            clockMs = { fakeClock.get() },
+            connectionFactory = { _, _, _ -> throw IOException("TLS hostname verification failed") }
+        ) { _, _, _ -> null }
+
+        // 1st mismatch adds weight 2 (< threshold 3) -> circuit still closed
+        assertNull(client.query(DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST, rawQuery, 300))
+        assertFalse("Circuit must remain closed after 1st hostname mismatch", client.isCircuitOpen())
+
+        // 2nd consecutive mismatch adds weight 2 (total 4 >= 3) -> circuit trips open
+        assertNull(client.query(DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST, rawQuery, 300))
+        assertTrue("Circuit must trip open after 2 consecutive TLS hostname mismatches", client.isCircuitOpen())
+    }
+
+    @Test
+    fun testSslPeerUnverifiedExceptionTripsCircuitWithWeightTwoPlusOne() = runBlocking {
+        val fakeClock = AtomicLong(1_000L)
+        val rawQuery = buildMinimalQuery(0x9004.toShort())
+        var attempt = 0
+        val client = DotUpstreamClient(
+            vpnService = object : VpnService() {},
+            clockMs = { fakeClock.get() },
+            connectionFactory = { _, _, _ ->
+                attempt++
+                if (attempt == 1) {
+                    throw javax.net.ssl.SSLPeerUnverifiedException("Hostname not verified")
+                }
+                throw IOException("transient reset")
+            }
+        ) { _, _, _ -> null }
+
+        // 1st failure (SSLPeerUnverifiedException) adds weight 2 -> still closed
+        assertNull(client.query(DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST, rawQuery, 300))
+        assertFalse(client.isCircuitOpen())
+
+        // 2nd failure (regular IOException) adds weight 1 -> total 3 >= 3 -> trips open
+        assertNull(client.query(DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST, rawQuery, 300))
+        assertTrue(client.isCircuitOpen())
+    }
+
+    @Test
+    fun testSslHandshakeWrappingCertificateExceptionTripsCircuitFaster() = runBlocking {
+        val fakeClock = AtomicLong(1_000L)
+        val rawQuery = buildMinimalQuery(0x9005.toShort())
+        val client = DotUpstreamClient(
+            vpnService = object : VpnService() {},
+            clockMs = { fakeClock.get() },
+            connectionFactory = { _, _, _ ->
+                throw javax.net.ssl.SSLHandshakeException("Chain validation failed").apply {
+                    initCause(java.security.cert.CertificateException("Untrusted cert"))
+                }
+            }
+        ) { _, _, _ -> null }
+
+        assertNull(client.query(DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST, rawQuery, 300))
+        assertFalse(client.isCircuitOpen())
+
+        assertNull(client.query(DevicePolicyBundle.ADGUARD_FAMILY_DNS_HOST, rawQuery, 300))
+        assertTrue(client.isCircuitOpen())
+    }
+
+    @Test
+    fun testCustomHostBootstrapSharesUnifiedDeadlineWithoutResettingAfterBootstrap() = runBlocking {
+        val fakeClock = AtomicLong(1_000L)
+        var capturedConnectBudgetMs = -1
+        var udpBootstrapInvoked = false
+        val rawQuery = buildMinimalQuery(0x9006.toShort())
+        val client = DotUpstreamClient(
+            vpnService = object : VpnService() {},
+            clockMs = { fakeClock.get() },
+            connectionFactory = { _, _, timeoutMs ->
+                capturedConnectBudgetMs = timeoutMs
+                throw IOException("stop after capturing budget")
+            }
+        ) { _, req, _ ->
+            udpBootstrapInvoked = true
+            fakeClock.addAndGet(500L)
+            buildDnsAnswerPayload(readTxId(req, 0), "custom.dns.example", ttlSeconds = 60)
+        }
+
+        assertNull(client.query("custom.dns.example", rawQuery, 1_200))
+        assertTrue("UDP bootstrap fallback must be invoked within 1200ms budget", udpBootstrapInvoked)
+        assertEquals("Query must use remaining 700ms instead of resetting to 1200ms", 700, capturedConnectBudgetMs)
+    }
+
     private fun readTxId(bytes: ByteArray, offset: Int): Short =
         (((bytes[offset].toInt() and 0xFF) shl 8) or (bytes[offset + 1].toInt() and 0xFF)).toShort()
 

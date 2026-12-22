@@ -32,7 +32,7 @@ class DnsTunnelWorker(
         private const val TAG = "AntiPorn_DnsWorker"
         private const val PACKET_BUFFER_SIZE = 32767
         internal const val MAX_IN_FLIGHT_QUERIES = 96
-        private const val MAX_QUERY_AGE_MS = 3_500L
+        private const val MAX_QUERY_AGE_MS = 4_200L
 
         private fun monotonicNowMs(): Long = try {
             SystemClock.elapsedRealtime()

@@ -251,7 +251,12 @@ internal class DohHttpWireExchange(
             handshakeDeadlineTask.cancel(false)
         }
 
-        if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(endpoint.host, wrapped.session)) {
+        val session: javax.net.ssl.SSLSession? = wrapped.session
+        val cipher = session?.cipherSuite
+        if (session == null || !session.isValid || cipher.isNullOrBlank() || cipher == "SSL_NULL_WITH_NULL_NULL") {
+            throw javax.net.ssl.SSLException("DoH TLS handshake produced invalid session (aborted or reset)")
+        }
+        if (!HttpsURLConnection.getDefaultHostnameVerifier().verify(endpoint.host, session)) {
             throw IOException("TLS certificate hostname verification failed for ${endpoint.host}")
         }
 

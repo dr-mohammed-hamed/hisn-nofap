@@ -18,12 +18,31 @@ internal object VpnProcessResilienceGuard {
 
     private const val TAG = "VpnProcessResilience"
     internal const val LOW_RAM_THRESHOLD_BYTES: Long = 3L * 1024L * 1024L * 1024L // 3 GiB
+    internal const val LEGACY_API_LOW_RAM_THRESHOLD_BYTES: Long = 4L * 1024L * 1024L * 1024L // 4 GiB (API < 30)
     internal const val RECENT_KILL_WINDOW_MS: Long = 24L * 60L * 60L * 1000L // 24 hours
     private const val CACHE_TTL_MS: Long = 5L * 60L * 1000L // 5 minutes
+
+    internal val AGGRESSIVE_BACKGROUND_OEMS: Set<String> = setOf(
+        "huawei", "honor", "xiaomi", "redmi", "poco",
+        "oppo", "realme", "oneplus", "vivo", "iqoo",
+        "tecno", "infinix", "itel"
+    )
+    private val OEM_TOKEN_REGEX = Regex("[^a-z0-9]+")
+
+    internal fun isAggressiveOem(manufacturer: String?, brand: String?): Boolean {
+        val m = manufacturer?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
+        val b = brand?.trim()?.lowercase(java.util.Locale.ROOT).orEmpty()
+        val tokens = buildSet {
+            m.split(OEM_TOKEN_REGEX).forEach { if (it.isNotEmpty()) add(it) }
+            b.split(OEM_TOKEN_REGEX).forEach { if (it.isNotEmpty()) add(it) }
+        }
+        return tokens.any { it in AGGRESSIVE_BACKGROUND_OEMS }
+    }
 
     enum class ForcedFgsReason {
         NONE,
         LOW_RAM_DEVICE,
+        AGGRESSIVE_OEM_LEGACY_API,
         RECENT_AGGRESSIVE_OS_KILL
     }
 
@@ -111,7 +130,10 @@ internal object VpnProcessResilienceGuard {
                 isLowRamFlag = isLowRamFlag,
                 totalMemBytes = totalMemBytes,
                 recentExits = exitRecords,
-                nowWallMs = effectiveNowWallMs
+                nowWallMs = effectiveNowWallMs,
+                sdkInt = Build.VERSION.SDK_INT,
+                manufacturer = Build.MANUFACTURER.orEmpty(),
+                brand = Build.BRAND.orEmpty()
             )
 
             // Do not cache fail-open NONE if ActivityManager IPC failed transiently
@@ -134,12 +156,28 @@ internal object VpnProcessResilienceGuard {
         isLowRamFlag: Boolean,
         totalMemBytes: Long?,
         recentExits: List<ExitRecord>,
-        nowWallMs: Long
+        nowWallMs: Long,
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        manufacturer: String = Build.MANUFACTURER.orEmpty(),
+        brand: String = Build.BRAND.orEmpty()
     ): EvaluationSnapshot {
         val totalRamMb = totalMemBytes?.let { it / (1024L * 1024L) }
-        if (isLowRamFlag || (totalMemBytes != null && totalMemBytes <= LOW_RAM_THRESHOLD_BYTES)) {
+        val isAggressiveLegacy = sdkInt < Build.VERSION_CODES.R && isAggressiveOem(manufacturer, brand)
+        val effectiveLowRamThreshold = if (isAggressiveLegacy) {
+            LEGACY_API_LOW_RAM_THRESHOLD_BYTES
+        } else {
+            LOW_RAM_THRESHOLD_BYTES
+        }
+        if (isLowRamFlag || (totalMemBytes != null && totalMemBytes <= effectiveLowRamThreshold)) {
             return EvaluationSnapshot(
                 reason = ForcedFgsReason.LOW_RAM_DEVICE,
+                totalRamMb = totalRamMb
+            )
+        }
+
+        if (isAggressiveLegacy) {
+            return EvaluationSnapshot(
+                reason = ForcedFgsReason.AGGRESSIVE_OEM_LEGACY_API,
                 totalRamMb = totalRamMb
             )
         }
