@@ -105,15 +105,15 @@ class PreOtaVpnSafeShutdownCoordinatorTest {
     }
 
     @Test
-    fun restoreVpnAfterOtaIfNeeded_isIdempotentAndClearsStateOnlyAfterRestore() {
+    fun restoreVpnAfterOtaIfNeeded_isIdempotentAndClearsStateBeforeRestore() {
         storedState = OtaInstallCompletionTracker.PreOtaVpnState(
             pendingRestore = true,
             hadAlwaysOn = true,
             pausedAtMs = 500_000L
         )
         PreOtaVpnSafeShutdownCoordinator.restoreVpnAndPolicyProvider = {
-            // State must still be pendingRestore=true while restore is being triggered
-            assertTrue(storedState.pendingRestore)
+            // State must already be cleared before restore triggers syncPolicy/evaluateRequiredMode
+            assertFalse(storedState.pendingRestore)
             events.add("restoreVpn")
         }
 
@@ -246,5 +246,49 @@ class PreOtaVpnSafeShutdownCoordinatorTest {
         )
 
         assertEquals(VpnMode.IDLE, mode)
+    }
+
+    @Test
+    fun isPreOtaPauseActive_whenExpiredAndRestoreReentersPauseCheck_doesNotStackOverflow() {
+        storedState = OtaInstallCompletionTracker.PreOtaVpnState(
+            pendingRestore = true,
+            hadAlwaysOn = true,
+            pausedAtMs = 1_000_000L
+        )
+        pendingInstall = false
+        nowWallMs = 1_000_000L + PreOtaVpnSafeShutdownCoordinator.DEFAULT_MAX_PENDING_MS
+
+        PreOtaVpnSafeShutdownCoordinator.restoreVpnAndPolicyProvider = { ctx ->
+            events.add("restoreVpn")
+            // Simulates CurfewBlackholeVpnService.syncPolicy -> evaluateRequiredMode -> isPreOtaPauseActive
+            assertFalse(PreOtaVpnSafeShutdownCoordinator.isPreOtaPauseActive(ctx))
+            CurfewVpnStateCoordinator.evaluateRequiredMode(ctx, fallbackOnFailure = VpnMode.IDLE)
+        }
+
+        assertFalse(PreOtaVpnSafeShutdownCoordinator.isPreOtaPauseActive(fakeContext))
+        assertFalse(storedState.pendingRestore)
+        assertEquals(listOf("restoreVpn"), events)
+    }
+
+    @Test
+    fun isPreOtaPauseActive_whenClearStateFailsToPersist_reentrancyGuardPreventsStackOverflow() {
+        storedState = OtaInstallCompletionTracker.PreOtaVpnState(
+            pendingRestore = true,
+            hadAlwaysOn = true,
+            pausedAtMs = 1_000_000L
+        )
+        pendingInstall = false
+        nowWallMs = 1_000_000L + PreOtaVpnSafeShutdownCoordinator.DEFAULT_MAX_PENDING_MS
+
+        // Simulate clearStateProvider failing to clear pendingRestore
+        PreOtaVpnSafeShutdownCoordinator.clearStateProvider = { /* no-op */ }
+        PreOtaVpnSafeShutdownCoordinator.restoreVpnAndPolicyProvider = { ctx ->
+            events.add("restoreVpn")
+            assertFalse(PreOtaVpnSafeShutdownCoordinator.isPreOtaPauseActive(ctx))
+            assertFalse(PreOtaVpnSafeShutdownCoordinator.restoreVpnAfterOtaIfNeeded(ctx, "REENTRANT"))
+        }
+
+        assertFalse(PreOtaVpnSafeShutdownCoordinator.isPreOtaPauseActive(fakeContext))
+        assertEquals(listOf("restoreVpn"), events)
     }
 }
