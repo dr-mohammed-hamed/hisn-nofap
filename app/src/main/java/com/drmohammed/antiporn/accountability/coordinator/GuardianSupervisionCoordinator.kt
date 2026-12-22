@@ -583,7 +583,7 @@ class GuardianSupervisionCoordinator(
             val mins = (remainingMs % 3600000L) / 60000L
             val timeStr = String.format(Locale.US, "%02d:%02d", hours, mins)
 
-            notificationManager.postEventNotification(
+            notificationManager.postEventNotificationAndAwait(
                 category = NotificationCategory.GUARDIAN,
                 title = appContext.getString(R.string.notif_breakout_alert_title),
                 message = appContext.getString(R.string.notif_breakout_alert_desc, wardName, timeStr),
@@ -598,6 +598,7 @@ class GuardianSupervisionCoordinator(
             )
         } else {
             notificationManager.cancelSystemNotification(breakoutNotifId)
+            notificationManager.dismissNotificationsByDedupPrefixAndAwait("alert_breakout_${wardUid}_")
         }
 
         // 2. Device Owner Deactivation Request (48h) vs Guardian Remote Teardown
@@ -611,11 +612,13 @@ class GuardianSupervisionCoordinator(
                 try {
                     executeTeardownCleanupForWard(wardUid, wardName)
                     notificationManager.cancelSystemNotification(deactivationNotifId)
+                    notificationManager.dismissNotificationsByDedupPrefixAndAwait("alert_deactivation_${wardUid}_")
                 } finally {
                     cleaningUpWards.remove(wardUid)
                 }
             } else {
                 notificationManager.cancelSystemNotification(deactivationNotifId)
+                notificationManager.dismissNotificationsByDedupPrefixAndAwait("alert_deactivation_${wardUid}_")
             }
         } else if (isPendingGuardianDeactivationAlert(deactivationStatus, remoteTeardownAt, deactivationUnlockAt, now)) {
             val remainingMs = (deactivationUnlockAt - now).coerceAtLeast(0L)
@@ -623,7 +626,7 @@ class GuardianSupervisionCoordinator(
             val mins = (remainingMs % 3600000L) / 60000L
             val timeStr = String.format(Locale.US, "%02d:%02d", hours, mins)
 
-            notificationManager.postEventNotification(
+            notificationManager.postEventNotificationAndAwait(
                 category = NotificationCategory.GUARDIAN,
                 title = appContext.getString(R.string.notif_guardian_deactivation_alert_title),
                 message = appContext.getString(R.string.notif_guardian_deactivation_alert_msg, wardName, timeStr),
@@ -638,6 +641,7 @@ class GuardianSupervisionCoordinator(
             )
         } else {
             notificationManager.cancelSystemNotification(deactivationNotifId)
+            notificationManager.dismissNotificationsByDedupPrefixAndAwait("alert_deactivation_${wardUid}_")
         }
 
         // 3. Accessibility Tamper Alert

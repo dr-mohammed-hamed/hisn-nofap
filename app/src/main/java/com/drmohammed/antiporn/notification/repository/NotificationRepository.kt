@@ -35,6 +35,9 @@ class NotificationRepository(
     private val _unreadCountFlow = MutableStateFlow(0)
     val unreadCountFlow: StateFlow<Int> = _unreadCountFlow.asStateFlow()
 
+    private val _importantUnreadCountFlow = MutableStateFlow(0)
+    val importantUnreadCountFlow: StateFlow<Int> = _importantUnreadCountFlow.asStateFlow()
+
     private val refreshMutex = Mutex()
     private val writeMutex = Mutex()
 
@@ -42,7 +45,9 @@ class NotificationRepository(
         repositoryScope.launch {
             try {
                 notificationDao.observeAllNotifications(limit = 200).collectLatest { entities ->
-                    _notificationsFlow.value = entities.map { it.toDomain() }
+                    refreshMutex.withLock {
+                        _notificationsFlow.value = entities.map { it.toDomain() }
+                    }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -52,11 +57,25 @@ class NotificationRepository(
         repositoryScope.launch {
             try {
                 notificationDao.observeUnreadCount().collectLatest { count ->
-                    _unreadCountFlow.value = count
+                    refreshMutex.withLock {
+                        _unreadCountFlow.value = count
+                    }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e(TAG, "Error observing unread count", e)
+            }
+        }
+        repositoryScope.launch {
+            try {
+                notificationDao.observeImportantUnreadCount().collectLatest { count ->
+                    refreshMutex.withLock {
+                        _importantUnreadCountFlow.value = count
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.e(TAG, "Error observing important unread count", e)
             }
         }
         refresh()
@@ -67,8 +86,10 @@ class NotificationRepository(
             try {
                 val list = notificationDao.getAllNotifications(limit = 200).map { it.toDomain() }
                 val unread = notificationDao.getUnreadCount()
+                val importantUnread = notificationDao.getImportantUnreadCount()
                 _notificationsFlow.value = list
                 _unreadCountFlow.value = unread
+                _importantUnreadCountFlow.value = importantUnread
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
@@ -158,6 +179,60 @@ class NotificationRepository(
         }
 
     /**
+     * Re-inserts a previously deleted notification without overwriting a newer notification
+     * that may have arrived with the same [InAppNotification.dedupKey] before Undo.
+     */
+    suspend fun restoreNotification(notification: InAppNotification): Long =
+        withContext(Dispatchers.IO) {
+            writeMutex.withLock {
+                try {
+                    val sanitizedDedupKey = notification.dedupKey?.trim()?.ifEmpty { null }
+                    if (sanitizedDedupKey != null && notificationDao.getByDedupKey(sanitizedDedupKey) != null) {
+                        return@withContext -1L
+                    }
+                    val entity = InAppNotificationEntity.fromDomain(notification.copy(id = 0L))
+                    val id = notificationDao.insertOrReplace(entity)
+                    if (id > 0L) {
+                        refreshInternal()
+                    }
+                    id
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error restoring in-app notification", e)
+                    -1L
+                }
+            }
+        }
+
+    /**
+     * Deletes existing in-app notifications whose dedupKey starts with [dedupKeyPrefix].
+     */
+    suspend fun deleteByDedupKeyPrefix(dedupKeyPrefix: String): Int =
+        withContext(Dispatchers.IO) {
+            val prefix = dedupKeyPrefix.trim()
+            if (prefix.isEmpty()) return@withContext 0
+            val escaped = prefix
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            writeMutex.withLock {
+                try {
+                    val deletedTotal = notificationDao.deleteByDedupKeyPrefixPattern("$escaped%")
+                    if (deletedTotal > 0) {
+                        refreshInternal()
+                    }
+                    deletedTotal
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error deleting notifications by dedupKey prefix", e)
+                    0
+                }
+            }
+        }
+
+    /**
      * Synchronously checks whether an in-app notification with the given dedupKey already exists.
      */
     fun hasNotificationWithDedupKey(dedupKey: String): Boolean {
@@ -185,17 +260,19 @@ class NotificationRepository(
      * Marks a single notification as read and updates the unread badge flow.
      */
     suspend fun markAsRead(id: Long): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val rows = notificationDao.markAsRead(id)
-            if (rows > 0) {
-                refreshInternal()
+        writeMutex.withLock {
+            try {
+                val rows = notificationDao.markAsRead(id)
+                if (rows > 0) {
+                    refreshInternal()
+                }
+                rows > 0
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "Error marking notification $id as read", e)
+                false
             }
-            rows > 0
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "Error marking notification $id as read", e)
-            false
         }
     }
 
@@ -203,17 +280,19 @@ class NotificationRepository(
      * Marks all in-app notifications as read and resets unread count to 0.
      */
     suspend fun markAllAsRead(): Int = withContext(Dispatchers.IO) {
-        try {
-            val count = notificationDao.markAllAsRead()
-            if (count > 0) {
-                refreshInternal()
+        writeMutex.withLock {
+            try {
+                val count = notificationDao.markAllAsRead()
+                if (count > 0) {
+                    refreshInternal()
+                }
+                count
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "Error marking all notifications as read", e)
+                0
             }
-            count
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "Error marking all notifications as read", e)
-            0
         }
     }
 
@@ -221,17 +300,19 @@ class NotificationRepository(
      * Deletes a single notification entry by its ID.
      */
     suspend fun deleteNotification(id: Long): Boolean = withContext(Dispatchers.IO) {
-        try {
-            val rows = notificationDao.deleteById(id)
-            if (rows > 0) {
-                refreshInternal()
+        writeMutex.withLock {
+            try {
+                val rows = notificationDao.deleteById(id)
+                if (rows > 0) {
+                    refreshInternal()
+                }
+                rows > 0
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "Error deleting notification $id", e)
+                false
             }
-            rows > 0
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "Error deleting notification $id", e)
-            false
         }
     }
 
@@ -239,15 +320,17 @@ class NotificationRepository(
      * Clears all in-app notification history.
      */
     suspend fun clearAll(): Int = withContext(Dispatchers.IO) {
-        try {
-            val count = notificationDao.clearAll()
-            refreshInternal()
-            count
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (e: Exception) {
-            Log.e(TAG, "Error clearing all notifications", e)
-            0
+        writeMutex.withLock {
+            try {
+                val count = notificationDao.clearAll()
+                refreshInternal()
+                count
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e(TAG, "Error clearing all notifications", e)
+                0
+            }
         }
     }
 
@@ -256,22 +339,24 @@ class NotificationRepository(
      */
     suspend fun pruneOldNotifications(maxKeep: Int = 200, olderThanDays: Int = 30): Int =
         withContext(Dispatchers.IO) {
-            try {
-                val cutoffMs = if (olderThanDays > 0) {
-                    TrustedTimeProvider.currentTimeMillis() - (olderThanDays.toLong() * 24 * 60 * 60 * 1000L)
-                } else {
-                    0L
+            writeMutex.withLock {
+                try {
+                    val cutoffMs = if (olderThanDays > 0) {
+                        TrustedTimeProvider.currentTimeMillis() - (olderThanDays.toLong() * 24 * 60 * 60 * 1000L)
+                    } else {
+                        0L
+                    }
+                    val pruned = notificationDao.pruneOldNotifications(maxKeep = maxKeep, olderThanMs = cutoffMs)
+                    if (pruned > 0) {
+                        refreshInternal()
+                    }
+                    pruned
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error pruning old notifications", e)
+                    0
                 }
-                val pruned = notificationDao.pruneOldNotifications(maxKeep = maxKeep, olderThanMs = cutoffMs)
-                if (pruned > 0) {
-                    refreshInternal()
-                }
-                pruned
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (e: Exception) {
-                Log.e(TAG, "Error pruning old notifications", e)
-                0
             }
         }
 

@@ -1,98 +1,133 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/cardNotification"
-    style="@style/Widget.Hisn.Card.InteractiveTile"
+    android:id="@+id/rowNotification"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginStart="16dp"
-    android:layout_marginEnd="16dp"
-    android:layout_marginTop="6dp"
-    android:layout_marginBottom="6dp"
-    app:cardCornerRadius="16dp">
+    android:foreground="?attr/selectableItemBackground"
+    android:clickable="true"
+    android:focusable="true"
+    android:minHeight="72dp">
 
-    <androidx.constraintlayout.widget.ConstraintLayout
-        android:layout_width="match_parent"
+    <!-- Leading Unread Accent Bar -->
+    <View
+        android:id="@+id/viewUnreadBar"
+        android:layout_width="3dp"
+        android:layout_height="0dp"
+        android:layout_marginTop="10dp"
+        android:layout_marginBottom="10dp"
+        android:background="?attr/colorPrimary"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/dividerBottom"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        tools:visibility="visible" />
+
+    <!-- Category Icon Circle -->
+    <FrameLayout
+        android:id="@+id/layoutIconContainer"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="14dp"
+        android:background="@drawable/bg_notification_icon_circle"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <ImageView
+            android:id="@+id/ivCategoryIcon"
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            app:tint="?attr/colorPrimary"
+            tools:src="@drawable/ic_shield_dns" />
+    </FrameLayout>
+
+    <!-- Title -->
+    <TextView
+        android:id="@+id/tvNotificationTitle"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:padding="14dp">
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="14dp"
+        android:layout_marginEnd="12dp"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:textAppearance="?attr/textAppearanceTitleSmall"
+        android:textColor="?attr/colorOnSurface"
+        app:layout_constraintEnd_toStartOf="@id/ivActionChevron"
+        app:layout_constraintStart_toEndOf="@id/layoutIconContainer"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_goneMarginEnd="16dp"
+        tools:text="تم تفعيل حظر التجوال الليلي"
+        tools:textStyle="bold" />
 
-        <!-- Category Icon Container -->
-        <FrameLayout
-            android:id="@+id/layoutIconContainer"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="@drawable/bg_notification_icon_circle"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toTopOf="parent">
+    <!-- Message Body -->
+    <TextView
+        android:id="@+id/tvNotificationMessage"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="3dp"
+        android:layout_marginEnd="12dp"
+        android:ellipsize="end"
+        android:lineSpacingExtra="2dp"
+        android:maxLines="3"
+        android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        app:layout_constraintEnd_toStartOf="@id/ivActionChevron"
+        app:layout_constraintStart_toEndOf="@id/layoutIconContainer"
+        app:layout_constraintTop_toBottomOf="@id/tvNotificationTitle"
+        app:layout_goneMarginEnd="16dp"
+        tools:text="تم بدء سريان حظر التجوال الليلي لحماية راحتك ونومك." />
 
-            <ImageView
-                android:id="@+id/ivCategoryIcon"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:layout_gravity="center"
-                android:contentDescription="@null"
-                app:tint="?attr/colorPrimary"
-                tools:src="@drawable/ic_shield_dns" />
-        </FrameLayout>
+    <!-- Single Metadata Line (Category · Relative Time) -->
+    <TextView
+        android:id="@+id/tvNotificationMeta"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginTop="4dp"
+        android:layout_marginEnd="12dp"
+        android:layout_marginBottom="14dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:textAppearance="@style/TextAppearance.Hisn.Micro"
+        android:textColor="?attr/colorOutline"
+        app:layout_constraintBottom_toTopOf="@id/dividerBottom"
+        app:layout_constraintEnd_toStartOf="@id/ivActionChevron"
+        app:layout_constraintStart_toEndOf="@id/layoutIconContainer"
+        app:layout_constraintTop_toBottomOf="@id/tvNotificationMessage"
+        app:layout_goneMarginEnd="16dp"
+        tools:text="الحظر الليلي · منذ 5 د" />
 
-        <!-- Title -->
-        <TextView
-            android:id="@+id/tvNotificationTitle"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:layout_marginEnd="8dp"
-            android:ellipsize="end"
-            android:maxLines="2"
-            android:textAppearance="?attr/textAppearanceTitleSmall"
-            android:textColor="?attr/colorOnSurface"
-            android:textStyle="bold"
-            app:layout_constraintEnd_toStartOf="@id/viewUnreadDot"
-            app:layout_goneMarginEnd="8dp"
-            app:layout_constraintStart_toEndOf="@id/layoutIconContainer"
-            app:layout_constraintTop_toTopOf="parent"
-            tools:text="تم تفعيل حظر التجوال الليلي" />
+    <!-- Quiet Trailing Action Chevron (shown only when actionable) -->
+    <ImageView
+        android:id="@+id/ivActionChevron"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:layout_marginEnd="16dp"
+        android:contentDescription="@null"
+        android:src="@drawable/ic_chevron_forward"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/dividerBottom"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:tint="?attr/colorOutline"
+        tools:visibility="visible" />
 
-        <!-- Unread Indicator Dot -->
-        <View
-            android:id="@+id/viewUnreadDot"
-            android:layout_width="8dp"
-            android:layout_height="8dp"
-            android:layout_marginEnd="6dp"
-            android:background="@drawable/bg_notification_badge"
-            app:layout_constraintBottom_toBottomOf="@id/tvNotificationTitle"
-            app:layout_constraintEnd_toStartOf="@id/tvNotificationTime"
-            app:layout_constraintTop_toTopOf="@id/tvNotificationTitle" />
+    <!-- Bottom Hairline Divider -->
+    <View
+        android:id="@+id/dividerBottom"
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:layout_marginStart="72dp"
+        android:alpha="0.5"
+        android:background="?attr/colorOutlineVariant"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
 
-        <!-- Relative Time -->
-        <TextView
-            android:id="@+id/tvNotificationTime"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:textAppearance="@style/TextAppearance.Hisn.Micro"
-            android:textColor="?attr/colorOutline"
-            app:layout_constraintTop_toTopOf="@id/tvNotificationTitle"
-            app:layout_constraintEnd_toEndOf="parent"
-            tools:text="منذ 5 د" />
-
-        <!-- Message Body -->
-        <TextView
-            android:id="@+id/tvNotificationMessage"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:layout_marginTop="6dp"
-            android:ellipsize="end"
-            android:lineSpacingExtra="2dp"
-            android:maxLines="5"
-            android:textAppearance="@style/TextAppearance.Hisn.BodySmall"
-            android:textColor="?attr/colorOnSurfaceVariant"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toEndOf="@id/layoutIconContainer"
-            app:layout_constraintTop_toBottomOf="@id/tvNotificationTitle"
-            tools:text="تم بدء سريان حظر التجوال الليلي لحماية راحتك ونومك، والتطبيقات محظورة حتى الصباح." />
-
-    </androidx.constraintlayout.widget.ConstraintLayout>
-
-</com.google.android.material.card.MaterialCardView>
+</androidx.constraintlayout.widget.ConstraintLayout>

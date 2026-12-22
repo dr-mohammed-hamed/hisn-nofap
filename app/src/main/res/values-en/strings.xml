@@ -3219,4 +3219,15 @@
     <string name="notif_guardian_a11y_tamper_title">Hisn Alert</string>
     <string name="notif_guardian_a11y_tamper_msg">There is a status update to review in the app.</string>
     <string name="notif_guardian_self_control_alert_msg">%1$s updated settings at %2$s.</string>
+    <string name="action_notification_settings">Notification settings</string>
+    <string name="filter_unread">Unread</string>
+    <string name="notif_section_today">Today</string>
+    <string name="notif_section_yesterday">Yesterday</string>
+    <string name="notif_section_earlier">Earlier</string>
+    <string name="notif_deleted_snackbar">Notification deleted</string>
+    <string name="action_undo">Undo</string>
+    <string name="empty_filtered_notifications_title">No matching notifications</string>
+    <string name="empty_filtered_notifications_desc">There are no notifications in this filter right now.</string>
+    <string name="action_show_all_notifications">Show all notifications</string>
+    <string name="notif_meta_format">%1$s · %2$s</string>
 </resources>

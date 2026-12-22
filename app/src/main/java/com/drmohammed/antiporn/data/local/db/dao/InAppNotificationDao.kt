@@ -31,6 +31,15 @@ interface InAppNotificationDao {
     @Query("SELECT COUNT(*) FROM in_app_notifications WHERE is_read = 0")
     fun observeUnreadCount(): Flow<Int>
 
+    @Query("SELECT COUNT(*) FROM in_app_notifications WHERE is_read = 0 AND importance >= 2")
+    suspend fun getImportantUnreadCount(): Int
+
+    @Query("SELECT COUNT(*) FROM in_app_notifications WHERE is_read = 0 AND importance >= 2")
+    fun observeImportantUnreadCount(): Flow<Int>
+
+    @Query("DELETE FROM in_app_notifications WHERE dedup_key LIKE :prefixPattern ESCAPE '\\'")
+    suspend fun deleteByDedupKeyPrefixPattern(prefixPattern: String): Int
+
     @Query("SELECT * FROM in_app_notifications WHERE dedup_key = :dedupKey LIMIT 1")
     suspend fun getByDedupKey(dedupKey: String): InAppNotificationEntity?
 

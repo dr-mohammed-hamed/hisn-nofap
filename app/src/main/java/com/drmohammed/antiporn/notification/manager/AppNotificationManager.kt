@@ -330,7 +330,8 @@ class AppNotificationManager(
                     message = message,
                     category = category,
                     actionType = actionType,
-                    actionPayload = actionPayload
+                    actionPayload = actionPayload,
+                    notificationRowId = rowId
                 )
             }
             return true
@@ -352,7 +353,8 @@ class AppNotificationManager(
         message: String,
         category: NotificationCategory,
         actionType: NotificationActionType,
-        actionPayload: String?
+        actionPayload: String?,
+        notificationRowId: Long = -1L
     ) {
         val notificationManager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             ?: return
@@ -362,6 +364,9 @@ class AppNotificationManager(
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra(EXTRA_ACTION_TYPE, actionType.key)
             putExtra(EXTRA_ACTION_PAYLOAD, actionPayload)
+            if (notificationRowId > 0L) {
+                putExtra(EXTRA_NOTIFICATION_ID, notificationRowId)
+            }
         }
 
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -454,10 +459,35 @@ class AppNotificationManager(
         }
     }
 
+    /**
+     * Asynchronously removes obsolete in-app notifications whose dedupKey starts with [dedupKeyPrefix].
+     */
+    fun dismissNotificationsByDedupPrefix(dedupKeyPrefix: String) {
+        if (dedupKeyPrefix.isBlank()) return
+        managerScope.launch {
+            dismissNotificationsByDedupPrefixAndAwait(dedupKeyPrefix)
+        }
+    }
+
+    /**
+     * Suspend variant of [dismissNotificationsByDedupPrefix] that awaits DB deletion.
+     */
+    suspend fun dismissNotificationsByDedupPrefixAndAwait(dedupKeyPrefix: String) {
+        if (dedupKeyPrefix.isBlank()) return
+        try {
+            repository.deleteByDedupKeyPrefix(dedupKeyPrefix)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Log.w(TAG, "Error dismissing notifications by dedupKey prefix", e)
+        }
+    }
+
     companion object {
         private const val TAG = "AntiPorn_AppNotifMgr"
         const val EXTRA_ACTION_TYPE = "extra_action_type"
         const val EXTRA_ACTION_PAYLOAD = "extra_action_payload"
+        const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
 
         @Volatile
         private var instance: AppNotificationManager? = null

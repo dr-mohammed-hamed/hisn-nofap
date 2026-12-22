@@ -3534,4 +3534,15 @@
     <string name="notif_guardian_a11y_tamper_title">تنبيه من حصن</string>
     <string name="notif_guardian_a11y_tamper_msg">توجد حالة تحتاج مراجعتك داخل التطبيق.</string>
     <string name="notif_guardian_self_control_alert_msg">قام %1$s بتحديث الإعدادات في %2$s.</string>
+    <string name="action_notification_settings">إعدادات الإشعارات</string>
+    <string name="filter_unread">غير مقروء</string>
+    <string name="notif_section_today">اليوم</string>
+    <string name="notif_section_yesterday">أمس</string>
+    <string name="notif_section_earlier">سابقاً</string>
+    <string name="notif_deleted_snackbar">تم حذف الإشعار</string>
+    <string name="action_undo">تراجع</string>
+    <string name="empty_filtered_notifications_title">لا توجد إشعارات مطابقة</string>
+    <string name="empty_filtered_notifications_desc">لا توجد إشعارات مطابقة للتصفية الحالية.</string>
+    <string name="action_show_all_notifications">عرض كل الإشعارات</string>
+    <string name="notif_meta_format">%1$s · %2$s</string>
 </resources>

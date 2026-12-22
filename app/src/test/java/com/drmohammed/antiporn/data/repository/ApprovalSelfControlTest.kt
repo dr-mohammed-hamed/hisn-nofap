@@ -724,6 +724,9 @@ class ApprovalSelfControlTest {
         override fun observeAllNotifications(limit: Int): Flow<List<InAppNotificationEntity>> = flow.asStateFlow()
         override suspend fun getUnreadCount(): Int = 0
         override fun observeUnreadCount(): Flow<Int> = countFlow.asStateFlow()
+        override suspend fun getImportantUnreadCount(): Int = 0
+        override fun observeImportantUnreadCount(): Flow<Int> = countFlow.asStateFlow()
+        override suspend fun deleteByDedupKeyPrefixPattern(prefixPattern: String): Int = 0
         override suspend fun getByDedupKey(dedupKey: String): InAppNotificationEntity? = null
         override fun getByDedupKeyBlocking(dedupKey: String): InAppNotificationEntity? = null
         override suspend fun markAsRead(id: Long): Int = 0

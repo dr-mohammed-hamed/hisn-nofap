@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <item
+        android:id="@+id/action_notification_settings"
+        android:icon="@drawable/ic_nav_settings"
+        android:title="@string/action_notification_settings"
+        app:iconTint="?attr/colorOnSurfaceVariant"
+        app:showAsAction="ifRoom" />
+
+    <item
+        android:id="@+id/action_mark_all_read"
+        android:icon="@drawable/ic_done_all"
+        android:title="@string/action_mark_all_read"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/action_clear_all"
+        android:icon="@drawable/ic_delete"
+        android:title="@string/action_clear_notifications"
+        app:showAsAction="never" />
+</menu>

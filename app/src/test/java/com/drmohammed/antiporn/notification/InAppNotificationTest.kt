@@ -1,9 +1,20 @@
 package com.drmohammed.antiporn.notification
 
+import com.drmohammed.antiporn.data.local.db.dao.InAppNotificationDao
+import com.drmohammed.antiporn.data.local.db.entity.InAppNotificationEntity
+import com.drmohammed.antiporn.notification.manager.AppNotificationManager
 import com.drmohammed.antiporn.notification.model.InAppNotification
 import com.drmohammed.antiporn.notification.model.NotificationActionType
 import com.drmohammed.antiporn.notification.model.NotificationCategory
 import com.drmohammed.antiporn.notification.registry.NotificationRegistry
+import com.drmohammed.antiporn.notification.repository.NotificationRepository
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -129,5 +140,142 @@ class InAppNotificationTest {
         assertEquals("antiporn_protection_events", NotificationRegistry.CHANNEL_ID_PROTECTION_EVENTS)
         assertEquals("antiporn_critical_alerts", NotificationRegistry.CHANNEL_ID_CRITICAL_ALERTS)
         assertEquals("antiporn_ota_updates", NotificationRegistry.CHANNEL_ID_OTA)
+    }
+
+    @Test
+    fun testExtraNotificationIdKey_isStable() {
+        assertEquals("extra_notification_id", AppNotificationManager.EXTRA_NOTIFICATION_ID)
+    }
+
+    @Test
+    fun testImportantUnreadCountFlow_excludesRoutineLogs() = runBlocking {
+        val store = mutableListOf<InAppNotificationEntity>()
+        var nextId = 1L
+        val allFlow = MutableStateFlow<List<InAppNotificationEntity>>(emptyList())
+        val unreadFlow = MutableStateFlow(0)
+        val importantUnreadFlow = MutableStateFlow(0)
+
+        fun emit() {
+            val snapshot = store.sortedByDescending { it.timestamp }
+            allFlow.value = snapshot
+            unreadFlow.value = snapshot.count { !it.isRead }
+            importantUnreadFlow.value = snapshot.count { !it.isRead && it.importance >= 2 }
+        }
+
+        val fakeDao = object : InAppNotificationDao {
+            override fun observeAllNotifications(limit: Int): Flow<List<InAppNotificationEntity>> = allFlow
+            override fun observeUnreadCount(): Flow<Int> = unreadFlow
+            override suspend fun getImportantUnreadCount(): Int = store.count { !it.isRead && it.importance >= 2 }
+            override fun observeImportantUnreadCount(): Flow<Int> = importantUnreadFlow
+            override suspend fun deleteByDedupKeyPrefixPattern(prefixPattern: String): Int {
+                val rawPrefix = prefixPattern
+                    .removeSuffix("%")
+                    .replace("\\_", "_")
+                    .replace("\\%", "%")
+                    .replace("\\\\", "\\")
+                val before = store.size
+                store.removeAll { it.dedupKey?.startsWith(rawPrefix) == true }
+                val removed = before - store.size
+                if (removed > 0) emit()
+                return removed
+            }
+            override suspend fun getAllNotifications(limit: Int): List<InAppNotificationEntity> =
+                store.sortedByDescending { it.timestamp }.take(limit)
+            override suspend fun getUnreadCount(): Int = store.count { !it.isRead }
+            override suspend fun insertOrReplace(notification: InAppNotificationEntity): Long {
+                val id = if (notification.id > 0L) notification.id else nextId++
+                store.removeAll { it.id == id }
+                store.add(notification.copy(id = id))
+                emit()
+                return id
+            }
+            override suspend fun getByDedupKey(dedupKey: String): InAppNotificationEntity? =
+                store.firstOrNull { it.dedupKey == dedupKey }
+            override fun getByDedupKeyBlocking(dedupKey: String): InAppNotificationEntity? =
+                store.firstOrNull { it.dedupKey == dedupKey }
+            override suspend fun markAsRead(id: Long): Int {
+                val idx = store.indexOfFirst { it.id == id && !it.isRead }
+                if (idx < 0) return 0
+                store[idx] = store[idx].copy(isRead = true)
+                emit()
+                return 1
+            }
+            override suspend fun markAllAsRead(): Int {
+                var count = 0
+                for (i in store.indices) {
+                    if (!store[i].isRead) {
+                        store[i] = store[i].copy(isRead = true)
+                        count++
+                    }
+                }
+                emit()
+                return count
+            }
+            override suspend fun deleteById(id: Long): Int {
+                val removed = store.removeAll { it.id == id }
+                emit()
+                return if (removed) 1 else 0
+            }
+            override suspend fun clearAll(): Int {
+                val count = store.size
+                store.clear()
+                emit()
+                return count
+            }
+            override suspend fun deleteOlderThan(olderThanMs: Long): Int = 0
+            override suspend fun deleteOldest(count: Int): Int = 0
+            override suspend fun pruneOldNotifications(maxKeep: Int, olderThanMs: Long): Int = 0
+            override suspend fun getTotalCount(): Int = store.size
+        }
+
+        val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+        try {
+            val repo = NotificationRepository(fakeDao, scope)
+            repo.saveNotification(
+                InAppNotification(
+                    category = NotificationCategory.SHIELDS,
+                    title = "Routine log",
+                    message = "Quiet update",
+                    timestamp = 1_000L,
+                    isRead = false,
+                    importance = 1
+                )
+            )
+            repo.saveNotification(
+                InAppNotification(
+                    category = NotificationCategory.APPROVALS,
+                    title = "Actionable alert",
+                    message = "Pending request",
+                    timestamp = 2_000L,
+                    isRead = false,
+                    importance = 2
+                )
+            )
+            repo.saveNotification(
+                InAppNotification(
+                    category = NotificationCategory.GUARDIAN,
+                    title = "Critical alert",
+                    message = "Urgent",
+                    timestamp = 3_000L,
+                    isRead = false,
+                    importance = 3
+                )
+            )
+            repo.saveNotification(
+                InAppNotification(
+                    category = NotificationCategory.GUARDIAN,
+                    title = "Already read critical",
+                    message = "Done",
+                    timestamp = 4_000L,
+                    isRead = true,
+                    importance = 3
+                )
+            )
+
+            assertEquals(3, repo.unreadCountFlow.value)
+            assertEquals(2, repo.importantUnreadCountFlow.value)
+        } finally {
+            scope.cancel()
+        }
     }
 }
