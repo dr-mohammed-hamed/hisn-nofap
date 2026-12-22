@@ -103,6 +103,19 @@ interface SafeDpmPolicyBridge : SafeDpmBaseGateway {
         }
     }
 
+    fun isScreenCaptureDisabledBlocking(
+        context: Context,
+        tag: String = BlackBoxRecorder.TAG_DPM,
+        recordSuccess: Boolean = false
+    ): DpmExecutionResult<Boolean> = executeBlocking(
+        context = context,
+        tag = tag,
+        actionName = "isScreenCaptureDisabledBlocking",
+        recordSuccess = recordSuccess
+    ) { dpm, admin ->
+        dpm.getScreenCaptureDisabled(admin)
+    }
+
     private fun validatePrivateDnsResult(resultCode: Int): Int {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             resultCode != DevicePolicyManager.PRIVATE_DNS_SET_NO_ERROR &&

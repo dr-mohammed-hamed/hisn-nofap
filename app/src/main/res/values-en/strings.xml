@@ -410,6 +410,10 @@
     <string name="badge_user_app">User</string>
     <string name="switch_frozen_label">Freeze</string>
     <string name="app_frozen_status">Frozen / Hidden</string>
+    <string name="app_hidden_by_hisn_status">Hidden by Hisn</string>
+    <string name="app_disabled_by_system_status">Disabled by System</string>
+    <string name="toast_system_apps_read_only">View-only mode: changes are restricted by your guardian</string>
+    <string name="menu_system_apps_manager">System Apps Manager (Advanced)</string>
     <string name="app_active_status">Active</string>
     <string name="self_app_protected_hint">Hisn App (Always Protected)</string>
     <string name="critical_system_warning_title">Warning: Critical System Package!</string>

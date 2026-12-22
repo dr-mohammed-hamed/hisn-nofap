@@ -198,4 +198,20 @@ class AppPolicyRegistryTest {
         assertTrue("MX Player Beta must be exempt via wildcard", AppPolicyRegistry.isExemptFromCurfew(beta))
         assertFalse("MX Player Beta must NOT be permanently blacklisted", AppPolicyRegistry.isPermanentlyBlacklisted(beta))
     }
+
+    @Test
+    fun testSystemCriticalMediaAndScreenshotPackages_areImmuneAndCurfewExempt() {
+        val criticalPackages = listOf(
+            "com.oplus.screenshot",
+            "com.coloros.screenshot",
+            "com.android.providers.media.module",
+            "com.google.android.providers.media.module"
+        )
+        val systemCriticalSet = AppPolicyRegistry.getSystemCriticalPackages()
+        for (pkg in criticalPackages) {
+            assertTrue("Expected $pkg to be immune", AppPolicyRegistry.isImmune(pkg))
+            assertTrue("Expected $pkg to be exempt from curfew", AppPolicyRegistry.isExemptFromCurfew(pkg))
+            assertTrue("Expected getSystemCriticalPackages() to contain $pkg", systemCriticalSet.contains(pkg))
+        }
+    }
 }

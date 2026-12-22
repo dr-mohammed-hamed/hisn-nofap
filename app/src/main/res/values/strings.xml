@@ -947,6 +947,10 @@
     <string name="badge_user_app">مستخدم</string>
     <string name="switch_frozen_label">تجميد</string>
     <string name="app_frozen_status">مجمّد / مخفي</string>
+    <string name="app_hidden_by_hisn_status">مخفي بواسطة حصن</string>
+    <string name="app_disabled_by_system_status">معطّل من النظام</string>
+    <string name="toast_system_apps_read_only">وضع العرض فقط: التعديل مقيد بواسطة المشرف</string>
+    <string name="menu_system_apps_manager">إدارة تطبيقات النظام (متقدم)</string>
     <string name="app_active_status">نشط</string>
     <string name="self_app_protected_hint">تطبيق الحصن (محمي دائماً)</string>
     <string name="critical_system_warning_title">تحذير: حزمة نظام حرجة!</string>

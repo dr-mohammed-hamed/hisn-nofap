@@ -315,4 +315,86 @@ class SystemAppsManagerViewModelTest {
             callOrder
         )
     }
+
+    @Test
+    fun `loadInstalledApplications distinguishes DPM hidden from system disabled`() {
+        val dpmHiddenApp = fakeAppInfo("com.example.hidden", "DPM Hidden", isSystem = false)
+        val systemDisabledApp = fakeAppInfo("com.oem.disabled", "OEM Disabled", isSystem = true).apply {
+            enabled = false
+        }
+        val activeApp = fakeAppInfo("com.example.active", "Active App", isSystem = false)
+
+        val vm = SystemAppsManagerViewModel(FakeApplication()).apply {
+            ioDispatcher = Dispatchers.Unconfined
+            isDeviceOwnerCheck = { true }
+            queryInstalledAppsAction = { listOf(dpmHiddenApp, systemDisabledApp, activeApp) }
+            loadAppLabelAction = { _, info, pkg -> info.nonLocalizedLabel?.toString() ?: pkg }
+            isApplicationHiddenAction = { _, pkg ->
+                DpmExecutionResult.Success(pkg == "com.example.hidden", 1L, "isApplicationHidden")
+            }
+        }
+
+        vm.loadInstalledApplicationsIfNeeded()
+
+        val byPkg = vm.uiState.value.masterAppList.associateBy { it.packageName }
+        assertEquals(SystemAppFreezeSource.DPM_HIDDEN, byPkg["com.example.hidden"]?.freezeSource)
+        assertEquals(SystemAppFreezeSource.SYSTEM_DISABLED, byPkg["com.oem.disabled"]?.freezeSource)
+        assertEquals(SystemAppFreezeSource.ACTIVE, byPkg["com.example.active"]?.freezeSource)
+        assertEquals(2, vm.uiState.value.frozenCount)
+    }
+
+    @Test
+    fun `loadInstalledApplications marks OEM launcher and screenshot as critical`() {
+        val apps = listOf(
+            fakeAppInfo("com.android.launcher", "Launcher", isSystem = true),
+            fakeAppInfo("com.oplus.screenshot", "OPlus Screenshot", isSystem = true),
+            fakeAppInfo("com.android.providers.media.module", "Media Provider", isSystem = true)
+        )
+        val vm = createViewModel(installedApps = apps)
+
+        vm.loadInstalledApplicationsIfNeeded()
+
+        val byPkg = vm.uiState.value.masterAppList.associateBy { it.packageName }
+        assertTrue(byPkg["com.android.launcher"]?.isCritical == true)
+        assertTrue(byPkg["com.oplus.screenshot"]?.isCritical == true)
+        assertTrue(byPkg["com.android.providers.media.module"]?.isCritical == true)
+    }
+
+    @Test
+    fun `executeFreezeChange unfreeze fails and preserves SYSTEM_DISABLED when enableSystemAppAction fails`() = runBlocking {
+        val disabledSystemItem = SystemAppItem(
+            packageName = "com.oem.disabled",
+            label = "OEM Disabled",
+            isSystem = true,
+            isHidden = true,
+            isSelfApp = false,
+            isCritical = false,
+            freezeSource = SystemAppFreezeSource.SYSTEM_DISABLED
+        )
+        val vm = createViewModel(
+            installedApps = listOf(
+                fakeAppInfo("com.oem.disabled", "OEM Disabled", isSystem = true).apply { enabled = false }
+            ),
+            setAction = { _, _, _ -> DpmExecutionResult.Success(true, 1L, "setApplicationHidden") },
+            isHiddenAction = { _, _ -> DpmExecutionResult.Success(false, 1L, "isApplicationHidden") }
+        ).apply {
+            enableSystemAppAction = { _, _ ->
+                DpmExecutionResult.Failure(
+                    errorType = com.drmohammed.antiporn.telemetry.DpmErrorType.SECURITY_EXCEPTION,
+                    message = "Cannot enable package",
+                    executionTimeMs = 1L,
+                    actionName = "enableSystemApp"
+                )
+            }
+        }
+        vm.loadInstalledApplicationsIfNeeded()
+
+        vm.executeFreezeChange(disabledSystemItem, targetHidden = false)
+
+        val event = vm.events.first()
+        assertTrue(event is SystemAppsManagerEvent.FreezeFailed)
+        val item = vm.uiState.value.masterAppList.first { it.packageName == "com.oem.disabled" }
+        assertTrue(item.isHidden)
+        assertEquals(SystemAppFreezeSource.SYSTEM_DISABLED, item.freezeSource)
+    }
 }

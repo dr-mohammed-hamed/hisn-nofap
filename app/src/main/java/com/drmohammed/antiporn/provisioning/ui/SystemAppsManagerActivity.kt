@@ -61,11 +61,13 @@ class SystemAppsManagerActivity : AppCompatActivity() {
 
     private lateinit var adapter: SystemAppsAdapter
     private var isProgrammaticUiUpdate = false
+    private var isReadOnlyMode = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_system_apps_manager)
+        isReadOnlyMode = intent.getBooleanExtra(EXTRA_READ_ONLY, false)
 
         findViewById<View>(R.id.layoutRootSystemAppsManager)?.let { rootView ->
             ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, windowInsets ->
@@ -95,6 +97,11 @@ class SystemAppsManagerActivity : AppCompatActivity() {
                 ?.getString(KEY_CRITICAL_PKG)
                 .orEmpty()
             if (pkg.isBlank()) return@setFragmentResultListener
+            if (isReadOnlyMode) {
+                Toast.makeText(this, R.string.toast_system_apps_read_only, Toast.LENGTH_SHORT).show()
+                adapter.notifyItemChangedByPackage(pkg)
+                return@setFragmentResultListener
+            }
             if (bundle.getString(ConfirmActionDialogFragment.RESULT_BUTTON) == ConfirmActionDialogFragment.BUTTON_POSITIVE) {
                 val targetItem = viewModel.uiState.value.masterAppList.firstOrNull { it.packageName == pkg }
                     ?: return@setFragmentResultListener
@@ -126,6 +133,7 @@ class SystemAppsManagerActivity : AppCompatActivity() {
 
         adapter = SystemAppsAdapter(
             context = this,
+            isReadOnly = isReadOnlyMode,
             onToggleFreeze = { item ->
                 handleToggleFreeze(item)
             }
@@ -224,6 +232,12 @@ class SystemAppsManagerActivity : AppCompatActivity() {
     }
 
     private fun handleToggleFreeze(item: SystemAppItem) {
+        if (isReadOnlyMode) {
+            Toast.makeText(this, R.string.toast_system_apps_read_only, Toast.LENGTH_SHORT).show()
+            adapter.notifyItemChangedByPackage(item.packageName)
+            return
+        }
+
         if (item.isSelfApp) {
             Toast.makeText(this, R.string.self_app_protected_hint, Toast.LENGTH_SHORT).show()
             adapter.notifyItemChangedByPackage(item.packageName)
@@ -253,6 +267,8 @@ class SystemAppsManagerActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val EXTRA_FROM_APP_MANAGER = "extra_from_app_manager"
+        const val EXTRA_READ_ONLY = "extra_read_only"
         private const val REQ_CRITICAL_FREEZE_CONFIRM = "req_sys_apps_critical_freeze"
         private const val TAG_CRITICAL_FREEZE_CONFIRM = "tag_sys_apps_critical_freeze"
         private const val KEY_CRITICAL_PKG = "key_critical_pkg"
@@ -260,6 +276,7 @@ class SystemAppsManagerActivity : AppCompatActivity() {
 
     private class SystemAppsAdapter(
         private val context: Context,
+        private val isReadOnly: Boolean,
         private val onToggleFreeze: (SystemAppItem) -> Unit
     ) : ListAdapter<SystemAppItem, SystemAppsAdapter.AppViewHolder>(AppDiffCallback()) {
 
@@ -323,10 +340,10 @@ class SystemAppsManagerActivity : AppCompatActivity() {
                     )
                 }
 
-                tvStatusSubtitle.text = if (item.isHidden) {
-                    context.getString(R.string.app_frozen_status)
-                } else {
-                    context.getString(R.string.app_active_status)
+                tvStatusSubtitle.text = when (item.freezeSource) {
+                    SystemAppFreezeSource.DPM_HIDDEN -> context.getString(R.string.app_hidden_by_hisn_status)
+                    SystemAppFreezeSource.SYSTEM_DISABLED -> context.getString(R.string.app_disabled_by_system_status)
+                    SystemAppFreezeSource.ACTIVE -> context.getString(R.string.app_active_status)
                 }
                 tvStatusSubtitle.setTextColor(
                     if (item.isHidden) {
@@ -343,6 +360,7 @@ class SystemAppsManagerActivity : AppCompatActivity() {
                 switchFrozen.setOnCheckedChangeListener(null)
                 switchFrozen.isChecked = item.isHidden
                 switchFrozen.isEnabled = !item.isSelfApp && !inFlightPackages.contains(item.packageName)
+                switchFrozen.alpha = if (isReadOnly) 0.5f else 1.0f
                 switchFrozen.setOnClickListener {
                     onToggleFreeze(item)
                 }

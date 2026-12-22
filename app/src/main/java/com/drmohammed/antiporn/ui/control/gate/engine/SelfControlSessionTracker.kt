@@ -9,6 +9,7 @@ import com.drmohammed.antiporn.fortress.ui.FortressEditorActivity
 import com.drmohammed.antiporn.fortress.ui.FortressesListActivity
 import com.drmohammed.antiporn.hiddenbrowser.ui.HiddenBrowserShieldSettingsActivity
 import com.drmohammed.antiporn.pageshield.ui.PageShieldSettingsActivity
+import com.drmohammed.antiporn.provisioning.ui.SystemAppsManagerActivity
 import com.drmohammed.antiporn.ui.accountability.RemoteAppManagerActivity
 import com.drmohammed.antiporn.ui.control.curfew.CurfewSettingsActivity
 import com.drmohammed.antiporn.ui.control.gate.SelfControlSection
@@ -79,6 +80,12 @@ class SelfControlSessionTracker(
                     null
                 }
             is AppGroupsActivity -> SelfControlSection.APP_MANAGER
+            is SystemAppsManagerActivity ->
+                if (intent?.getBooleanExtra(SystemAppsManagerActivity.EXTRA_FROM_APP_MANAGER, false) == true) {
+                    SelfControlSection.APP_MANAGER
+                } else {
+                    null
+                }
             is WaqfaSettingsActivity ->
                 if (intent?.getBooleanExtra(WaqfaSettingsActivity.EXTRA_IS_REMOTE, false) == true) null
                 else SelfControlSection.WAQFA

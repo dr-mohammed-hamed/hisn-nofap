@@ -521,6 +521,22 @@ object AiTelemetryReporter {
             sb.appendLine("| **Samsung KSP Status** | `${sanitizeMarkdownCell(kspDiag.formatKspStatusLine())}` |")
             sb.appendLine("| **Samsung Galaxy Store State** | `${sanitizeMarkdownCell(kspDiag.formatGalaxyStoreLine())}` |")
         }
+        val enterpriseHealth = runCatching {
+            DeviceEnterpriseHealthDiagnostics.capture(
+                context = appContext,
+                isCurfewActive = isEffectiveBlock
+            )
+        }.onFailure { e ->
+            Log.w(TAG, "Failed capturing enterprise health diagnostics", e)
+        }.getOrNull()
+        if (enterpriseHealth != null) {
+            sb.appendLine("| **Provisioning State** | `${sanitizeMarkdownCell(enterpriseHealth.formatProvisioningStateLine())}` |")
+            sb.appendLine("| **Active DPM Restrictions** | `${sanitizeMarkdownCell(enterpriseHealth.formatRestrictionsLine())}` |")
+            sb.appendLine("| **Launcher & Storage State** | `${sanitizeMarkdownCell(enterpriseHealth.formatLauncherAndStorageLine())}` |")
+            sb.appendLine("| **Package Health Anomalies** | `${sanitizeMarkdownCell(enterpriseHealth.formatPackageAnomaliesLine())}` |")
+        } else {
+            sb.appendLine("| **Enterprise Health Diagnostics** | `READ_ERROR` |")
+        }
         sb.appendLine("| **Total Logged Events in Black Box** | `${if (totalEventsCount >= 0) totalEventsCount else "READ_ERROR"}` |")
         sb.appendLine()
 

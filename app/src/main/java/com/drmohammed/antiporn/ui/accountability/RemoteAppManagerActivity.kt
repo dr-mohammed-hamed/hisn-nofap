@@ -510,11 +510,16 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         if (isLocalMode) {
             binding.toolbarAppManager.inflateMenu(R.menu.menu_remote_app_manager)
             binding.toolbarAppManager.setOnMenuItemClickListener { menuItem ->
-                if (menuItem.itemId == R.id.action_repair_stuck_apps) {
-                    viewModel.executeRepairStuckApps()
-                    true
-                } else {
-                    false
+                when (menuItem.itemId) {
+                    R.id.action_repair_stuck_apps -> {
+                        viewModel.executeRepairStuckApps()
+                        true
+                    }
+                    R.id.action_system_apps_manager -> {
+                        openSystemAppsManager()
+                        true
+                    }
+                    else -> false
                 }
             }
         }
@@ -535,6 +540,28 @@ class RemoteAppManagerActivity : AppCompatActivity() {
         )
         binding.rvAppsList.layoutManager = LinearLayoutManager(this)
         binding.rvAppsList.adapter = adapter
+    }
+
+    private fun openSystemAppsManager() {
+        if (!com.drmohammed.antiporn.ui.common.DeviceOwnerSaveGate.requireDeviceOwnerOrPrompt(this)) {
+            return
+        }
+        val policy = viewModel.uiState.value.currentPolicy
+        val isReadOnly = policy.isSupervised && !policy.selfControlAppsAllowed
+        val intent = Intent(
+            this,
+            com.drmohammed.antiporn.provisioning.ui.SystemAppsManagerActivity::class.java
+        ).apply {
+            putExtra(
+                com.drmohammed.antiporn.provisioning.ui.SystemAppsManagerActivity.EXTRA_FROM_APP_MANAGER,
+                true
+            )
+            putExtra(
+                com.drmohammed.antiporn.provisioning.ui.SystemAppsManagerActivity.EXTRA_READ_ONLY,
+                isReadOnly
+            )
+        }
+        startActivity(intent)
     }
 
     private fun setupListeners() {

@@ -45,6 +45,10 @@ object AppPolicyRegistry {
         AppRule("com.coloros.safecenter", AppClassification.SYSTEM_CRITICAL, "ColorOS Security Center"),
         AppRule("com.samsung.android.packageinstaller", AppClassification.SYSTEM_CRITICAL, "Samsung Package Installer"),
         AppRule("com.miui.packageinstaller", AppClassification.SYSTEM_CRITICAL, "MIUI Package Installer"),
+        AppRule("com.oplus.screenshot", AppClassification.SYSTEM_CRITICAL, "OPlus / ColorOS Screenshot Service"),
+        AppRule("com.coloros.screenshot", AppClassification.SYSTEM_CRITICAL, "ColorOS Legacy Screenshot Service"),
+        AppRule("com.android.providers.media.module", AppClassification.SYSTEM_CRITICAL, "Android MediaProvider Module"),
+        AppRule("com.google.android.providers.media.module", AppClassification.SYSTEM_CRITICAL, "Google Mainline MediaProvider Module"),
 
         // =========================================================================
         // 3. GOOGLE IPC SERVICES (Kept unsuspended for background licensing & AI)

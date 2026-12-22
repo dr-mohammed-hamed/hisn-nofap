@@ -6,5 +6,10 @@
         android:title="@string/btn_repair_stuck_apps"
         android:icon="@drawable/ic_apps"
         app:showAsAction="never" />
+    <item
+        android:id="@+id/action_system_apps_manager"
+        android:title="@string/menu_system_apps_manager"
+        android:icon="@drawable/ic_apps"
+        app:showAsAction="never" />
 </menu>
 

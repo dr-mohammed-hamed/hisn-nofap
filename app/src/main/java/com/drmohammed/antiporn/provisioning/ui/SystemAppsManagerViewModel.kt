@@ -29,13 +29,18 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.Locale
 
+enum class SystemAppFreezeSource {
+    ACTIVE, DPM_HIDDEN, SYSTEM_DISABLED
+}
+
 data class SystemAppItem(
     val packageName: String,
     val label: String,
     val isSystem: Boolean,
     val isHidden: Boolean,
     val isSelfApp: Boolean,
-    val isCritical: Boolean
+    val isCritical: Boolean,
+    val freezeSource: SystemAppFreezeSource = if (isHidden) SystemAppFreezeSource.DPM_HIDDEN else SystemAppFreezeSource.ACTIVE
 )
 
 enum class SystemAppsFilterMode {
@@ -134,6 +139,15 @@ class SystemAppsManagerViewModel(
         loadInstalledApplications()
     }
 
+    private fun resolveFreezeSource(
+        isDpmHidden: Boolean,
+        isSystemUninstalledOrDisabled: Boolean
+    ): SystemAppFreezeSource = when {
+        isDpmHidden -> SystemAppFreezeSource.DPM_HIDDEN
+        isSystemUninstalledOrDisabled -> SystemAppFreezeSource.SYSTEM_DISABLED
+        else -> SystemAppFreezeSource.ACTIVE
+    }
+
     fun refreshHiddenStates() {
         if (!isInitialized || _uiState.value.isLoading) return
         val context = getApplication<Application>()
@@ -154,7 +168,12 @@ class SystemAppsManagerViewModel(
                         val isSystemUninstalledOrDisabled = item.isSystem &&
                             isSystemAppUninstalledOrDisabledAction(context, item.packageName)
                         val hidden = isDpmHidden || isSystemUninstalledOrDisabled
-                        if (hidden != item.isHidden) item.copy(isHidden = hidden) else item
+                        val freezeSource = resolveFreezeSource(isDpmHidden, isSystemUninstalledOrDisabled)
+                        if (hidden != item.isHidden || freezeSource != item.freezeSource) {
+                            item.copy(isHidden = hidden, freezeSource = freezeSource)
+                        } else {
+                            item
+                        }
                     }
                 }
                 if (updated != currentList) {
@@ -193,6 +212,7 @@ class SystemAppsManagerViewModel(
                     val isSystemUninstalledOrDisabled = isSystem &&
                         (!appInfo.enabled || (appInfo.flags and ApplicationInfo.FLAG_INSTALLED) == 0)
                     val isHidden = isDpmHidden || isSystemUninstalledOrDisabled
+                    val freezeSource = resolveFreezeSource(isDpmHidden, isSystemUninstalledOrDisabled)
                     items.add(
                         SystemAppItem(
                             packageName = pkgName,
@@ -200,7 +220,8 @@ class SystemAppsManagerViewModel(
                             isSystem = isSystem,
                             isHidden = isHidden,
                             isSelfApp = pkgName == selfPackage,
-                            isCritical = CRITICAL_SYSTEM_PACKAGES.contains(pkgName)
+                            isCritical = CRITICAL_SYSTEM_PACKAGES.contains(pkgName),
+                            freezeSource = freezeSource
                         )
                     )
                 }
@@ -256,21 +277,27 @@ class SystemAppsManagerViewModel(
 
         viewModelScope.launch(ioDispatcher) {
             try {
-                val (setResult, verification) = withContext(NonCancellable) {
-                    if (!targetHidden && item.isSystem) {
+                val (enableResult, setResult, verification) = withContext(NonCancellable) {
+                    val enable = if (!targetHidden && item.isSystem) {
                         enableSystemAppAction(appContext, item.packageName)
+                    } else {
+                        null
                     }
                     val set = setApplicationHiddenAction(appContext, item.packageName, targetHidden)
                     val verify = isApplicationHiddenAction(appContext, item.packageName)
-                    set to verify
+                    Triple(enable, set, verify)
                 }
                 val actuallyHidden = verification.getOrNull()
+                val enableSucceeded = enableResult == null || enableResult.isSuccess
 
-                if (setResult.isSuccess && verification.isSuccess && actuallyHidden == targetHidden) {
+                if (enableSucceeded && setResult.isSuccess && verification.isSuccess && actuallyHidden == targetHidden) {
                     _uiState.update { current ->
                         val updatedMaster = current.masterAppList.map { existing ->
                             if (existing.packageName == item.packageName) {
-                                existing.copy(isHidden = targetHidden)
+                                existing.copy(
+                                    isHidden = targetHidden,
+                                    freezeSource = if (targetHidden) SystemAppFreezeSource.DPM_HIDDEN else SystemAppFreezeSource.ACTIVE
+                                )
                             } else {
                                 existing
                             }
@@ -279,10 +306,15 @@ class SystemAppsManagerViewModel(
                     }
                     _events.send(SystemAppsManagerEvent.FreezeSuccess(item.label, targetHidden))
                 } else {
+                    val errorResId = if (enableResult is DpmExecutionResult.Failure) {
+                        mapDpmFailureToErrorRes(targetHidden, enableResult, isVerificationRead = false)
+                    } else {
+                        resolveOperationErrorResId(targetHidden, setResult, verification)
+                    }
                     _events.send(
                         SystemAppsManagerEvent.FreezeFailed(
                             packageName = item.packageName,
-                            errorResId = resolveOperationErrorResId(targetHidden, setResult, verification)
+                            errorResId = errorResId
                         )
                     )
                 }
@@ -416,7 +448,15 @@ class SystemAppsManagerViewModel(
             "com.android.launcher3",
             "com.sec.android.app.launcher",
             "com.miui.home",
-            "com.oppo.launcher"
+            "com.oppo.launcher",
+            "com.android.launcher",
+            "com.oplus.launcher",
+            "com.realme.launcher",
+            "net.oneplus.launcher",
+            "com.oplus.screenshot",
+            "com.coloros.screenshot",
+            "com.android.providers.media.module",
+            "com.google.android.providers.media.module"
         )
     }
 }
